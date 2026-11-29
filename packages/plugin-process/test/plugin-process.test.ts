@@ -249,11 +249,11 @@ describe("a plugin process", () => {
     const plugin = peer({
       onStart: async (started) => {
         runs += 1
-        await started.request("delay", { ms: 300, value: null })
+        await started.request("delay", { ms: 600, value: null })
         finished = true
       },
     })
-    const sent = plugin.request("pid", undefined, { timeoutMs: 100 }).then(() => finished)
+    const sent = plugin.request("pid", undefined, { timeoutMs: 300 }).then(() => finished)
 
     await Promise.all([plugin.start(), plugin.start()])
 
@@ -377,7 +377,8 @@ describe("a plugin process", () => {
     [
       "waits on the helper's own request after its last answer",
       async (started, plugin) => {
-        await started.request("pid")
+        // Its own wait, so that a slow start of the process is not what the bound catches.
+        await started.request("pid", undefined, { timeoutMs: 30_000 })
         await plugin.request("pid")
       },
     ],

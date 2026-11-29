@@ -197,7 +197,7 @@ stdin and exits too.
 | PP21 | `env` setting one variable and two of the host's to `undefined`, one named in another case | That variable set, the one named alike unset, the other unset on Windows alone, the host's other variables as they were |
 | PP22 | `isPluginProcessError` over its own error, one from another copy of the package, one so named with another code, another error, and an object that is no error | `true` for the first two |
 | PP23 | An `onStart` that tells the process a value, two requests at once for it, a request the process exits on, then another for the value | `onStart` run once on each of the two processes; each request for the value answered with it |
-| PP24 | `start` twice and a request with `timeoutMs` 100 at once, with an `onStart` that waits 300 ms on the process | All resolve once `onStart` has finished, which ran once; the request is answered after it |
+| PP24 | `start` twice and a request with `timeoutMs` 300 at once, with an `onStart` that waits 600 ms on the process | All resolve once `onStart` has finished, which ran once; the request is answered after it |
 | PP25 | `start`, or a request, of a command that does not exist, with and without an `onStart` | `start-failed` `Could not start <command>: <reason>` each time |
 | PP26 | An `onStart` that rejects, that throws before it returns a promise, whose request is answered with an error, or whose request the process exits on or does not answer in time; `start`, then two requests, then a third | `start-failed` `Could not start <command>: onStart failed: <reason>` three times, then `abandoned` quoting it |
 | PP27 | `close` while `onStart` waits on the process, or on something else | The request waiting on it rejects with `closed` |
