@@ -11,6 +11,24 @@ export interface PluginProcessOptions {
   readonly timeoutMs?: number
   /** The longest line the process may write on stdout, in bytes. */
   readonly maxResponseBytes?: number
+  /**
+   * Run on each process the helper starts, before any other request reaches it. A process that
+   * replaces one that ended starts knowing nothing, so whatever a parser has to be told first,
+   * such as an `initialize`, is sent here rather than once from the plugin's `init`.
+   *
+   * It sends through the process it is given: `request` and `start` on the helper itself wait for
+   * it to finish. Whenever none of its requests is waiting, it has `timeoutMs` to send the next or
+   * to finish, or the start fails.
+   */
+  readonly onStart?: (process: StartingProcess) => Promise<unknown>
+}
+
+/**
+ * The process `onStart` is running on: what it sends goes to that process alone, and its answers
+ * do not count as the process answering a request.
+ */
+export interface StartingProcess {
+  request(method: string, params?: unknown, options?: RequestOptions): Promise<unknown>
 }
 
 export interface RequestOptions {
@@ -21,6 +39,11 @@ export interface RequestOptions {
 export interface PluginProcess {
   /** Sends one JSON-RPC request and resolves with its `result`, starting the process if none runs. */
   request(method: string, params?: unknown, options?: RequestOptions): Promise<unknown>
+  /**
+   * Starts the process if none runs, and resolves once the system has started it and `onStart` has
+   * finished. With no `onStart`, nothing is asked of the process, so one that exits at once passes.
+   */
+  start(): Promise<void>
   /** Ends the process, if one runs. A later request starts another. */
   close(): Promise<void>
 }
@@ -96,6 +119,8 @@ const MAX_SILENT_ENDS = 3
 
 interface Pending {
   readonly method: string
+  /** Whether its answer shows that the process reads requests, which one `onStart` sent does not. */
+  readonly counts: boolean
   readonly resolve: (result: unknown) => void
   readonly reject: (error: PluginProcessError) => void
   readonly timer: NodeJS.Timeout
@@ -108,52 +133,138 @@ export function createPluginProcess(options: PluginProcessOptions): PluginProces
     "maxResponseBytes",
   )
   const name = [options.command, ...(options.args ?? [])].join(" ")
-  let running: Running | null = null
+  let running: Started | null = null
   const ending = new Set<Promise<void>>()
   let silentEnds = 0
   let lastEnd: PluginProcessError | null = null
   let nextId = 1
 
-  const start = (): Running => {
-    const started = new Running(name, options, maxResponseBytes, (answered, why) => {
-      if (running === started) running = null
-      if (answered) {
-        silentEnds = 0
-      } else {
-        silentEnds += 1
-        lastEnd = why
-      }
+  const waitOf = (requestOptions: RequestOptions): number =>
+    requestOptions.timeoutMs === undefined ? timeoutMs : timeoutOf(requestOptions.timeoutMs)
+
+  const send = (
+    process: Running,
+    method: string,
+    params: unknown,
+    waitMs: number,
+    counts: boolean,
+  ): Promise<unknown> => {
+    const id = nextId++
+    const message = JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method,
+      ...(params === undefined ? {} : { params }),
     })
-    ending.add(started.closed)
-    void started.closed.then(() => ending.delete(started.closed))
-    return started
+    return process.send(id, method, `${message}\n`, waitMs, counts)
+  }
+
+  const ended = (process: Running, answered: boolean, why: PluginProcessError): void => {
+    if (running?.process === process) running = null
+    // `close` starts the count again itself.
+    if (why.code === "closed") return
+    if (answered) {
+      silentEnds = 0
+    } else {
+      silentEnds += 1
+      lastEnd = why
+    }
+  }
+
+  const launch = (): Started => {
+    const { onStart } = options
+    // An end while `onStart` runs is counted once `onStart` has settled, as the start it failed.
+    let startingUp = onStart !== undefined
+    let waiting = 0
+    let idle: NodeJS.Timeout | undefined
+    let stall: (why: unknown) => void = () => {}
+    const process = new Running(name, options, maxResponseBytes, (answered, why) => {
+      if (!startingUp) ended(process, answered, why)
+      // A request in flight tells `onStart` of the end; with none, nothing would.
+      else if (waiting === 0) stall(why)
+    })
+    ending.add(process.closed)
+    void process.closed.then(() => ending.delete(process.closed))
+    if (onStart === undefined) return { process, ready: Promise.resolve() }
+    const stalled = new Promise<never>((_, reject) => {
+      stall = reject
+    })
+    // One that waits on the helper's own `request` or `start`, which wait for it, would never end.
+    const awaitNext = (): void => {
+      if (!startingUp) return
+      clearTimeout(idle)
+      idle = setTimeout(() => {
+        stall(
+          process.endedBy ?? new Error(`it neither sent a request nor finished for ${timeoutMs}ms`),
+        )
+      }, timeoutMs)
+    }
+    const starting: StartingProcess = {
+      request: async (method, params, requestOptions = {}) => {
+        const waitMs = waitOf(requestOptions)
+        waiting += 1
+        clearTimeout(idle)
+        try {
+          return await send(process, method, params, waitMs, false)
+        } finally {
+          waiting -= 1
+          if (waiting === 0) awaitNext()
+        }
+      },
+    }
+    const settle = (): void => {
+      startingUp = false
+      clearTimeout(idle)
+    }
+    awaitNext()
+    // Run as a callback, so that one throwing before it returns a promise fails the start too.
+    const ready = Promise.race([Promise.resolve().then(() => onStart(starting)), stalled]).then(
+      () => {
+        settle()
+        // `onStart` can finish on a process that ended under it.
+        const { endedBy } = process
+        if (endedBy !== null) ended(process, false, endedBy)
+      },
+      (error: unknown) => {
+        const failure = startFailure(name, error, process.endedBy)
+        process.end(failure)
+        settle()
+        ended(process, false, failure)
+        throw failure
+      },
+    )
+    return { process, ready }
+  }
+
+  const current = (): Started => {
+    if (silentEnds >= MAX_SILENT_ENDS) {
+      throw new PluginProcessError(
+        `${name} ended ${MAX_SILENT_ENDS} times without answering a request, so no more are sent to it. The last time: ${lastEnd?.message ?? "no reason was given"}`,
+        "abandoned",
+        { cause: lastEnd },
+      )
+    }
+    running ??= launch()
+    return running
   }
 
   return {
     async request(method, params, requestOptions = {}) {
-      const waitMs =
-        requestOptions.timeoutMs === undefined ? timeoutMs : timeoutOf(requestOptions.timeoutMs)
-      if (silentEnds >= MAX_SILENT_ENDS) {
-        throw new PluginProcessError(
-          `${name} ended ${MAX_SILENT_ENDS} times without answering a request, so no more are sent to it. The last time: ${lastEnd?.message ?? "no reason was given"}`,
-          "abandoned",
-          { cause: lastEnd },
-        )
-      }
-      const id = nextId++
-      const message = JSON.stringify({
-        jsonrpc: "2.0",
-        id,
-        method,
-        ...(params === undefined ? {} : { params }),
-      })
-      running ??= start()
-      return running.send(id, method, `${message}\n`, waitMs)
+      const waitMs = waitOf(requestOptions)
+      const { process, ready } = current()
+      await ready
+      return send(process, method, params, waitMs, true)
+    },
+    async start() {
+      const { process, ready } = current()
+      await Promise.all([process.spawned, ready])
     },
     async close() {
-      const current = running
+      const started = running
       running = null
-      current?.end(new PluginProcessError(`${name} was closed before it answered`, "closed"))
+      started?.process.end(
+        new PluginProcessError(`${name} was closed before it answered`, "closed"),
+      )
       silentEnds = 0
       lastEnd = null
       await Promise.all(ending)
@@ -161,9 +272,35 @@ export function createPluginProcess(options: PluginProcessOptions): PluginProces
   }
 }
 
+/** A process, with what has to finish on it before the requests that wait for it are sent. */
+interface Started {
+  readonly process: Running
+  readonly ready: Promise<void>
+}
+
+function startFailure(
+  name: string,
+  error: unknown,
+  endedBy: PluginProcessError | null,
+): PluginProcessError {
+  // A process the system could not start, or that `close` ended, failed for that reason, whatever
+  // `onStart` made of it.
+  if (endedBy?.code === "start-failed" || endedBy?.code === "closed") return endedBy
+  const reason = error instanceof Error ? error.message : String(error)
+  return new PluginProcessError(
+    `Could not start ${name}: onStart failed: ${reason}`,
+    "start-failed",
+    {
+      cause: error,
+    },
+  )
+}
+
 /** One start of the process, from spawn to exit. */
 class Running {
   readonly closed: Promise<void>
+  /** Settles once the system has started the process, or has refused to. */
+  readonly spawned: Promise<void>
   private readonly child: ChildProcess | null
   private readonly pending = new Map<number, Pending>()
   private readonly line: Buffer[] = []
@@ -178,6 +315,9 @@ class Running {
   /** The next step of ending the process, or of waiting for its pipes. */
   private step: NodeJS.Timeout | undefined
   private done: () => void = () => {}
+  private hasSpawned = false
+  private resolveSpawned: () => void = () => {}
+  private rejectSpawned: (why: PluginProcessError) => void = () => {}
 
   constructor(
     private readonly name: string,
@@ -188,6 +328,11 @@ class Running {
     this.closed = new Promise((done) => {
       this.done = done
     })
+    this.spawned = new Promise((resolve, reject) => {
+      this.resolveSpawned = resolve
+      this.rejectSpawned = reject
+    })
+    this.spawned.catch(() => {})
     let child: ChildProcess
     try {
       child = spawn(options.command, [...(options.args ?? [])], {
@@ -208,6 +353,10 @@ class Running {
       return
     }
     this.child = child
+    child.once("spawn", () => {
+      this.hasSpawned = true
+      this.resolveSpawned()
+    })
     child.on("error", (error) => {
       // Once the process has started, an `error` is a failed signal, and its exit still follows.
       if (child.pid !== undefined) return
@@ -254,7 +403,18 @@ class Running {
     })
   }
 
-  send(id: number, method: string, line: string, timeoutMs: number): Promise<unknown> {
+  /** What ended the process, once something has. */
+  get endedBy(): PluginProcessError | null {
+    return this.failure
+  }
+
+  send(
+    id: number,
+    method: string,
+    line: string,
+    timeoutMs: number,
+    counts: boolean,
+  ): Promise<unknown> {
     if (this.failure !== null) return Promise.reject(this.failure)
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -272,7 +432,7 @@ class Running {
           ),
         )
       }, timeoutMs)
-      this.pending.set(id, { method, resolve, reject, timer })
+      this.pending.set(id, { method, counts, resolve, reject, timer })
       this.child?.stdin?.write(line)
     })
   }
@@ -344,7 +504,7 @@ class Running {
       )
       return
     }
-    this.answered = true
+    if (waiting.counts) this.answered = true
     this.pending.delete(response.id)
     clearTimeout(waiting.timer)
     if ("error" in response) {
@@ -372,6 +532,7 @@ class Running {
     if (this.failure === null) {
       this.failure = why
       this.onEnd(this.answered, why)
+      if (!this.hasSpawned) this.rejectSpawned(why)
     }
     for (const id of [...this.pending.keys()]) this.reject(id, this.failure)
   }
