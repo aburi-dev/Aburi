@@ -1,5 +1,5 @@
 import type { ScanExtras } from "@aburi/test-harness"
-import { recordingLogger, useScratchWorkspace } from "@aburi/test-support"
+import { recordingLogger, symbolById, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { scanTypeScript } from "./fixtures/scan"
 
@@ -260,6 +260,141 @@ describe("scan — a call through a CommonJS require()", () => {
       })
     },
   )
+})
+
+describe("scan — a call through a type-only import", () => {
+  const MODULES = {
+    "src/h.ts":
+      'export function helper() {\n  return fetch("x")\n}\nexport function other() {\n  return fetch("y")\n}\n',
+  }
+
+  it("binds the name to no value, so neither the import nor another scope resolves it", async () => {
+    const result = await callsFromMain(
+      {
+        ...MODULES,
+        "src/repo.ts": "export interface Repo {\n  save(): void\n}\n",
+        "src/z.ts": "export class Repo {\n  save() {\n    return 1\n  }\n}\n",
+      },
+      [
+        'import type { helper } from "./h"',
+        'import { type other } from "./h"',
+        'import type { Repo } from "./repo"',
+      ],
+      ["helper()", "other()", "Repo.save()"],
+    )
+
+    expect(result).toEqual({
+      resolved: [
+        ["helper", null],
+        ["other", null],
+        ["Repo.save", null],
+      ],
+      unresolved: [
+        ["helper", "no-match"],
+        ["other", "no-match"],
+        ["Repo.save", "no-match"],
+      ],
+    })
+  })
+
+  it.each([
+    [
+      "a `const` annotated with it",
+      'export const repo: Repo = JSON.parse("{}")',
+      "repo.save()",
+      "repo.save",
+    ],
+    [
+      "a function that returns it",
+      'export function getRepo(): Repo {\n  return JSON.parse("{}")\n}',
+      "getRepo().save()",
+      "getRepo.save",
+    ],
+  ])(
+    "gives %s its class, read where the module imports it as a type",
+    async (_label, declaration, call, target) => {
+      const store = ['import type { Repo } from "./repo"', declaration, ""].join("\n")
+      const result = await callsFromMain(
+        {
+          "src/repo.ts": "export class Repo {\n  save() {\n    return 1\n  }\n}\n",
+          "src/store.ts": store,
+        },
+        ['import { getRepo, repo } from "./store"'],
+        [call],
+      )
+
+      expect(result.resolved).toContainEqual([target, "ts:src/repo.ts#Repo.save"])
+    },
+  )
+
+  it("still gives a declared type its class", async () => {
+    await workspace.writeSource(
+      "src/repo.ts",
+      "export class Repo {\n  save() {\n    return 1\n  }\n}\n",
+    )
+    await workspace.writeSource(
+      "src/svc.ts",
+      'import type { Repo } from "./repo"\nexport class Svc {\n  constructor(private readonly repo: Repo) {}\n  run() {\n    this.repo.save()\n  }\n}\n',
+    )
+    const { ir } = await scanTypeScript(workspace.root)
+
+    expect(symbolById({ ir }, "ts:src/svc.ts#Svc.run").calls.map((c) => c.resolved)).toEqual([
+      "ts:src/repo.ts#Repo.save",
+    ])
+  })
+})
+
+describe("scan — a call through a non-null assertion", () => {
+  it("resolves as it does without the assertion", async () => {
+    await workspace.writeSource(
+      "src/repo.ts",
+      'export class Repo {\n  save() {\n    return fetch("s")\n  }\n}\n',
+    )
+    await workspace.writeSource(
+      "src/manager.ts",
+      "class Manager {\n  stop() {\n    return 1\n  }\n}\nexport const manager = new Manager()\n",
+    )
+    await workspace.writeSource(
+      "src/x.ts",
+      [
+        'import { Repo } from "./repo"',
+        'import { manager } from "./manager"',
+        'export const api = { ping: () => fetch("p") }',
+        'export function helper() {\n  return fetch("h")\n}',
+        "export class Svc {",
+        "  constructor(private readonly repo?: Repo) {}",
+        "  go(other?: Repo) {",
+        "    this.repo!.save()",
+        "    api!.ping()",
+        "    helper!()",
+        "    other!.save()",
+        "    manager!.stop()",
+        "    this.stop!()",
+        "    this!.stop()",
+        "    other!.save!()",
+        "  }",
+        "  stop() {",
+        '    return fetch("t")',
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    )
+    const { ir } = await scanTypeScript(workspace.root)
+
+    expect(
+      symbolById({ ir }, "ts:src/x.ts#Svc.go").calls.map((c) => [c.target, c.resolved]),
+    ).toEqual([
+      ["this.repo!.save", "ts:src/repo.ts#Repo.save"],
+      ["api!.ping", "ts:src/x.ts#api.ping"],
+      ["helper!", "ts:src/x.ts#helper"],
+      ["other!.save", "ts:src/repo.ts#Repo.save"],
+      ["manager!.stop", "ts:src/manager.ts#Manager.stop"],
+      ["this.stop!", "ts:src/x.ts#Svc.stop"],
+      ["this!.stop", "ts:src/x.ts#Svc.stop"],
+      ["other!.save!", "ts:src/repo.ts#Repo.save"],
+    ])
+  })
 })
 
 describe("scan — a call into a module `export =` makes a value", () => {
@@ -1250,6 +1385,96 @@ describe("scan — a call no declaration the scan read can be the callee of", ()
       ["list.map", "local-scope"],
     ])
   })
+
+  const HEAP_CLASS = ["class Heap {", "  push(value: number) { return value }", "}"]
+  const HEAP = [...HEAP_CLASS, "export function makeHeap() { return new Heap() }", ""].join("\n")
+  const heapWith = (...lines: string[]) => [...HEAP_CLASS, ...lines, ""].join("\n")
+
+  it.each<[string, Record<string, string>, string[], string]>([
+    ["a module that imports nothing of it", {}, [], "external"],
+    ["a named import", {}, ['import { makeHeap } from "./heap"'], "no-match"],
+    ["a namespace import", {}, ['import * as heap from "./heap"'], "no-match"],
+    ["a default import", {}, ['import heap from "./heap"'], "no-match"],
+    ["an import for its effects", {}, ['import "./heap"'], "no-match"],
+    ["a dynamic import", {}, ['const load = () => import("./heap")'], "no-match"],
+    ["a type-only import", {}, ['import type { makeHeap } from "./heap"'], "no-match"],
+    ["a `require`", {}, ['const heap = require("./heap")'], "no-match"],
+    [
+      "a barrel's `export *`",
+      { "src/lib.ts": 'export * from "./heap"\n' },
+      ['import { makeHeap } from "./lib"'],
+      "no-match",
+    ],
+    [
+      "a barrel's `export * as`",
+      { "src/lib.ts": 'export * as heap from "./heap"\n' },
+      ['import { heap } from "./lib"'],
+      "no-match",
+    ],
+    [
+      "a barrel of a barrel",
+      {
+        "src/lib.ts": 'export { makeHeap } from "./lib2"\n',
+        "src/lib2.ts": 'export { makeHeap } from "./heap"\n',
+      },
+      ['import { makeHeap } from "./lib"'],
+      "no-match",
+    ],
+    [
+      "barrels that re-export each other",
+      {
+        "src/lib.ts": 'export * from "./lib2"\n',
+        "src/lib2.ts": 'export * from "./lib"\nexport { makeHeap } from "./heap"\n',
+      },
+      ['import { makeHeap } from "./lib"'],
+      "no-match",
+    ],
+    [
+      "a module that imports it and re-exports nothing from it",
+      { "src/lib.ts": 'import { makeHeap } from "./heap"\nexport const heap = makeHeap()\n' },
+      ['import { heap } from "./lib"'],
+      "external",
+    ],
+  ])(
+    "buckets a member only a class another module keeps to itself declares, through %s",
+    async (_label, modules, imports, bucket) => {
+      const result = await callsFromMain(
+        { "src/heap.ts": HEAP, ...modules },
+        [...imports, "const items = [1, 2]"],
+        ["items.push(3)"],
+      )
+      expect(result.unresolved).toEqual([["items.push", bucket]])
+    },
+  )
+
+  it.each<[string, Record<string, string>, string]>([
+    ["`export default Heap`", { "src/heap.ts": heapWith("export default Heap") }, "no-match"],
+    ["`export { Heap as H }`", { "src/heap.ts": heapWith("export { Heap as H }") }, "no-match"],
+    [
+      "`module.exports`, which marks no export the scan reads",
+      {
+        "src/heap.js":
+          "class Heap {\n  push(value) { return value }\n}\nmodule.exports = { Heap }\n",
+      },
+      "no-match",
+    ],
+    [
+      "`export type { Heap }`, which exports no value of it",
+      {
+        "src/heap.ts": heapWith(
+          "export type { Heap }",
+          "export function makeHeap() { return new Heap() }",
+        ),
+      },
+      "external",
+    ],
+  ])(
+    "buckets a member of a class its module publishes with %s, in a module that imports nothing of it",
+    async (_label, modules, bucket) => {
+      const result = await callsFromMain(modules, ["const items = [1, 2]"], ["items.push(3)"])
+      expect(result.unresolved).toEqual([["items.push", bucket]])
+    },
+  )
 })
 
 describe("scan — a call through a name a scope inside the module declares", () => {
