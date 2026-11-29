@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs"
 import { readdir, rm } from "node:fs/promises"
 import { isAbsolute, relative, resolve } from "node:path"
 import { promisify } from "node:util"
+import { messageOf } from "./errors"
 
 const run = promisify(execFile)
 
@@ -56,8 +57,4 @@ async function worktreesUnder(
 function isWithin(root: string, path: string): boolean {
   const rel = relative(root, path)
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message.trim() : String(error)
 }

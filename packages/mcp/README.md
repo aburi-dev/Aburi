@@ -36,8 +36,9 @@ with, which still loads the plugins `aburi.json` names from the workspace's `nod
 aburi-mcp [--cwd <path>] [--config <path>]
 ```
 
-`--cwd` names the workspace (default: the current directory); `--config` is passed to every run,
-as `aburi --config` takes it.
+`--cwd` names the workspace (default: the current directory): a `--cwd` that is missing, not a
+directory, or cannot be read makes `aburi-mcp` exit 2 at startup. `--config` is passed to every
+run, as `aburi --config` takes it.
 
 ## Tools
 

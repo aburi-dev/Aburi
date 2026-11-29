@@ -5,6 +5,8 @@ import { constants } from "node:os"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { serveStdio } from "@modelcontextprotocol/server/stdio"
+import { directoryFault } from "../aburi-run"
+import { messageOf } from "../errors"
 import { createAburiServer } from "../server"
 
 const USAGE = `Usage: aburi-mcp [--cwd <path>] [--config <path>]
@@ -41,8 +43,16 @@ function main(): void {
     return
   }
 
+  const cwd = resolve(parsed.cwd ?? ".")
+  const fault = directoryFault(cwd)
+  if (fault !== null) {
+    process.stderr.write(`--cwd ${cwd} ${fault}.\n\n${USAGE}`)
+    process.exitCode = 2
+    return
+  }
+
   const aburi = createAburiServer({
-    cwd: resolve(parsed.cwd ?? "."),
+    cwd,
     ...(parsed.config === undefined ? {} : { configPath: resolve(parsed.config) }),
     version,
   })
@@ -83,10 +93,6 @@ function main(): void {
 
 function say(line: string): void {
   process.stderr.write(`aburi-mcp: ${line}\n`)
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function parseOptions() {
