@@ -1,5 +1,38 @@
 # @aburi/framework-next
 
+## 0.6.0
+
+### Minor Changes
+
+- ae4b332: Read a Next.js `redirect()`, `permanentRedirect()`, `notFound()`, `forbidden()` or `unauthorized()` as an exit, so `if (!session) redirect("/login")` is a guard and removing it is a logic change, as removing `if (!session) throw …` already was.
+  
+  A plugin manifest may now declare, under the optional `provides.exitCalls`, functions a module exports that never return to their caller: `{ "module": "next/navigation", "exports": ["redirect", …] }`. `VocabRegistry.isExitCall(module, exported)` answers for every registered manifest. `@aburi/lang-typescript` reads a call through the import that binds its callee (a named, aliased or default import, or a member of a module bound whole by `import * as nav` or `import nav = require(…)`), and an `if` whose consequence makes such a call is a guard. A local of the same name is not one. `@aburi/framework-next` declares the five functions from `next/navigation`.
+  
+  Whether such an `if` is a guard or a `branch` depends on the plugins a scan loads, so adding or removing `@aburi/framework-next` moves `logic` for the Symbols that make these calls. On a large App Router codebase, dozens of guards appear, most of them in pages. An `aburi diff` against an IR an earlier version wrote reports their logic as changed; one that scans both sides with this version does not.
+  
+  `@aburi/lang-typescript` now needs a host whose plugin registry has `isExitCall`, so update `@aburi/cli` together with it. Under an older CLI the scan ends as the plugin initializes, with `plugin-init-failed` and exit code 3, rather than withdrawing every file whose body calls an import.
+- b30eb85: An App Router file is now one under the `app/` or `src/app/` directly in its Next.js project,
+  outside private `_folders`. The project is the directory of the file's nearest `package.json` at
+  or below its Component's root, so an app nested without a workspace, or below a root holding
+  several apps, is found; a Component rooted at or inside the App Router directory is routed from
+  the project it belongs to. An `app` directory anywhere else, such as a package named `app`
+  (`apps/app/components/loading.tsx`) or packages under a top-level `app/`, no longer makes a file a
+  page, loading UI or error boundary. `recognizeAppRouterFile` takes the project directory as a
+  second argument, and `nextProjectDirectory` finds it.
+  
+  New extKinds: `framework:next:server-action`, for what a `"use server"` module exports at any
+  path, and `framework:next:middleware`, for the `middleware` (or Next.js 16 `proxy`) export or the
+  default export of `middleware.ts` / `proxy.ts` directly in the project or its `src/`, in a package
+  that depends on `next` or a file that imports it. `recognizeMiddlewareFile` is exported.
+
+### Patch Changes
+
+- 7457471: Read `app/**/route.tsx` and `route.jsx` as route handlers, as Next.js does. An Open Graph image
+  handler renders JSX into an `ImageResponse`, so it is written as `app/api/og/route.tsx`; its `GET`
+  was left to framework-react, which filed it as a component. With `framework-next` listed ahead of
+  `framework-react`, as `aburi init` writes them, it is now a route.
+- Updated dependencies: `@aburi/core@0.10.0`, `@aburi/types@0.10.0`
+
 ## 0.5.0
 
 ### Minor Changes

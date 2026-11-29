@@ -1,5 +1,76 @@
 # @aburi/cli
 
+## 0.10.0
+
+### Minor Changes
+
+- 06326d4: `aburi diff <base>..<head>` now scans the head it is given. A head that names the commit checked out is still read from the working tree, uncommitted changes included; any other head (`v1.2.0..v1.3.0` with neither tag checked out, or `origin/main..$SHA` in a checkout that is elsewhere) is checked out into a temporary worktree of its own, as the base is, and its warnings are labelled `head ref "<head>"`. Both scans still use the working tree's config, plugins and installed dependencies. A ref that names no commit, such as `HEAD^{tree}` or a tag of a tree, is refused at exit 2 before anything is checked out.
+  
+  The rename map now describes the trees the scans read. For a working-tree head it is read from the base against the working tree, through a scratch copy of the index that also holds the files git does not track yet, so a file moved with `git mv` or a plain `mv` and not yet committed is reported as moved rather than removed and added, and no longer trips `--fail-on removed`. The caller's index is never written. An untracked file git cannot add to that copy, such as one named `NUL` on Windows, is named in a warning, and the rest of the map is kept. The line-ending notes git prints while reading the working tree are the one thing it says there that is not passed on.
+  
+  `GitRunner.run` takes an `env` option, typed `GitRunOptions`, for variables set on one command alone, and a runner must apply it: rename detection names its scratch index there, and when git answers with the caller's index instead it leaves the untracked files out, with a warning, rather than add them to that index.
+- b30eb85: A framework plugin is asked about a file only when the frameworks recorded for the file allow it.
+  The record is that of the file's nearest `package.json` where it lies below the root of the file's
+  Component (or no Component holds the file), else the Component's `frameworks`. A non-empty record
+  skips a plugin that provides only frameworks component detection records, none of them recorded
+  or implied (`nextjs` implies `react`), unless the record names the plugin itself. A monorepo's API
+  package is no longer classified by `framework-react` because its front end depends on React, and
+  in a repository with no workspaces, a nested `client/package.json` depending on React keeps
+  `framework-react` for its files though the root depends on Express alone. An empty record, a
+  `frameworkHints` entry, a plugin providing no framework and one providing a framework detection
+  never records are unaffected.
+  
+  A config that writes `frameworks` by hand can lose classifications: a value detection never
+  records and no plugin provides (`reactjs`, or the package name `next`) leaves the plugin it was
+  meant to name out. `aburi scan` now says so on stderr, naming the value and the plugins the list
+  leaves out.
+  
+  `FrameworkClassifyContext` gains `component` (`FileComponent`: the Component's id, the root of it
+  the file lies under, normalised, and its `frameworks`), or `null` for a file no Component holds,
+  and `nearestPackage` (`FilePackage`: the nearest `package.json`'s directory and the frameworks its
+  dependencies name), or `null`. `VocabRegistry` gains `isHint`. `@aburi/core` exports
+  `recordedFrameworks`, `isRuledOut` and `DETECTED_FRAMEWORKS`.
+- 799daab: `aburi init` now writes `effects`, as it writes `languages` and `frameworks`: `effects-prisma` for a dependency on `@prisma/client`, `effects-drizzle` for `drizzle-orm`, `effects-nest` for `@nestjs/event-emitter`, `eventemitter2` or `@nestjs/cqrs`, and `effects-trpc` for `@trpc/client`, `@trpc/react-query` or `@trpc/next`, in any dependency field of the manifests at the workspace root and at each Component's root, a manifest that opens with a byte order mark included. Its summary gains an `effects:` line, and `--with-suggestions` names the effects plugins that are not installed after the language and framework ones. Following the guides used to leave every effect out of the IR until `effects` was written by hand.
+  
+  `aburi scan` now warns when the config declares `components` and a workspace package it leaves out gave the IR Symbols, naming each package and how many Symbols count towards no Component, and the three ways out: add it to the list, leave its files out with `ignore`, or remove `components`. A list `aburi init` wrote used to stop covering a package added later without a word. A package whose files `ignore` leaves out is not named, and neither is one a declared root lies inside, since declaring part of it leaves the rest out on purpose.
+- fa70efb: `aburi init --with-suggestions` prints the command that installs the suggested plugins for the workspace's package manager on a new `install:` line: `pnpm add -D -w` at a pnpm workspace root, `yarn add -D -W` at a Yarn 1 workspace root, `bun add -d`, `npm install -D`, and so on, where it used to suggest `pnpm add -D` everywhere. The command goes into the config as a comment only when the output is `.jsonc`, so an `aburi.json` stays plain JSON. A plugin counts as installed when a `node_modules` on the walk up from the workspace root holds it with a `package.json`, so an empty directory under `node_modules/@aburi/` no longer silences its suggestion, and a copy that cannot be imported is not suggested again: the scan reports it, with the reason.
+- fa70efb: A plugin named by package (`lang-typescript`, `@myorg/aburi-x`) is now imported from the workspace's own `node_modules` first, and from where the CLI is installed only when the workspace has no such package. A CLI run by `pnpm dlx`, installed globally, or started by the MCP server from its own install now loads the plugins the project installed, and the action's `cli: dlx` loads them once the workspace is installed. The workspace's copy is resolved with the conditions Node's own `import` matches, `module-sync` and any `--conditions` given to Node included. A workspace copy that cannot be imported, its entry file or a module it imports missing included, fails the scan instead of falling back to the CLI's copy, and a package neither place holds fails naming both. `aburi diff` imports the base scan's plugins from the head's `node_modules`.
+- 90db44e: A scan now names each Component whose files are in a language no loaded plugin reads: `Component "ml" has files no loaded language plugin reads (10 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.` Such files are not counted in `stats.totalFiles` or `stats.skippedFiles`, so in a mixed repository a Python package used to contribute nothing with nothing said. The line names a language whose files the Component holds in the number the census names a language for, at least 10 and at least 5% of the files discovery found in it, counted at every depth and only while `.gitignore` and `ignore` leave them in. So a few `.ts` files in a Component the census falls back to `ts` for warn of nothing, as a few `.py` files do, and `.py` files deeper than the census reads still warn. `ScanResult` gains `unreadLanguages` and `DiscoverResult` gains `unclaimedFiles`.
+
+### Patch Changes
+
+- 2bf2a99: A config kept outside the workspace, such as one named by `--config ../shared.json` or shared from a directory above several repositories, is now said to be outside the workspace root, not below it. A config in a subdirectory still sits below it. Both lines add that the paths inside the config resolve against the root, not against the config's own directory.
+- 6b2682e: `diff.md` says which fingerprint moved when nothing it shows explains it. Each row now explains only the axes whose fingerprint reads what it records, and each flagged axis no row explains gets its own `- <axis> fingerprint changed; no field-level detail was recorded`. A logic row beside an API change no row records no longer hides the API one, and a decorator, visibility, return type, `async`, type parameter or name row beside a body edit no longer hides the syntax one: of those, only a parameter is in the syntax fingerprint. An effect row explains logic only where the effect targets logic reads differ, and a `calls modified` row, which says only what a call resolves to, explains nothing. A Symbol whose `kind` or `extKind` changed gets a row for each (``- kind: `function` → `class` ``, ``- extKind: `framework:react:component` → none``).
+  
+  Under `--max-bytes`, a section of whole Symbols too long to fit even as names is no longer omitted outright: after every other section is placed, it lists as many of its names as the room left holds, in order, under a line saying how many of how many, and ends with `- … and N more`, and the note says it was cut short. A full list below it gives way to its names-only form, as below a names-only section. A diff removing 1,200 functions now names most of them in a 65507-byte comment, where it named none.
+- 2bf2a99: `aburi explain` now marks the line it prints when it answers from an IR above the working directory with `⚠`, like every other warning, so a `grep '⚠'` over a CI log finds it.
+- 2bf2a99: `FORCE_COLOR` set beside `NO_COLOR` or `NODE_DISABLE_COLORS` no longer puts Node's own warning that the second is ignored on stderr. The CLI and each worker thread it starts make Node's colour check before anything else loads, and drop that warning. Neither variable is removed from the environment, so a process the run starts, such as a plugin's parser, reads both as the user set them.
+- 3650014: `effects-prisma` reads MongoDB's `<client>.<model>.findRaw` as `db.read`, and declines its
+  `aggregateRaw`, whose pipeline can end in `$out` or `$merge`, under
+  `effects-plugin:prisma:raw-query`.
+  
+  `effects-drizzle` declines the SQLite drivers' `db.run` / `all` / `get` / `values` under
+  `effects-plugin:drizzle:raw-sql`, with the receiver check `execute` has. A root built on a CTE
+  (`db.with(sq).select()`) reads its client past the `with`, so it is `high` as `db.select()` is.
+  A client segment no Drizzle client word names, behind one that names an ORM's client
+  (`prisma.user.delete`, `tx.user.update`, `this.prismaService.user.delete`), is another ORM's
+  delegate and is no longer claimed, so `effects-prisma` records those calls at `high` whichever
+  plugin the config lists first.
+  
+  `effects-trpc` records `queryOptions`, `infiniteQueryOptions`, `mutationOptions` and
+  `subscriptionOptions` of the TanStack React Query integration as `network.rpc` at `medium`, tagged
+  by family and path as the hooks are, and its import gate opens on `@trpc/tanstack-react-query`,
+  which `aburi init` now suggests the plugin for.
+- 6688277: A plugin listed under two spellings, such as `lang-typescript` and `@aburi/lang-typescript`, is routed and run once: `generator.plugins` names it once, and a call it declines is declined once. Two entries that load different modules under one manifest, such as a patched copy listed by path beside the installed package, now exit 3 naming both entries, rather than running the first and dropping the other's code without a word.
+- 6b2682e: A removed Symbol from authored code is no longer called a duplicate of a byte-identical Symbol that survives only in a test file or a generated file: `roundCents` deleted from `src/money.ts` while `test/money.test.ts` keeps its own copy now carries `duplicateOf: null`, so `aburi diff --fail-on removed` counts it again. A removal from a test or generated file still names a survivor in authored code or in a file of its own kind, and authored code deleted beside an authored copy and a test copy names the authored one. A test helper removed beside a copy only a generated file keeps, and generated code beside a copy only a test file keeps, are bare too, as is a Symbol of a generated test file beside a copy in a plain test file.
+- 6688277: A workspace manifest at fault now gets one exit code whichever component search meets it, after `Failed to resolve components:` (`aburi scan`) or `Failed to detect components:` (`aburi init`).
+  
+  - Exit 2, the reader's to fix: a `pnpm-workspace.yaml` that does not parse, holds a list or a scalar rather than a mapping, or whose `packages:` is not a list of strings; a root `package.json` that does not parse; and a package either declares outside the workspace root (`workspace-root-outside`). These exited 1, except the list or scalar, which was read as declaring no package, as pnpm does not. The YAML error now names the parser's reason with its line and column.
+  - Exit 1, the machine's: a manifest that is there and cannot be read, such as a directory of that name or one the process may not open. Core now raises `workspace-manifest-unreadable` for it, `Manifest at <path> could not be read:` with the errno, for `pnpm-workspace.yaml` and the root `package.json` as for a package's `package.json` or `project.json`. A package's manifest exited 2 under `workspace-manifest-malformed` before, and the other two exited 1 with the bare errno.
+  - `aburi init` exits 1 rather than 2 for a detection failure that is no manifest's fault, such as `component-id-collision-unresolved` or an IO error, as `aburi scan` does.
+  - A throw from a component search that is neither a core error nor an IO one is reported as a bug in Aburi, `Internal error while resolving components:` or `Internal error while detecting components:`, exit 1.
+- Updated dependencies: `@aburi/config@0.5.3`, `@aburi/core@0.10.0`, `@aburi/diff@0.10.0`, `@aburi/markdown-projection@0.8.0`, `@aburi/plugin-registry@0.9.0`, `@aburi/types@0.10.0`
+
 ## 0.9.0
 
 ### Minor Changes
