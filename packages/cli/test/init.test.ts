@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
+import { errorFrom, makeGitDirectory, useScratchWorkspace } from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { CliError, EXIT, runInit } from "../src"
@@ -205,7 +205,7 @@ describe("aburi init — a package.json on the way to the workspace root", () =>
     ["a marker-less package's own", "pkg", false],
   ])("reports %s unparseable manifest at exit 1", async (_, below, gitRoot) => {
     const directory = resolve(workspace.root, below)
-    if (gitRoot) await mkdir(resolve(directory, ".git"), { recursive: true })
+    if (gitRoot) await makeGitDirectory(resolve(directory, ".git"))
     await workspace.writeSource(`${below === "" ? "" : `${below}/`}package.json`, TRAILING_COMMA)
 
     const { code, stderr } = await runCliIn(directory, ["init"])
@@ -217,7 +217,7 @@ describe("aburi init — a package.json on the way to the workspace root", () =>
 
   it("runs anyway when the unparseable manifest is above the workspace root", async () => {
     const repo = resolve(workspace.root, "repo")
-    await mkdir(resolve(repo, ".git"), { recursive: true })
+    await makeGitDirectory(resolve(repo, ".git"))
     await workspace.writeSource("package.json", TRAILING_COMMA)
 
     expect(await runInit({ cwd: repo })).toMatchObject({ exitCode: 0, workspaceRoot: repo })
@@ -225,7 +225,7 @@ describe("aburi init — a package.json on the way to the workspace root", () =>
 
   onPosixAsAUser("runs anyway when a manifest above the root cannot be read", async () => {
     const repo = resolve(workspace.root, "repo")
-    await mkdir(resolve(repo, ".git"), { recursive: true })
+    await makeGitDirectory(resolve(repo, ".git"))
     await writePackageJson(workspace.root, { name: "outer" })
     const locked = resolve(workspace.root, "package.json")
     await chmod(locked, 0o000)

@@ -66,6 +66,27 @@ describe("receiver hints", () => {
     ])
   })
 
+  it.each([
+    ["a non-null `this`", "this!.foo"],
+    ["a non-null member", "this.foo!"],
+  ])("resolves a call through %s as it does `this.foo()`", async (_label, target) => {
+    const enrichment = await enrich({
+      symbols: [
+        makeClassSymbol("src/a.ts", "C", 1),
+        makeMethodSymbol("src/a.ts", "C", "foo", 2),
+        makeMethodSymbol("src/a.ts", "C", "bar", 3, [{ target, line: 4 }]),
+      ],
+      fileContents: { "src/a.ts": `class C {\n  foo() {}\n  bar() {\n    ${target}()\n  }\n}` },
+      serverFactory: hoverServer(() => ({
+        contents: { kind: "markdown", value: "(method) C.foo(): void" },
+      })),
+    })
+
+    expect(resolveWith(enrichment).edges).toEqual([
+      { from: THIS_FOO_CALLER, to: "ts:src/a.ts#C.foo", via: "call", confidence: "high", line: 4 },
+    ])
+  })
+
   it("resolves `super.foo()` to the base member the hover names", async () => {
     const enrichment = await enrich({
       symbols: [

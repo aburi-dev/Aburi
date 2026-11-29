@@ -5,6 +5,7 @@ import {
   errorFrom,
   git,
   initRepository,
+  makeGitDirectory,
   recordingLogger,
   useScratchWorkspace,
 } from "@aburi/test-support"
@@ -287,7 +288,7 @@ describe("aburi diff — cleaning up the checkouts", () => {
 
   it("refuses, as a bug in Aburi, a base scan that roots outside its worktree", async () => {
     const demo = resolve(workspace.root, "demo")
-    await mkdir(resolve(demo, ".git"), { recursive: true })
+    await makeGitDirectory(resolve(demo, ".git"))
     await writeConfig(demo, TYPESCRIPT)
     const outer = resolve(workspace.root, "outer")
     await writeFileAt(outer, "pnpm-workspace.yaml", "packages: []\n")

@@ -2,8 +2,9 @@ import { type Dirent, readdir, realpath, type Stats, stat } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { type FileSystemAdapter, type GlobOptions, glob } from "tinyglobby"
 import { CoreError } from "../errors"
+import { isRepository } from "../git-directory"
 import { compareBy } from "../order"
-import { isRepository, REPOSITORY_MARKER } from "../workspace-root"
+import { REPOSITORY_MARKER } from "../workspace-root"
 import { describeThrown, isVanishedFile } from "./faults"
 import type { GitignoreTree } from "./gitignore"
 
@@ -25,15 +26,15 @@ export interface WalkOptions
    */
   gitignore: GitignoreTree | null
   /**
-   * Whether a directory below `cwd` that holds a `.git` goes unlisted: git takes it for another
-   * checkout and lists none of its files as this one's.
+   * Whether a directory below `cwd` that holds a `.git` git reads as a repository goes unlisted: git
+   * takes it for another checkout and lists none of its files as this one's.
    */
   skipNestedCheckouts: boolean
 }
 
 interface UnreadPath {
   path: string
-  step: "listed" | "followed"
+  step: "listed" | "followed" | "checked"
   error: NodeJS.ErrnoException
 }
 
@@ -60,7 +61,7 @@ function recordingFailures(unread: UnreadPath[], checkoutRoot: string | null): F
       withoutGitStore(path, entries, checkoutRoot).then(
         (kept) => done(null, kept),
         (cause: NodeJS.ErrnoException) => {
-          unread.push({ path, step: "listed", error: cause })
+          unread.push({ path, step: "checked", error: cause })
           done(cause, [])
         },
       )
@@ -128,15 +129,21 @@ async function refuseUnread(
   for (const { directory, step, error } of paths) {
     if (await ignoredDirectory(directory, gitignore)) continue
     const absolute = resolve(root, directory)
-    const subject = step === "listed" ? "Directory" : "Link"
     const remedy =
       gitignore === null ? "" : ". Exclude it in .gitignore, or let this process read it"
     throw new CoreError(
-      `${subject} "${absolute}" could not be ${step}: ${describeThrown(error)}${remedy}`,
+      `${UNREAD_SUBJECT[step](absolute)}: ${describeThrown(error)}${remedy}`,
       { code: "scan-directory-unreadable", value: absolute },
       { cause: error },
     )
   }
+}
+
+const UNREAD_SUBJECT: Record<UnreadPath["step"], (path: string) => string> = {
+  listed: (path) => `Directory "${path}" could not be listed`,
+  followed: (path) => `Link "${path}" could not be followed`,
+  checked: (path) =>
+    `The .git in "${path}" could not be read to tell whether it is another checkout`,
 }
 
 async function ignoredDirectory(

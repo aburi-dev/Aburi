@@ -1,6 +1,12 @@
-import { mkdir } from "node:fs/promises"
 import { resolve } from "node:path"
-import { commitAll, errorFrom, git, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import {
+  commitAll,
+  errorFrom,
+  git,
+  initRepository,
+  makeGitDirectory,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { CliError, type GitRunner, runDiff } from "../src"
 import { fakeGit, refusedBy } from "./git"
@@ -113,7 +119,7 @@ describe("aburi diff — a ref git would not explain", () => {
   const GIT_SAID = "fatal: Needed a single revision"
 
   it("passes git's own report on at exit 1 when it refuses the question inside a repository", async () => {
-    await mkdir(resolve(workspace.root, ".git"))
+    await makeGitDirectory(resolve(workspace.root, ".git"))
     const said = "fatal: detected dubious ownership in repository"
     const { runner } = fakeGit({
       handlers: {
