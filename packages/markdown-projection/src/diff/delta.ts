@@ -23,44 +23,99 @@ import {
 } from "../format"
 import type { ChangedEntry } from "./partition"
 
+type FingerprintAxis = "api" | "logic" | "syntax"
+
+const AXIS_NAMES: Readonly<Record<FingerprintAxis, string>> = {
+  api: "API",
+  logic: "logic",
+  syntax: "syntax",
+}
+
+/** Appends rows, and counts the axes given as explained when it appended any. */
+type Explaining = (axes: readonly FingerprintAxis[], append: () => void) => void
+
+// The syntax string is the language plugin's: what this module can count on it holding is the
+// body, which writes the rules, the effects and calls made there and the middleware a registration
+// names, and the parameter list, which writes the inputs.
+const API: readonly FingerprintAxis[] = ["api"]
+const API_AND_SYNTAX: readonly FingerprintAxis[] = ["api", "syntax"]
+const LOGIC_AND_SYNTAX: readonly FingerprintAxis[] = ["logic", "syntax"]
+const SYNTAX: readonly FingerprintAxis[] = ["syntax"]
+const NO_AXIS: readonly FingerprintAxis[] = []
+
 export function renderDeltaBody(change: ChangedEntry): string[] {
   const { delta, before, after } = change
   const rows: string[] = []
-  if (before.name !== after.name) {
-    rows.push(`- name: ${inlineCode(before.name)} → ${inlineCode(after.name)}`)
+  const explained = new Set<FingerprintAxis>()
+  const explaining: Explaining = (axes, append) => {
+    const count = rows.length
+    append()
+    if (rows.length > count) for (const axis of axes) explained.add(axis)
   }
-  // Only the last segment reaches the API fingerprint, so the name row counts as an explanation
-  // only when that segment changed.
-  const shortNameChanged = lastSegment(before.name) !== lastSegment(after.name)
-  const nameRows = rows.length
-  appendSignatureDelta(rows, delta.signature ?? null, [before.signature, after.signature])
-  appendDecoratorDelta(rows, delta.decorators, [before.decorators, after.decorators])
-  if (!onlyOwnNameRenamed(delta.exportedAs, before.name, after.name)) {
-    appendInlineRow(rows, "export name added", delta.exportedAs?.added ?? [])
-    appendInlineRow(rows, "export name removed", delta.exportedAs?.removed ?? [])
-  }
-  appendMiddlewareDelta(rows, delta.middleware, [before.middleware ?? [], after.middleware ?? []])
-  appendArrayGroup(rows, "rules", delta.rules, RULES, [before.rules, after.rules])
-  appendArrayGroup(rows, "effects", delta.effects, EFFECTS, [before.effects, after.effects])
-  if (delta.effectsReordered === true) {
-    rows.push(
-      `- effects reordered: ${localEffectOrder(before.effects)} → ${localEffectOrder(after.effects)}`,
-    )
-  }
-  appendArrayGroup(rows, "calls", delta.calls, CALLS, [before.calls, after.calls])
-  const explained = rows.length > nameRows || shortNameChanged || delta.visibilityChanged
+
+  // Only the last segment reaches the api fingerprint, so the name row explains it only when that
+  // segment changed.
+  explaining(lastSegment(before.name) === lastSegment(after.name) ? NO_AXIS : API, () => {
+    if (before.name !== after.name) {
+      rows.push(`- name: ${inlineCode(before.name)} → ${inlineCode(after.name)}`)
+    }
+  })
+  // A Symbol of another kind is another declaration, which the syntax string describes anew.
+  explaining(API_AND_SYNTAX, () => {
+    if (before.kind !== after.kind) {
+      rows.push(`- kind: ${inlineCode(before.kind)} → ${inlineCode(after.kind)}`)
+    }
+  })
+  explaining(API, () => {
+    if (before.extKind !== after.extKind) {
+      rows.push(`- extKind: ${extKindText(before.extKind)} → ${extKindText(after.extKind)}`)
+    }
+  })
+  appendSignatureDelta(
+    rows,
+    delta.signature ?? null,
+    [before.signature, after.signature],
+    explaining,
+  )
+  explaining(API, () => {
+    appendDecoratorDelta(rows, delta.decorators, [before.decorators, after.decorators])
+  })
+  explaining(API, () => {
+    if (!onlyOwnNameRenamed(delta.exportedAs, before.name, after.name)) {
+      appendInlineRow(rows, "export name added", delta.exportedAs?.added ?? [])
+      appendInlineRow(rows, "export name removed", delta.exportedAs?.removed ?? [])
+    }
+  })
+  explaining(LOGIC_AND_SYNTAX, () => {
+    appendMiddlewareDelta(rows, delta.middleware, [before.middleware ?? [], after.middleware ?? []])
+    appendArrayGroup(rows, "rules", delta.rules, RULES, [before.rules, after.rules])
+  })
+  explaining(effectAxes(before.effects, after.effects), () => {
+    appendArrayGroup(rows, "effects", delta.effects, EFFECTS, [before.effects, after.effects])
+    if (delta.effectsReordered === true) {
+      rows.push(
+        `- effects reordered: ${localEffectOrder(before.effects)} → ${localEffectOrder(after.effects)}`,
+      )
+    }
+  })
+  const calls = arrayRows(delta.calls, CALLS, [before.calls, after.calls])
+  explaining(SYNTAX, () => appendBuckets(rows, "calls", calls, ["added", "removed"]))
+  // A modified call differs only in what it resolves to, which no fingerprint reads.
+  appendBuckets(rows, "calls", calls, ["modified"])
   if (delta.componentChanged) {
     rows.push(`- component: ${componentText(before.component)} → ${componentText(after.component)}`)
   }
-  if (delta.visibilityChanged) {
-    rows.push(`- visibility: ${inlineCode(before.visibility)} → ${inlineCode(after.visibility)}`)
-  }
+  explaining(API, () => {
+    if (delta.visibilityChanged) {
+      rows.push(`- visibility: ${inlineCode(before.visibility)} → ${inlineCode(after.visibility)}`)
+    }
+  })
   if (delta.confidenceChanged === true) {
     rows.push(
       `- confidence: ${inlineCode(change.before.confidence)} → ${inlineCode(change.after.confidence)}`,
     )
   }
-  if (!explained) appendUnexplainedChangeNote(delta, rows)
+  appendUnexplainedChangeNote(delta, explained, rows)
   return rows
 }
 
@@ -75,16 +130,24 @@ function onlyOwnNameRenamed(
   return added.length === 1 && added[0] === after && removed.length === 1 && removed[0] === before
 }
 
-function appendUnexplainedChangeNote(delta: SymbolDelta, rows: string[]): void {
-  const which = delta.apiChanged
-    ? "API"
-    : delta.logicChanged
-      ? "logic"
-      : delta.syntaxChanged
-        ? "syntax"
-        : null
-  if (which === null) return
-  rows.push(`- ${which} fingerprint changed; no field-level detail was recorded`)
+function appendUnexplainedChangeNote(
+  delta: SymbolDelta,
+  explained: ReadonlySet<FingerprintAxis>,
+  rows: string[],
+): void {
+  const flagged: Readonly<Record<FingerprintAxis, boolean>> = {
+    api: delta.apiChanged,
+    logic: delta.logicChanged,
+    syntax: delta.syntaxChanged,
+  }
+  for (const axis of ["api", "logic", "syntax"] as const) {
+    if (!flagged[axis] || explained.has(axis)) continue
+    rows.push(`- ${AXIS_NAMES[axis]} fingerprint changed; no field-level detail was recorded`)
+  }
+}
+
+function extKindText(extKind: string | null): string {
+  return extKind === null ? "none" : inlineCode(extKind)
 }
 
 // An absent key reads as null, as a Symbol outside every declared Component.
@@ -97,42 +160,50 @@ type SignatureSides = readonly [
   after: Signature | null | undefined,
 ]
 
+// Of a signature, only the parameter list is in the syntax string; a return type, a type parameter,
+// `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body is a rule row.
 function appendSignatureDelta(
   rows: string[],
   sig: SignatureDelta | null,
   [before, after]: SignatureSides,
+  explaining: Explaining,
 ): void {
   if (sig === null) return
-  const inputSides: Sides = [before?.inputs ?? [], after?.inputs ?? []]
-  if (sig.outputs.added.length > 0 || sig.outputs.removed.length > 0) {
-    const removed = renderStringList(sig.outputs.removed)
-    const added = renderStringList(sig.outputs.added)
-    rows.push(`- signature.outputs: ${inlineCode(removed)} → ${inlineCode(added)}`)
-  }
-  appendInlineRow(rows, "signature.outputs modified", sig.outputs.modified)
-  appendInlineRow(rows, "signature.throws added", sig.throws.added)
-  appendInlineRow(rows, "signature.throws removed", sig.throws.removed)
-  appendInlineRow(rows, "signature.throws modified", sig.throws.modified)
-  const inputs = bucketRows(sig.inputs, INPUTS, inputSides)
-  for (const bucket of BUCKETS) {
-    const count = sig.inputs[bucket].length
-    if (count === 0) continue
-    const rendered = inputs[bucket].length > 0 ? inputs[bucket].join(", ") : `${count} item(s)`
-    rows.push(`- signature.inputs ${bucket}: ${rendered}`)
-  }
-  if (sig.asyncChanged) {
-    rows.push(`- signature.async: ${flagOrNone(before, "async")} → ${flagOrNone(after, "async")}`)
-  }
-  if (sig.generatorChanged) {
-    rows.push(
-      `- signature.generator: ${flagOrNone(before, "generator")} → ${flagOrNone(after, "generator")}`,
-    )
-  }
-  if (sig.typeParametersChanged) {
-    rows.push(
-      `- signature.typeParameters: ${typeParametersOrNone(before)} → ${typeParametersOrNone(after)}`,
-    )
-  }
+  explaining(API, () => {
+    if (sig.outputs.added.length > 0 || sig.outputs.removed.length > 0) {
+      const removed = renderStringList(sig.outputs.removed)
+      const added = renderStringList(sig.outputs.added)
+      rows.push(`- signature.outputs: ${inlineCode(removed)} → ${inlineCode(added)}`)
+    }
+    appendInlineRow(rows, "signature.outputs modified", sig.outputs.modified)
+    appendInlineRow(rows, "signature.throws added", sig.throws.added)
+    appendInlineRow(rows, "signature.throws removed", sig.throws.removed)
+    appendInlineRow(rows, "signature.throws modified", sig.throws.modified)
+  })
+  explaining(API_AND_SYNTAX, () => {
+    const inputs = bucketRows(sig.inputs, INPUTS, [before?.inputs ?? [], after?.inputs ?? []])
+    for (const bucket of BUCKETS) {
+      const count = sig.inputs[bucket].length
+      if (count === 0) continue
+      const rendered = inputs[bucket].length > 0 ? inputs[bucket].join(", ") : `${count} item(s)`
+      rows.push(`- signature.inputs ${bucket}: ${rendered}`)
+    }
+  })
+  explaining(API, () => {
+    if (sig.asyncChanged) {
+      rows.push(`- signature.async: ${flagOrNone(before, "async")} → ${flagOrNone(after, "async")}`)
+    }
+    if (sig.generatorChanged) {
+      rows.push(
+        `- signature.generator: ${flagOrNone(before, "generator")} → ${flagOrNone(after, "generator")}`,
+      )
+    }
+    if (sig.typeParametersChanged) {
+      rows.push(
+        `- signature.typeParameters: ${typeParametersOrNone(before)} → ${typeParametersOrNone(after)}`,
+      )
+    }
+  })
 }
 
 /** A side with no signature never said whether it was async; `false` would claim it did. */
@@ -184,16 +255,65 @@ function appendArrayGroup<T>(
   elements: DeltaElements<T>,
   sides: Sides,
 ): void {
-  if (delta === undefined) return
-  const lines = bucketRows(delta, elements, sides)
-  for (const bucket of BUCKETS) {
+  appendBuckets(rows, label, arrayRows(delta, elements, sides), BUCKETS)
+}
+
+function arrayRows<T>(
+  delta: ArrayDelta | undefined,
+  elements: DeltaElements<T>,
+  sides: Sides,
+): BucketRows | null {
+  return delta === undefined ? null : bucketRows(delta, elements, sides)
+}
+
+function appendBuckets(
+  rows: string[],
+  label: string,
+  lines: BucketRows | null,
+  buckets: readonly Bucket[],
+): void {
+  if (lines === null) return
+  for (const bucket of buckets) {
     if (lines[bucket].length === 0) continue
     rows.push(`- ${label} ${bucket}:`)
     for (const line of lines[bucket]) rows.push(`  - ${line}`)
   }
 }
 
+/**
+ * The effects rows explain what the logic fingerprint reads of the effects where it differs: the
+ * targets of those detected in the body, in call order, which the syntax string writes too, then
+ * the other propagated targets, each once. An id, a plugin, a confidence or a source is read by
+ * neither.
+ */
+function effectAxes(
+  before: readonly Effect[],
+  after: readonly Effect[],
+): readonly FingerprintAxis[] {
+  const [was, now] = [localTargets(before), localTargets(after)]
+  if (!sameStrings(was, now)) return LOGIC_AND_SYNTAX
+  return sameStrings(propagatedTargets(before, was), propagatedTargets(after, now))
+    ? NO_AXIS
+    : ["logic"]
+}
+
+function localTargets(effects: readonly Effect[]): string[] {
+  return effects.filter((effect) => effect.propagated !== true).map((effect) => effect.target)
+}
+
+function propagatedTargets(effects: readonly Effect[], local: readonly string[]): string[] {
+  const own = new Set(local)
+  const propagated = effects.flatMap((effect) =>
+    effect.propagated === true && !own.has(effect.target) ? [effect.target] : [],
+  )
+  return [...new Set(propagated)].sort(compareStrings)
+}
+
 const BUCKETS = ["added", "removed", "modified"] as const
+
+type Bucket = (typeof BUCKETS)[number]
+
+type BucketRows = Record<Bucket, string[]>
 
 /** One array as the base and the head Symbol hold it. */
 type Sides = readonly [before: readonly unknown[], after: readonly unknown[]]
@@ -222,11 +342,7 @@ interface DeltaElements<T> {
   modifiedRow?(item: T, show: (part: Part<T>) => string): string
 }
 
-function bucketRows<T>(
-  delta: ArrayDelta,
-  elements: DeltaElements<T>,
-  sides: Sides,
-): Record<(typeof BUCKETS)[number], string[]> {
+function bucketRows<T>(delta: ArrayDelta, elements: DeltaElements<T>, sides: Sides): BucketRows {
   const plain = (item: T) => elements.row(item, (part) => part.text(item))
   const modifiedRow = elements.modifiedRow ?? elements.row
   const bases = delta.modified.length === 0 ? [] : modifiedBases(delta, elements, sides)

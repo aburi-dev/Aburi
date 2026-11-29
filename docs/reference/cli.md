@@ -278,8 +278,9 @@ produces a report GitHub refuses outright — the review that needed it most get
 Sections are kept most important first, each at its smallest — a section of whole symbols as one
 name-and-location line per symbol — and a section is dropped only when it cannot fit even beside
 every more important one cut that far. The name lists then get their full entries back, from the
-top, as far as the budget allows. The report says at the top which sections are short and which
-went:
+top, as far as the budget allows, and a list too long to fit even as names lists as many of them
+as the room left holds, then counts the rest (`- … and <n> more`). The report says at the top which
+sections are short, which were cut short and which went:
 
 ```
 > ⚠ **2 sections were omitted** to keep this report within 65507 bytes: 💧 Dropped changes, 🎨 Syntax-only changes. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
@@ -354,7 +355,7 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | Clause | Matches |
 |---|---|
 | `added` `removed` `changed` `moved` `moved+changed` `dropped-toggled` `unknown` | Symbols with that status. `removed` leaves out a removed duplicate. |
-| `removed:duplicate` | Removed duplicates: removals whose head revision holds a symbol of the same kind with the same body, as deduplicating two identical helpers into one leaves the other removed. A body with nothing to compare (only calls, or a literal returned) and a symbol a framework plugin classified (a route handler, a React component) are never duplicates. `removed,removed:duplicate` trips on every removal; a threshold on `removed` counts only the removals that are not duplicates. |
+| `removed:duplicate` | Removed duplicates: removals whose head revision holds a symbol of the same kind with the same body, as deduplicating two identical helpers into one leaves the other removed. A body with nothing to compare (only calls, or a literal returned) and a symbol a framework plugin classified (a route handler, a React component) are never duplicates. Neither is a removal from your own code whose body survives only in a test file or a generated file; a test helper or generated code still counts as a duplicate of a copy in your own code or in a file of its kind. `removed,removed:duplicate` trips on every removal; a threshold on `removed` counts only the removals that are not duplicates. |
 | `dropped-toggled:to-dropped` `dropped-toggled:to-kept` | One direction of a boilerplate toggle. |
 | `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. |
 

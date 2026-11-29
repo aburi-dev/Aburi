@@ -182,7 +182,7 @@
             { "$ref": "#/$defs/SymbolId" },
             { "type": "null" }
           ],
-          "description": "The id of the head Symbol, paired or not, with this one's kind, logic fingerprint and syntax fingerprint, when that logic names something and this Symbol has no `extKind`; the closest name when several qualify, ties to the lower id. Null otherwise. Optional only so a diff written before the field existed stays valid; a current writer always emits it, null included, because a writer that predates it reported every removal bare, duplicate or not, so absence cannot mean \"not a duplicate\"."
+          "description": "The id of the head Symbol, paired or not, with this one's kind, logic fingerprint and syntax fingerprint, when that logic names something and this Symbol has no `extKind`, and that Symbol is in authored code (neither `inTestFile` nor `inGeneratedFile`) or carries the same two marks as this one, so a removal from authored code never names a copy only a test or generated file keeps; the closest name when several qualify, ties to the lower id. Null otherwise. Optional only so a diff written before the field existed stays valid; a current writer always emits it, null included, because a writer that predates it reported every removal bare, duplicate or not, so absence cannot mean \"not a duplicate\"."
         }
       }
     },

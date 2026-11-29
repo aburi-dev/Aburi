@@ -15,6 +15,26 @@ function helper(file: string, name: string, overrides: Partial<IRSymbol> = {}): 
   })
 }
 
+/** A file and the marks a scan gives its Symbols: a generated file's come from its opening comment. */
+interface Origin {
+  readonly file: string
+  readonly marks: Pick<IRSymbol, "inTestFile" | "inGeneratedFile">
+}
+
+const AUTHORED: Origin = { file: "src/money.ts", marks: {} }
+const TEST: Origin = { file: "test/money.test.ts", marks: { inTestFile: true } }
+const OTHER_TEST: Origin = { file: "test/fixtures.test.ts", marks: { inTestFile: true } }
+const GENERATED: Origin = { file: "src/api/money.ts", marks: { inGeneratedFile: true } }
+const OTHER_GENERATED: Origin = { file: "src/api/billing.ts", marks: { inGeneratedFile: true } }
+const GENERATED_TEST: Origin = {
+  file: "test/generated/money.test.ts",
+  marks: { inTestFile: true, inGeneratedFile: true },
+}
+const OTHER_GENERATED_TEST: Origin = {
+  file: "test/generated/billing.test.ts",
+  marks: { inTestFile: true, inGeneratedFile: true },
+}
+
 function removal(base: readonly IRSymbol[], head: readonly IRSymbol[]) {
   const diff = diffSymbols(base, head)
   return { entry: soleChange(diff.symbols, "removed"), summary: diff.summary }
@@ -53,6 +73,27 @@ describe("a removed duplicate of a head Symbol", () => {
       diff.symbols.find((change) => change.status === "removed" && change.symbol.id === removedId),
     ).toMatchObject({ duplicateOf: survivor })
     expect(diff.summary).toMatchObject({ removed, removedDuplicates: removed })
+  })
+
+  it.each([
+    ["a test helper kept in authored code", TEST, AUTHORED],
+    ["a test helper kept in another test file", TEST, OTHER_TEST],
+    ["generated code kept in authored code", GENERATED, AUTHORED],
+    ["generated code kept in another generated file", GENERATED, OTHER_GENERATED],
+    ["a generated test file's helper kept in another one", GENERATED_TEST, OTHER_GENERATED_TEST],
+  ])("names the survivor for %s", (_, removed, survivor) => {
+    const twin = helper(survivor.file, "roundCents", survivor.marks)
+    const { entry } = removal([helper(removed.file, "roundCents", removed.marks), twin], [twin])
+    expect(entry.duplicateOf).toBe(`ts:${survivor.file}#roundCents`)
+  })
+
+  it("names an authored survivor for authored code over a closer name in a test file", () => {
+    const twins = [
+      helper("test/money.test.ts", "roundCents", { inTestFile: true }),
+      helper("src/math.ts", "roundToCents"),
+    ]
+    const { entry } = removal([helper("src/money.ts", "roundCents"), ...twins], twins)
+    expect(entry.duplicateOf).toBe("ts:src/math.ts#roundToCents")
   })
 
   it("names the head Symbol whose name is closest when several hold the body", () => {
@@ -95,6 +136,19 @@ describe("a removed Symbol that duplicates nothing on the head side", () => {
       [route("app/v1/route.ts"), route("app/v2/route.ts")],
       [route("app/v2/route.ts")],
     )
+    expect(entry.duplicateOf).toBeNull()
+  })
+
+  it.each([
+    ["authored code kept only in a test file", AUTHORED, TEST],
+    ["authored code kept only in a generated file", AUTHORED, GENERATED],
+    ["a test helper kept only in a generated file", TEST, GENERATED],
+    ["generated code kept only in a test file", GENERATED, TEST],
+    ["a test helper kept only in a generated test file", TEST, GENERATED_TEST],
+    ["a generated test file's helper kept only in a plain test file", GENERATED_TEST, TEST],
+  ])("is bare for %s", (_, removed, survivor) => {
+    const twin = helper(survivor.file, "roundCents", survivor.marks)
+    const { entry } = removal([helper(removed.file, "roundCents", removed.marks), twin], [twin])
     expect(entry.duplicateOf).toBeNull()
   })
 

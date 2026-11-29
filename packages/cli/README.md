@@ -55,9 +55,10 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 `aburi diff --max-bytes <n>` caps `diff.md` at n UTF-8 bytes, least-important-first: sections are
 kept most important first at their smallest — a section of whole symbols as one name-and-location
 line per symbol — and one is dropped only when it cannot fit even beside every more important one
-cut that far; the lists then get their full entries back from the top as the budget allows. A
-note under the Summary names both kinds — a byte cut would leave a `<details>` block or a code
-fence open. It exists because a GitHub comment body cannot exceed
+cut that far; the lists then get their full entries back from the top as the budget allows, and a
+list too long to fit even as names keeps as many of them as the room left holds and counts the
+rest. A note under the Summary names each kind — a byte cut would leave a `<details>` block or a
+code fence open. It exists because a GitHub comment body cannot exceed
 65536 bytes and the report is written to be pasted into one: at roughly 210 bytes per symbol, a
 few hundred added symbols is enough to be refused. `diff.json` is never capped, and when the cap
 changed the report the uncapped Markdown is written beside it as `diff.full.md`.
@@ -72,6 +73,7 @@ an empty clause (`added,`, `added,,removed`).
 - Status tokens: `added`, `removed`, `changed`, `moved`, `moved+changed`, `dropped-toggled`, `unknown`.
   `removed` leaves out a removed duplicate: a removal whose head revision holds a Symbol of its
   kind with the same body, when that body names something and no framework plugin classified it.
+  A copy kept only in a test or generated file makes no removal from authored code a duplicate.
 - Subtypes: `dropped-toggled:to-dropped`, `dropped-toggled:to-kept`, and `removed:duplicate` for the
   removed duplicates `removed` leaves out. A `removed` clause with no `removed:duplicate` beside it
   names those it left out on stderr.
