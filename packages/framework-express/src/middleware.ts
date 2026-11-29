@@ -1,20 +1,33 @@
-import { asSyntaxNode, type SyntaxNode, unwrapValue, writtenChildren } from "@aburi/core"
-import { isPathLiteral } from "./ast-helpers"
+import {
+  asSyntaxNode,
+  type CalleeName,
+  calleeName,
+  type SyntaxNode,
+  unwrapValue,
+  writtenChildren,
+} from "@aburi/core"
+import { isFunctionLike, isPathLiteral } from "./ast-helpers"
 
 export const EXPRESS_MIDDLEWARE_METHOD = "use"
 
 export const ERROR_MIDDLEWARE_ARITY = 4
 export const REGULAR_HANDLER_ARITY = 3
 
+/** What `.use(path, x)` hands Express as `x`, read through its wrappers. */
+export type MountedArgument =
+  | { readonly kind: "name"; readonly name: string }
+  | { readonly kind: "call"; readonly callee: CalleeName | null }
+
 export interface UseArgumentShape {
   readonly hasErrorHandler: boolean
   readonly hasRegularHandler: boolean
   readonly firstArgIsPathLiteral: boolean
-  readonly secondArgIsIdentifier: boolean
   readonly argCount: number
   readonly hasIdentifierArg: boolean
-  /** A call handed over, as a middleware factory's is: `cors()`, `express.json()`. */
+  /** Some argument is a call, as a middleware factory's result is (`cors()`, `express.json()`). */
   readonly hasCallArg: boolean
+  /** The second of exactly two arguments after a path literal, when it is a name or a call. */
+  readonly mounted: MountedArgument | null
 }
 
 export function analyzeUseArguments(callExpression: unknown): UseArgumentShape | null {
@@ -43,17 +56,24 @@ export function analyzeUseArguments(callExpression: unknown): UseArgumentShape |
     else if (arg.type === "call_expression") hasCallArg = true
   }
 
-  const first = argChildren[0]
-  const second = argChildren[1]
+  const [first, second] = argChildren
+  const firstArgIsPathLiteral = first !== undefined && isPathLiteral(first)
+  const mountsSecond = firstArgIsPathLiteral && argChildren.length === 2 && second !== undefined
   return {
     hasErrorHandler,
     hasRegularHandler,
-    firstArgIsPathLiteral: first !== undefined && isPathLiteral(first),
-    secondArgIsIdentifier: second !== undefined && isIdentifier(unwrapValue(second)),
+    firstArgIsPathLiteral,
     argCount: argChildren.length,
     hasIdentifierArg,
     hasCallArg,
+    mounted: mountsSecond ? mountedArgument(unwrapValue(second)) : null,
   }
+}
+
+function mountedArgument(value: SyntaxNode): MountedArgument | null {
+  if (isIdentifier(value)) return { kind: "name", name: value.text }
+  if (value.type === "call_expression") return { kind: "call", callee: calleeName(value) }
+  return null
 }
 
 function findArguments(callExpression: SyntaxNode): SyntaxNode | null {
@@ -63,11 +83,6 @@ function findArguments(callExpression: SyntaxNode): SyntaxNode | null {
     if (child !== null && child.type === "arguments") return child
   }
   return null
-}
-
-// Express calls a handler and never iterates what it returns, so a generator is not one here.
-function isFunctionLike(node: SyntaxNode): boolean {
-  return node.type === "arrow_function" || node.type === "function_expression"
 }
 
 function functionArity(fn: SyntaxNode): number {

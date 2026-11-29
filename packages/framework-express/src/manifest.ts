@@ -36,7 +36,7 @@ const EXT_KIND_ENTRIES: ExpressExtKindEntry[] = [
     id: "framework:express:mount",
     baseKind: "call",
     description:
-      "Sub-router mount point — a module-level `receiver.use(pathLiteral, subRouter)` call whose second argument is an identifier the module does not declare as a function; `high` only for a Router the module declares.",
+      "Sub-router mount point — a module-level `receiver.use(pathLiteral, x)` call where `x` is a name the module does not declare as a function, a Router factory's call, or a `require(…)`; `high` only for a Router the module binds or makes.",
   },
 ]
 

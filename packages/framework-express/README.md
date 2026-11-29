@@ -12,21 +12,28 @@ Recognised shapes:
 | `const r = Router()` / `const r = express.Router()` | `framework:express:router` | Router factory call bound to that const's own declarator; in `const a = 1, r = Router()` only `r` |
 | `app.get('/users', h)` / `router.post(…)` | `framework:express:route` | member call whose leaf is `get`/`post`/`put`/`patch`/`delete`/`options`/`head`/`all` and handed a handler after its path |
 | `app.use((req, res, next) => …)` | `framework:express:middleware` | `.use(…)` with an arity-3 inline handler |
-| `app.use(logger)` | `framework:express:middleware` | `.use(…)` with an out-of-scope identifier argument (confidence: `medium`) |
+| `app.use(logger)` | `framework:express:middleware` | `.use(…)` handed an identifier (confidence: `medium`) |
 | `app.use(cors())` / `app.use(express.json())` | `framework:express:middleware` | `.use(…)` handed a call, as a middleware factory's result is (confidence: `medium`) |
 | `app.use((err, req, res, next) => …)` | `framework:express:error-middleware` | `.use(…)` with an arity-4 handler |
-| `app.use('/api', router)` | `framework:express:mount` | `.use(pathLiteral, identifier)` two-arg shape, the identifier not a function the module declares |
+| `app.use('/api', router)` / `app.use('/api', express.Router())` / `app.use('/users', require('./users'))` | `framework:express:mount` | `.use(pathLiteral, x)` two-arg shape, `x` a name the module does not declare as a function, a Router factory's call, or a `require(…)` |
 
-Priorities inside `.use(...)` are first-match-wins in the order above: an
-arity-4 handler always wins over any other shape, then the two-arg
-`(path, identifier)` mount pattern, then plain middleware.
+Inside `.use(...)` an arity-4 handler wins over any other shape; then the
+two-arg `(path, x)` mount, unless `x` is a name the module declares as a
+function or a call to anything but a Router factory or `require`; then
+middleware, tagged by the first of `arity-3`, `identifier-arg` and
+`factory-call` its arguments show (`app.use(cors(), logger)` is
+`identifier-arg`).
 
-A mount hands Express a name the syntax cannot tell a Router from middleware by.
-It is `high` only when the module binds that name to a Router itself, at its top
-level (`const api = express.Router()`, exported or not), and the file imports
-Express; a name it imports (`app.use("/admin", requireAdmin)`) is a mount at
-`medium`, and a name it declares as a function (`function audit(req, res, next)`,
-or a const holding an arrow or a function expression) is middleware.
+Express takes a Router and a middleware function alike in `.use(path, x)`, so
+the name alone does not say which. A mount is `high` only when the file imports
+Express and `x` is a Router the module binds at its top level
+(`const api = express.Router()`, exported or not, with `const`, `let` or `var`)
+or a Router factory's call (`express.Router()`). A name the module declares as a
+function, or binds to an arrow or a function expression, is middleware. Any
+other name (one it imports, `const api = createApiRouter()`, a sub-app
+`const v1 = express()`, a class or a global) and a `require(…)` are a mount at
+`medium`. Any other call (`express.static("public")`, `rateLimit(…)`) is
+middleware, as a factory's result is.
 
 A route method's name is shared vocabulary (`map.delete(key)`,
 `settings.get("port")`, Express's own settings getter `app.get("env")`), so a
@@ -116,7 +123,9 @@ Confidence is `high` when the file imports the `express` package or one of its
 subpaths (or reaches Express via CommonJS `require('express')`) and `medium`
 otherwise — the classification survives so the workspace projection still
 surfaces the shape, but consumers can treat medium-confidence rows as
-candidates for review. The import is read from the file's parsed import list,
+candidates for review. A shape the syntax cannot confirm is `medium` even then:
+middleware handed a name or a call, which is not arity-checked, and a mount of a
+name the module does not bind to a Router, or of a `require(…)`. The import is read from the file's parsed import list,
 so the line breaks it is written with do not matter and a commented-out import
 does not count. The list holds a CommonJS `require("express")` too. When it
 names no `express`, the source is read as tokens, with comments skipped and

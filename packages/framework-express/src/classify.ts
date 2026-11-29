@@ -1,11 +1,4 @@
-import {
-  asSyntaxNode,
-  calleeName,
-  referenceCalls,
-  type SyntaxNode,
-  unwrapValue,
-  writtenChildren,
-} from "@aburi/core"
+import { asSyntaxNode, calleeName, referenceCalls, type SyntaxNode } from "@aburi/core"
 import type {
   Confidence,
   FrameworkCall,
@@ -17,14 +10,19 @@ import type {
 import type { ExpressExtKind } from "./ext-kinds"
 import { EXPRESS_DERIVED_BY_PREFIX } from "./ext-kinds"
 import { hasExpressImport } from "./imports"
-import { analyzeUseArguments, EXPRESS_MIDDLEWARE_METHOD, type UseArgumentShape } from "./middleware"
+import {
+  analyzeUseArguments,
+  EXPRESS_MIDDLEWARE_METHOD,
+  type MountedArgument,
+  type UseArgumentShape,
+} from "./middleware"
 import {
   type Registration,
   registersRoute,
   registrationMiddleware,
   registrationsOf,
 } from "./registration-middleware"
-import { extractRouterCall, moduleBindings } from "./router"
+import { EXPRESS_ROUTER_FACTORIES, extractRouterCall, moduleBindings } from "./router"
 import { hasRouteArguments, isRouteMethod } from "./routes"
 
 /** `extKind` narrowed to the plugin's own union so a typo fails to compile. */
@@ -144,15 +142,12 @@ function classifyUseCall(
     }
   }
 
-  const mounted = isMountShape(shape) ? mountedName(call) : null
-  const bindings = mounted === null ? null : moduleBindings(call)
-  if (mounted !== null && bindings !== null && !bindings.functions.has(mounted)) {
-    // A name the module does not bind to a Router may be any middleware: imported, it is unread.
-    const declaredRouter = bindings.routers.has(mounted)
+  const mount = isMountShape(shape) ? mountOf(shape.mounted, call, importAnchored) : null
+  if (mount !== null) {
     return {
       extKind: "framework:express:mount",
-      derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:mount:${name};router-identifier`,
-      confidence: declaredRouter && importAnchored ? "high" : "medium",
+      derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:mount:${name};${mount.tag}`,
+      confidence: mount.confidence,
     }
   }
 
@@ -162,7 +157,7 @@ function classifyUseCall(
       : shape.hasIdentifierArg
         ? "identifier-arg"
         : "factory-call"
-    // A name or a factory's result cannot be arity-checked here, so it is capped at medium.
+    // A name or a call's result is not arity-checked, so it is capped at medium.
     const confidence: Confidence = shape.hasRegularHandler && importAnchored ? "high" : "medium"
     return {
       extKind: "framework:express:middleware",
@@ -174,17 +169,38 @@ function classifyUseCall(
   return null
 }
 
-function mountedName(call: SyntaxNode): string | null {
-  const second = writtenChildren(call.childForFieldName("arguments"))[1]
-  return second === undefined ? null : unwrapValue(second).text
+function isMountShape(
+  shape: UseArgumentShape,
+): shape is UseArgumentShape & { readonly mounted: MountedArgument } {
+  return shape.mounted !== null
 }
 
-function isMountShape(shape: UseArgumentShape): boolean {
-  return (
-    shape.argCount === 2 &&
-    shape.firstArgIsPathLiteral &&
-    shape.secondArgIsIdentifier &&
-    !shape.hasRegularHandler &&
-    !shape.hasErrorHandler
-  )
+interface Mount {
+  tag: "router-identifier" | "router-call" | "require-call"
+  confidence: Confidence
+}
+
+function mountOf(
+  mounted: MountedArgument,
+  call: SyntaxNode,
+  importAnchored: boolean,
+): Mount | null {
+  if (mounted.kind === "call") {
+    const { callee } = mounted
+    if (callee === null) return null
+    if (EXPRESS_ROUTER_FACTORIES.has(callee.leaf)) {
+      return { tag: "router-call", confidence: importAnchored ? "high" : "medium" }
+    }
+    // What a required module exports is not read, any more than an imported name's declaration.
+    return callee.name === "require" ? { tag: "require-call", confidence: "medium" } : null
+  }
+  // A function the module writes is middleware; only a Router it binds proves a mount, and an
+  // imported name's declaration is not read.
+  const bindings = moduleBindings(call)
+  if (bindings.functions.has(mounted.name)) return null
+  const declaredRouter = bindings.routers.has(mounted.name)
+  return {
+    tag: "router-identifier",
+    confidence: declaredRouter && importAnchored ? "high" : "medium",
+  }
 }

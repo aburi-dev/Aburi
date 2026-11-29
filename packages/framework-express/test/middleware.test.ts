@@ -31,6 +31,8 @@ describe("analyzeUseArguments", () => {
       hasRegularHandler: false,
       hasErrorHandler: false,
       hasIdentifierArg: false,
+      hasCallArg: false,
+      mounted: null,
       ...flags,
     })
   })
@@ -42,11 +44,34 @@ describe("analyzeUseArguments", () => {
       hasErrorHandler: false,
       hasRegularHandler: false,
       firstArgIsPathLiteral: true,
-      secondArgIsIdentifier: true,
       argCount: 2,
       hasIdentifierArg: true,
       hasCallArg: false,
+      mounted: { kind: "name", name: "router" },
     })
+  })
+
+  it.each([
+    [
+      "a name behind an assertion",
+      "app.use('/api', router as Router)",
+      { kind: "name", name: "router" },
+    ],
+    [
+      "a Router factory's call",
+      "app.use('/api', express.Router())",
+      { kind: "call", callee: { name: "express.Router", leaf: "Router" } },
+    ],
+    [
+      "a required module",
+      "app.use('/users', require('./routes/users'))",
+      { kind: "call", callee: { name: "require", leaf: "require" } },
+    ],
+    ["an inline handler", "app.use('/api', (req, res, next) => next())", null],
+    ["a name with no path before it", "app.use(router)", null],
+    ["a name after middleware", "app.use('/api', auth, router)", null],
+  ])("reads what %s hands a mount", async (_label, line, mounted) => {
+    expect(analyzeUseArguments((await useCall(line)).fullNode)?.mounted).toEqual(mounted)
   })
 
   it.each([
