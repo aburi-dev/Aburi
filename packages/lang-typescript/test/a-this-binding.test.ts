@@ -61,6 +61,14 @@ describe("a call through `this` or `super` records what `this` is where it is wr
       "this.repo.save",
       "instance",
     ],
+    ["a non-null this", classOf("  m() { this!.make() }"), "C.m", "this!.make", "instance"],
+    [
+      "a static method's non-null this",
+      classOf("  static m() { this!.make() }"),
+      "C::m",
+      "this!.make",
+      "class",
+    ],
   ])("as the class or an instance in %s", async (_label, source, id, target, binding) => {
     expect(await thisBindingOf(source, id, target)).toBe(binding)
   })
@@ -92,12 +100,6 @@ describe("a call through `this` or `super` records what `this` is where it is wr
     ],
     ["an object literal's method", "export const o = { m() { this.make() } }", "o.m", "this.make"],
     ["a call through a name", classOf("  m() { repo.save() }"), "C.m", "repo.save"],
-    [
-      "a non-null this, whose target keeps the `!`",
-      classOf("  m() { this!.make() }"),
-      "C.m",
-      "this!.make",
-    ],
   ])("as nothing in %s", async (_label, source, id, target) => {
     expect(await thisBindingOf(source, id, target)).toBeUndefined()
   })
