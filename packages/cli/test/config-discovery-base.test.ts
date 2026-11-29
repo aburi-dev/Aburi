@@ -1,5 +1,5 @@
 import { resolve } from "node:path"
-import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
+import { errorFrom, initRepository, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { CliError, runScan } from "../src"
 import { runCliIn } from "./run-cli"
@@ -56,7 +56,7 @@ describe("aburi scan — which config it reads", () => {
   })
 })
 
-describe("aburi scan — a config below the workspace root", () => {
+describe("aburi scan — a config away from the workspace root", () => {
   it("scans the whole workspace, not just the package the config sits in", async () => {
     const app = await monorepo()
     await writeConfig(app, TYPESCRIPT)
@@ -88,12 +88,24 @@ describe("aburi scan — a config below the workspace root", () => {
     )
   })
 
+  it("says a config kept in the directory above the workspace is outside the root, not below it", async () => {
+    const repository = resolve(workspace.root, "repo")
+    const app = await writeMonorepo(repository)
+    await initRepository(repository)
+    await writeConfig(workspace.root, TYPESCRIPT)
+    const shared = resolve(workspace.root, "aburi.json")
+
+    const { stderr } = await runCliIn(app, ["scan", "--format", "json", "--config", shared])
+
+    expect(stderr).toContain(`Config ${shared} is outside the workspace root ${repository}.`)
+  })
+
   it("stays quiet when the config sits at the root", async () => {
     const app = await monorepo()
     await writeConfig(workspace.root, TYPESCRIPT)
 
     const { stderr } = await runCliIn(app, ["scan", "--format", "json"])
 
-    expect(stderr).not.toContain("sits below the workspace root")
+    expect(stderr).not.toContain("the workspace root")
   })
 })

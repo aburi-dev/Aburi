@@ -9,7 +9,7 @@ import {
   type UnresolvedDeclaration,
 } from "@aburi/core"
 import { CONFIG_SCHEMA_URL, type Config } from "@aburi/types"
-import { CliError, errorMessage } from "../errors"
+import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import { pathKind } from "../fs-probe"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
@@ -20,7 +20,7 @@ import {
 } from "../plugin-catalog"
 import { workspacePackageUrl } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
-import { isUnreadableTree } from "./scan-components"
+import { componentSearchFailure } from "./scan-components"
 
 const CONFIG_ARTEFACT = "the config"
 
@@ -72,7 +72,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   const { respectGitignore } = options
   const managers = await detectManagers(workspaceRoot, { respectGitignore }).catch(
     (error: unknown) => {
-      throw isUnreadableTree(error) ? detectionFailure(error) : error
+      throw detectionFailure(error)
     },
   )
   const { components, dependencyNames } = await detectComponents({
@@ -250,11 +250,7 @@ function renderConfig(input: RenderedConfigInput): string {
 }
 
 function detectionFailure(error: unknown): CliError {
-  return new CliError(
-    `Failed to detect components: ${errorMessage(error)}${gitignoreEscapeHatch(error)}`,
-    isUnreadableTree(error) ? "runtime-error" : "config-error",
-    { cause: error },
-  )
+  return componentSearchFailure("detect", error, gitignoreEscapeHatch(error))
 }
 
 function gitignoreEscapeHatch(error: unknown): string {

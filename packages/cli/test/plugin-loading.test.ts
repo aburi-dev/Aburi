@@ -87,6 +87,50 @@ describe("loadPlugins — finding the plugin in a module", () => {
     expect(loaded.effects).toEqual([FAKE_EFFECTS_PLUGIN])
   })
 
+  it("refuses two entries that load different modules under one manifest, naming both", async () => {
+    const patched = { ...FAKE_LANGUAGE_PLUGIN }
+    const modules: Record<string, unknown> = {
+      "@aburi/lang-fake": { plugin: FAKE_LANGUAGE_PLUGIN },
+      "./patched/lang-fake.mjs": { plugin: patched },
+    }
+
+    const error = await errorFrom(CliError, () =>
+      loadPlugins({
+        config: { languages: ["lang-fake", "./patched/lang-fake.mjs"] },
+        workspaceRoot: "/tmp",
+        importModule: async (specifier) =>
+          modules[specifier.startsWith("file:") ? "./patched/lang-fake.mjs" : specifier],
+      }),
+    )
+
+    expect([error.code, error.message]).toEqual([
+      "plugin-error",
+      `Plugin "./patched/lang-fake.mjs" cannot be registered: it loads other code than "lang-fake" under the same manifest, "${LANG_MANIFEST.name}" ${LANG_MANIFEST.version}. List the one to run.`,
+    ])
+  })
+
+  it("loads a plugin listed twice once, under the entry that loaded it first", async () => {
+    const modules: Record<string, unknown> = {
+      "@aburi/lang-fake": { plugin: FAKE_LANGUAGE_PLUGIN },
+      "@aburi/effects-fake": { plugin: FAKE_EFFECTS_PLUGIN },
+    }
+    const loaded = await loadPlugins({
+      config: {
+        languages: ["lang-fake", "@aburi/lang-fake"],
+        effects: ["@aburi/effects-fake", "effects-fake"],
+      },
+      workspaceRoot: "/tmp",
+      importModule: async (specifier) => modules[specifier],
+    })
+
+    expect(loaded.languages).toEqual([FAKE_LANGUAGE_PLUGIN])
+    expect(loaded.effects).toEqual([FAKE_EFFECTS_PLUGIN])
+    expect([...loaded.listedIn]).toEqual([
+      ["lang-fake", { field: "languages", ref: "lang-fake" }],
+      ["effects-fake", { field: "effects", ref: "@aburi/effects-fake" }],
+    ])
+  })
+
   it.each<[string, Config, () => Promise<unknown>, string]>([
     [
       "a module that fails to import",
@@ -113,6 +157,12 @@ describe("loadPlugins — finding the plugin in a module", () => {
       { effects: ["lang-fake"] },
       async () => ({ plugin: FAKE_LANGUAGE_PLUGIN }),
       'Plugin "lang-fake" is listed under effects but its manifest declares type "lang".',
+    ],
+    [
+      "a plugin listed again under a field its type disagrees with",
+      { languages: ["lang-fake"], effects: ["@aburi/lang-fake"] },
+      async () => ({ plugin: FAKE_LANGUAGE_PLUGIN }),
+      'Plugin "@aburi/lang-fake" is listed under effects but its manifest declares type "lang".',
     ],
   ])("reports %s as the plugin's fault", async (_, config, importModule, says) => {
     const error = await errorFrom(CliError, () =>
