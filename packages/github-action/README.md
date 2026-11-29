@@ -44,8 +44,8 @@ jobs:
 `fetch-depth: 0` is required so `aburi diff` can resolve the base ref locally, and so the
 action can find that base from the commit checked out. `cli: workspace` runs the
 `@aburi/cli` your project installed, beside the plugins a config from `aburi init` names by
-package; the default, `cli: dlx`, needs no install step but cannot load those
-([Choosing `cli`](#choosing-cli)).
+package; the default, `cli: dlx`, fetches the CLI and loads those plugins only once the
+workspace is installed ([Choosing `cli`](#choosing-cli)).
 
 ## Pinning
 
