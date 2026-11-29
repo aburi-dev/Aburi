@@ -118,7 +118,7 @@ describe("scan — an Express app", () => {
       "framework:express:middleware high framework:express:middleware:app.use arity-3",
       "framework:express:middleware medium framework:express:middleware:app.use identifier-arg",
       "framework:express:mount high framework:express:mount:app.use router-identifier",
-      "framework:express:mount high framework:express:mount:app.use router-identifier",
+      "framework:express:mount medium framework:express:mount:app.use router-identifier",
       "framework:express:router high framework:express:router:express.Router",
     ])
   })
@@ -132,6 +132,7 @@ describe("scan — an Express app", () => {
         `app.get('/', h)`,
         `app.use((req, res, next) => next())`,
         `app.use('/api', router)`,
+        `app.use('/v1', Router())`,
       ].join("\n"),
     )
 
@@ -139,6 +140,7 @@ describe("scan — an Express app", () => {
 
     expect(classifiedIn(ir, "src/mystery.ts")).toEqual([
       "framework:express:middleware medium framework:express:middleware:app.use arity-3",
+      "framework:express:mount medium framework:express:mount:app.use router-call",
       "framework:express:mount medium framework:express:mount:app.use router-identifier",
       "framework:express:route medium framework:express:route:app.get",
       "framework:express:router medium framework:express:router:Router",
@@ -276,6 +278,12 @@ describe("scan — a route method name is not a route", () => {
       `app.get("/auth/google", passport.authenticate("google", { scope: ["profile"] }))`,
       "app.get",
     ],
+    [
+      "a preflight a middleware factory answers",
+      `app.options("/users/:id", cors())`,
+      "app.options",
+    ],
+    ["a HEAD handler", `app.head("/health", (req, res) => res.end())`, "app.head"],
   ])("classifies a route with %s", async (_label, line, receiverAndMethod) => {
     expect(await callIn(inExpressApp(line))).toBe(
       `framework:express:route high framework:express:route:${receiverAndMethod}`,
@@ -297,7 +305,7 @@ describe("scan — a .use argument behind a wrapper", () => {
     ],
     [
       "a router cast to its type",
-      `app.use("/api", apiRouter as Router)`,
+      `const apiRouter = express.Router()\napp.use("/api", apiRouter as Router)`,
       "framework:express:mount high framework:express:mount:app.use router-identifier",
     ],
   ])("classifies %s as the bare argument is", async (_label, line, expected) => {
@@ -355,8 +363,8 @@ describe("scan — a call's derivedBy", () => {
     ],
     [
       "a mount wrapped over two lines",
-      `app\n  .use("/api", adminRouter)`,
-      `app.use("/api", adminRouter)`,
+      `const adminRouter = express.Router()\napp\n  .use("/api", adminRouter)`,
+      `const adminRouter = express.Router()\napp.use("/api", adminRouter)`,
       "framework:express:mount high framework:express:mount:app.use router-identifier",
     ],
     [
@@ -373,7 +381,7 @@ describe("scan — a call's derivedBy", () => {
   it.each([
     [
       "a mount chained after middleware",
-      `app.use(cors()).use("/api", adminRouter)`,
+      `const adminRouter = express.Router()\napp.use(cors()).use("/api", adminRouter)`,
       "framework:express:mount high framework:express:mount:app.use router-identifier",
     ],
     [
@@ -411,6 +419,11 @@ describe("scan — a call's derivedBy", () => {
       "routes at their own paths",
       `app.get("/a", requireUser, listA).post("/b", createB)`,
       ["app.post", "app.get"],
+    ],
+    [
+      "a method behind a preflight",
+      `app.route("/users/:id").get(requireAdmin, getUser).options(cors())`,
+      ["app.options", "app.get"],
     ],
   ])(
     "names every method a chain of %s registers, the one the Symbol is named after first",
@@ -516,6 +529,11 @@ describe("scan — the middleware a registration hands its handler to", () => {
       "a mark for a chain whose all takes its handler alone",
       `app.route("/users").all(listUsers)`,
       ["all:"],
+    ],
+    [
+      "a mark for a preflight ending a chain, which takes its handler alone",
+      `app.route("/users/:id").get(requireAdmin, getUser).options(cors())`,
+      ["get:requireAdmin", "options:"],
     ],
     [
       "each route a statement registers at its own path, with the method it guards",
@@ -691,5 +709,84 @@ describe("scan — the handlers a registration names, as calls", () => {
       ["requireAdmin", "ts:src/guards.ts#requireAdmin"],
       ["listUsers", "ts:src/users.ts#listUsers"],
     ])
+  })
+})
+
+describe("scan — what a use hands over", () => {
+  const mount = (confidence: string, tag: string) =>
+    `framework:express:mount ${confidence} framework:express:mount:app.use ${tag}`
+  const middleware = (tag: string) =>
+    `framework:express:middleware medium framework:express:middleware:app.use ${tag}`
+
+  it.each([
+    ["a middleware factory's call", `app.use(helmet())`, middleware("factory-call")],
+    [
+      "a Router the module declares",
+      `const api = express.Router()\napp.use("/api", api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router the module exports",
+      `export const api = express.Router()\napp.use("/api", api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router declared under an assertion",
+      `const api = express.Router() as Router\napp.use("/api", api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router declared with var",
+      `var api = express.Router()\napp.use("/api", api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a name the module imports",
+      `import { requireAdmin } from "./guards"\napp.use("/admin", requireAdmin)`,
+      mount("medium", "router-identifier"),
+    ],
+    [
+      "a name bound to another factory's result",
+      `const api = createApiRouter()\napp.use("/api", api)`,
+      mount("medium", "router-identifier"),
+    ],
+    [
+      "a function the module declares",
+      `function audit(req, res, next) { next() }\napp.use("/audit", audit)`,
+      middleware("identifier-arg"),
+    ],
+    [
+      "a function the module exports",
+      `export function audit(req, res, next) { next() }\napp.use("/audit", audit)`,
+      middleware("identifier-arg"),
+    ],
+    [
+      "an arrow the module binds",
+      `const audit = (req, res, next) => next()\napp.use("/audit", audit)`,
+      middleware("identifier-arg"),
+    ],
+    [
+      "a function expression the module binds",
+      `const audit = function (req, res, next) { next() }\napp.use("/audit", audit)`,
+      middleware("identifier-arg"),
+    ],
+    ["a Router factory's call", `app.use("/api", express.Router())`, mount("high", "router-call")],
+    [
+      "a module it requires",
+      `app.use("/users", require("./routes/users"))`,
+      mount("medium", "require-call"),
+    ],
+    [
+      "a static file server",
+      `app.use("/static", express.static("public"))`,
+      middleware("factory-call"),
+    ],
+    [
+      "a middleware factory's call after a path",
+      `app.use("/api", rateLimit({ max: 10 }))`,
+      middleware("factory-call"),
+    ],
+  ])("classifies a use handed %s", async (_label, lines, expected) => {
+    expect(await callIn(inExpressApp(lines))).toBe(expected)
   })
 })
