@@ -204,6 +204,24 @@ describe("a plugin process", () => {
     expect(await plugin.request("pid")).toEqual(expect.any(Number))
   })
 
+  it("counts a process that answered only its onStart as one that answered nothing", async () => {
+    const starts = join(scratch.root, "starts")
+    const plugin = peer({
+      env: { PEER_STARTS: starts },
+      onStart: (started) => started.request("pid"),
+    })
+    const crash = () => plugin.request("crash", { code: 1, stderr: "" })
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(crash()).rejects.toMatchObject({ code: "exited" })
+    }
+    await expect(crash()).rejects.toMatchObject({
+      code: "abandoned",
+      message: `${NAME} ended 3 times without answering a request, so no more are sent to it. The last time: ${NAME} exited with code 1`,
+    })
+    expect(await readFile(starts, "utf8")).toBe("xxx")
+  })
+
   it("runs onStart once on each process it starts, before the requests that wait for it", async () => {
     const starts: unknown[] = []
     const plugin = peer({
@@ -225,32 +243,84 @@ describe("a plugin process", () => {
     expect(starts[1]).not.toBe(starts[0])
   })
 
-  it("starts the process on start and resolves once onStart has finished", async () => {
+  it("resolves start and sends requests once onStart has finished, the wait not counting against them", async () => {
     let runs = 0
     let finished = false
     const plugin = peer({
       onStart: async (started) => {
         runs += 1
-        await started.request("delay", { ms: 100, value: null })
+        await started.request("delay", { ms: 300, value: null })
         finished = true
       },
     })
+    const sent = plugin.request("pid", undefined, { timeoutMs: 100 }).then(() => finished)
 
     await Promise.all([plugin.start(), plugin.start()])
 
     expect([runs, finished]).toEqual([1, true])
-    await plugin.request("pid")
+    expect(await sent).toBe(true)
     expect(runs).toBe(1)
   })
 
-  it("rejects start when the command cannot be started", async () => {
-    const plugin = peer({ command: "aburi-no-such-command", args: [] })
+  it("resolves start without onStart once the process is started, and sends the next request to it", async () => {
+    const starts = join(scratch.root, "starts")
+    const plugin = peer({ env: { PEER_STARTS: starts } })
 
-    await expect(plugin.start()).rejects.toMatchObject({
-      code: "start-failed",
-      message: expect.stringMatching(/^Could not start aburi-no-such-command: .*ENOENT/),
-    })
+    await plugin.start()
+
+    expect(await plugin.request("pid")).toEqual(expect.any(Number))
+    expect(await readFile(starts, "utf8")).toBe("x")
   })
+
+  it.each<[string, Partial<PluginProcessOptions>, unknown]>([
+    ["resolves start without onStart, which asks it nothing", {}, "resolved"],
+    [
+      "rejects start whose onStart asks it something",
+      { onStart: (started) => started.request("pid") },
+      expect.objectContaining({
+        code: "start-failed",
+        message: `Could not start ${NAME} --exit-at-start: onStart failed: ${NAME} --exit-at-start exited with code 4`,
+      }),
+    ],
+    [
+      "rejects start at once whose onStart waits on something else",
+      { onStart: () => new Promise(() => {}) },
+      expect.objectContaining({
+        code: "start-failed",
+        message: `Could not start ${NAME} --exit-at-start: onStart failed: ${NAME} --exit-at-start exited with code 4`,
+      }),
+    ],
+  ])("%s, for a process that exits as it starts", async (_, options, outcome) => {
+    const plugin = peer(options, ["--exit-at-start"])
+
+    expect(
+      await plugin.start().then(
+        () => "resolved",
+        (error: unknown) => error,
+      ),
+    ).toEqual(outcome)
+  })
+
+  it.each<[string, (plugin: PluginProcess) => Promise<unknown>, Partial<PluginProcessOptions>]>([
+    ["start", (plugin) => plugin.start(), {}],
+    ["a request", (plugin) => plugin.request("pid"), {}],
+    ["start through an onStart", (plugin) => plugin.start(), { onStart: (s) => s.request("pid") }],
+    [
+      "a request through an onStart",
+      (plugin) => plugin.request("pid"),
+      { onStart: (s) => s.request("pid") },
+    ],
+  ])(
+    "fails %s with only the start failure when the command cannot be started",
+    async (_, call, options) => {
+      const plugin = peer({ command: "aburi-no-such-command", args: [], ...options })
+
+      await expect(call(plugin)).rejects.toMatchObject({
+        code: "start-failed",
+        message: "Could not start aburi-no-such-command: spawn aburi-no-such-command ENOENT",
+      })
+    },
+  )
 
   it.each<[string, (started: StartingProcess) => Promise<unknown>, string]>([
     [
@@ -272,6 +342,16 @@ describe("a plugin process", () => {
       (started) => started.request("fail", { message: "no workspace" }),
       `${NAME} answered fail with an error: no workspace`,
     ],
+    [
+      "meets the process exiting",
+      (started) => started.request("crash", { code: 2, stderr: "" }),
+      `${NAME} exited with code 2`,
+    ],
+    [
+      "meets the process answering nothing in time",
+      (started) => started.request("hang", undefined, { timeoutMs: 100 }),
+      `${NAME} did not answer hang within 100ms`,
+    ],
   ])(
     "fails the start of a process whose onStart %s, counting it as one that answered nothing",
     async (_, onStart, reason) => {
@@ -292,17 +372,44 @@ describe("a plugin process", () => {
     },
   )
 
-  it("rejects with closed the requests waiting on an onStart that close interrupts", async () => {
-    const plugin = peer({ onStart: (started) => started.request("hang") })
-    const waiting = expect(plugin.request("pid")).rejects.toMatchObject({
-      code: "closed",
-      message: `${NAME} was closed before it answered`,
+  it.each<[string, (started: StartingProcess, plugin: PluginProcess) => Promise<unknown>]>([
+    ["sends nothing and never finishes", () => new Promise(() => {})],
+    [
+      "waits on the helper's own request after its last answer",
+      async (started, plugin) => {
+        await started.request("pid")
+        await plugin.request("pid")
+      },
+    ],
+  ])("fails the start of a process whose onStart %s", async (_, onStart) => {
+    const plugin: PluginProcess = peer({
+      timeoutMs: 300,
+      onStart: (started) => onStart(started, plugin),
     })
 
-    await plugin.close()
-
-    await waiting
+    await expect(plugin.start()).rejects.toMatchObject({
+      code: "start-failed",
+      message: `Could not start ${NAME}: onStart failed: it neither sent a request nor finished for 300ms`,
+    })
   })
+
+  it.each<[string, (started: StartingProcess) => Promise<unknown>]>([
+    ["waits on the process", (started) => started.request("hang")],
+    ["waits on something else", () => new Promise(() => {})],
+  ])(
+    "rejects with closed the requests waiting on an onStart that %s when close interrupts it",
+    async (_, onStart) => {
+      const plugin = peer({ onStart })
+      const waiting = expect(plugin.request("pid")).rejects.toMatchObject({
+        code: "closed",
+        message: `${NAME} was closed before it answered`,
+      })
+
+      await plugin.close()
+
+      await waiting
+    },
+  )
 
   it("counts a command that spawn refuses outright as a start that failed", async () => {
     const plugin = peer({ command: "", args: [] })
@@ -314,15 +421,6 @@ describe("a plugin process", () => {
       })
     }
     await expect(plugin.request("pid")).rejects.toMatchObject({ code: "abandoned" })
-  })
-
-  it("fails a request when the command cannot be started", async () => {
-    const plugin = peer({ command: "aburi-no-such-command", args: [] })
-
-    await expect(plugin.request("pid")).rejects.toMatchObject({
-      code: "start-failed",
-      message: expect.stringMatching(/^Could not start aburi-no-such-command: .*ENOENT/),
-    })
   })
 
   it("ends the process on close, rejecting what it has not answered, and starts another after", async () => {

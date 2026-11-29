@@ -287,7 +287,9 @@ closes. The tree is yours: `extractSymbols`, `walkBody` and `normalizeAst` read
 the JSON it answered with. A request that fails throws from `parseFile`, so that
 one file is withdrawn. An error answer keeps the process; after a crash, or no
 answer within `timeoutMs`, the next request starts a fresh one, and `onStart`
-tells it what the first was told before the request reaches it. The
+tells it what the first was told before the request reaches it. `onStart` sends
+through the process it is given, since a request through `parser` waits for
+`onStart` to finish. The
 [plugin process contract](../design/plugin-process.md) has the protocol and every
 way a request can fail.
 

@@ -40,11 +40,15 @@ prefixing a marker, and never decides what is worth failing on — `--fail-on` i
 Seven input values are validated up front rather than at the point of use: `format`, `cli` and
 `comment`, because each of them has a wrong value that otherwise runs green and does nothing
 (`comment: yes` is the sharp one: every non-`true` value reads as false, silently), and
-`max-bytes` (a non-negative integer, or empty), `pr-number` (a positive integer, or empty), `output-dir` (not empty, and holding no line
-break, since the action names its reports in `$GITHUB_OUTPUT` lines) and `pnpm-version` under
-`cli: dlx`, the only mode that reads it (no line break either, since its resolved value is a
-`$GITHUB_OUTPUT` line too). A rejected input is exit 2 from the first step, which is what "your
-invocation is wrong" means in `cli-spec.md` §9.
+`max-bytes` (a non-negative integer, or empty), `pr-number` (a positive integer, or empty),
+`output-dir` (not empty, and holding no line break, since the action names its reports in
+`$GITHUB_OUTPUT` lines) and `pnpm-version` under `cli: dlx`, the only mode that reads it (no line
+break either, since its resolved value is a `$GITHUB_OUTPUT` line too). A number is matched as the
+whole value, so `12` and a second line `number=99` is refused rather than read as `12` with a line
+more for `$GITHUB_OUTPUT`. A rejected input is exit 2 from the first step, which is what "your
+invocation is wrong" means in `cli-spec.md` §9. The step is
+[`scripts/validate-inputs.sh`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/scripts/validate-inputs.sh),
+committed so that tests run it.
 
 **No description may hold a GitHub expression.** The runner parses a manifest's descriptions and
 defaults as templates, with a context set that does not include `github`, so an expression written
@@ -224,6 +228,11 @@ says nothing about a consumer's install, where the manifest sits under
 `node_modules/.pnpm/@aburi+cli@x/node_modules/@aburi/cli` and resolution walks up from there. That
 path is covered by `test/resolve-cli-bin.test.ts`, whose fixtures are ordinary `node_modules`
 trees, and not by CI here.
+
+A pull request's run always carries its number, so the path with no pull request to comment on
+(§5) never runs there. `ci.yml` runs it on each push to `main`, and by hand on any branch: the
+action under `comment: true` with no `pr-number` and a `refspec` of `HEAD~1..HEAD`, failing the
+job unless the diff exits 0 with `comment-id` and `comment-action` empty.
 
 ## 4. Exit codes and the check
 

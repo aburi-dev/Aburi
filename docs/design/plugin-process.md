@@ -62,18 +62,25 @@ export const plugin: LanguagePlugin<PythonTree, PythonNode> = {
 ```
 
 `createPluginProcess(options)` starts nothing. The first request starts the process, or `start()`,
-which resolves once the process is running and `onStart` has finished, and rejects as a request
-would. Starting it from `init` is where a parser that cannot run ends the scan with exit `3`,
-naming the plugin, rather than withdrawing every file of its language; it also keeps an expensive
-start-up out of the first file's `parseTimeoutMs`. A plugin that leaves `start` out starts no
-process for a scan with no file of its language.
+which resolves once the system has started the process and `onStart` has finished, and rejects as
+a request would. Starting it from `init` is where a parser that cannot run ends the scan with exit
+`3`, naming the plugin, rather than withdrawing every file of its language; it also keeps an
+expensive start-up out of the first file's `parseTimeoutMs`. With no `onStart`, nothing is asked of
+the process, so `start` shows only that the command could be started: a process that exits at once
+passes it, and the requests after it fail instead. A parser that has to answer to show it runs is
+asked in `onStart`. A plugin that leaves `start` out starts no process for a scan with no file of
+its language.
 
 `onStart` runs on each process the helper starts, the one that replaces a process that ended
 included (PP-2), before any other request reaches it: a request made meanwhile, `start` included,
 waits for it. What a parser has to be told before it reads a file, such as the workspace it loads,
 goes there, because a new process starts knowing nothing. The process `onStart` is given sends to
 that process alone, each request bounded by its own `timeoutMs`; a request waiting on `onStart`
-does not count that wait against its own.
+does not count that wait against its own. `onStart` sends through that process only: the helper's
+own `request` and `start` wait for it to finish. Whenever none of its requests is waiting, from the
+moment it is called and after each answer, it has the helper's `timeoutMs` to send the next or to
+finish, and the start fails otherwise. A process that ends while none of them is waiting fails the
+start at once, with what ended it.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -82,7 +89,7 @@ does not count that wait against its own.
 | `env` | the host's | Variables set over the host's environment, each replacing the host's variable of that name (in any case, on Windows); one set to `undefined` is left out. On Windows, `spawn` passes the few the system needs, `PATH` and `SYSTEMROOT` among them, from the host even so |
 | `timeoutMs` | `30000` | How long one request may wait for its answer, the process's start included. `request(method, params, { timeoutMs })` overrides it for one request. A value above 2^31−1 (about 24.8 days) waits that long |
 | `maxResponseBytes` | `268435456` (256 MiB) | The longest line the process may write on stdout |
-| `onStart` | none | Run on each process before any other request reaches it (above). When it rejects, or throws, the process's start has failed (PP-1) |
+| `onStart` | none | Run on each process before any other request reaches it (above). When it rejects or throws, goes `timeoutMs` with none of its requests waiting, or loses its process, the process's start has failed (PP-1) |
 
 Both numbers must be positive integers; anything else is a `RangeError` from
 `createPluginProcess`, or from the `request` that passed it.
@@ -127,9 +134,9 @@ message on `ScanResult.extractionFailures`, and the scan goes on.
 | `timeout` | No answer within `timeoutMs`: `<command> did not answer <method> within <n>ms` | Ended |
 | `oversize` | A line passed `maxResponseBytes` | Ended |
 | `protocol` | A line on stdout that answers no request (§3), quoted to its first 200 characters | Ended |
-| `start-failed` | The command could not be started, whether `spawn` refused it outright or reported it: `Could not start <command>: <reason>`. Or `onStart` failed: `Could not start <command>: onStart failed: <reason>`, where a request it sent that failed gives the reason its own message | —, or ended when `onStart` failed |
+| `start-failed` | The command could not be started, whether `spawn` refused it outright or reported it: `Could not start <command>: <reason>`, with or without an `onStart`. Or `onStart` failed: `Could not start <command>: onStart failed: <reason>`, where a request it sent that failed gives the reason its own message, a process that ended while none was waiting gives what ended it, and one that stalled gives `it neither sent a request nor finished for <n>ms` | —, or ended when `onStart` failed |
 | `abandoned` | See PP-3 | Not started |
-| `closed` | `close` was called before the request was answered | Ended |
+| `closed` | `close` was called before the request was answered, or while `onStart` ran | Ended |
 
 Rule PP-2: **a process that has ended is replaced by the next request**, so one file that kills
 the parser costs that file alone: the request that met the fault, and any others in flight with
@@ -142,10 +149,11 @@ a second to close: a launcher that runs the parser without `exec`ing it leaves t
 them, and the helper closes its own ends and leaves that parser running.
 
 Rule PP-3: **after three processes in a row end without answering a request, no fourth is
-started.** A process whose `onStart` failed counts as one that answered nothing, whatever it
-answered. Every request after them rejects at once with `abandoned`, quoting the last one's end,
-until `close` is called. A parser that cannot start, or dies on its first line of input, would
-otherwise be started again for every file of a scan.
+started.** Answers to `onStart`'s requests do not count, so a process that answered only those, or
+whose `onStart` failed, answered nothing. Every request after them rejects at once with
+`abandoned`, quoting the last one's end, which for a process whose `onStart` failed is that
+`start-failed`, until `close` is called. A parser that cannot start, or dies on its first line of
+input, would otherwise be started again for every file of a scan.
 
 ## 5. Lifetime
 
@@ -189,10 +197,13 @@ stdin and exits too.
 | PP21 | `env` setting one variable and two of the host's to `undefined`, one named in another case | That variable set, the one named alike unset, the other unset on Windows alone, the host's other variables as they were |
 | PP22 | `isPluginProcessError` over its own error, one from another copy of the package, one so named with another code, another error, and an object that is no error | `true` for the first two |
 | PP23 | An `onStart` that tells the process a value, two requests at once for it, a request the process exits on, then another for the value | `onStart` run once on each of the two processes; each request for the value answered with it |
-| PP24 | `start` twice at once, with an `onStart` that waits 100 ms on the process | Both resolve once `onStart` has finished, which ran once; a request after is sent to that process |
-| PP25 | `start` of a command that does not exist | `start-failed` |
-| PP26 | An `onStart` that rejects, that throws before it returns a promise, or whose request is answered with an error; `start`, then two requests, then a third | `start-failed` `Could not start <command>: onStart failed: <reason>` three times, then `abandoned` quoting it |
-| PP27 | `close` while `onStart` waits on the process | The request waiting on it rejects with `closed` |
+| PP24 | `start` twice and a request with `timeoutMs` 100 at once, with an `onStart` that waits 300 ms on the process | All resolve once `onStart` has finished, which ran once; the request is answered after it |
+| PP25 | `start`, or a request, of a command that does not exist, with and without an `onStart` | `start-failed` `Could not start <command>: <reason>` each time |
+| PP26 | An `onStart` that rejects, that throws before it returns a promise, whose request is answered with an error, or whose request the process exits on or does not answer in time; `start`, then two requests, then a third | `start-failed` `Could not start <command>: onStart failed: <reason>` three times, then `abandoned` quoting it |
+| PP27 | `close` while `onStart` waits on the process, or on something else | The request waiting on it rejects with `closed` |
+| PP28 | An `onStart` that the process answers, then four requests it exits on | `exited` three times, from three processes, then `abandoned` |
+| PP29 | `start` with no `onStart`, then a request; `start` of a process that exits as it starts, with no `onStart`, with one that sends a request, and with one that waits on something else | The request answered by the process `start` started; `start` resolves, then rejects twice with `start-failed` quoting the exit, the second at once |
+| PP30 | An `onStart` that sends nothing and never finishes, or that waits on the helper's own `request` after its last answer, with `timeoutMs` 300 | `start-failed` `Could not start <command>: onStart failed: it neither sent a request nor finished for 300ms` |
 
 ## 7. Design Decisions
 
