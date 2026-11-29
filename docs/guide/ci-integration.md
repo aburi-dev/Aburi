@@ -67,8 +67,11 @@ rewrites it in place instead of piling up a new one.
 
 [The action's README](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/README.md#inputs)
 lists the rest — `refspec`, `config`, `output-dir`, `format`, `working-directory`, `comment`,
-`token` — and the outputs. There is no input for the log level: set `ABURI_LOG_LEVEL` in the
-step's `env:` instead.
+`pr-number`, `token`, `node-version`, `pnpm-version` — and the outputs. A `push`, `schedule` or
+`workflow_dispatch` run carries no pull request: set `refspec` to name both sides, and `pr-number`
+to post the report on a pull request. Without `pr-number` the comment step is skipped with a
+notice, and the job's result is the diff's. There is no input for the log level: set
+`ABURI_LOG_LEVEL` in the step's `env:` instead.
 
 ::: tip A large pull request still gets a comment
 GitHub refuses a comment body over 65536 bytes, which is about 310 added symbols' worth of
