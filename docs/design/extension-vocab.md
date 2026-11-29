@@ -257,6 +257,7 @@ interface VocabRegistry {
   listExtKinds(): ExtKindVocab[]
   listFrameworks(): FrameworkVocab[]
   listPlugins(): PluginManifest[]
+  isHint(pluginName: string): boolean           // registered through registerHint, as a frameworkHints entry is
 
   // a library's control flow (§3.5)
   isExitCall(module: string, exported: string): boolean

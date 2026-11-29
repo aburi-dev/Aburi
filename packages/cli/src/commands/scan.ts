@@ -62,6 +62,7 @@ import {
   resolveComponents,
   resolveManagers,
   resolveWorkspacePackages,
+  unmatchedFrameworks,
 } from "./scan-components"
 import { findCoverageFault } from "./scan-coverage"
 import { reportScanIncidents } from "./scan-incidents"
@@ -231,6 +232,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     unnameableRoots: managers.unnameableRoots,
     fellBackToSingleComponent,
     pluginNamedFrameworks: pluginNamedFrameworks(config, plugins.registry),
+    unmatchedFrameworks: unmatchedFrameworks(config, plugins),
     ignoredPublicApi,
     unreadPackageManifests: unreadManifests,
     // Detection makes a Component of every package it finds, so only a declared list leaves one out.

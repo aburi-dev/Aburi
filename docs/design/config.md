@@ -273,10 +273,21 @@ A `publicApi` entry is carried into the IR as written, in NFC, so one the IR sch
 detector names), not plugin names. A value that is a plugin's own name (`framework-nestjs`),
 of a loaded plugin or a first-party one, is kept as written and reported on stderr with the
 id that plugin provides, or with the advice to remove it when that plugin provides none: the
-schema admits it, since a framework hint's name is an id that may carry a hyphen. Nothing
-else is checked. A value in neither set, such as a typo or an id no loaded plugin provides,
-passes silently into the IR, because the detector itself records ids no plugin provides
-(`vue`, `fastify`), so silence is not confirmation.
+schema admits it, since a framework hint's name is an id that may carry a hyphen.
+
+A non-empty list also decides which framework plugins read the Component's files
+(lang-plugin.md §5.2.1). A plugin is left out when every framework it provides is one the
+detector records, none of them is in the list or implied by a value that is (`nextjs` implies
+`react`), and the list does not name the plugin itself. A plugin providing no framework, or any
+id the detector never records, and every `frameworkHints` entry, still read every file. Leaving
+`frameworks` out, or empty, leaves every configured plugin on. Under a `package.json` nested below
+a root of the Component, the frameworks that manifest's dependencies name decide instead.
+
+A value that the detector never records, no loaded plugin provides and no plugin is named, such as
+a typo (`reactjs`) or a package's name (`next`), is kept in the IR as written, since a list may
+describe frameworks no plugin reads. But in a non-empty list such a value switches off the plugin
+of the framework it was meant to name, so where the list leaves a loaded plugin out, stderr names
+the value and every plugin the list leaves out.
 
 ### 6.1 Merge Rules
 
@@ -601,6 +612,8 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C20 | `languages: ["ts"]`, or `frameworks: ["nestjs"]` | Exit 2 before any plugin is imported, naming `lang-typescript` or `framework-nestjs` |
 | C21 | `components: [{ …, "frameworks": ["framework-nestjs"] }]` | Exit 0; stderr names the component and suggests `nestjs`; the IR carries `framework-nestjs` |
 | C21a | `components: [{ …, "frameworks": ["lang-typescript"] }]`, a plugin that provides no framework | Exit 0; stderr says to remove it or write the component's framework id |
+| C21b | `frameworks: ["framework-next", "framework-react"]` and `components: [{ …, "frameworks": ["reactjs"] }]`, or `["next"]`; the same with `["react", "graphql"]` | Exit 0; stderr names the value and both plugins, in config order; for the third, `graphql` and `framework-next` alone |
+| C21c | The same plugins and `["nextjs", "vue"]`; `framework-react` alone and `["react", "graphql"]`; a `frameworkHints` entry `acme-rpc` and `["react", "acme-rpc"]` | Exit 0, and stderr says nothing of the list |
 | C22 | A config that opens with one byte order mark (U+FEFF) | Loads as without it; a key named twice is reported at the column an editor shows. Two of them, or one after the first character, is `config-parse-failed` naming `InvalidSymbol` and its offset |
 | C23 | `components: [{ …, "publicApi": ["src\\index.ts"] }]` | Exit 2 naming the component and the entry |
 | C23a | `components: [{ …, "publicApi": ["src/z/**", "src/a/**", "src/z/**"] }]` | The IR's Component holds `["src/a/**", "src/z/**"]`; a diff against the same config with the list as `["src/a/**", "src/z/**"]` reports no Component change |

@@ -3,11 +3,13 @@ import {
   CoreError,
   type CoreErrorCode,
   compareCodeUnit,
+  DETECTED_FRAMEWORKS,
   type DetectComponentsResult,
   type DetectManagersResult,
   describeThrown,
   detectComponents,
   detectManagers,
+  isRuledOut,
   languageFileDropPatterns,
   makeComponentId,
   makeLanguageId,
@@ -24,6 +26,7 @@ import type { LoadedPlugins } from "../plugin-loader"
 import type {
   PackageInNoComponent,
   PluginNamedFramework,
+  UnmatchedFramework,
   UnreadPackageManifest,
 } from "./scan-report"
 
@@ -240,6 +243,33 @@ export function pluginNamedFrameworks(
       } else if (firstParty !== undefined) {
         found.push({ component: component.id, value, frameworkIds: [firstParty] })
       }
+    }
+  }
+  return found
+}
+
+/**
+ * The values of a declared Component's `frameworks` that name nothing Aburi knows, in a list that
+ * leaves a loaded framework plugin out of the Component's files. A plugin's name is said by
+ * `pluginNamedFrameworks` instead.
+ */
+export function unmatchedFrameworks(
+  config: Partial<Config>,
+  plugins: Pick<LoadedPlugins, "frameworks" | "registry">,
+): UnmatchedFramework[] {
+  const { frameworks, registry } = plugins
+  const pluginNames = new Set(registry.listPlugins().map((plugin) => plugin.name))
+  const found: UnmatchedFramework[] = []
+  for (const component of declaredComponents(config) ?? []) {
+    const listed = component.frameworks ?? []
+    const leftOut = frameworks
+      .filter(({ manifest }) => isRuledOut(manifest, listed, registry))
+      .map(({ manifest }) => manifest.name)
+    if (leftOut.length === 0) continue
+    for (const value of listed) {
+      if (DETECTED_FRAMEWORKS.has(value) || registry.findFramework(value) !== null) continue
+      if (pluginNames.has(value) || frameworkIdForPlugin(value) !== undefined) continue
+      found.push({ component: component.id, value, leftOut })
     }
   }
   return found

@@ -1,11 +1,12 @@
 import type {
   BodyExtraction,
   CallCandidate,
-  ComponentId,
   Config,
   DeclinedCall,
   EffectPlugin,
   ExtractionContext,
+  FileComponent,
+  FilePackage,
   FrameworkClassifyContext,
   FrameworkPlugin,
   ImportEdge,
@@ -34,7 +35,12 @@ import {
 import { reexportsAny } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
 import { type ClassifyCallsInput, classifyCalls } from "./classify-calls"
-import { decideDropReason, mergeFrameworkClassification } from "./classify-symbol"
+import {
+  decideDropReason,
+  frameworksFor,
+  mergeFrameworkClassification,
+  recordedFrameworks,
+} from "./classify-symbol"
 import type { DropCFilter } from "./drop-c"
 import { describeJsonType, describeThrown } from "./faults"
 import {
@@ -109,7 +115,8 @@ export interface FilePipelineInput {
   registry: VocabRegistry
   config: Config
   dropCFilter: DropCFilter
-  component: ComponentId | null
+  component: FileComponent | null
+  nearestPackage: FilePackage | null
   log: Logger
   treeReleaseFailures: TreeReleaseFailure[]
   vocab: VocabCheck
@@ -131,10 +138,12 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     registry,
     config,
     dropCFilter,
-    component,
+    component: placement,
+    nearestPackage,
     log,
     vocab,
   } = input
+  const component = placement?.id ?? null
 
   const deadline = startParseDeadline(config.parseTimeoutMs)
   const abandonedFile = (): ParseTimeoutFile => ({
@@ -214,7 +223,17 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const unboundHeads: string[] = []
     const localHeads: string[] = []
 
-    const frameworkCtx: FrameworkClassifyContext = { ...extractCtx, imports }
+    const frameworkCtx: FrameworkClassifyContext = {
+      ...extractCtx,
+      imports,
+      component: placement,
+      nearestPackage,
+    }
+    const classifying = frameworksFor(
+      frameworks,
+      recordedFrameworks(placement, nearestPackage),
+      registry,
+    )
     // What a client imported from another file is reaches the effect plugins only, and only
     // through the edges they are handed: the Document and call resolution read the file's own.
     // Following an edge parses the module it leads to, so a file whose bodies make no call
@@ -231,7 +250,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const { candidate, confidence, extKindBy, middleware, calls } = mergeFrameworkClassification(
         written,
-        frameworks,
+        classifying,
         frameworkCtx,
         language.manifest.name,
       )
@@ -245,7 +264,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         })
       }
       assertIdLanguage(candidate.id, language.manifest)
-      const dropReason = decideDropReason(candidate, language, frameworks, frameworkCtx)
+      const dropReason = decideDropReason(candidate, language, classifying, frameworkCtx)
 
       if (dropReason !== null) {
         symbols.push(

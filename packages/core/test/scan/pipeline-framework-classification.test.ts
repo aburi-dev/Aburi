@@ -1,5 +1,12 @@
-import { makeCall } from "@aburi/test-support"
-import type { Confidence, FrameworkPlugin, ImportEdge, SymbolCandidate } from "@aburi/types"
+import { componentId, makeCall, noopRegistry, relativePath } from "@aburi/test-support"
+import type {
+  Confidence,
+  FileComponent,
+  FilePackage,
+  FrameworkPlugin,
+  ImportEdge,
+  SymbolCandidate,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   extractOneSymbol,
@@ -214,6 +221,157 @@ describe("runFilePipeline — framework classification", () => {
   ])("gives the Symbol %s", async (_label, frameworks, confidence) => {
     const { symbols } = await extractOneSymbol({ frameworks })
     expect(symbols[0]?.confidence).toBe(confidence)
+  })
+})
+
+function providing(name: string, frameworks: readonly string[]): FrameworkPlugin {
+  const plugin = stubFrameworkPlugin(name, {
+    classifySymbol: () => ({ extKind: `framework:${name}:role`, derivedBy: `${name}:hit` }),
+    symbolDropHint: () => ({ reason: name, category: "B" }),
+  })
+  const { provides } = plugin.manifest
+  return {
+    ...plugin,
+    manifest: { ...plugin.manifest, provides: { ...provides, frameworks: [...frameworks] } },
+  }
+}
+
+function inComponent(frameworks: readonly string[], root = "apps/api"): FileComponent {
+  return { id: componentId("api"), root: relativePath(root), frameworks }
+}
+
+function under(root: string, frameworks: readonly string[]): FilePackage {
+  return { root: relativePath(root), frameworks }
+}
+
+describe("runFilePipeline — the frameworks the evidence for the file records", () => {
+  it.each<[string, readonly string[], FileComponent | null, FilePackage | null, boolean]>([
+    ["a file no Component holds, under no package", ["react"], null, null, true],
+    ["a Component recording no framework", ["react"], inComponent([]), null, true],
+    [
+      "a Component recording the plugin's framework",
+      ["react"],
+      inComponent(["express", "react"]),
+      null,
+      true,
+    ],
+    [
+      "a Component naming the plugin itself",
+      ["react"],
+      inComponent(["express", "react-plugin"]),
+      null,
+      true,
+    ],
+    [
+      "a Component recording only another framework",
+      ["react"],
+      inComponent(["express"]),
+      null,
+      false,
+    ],
+    [
+      "a Component recording a framework built on the plugin's",
+      ["react"],
+      inComponent(["nextjs"]),
+      null,
+      true,
+    ],
+    ["a plugin providing no framework", [], inComponent(["express"]), null, true],
+    [
+      "a plugin providing a framework detection never records",
+      ["acme"],
+      inComponent(["express"]),
+      null,
+      true,
+    ],
+    [
+      "a plugin providing one framework detection records and one it never does",
+      ["react", "acme"],
+      inComponent(["express"]),
+      null,
+      true,
+    ],
+    [
+      "a package below the Component's root depending on the plugin's framework",
+      ["react"],
+      inComponent(["express"], "."),
+      under("client", ["react"]),
+      true,
+    ],
+    [
+      "a package below the Component's root depending on another framework",
+      ["express"],
+      inComponent(["express"], "."),
+      under("client", ["react"]),
+      false,
+    ],
+    [
+      "a package below the Component's root depending on no framework",
+      ["express"],
+      inComponent(["react"], "."),
+      under("tools", []),
+      true,
+    ],
+    [
+      "the Component's own package, whose record the Component's replaces",
+      ["react"],
+      inComponent(["express"]),
+      under("apps/api", ["react"]),
+      false,
+    ],
+    [
+      "a package above the Component's root",
+      ["react"],
+      inComponent(["express"]),
+      under(".", ["react"]),
+      false,
+    ],
+    [
+      "a package of a file no Component holds",
+      ["react"],
+      null,
+      under("scripts", ["express"]),
+      false,
+    ],
+  ])(
+    "for %s, the plugin classifies and drops: %s",
+    async (_case, frameworks, component, nearestPackage, runs) => {
+      const { symbols } = await extractOneSymbol({
+        frameworks: [providing("react-plugin", frameworks)],
+        component,
+        nearestPackage,
+      })
+      expect(symbols[0]?.extKind ?? null).toBe(runs ? "framework:react-plugin:role" : null)
+      expect(symbols[0]?.dropped).toBe(runs)
+    },
+  )
+
+  it("runs a frameworkHints entry wherever the evidence leaves its framework out", async () => {
+    const { symbols } = await extractOneSymbol({
+      frameworks: [providing("hint-express", ["express"])],
+      component: inComponent(["react"]),
+      registry: { ...noopRegistry, isHint: (name) => name === "hint-express" },
+    })
+    expect(symbols[0]?.extKind).toBe("framework:hint-express:role")
+  })
+
+  it("passes a ruled-out plugin by for the next one, and hands each the file's Component and package", async () => {
+    const seen: [FileComponent | null, FilePackage | null][] = []
+    const express = stubFrameworkPlugin("express-plugin", {
+      classifySymbol: (_symbol, ctx) => {
+        seen.push([ctx.component, ctx.nearestPackage])
+        return { extKind: "framework:express:role", derivedBy: "express-plugin:hit" }
+      },
+    })
+    const component = inComponent(["express"])
+    const nearestPackage = under("apps/api", ["express"])
+    const { symbols } = await extractOneSymbol({
+      frameworks: [providing("react-plugin", ["react"]), express],
+      component,
+      nearestPackage,
+    })
+    expect(symbols[0]?.extKind).toBe("framework:express:role")
+    expect(seen).toEqual([[component, nearestPackage]])
   })
 })
 

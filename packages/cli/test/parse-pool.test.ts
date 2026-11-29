@@ -98,6 +98,7 @@ async function poolOver(
     config,
     components: [],
     workspacePackages: [],
+    packages: [],
   }
   const pool = createParsePool(job, {
     size,

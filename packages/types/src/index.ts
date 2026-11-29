@@ -97,6 +97,8 @@ export type {
   EffectVocab,
   ExtKindVocab,
   ExtractionContext,
+  FileComponent,
+  FilePackage,
   FileSummary,
   FrameworkCall,
   FrameworkClassifyContext,

@@ -44,6 +44,7 @@ export function reportScanIncidents(
   for (const line of describeWorkspaceDetection(report)) sayIncident(line)
   reportCoverageFault(report.coverageFault, sayIncident)
   reportPluginNamedFrameworks(report.pluginNamedFrameworks, sayIncident)
+  reportUnmatchedFrameworks(report.unmatchedFrameworks, sayIncident)
   reportIgnoredPublicApi(report.ignoredPublicApi, sayIncident)
   reportUnreadPackageManifests(report.unreadPackageManifests, sayIncident)
   reportPackagesInNoComponent(report.packagesInNoComponent, sayIncident)
@@ -192,6 +193,17 @@ function reportPluginNamedFrameworks(
         : `Write ${frameworkIds.map((id) => `"${id}"`).join(" or ")}.`
     sayIncident(
       `Component "${component}" lists "${value}" in frameworks, which names a plugin, not a framework; the IR carries it as written. ${fix}`,
+    )
+  }
+}
+
+function reportUnmatchedFrameworks(
+  found: ScanReport["unmatchedFrameworks"],
+  sayIncident: SayIncident,
+): void {
+  for (const { component, value, leftOut } of found) {
+    sayIncident(
+      `Component "${component}" lists "${value}" in frameworks, which no loaded plugin provides and detection never records, and the list leaves these plugins out of its files: ${joinCapped(leftOut)}. Write the id the framework's plugin provides, or remove the value.`,
     )
   }
 }

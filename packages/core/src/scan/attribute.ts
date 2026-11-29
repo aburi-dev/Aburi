@@ -1,19 +1,34 @@
-import type { Component, ComponentId } from "@aburi/types"
+import type { Component, ComponentId, FileComponent, FilePackage, RelativePath } from "@aburi/types"
 import { toNfc } from "../codepoints"
 
 export type ComponentAttribution = (file: string) => ComponentId | null
 
+export type ComponentPlacement = (file: string) => FileComponent | null
+
 export function buildComponentAttribution(components: readonly Component[]): ComponentAttribution {
-  const byRoot = new Map<string, ComponentId>()
+  const place = buildComponentPlacement(components)
+  return (file) => place(file)?.id ?? null
+}
+
+export function buildComponentPlacement(components: readonly Component[]): ComponentPlacement {
+  const byRoot = new Map<string, Component>()
   for (const component of components) {
     for (const root of component.roots) {
       const key = rootKey(root)
       if (key === null) continue
       const claimed = byRoot.get(key)
-      if (claimed === undefined || component.id < claimed) byRoot.set(key, component.id)
+      if (claimed === undefined || component.id < claimed.id) byRoot.set(key, component)
     }
   }
-  return (file) => attributeFile(byRoot, file)
+  const placed = new Map<string, FileComponent>()
+  for (const [key, component] of byRoot) {
+    placed.set(key, {
+      id: component.id,
+      root: (key === WORKSPACE_ROOT_KEY ? "." : key) as RelativePath,
+      frameworks: component.frameworks ?? [],
+    })
+  }
+  return (file) => attributeFile(placed, file)
 }
 
 const WORKSPACE_ROOT_KEY = ""
@@ -31,7 +46,10 @@ function rootKey(root: string): string | null {
   return toNfc(root).split("/").includes(".") ? WORKSPACE_ROOT_KEY : null
 }
 
-function attributeFile(byRoot: ReadonlyMap<string, ComponentId>, file: string): ComponentId | null {
+function attributeFile(
+  byRoot: ReadonlyMap<string, FileComponent>,
+  file: string,
+): FileComponent | null {
   if (byRoot.size === 0) return null
   const segments = pathSegments(file)
   if (segments.length === 0) return null
@@ -41,4 +59,25 @@ function attributeFile(byRoot: ReadonlyMap<string, ComponentId>, file: string): 
     if (owner !== undefined) return owner
   }
   return byRoot.get(WORKSPACE_ROOT_KEY) ?? null
+}
+
+export type PackagePlacement = (file: string) => FilePackage | null
+
+/** The nearest of `packages` at or above a file. */
+export function buildPackagePlacement(packages: readonly FilePackage[]): PackagePlacement {
+  const byRoot = new Map<string, FilePackage>()
+  for (const entry of packages) {
+    const key = rootKey(entry.root)
+    if (key === null) continue
+    const root = (key === WORKSPACE_ROOT_KEY ? "." : key) as RelativePath
+    byRoot.set(key, { root, frameworks: entry.frameworks })
+  }
+  return (file) => {
+    const segments = pathSegments(file)
+    for (let end = segments.length - 1; end > 0; end--) {
+      const found = byRoot.get(segments.slice(0, end).join("/"))
+      if (found !== undefined) return found
+    }
+    return byRoot.get(WORKSPACE_ROOT_KEY) ?? null
+  }
 }
