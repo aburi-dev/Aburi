@@ -9,6 +9,11 @@ import { callSignatureSeparators } from "./call-signature-separator"
 import { type ImportTypePatch, importTypePatches, rememberImportTypes } from "./import-type-reparse"
 import { extractImports, isTypeStarKeyword } from "./imports"
 import { jsxStringCommentPatches } from "./jsx-string-comment"
+import {
+  type RefusedModifierPatch,
+  refusedModifierPatches,
+  rememberRefusedModifiers,
+} from "./refused-modifiers"
 import { type Patch, reparsePatched } from "./reparse"
 import { rememberJavaScript, typedTagCalledBy, typedTagOf } from "./typed-tag"
 
@@ -82,6 +87,11 @@ async function loadLanguage(wasmPath: string): Promise<Language> {
   return attempt
 }
 
+export async function loadGrammars(): Promise<void> {
+  await ensureRuntimeInitialized()
+  await Promise.all([...new Set(EXTENSION_GRAMMAR.values())].map(loadLanguage))
+}
+
 export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult<Tree>> {
   const wasmPath = pickGrammarForPath(file.path)
   const javascript = JAVASCRIPT_EXTENSIONS.has(extensionOf(file.path))
@@ -133,6 +143,7 @@ function repairedOrFirst(
 ): { tree: Tree | null; errors: ParseError[] } {
   if (first === null || !first.rootNode.hasError) return { tree: first, errors: [] }
   let importTypes: readonly ImportTypePatch[] = []
+  let modifiers: readonly RefusedModifierPatch[] = []
   const repairs: readonly (readonly [string, () => readonly Patch[]])[] = [
     [
       "import() types",
@@ -143,6 +154,13 @@ function repairedOrFirst(
     ],
     ["generic call signatures", () => callSignatureSeparators(first, source)],
     ["JSX strings opening with <!--", () => jsxStringCommentPatches(source)],
+    [
+      "modifiers the grammar refuses",
+      () => {
+        modifiers = refusedModifierPatches(source)
+        return modifiers
+      },
+    ],
   ]
   const errors: ParseError[] = []
   let best = first
@@ -169,6 +187,10 @@ function repairedOrFirst(
   rememberImportTypes(
     best,
     importTypes.filter((patch) => kept.includes(patch)),
+  )
+  rememberRefusedModifiers(
+    best,
+    modifiers.filter((patch) => kept.includes(patch)),
   )
   first.delete()
   return { tree: best, errors }

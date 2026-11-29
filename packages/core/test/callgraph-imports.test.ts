@@ -1,5 +1,5 @@
 import { importEdge, reexportEdge } from "@aburi/test-support"
-import type { ImportEdge, Symbol as IRSymbol } from "@aburi/types"
+import type { ImportEdge, Symbol as IRSymbol, Reexport } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { resolveCallGraph } from "../src/callgraph"
 import { makeLanguageId } from "../src/id"
@@ -228,6 +228,112 @@ describe("import scope", () => {
     )
   })
 
+  describe("a non-null assertion in a target binds what the name without it binds", () => {
+    it.each<[string, string, IRSymbol[], ImportClause[], string, string]>([
+      [
+        "a function the file declares",
+        "helper!",
+        [makeSymbol("ts:src/a.ts#helper")],
+        [],
+        "ts:src/a.ts#helper",
+        "high",
+      ],
+      [
+        "a member of a binding the file declares",
+        "api!.ping",
+        [makeSymbol("ts:src/a.ts#api", { kind: "const" }), makeSymbol("ts:src/a.ts#api.ping")],
+        [],
+        "ts:src/a.ts#api.ping",
+        "high",
+      ],
+      [
+        "a named import",
+        "helper!!",
+        [makeSymbol("ts:src/util.ts#helper")],
+        [{ source: "./util", symbols: ["helper"] }],
+        "ts:src/util.ts#helper",
+        "high",
+      ],
+      [
+        "a namespace import",
+        "helpers!.helper!",
+        [makeSymbol("ts:src/util.ts#helper")],
+        [{ source: "./util", symbols: "*", namespaceBinding: "helpers" }],
+        "ts:src/util.ts#helper",
+        "high",
+      ],
+      [
+        "a member component scope finds",
+        "Repo!.save",
+        [makeSymbol("ts:src/z.ts#Repo.save", { kind: "method" })],
+        [],
+        "ts:src/z.ts#Repo.save",
+        "medium",
+      ],
+    ])("reaches %s", (_what, target, callees, edges, to, confidence) => {
+      const caller = withCalls("ts:src/a.ts#caller", [{ target, line: 4 }])
+      const result = resolveCallGraph({
+        symbols: [caller, ...callees],
+        importsByFile: importsOf("src/a.ts", ...edges),
+      })
+      expect(result.edges.map((e) => [e.to, e.confidence])).toEqual([[to, confidence]])
+      expect(result.symbols[0]?.calls[0]?.target).toBe(target)
+    })
+  })
+
+  describe("a type-only import binds a name to no value", () => {
+    const helper = makeSymbol("ts:src/h.ts#helper")
+    // An interface holds no member Symbols, so past it a value import would leave component and
+    // workspace scope to find `Repo.save` by its spelling.
+    const repo = makeSymbol("ts:src/repo.ts#Repo", { kind: "interface" })
+    const namesake = makeSymbol("ts:src/z.ts#Repo.save", { kind: "method" })
+
+    it.each<[string, string, ImportClause]>([
+      [
+        "a named import",
+        "helper",
+        { source: "./h", symbols: ["helper"], typeOnlyLocals: ["helper"] },
+      ],
+      [
+        "a named import, past which another file declares the member by its spelling",
+        "Repo.save",
+        { source: "./repo", symbols: ["Repo"], typeOnlyLocals: ["Repo"] },
+      ],
+      [
+        "an aliased import",
+        "R.save",
+        { source: "./repo", symbols: ["Repo as R"], typeOnlyLocals: ["R"] },
+      ],
+      [
+        "a namespace import",
+        "hs.helper",
+        { source: "./h", symbols: "*", namespaceBinding: "hs", typeOnlyLocals: ["hs"] },
+      ],
+    ])("leaves a call through %s unresolved, bucketed `no-match`", (_binding, target, edge) => {
+      const caller = withCalls("ts:src/a.ts#caller", [{ target, line: 4 }])
+      const result = resolveCallGraph({
+        symbols: [caller, helper, repo, namesake],
+        importsByFile: importsOf("src/a.ts", edge),
+      })
+      expect(result.edges).toEqual([])
+      expect(result.diagnostics.map((d) => d.bucket)).toEqual(["no-match"])
+    })
+
+    it("leaves a value import beside it, of another name, to resolve", () => {
+      const other = makeSymbol("ts:src/h.ts#other")
+      const caller = withCalls("ts:src/a.ts#caller", [{ target: "other", line: 4 }])
+      const result = resolveCallGraph({
+        symbols: [caller, helper, other],
+        importsByFile: importsOf("src/a.ts", {
+          source: "./h",
+          symbols: ["helper", "other"],
+          typeOnlyLocals: ["helper"],
+        }),
+      })
+      expect(result.edges.map((e) => e.to)).toEqual(["ts:src/h.ts#other"])
+    })
+  })
+
   describe("a default import resolves to the module's default export", () => {
     function resolvedOf(target: string, symbols: string[], callees: IRSymbol[]) {
       const caller = withCalls("ts:src/a.ts#caller", [{ target, line: 6 }])
@@ -302,6 +408,167 @@ describe("import scope", () => {
       expect(resolvedOf("x", ["default as x"], [b, a])).toEqual({
         edges: [],
         unresolved: [["ambiguous", ["ts:src/x.ts#a", "ts:src/x.ts#b"]]],
+      })
+    })
+  })
+
+  describe("the value `export =` makes a module is what an import of the module binds", () => {
+    const handler = makeSymbol("ts:src/x.ts#handler", { derivedBy: ["export-assignment"] })
+    const svc = makeSymbol("ts:src/x.ts#Svc", { kind: "class", derivedBy: ["export-assignment"] })
+    const of = makeSymbol("ts:src/x.ts#Svc::of", { kind: "method" })
+    const whole = (source: string, reexports?: Reexport[]): ImportClause => ({
+      source,
+      symbols: "*",
+      namespaceBinding: "m",
+      ...(reexports === undefined ? {} : { reexports }),
+    })
+    const reassigned = (imported: string): Reexport[] => [{ imported, exported: "export=" }]
+
+    function resolvedOf(
+      target: string,
+      edge: ImportClause,
+      callees: readonly IRSymbol[],
+      barrels: Readonly<Record<string, ImportClause>> = {},
+    ) {
+      const caller = withCalls("ts:src/a.ts#caller", [{ target, line: 4 }])
+      const importsByFile = new Map([
+        ...importsOf("src/a.ts", edge),
+        ...Object.entries(barrels).flatMap(([file, barrel]) => [...importsOf(file, barrel)]),
+      ])
+      const result = resolveCallGraph({
+        symbols: [caller, ...callees],
+        importsByFile,
+        moduleFiles: new Map([["ts", new Set(importsByFile.keys())]]),
+      })
+      return {
+        edges: result.edges.map((e) => [e.to, e.confidence]),
+        unresolved: result.diagnostics.map((d) => d.bucket),
+      }
+    }
+
+    it.each<[string, string, ImportClause, IRSymbol[], Record<string, ImportClause>, string]>([
+      ["the module bound whole, called", "m", whole("./x"), [handler], {}, "ts:src/x.ts#handler"],
+      [
+        "a member of the module bound whole",
+        "m.of",
+        whole("./x"),
+        [svc, of],
+        {},
+        "ts:src/x.ts#Svc::of",
+      ],
+      [
+        "a default import",
+        "h",
+        { source: "./x", symbols: ["default as h"] },
+        [handler],
+        {},
+        "ts:src/x.ts#handler",
+      ],
+      [
+        "a module whose `export =` names the module it binds whole",
+        "m",
+        whole("./b"),
+        [handler],
+        { "src/b.ts": { ...whole("./x", reassigned("*")), namespaceBinding: "h" } },
+        "ts:src/x.ts#handler",
+      ],
+      [
+        "a member of a module whose `export =` names the module it binds whole",
+        "m.of",
+        whole("./b"),
+        [svc, of],
+        { "src/b.ts": { ...whole("./x", reassigned("*")), namespaceBinding: "S" } },
+        "ts:src/x.ts#Svc::of",
+      ],
+      [
+        "a default import of a module whose `export =` names the module it binds whole",
+        "h",
+        { source: "./b", symbols: ["default as h"] },
+        [handler],
+        { "src/b.ts": { ...whole("./x", reassigned("*")), namespaceBinding: "h" } },
+        "ts:src/x.ts#handler",
+      ],
+      [
+        "a module whose `export =` names an export it imports",
+        "m",
+        whole("./b"),
+        [makeSymbol("ts:src/x.ts#run", { derivedBy: ["export-keyword"] })],
+        {
+          "src/b.ts": {
+            source: "./x",
+            symbols: ["run as h"],
+            reexports: reassigned("run"),
+          },
+        },
+        "ts:src/x.ts#run",
+      ],
+    ])("reaches it through %s", (_binding, target, edge, callees, barrels, to) => {
+      expect(resolvedOf(target, edge, callees, barrels)).toEqual({
+        edges: [[to, "high"]],
+        unresolved: [],
+      })
+    })
+
+    const local = (name: string) => makeSymbol(`ts:src/x.ts#${name}`)
+
+    it.each<[string, string, IRSymbol[], Record<string, ImportClause>]>([
+      [
+        "a member of a value a drop rule removed",
+        "m.of",
+        [
+          makeSymbol("ts:src/x.ts#noop", { derivedBy: ["export-assignment"], dropped: true }),
+          local("of"),
+        ],
+        {},
+      ],
+      [
+        "a value a drop rule removed",
+        "m",
+        [makeSymbol("ts:src/x.ts#noop", { derivedBy: ["export-assignment"], dropped: true })],
+        {},
+      ],
+      [
+        "a member of a value no name holds",
+        "m.find",
+        [
+          makeSymbol("ts:src/x.ts#<default>", { kind: "const", derivedBy: ["export-assignment"] }),
+          local("find"),
+        ],
+        {},
+      ],
+      [
+        "a member of a module it imports whole, against a declaration of the member's name",
+        "m.run",
+        [local("run"), makeSymbol("ts:src/impl.ts#handler", { derivedBy: ["export-assignment"] })],
+        { "src/x.ts": { ...whole("./impl", reassigned("*")), namespaceBinding: "impl" } },
+      ],
+      [
+        "a member of a module it imports whole that the scan did not read",
+        "m.run",
+        [local("run")],
+        { "src/x.ts": { ...whole("./missing", reassigned("*")), namespaceBinding: "impl" } },
+      ],
+      [
+        "a value two modules each make the other's",
+        "m",
+        [],
+        {
+          "src/x.ts": { ...whole("./y", reassigned("*")), namespaceBinding: "y" },
+          "src/y.ts": { ...whole("./x", reassigned("*")), namespaceBinding: "x" },
+        },
+      ],
+    ])("finds no declaration by name for %s", (_what, target, callees, barrels) => {
+      expect(resolvedOf(target, whole("./x"), callees, barrels)).toEqual({
+        edges: [],
+        unresolved: ["no-match"],
+      })
+    })
+
+    it("leaves a module with no export assignment, called whole, unresolved", () => {
+      const anon = makeSymbol("ts:src/x.ts#<default>", { derivedBy: ["export-default"] })
+      expect(resolvedOf("m", whole("./x"), [anon])).toEqual({
+        edges: [],
+        unresolved: ["no-match"],
       })
     })
   })

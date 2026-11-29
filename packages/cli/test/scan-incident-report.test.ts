@@ -290,6 +290,24 @@ describe("reportScanIncidents — a workspace package no Document path can name"
   })
 })
 
+describe("reportScanIncidents — languages no loaded plugin reads", () => {
+  it("gives each Component one line, naming its languages in the order the scan gave them", () => {
+    const unread = (component: string, language: string, files: number) => ({
+      component: makeComponentId(component),
+      language: makeLanguageId(language),
+      files,
+    })
+    const lines = incidentLinesFrom({
+      unreadLanguages: [unread("ml", "go", 12), unread("ml", "py", 10), unread("web", "py", 11)],
+    })
+
+    expect(lines).toEqual([
+      `⚠ Component "ml" has files no loaded language plugin reads (12 go, 10 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
+      `⚠ Component "web" has files no loaded language plugin reads (11 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
+    ])
+  })
+})
+
 describe("reportScanIncidents — LSP enrichment", () => {
   it.each<[string, Partial<LspEnrichmentStats>, string[]]>([
     [

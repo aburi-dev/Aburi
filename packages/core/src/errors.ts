@@ -11,6 +11,7 @@ export type CoreErrorCode =
   | "workspace-root-not-found"
   | "workspace-manifest-malformed"
   | "workspace-root-outside"
+  | "workspace-git-file-refused"
   | "language-routing-collision"
   | "scan-plugin-misconfigured"
   | "scan-gitignore-unreadable"
