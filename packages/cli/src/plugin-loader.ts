@@ -49,6 +49,7 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
   const list = (name: string, listing: PluginListing) => {
     if (!listedIn.has(name)) listedIn.set(name, listing)
   }
+  const loadedFrom = new Map<string, { plugin: AnyPlugin; ref: string }>()
   const importFn = options.importModule ?? defaultImport
   const pluginRefRoot = options.pluginRefRoot ?? options.workspaceRoot
   const refs = (Object.keys(PLUGIN_FIELDS) as PluginField[]).flatMap((field) =>
@@ -62,7 +63,16 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
     const module = await tryImport(importFn, specifier, ref)
     const plugin = pickPlugin(module, ref)
     registerManifest(registry, plugin.manifest, ref)
-    routePlugin(plugin, field, loaded, ref)
+    assertListedUnderItsType(plugin, field, ref)
+    const first = loadedFrom.get(plugin.manifest.name)
+    if (first !== undefined) {
+      if (first.plugin !== plugin) throw twoModulesUnderOneManifest(plugin.manifest, first.ref, ref)
+      // The same plugin again: routed twice, it would run twice and repeat in `generator.plugins`
+      // and in the calls it declines.
+      continue
+    }
+    loadedFrom.set(plugin.manifest.name, { plugin, ref })
+    routePlugin(plugin, field, loaded)
     list(plugin.manifest.name, { field, ref })
   }
   for (const plugin of options.syntheticPlugins ?? []) {
@@ -152,6 +162,19 @@ function registerManifest(registry: VocabRegistry, manifest: PluginManifest, ref
   }
 }
 
+// The registry knows a plugin by its manifest alone, so running either module would drop the
+// other's code without a word.
+function twoModulesUnderOneManifest(
+  manifest: PluginManifest,
+  first: string,
+  ref: string,
+): CliError {
+  return new CliError(
+    `Plugin "${ref}" cannot be registered: it loads other code than "${first}" under the same manifest, "${manifest.name}" ${manifest.version}. List the one to run.`,
+    "plugin-error",
+  )
+}
+
 async function tryImport(
   importFn: (specifier: string) => Promise<unknown>,
   specifier: string,
@@ -204,12 +227,7 @@ function isPluginLike(value: unknown): value is AnyPlugin {
   return typeof name === "string" && typeof type === "string"
 }
 
-function routePlugin(
-  plugin: AnyPlugin,
-  field: PluginField,
-  into: LoadedPlugins,
-  ref: string,
-): void {
+function assertListedUnderItsType(plugin: AnyPlugin, field: PluginField, ref: string): void {
   const type = plugin.manifest.type
   if (type !== PLUGIN_FIELDS[field]) {
     throw new CliError(
@@ -217,6 +235,9 @@ function routePlugin(
       "plugin-error",
     )
   }
+}
+
+function routePlugin(plugin: AnyPlugin, field: PluginField, into: LoadedPlugins): void {
   switch (field) {
     case "languages":
       into.languages.push(plugin as unknown as LanguagePlugin)

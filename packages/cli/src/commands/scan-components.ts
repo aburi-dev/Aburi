@@ -18,7 +18,7 @@ import {
   type WorkspacePackage,
 } from "@aburi/core"
 import type { Component, Config, IR, LanguagePlugin } from "@aburi/types"
-import { CliError, errorMessage } from "../errors"
+import { CliError, errorCode, errorMessage, internalFault } from "../errors"
 import { frameworkIdForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
 import type {
@@ -39,14 +39,30 @@ export async function resolveManagers(
   try {
     return await detectManagers(workspaceRoot, { respectGitignore: config.respectGitignore })
   } catch (error) {
-    throw isUnreadableTree(error) ? componentResolutionFailure(error) : error
+    throw componentResolutionFailure(error)
   }
 }
 
-// The manager scan meets the tree before the census does, so a tree neither can read is reported
-// alike whichever meets it. A manifest fault the manager scan meets keeps its exit 1.
-export function isUnreadableTree(error: unknown): error is CoreError {
-  return error instanceof CoreError && UNREADABLE_TREE_CODES.has(error.code)
+/**
+ * How a component search ends the run, under the verb the command names it by. A manifest fault
+ * gets the same exit class whichever search reports it, and a throw that is neither a core error
+ * nor an IO one is a bug in Aburi.
+ */
+export function componentSearchFailure(
+  verb: "resolve" | "detect",
+  error: unknown,
+  hint = "",
+): CliError {
+  if (!(error instanceof CoreError) && errorCode(error) === null) {
+    const phase = verb === "resolve" ? " while resolving components" : " while detecting components"
+    return internalFault(phase, errorMessage(error), error)
+  }
+  const configFault = error instanceof CoreError && CONFIG_COMPONENT_ERROR_CODES.has(error.code)
+  return new CliError(
+    `Failed to ${verb} components: ${errorMessage(error)}${hint}`,
+    configFault ? "config-error" : "runtime-error",
+    { cause: error },
+  )
 }
 
 export async function resolveComponents(
@@ -149,7 +165,7 @@ async function readUnheldPackage(
   try {
     return { packages: await readWorkspacePackages(workspaceRoot, [root]), unreadManifests: [] }
   } catch (error) {
-    if (!(error instanceof CoreError) || error.code !== "workspace-manifest-malformed") {
+    if (!(error instanceof CoreError) || !UNHELD_MANIFEST_FAULTS.has(error.code)) {
       throw componentResolutionFailure(error)
     }
     return {
@@ -189,17 +205,12 @@ function assertSpelling(value: string, subject: string): string {
 }
 
 function componentResolutionFailure(error: unknown): CliError {
-  const configFault = error instanceof CoreError && CONFIG_COMPONENT_ERROR_CODES.has(error.code)
-  return new CliError(
-    `Failed to resolve components: ${errorMessage(error)}`,
-    configFault ? "config-error" : "runtime-error",
-    { cause: error },
-  )
+  return componentSearchFailure("resolve", error)
 }
 
-const UNREADABLE_TREE_CODES: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
-  "scan-gitignore-unreadable",
-  "scan-directory-unreadable",
+const UNHELD_MANIFEST_FAULTS: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
+  "workspace-manifest-malformed",
+  "workspace-manifest-unreadable",
 ])
 
 const CONFIG_COMPONENT_ERROR_CODES: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([

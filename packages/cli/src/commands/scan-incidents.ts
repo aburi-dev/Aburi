@@ -1,4 +1,4 @@
-import { dirname } from "node:path"
+import { dirname, isAbsolute, relative, sep } from "node:path"
 import {
   type CollidingFile,
   compareCodeUnit,
@@ -63,6 +63,7 @@ export function reportScanIncidents(
       `${report.timeoutCount} effect classification(s) ran past the per-call budget; their results were kept.`,
     )
   }
+  reportUnreadLanguages(report.unreadLanguages, sayIncident)
   reportSkipped(report.skipped, sayIncident, warn)
   for (const line of report.lspWarnings) sayIncident(line)
   if (report.lspEnrichment !== undefined) reportLspEnrichment(report.lspEnrichment, sayIncident)
@@ -226,6 +227,18 @@ function reportUnreadPackageManifests(
   }
 }
 
+function reportUnreadLanguages(
+  unread: ScanReport["unreadLanguages"],
+  sayIncident: SayIncident,
+): void {
+  for (const [component, entries] of groupBy(unread, (entry) => entry.component)) {
+    const counted = entries.map(({ files, language }) => `${files} ${language}`).join(", ")
+    sayIncident(
+      `Component "${component}" has files no loaded language plugin reads (${counted}): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
+    )
+  }
+}
+
 function reportPackagesInNoComponent(
   packages: ScanReport["packagesInNoComponent"],
   sayIncident: SayIncident,
@@ -257,10 +270,12 @@ function reportStrayPluginOptions(report: ScanReport, warn: WarnFn, said: Set<st
 function reportConfigOutsideWorkspaceRoot(report: ScanReport, sayIncident: SayIncident): void {
   if (report.configSource === null) return
   if (report.configPinnedByCaller) return
-  if (dirname(report.configSource) === report.workspaceRoot) return
+  const fromRoot = relative(report.workspaceRoot, dirname(report.configSource))
+  if (fromRoot === "") return
+  const outside = fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)
   sayIncident(
-    `Config ${report.configSource} sits below the workspace root ${report.workspaceRoot}. ` +
-      `Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, ` +
+    `Config ${report.configSource} ${outside ? "is outside" : "sits below"} the workspace root ${report.workspaceRoot}. ` +
+      `Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the config's own directory, ` +
       `and the scan covers the whole workspace.`,
   )
 }

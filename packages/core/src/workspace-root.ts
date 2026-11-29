@@ -1,13 +1,12 @@
-import { open, readFile, realpath, stat } from "node:fs/promises"
+import { readFile, realpath } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { stripUtf8Bom } from "./codepoints"
 import { CoreError } from "./errors"
+import { readDotGit } from "./git-directory"
 import { isVanishedFile } from "./scan/faults"
 import { pathExists, readJson } from "./workspace-fs"
 
 export const REPOSITORY_MARKER = ".git"
-
-const GITDIR_POINTER = "gitdir: "
 
 const ROOT_MARKERS = [
   "pnpm-workspace.yaml",
@@ -58,6 +57,8 @@ export async function detectWorkspaceRoot(
   let stoppedAtRepository = false
   while (true) {
     const probe = await probeDirectoryMarkers(dir)
+    // Told where the repository is, git reads no `.git` on the way up.
+    if (probe.refusal !== null && workTree === undefined) throw probe.refusal
     if (probe.marker !== null) outermost = dir
     if (failure === null && probe.failure !== null) failure = { dir, cause: probe.failure }
     if (probe.marker === REPOSITORY_MARKER) {
@@ -103,23 +104,32 @@ interface MarkerProbe {
   marker: RootMarker | null
   /** `null` when every probe answered. */
   failure: unknown
+  /** The `.git` file git stops at with an error, `null` when the directory holds none. */
+  refusal: CoreError | null
 }
 
 async function probeDirectoryMarkers(dir: string): Promise<MarkerProbe> {
   let failure: unknown = null
+  let refusal: CoreError | null = null
   const remember = (cause: unknown): void => {
     if (failure === null) failure = cause
   }
+  const store = join(dir, REPOSITORY_MARKER)
   try {
-    if (await isRepository(join(dir, REPOSITORY_MARKER))) {
-      return { marker: REPOSITORY_MARKER, failure }
+    const dotGit = await readDotGit(store)
+    if (dotGit.kind === "repository") return { marker: REPOSITORY_MARKER, failure, refusal }
+    if (dotGit.kind === "refused") {
+      refusal = new CoreError(
+        `The .git file ${store} is ${dotGit.detail}, so git stops there rather than looking further up for a repository. Point it at the repository's git directory, or remove it`,
+        { code: "workspace-git-file-refused", value: store },
+      )
     }
   } catch (cause) {
     remember(cause)
   }
   for (const name of ROOT_MARKERS) {
     try {
-      if (await pathExists(join(dir, name))) return { marker: name, failure }
+      if (await pathExists(join(dir, name))) return { marker: name, failure, refusal }
     } catch (cause) {
       remember(cause)
     }
@@ -128,32 +138,14 @@ async function probeDirectoryMarkers(dir: string): Promise<MarkerProbe> {
     const path = join(dir, name)
     try {
       if (!(await pathExists(path))) continue
-      if (await fileSatisfiesWorkspacePredicate(name, path)) return { marker: name, failure }
+      if (await fileSatisfiesWorkspacePredicate(name, path)) {
+        return { marker: name, failure, refusal }
+      }
     } catch (cause) {
       remember(cause)
     }
   }
-  return { marker: null, failure }
-}
-
-export async function isRepository(path: string): Promise<boolean> {
-  let entry: Awaited<ReturnType<typeof stat>>
-  try {
-    entry = await stat(path)
-  } catch (err: unknown) {
-    if (isVanishedFile(err)) return false
-    throw err
-  }
-  if (entry.isDirectory()) return true
-  if (!entry.isFile()) return false
-  const opening = Buffer.alloc(GITDIR_POINTER.length)
-  const handle = await open(path, "r")
-  try {
-    const { bytesRead } = await handle.read(opening, 0, opening.length, 0)
-    return opening.subarray(0, bytesRead).toString("utf8") === GITDIR_POINTER
-  } finally {
-    await handle.close()
-  }
+  return { marker: null, failure, refusal }
 }
 
 function isAtOrBelow(dir: string, root: string): boolean {
