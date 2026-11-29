@@ -2,7 +2,13 @@ import { CoreError } from "@aburi/core"
 import { decorator, errorFrom } from "@aburi/test-support"
 import type { ImportEdge } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { classifyDecorated, makeImport, makeNamespaceImport, NEST } from "./fixtures/symbol"
+import {
+  classifyDecorated,
+  makeImport,
+  makeNamespaceImport,
+  NEST,
+  reexported,
+} from "./fixtures/symbol"
 
 const GRAPHQL = "@nestjs/graphql"
 const graphql = (...names: string[]): ImportEdge[] => [makeImport(GRAPHQL, names)]
@@ -141,21 +147,45 @@ describe("classifyNestjsSymbol — GraphQL operations", () => {
     },
   )
 
-  it("makes a method a route through a namespace import of @nestjs/graphql", () => {
-    const written = decorator({ name: "Mutation", qualifier: "gql" })
+  it.each([
+    ["by a path inside it", [makeImport(`${GRAPHQL}/dist/decorators`, ["Query"])]],
+    [
+      "through a barrel the scan traced to it",
+      [reexported(makeImport("@app/common", ["Query"]), { Query: GRAPHQL })],
+    ],
+    [
+      "through a barrel the scan traced to a path inside it",
+      [reexported(makeImport("@app/common", ["Query"]), { Query: `${GRAPHQL}/dist/decorators` })],
+    ],
+  ])(
+    "makes a method decorated @Query imported from @nestjs/graphql %s a route",
+    (_label, imports) => {
+      expect(classifyDecorated("method", ["Query"], imports)).toEqual({
+        extKind: "framework:nestjs:route",
+        decoratorBoundaries: { Query: true },
+        derivedBy: "framework:nestjs:route:Query",
+      })
+    },
+  )
 
-    expect(
-      classifyDecorated("method", [written], [makeNamespaceImport(GRAPHQL, "gql")]),
-    ).toMatchObject({
-      extKind: "framework:nestjs:route",
-      decoratorBoundaries: { "gql.Mutation": true },
-    })
+  it.each([
+    ["@nestjs/graphql", makeNamespaceImport(GRAPHQL, "nest"), "framework:nestjs:route"],
+    ["@nestjs/common", makeNamespaceImport(NEST, "nest"), null],
+  ])("reads @nest.Query through a namespace import of %s", (_label, edge, extKind) => {
+    const written = decorator({ name: "Query", qualifier: "nest" })
+
+    expect(classifyDecorated("method", [written], [edge])?.extKind ?? null).toBe(extKind)
   })
 
   it.each([
     ["no import binds it", []],
     ["it is @nestjs/common's parameter decorator", [makeImport(NEST, ["Query"])]],
     ["it comes from another GraphQL library", [makeImport("type-graphql", ["Query"])]],
+    ["it comes through a barrel the scan could not trace", [makeImport("@app/common", ["Query"])]],
+    [
+      "it comes through a barrel the scan traced to @nestjs/common",
+      [reexported(makeImport("@app/common", ["Query"]), { Query: NEST })],
+    ],
   ])("leaves a method decorated @Query unclassified when %s", (_label, imports) => {
     expect(classifyDecorated("method", ["Query"], imports)).toBeNull()
   })
@@ -182,16 +212,26 @@ describe("classifyNestjsSymbol — scheduled and event handlers", () => {
     expect(classifyDecorated("method", ["Timeout"], imports)).toBeNull()
   })
 
-  it("names the trigger rather than a guard beside it", () => {
-    expect(
-      classifyDecorated(
-        "method",
-        ["UseInterceptors", "Cron"],
-        [makeImport("@nestjs/schedule", ["Cron"])],
-      ),
-    ).toEqual({
-      decoratorBoundaries: { UseInterceptors: true, Cron: true },
-      derivedBy: "framework:nestjs:trigger:Cron",
+  it.each([
+    [
+      "the trigger rather than a guard beside it",
+      ["UseInterceptors", "Cron"],
+      { derivedBy: "framework:nestjs:trigger:Cron" },
+    ],
+    [
+      "the route rather than a trigger beside it",
+      ["Cron", "Get"],
+      { extKind: "framework:nestjs:route", derivedBy: "framework:nestjs:route:Get" },
+    ],
+  ])("names %s, and flags both", (_label, names, named) => {
+    const imports = [
+      makeImport("@nestjs/schedule", ["Cron"]),
+      makeImport(NEST, ["Get", "UseInterceptors"]),
+    ]
+
+    expect(classifyDecorated("method", names, imports)).toEqual({
+      ...named,
+      decoratorBoundaries: Object.fromEntries(names.map((name) => [name, true])),
     })
   })
 })

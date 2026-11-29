@@ -10,6 +10,8 @@ export {
   NESTJS_HTTP_METHOD_DECORATORS,
   NESTJS_PATTERN_DECORATORS,
   NESTJS_TRIGGER_DECORATORS,
+  type NestjsClassDecorator,
+  type NestjsClassRole,
 } from "./classify"
 export {
   type ImportedBindings,

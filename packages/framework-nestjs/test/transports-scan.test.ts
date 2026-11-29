@@ -1,136 +1,150 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
 import { symbolNamed, useScratchWorkspace } from "@aburi/test-support"
-import { beforeEach, describe, expect, it } from "vitest"
+import type { IRSymbol } from "@aburi/types"
+import { describe, expect, it } from "vitest"
 import { nestjsFrameworkPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("nestjs-transports")
 
+const BARRELS: Readonly<Record<string, string>> = {
+  "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@app/*": ["libs/*/src"] } } }),
+  "libs/common/src/index.ts": `export { Cron } from "@nestjs/schedule"\nexport { Query, Resolver } from "@nestjs/graphql"\n`,
+  "libs/star/src/index.ts": `export * from "@nestjs/schedule"\nexport * from "@nestjs/graphql"\n`,
+}
+
 const scanWorkspace = () =>
-  scanWith(workspace.root, {
-    languages: [langTypescriptPlugin],
-    frameworks: [nestjsFrameworkPlugin],
-  })
+  scanWith(
+    workspace.root,
+    { languages: [langTypescriptPlugin], frameworks: [nestjsFrameworkPlugin] },
+    {},
+    { workspacePackages: [{ name: "@acme/nest-kit", root: "packages/nest-kit" }] },
+  )
 
-describe("scan — NestJS handlers beyond HTTP verbs", () => {
-  beforeEach(async () => {
-    await workspace.writeSource(
-      "src/events.controller.ts",
-      [
-        `import { Controller, Get, Sse, type MessageEvent } from "@nestjs/common"`,
-        `import { interval, map, type Observable } from "rxjs"`,
-        ``,
-        `@Controller("events")`,
-        `export class EventsController {`,
-        `  @Get()`,
-        `  list() { return [] }`,
-        ``,
-        `  @Sse("stream")`,
-        `  stream(): Observable<MessageEvent> {`,
-        `    return interval(1000).pipe(map(() => ({ data: { hello: "world" } })))`,
-        `  }`,
-        `}`,
-        ``,
-      ].join("\n"),
-    )
-    await workspace.writeSource(
-      "src/users.resolver.ts",
-      [
-        `import { Args, Mutation, Query, Resolver } from "@nestjs/graphql"`,
-        ``,
-        `@Resolver("User")`,
-        `export class UsersResolver {`,
-        `  @Query("users")`,
-        `  users() { return [] }`,
-        ``,
-        `  @Mutation()`,
-        `  deleteUser(@Args("id") id: string) { return id }`,
-        `}`,
-        ``,
-      ].join("\n"),
-    )
-    await workspace.writeSource(
-      "src/chat.gateway.ts",
-      [
-        `import { MessageBody, SubscribeMessage, WebSocketGateway } from "@nestjs/websockets"`,
-        ``,
-        `@WebSocketGateway()`,
-        `export class ChatGateway {`,
-        `  @SubscribeMessage("message")`,
-        `  handle(@MessageBody() data: string) { return data }`,
-        `}`,
-        ``,
-      ].join("\n"),
-    )
-    await workspace.writeSource(
-      "src/heroes.controller.ts",
-      [
-        `import { Controller } from "@nestjs/common"`,
-        `import { GrpcMethod } from "@nestjs/microservices"`,
-        ``,
-        `@Controller()`,
-        `export class HeroesController {`,
-        `  @GrpcMethod("HeroesService", "FindOne")`,
-        `  findOne(data: { id: number }) { return { id: data.id, name: "John" } }`,
-        `}`,
-        ``,
-      ].join("\n"),
-    )
-    await workspace.writeSource(
-      "src/tasks.service.ts",
-      [
-        `import { Injectable } from "@nestjs/common"`,
-        `import { OnEvent } from "@nestjs/event-emitter"`,
-        `import { Cron } from "@nestjs/schedule"`,
-        ``,
-        `@Injectable()`,
-        `export class TasksService {`,
-        `  @Cron("45 * * * * *")`,
-        `  handleCron() {}`,
-        ``,
-        `  @OnEvent("order.created")`,
-        `  onOrder() {}`,
-        `}`,
-        ``,
-      ].join("\n"),
-    )
-  })
+const AS_WRITTEN = { resolver: "Resolver", query: "Query", cron: "Cron" }
+
+const rated = (symbol: IRSymbol) => [symbol.extKind, symbol.confidence, symbol.dropped]
+
+describe("scan — the decorators NestJS shares its names with other libraries for", () => {
+  it.each([
+    [
+      "imported from their packages",
+      `import { Query, Resolver } from "@nestjs/graphql"\nimport { Cron } from "@nestjs/schedule"`,
+      AS_WRITTEN,
+      true,
+    ],
+    [
+      "renamed on import",
+      `import { Query as GqlQuery, Resolver as GqlResolver } from "@nestjs/graphql"\nimport { Cron as Every } from "@nestjs/schedule"`,
+      { resolver: "GqlResolver", query: "GqlQuery", cron: "Every" },
+      true,
+    ],
+    [
+      "imported by a path inside their packages",
+      `import { Query, Resolver } from "@nestjs/graphql/dist/decorators"\nimport { Cron } from "@nestjs/schedule/dist/decorators"`,
+      AS_WRITTEN,
+      true,
+    ],
+    [
+      "read through namespace imports",
+      `import * as gql from "@nestjs/graphql"\nimport * as schedule from "@nestjs/schedule"`,
+      { resolver: "gql.Resolver", query: "gql.Query", cron: "schedule.Cron" },
+      true,
+    ],
+    [
+      "imported through a barrel that re-exports them by name",
+      `import { Cron, Query, Resolver } from "@app/common"`,
+      AS_WRITTEN,
+      true,
+    ],
+    [
+      "imported through a barrel that reaches them only through export *",
+      `import { Cron, Query, Resolver } from "@app/star"`,
+      AS_WRITTEN,
+      false,
+    ],
+    [
+      "imported from a workspace package's name",
+      `import { Cron, Query, Resolver } from "@acme/nest-kit"`,
+      AS_WRITTEN,
+      false,
+    ],
+  ])(
+    "classifies @Resolver, @Query and @Cron %s only where the scan traces them there",
+    async (_label, imports, names, traced) => {
+      for (const [path, source] of Object.entries(BARRELS))
+        await workspace.writeSource(path, source)
+      await workspace.writeSource(
+        "src/users.resolver.ts",
+        [
+          imports,
+          ``,
+          `@${names.resolver}("User")`,
+          `export class UsersResolver {`,
+          `  @${names.query}("users")`,
+          `  users() { return [] }`,
+          ``,
+          `  @${names.cron}("45 * * * * *")`,
+          `  sweep() {}`,
+          `}`,
+          ``,
+        ].join("\n"),
+      )
+
+      const result = await scanWorkspace()
+
+      expect(
+        ["UsersResolver", "UsersResolver.users", "UsersResolver.sweep"].map((name) =>
+          rated(symbolNamed(result, name)),
+        ),
+      ).toEqual(
+        traced
+          ? [
+              ["framework:nestjs:resolver", "high", false],
+              ["framework:nestjs:route", "high", false],
+              [null, "high", false],
+            ]
+          : [
+              [null, "high", false],
+              [null, "high", false],
+              [null, "high", true],
+            ],
+      )
+    },
+  )
 
   it.each([
-    ["EventsController.stream", "framework:nestjs:route", "framework:nestjs:route:Sse", "Sse"],
-    ["UsersResolver", "framework:nestjs:resolver", "framework:nestjs:resolver", "Resolver"],
-    ["UsersResolver.users", "framework:nestjs:route", "framework:nestjs:route:Query", "Query"],
-    [
-      "UsersResolver.deleteUser",
-      "framework:nestjs:route",
-      "framework:nestjs:route:Mutation",
-      "Mutation",
-    ],
-    ["ChatGateway", "framework:nestjs:gateway", "framework:nestjs:gateway", "WebSocketGateway"],
-    [
-      "HeroesController.findOne",
-      "framework:nestjs:route",
-      "framework:nestjs:route:GrpcMethod",
-      "GrpcMethod",
-    ],
-  ])("classifies %s as %s and flags its decorator", async (name, extKind, tag, flagged) => {
-    const symbol = symbolNamed(await scanWorkspace(), name)
+    ["handleCron", "Cron"],
+    ["onOrder", "OnEvent"],
+  ])(
+    "keeps TasksService.%s, whose body is empty, as a handler NestJS calls",
+    async (method, flagged) => {
+      await workspace.writeSource(
+        "src/tasks.service.ts",
+        [
+          `import { Injectable } from "@nestjs/common"`,
+          `import { OnEvent } from "@nestjs/event-emitter"`,
+          `import { Cron } from "@nestjs/schedule"`,
+          ``,
+          `@Injectable()`,
+          `export class TasksService {`,
+          `  @Cron("45 * * * * *")`,
+          `  handleCron() {}`,
+          ``,
+          `  @OnEvent("order.created")`,
+          `  onOrder() {}`,
+          `}`,
+          ``,
+        ].join("\n"),
+      )
 
-    expect(symbol.extKind).toBe(extKind)
-    expect(symbol.derivedBy).toContain(tag)
-    expect(symbol.decorators.map((d) => [d.name, d.boundary])).toEqual([[flagged, true]])
-  })
+      const symbol = symbolNamed(await scanWorkspace(), `TasksService.${method}`)
 
-  it.each([
-    ["TasksService.handleCron", "Cron"],
-    ["TasksService.onOrder", "OnEvent"],
-  ])("keeps %s, whose body is empty, as a handler NestJS calls", async (name, flagged) => {
-    const symbol = symbolNamed(await scanWorkspace(), name)
-
-    expect(symbol.extKind).toBeNull()
-    expect(symbol.derivedBy).toContain(`framework:nestjs:trigger:${flagged}`)
-    expect(symbol.decorators.map((d) => [d.name, d.boundary])).toEqual([[flagged, true]])
-  })
+      expect([symbol.extKind, symbol.dropped]).toEqual([null, false])
+      expect(symbol.derivedBy).toContain(`framework:nestjs:trigger:${flagged}`)
+      expect(symbol.decorators.map((d) => [d.name, d.boundary])).toEqual([[flagged, true]])
+    },
+  )
 })
 
 describe("scan — a guard on a controller", () => {

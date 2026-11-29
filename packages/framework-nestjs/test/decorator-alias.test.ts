@@ -43,6 +43,28 @@ describe("classifyNestjsSymbol — a decorator renamed on import", () => {
         derivedBy: "framework:nestjs:route:MessagePattern",
       },
     ],
+    [
+      "@GqlQuery, imported from @nestjs/graphql as Query",
+      "method",
+      "GqlQuery",
+      makeImport("@nestjs/graphql", ["Query as GqlQuery"]),
+      {
+        extKind: "framework:nestjs:route",
+        decoratorBoundaries: { GqlQuery: true },
+        derivedBy: "framework:nestjs:route:Query",
+      },
+    ],
+    [
+      "@Query, imported from @nestjs/common as Get",
+      "method",
+      "Query",
+      makeImport(NEST, ["Get as Query"]),
+      {
+        extKind: "framework:nestjs:route",
+        decoratorBoundaries: { Query: true },
+        derivedBy: "framework:nestjs:route:Get",
+      },
+    ],
   ] as const)(
     "classifies %s by the imported name, and flags the written one",
     (_label, kind, written, edge, expected) => {
@@ -62,6 +84,12 @@ describe("classifyNestjsSymbol — a decorator renamed on import", () => {
       "method",
       "Get",
       makeImport(NEST, ["Controller as Get"]),
+    ],
+    [
+      "a method whose @Q is @nestjs/common's parameter decorator Query",
+      "method",
+      "Q",
+      makeImport(NEST, ["Query as Q"]),
     ],
   ] as const)(
     "returns null for %s — the written name alone decides nothing",

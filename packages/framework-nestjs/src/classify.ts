@@ -10,6 +10,7 @@ import type {
 } from "@aburi/types"
 import {
   classifyClassDecorator,
+  isFromDefiningPackage,
   isMethodBoundaryDecorator,
   methodRoleOf,
   NESTJS_CLASS_DECORATORS,
@@ -21,6 +22,8 @@ import {
   NESTJS_METHOD_ROLES,
   NESTJS_PATTERN_DECORATORS,
   NESTJS_TRIGGER_DECORATORS,
+  type NestjsClassDecorator,
+  type NestjsClassRole,
   type NestjsMethodRole,
 } from "./decorators"
 import {
@@ -31,7 +34,7 @@ import {
 } from "./imports"
 import { NESTJS_DERIVED_BY_PREFIX } from "./manifest"
 
-/** Shared by HTTP-verb and pattern-style handlers so one predicate finds every entry point. */
+/** One extKind for every way a request reaches a method; a trigger is not reached by one, so it stays unkinded. */
 const ROUTE_EXT_KIND = "framework:nestjs:route"
 
 export function classifyNestjsSymbol(
@@ -63,7 +66,7 @@ function classifyClass(
   const boundaries: Record<string, true> = {}
   const handlerKeys: string[] = []
   let hostsHandlers = false
-  let winner: { extKind: string; role: string } | null = null
+  let winner: NestjsClassDecorator | null = null
   let confidence: Confidence = "high"
 
   for (const decorator of symbol.decorators) {
@@ -73,7 +76,7 @@ function classifyClass(
       handlerKeys.push(boundaryKey(decorator))
       continue
     }
-    const hit = classifyClassDecorator(resolved.canonical)
+    const hit = NESTJS_CLASS_DECORATORS.get(resolved.canonical)
     if (hit === undefined) continue
     boundaries[boundaryKey(decorator)] = true
     if (NESTJS_HANDLER_HOST_ROLES.has(hit.role)) hostsHandlers = true
@@ -122,7 +125,7 @@ function classifyMethod(
   return null
 }
 
-/** `null` for a decorator the scan did not trace to the package that gives it this meaning. */
+/** `null` for a decorator traced to another framework, or for a name one NestJS package alone gives this meaning when the scan did not trace it there. */
 function resolveNestjsDecorator(
   decorator: Decorator,
   symbolId: string,
@@ -132,8 +135,7 @@ function resolveNestjsDecorator(
   assertDecoratorQualifier(decorator.qualifier, decorator.name, symbolId)
   const resolved = resolveDecoratorName(decorator, names)
   if (resolved === null) return null
-  const required = NESTJS_DECORATOR_PACKAGES.get(resolved.canonical)
-  return required === undefined || resolved.nestjsPackage === required ? resolved : null
+  return isFromDefiningPackage(resolved.canonical, resolved.nestjsPackage) ? resolved : null
 }
 
 /** `high` is the documented meaning of an omitted `confidence`, so it is spread as nothing. */
@@ -179,4 +181,6 @@ export {
   NESTJS_HTTP_METHOD_DECORATORS,
   NESTJS_PATTERN_DECORATORS,
   NESTJS_TRIGGER_DECORATORS,
+  type NestjsClassDecorator,
+  type NestjsClassRole,
 }

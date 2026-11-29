@@ -42,7 +42,10 @@ name, at `high`. The names other libraries give a meaning of their own
 (`Query` is also `@nestjs/common`'s parameter decorator, `Resolver` and
 `Mutation` are type-graphql's, `Timeout` and `Cron` are common words) count only
 when the scan traces them to the package the table names; written unbound, or
-from anywhere else, they classify nothing.
+from anywhere else, they classify nothing. Anywhere else includes a barrel that
+reaches them through `export *` and an import of a workspace package's name,
+which the scan does not follow: a barrel that re-exports them by name
+(`export { Cron } from "@nestjs/schedule"`) keeps them.
 
 ## Install
 

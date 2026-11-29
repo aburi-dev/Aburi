@@ -48,15 +48,12 @@ const CONFIDENCE: Readonly<Record<Provenance, Confidence | null>> = {
   "other-framework": null,
 }
 
-interface TracedProvenance {
-  readonly provenance: Provenance
-  /** The `@nestjs/*` package the name was traced to, when it was. */
-  readonly nestjsPackage: string | null
-}
+/** `nestjsPackage` is the `@nestjs/*` package the name was traced to. */
+type TracedProvenance =
+  | { readonly provenance: "nestjs"; readonly nestjsPackage: string }
+  | { readonly provenance: Exclude<Provenance, "nestjs">; readonly nestjsPackage: null }
 
-interface NameOrigin extends TracedProvenance {
-  readonly imported: string
-}
+type NameOrigin = TracedProvenance & { readonly imported: string }
 
 type NamespaceOrigin = Pick<ImportEdge, "source" | "origins">
 
