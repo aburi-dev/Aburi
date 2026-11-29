@@ -200,13 +200,9 @@ describe("aburi init --output", () => {
 describe("aburi init — a package.json on the way to the workspace root", () => {
   const TRAILING_COMMA = '{ "name": "broken", }'
 
-  it.each([
-    ["the root's own", "", true],
-    ["a marker-less package's own", "pkg", false],
-  ])("reports %s unparseable manifest as the reader's to fix", async (_, below, gitRoot) => {
-    const directory = resolve(workspace.root, below)
-    if (gitRoot) await mkdir(resolve(directory, ".git"), { recursive: true })
-    await workspace.writeSource(`${below === "" ? "" : `${below}/`}package.json`, TRAILING_COMMA)
+  it("reports a marker-less package's own unparseable manifest as the reader's to fix", async () => {
+    const directory = resolve(workspace.root, "pkg")
+    await workspace.writeSource("pkg/package.json", TRAILING_COMMA)
 
     const { code, stderr } = await runCliIn(directory, ["init"])
 

@@ -10,7 +10,7 @@ export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
     out,
   )
   for (const component of ir.components) {
-    assertSorted(component.publicApi ?? [], `components[id=${component.id}].publicApi[]`, out)
+    assertSortedOnce(component.publicApi ?? [], `components[id=${component.id}].publicApi[]`, out)
   }
   assertSorted(
     ir.symbols.map((s) => s.id),
@@ -67,6 +67,20 @@ function assertSorted(
     collection,
     out,
     (prev, curr) => `"${prev}" precedes "${curr}"`,
+  )
+}
+
+function assertSortedOnce(
+  values: readonly string[],
+  collection: string,
+  out: IntegrityViolation[],
+): void {
+  reportFirstDescent(
+    values,
+    (a, b) => (a === b ? 1 : compareCodeUnit(a, b)),
+    collection,
+    out,
+    (prev, curr) => (prev === curr ? `"${curr}" appears twice` : `"${prev}" precedes "${curr}"`),
   )
 }
 

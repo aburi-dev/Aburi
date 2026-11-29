@@ -18,7 +18,7 @@ The JSON Schema at `schema/aburi.ir.v1.json` is the single source of truth; this
   - `components[]`: ascending by `id`
   - `symbols[]`: ascending by `id`
   - `dependencies[]`: lexicographic by (`from`, `to`, `via`)
-  - `publicApi[]` within a Component: ascending by value
+  - `publicApi[]` within a Component: ascending by value, each value once
   - `stats.skippedFiles[]`: ascending by `path`
   - `stats.declinedCalls[]`: by (`symbolId`, `line`, `target`, `plugin`), with `line` compared as a number
   - `decorators[]` / `rules[]` / `effects[]` / `calls[]` within a Symbol: ascending by `line` (source order within the same line). Propagated effects are one exception and sit in their own segment, ordered by (`id`, `target`) - see section 9.4. The calls a framework plugin adds are the other: on a line the Symbol's own calls share, they come after them, since a call records no column to place them by (section 10)

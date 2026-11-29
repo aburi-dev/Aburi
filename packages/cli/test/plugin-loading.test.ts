@@ -11,8 +11,6 @@ import {
   EXIT,
   type LoadPluginsOptions,
   loadPlugins,
-  readIR,
-  runScan,
 } from "../src"
 import { pathExists } from "../src/fs-probe"
 import {
@@ -25,7 +23,7 @@ import {
 } from "./plugin-fakes"
 import { runCliIn } from "./run-cli"
 import { stubPluginSource, writeStubWorkspace } from "./stub-language"
-import { writeConfig, writeFileAt, writePackageJson } from "./workspace"
+import { writeFileAt } from "./workspace"
 
 const workspace = useScratchWorkspace("plugin-loading")
 
@@ -87,6 +85,28 @@ describe("loadPlugins — finding the plugin in a module", () => {
     )
 
     expect(loaded.effects).toEqual([FAKE_EFFECTS_PLUGIN])
+  })
+
+  it("refuses two entries that load different modules under one manifest, naming both", async () => {
+    const patched = { ...FAKE_LANGUAGE_PLUGIN }
+    const modules: Record<string, unknown> = {
+      "@aburi/lang-fake": { plugin: FAKE_LANGUAGE_PLUGIN },
+      "./patched/lang-fake.mjs": { plugin: patched },
+    }
+
+    const error = await errorFrom(CliError, () =>
+      loadPlugins({
+        config: { languages: ["lang-fake", "./patched/lang-fake.mjs"] },
+        workspaceRoot: "/tmp",
+        importModule: async (specifier) =>
+          modules[specifier.startsWith("file:") ? "./patched/lang-fake.mjs" : specifier],
+      }),
+    )
+
+    expect([error.code, error.message]).toEqual([
+      "plugin-error",
+      `Plugin "./patched/lang-fake.mjs" cannot be registered: it loads other code than "lang-fake" under the same manifest, "${LANG_MANIFEST.name}" ${LANG_MANIFEST.version}. List the one to run.`,
+    ])
   })
 
   it("loads a plugin listed twice once, under the entry that loaded it first", async () => {
@@ -397,41 +417,4 @@ describe("aburi scan — a configured plugin that cannot be loaded", () => {
       expect(await pathExists(resolve(workspace.root, DEFAULT_OUTPUT_DIRNAME))).toBe(false)
     },
   )
-})
-
-describe("aburi scan — a plugin listed under two spellings", () => {
-  it("runs it once and names it once in the Document", async () => {
-    await writePackageJson(workspace.root, {
-      name: "demo",
-      version: "1.0.0",
-      dependencies: { "@prisma/client": "*" },
-    })
-    await writeConfig(workspace.root, {
-      languages: ["lang-typescript", "@aburi/lang-typescript"],
-      effects: ["@aburi/effects-prisma", "effects-prisma"],
-    })
-    await writeFileAt(
-      workspace.root,
-      "src/users.ts",
-      [
-        'import { PrismaClient } from "@prisma/client"',
-        "const prisma = new PrismaClient()",
-        "export async function rawCount() {",
-        '  return prisma.$queryRawUnsafe("select count(*) from users")',
-        "}",
-        "",
-      ].join("\n"),
-    )
-
-    const report = await runScan({ cwd: workspace.root, format: "json" })
-    const ir = await readIR(report.irPath ?? "")
-
-    expect(ir.generator.plugins.map((plugin) => plugin.name)).toEqual([
-      "effects-prisma",
-      "lang-typescript",
-    ])
-    expect(ir.stats.declinedCalls?.map((call) => [call.plugin, call.target])).toEqual([
-      ["effects-prisma", "prisma.$queryRawUnsafe"],
-    ])
-  })
 })

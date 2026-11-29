@@ -220,7 +220,12 @@ A manifest violation is any refusal by the registry while the configured plugins
 plugin already declared, a reserved namespace, a namespace the plugin's type may not own, a manifest
 value JSON cannot carry, a `name`, `version` or `provides` entry of a type the registry cannot read. The message names the config entry that loaded the plugin, ahead of the
 registry's reason, because the registry knows plugins by manifest name and a manifest name need
-appear nowhere in `aburi.json`. A `frameworkHints` entry the registry refuses is not a plugin fault:
+appear nowhere in `aburi.json`. A plugin listed twice, under two spellings of one package or two
+paths to one file, registers the same manifest again and is routed and run once, under the entry
+that loaded it first. Two entries that load different modules under one manifest, as a patched copy
+listed by path beside the installed package does, are a manifest violation naming both entries:
+the manifest is all the registry knows a plugin by, so running either would drop the other's code
+without a word. A `frameworkHints` entry the registry refuses is not a plugin fault:
 it is a config error (exit `2`) naming the entry, since the fix is in `aburi.json`.
 
 A fault in the plugin set is an error whose code says the plugin set, not the file, is at fault, so
@@ -1226,7 +1231,7 @@ another cell follows, so a row that ends early does not push the next column out
 core effect id is `core`, and a prefix is written `(prefix <prefix>)`, since it stands for every
 value under it ([`extension-vocab.md`](./extension-vocab.md) §3.2). A plugin listed twice, whose
 manifest registers again unchanged ([`extension-vocab.md`](./extension-vocab.md) V9), is one
-plugin, under the entry that loaded it first. It is loaded and run once too, so a scan's
+plugin, under the entry that loaded it first. A scan routes and runs it once too (§5.4), so its
 `generator.plugins` names it once and a call it declines is declined once.
 
 `aburi vocab effects` — owner, id, description:
@@ -1385,12 +1390,14 @@ both streams refuse, that line is lost too, and the code still says `1`.
 
 The line between `1` and `2` is who has to act, not which subsystem failed. `2` covers the whole
 of what the reader wrote: a config that does not parse, does not conform, or names the same
-component twice; a workspace manifest that does not parse or does not list its packages
-(`pnpm-workspace.yaml`, the root `package.json`, the `package.json` of a package a Component
-holds), whichever component search meets it first; and a `--config` path that names nothing, which is the "missing" in the table
-above and is a mistyped argument rather than an IO failure. `1` covers a config that is **there
-and cannot be read**: a permission, a mount, a directory of that name. No edit to `aburi.json`
-fixes any of those. And a failure Aburi's own invariants raised is `1` with the run named as a
+component twice; a workspace manifest that does not parse, a `pnpm-workspace.yaml` that holds no
+mapping, a `packages:` or `workspaces` that is not a list of strings, and a package one of those
+declares outside the workspace root (`pnpm-workspace.yaml`, the root `package.json`, and the
+`package.json` or `project.json` of a package a Component holds); and a `--config` path that names
+nothing, which is the "missing" in the table above and is a mistyped argument rather than an IO
+failure. `1` covers a config that is **there and cannot be read**: a permission, a mount, a
+directory of that name, and a workspace manifest in the same state. No edit to `aburi.json` fixes
+any of those. And a failure Aburi's own invariants raised is `1` with the run named as a
 bug in Aburi, since `2` is a sentence about the reader's file and would send them looking for
 something that is not in it.
 
@@ -1742,10 +1749,10 @@ a command's option, not a global one (§3).
 | CL46 | A strict `aburi scan` stopping at an undeclared value (exit 3) after one that completed, or an `aburi scan --format md` stopping at a directory where `workspace.md` would go (exit 2) after an `aburi scan --format json` | The earlier run's IR, `workspace.md` and component pages are left as they were |
 | CL47 | `aburi explain <name>` with no IR on disk, after `aburi scan --format md`; `runScan` with `command: "explain"` or `"diff"` and `format: "md"`, after an `aburi scan` that wrote both beside a stale page | The scan it runs writes the IR beside the pages and removes none of them; the `runScan` call removes nothing, neither the IR nor the stale page |
 | CL48 | `aburi diff … --format json` or `--format md` after an `aburi diff --max-bytes` that wrote `diff.full.md` | Only the files that run writes are left of the report: no `diff.md` naming a `diff.full.md` that is gone, no earlier `diff.json`. The caller's own file in the output directory stays |
-| CL49 | `aburi scan` with a configured plugin that fails to import, or whose manifest the registry refuses (§5.4): a prefix another configured plugin declared, another configured plugin's name with a different manifest, a reserved namespace, a namespace its type may not own, a value JSON cannot carry, a `version` that is not a string, or a language plugin's manifest that declares no `languageId` (one set on the plugin object instead is not read), one outside `[a-z][a-z0-9]*`, the reserved `slice`, or a token another configured plugin declared | exit 3 before anything is written, stderr naming the config entry that loaded the plugin. A `frameworkHints` entry the registry refuses is exit 2, naming the entry |
+| CL49 | `aburi scan` with a configured plugin that fails to import, or whose manifest the registry refuses (§5.4): a prefix another configured plugin declared, another configured plugin's name with a different manifest, a reserved namespace, a namespace its type may not own, a value JSON cannot carry, a `version` that is not a string, or a language plugin's manifest that declares no `languageId` (one set on the plugin object instead is not read), one outside `[a-z][a-z0-9]*`, the reserved `slice`, or a token another configured plugin declared; or a second entry that loads a different module under a manifest an earlier entry registered | exit 3 before anything is written, stderr naming the config entry that loaded the plugin, and for the last the entry that loaded the first module too. A `frameworkHints` entry the registry refuses is exit 2, naming the entry |
 | CL50 | `aburi scan` where an effect plugin's `classify` refuses a value through `ctx.registry.assertEffectDeclared`, or returns a Promise | exit 3 with that error's message, nothing on stdout and no IR written, though the first is the registry's error and the second the core's. The first exits 3 under `--discover` too, since the registry does not read `strict`. `aburi explain` and `aburi diff` exit 3 for both, since they run the same scan, and `aburi diff` writes no report |
 | CL51 | `aburi scan` in a workspace holding a directory the process may not list, whether the census, a manifest search or discovery meets it, or `aburi init` there | exit 1, with `Directory "<path>" could not be listed` and the errno on stderr, after `Failed to resolve components: ` (scan) or `Failed to detect components: ` (init) when a component search meets it. With `.gitignore` excluding that directory and no declared package pattern reaching it, `aburi scan` exits 0 and the IR holds the rest of the workspace, and with `--no-respect-gitignore` it exits 1 |
-| CL51a | `aburi scan` or `aburi init` with a `pnpm-workspace.yaml` that is not YAML or whose `packages:` entry is not a string, a root `package.json` that is not JSON, or a workspace package's `package.json` that is not JSON | exit 2, with `Failed to resolve components: ` (scan) or `Failed to detect components: ` (init), then the manifest's path and the parser's reason, on stderr; for the YAML, the line and column it stopped at (§9) |
+| CL51a | `aburi scan` or `aburi init` with a workspace manifest at fault: a `pnpm-workspace.yaml` that is not YAML, holds a list or a scalar rather than a mapping, has a `packages:` entry that is not a string, or declares `../outside/*`; a root `package.json` that is not JSON; a `package.json` or `project.json` that is not JSON, of a package a Component holds | exit 2 (§9), with `Failed to resolve components: ` (scan) or `Failed to detect components: ` (init) on stderr ahead of the reason: the manifest's path and the parser's reason for one that does not parse, the YAML's with the line and column it stopped at; the manifest's path and the shape it holds for one that is no mapping; the key, the manifest's path and the entry for a list that is not one of strings; the package's root for one outside the workspace root. A `pnpm-workspace.yaml` that is a directory is exit 1 after the same prefix, `Manifest at <path> could not be read:` and the errno |
 | CL52 | `aburi diff --base <ir> --head <ir>` or `aburi explain --ir <ir>` where the file opens with one byte order mark (U+FEFF) | Read as without it. Two of them, or one after the first character, is exit 2, `IR file "<path>" is not valid JSON` |
 | CL53 | `aburi scan` where `package.json` and `aburi.json` both open with one byte order mark | exit 0, the Component named after the `package.json` |
 | CL54 | `aburi diff HEAD~1..HEAD`, with and without a `--fail-on` that trips, or `aburi explain <ambiguous>`, with nothing reading stdout; the same two diffs or `aburi scan` with nothing reading stderr | The code the same run exits with when both streams are read (`0`, `3` or `2`), never `1`; the other stream byte for byte, the same artefacts, and no base worktree or temporary directory left behind |

@@ -49,6 +49,7 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
   const list = (name: string, listing: PluginListing) => {
     if (!listedIn.has(name)) listedIn.set(name, listing)
   }
+  const loadedFrom = new Map<string, { plugin: AnyPlugin; ref: string }>()
   const importFn = options.importModule ?? defaultImport
   const pluginRefRoot = options.pluginRefRoot ?? options.workspaceRoot
   const refs = (Object.keys(PLUGIN_FIELDS) as PluginField[]).flatMap((field) =>
@@ -63,8 +64,14 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
     const plugin = pickPlugin(module, ref)
     registerManifest(registry, plugin.manifest, ref)
     assertListedUnderItsType(plugin, field, ref)
-    // The registry refuses a second manifest under a name unless it is the same manifest again.
-    if (listedIn.has(plugin.manifest.name)) continue
+    const first = loadedFrom.get(plugin.manifest.name)
+    if (first !== undefined) {
+      if (first.plugin !== plugin) throw twoModulesUnderOneManifest(plugin.manifest, first.ref, ref)
+      // The same plugin again: routed twice, it would run twice and repeat in `generator.plugins`
+      // and in the calls it declines.
+      continue
+    }
+    loadedFrom.set(plugin.manifest.name, { plugin, ref })
     routePlugin(plugin, field, loaded)
     list(plugin.manifest.name, { field, ref })
   }
@@ -153,6 +160,19 @@ function registerManifest(registry: VocabRegistry, manifest: PluginManifest, ref
       cause: error,
     })
   }
+}
+
+// The registry knows a plugin by its manifest alone, so running either module would drop the
+// other's code without a word.
+function twoModulesUnderOneManifest(
+  manifest: PluginManifest,
+  first: string,
+  ref: string,
+): CliError {
+  return new CliError(
+    `Plugin "${ref}" cannot be registered: it loads other code than "${first}" under the same manifest, "${manifest.name}" ${manifest.version}. List the one to run.`,
+    "plugin-error",
+  )
 }
 
 async function tryImport(

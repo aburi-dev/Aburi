@@ -1,15 +1,15 @@
-import { readFile } from "node:fs/promises"
 import { dirname, isAbsolute, join, posix, relative, sep } from "node:path"
 import type { RelativePath, WorkspaceManager } from "@aburi/types"
 import { parse as parseYaml } from "yaml"
 import { toNfc } from "./codepoints"
+import { isRecord } from "./collections"
 import { CoreError } from "./errors"
 import { documentPathOrViolation, type UnnameableSite, unnameableSite } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
 import { describeJsonType, describeThrown } from "./scan/faults"
 import { type GitignoreTree, openGitignoreTree } from "./scan/gitignore"
 import { walk } from "./scan/walk"
-import { pathExists, readJson } from "./workspace-fs"
+import { parseManifestJson, pathExists, readManifestText } from "./workspace-fs"
 
 export interface DetectManagersResult {
   managers: WorkspaceManager[]
@@ -185,8 +185,8 @@ function workspaceRelativeRoot(candidate: FoundPackage, tool: string): RelativeP
 
 async function detectPnpm(root: string): Promise<ManagerScan | null> {
   const manifestPath = join(root, "pnpm-workspace.yaml")
-  if (!(await pathExists(manifestPath))) return null
-  const text = await readFile(manifestPath, "utf8")
+  const text = await readManifestText(manifestPath)
+  if (text === null) return null
   let parsed: unknown
   try {
     parsed = parseYaml(text)
@@ -195,6 +195,13 @@ async function detectPnpm(root: string): Promise<ManagerScan | null> {
       `Failed to parse pnpm-workspace.yaml at ${manifestPath}: ${describeYamlFailure(cause)}`,
       { code: "workspace-manifest-malformed", value: manifestPath },
       { cause },
+    )
+  }
+  // pnpm refuses a file that holds anything but a mapping, and reads an empty one as none.
+  if (parsed !== null && !isRecord(parsed)) {
+    throw new CoreError(
+      `pnpm-workspace.yaml at ${manifestPath} must be a mapping of settings, but it is ${describeJsonType(parsed)}. Every package it was meant to declare is missing from the workspace.`,
+      { code: "workspace-manifest-malformed", value: manifestPath },
     )
   }
   const patterns = readPatternList(parsed, "packages", manifestPath)
@@ -210,8 +217,9 @@ function describeYamlFailure(cause: unknown): string {
 
 async function detectPackageJsonWorkspaces(root: string): Promise<ManagerScan[]> {
   const manifestPath = join(root, "package.json")
-  if (!(await pathExists(manifestPath))) return []
-  const parsed = await readJson(manifestPath)
+  const text = await readManifestText(manifestPath)
+  if (text === null) return []
+  const parsed = parseManifestJson(text, manifestPath)
   const patterns = extractWorkspacePatterns(parsed, manifestPath)
   if (patterns.length === 0) return []
   const tool = await detectJsPackageManagerTool(root)

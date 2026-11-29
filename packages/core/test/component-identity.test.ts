@@ -227,7 +227,6 @@ describe("a manifest that cannot be read", () => {
       () => tree.writeSource("apps/billing/package.json", '{\uFEFF "name": "billing" }'),
       "package.json: Expected property name or '}' in JSON at position 1",
     ],
-    ["the filesystem will not hand over", () => tree.mkdir("apps/billing/package.json"), "EISDIR"],
   ])("refuses a package manifest that %s", async (_case, write, detail) => {
     await writeDualDetectedWorkspace()
     await write()
@@ -237,6 +236,20 @@ describe("a manifest that cannot be read", () => {
 
     expect(error.code).toBe("workspace-manifest-malformed")
     expect(error.message).toContain(detail)
+  })
+
+  it("refuses a package manifest the filesystem will not hand over as unreadable", async () => {
+    await writeDualDetectedWorkspace()
+    await tree.mkdir("apps/billing/package.json")
+    await tree.writeJson("apps/billing/project.json", { name: "billing-e2e" })
+
+    const error = await errorFrom(CoreError, () => detectComponents({ workspaceRoot: tree.root }))
+
+    expect([error.code, error.value]).toEqual([
+      "workspace-manifest-unreadable",
+      join(tree.root, "apps", "billing", "package.json"),
+    ])
+    expect(error.message).toContain(" could not be read: EISDIR")
   })
 
   it("says nothing about a directory that simply has none", async () => {
