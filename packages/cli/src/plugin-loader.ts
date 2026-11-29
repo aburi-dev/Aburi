@@ -1,4 +1,4 @@
-import { statSync } from "node:fs"
+import { type Stats, statSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve, win32 } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { RegistryError, VocabRegistry } from "@aburi/plugin-registry"
@@ -9,7 +9,7 @@ import type {
   LanguagePlugin,
   PluginManifest,
 } from "@aburi/types"
-import { resolve as resolveImport } from "import-meta-resolve"
+import { moduleResolve } from "import-meta-resolve"
 import { assertNever, CliError, errorMessage } from "./errors"
 import { pluginForDetectorId } from "./plugin-catalog"
 
@@ -262,11 +262,13 @@ async function defaultImport(specifier: string, pluginRefRoot: string): Promise<
   // install runs it, loads the plugin the project pinned.
   const installed = workspacePackageUrl(specifier, pluginRefRoot)
   if (installed !== null) return import(installed)
+  const cli = fileURLToPath(new URL(".", import.meta.url))
   try {
     return await import(specifier)
   } catch (error) {
-    if (!isMissingPackage(error) || resolvedFrom(specifier, import.meta.url) !== null) throw error
-    const cli = fileURLToPath(new URL(".", import.meta.url))
+    // Of a package the CLI holds, Node's report says what is missing; of one it does not, Node
+    // names only the CLI's side of the search.
+    if (!isMissingModule(error) || installedPackage(specifier, cli) !== null) throw error
     throw new Error(
       `Cannot find package '${specifier}' in ${pluginRefRoot} or a directory above it, nor where the CLI runs from (${cli})`,
       { cause: error },
@@ -275,24 +277,40 @@ async function defaultImport(specifier: string, pluginRefRoot: string): Promise<
 }
 
 /**
- * The URL the workspace's own modules would import `specifier` from, or `null` when no
- * `node_modules` on their walk up from `workspaceRoot` holds a package by that name to import.
+ * The URL the workspace's own modules would import `specifier` from, or `null` when the workspace
+ * holds no such package. One it holds but that does not resolve throws: that install is the one to fix.
  */
-export function workspacePackageUrl(specifier: string, workspaceRoot: string): string | null {
-  const name = packageNameOf(specifier)
-  const directory = name === null ? null : packageDirectory(name, workspaceRoot)
+function workspacePackageUrl(specifier: string, workspaceRoot: string): string | null {
+  const directory = installedPackage(specifier, workspaceRoot)
   if (directory === null) return null
   // Resolved from inside the package, so its own manifest is the one read: the workspace's is a
   // scan's to report on, and Node's own reading of one tolerates what this resolver's does not.
-  return resolvedFrom(specifier, pathToFileURL(join(directory, "package.json")).href)
+  const parent = pathToFileURL(join(directory, "package.json"))
+  return moduleResolve(specifier, parent, importConditions()).href
 }
 
-/** The directory Node's walk up from `from` stops at for the package `name`. */
-function packageDirectory(name: string, from: string): string | null {
+/**
+ * The directory Node's walk up from `from` stops at for the package `specifier` names, when it
+ * holds a manifest: one without is what an interrupted or pruned install leaves, not a package.
+ */
+export function installedPackage(specifier: string, from: string): string | null {
+  const name = packageNameOf(specifier)
+  if (name === null) return null
   for (let directory = resolve(from); ; directory = dirname(directory)) {
     const candidate = join(directory, "node_modules", name)
-    if (statSync(candidate, { throwIfNoEntry: false })?.isDirectory() === true) return candidate
+    if (statOf(candidate)?.isDirectory() === true) {
+      return statOf(join(candidate, "package.json"))?.isFile() === true ? candidate : null
+    }
     if (dirname(directory) === directory) return null
+  }
+}
+
+// Node's walk passes over what it cannot stat, as it does over what is not there.
+function statOf(path: string): Stats | null {
+  try {
+    return statSync(path, { throwIfNoEntry: false }) ?? null
+  } catch {
+    return null
   }
 }
 
@@ -302,16 +320,52 @@ function packageNameOf(specifier: string): string | null {
   return second === "" ? null : `${first}/${second}`
 }
 
-function resolvedFrom(specifier: string, parent: string): string | null {
-  try {
-    return resolveImport(specifier, parent)
-  } catch (error) {
-    // A package that is there but cannot be loaded is that install's to fix, not another's to answer for.
-    if (isMissingPackage(error)) return null
-    throw error
+/** The conditions this process's own `import` matches an `exports` map against. */
+function importConditions(): Set<string> {
+  // Node turns `module-sync` off with `require(esm)`.
+  const conditions = new Set(
+    process.features.require_module ? ["node", "import", "module-sync"] : ["node", "import"],
+  )
+  const args = [...nodeOptionsArgs(process.env.NODE_OPTIONS ?? ""), ...process.execArgv]
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? ""
+    if (arg.startsWith(CONDITIONS_FLAG)) {
+      conditions.add(arg.slice(CONDITIONS_FLAG.length))
+    } else if (arg === "--conditions" || arg === "-C") {
+      index += 1
+      const value = args[index]
+      if (value !== undefined) conditions.add(value)
+    }
   }
+  return conditions
 }
 
-function isMissingPackage(error: unknown): boolean {
+const CONDITIONS_FLAG = "--conditions="
+
+/** `NODE_OPTIONS` split as Node splits it: at spaces outside double quotes, `\` escaping inside them. */
+function nodeOptionsArgs(text: string): string[] {
+  const args: string[] = []
+  let arg: string | null = null
+  let quoted = false
+  for (let index = 0; index < text.length; index += 1) {
+    let char = text.charAt(index)
+    if (char === "\\" && quoted) {
+      index += 1
+      char = text.charAt(index)
+    } else if (char === " " && !quoted) {
+      if (arg !== null) args.push(arg)
+      arg = null
+      continue
+    } else if (char === '"') {
+      quoted = !quoted
+      continue
+    }
+    arg = (arg ?? "") + char
+  }
+  if (arg !== null) args.push(arg)
+  return args
+}
+
+function isMissingModule(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ERR_MODULE_NOT_FOUND"
 }

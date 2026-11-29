@@ -18,7 +18,7 @@ import {
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
 } from "../plugin-catalog"
-import { workspacePackageUrl } from "../plugin-loader"
+import { installedPackage } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
 import { componentSearchFailure } from "./scan-components"
 
@@ -167,12 +167,12 @@ function uninstalledPackages(workspaceRoot: string, packages: readonly string[])
 }
 
 /**
- * Looked up where a scan looks first. A plugin the CLI carries beside it is still suggested: the
- * config goes wherever the project goes, and the CLIs that read it there need the project to
- * hold the plugin.
+ * Looked up where a scan looks first, imported or not: a broken install is the scan's to report,
+ * with the resolver's reason. A plugin the CLI carries beside it is still suggested: the config
+ * goes wherever the project goes, and the CLIs that read it there need the project to hold it.
  */
 function installedFrom(directory: string, name: string): boolean {
-  return workspacePackageUrl(name, directory) !== null
+  return installedPackage(name, directory) !== null
 }
 
 async function installCommand(

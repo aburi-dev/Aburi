@@ -144,10 +144,12 @@ is gone.`), and a detected language or framework no first-party plugin covers.
 installed or not, because a scan loads nothing it is not told to. `effects` comes from the
 dependencies the workspace's manifests declare ([`config.md`](./config.md) §13), and the `effects:`
 line names the plugins written there, or `—`. `--with-suggestions` names each plugin among them
-that the workspace has not installed: one the workspace's own imports do not find, which is where a
-scan looks for a plugin named by package first ([`config.md`](./config.md) §5.2). A plugin the CLI
-carries beside it is still named, because the config is the project's and is loaded from the
-project wherever else the CLI runs.
+that the workspace has not installed: one for which the walk a scan makes first for a plugin named
+by package ([`config.md`](./config.md) §5.2) finds no directory with a `package.json`. A copy the
+walk finds counts as installed whether or not it imports, since installing the plugin again is not
+what fixes it: the scan reports it, with the reason. A plugin the CLI carries beside it is still
+named, because the config is the project's and is loaded from the project wherever else the CLI
+runs.
 
 The `install:` line is the command that adds them to the workspace root's dev dependencies, for
 the package manager the root uses:
@@ -1835,7 +1837,7 @@ a command's option, not a global one (§3).
 | CL88 | `aburi scan` after `aburi init` wrote the components of two packages and a third, `c`, was added; the same scan with the components detected, with all three declared, with `c`'s files under `ignore`, or with a declared root inside `c` | One warning naming `c`'s root and its Symbol count; none in the other four |
 | CL89 | `aburi init --with-suggestions` with nothing installed, at a root holding `pnpm-workspace.yaml`; `pnpm-lock.yaml`; a Yarn 1 `yarn.lock` with and without `workspaces` in `package.json`; a later Yarn's `yarn.lock` with `workspaces`; `bun.lock`; `bun.lockb`; `package-lock.json`; no lockfile | `install:` reads `pnpm add -D -w`, `pnpm add -D`, `yarn add -D -W`, `yarn add -D`, `yarn add -D`, `bun add -d`, `bun add -d`, `npm install -D`, `npm install -D`, then the packages |
 | CL90 | `aburi init --with-suggestions` writing `aburi.json`, then `--output aburi.jsonc` | The first file parses as JSON, the command on stdout alone; the second opens with `// Suggested install: <command>` and loads as the config |
-| CL91 | `aburi init --with-suggestions` with `node_modules/@aburi/lang-typescript` a package the workspace can import, then an empty directory | No suggestion for it, then one |
+| CL91 | `aburi init --with-suggestions` with `node_modules/@aburi/lang-typescript` a package the workspace can import, the same in a directory above the workspace root, one whose `exports` has no `.` entry, one whose `main` is not there; then an empty directory | Exit 0, the config written and no suggestion for it in each of the first four; one in the last |
 
 ## 18. Design Decisions
 

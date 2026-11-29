@@ -82,20 +82,46 @@ describe("aburi init — the config it writes", () => {
     expect(JSON.parse(contents)).toMatchObject({ languages: ["lang-typescript"] })
   })
 
-  it("leaves a plugin the workspace's own imports find out of the suggestions", async () => {
-    await pnpmWorkspace()
-    const installed = resolve(workspace.root, "node_modules/@aburi/lang-typescript")
-    await writePackageJson(installed, {
-      name: "@aburi/lang-typescript",
-      type: "module",
-      exports: "./index.js",
-    })
-    await writeFileAt(installed, "index.js", "export default {}\n")
+  it.each<[string, string, Record<string, unknown>, Record<string, string>]>([
+    ["one it imports", ".", { exports: "./index.js" }, { "index.js": "export default {}\n" }],
+    [
+      "one installed above the workspace root",
+      "repo",
+      { exports: "./index.js" },
+      { "index.js": "export default {}\n" },
+    ],
+    [
+      "one whose `exports` has no entry for it",
+      ".",
+      { exports: { "./other": "./index.js" } },
+      { "index.js": "export default {}\n" },
+    ],
+    ["one whose `main` is not there", ".", { main: "./dist/index.js" }, {}],
+  ])(
+    "leaves out of the suggestions a plugin the workspace holds: %s",
+    async (_, root, manifest, files) => {
+      const cwd = resolve(workspace.root, root)
+      await makeGitDirectory(resolve(cwd, ".git"))
+      await writePackageJson(cwd, { name: "app", private: true })
+      const installed = resolve(workspace.root, "node_modules/@aburi/lang-typescript")
+      await writePackageJson(installed, {
+        name: "@aburi/lang-typescript",
+        type: "module",
+        ...manifest,
+      })
+      for (const [file, content] of Object.entries(files)) {
+        await writeFileAt(installed, file, content)
+      }
 
-    const report = await runInit({ cwd: workspace.root, withSuggestions: true })
+      const report = await runInit({ cwd, withSuggestions: true })
 
-    expect(report).toMatchObject({ suggestedPlugins: [], installCommand: null })
-  })
+      expect(report).toMatchObject({
+        exitCode: EXIT.SUCCESS,
+        suggestedPlugins: [],
+        installCommand: null,
+      })
+    },
+  )
 
   it("suggests a plugin whose directory holds nothing to import", async () => {
     await pnpmWorkspace()
@@ -145,7 +171,7 @@ describe("aburi init — the config it writes", () => {
   it("writes no banner without --with-suggestions", async () => {
     await pnpmWorkspace()
 
-    const report = await runInit({ cwd: workspace.root })
+    const report = await runInit({ cwd: workspace.root, output: "aburi.jsonc" })
 
     expect(await readFile(report.outputPath, "utf8")).not.toContain("Suggested install:")
   })
