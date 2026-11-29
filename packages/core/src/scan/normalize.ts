@@ -32,6 +32,13 @@ function normalizeCandidateStrings(
   candidate: SymbolCandidate<OpaqueAstNode>,
   file: RelativePath,
 ): SymbolCandidate<OpaqueAstNode> {
+  const writtenName = candidate.name
+  const name = typeof writtenName === "string" ? toNfc(writtenName) : writtenName
+  const derivedBy = Array.isArray(candidate.derivedBy)
+    ? mapPreservingIdentity(candidate.derivedBy, (token) =>
+        typeof token === "string" ? toNfc(token) : token,
+      )
+    : candidate.derivedBy
   const signature = normalizeSignatureStrings(candidate.signature)
   const decorators = normalizeDecoratorNames(candidate.decorators)
   const written = candidate.superclass
@@ -47,6 +54,8 @@ function normalizeCandidateStrings(
     : members
   if (
     file === candidate.source.file &&
+    name === writtenName &&
+    derivedBy === candidate.derivedBy &&
     signature === candidate.signature &&
     decorators === candidate.decorators &&
     superclass === written &&
@@ -58,6 +67,8 @@ function normalizeCandidateStrings(
   }
   const next: SymbolCandidate<OpaqueAstNode> = {
     ...candidate,
+    name,
+    derivedBy,
     source: { ...candidate.source, file },
     signature,
     decorators,
@@ -136,6 +147,10 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
   const namespaceBinding = typeof binding === "string" ? toNfc(binding) : binding
   const symbols =
     written.symbols === "*" ? written.symbols : mapPreservingIdentity(written.symbols, toNfc)
+  const typeOnlyLocals =
+    written.typeOnlyLocals === undefined
+      ? undefined
+      : mapPreservingIdentity(written.typeOnlyLocals, toNfc)
   const reexports =
     written.reexports === undefined
       ? undefined
@@ -146,12 +161,14 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     source === written.source &&
     namespaceBinding === binding &&
     symbols === written.symbols &&
+    typeOnlyLocals === written.typeOnlyLocals &&
     reexports === written.reexports
   ) {
     return written
   }
   const next: ImportEdge = { source, symbols, line: written.line, dynamic: written.dynamic }
   if (namespaceBinding !== undefined) next.namespaceBinding = namespaceBinding
+  if (typeOnlyLocals !== undefined) next.typeOnlyLocals = typeOnlyLocals
   if (reexports !== undefined) next.reexports = reexports
   if (written.reexportsAll !== undefined) next.reexportsAll = written.reexportsAll
   return next

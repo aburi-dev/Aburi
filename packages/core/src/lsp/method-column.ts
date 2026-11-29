@@ -5,7 +5,7 @@ export function findMethodColumn(
   method: string,
 ): number | null {
   const needle = new RegExp(
-    `${NO_NAME_BEFORE}${escapeRegExp(head)}\\??\\.${escapeRegExp(method)}${NO_NAME_AFTER}`,
+    `${NO_NAME_BEFORE}${escapeRegExp(head)}!*\\??\\.${escapeRegExp(method)}${NO_NAME_AFTER}`,
     "gu",
   )
   const match = masked.matchAll(needle).next().value ?? soleMatch(line, needle)
