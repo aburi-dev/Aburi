@@ -548,7 +548,7 @@
           "items": { "$ref": "#/$defs/Decorator" }
         },
         "signature": {
-          "description": "Callable signature. Class A: writers MUST emit the key on every Symbol, carrying null for Symbols that have no callable signature (class bodies, whole interfaces). Readers MUST treat an absent key as null.",
+          "description": "Callable signature. Class A: writers MUST emit the key on every Symbol, carrying null for Symbols that have no callable signature (class bodies, whole interfaces). An algebraic data type (an extKind under fp:adt:) carries its variants' constructors in outputs, one per variant, sorted by variant name. Readers MUST treat an absent key as null.",
           "oneOf": [
             { "$ref": "#/$defs/Signature" },
             { "type": "null" }

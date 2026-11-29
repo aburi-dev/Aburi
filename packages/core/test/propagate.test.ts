@@ -438,7 +438,49 @@ describe("propagateEffects against a plain fixed-point iteration over the whole 
 })
 
 describe("the classification a propagated effect carries", () => {
-  it("is the callee's with the smaller derivedBy, plugin and derivedBy together", () => {
+  it.each([
+    ["two callees", [edge(A, B), edge(A, C)], [B, C]],
+    ["two paths, where the smaller is the farther", [edge(A, B), edge(A, D), edge(D, C)], [B, D]],
+  ])(
+    "is the smaller derivedBy across %s, plugin and derivedBy together",
+    (_, edges, derivedFrom) => {
+      const symbols = [
+        makeSymbol(A),
+        makeSymbol(B, {
+          effects: [
+            localEffect({
+              id: "db.write",
+              target: "x",
+              derivedBy: "effects-plugin:z",
+              plugin: "z",
+            }),
+          ],
+        }),
+        makeSymbol(C, {
+          effects: [
+            localEffect({
+              id: "db.write",
+              target: "x",
+              derivedBy: "effects-plugin:a",
+              plugin: "a",
+            }),
+          ],
+        }),
+        makeSymbol(D),
+      ]
+
+      const { symbols: out } = propagateEffects({ symbols, edges })
+
+      expect(propagatedOf(out, A)).toMatchObject([
+        { derivedBy: "effects-plugin:a", plugin: "a", derivedFrom },
+      ])
+    },
+  )
+
+  it.each([
+    ["a member of the caller's cycle detected", [edge(A, B), edge(B, A), edge(A, C)], [B, C]],
+    ["the callee it passes through detected", [edge(A, B), edge(B, C)], [B]],
+  ])("stays the one %s, over a smaller one from below", (_, edges, derivedFrom) => {
     const symbols = [
       makeSymbol(A),
       makeSymbol(B, {
@@ -452,32 +494,10 @@ describe("the classification a propagated effect carries", () => {
         ],
       }),
     ]
-
-    const { symbols: out } = propagateEffects({ symbols, edges: [edge(A, B), edge(A, C)] })
-
-    expect(propagatedOf(out, A)).toMatchObject([{ derivedBy: "effects-plugin:a", plugin: "a" }])
-  })
-
-  it("stays the one a member of the caller's cycle detected, over a smaller one from below", () => {
-    const symbols = [
-      makeSymbol(A),
-      makeSymbol(B, {
-        effects: [
-          localEffect({ id: "db.write", target: "x", derivedBy: "effects-plugin:z", plugin: "z" }),
-        ],
-      }),
-      makeSymbol(C, {
-        effects: [
-          localEffect({ id: "db.write", target: "x", derivedBy: "effects-plugin:a", plugin: "a" }),
-        ],
-      }),
-    ]
-    const edges = [edge(A, B), edge(B, A), edge(A, C)]
-
     const { symbols: out } = propagateEffects({ symbols, edges })
 
     expect(propagatedOf(out, A)).toMatchObject([
-      { derivedBy: "effects-plugin:z", plugin: "z", derivedFrom: [B, C] },
+      { derivedBy: "effects-plugin:z", plugin: "z", derivedFrom },
     ])
   })
 })

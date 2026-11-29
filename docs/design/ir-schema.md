@@ -63,7 +63,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Component.frameworks` | no | B | omitted when empty |
 | `Component.description` | **yes** | **A** | always emitted; `null` when the component carries no description |
 | `Symbol.component` | **yes** | **A** | always emitted; `null` when the Symbol lies outside every Component |
-| `Symbol.signature` | **yes** | **A** | always emitted; `null` for Symbols with no callable signature |
+| `Symbol.signature` | **yes** | **A** | always emitted; `null` for Symbols with no callable signature, which an algebraic data type is not (§7) |
 | `Symbol.inTestFile` | no | B | present iff `true`: the Symbol's file matched the config's `testFiles` (schema-enforced by `const: true`, §5.7) |
 | `Symbol.inGeneratedFile` | no | B | present iff `true`: the Symbol's file opens with a comment that says it is generated (schema-enforced by `const: true`, §5.9) |
 | `Symbol.middleware` | no | B | omitted when the Symbol names no middleware; never `[]` (§5.8) |
@@ -471,6 +471,7 @@ The `boundary: true` determination is made by the framework plugin. The Aburi co
 - `inferredThrows` holds throws the LSP enrichment pass read off the *callees'* declared signatures ([lsp-enrichment.md](./lsp-enrichment.md) §7.1), each `@throws` in a hover read by the rule above. It is a field of its own rather than an addition to `throws` precisely so that turning LSP on never perturbs the `api` fingerprint, whose input list names `throws` and not `inferredThrows` ([fingerprint.md](./fingerprint.md) §3.1)
 - `inferredThrows` is **Class B** per §1.1: when the pass inferred nothing — because no callee declared a throw, or because it fell back — the key is omitted outright. It is never emitted as `[]`, and the schema enforces `minItems: 1` so that an empty array cannot be written by accident
 - A Symbol's entire `signature` may be `null` (class bodies, whole interfaces). It is **Class A** per §1.1, so the key is present on every Symbol
+- An algebraic data type, a Symbol whose `extKind` lies under `fp:adt:`, has a signature although it is not called: its variants are the constructors its values are built with. `outputs` lists one entry per variant, written as its constructor with its fields (`Some(value: A)`, `None`) and sorted by variant name, `typeParameters` holds the type's own, and `inputs` and `throws` are empty ([fp-extension-impl.md](./fp-extension-impl.md) §3.4)
 
 ## 8. Rule
 
@@ -499,8 +500,8 @@ Semantically meaningful branches, exceptions, loops, compound returns and declar
 - `loop`: for / while / do, with `loopKind` and, in `condition`, what decides how often it runs: a `while` or `do` loop's condition, or the whole header between a `for` statement's parentheses (`let i = 0; i < xs.length; i++`, `const x of xs`), prefixed with `await ` for a `for await`. `null` only when the header is empty
 - `try`: a `try` statement, with or without a `catch` or a `finally` clause (what each clause contributes to the Symbol is §8.2)
 - `switch`: a switch statement
-- `case`: a clause of a `switch` statement, by its label (`"admin"`), and `default` for the default clause
-- `match`: pattern matching (used only in symbols with `extKind: "fp:match"`)
+- `case`: a clause of a `switch` statement, by its label (`"admin"`), and `default` for the default clause; or an arm of a match expression, by its pattern and any guard, and `_` for a wildcard arm
+- `match`: a pattern-match expression, by its scrutinee, followed by a `case` rule for each of its arms, in any Symbol that contains one. `extKind: "fp:match"` marks only a Symbol whose primary construct the match is ([fp-extension-impl.md](./fp-extension-impl.md) §4.3)
 
 A Rule is one input to the `logic` fingerprint ([fingerprint.md](./fingerprint.md) §4), so what the types above leave out moves `syntax` alone; fingerprint.md §4.6 lists it.
 
@@ -691,8 +692,8 @@ Roles of the three axes:
 
 | Axis | Changes when | Invariant under |
 |---|---|---|
-| `api` | signature / visibility / boundary decorator changes | body implementation changes |
-| `logic` | changes to the set of rules / effects | local variable renames / method reordering / comments / added decoration |
+| `api` | kind / extKind / short name / signature / visibility / decorator (boundary or not) / export-name changes | body implementation changes |
+| `logic` | changes to the rules, effects or middleware, or to the order of rules, local effects or middleware | local variable renames / method reordering / comments / added decoration calls / the order of propagated effects |
 | `syntax` | any AST structural change | formatting-only changes |
 
 For symbols with `dropped: true`, all fingerprints are fixed to the 12-hex string `"000000000000"`.

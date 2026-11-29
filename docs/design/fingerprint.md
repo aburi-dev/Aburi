@@ -3,8 +3,8 @@
 Exact computation rules for the three axes — `api` / `logic` / `syntax` — of the `Symbol.fingerprint` emitted by Aburi.
 Diff stability is guaranteed only by implementations that follow the conventions in this document.
 
-Reference implementation: [`schema/fingerprint.mjs`](https://github.com/aburi-dev/Aburi/blob/main/schema/fingerprint.mjs)
-Invariance tests: [`schema/fingerprint.test.mjs`](https://github.com/aburi-dev/Aburi/blob/main/schema/fingerprint.test.mjs)
+Reference implementation: [`packages/core/src/fingerprint/`](https://github.com/aburi-dev/Aburi/tree/main/packages/core/src/fingerprint) (`api.ts`, `logic.ts`, `syntax.ts`)
+Invariance tests: [`packages/core/test/fingerprint/`](https://github.com/aburi-dev/Aburi/tree/main/packages/core/test/fingerprint), with the hashes pinned in `pinned-hashes.test.ts`
 
 ---
 
@@ -12,8 +12,8 @@ Invariance tests: [`schema/fingerprint.test.mjs`](https://github.com/aburi-dev/A
 
 | Axis | Changes when | Invariant under |
 |---|---|---|
-| `api` | Public signature / decorators / visibility / exception declarations change | Body implementation changes |
-| `logic` | The set of rules / effects changes | Local variable renames, method reordering, comments, added decoration calls |
+| `api` | Kind, extKind, short name, signature (declared throws included), visibility, decorators or export names change (§3.5) | Body implementation changes |
+| `logic` | The rules, effects or middleware change, or the order of rules, local effects or middleware (§4.4) | Local variable renames, method reordering, comments, added decoration calls, the order of propagated effects |
 | `syntax` | AST structure changes | Formatting-only changes, comments |
 
 Separating the three axes lets the Diff report distinguish "API change", "implementation logic change", and "an edit outside what `api` and `logic` read" (§4.6), which is not the same as "no change in behaviour".

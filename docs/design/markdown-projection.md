@@ -636,7 +636,7 @@ A row for one axis does not explain another. A logic row beside an API flag noth
 
 #### 🔧 Logic changes
 
-Entries with `delta.logicChanged: true`.
+Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`: a change with both flags is listed under API changes instead, whose delta body shows its logic rows too.
 
 ```md
 ### `RolesGuard.canActivate` *(method)*

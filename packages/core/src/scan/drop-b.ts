@@ -8,8 +8,10 @@ import {
 export function decideSymbolDrop(symbol: SymbolCandidate<OpaqueAstNode>): string | null {
   if (symbol.decorators.some((d) => d.boundary)) return null
 
-  if (symbol.kind === "interface") return "interface (data model)"
-  if (symbol.kind === "type") return "type alias"
+  if (!isAlgebraicDataType(symbol)) {
+    if (symbol.kind === "interface") return "interface (data model)"
+    if (symbol.kind === "type") return "type alias"
+  }
 
   if ((symbol.kind === "function" || symbol.kind === "method") && !hasAnyBody(symbol)) {
     return declaresWithoutBody(symbol) ? null : "empty body"
@@ -19,6 +21,14 @@ export function decideSymbolDrop(symbol: SymbolCandidate<OpaqueAstNode>): string
 
   return null
 }
+
+// An ADT's variants are the constructors its values are built with, and its api fingerprint reads
+// them, so dropped as a data model it would hash to the fixed fingerprint and hide a new variant.
+function isAlgebraicDataType(symbol: SymbolCandidate<OpaqueAstNode>): boolean {
+  return symbol.extKind?.startsWith(ADT_EXT_KIND_PREFIX) === true
+}
+
+const ADT_EXT_KIND_PREFIX = "fp:adt:"
 
 function hasAnyBody(symbol: SymbolCandidate<OpaqueAstNode>): boolean {
   if (symbol.bodyNode !== null) return true
