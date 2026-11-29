@@ -6,6 +6,7 @@ import type {
   EffectPlugin,
   ExtractionContext,
   FileComponent,
+  FilePackage,
   FrameworkClassifyContext,
   FrameworkPlugin,
   ImportEdge,
@@ -34,7 +35,12 @@ import {
 import { reexportsAny } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
 import { type ClassifyCallsInput, classifyCalls } from "./classify-calls"
-import { decideDropReason, frameworksFor, mergeFrameworkClassification } from "./classify-symbol"
+import {
+  decideDropReason,
+  frameworksFor,
+  mergeFrameworkClassification,
+  recordedFrameworks,
+} from "./classify-symbol"
 import type { DropCFilter } from "./drop-c"
 import { describeJsonType, describeThrown } from "./faults"
 import {
@@ -110,6 +116,7 @@ export interface FilePipelineInput {
   config: Config
   dropCFilter: DropCFilter
   component: FileComponent | null
+  nearestPackage: FilePackage | null
   log: Logger
   treeReleaseFailures: TreeReleaseFailure[]
   vocab: VocabCheck
@@ -132,6 +139,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     config,
     dropCFilter,
     component: placement,
+    nearestPackage,
     log,
     vocab,
   } = input
@@ -215,8 +223,17 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const unboundHeads: string[] = []
     const localHeads: string[] = []
 
-    const frameworkCtx: FrameworkClassifyContext = { ...extractCtx, imports, component: placement }
-    const classifying = frameworksFor(frameworks, placement)
+    const frameworkCtx: FrameworkClassifyContext = {
+      ...extractCtx,
+      imports,
+      component: placement,
+      nearestPackage,
+    }
+    const classifying = frameworksFor(
+      frameworks,
+      recordedFrameworks(placement, nearestPackage),
+      registry,
+    )
     // What a client imported from another file is reaches the effect plugins only, and only
     // through the edges they are handed: the Document and call resolution read the file's own.
     // Following an edge parses the module it leads to, so a file whose bodies make no call

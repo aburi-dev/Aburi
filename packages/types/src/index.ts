@@ -98,6 +98,7 @@ export type {
   ExtKindVocab,
   ExtractionContext,
   FileComponent,
+  FilePackage,
   FileSummary,
   FrameworkCall,
   FrameworkClassifyContext,

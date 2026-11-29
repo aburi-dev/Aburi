@@ -145,8 +145,9 @@ instead.
 
 Order matters in `frameworks` and `effects`. The first plugin to classify a symbol
 or recognise a call wins, so put your project-specific plugins first, and list
-`framework-next` ahead of `framework-react`, as `aburi init` does: a Next.js route
-handler that renders JSX is then a route rather than a component.
+`framework-next` ahead of `framework-react`, as `aburi init` does: a page's
+default-exported component (`export default function Page() { return <main /> }`)
+is then a page rather than a component.
 
 Options for an individual plugin go under `pluginOptions`, keyed by the
 plugin's manifest name. Of the plugins that ship with Aburi, `effects-prisma`
@@ -215,9 +216,12 @@ column, nor any `components/*.md`.
 `frameworks` names the frameworks a component uses (`nextjs`, `react`, `express`,
 …), as detection records them. Where it lists any, a plugin for a framework
 detection knows and the list leaves out does not classify the component's files:
-a component listing only `express` is not read by `framework-react`. Leave
-`frameworks` out to have every configured plugin read the component. A
-`frameworkHints` entry applies everywhere either way.
+a component listing only `express` is not read by `framework-react`, while one
+listing `nextjs` is, since Next.js is built on React. Leave `frameworks` out to have
+every configured plugin read the component. A `frameworkHints` entry applies
+everywhere either way. A value detection never records and no plugin provides,
+such as `reactjs`, is reported on stderr when the list leaves a plugin out, since
+it switches off the plugin it was meant to name.
 
 ## Quiet down noisy helpers
 

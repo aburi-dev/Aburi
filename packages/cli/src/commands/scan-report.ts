@@ -39,6 +39,13 @@ export interface PluginNamedFramework {
   frameworkIds: readonly string[]
 }
 
+export interface UnmatchedFramework {
+  component: string
+  value: string
+  /** The loaded framework plugins, in config order, that classify none of the Component's files. */
+  leftOut: readonly string[]
+}
+
 export interface StrayPluginOptions {
   key: string
   /** The `frameworkHints` entry whose plugin the key names; null when it names no loaded plugin. */
@@ -76,6 +83,7 @@ export interface ScanReport {
   unnameableRoots: readonly UnnameableRoot[]
   fellBackToSingleComponent: boolean
   pluginNamedFrameworks: readonly PluginNamedFramework[]
+  unmatchedFrameworks: readonly UnmatchedFramework[]
   ignoredPublicApi: readonly IgnoredPublicApi[]
   unreadPackageManifests: readonly UnreadPackageManifest[]
   packagesInNoComponent: readonly PackageInNoComponent[]

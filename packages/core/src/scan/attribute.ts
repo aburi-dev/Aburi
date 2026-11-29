@@ -1,4 +1,4 @@
-import type { Component, ComponentId, FileComponent, RelativePath } from "@aburi/types"
+import type { Component, ComponentId, FileComponent, FilePackage, RelativePath } from "@aburi/types"
 import { toNfc } from "../codepoints"
 
 export type ComponentAttribution = (file: string) => ComponentId | null
@@ -59,4 +59,25 @@ function attributeFile(
     if (owner !== undefined) return owner
   }
   return byRoot.get(WORKSPACE_ROOT_KEY) ?? null
+}
+
+export type PackagePlacement = (file: string) => FilePackage | null
+
+/** The nearest of `packages` at or above a file. */
+export function buildPackagePlacement(packages: readonly FilePackage[]): PackagePlacement {
+  const byRoot = new Map<string, FilePackage>()
+  for (const entry of packages) {
+    const key = rootKey(entry.root)
+    if (key === null) continue
+    const root = (key === WORKSPACE_ROOT_KEY ? "." : key) as RelativePath
+    byRoot.set(key, { root, frameworks: entry.frameworks })
+  }
+  return (file) => {
+    const segments = pathSegments(file)
+    for (let end = segments.length - 1; end > 0; end--) {
+      const found = byRoot.get(segments.slice(0, end).join("/"))
+      if (found !== undefined) return found
+    }
+    return byRoot.get(WORKSPACE_ROOT_KEY) ?? null
+  }
 }

@@ -6,10 +6,16 @@ so downstream tooling can group them (e.g. surface every `page` as a boundary
 in the workspace projection).
 
 Recognised files under the App Router directory: `app/` or `src/app/` directly in the
-project, which is the root of the file's Component (the workspace root for a file no Component
-holds). A Component rooted inside an App Router directory (`apps/shop/src/app/checkout`) is
-routed from that directory. An `app` anywhere else (`lib/app/`, or a package itself named `app`
-in `apps/app/`) is no App Router. A private folder (`_components`) opts itself and every folder
+Next.js project. The project is the directory of the nearest `package.json` at or above the
+file, where that lies at or below the root of the file's Component (the workspace root for a
+file no Component holds), so an app in a directory of its own that no workspace lists, or below
+a Component root holding several apps, is found by its manifest. A Component rooted at the App
+Router directory itself (`apps/web/app`) or inside it (`apps/shop/src/app/checkout`) is routed
+from the project that directory belongs to. Under no `package.json`, the project is the
+Component's root, or the directory above a `src/app` the root lies in. An `app` anywhere else
+(`lib/app/`, a package itself named `app` in `apps/app/`, or packages kept under a top-level
+`app/`) is no App Router. Where a project has both, `src/app/` is routed as well as `app/`,
+though Next.js reads only `app/`. A private folder (`_components`) opts itself and every folder
 under it out of routing, as Next.js does, while `%5F` stands for a routed `_`.
 
 | File | `extKind` |
@@ -64,12 +70,19 @@ Every role, `route` included, accepts `.ts`, `.tsx`, `.js` and `.jsx`, the exten
 matches App Router files against by default: an Open Graph image handler renders JSX, so it is
 written as `app/api/og/route.tsx`. List `framework-next` ahead of `framework-react`, as `aburi
 init` does: the first framework plugin to classify a symbol wins, and framework-react files a
-capitalised function that renders JSX, such as that `GET`, as a component.
+page's default-exported component (`export default function Page() { return <main /> }`) as a
+component.
 
 The middleware Next.js runs ahead of matched requests is `framework:next:middleware`: the
 `middleware` export, or the default export, of `middleware.{ts,tsx,js,jsx}`, and the `proxy`
 export, or the default export, of `proxy.{ts,tsx,js,jsx}` (the name from Next.js 16 on), each
-directly in the project or in its `src/`. Its `config` export is not classified.
+directly in the project or in its `src/`, and a `const` where the value is a call's result
+(`export const middleware = auth(…)`). Those names are common outside Next.js, so the file
+must also be one of a package that depends on `next`, as the frameworks recorded for it say,
+or import `next` or a `next/*` module (`NextResponse` from `next/server`). Its `config` export
+is not classified. `export { auth as middleware } from "@/auth"`, as Auth.js v5 suggests,
+gets no role: a re-export declares nothing in the file, so there is no Symbol to classify, as
+for the route table's `export { GET, POST } from "@/auth"`.
 
 Not classified today (documented for completeness): `default`, `global-error`,
 `instrumentation`, and the metadata files (`sitemap`, `icon`, `opengraph-image`, …). Adding
@@ -109,9 +122,10 @@ A server action is `framework:next:server-action`: what a module whose first sta
 An action declared inside a component with a function-level `"use server"` stays part of that
 component.
 
-The plugin classifies only the files of a Component whose `frameworks` include `nextjs`, or
-that records none, so a `"use server"` module in a package with no Next.js dependency is left
-alone.
+The plugin reads a file only where the frameworks recorded for it include `nextjs`, or none are
+recorded: those of the file's nearest `package.json` below its Component's root, else the
+Component's `frameworks`. So a `"use server"` module in a package with no Next.js dependency is
+left alone.
 
 ## Install
 

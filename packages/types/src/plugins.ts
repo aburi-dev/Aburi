@@ -283,7 +283,10 @@ export interface WalkContext<TNode = OpaqueAstNode> extends ExtractionContext {
 /** The Component a file is attributed to, as the framework plugins classifying the file see it. */
 export interface FileComponent {
   id: ComponentId
-  /** The Component's root the file lies under, as the IR spells it: `.` for the workspace root. */
+  /**
+   * The Component's root the file lies under, normalised: NFC, no `.` or empty segments, no
+   * trailing `/`, and `.` for the workspace root.
+   */
   root: RelativePath
   /** `Component.frameworks`, empty where the Component records none. */
   frameworks: readonly string[]
@@ -293,6 +296,19 @@ export interface FrameworkClassifyContext extends ExtractionContext {
   imports: readonly ImportEdge[]
   /** Null for a file no Component holds. */
   component: FileComponent | null
+  /** Null when no directory at or above the file holds a `package.json` the scan walked. */
+  nearestPackage: FilePackage | null
+}
+
+/** The nearest `package.json` at or above a file, as the framework plugins classifying it see it. */
+export interface FilePackage {
+  /** The directory holding it, normalised as `FileComponent.root` is. */
+  root: RelativePath
+  /**
+   * The frameworks its dependency fields name, in the ids Component autodetect records; empty
+   * where they name none or the file does not parse.
+   */
+  frameworks: readonly string[]
 }
 
 export type OwnerDecorator = Pick<Decorator, "name" | "qualifier" | "boundary">
@@ -465,6 +481,8 @@ export interface VocabRegistry {
   listExtKinds(): ExtKindVocab[]
   listFrameworks(): FrameworkVocab[]
   listPlugins(): PluginManifest[]
+  /** Whether `pluginName` was registered as a `frameworkHints` entry. */
+  isHint(pluginName: string): boolean
 
   /** Whether a registered plugin declares that `module`'s `exported` never returns to its caller. */
   isExitCall(module: string, exported: string): boolean

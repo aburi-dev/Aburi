@@ -43,6 +43,7 @@ import {
   type ParsePoolFactory,
 } from "./extract-files"
 import { markGeneratedFiles, withGeneratedCallCensus } from "./generated-files"
+import { readFilePackages } from "./packages"
 import type { TreeReleaseFailure } from "./pipeline"
 import { buildLanguageRouter, type LanguageRouter } from "./route"
 import { markTestFiles } from "./test-files"
@@ -142,6 +143,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   }
   progress({ phase: "discovering" })
   const discovered = await discoverFiles(discoverOptions)
+  const packages = await readFilePackages(input.workspaceRoot, discovered.packageManifests)
 
   signal?.throwIfAborted()
   const extracted = await extractFiles({
@@ -151,6 +153,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     config: input.config,
     components: input.components ?? [],
     workspacePackages: input.workspacePackages ?? [],
+    packages,
     languages: input.languages,
     frameworks: input.frameworks,
     effects: input.effects,

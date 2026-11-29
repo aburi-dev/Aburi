@@ -1,6 +1,12 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { component, symbolById, useScratchWorkspace } from "@aburi/test-support"
+import {
+  type ComponentOverrides,
+  component,
+  symbolById,
+  useScratchWorkspace,
+} from "@aburi/test-support"
+import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { nextFrameworkPlugin } from "../src/index"
 
@@ -227,31 +233,118 @@ describe("scan — App Router special files", () => {
   })
 })
 
+const NEXT_PACKAGE = JSON.stringify({ dependencies: { next: "^16", react: "^19" } })
+
+async function writeFiles(files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [path, source] of Object.entries(files)) await workspace.writeSource(path, source)
+}
+
+const extKindsByName = ({ ir }: { readonly ir: IR }): Record<string, string | null> =>
+  Object.fromEntries(ir.symbols.map((symbol) => [symbol.name, symbol.extKind]))
+
 describe("scan — the App Router of each Next.js project", () => {
-  it("routes the app/ at the Component's root only, outside private folders", async () => {
-    const files: Record<string, string> = {
+  it("routes the app/ of the project, outside private folders, and a src/app beside it too, which Next.js would not read", async () => {
+    await writeFiles({
+      "apps/app/package.json": NEXT_PACKAGE,
       "apps/app/app/page.tsx": "export default function Home() { return <main /> }\n",
       "apps/app/app/_components/error.tsx":
         "export default function ErrorBanner({ message }: { message: string }) { return <p>{message}</p> }\n",
       "apps/app/components/loading.tsx":
         'export default function Spinner() { return <div className="spinner" /> }\n',
-      "apps/app/src/app/page.tsx": "export default function Shadowed() { return null }\n",
-    }
-    for (const [path, source] of Object.entries(files)) await workspace.writeSource(path, source)
+      "apps/app/src/app/page.tsx": "export default function SrcAppBesideApp() { return null }\n",
+    })
 
-    const { ir } = await scanWith(
+    const result = await scanWith(
       workspace.root,
       { languages: [langTypescriptPlugin], frameworks: [nextFrameworkPlugin] },
       {},
       { components: [component({ id: "app", name: "app", frameworks: ["nextjs", "react"] })] },
     )
 
-    expect(Object.fromEntries(ir.symbols.map((symbol) => [symbol.name, symbol.extKind]))).toEqual({
+    expect(extKindsByName(result)).toEqual({
       Home: "framework:next:page",
       ErrorBanner: null,
       Spinner: null,
-      Shadowed: "framework:next:page",
+      SrcAppBesideApp: "framework:next:page",
     })
+  })
+
+  it.each<[string, Record<string, string>, ComponentOverrides[], Record<string, string | null>]>([
+    [
+      "a Next.js app in a directory of its own, which no workspace lists",
+      {
+        "package.json": JSON.stringify({ dependencies: { express: "^5" } }),
+        "web/package.json": NEXT_PACKAGE,
+        "web/app/page.tsx": "export default function Page() { return null }\n",
+        "web/middleware.ts": "export function middleware() {}\n",
+      },
+      [{ id: "root", name: "root", roots: ["."], frameworks: ["express"] }],
+      { Page: "framework:next:page", middleware: "framework:next:middleware" },
+    ],
+    [
+      "an app below a Component root that holds several",
+      {
+        "apps/web/package.json": NEXT_PACKAGE,
+        "apps/web/app/page.tsx": "export default function Page() { return null }\n",
+      },
+      [{ id: "apps", name: "apps", roots: ["apps"], frameworks: ["nextjs"] }],
+      { Page: "framework:next:page" },
+    ],
+    [
+      "a Component rooted at the app's App Router directory",
+      {
+        "apps/web/package.json": NEXT_PACKAGE,
+        "apps/web/app/page.tsx": "export default function Page() { return null }\n",
+      },
+      [{ id: "web", name: "web", roots: ["apps/web/app"] }],
+      { Page: "framework:next:page" },
+    ],
+    [
+      "the deeper of two roots of one Component",
+      { "apps/web/app/page.tsx": "export default function Page() { return null }\n" },
+      [{ id: "web", name: "web", roots: ["apps", "apps/web"] }],
+      { Page: "framework:next:page" },
+    ],
+    [
+      "a middleware in a Component recording nextjs, under no package.json",
+      { "apps/web/middleware.ts": "export function middleware() {}\n" },
+      [{ id: "web", name: "web", roots: ["apps/web"], frameworks: ["nextjs"] }],
+      { middleware: "framework:next:middleware" },
+    ],
+    [
+      "packages kept under a top-level app/",
+      {
+        "app/web/package.json": "{}",
+        "app/web/components/loading.tsx": "export default function Spinner() { return null }\n",
+        "packages/app/ui/package.json": "{}",
+        "packages/app/ui/src/error.tsx": "export default function Banner() { return null }\n",
+      },
+      [
+        { id: "web", name: "web", roots: ["app/web"] },
+        { id: "ui", name: "ui", roots: ["packages/app/ui"] },
+      ],
+      { Spinner: null, Banner: null },
+    ],
+    [
+      "a middleware inside the App Router directory",
+      {
+        "apps/shop/package.json": NEXT_PACKAGE,
+        "apps/shop/src/app/checkout/middleware.ts": "export function middleware() {}\n",
+      },
+      [{ id: "checkout", name: "checkout", roots: ["apps/shop/src/app/checkout"] }],
+      { middleware: null },
+    ],
+  ])("finds the project of %s", async (_label, files, components, expected) => {
+    await writeFiles(files)
+
+    const result = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [nextFrameworkPlugin] },
+      {},
+      { components: components.map(component) },
+    )
+
+    expect(extKindsByName(result)).toEqual(expected)
   })
 })
 
@@ -260,7 +353,7 @@ describe("scan — server actions", () => {
     ["an action module beside a route", "app/posts/actions.ts"],
     ["an action module outside app/", "src/actions/posts.ts"],
     ["an action module in lib/", "lib/actions.ts"],
-  ])("classifies every exported async function of %s", async (_label, file) => {
+  ])("classifies every exported action of %s", async (_label, file) => {
     await workspace.writeSource(
       file,
       [
@@ -285,6 +378,30 @@ describe("scan — server actions", () => {
       expect(extKind(name)).toBe("framework:next:server-action")
     }
     expect(extKind("audit")).toBeNull()
+  })
+
+  it("leaves the exports of an action module that are no async function alone", async () => {
+    await workspace.writeSource(
+      "app/posts/actions.ts",
+      [
+        '"use server"',
+        'import { z } from "zod"',
+        "export function formatPost(title: string) { return title.trim() }",
+        "export const MAX = 80",
+        "export const schema = z.object({})",
+        "export type Id = string",
+        "export class Thing {}",
+        "",
+      ].join("\n"),
+    )
+
+    expect(extKindsByName(await scanWorkspace())).toEqual({
+      formatPost: null,
+      MAX: null,
+      schema: null,
+      Id: null,
+      Thing: null,
+    })
   })
 
   it.each([
@@ -317,7 +434,9 @@ describe("scan — middleware", () => {
       "gate",
     ],
     ["proxy.ts", "export function proxy(request: Request) { return undefined }", "proxy"],
+    ["proxy.ts", "export default function guard(request: Request) { return undefined }", "guard"],
   ])("classifies what %s hands Next.js: %s", async (file, source, name) => {
+    await workspace.writeSource("package.json", NEXT_PACKAGE)
     await workspace.writeSource(
       file,
       [source, 'export const config = { matcher: ["/dashboard/:path*"] }', ""].join("\n"),
@@ -349,10 +468,48 @@ describe("scan — middleware", () => {
       "middleware",
     ],
   ])("leaves %s alone", async (_label, file, source, name) => {
+    await workspace.writeSource("package.json", NEXT_PACKAGE)
     await workspace.writeSource(file, `${source}\n`)
 
     const result = await scanWorkspace()
 
     expect(symbolById(result, `ts:${file}#${name}`).extKind).toBeNull()
+  })
+
+  it.each<[string, Record<string, string>, string, string | null]>([
+    [
+      "a proxy of a package that depends on no framework",
+      {
+        "packages/net/package.json": "{}",
+        "packages/net/src/proxy.ts": "export function proxy(target: string) { return target }\n",
+      },
+      "ts:packages/net/src/proxy.ts#proxy",
+      null,
+    ],
+    [
+      "a middleware of a package that depends on no framework",
+      {
+        "packages/http/package.json": "{}",
+        "packages/http/src/middleware.ts": "export default function logger() {}\n",
+      },
+      "ts:packages/http/src/middleware.ts#logger",
+      null,
+    ],
+    [
+      "a middleware under no package.json that imports from next",
+      {
+        "middleware.ts": [
+          'import { NextResponse } from "next/server"',
+          "export function middleware() { return NextResponse.next() }",
+          "",
+        ].join("\n"),
+      },
+      "ts:middleware.ts#middleware",
+      "framework:next:middleware",
+    ],
+  ])("reads the evidence of Next.js for %s", async (_label, files, id, extKind) => {
+    await writeFiles(files)
+
+    expect(symbolById(await scanWorkspace(), id).extKind).toBe(extKind)
   })
 })

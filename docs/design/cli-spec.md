@@ -262,6 +262,7 @@ calls 1310 · resolved 1203 · unresolved 107 (external 30 · dynamic 60 · ambi
 
 ```
 ⚠ Component "api" lists "framework-nestjs" in frameworks, which names a plugin, not a framework; the IR carries it as written. Write "nestjs".
+⚠ Component "web" lists "reactjs" in frameworks, which no loaded plugin provides and detection never records, and the list leaves these plugins out of its files: framework-next, framework-react. Write the id the framework's plugin provides, or remove the value.
 ⚠ Component "sdk": packages/sdk/package.json#main is "./lib/", a directory rather than a file, so it gives no publicApi entry.
 ⚠ packages/legacy/package.json could not be read (EACCES: permission denied), so the package it declares is not known as the workspace's, and an import of its name reads as one from outside the workspace.
 ⚠ 1 workspace package(s) are in none of the components the config declares, so their Symbols count towards no Component: packages/c (2 Symbols). A declared components list is the whole set: add each package to it, leave its files out with ignore, or remove components to have every package detected.

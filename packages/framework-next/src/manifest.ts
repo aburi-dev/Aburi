@@ -58,7 +58,7 @@ export const frameworkNextManifest: FrameworkManifest = {
         id: "framework:next:middleware",
         baseKind: "function",
         description:
-          "Next.js middleware — the middleware export, or the default export, of middleware.{ts,tsx,js,jsx} beside app/; the proxy export of proxy.{ts,tsx,js,jsx} from Next.js 16.",
+          "Next.js middleware — the middleware export, or the default export, of middleware.{ts,tsx,js,jsx}, and the proxy export, or the default export, of proxy.{ts,tsx,js,jsx} (Next.js 16), directly in the project directory or its src/, in a package that depends on next or a file that imports it; its kind is const where the value is a call's result.",
       },
       {
         id: "framework:next:server-action",

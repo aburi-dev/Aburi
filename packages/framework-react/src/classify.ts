@@ -78,7 +78,7 @@ function classifyFunctionSymbol(
     }
   }
 
-  if (hasJsxReturn(symbol.bodyNode)) {
+  if (hasJsxReturn(symbol.bodyNode, imports)) {
     return {
       extKind: "framework:react:component",
       derivedBy: `${REACT_DERIVED_BY_PREFIX}:component`,

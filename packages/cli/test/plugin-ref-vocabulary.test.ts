@@ -120,6 +120,55 @@ describe("aburi scan — a plugin name where a framework id belongs", () => {
   })
 })
 
+const nothingNamed = (value: string, leftOut: string) =>
+  `⚠ Component "app" lists "${value}" in frameworks, which no loaded plugin provides and detection never records, and the list leaves these plugins out of its files: ${leftOut}. Write the id the framework's plugin provides, or remove the value.`
+
+describe("aburi scan — a frameworks value that names nothing", () => {
+  const NEXT_AND_REACT = { ...TYPESCRIPT, frameworks: ["framework-next", "framework-react"] }
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    [
+      "warns about a misspelled framework id, naming every plugin the list leaves out",
+      { ...NEXT_AND_REACT, ...appWith(["reactjs"]) },
+      [nothingNamed("reactjs", "framework-next, framework-react")],
+    ],
+    [
+      "warns about a package's name",
+      { ...NEXT_AND_REACT, ...appWith(["next"]) },
+      [nothingNamed("next", "framework-next, framework-react")],
+    ],
+    [
+      "warns about a value beside a framework id, naming the plugins the whole list leaves out",
+      { ...NEXT_AND_REACT, ...appWith(["react", "graphql"]) },
+      [nothingNamed("graphql", "framework-next")],
+    ],
+    [
+      "says nothing about a value in a list that leaves no loaded plugin out",
+      { ...TYPESCRIPT, frameworks: ["framework-react"], ...appWith(["react", "graphql"]) },
+      [],
+    ],
+    [
+      "says nothing about a framework id detection records, nor one built on another",
+      { ...NEXT_AND_REACT, ...appWith(["nextjs", "vue"]) },
+      [],
+    ],
+    [
+      "says nothing about a framework a frameworkHints entry provides",
+      {
+        ...NEXT_AND_REACT,
+        frameworkHints: [{ name: "acme-rpc", decorators: {} }],
+        ...appWith(["react", "acme-rpc"]),
+      },
+      [],
+    ],
+  ])("%s, on stderr alone, and exits 0", async (_, config, expected) => {
+    const { code, stderr, output } = await scanWith(config)
+
+    expect(code, output).toBe(EXIT.SUCCESS)
+    expect(stderr.split("\n").filter((line) => line.includes("in frameworks"))).toEqual(expected)
+  })
+})
+
 const unmatched = (key: string, loaded: string) =>
   `⚠ pluginOptions["${key}"] names no loaded plugin (loaded: ${loaded}).`
 const hint = (key: string, entry: string) =>

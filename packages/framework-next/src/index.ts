@@ -3,6 +3,7 @@ export {
   type AppRouterRole,
   type MiddlewareFile,
   NEXT_APP_ROUTER_ROLES,
+  nextProjectDirectory,
   recognizeAppRouterFile,
   recognizeMiddlewareFile,
 } from "./app-router"

@@ -47,6 +47,17 @@ export function isReactBinding(imports: readonly ImportEdge[], local: string): b
   return imports.some((edge) => isReactModule(edge.source) && bindsLocal(edge, local))
 }
 
+/** As `isReactBinding`, with React DOM's modules, where `createPortal` is, counted too. */
+export function isReactOrDomBinding(imports: readonly ImportEdge[], local: string): boolean {
+  return imports.some(
+    (edge) =>
+      (isReactModule(edge.source) ||
+        edge.source === "react-dom" ||
+        edge.source.startsWith("react-dom/")) &&
+      bindsLocal(edge, local),
+  )
+}
+
 export function isImportBinding(imports: readonly ImportEdge[], local: string): boolean {
   return imports.some((edge) => bindsLocal(edge, local))
 }

@@ -31,10 +31,10 @@ Python, Go, and a functional language are planned. See the [roadmap](../roadmap.
 ## Frameworks
 
 A framework plugin is what turns a class into "an HTTP endpoint" in the report.
-Install as many as apply. They do not conflict. In a monorepo, a package that depends on a
-framework Aburi detects is classified only by the plugins of the frameworks it
-depends on, so the React plugin your front end needs leaves the API package's
-`useDatabase` alone.
+Install as many as apply. They do not conflict. In a monorepo, a package whose `package.json`
+depends on a framework Aburi detects is not read by the plugins of the other frameworks
+Aburi detects (a Next.js package counts as depending on React), so the React plugin your
+front end needs leaves the API package's `useDatabase` alone.
 
 | Package | Recognises |
 |---|---|

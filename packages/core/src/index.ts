@@ -23,6 +23,7 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  DETECTED_FRAMEWORKS,
   type IgnoredPublicApiReason,
   NPM_MANIFEST,
   readWorkspacePackages,
@@ -118,6 +119,7 @@ export {
   buildComponentAttribution,
   type ComponentAttribution,
 } from "./scan/attribute"
+export { isRuledOut, recordedFrameworks } from "./scan/classify-symbol"
 export {
   type CollidingFile,
   DEFAULT_MAX_FILE_SIZE_BYTES,
