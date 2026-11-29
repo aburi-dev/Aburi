@@ -45,10 +45,14 @@ function resolveOneCall(target: string, setup: CallSetup = {}) {
 const namesake = (member: string): IRSymbol =>
   makeSymbol(`ts:src/other.ts#Other.${member}`, { kind: "method" })
 
-/** A class `Heap` with a member `push`, which its file keeps to itself unless it exports it. */
+/**
+ * A class `Heap` with a member `push`, which its file keeps to itself unless it exports it, beside
+ * the `makeHeap` the file exports.
+ */
 const heap = (file: string, exported = false): IRSymbol[] => [
   makeSymbol(`ts:${file}#Heap`, { kind: "class", derivedBy: exported ? ["export-keyword"] : [] }),
   makeSymbol(`ts:${file}#Heap.push`, { kind: "method" }),
+  makeSymbol(`ts:${file}#makeHeap`, { derivedBy: ["export-keyword"] }),
 ]
 
 function competingSaves(): IRSymbol[] {
@@ -207,7 +211,21 @@ describe("unresolved calls are bucketed by cause", () => {
     {
       cause: "a member only a function another file keeps to itself is named",
       target: "parts.join",
-      callees: [makeSymbol("ts:src/text.ts#join")],
+      callees: [
+        makeSymbol("ts:src/text.ts#join"),
+        makeSymbol("ts:src/text.ts#format", { derivedBy: ["export-keyword"] }),
+      ],
+    },
+    {
+      cause:
+        "a member a type-only import binds, which only a class another file keeps to itself declares",
+      target: "Repo.push",
+      callees: heap("src/heap.ts"),
+      imports: importsOf("src/a.ts", {
+        source: "./repo",
+        symbols: ["Repo"],
+        typeOnlyLocals: ["Repo"],
+      }),
     },
   ])("`external` for $cause, which no declaration the scan read can be", (c) => {
     const result = resolveOneCall(c.target, c)
@@ -287,6 +305,28 @@ describe("unresolved calls are bucketed by cause", () => {
       cause: "a member of a class its file exports, which any module may be handed",
       target: "items.push",
       callees: heap("src/heap.ts", true),
+      bucket: "no-match",
+    },
+    {
+      cause:
+        "a member of a class in a file that marks no export, as `module.exports` publishes one",
+      target: "items.push",
+      callees: heap("src/heap.js").slice(0, 2),
+      bucket: "no-match",
+    },
+    {
+      cause:
+        "a member a type-only import of a bare specifier binds, which an exported class declares",
+      target: "Logger.log",
+      callees: [
+        makeSymbol("ts:src/log.ts#Logger", { kind: "class", derivedBy: ["export-keyword"] }),
+        makeSymbol("ts:src/log.ts#Logger.log", { kind: "method" }),
+      ],
+      imports: importsOf("src/a.ts", {
+        source: "some-pkg",
+        symbols: ["Logger"],
+        typeOnlyLocals: ["Logger"],
+      }),
       bucket: "no-match",
     },
     { cause: "a computed member", target: "items.<computed>", bucket: "no-match" },

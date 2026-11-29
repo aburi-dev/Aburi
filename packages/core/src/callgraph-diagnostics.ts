@@ -10,7 +10,7 @@ import {
 import { type ResolutionTrace, splitTargetSegments } from "./callgraph-scopes"
 import { isRelativeSpecifier } from "./callgraph-specifier"
 import { exportNames } from "./export-names"
-import { importBindsLocal } from "./import-edge"
+import { importBindsLocal, reexportsAny } from "./import-edge"
 import { compareCodeUnit } from "./order"
 
 interface ClassifyUnresolvedInput {
@@ -33,9 +33,10 @@ interface ClassifyUnresolvedInput {
 /**
  * What the workspace's Symbols are named, dropped ones included: every name a qualified name starts
  * with (`leading`), and every name one ends with or a module exports a declaration under. Those a
- * module exports, and those of the members of a declaration it exports, are `exported`, since any
- * module may be handed a value of it. The rest are `declaredIn` their files, whose values reach
- * only the file and the modules that import it.
+ * module exports, those of the members of a declaration it exports or of a name no top-level Symbol
+ * of its module has, and every name of a module that marks no export, are `exported`, since any
+ * module may be handed a value of them. The rest are `declaredIn` their files, whose values reach
+ * only the file and the modules whose imports reach it, directly or through re-exports.
  */
 export interface WorkspaceNames {
   readonly leading: ReadonlySet<string>
@@ -129,7 +130,7 @@ export function workspaceNamesOf(
     if (isExported) exported.add(name)
     else addTo(declaredIn, name, file)
   }
-  const privateTopLevel = privateTopLevelNames(symbols)
+  const privateTopLevel = privateTopLevelNames(symbols, importsByFile)
   for (const symbol of symbols) {
     const file = symbol.source.file
     const segments = symbol.name.split(QNAME_SEPARATOR)
@@ -137,6 +138,7 @@ export function workspaceNamesOf(
     const final = segments.at(-1)
     if (first !== undefined) leading.add(first)
     if (first !== undefined && final !== undefined) {
+      // A member whose owner has no Symbol of its file may be of an exported declaration.
       record(final, file, privateTopLevel.get(file)?.has(first) !== true)
     }
     for (const name of exportNames(symbol)) record(name, file, true)
@@ -149,17 +151,27 @@ export function workspaceNamesOf(
   return { leading, exported, declaredIn }
 }
 
-// A member whose owner has no Symbol of its file may be of an exported declaration, and counts as one.
-function privateTopLevelNames(symbols: readonly IRSymbol[]): Map<string, Set<string>> {
+// A module that marks no export may still publish through `module.exports` or `exports.x`, which no
+// Symbol records, so it keeps nothing to itself that the scan can tell.
+function privateTopLevelNames(
+  symbols: readonly IRSymbol[],
+  importsByFile: ReadonlyMap<string, readonly ImportEdge[]>,
+): Map<string, Set<string>> {
   const declared = new Map<string, Set<string>>()
   const exported = new Map<string, Set<string>>()
+  const exporting = new Set<string>()
+  for (const [file, edges] of importsByFile) if (edges.some(reexportsAny)) exporting.add(file)
   for (const symbol of symbols) {
+    const file = symbol.source.file
+    const marked = exportNames(symbol).length > 0
+    if (marked) exporting.add(file)
     if (QNAME_SEPARATOR.test(symbol.name)) continue
-    addTo(declared, symbol.source.file, symbol.name)
-    if (exportNames(symbol).length > 0) addTo(exported, symbol.source.file, symbol.name)
+    addTo(declared, file, symbol.name)
+    if (marked) addTo(exported, file, symbol.name)
   }
   for (const [file, names] of declared) {
-    for (const name of exported.get(file) ?? []) names.delete(name)
+    if (!exporting.has(file)) declared.delete(file)
+    else for (const name of exported.get(file) ?? []) names.delete(name)
   }
   return declared
 }
@@ -179,9 +191,11 @@ function bindsToExternalImport(
 ): boolean {
   const [head] = splitTargetSegments(target)
   if (head === undefined) return false
+  // A type-only import binds no value a package could hand the call.
   return imports.some(
     (edge) =>
       importBindsLocal(edge, head) &&
+      edge.typeOnlyLocals?.includes(head) !== true &&
       !isRelativeSpecifier(edge.source) &&
       !reachesWorkspace(edge.source),
   )

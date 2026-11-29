@@ -283,7 +283,10 @@ describe("import scope", () => {
 
   describe("a type-only import binds a name to no value", () => {
     const helper = makeSymbol("ts:src/h.ts#helper")
-    const namesake = makeSymbol("ts:src/other.ts#helper")
+    // An interface holds no member Symbols, so past it a value import would leave component and
+    // workspace scope to find `Repo.save` by its spelling.
+    const repo = makeSymbol("ts:src/repo.ts#Repo", { kind: "interface" })
+    const namesake = makeSymbol("ts:src/z.ts#Repo.save", { kind: "method" })
 
     it.each<[string, string, ImportClause]>([
       [
@@ -292,9 +295,14 @@ describe("import scope", () => {
         { source: "./h", symbols: ["helper"], typeOnlyLocals: ["helper"] },
       ],
       [
+        "a named import, past which another file declares the member by its spelling",
+        "Repo.save",
+        { source: "./repo", symbols: ["Repo"], typeOnlyLocals: ["Repo"] },
+      ],
+      [
         "an aliased import",
-        "h",
-        { source: "./h", symbols: ["helper as h"], typeOnlyLocals: ["h"] },
+        "R.save",
+        { source: "./repo", symbols: ["Repo as R"], typeOnlyLocals: ["R"] },
       ],
       [
         "a namespace import",
@@ -304,7 +312,7 @@ describe("import scope", () => {
     ])("leaves a call through %s unresolved, bucketed `no-match`", (_binding, target, edge) => {
       const caller = withCalls("ts:src/a.ts#caller", [{ target, line: 4 }])
       const result = resolveCallGraph({
-        symbols: [caller, helper, namesake],
+        symbols: [caller, helper, repo, namesake],
         importsByFile: importsOf("src/a.ts", edge),
       })
       expect(result.edges).toEqual([])

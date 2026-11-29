@@ -83,7 +83,8 @@ fetches only the blobs a checkout touches. Reruns reuse the clones.
    since the bucket goes by names: a member the workspace assigns without declaring a
    Symbol for it is left out of Reachable too, and a member name an exported
    declaration shares with a built-in (`get`, `find`) keeps unrelated calls of that
-   name in it.
+   name in it, as does every name of a module that marks no export, which may
+   publish it through `module.exports`.
 6. Run `aburi diff <base>..<head>` once, with `--config` pointing at the
    rewritten config — the base ref is scanned inside a throwaway `git worktree`
    where the harness's untracked `aburi.json` does not exist, and without it the

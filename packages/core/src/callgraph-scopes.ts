@@ -499,8 +499,8 @@ function specifierTargetOf(
 }
 
 /**
- * The file, each file its imports name, and the modules those re-export from, since a barrel
- * hands on what they declare.
+ * The file, each file its imports name, of any kind, and the modules those re-export from through
+ * any chain of re-exports, since a barrel hands on what they declare.
  */
 export function filesReachedFrom(run: ResolutionRun, language: string, file: string): Set<string> {
   const reached = new Set([file])

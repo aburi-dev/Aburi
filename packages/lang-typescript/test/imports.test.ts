@@ -20,7 +20,7 @@ describe("the edge an import statement makes", () => {
       [{ source: "./y", symbols: ["X", "A as B", "C"], typeOnlyLocals: ["X", "B"] }],
     ],
     [
-      "a type-only default import beside named ones",
+      "a type-only default import beside named ones, which TypeScript refuses and the grammar reads",
       "import type D, { E } from './y'",
       [{ source: "./y", symbols: ["default as D", "E"], typeOnlyLocals: ["D", "E"] }],
     ],

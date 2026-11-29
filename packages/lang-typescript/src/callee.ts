@@ -91,8 +91,10 @@ export function readCall(node: Node): CallCandidate | null {
   const args = (argsNode?.namedChildren ?? []).filter(
     (arg): arg is Node => arg !== null && arg.type !== "comment",
   )
-  const receiverType = receiverTypeOf(callee)
-  const receiverCall = receiverType === null ? receiverCallOf(callee) : null
+  // `this.save!()` asserts the member is there, which says nothing of the receiver.
+  const called = withoutNonNullAssertion(callee) ?? callee
+  const receiverType = receiverTypeOf(called)
+  const receiverCall = receiverType === null ? receiverCallOf(called) : null
   const thisBinding = THIS_RECEIVERS.has(receiverHead(shape.target) ?? "")
     ? thisBindingAt(node)
     : null
@@ -105,7 +107,7 @@ export function readCall(node: Node): CallCandidate | null {
     literalArgs: args.map(literalOf),
     ...(shape.dynamic ? { dynamicReceiver: true } : {}),
     ...(receiverType === null ? {} : { receiverType }),
-    ...(isImportedReceiver(callee) ? { importedReceiver: true } : {}),
+    ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...(receiverCall === null ? {} : { receiverCall }),
     ...(isUnboundHead(callee) ? { unboundHead: true } : {}),
     ...(isLocalHead(callee) ? { localHead: true } : {}),

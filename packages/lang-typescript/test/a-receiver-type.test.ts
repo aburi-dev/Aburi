@@ -12,10 +12,10 @@ async function receiverTypeOfCall(
 }
 
 const emitReceiverType = (source: string, id: string): Promise<string | undefined> =>
-  receiverTypeOfCall(source, id, (target) => target.endsWith(".emit"))
+  receiverTypeOfCall(source, id, (target) => /\.emit!*$/u.test(target))
 
 const thisReceiverType = (source: string, id: string): Promise<string | undefined> =>
-  receiverTypeOfCall(source, id, (target) => target === "this.n")
+  receiverTypeOfCall(source, id, (target) => target.replaceAll("!", "") === "this.n")
 
 describe("a call through a field of `this` carries the type the class declares the field with", () => {
   it.each([
@@ -260,6 +260,12 @@ describe("a call through a field of `this` carries the type the class declares t
     [
       "an optional field behind a non-null assertion",
       classOf("  events?: EventEmitter2", '  m() { this.events!!.emit("a") }'),
+      "C.m",
+      "EventEmitter2",
+    ],
+    [
+      "a member called behind a non-null assertion",
+      classOf("  events: EventEmitter2", '  m() { this.events.emit!("a") }'),
       "C.m",
       "EventEmitter2",
     ],
@@ -563,6 +569,11 @@ describe("a call through a name carries the type the name is declared with", () 
       "export function f(events?: EventEmitter2) { events!.emit() }",
       "f",
     ],
+    [
+      "a member called behind a non-null assertion",
+      "export function f(events: EventEmitter2) { events.emit!() }",
+      "f",
+    ],
   ])("reads %s", async (_label, source, id, type = "EventEmitter2") => {
     expect(await emitReceiverType(source, id)).toBe(type)
   })
@@ -639,6 +650,12 @@ describe("a call of a member of `this` in an instance member carries the class's
     ["a constructor", classOf("  constructor() { this.n() }"), "C.constructor"],
     ["an abstract class's method", "export abstract class C {\n  m() { this.n() }\n}", "C.m"],
     ["a default-exported class's method", "export default class C {\n  m() { this.n() }\n}", "C.m"],
+    ["a method, through a non-null `this`", classOf("  m() { this!.n() }"), "C.m"],
+    [
+      "a method, of a member called behind a non-null assertion",
+      classOf("  m() { this.n!() }"),
+      "C.m",
+    ],
   ])("in %s", async (_label, source, id) => {
     expect(await thisReceiverType(source, id)).toBe("C")
   })
@@ -765,6 +782,11 @@ describe("a call through a name marks whether one of the module's imports binds 
       "each link of a chain behind a non-null assertion",
       calling('import * as managers from "./manager"', "  managers!.manager!.stop()"),
       "managers!.manager!.stop",
+    ],
+    [
+      "a member called behind a non-null assertion",
+      calling(FROM_MANAGER, "  manager.stop!()"),
+      "manager.stop!",
     ],
   ])("marks a call through %s", async (_label, source, target) => {
     expect(await importedOf(source, target)).toBe(true)

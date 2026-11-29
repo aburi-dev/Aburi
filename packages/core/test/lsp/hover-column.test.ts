@@ -147,6 +147,8 @@ describe("the hover lands on the call's own method", () => {
       "this.title",
     ],
     ["an optional call", "    return this?.save()", "this.save", "this?.save"],
+    ["a call through a non-null `this`", "    return this!.save()", "this!.save", "this!.save"],
+    ["a call of a non-null member", "    return this.save!()", "this.save!", "this.save!"],
     ["a call in a spread", "    return [...this.items()]", "this.items", "this.items"],
     ["a call right after `??`", "    return cached??this.load()", "this.load", "this.load"],
   ])("still finds %s", async (_label, line, target, anchor) => {
