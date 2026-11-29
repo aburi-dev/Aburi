@@ -1434,12 +1434,14 @@ Colour is decided once per run, by the first rule that applies:
 
 `FORCE_COLOR` is read as Node reads it, so that aburi and the Node tools beside it in a pipeline
 agree, and it wins over `NO_COLOR` as it does for Node itself: it is the one a user sets for a
-single run against a `NO_COLOR` exported for every program. Node also says so on stderr, a warning
-of its own at the first colour check any module makes, which would put two lines no colour-off run
-writes in every CI log that forces colour under an exported `NO_COLOR`. So when `FORCE_COLOR` turns
-colour on, the CLI drops `NO_COLOR` and `NODE_DISABLE_COLORS` from its environment before it loads
-anything else; the worker threads and the processes it starts inherit the environment without
-them. With colour on:
+single run against a `NO_COLOR` exported for every program. Node says so too, in a warning of its
+own on stderr, at the first colour check each thread makes while `FORCE_COLOR` holds a value Node
+reads as on beside `NO_COLOR` or `NODE_DISABLE_COLORS`. Every thread whose modules or plugins check
+colour would add those lines, which no colour-off run writes, to each CI log that forces colour
+under an exported `NO_COLOR`. So the CLI, and each worker thread it starts, makes that check itself
+before it loads anything else, and drops the warning. Neither variable leaves the environment: a
+process the run starts, such as a plugin's parser, reads them as it would outside aburi. With colour
+on:
 
 | Line | Colour |
 |---|---|
@@ -1532,14 +1534,6 @@ run outside CI mode, and stack traces follow `--log-level` alone (§10.3).
 
 Passing `--cwd` (planned, §3) will change the cwd and therefore the search origin.
 
-A config found anywhere but at the workspace root is named in the scan's incident report (§5.6):
-`⚠ Config <path> sits below the workspace root <root>.` for one inside the workspace, and
-`⚠ Config <path> is outside the workspace root <root>.` for one above it or beside it, as a config
-shared across repositories or one named by `--config ../shared.json` is. Both go on: `Paths inside
-it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the
-config's own directory, and the scan covers the whole workspace.` Neither is said for a config the
-caller pinned, as `aburi diff <base>..<head>` pins one for both its scans.
-
 `aburi diff` in ref mode runs this list **once**, against the invoking cwd, before it
 materialises either worktree — and hands the single answer (an absolute path, or "nothing
 found") to both scans. Re-running it from inside the worktree would resolve steps
@@ -1547,6 +1541,14 @@ found") to both scans. Re-running it from inside the worktree would resolve step
 exactly like a relative `--config`, since both arrive as the same value — and would turn a
 head-side step 6 into a step 3-5 hit whenever the base ref still carries a config the head
 deleted. Either is what §6.4 step 3 forbids.
+
+A config found anywhere but at the workspace root is named in the scan's incident report (§5.6):
+`⚠ Config <path> sits below the workspace root <root>.` for one inside the workspace, and
+`⚠ Config <path> is outside the workspace root <root>.` for one above it or beside it, as a config
+shared across repositories or one named by `--config ../shared.json` is. Both go on: `Paths inside
+it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the
+config's own directory, and the scan covers the whole workspace.` Neither is said for a config the
+caller pinned, as `aburi diff <base>..<head>` pins one for both its scans.
 
 ## 14. Concurrency
 
@@ -1714,7 +1716,8 @@ a command's option, not a global one (§3).
 | CL12 | `aburi vocab who-owns <unknown>`, with and without `--json` | exit 1, the `No owner` line on stderr in both; under `--json`, `{ "value": "<unknown>", "owners": [] }` on stdout |
 | CL13 | `aburi vocab list --json` | One JSON object on stdout holding the seven lists of §8.6, the core effect ids first with `owner: null`, exit 0 |
 | CL14 | `aburi scan --quiet \| wc -l` | `2`: the census lines alone, whatever the format, with no escape sequences |
-| CL15 | `NO_COLOR=1 aburi scan` with stderr on a terminal, over a workspace that draws a warning | No escape sequence on stderr; the progress line still drawn. `FORCE_COLOR=1` beside it colours the warning yellow, and `--no-color` beside that leaves it plain. `FORCE_COLOR=1` beside `NO_COLOR=1` or `NODE_DISABLE_COLORS=1`, for `aburi --version`, a scan on parser workers and a ref diff, puts none of Node's own warnings on stderr (§10.1) |
+| CL15 | `NO_COLOR=1 aburi scan` with stderr on a terminal, over a workspace that draws a warning | No escape sequence on stderr; the progress line still drawn. `FORCE_COLOR=1` beside it colours the warning yellow, and `--no-color` beside that leaves it plain |
+| CL15a | `FORCE_COLOR=1` beside `NO_COLOR=1`, `NODE_DISABLE_COLORS=1` or both, stderr piped: a scan on parser workers and a ref diff, over a workspace that draws a warning, with a plugin that checks colour as it loads in every thread and starts a process there; and `aburi --version` | The warning yellow, and the process reads each variable as set; none of Node's own warnings on stderr in any of them (§10.1) |
 | CL16 | `CI=true aburi scan`, or `aburi scan --ci`, with stderr on a terminal | No progress line and no colour, `discoveredAt` left out as under `--no-timestamp`; stdout and the exit code those of the run outside CI mode |
 | CL18 | `aburi scan --config ./custom.json` | Uses the specified config. `aburi --config ./custom.json scan` exits 2: `--config` is the command's option (§3) |
 | CL19 | `aburi explain <name>` where a plugin threw during the rescan | exit 3, incident lines on stderr |

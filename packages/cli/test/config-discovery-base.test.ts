@@ -56,7 +56,7 @@ describe("aburi scan — which config it reads", () => {
   })
 })
 
-describe("aburi scan — a config below the workspace root", () => {
+describe("aburi scan — a config away from the workspace root", () => {
   it("scans the whole workspace, not just the package the config sits in", async () => {
     const app = await monorepo()
     await writeConfig(app, TYPESCRIPT)
@@ -88,7 +88,7 @@ describe("aburi scan — a config below the workspace root", () => {
     )
   })
 
-  it("says a config kept beside the workspace is outside the root, not below it", async () => {
+  it("says a config kept in the directory above the workspace is outside the root, not below it", async () => {
     const repository = resolve(workspace.root, "repo")
     const app = await writeMonorepo(repository)
     await initRepository(repository)
@@ -106,6 +106,6 @@ describe("aburi scan — a config below the workspace root", () => {
 
     const { stderr } = await runCliIn(app, ["scan", "--format", "json"])
 
-    expect(stderr).not.toContain("sits below the workspace root")
+    expect(stderr).not.toContain("the workspace root")
   })
 })

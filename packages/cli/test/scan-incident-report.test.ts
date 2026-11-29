@@ -521,8 +521,17 @@ describe("reportScanIncidents — the other incidents", () => {
     ])
   })
 
+  function configLinesAt(configSource: string): string[] {
+    return incidentLinesFrom({ configSource, workspaceRoot: resolve("/repo") }, 'base ref "main"')
+  }
+
+  function configLine(where: string, configSource: string): string {
+    return `⚠ base ref "main": Config ${configSource} ${where} the workspace root ${resolve("/repo")}. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the config's own directory, and the scan covers the whole workspace.`
+  }
+
   it.each([
     ["sits below", "/repo/apps/web/aburi.json"],
+    ["sits below", "/repo/..cache/aburi.json"],
     ["is outside", "/shared/aburi.json"],
     ["is outside", "/repo-tools/aburi.json"],
     ["is outside", "/aburi.json"],
@@ -530,11 +539,15 @@ describe("reportScanIncidents — the other incidents", () => {
     "says a config %s the workspace root when it is at %s, labelled like the rest",
     (where, at) => {
       const configSource = resolve(at)
-      const workspaceRoot = resolve("/repo")
-      const lines = incidentLinesFrom({ configSource, workspaceRoot }, 'base ref "main"')
-      expect(lines).toEqual([
-        `⚠ base ref "main": Config ${configSource} ${where} the workspace root ${workspaceRoot}. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the config's own directory, and the scan covers the whole workspace.`,
-      ])
+      expect(configLinesAt(configSource)).toEqual([configLine(where, configSource)])
+    },
+  )
+
+  it.runIf(process.platform === "win32")(
+    "says a config on a share, which no path from the root reaches, is outside the root",
+    () => {
+      const configSource = "\\\\host\\share\\aburi.json"
+      expect(configLinesAt(configSource)).toEqual([configLine("is outside", configSource)])
     },
   )
 
