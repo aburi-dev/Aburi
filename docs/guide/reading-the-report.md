@@ -36,7 +36,10 @@ to compare counts: a guard (an `if` that returns or throws), a `throw`, a
 `switch`, a computed return value or an effect. A body that only calls
 something, or returns a literal, a variable or a property, never counts, and
 neither does a symbol a framework plugin classified, such as a route handler or
-a React component, because its role is not in its body.
+a React component, because its role is not in its body. A function deleted from
+your own code is not a duplicate of a copy only a test file or a generated file
+keeps, since that copy does not ship: deleting `roundCents` from `src/money.ts`
+while `test/money.test.ts` keeps its own copy counts as a plain removal.
 
 ## The sections
 

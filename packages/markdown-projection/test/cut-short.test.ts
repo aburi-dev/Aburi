@@ -1,4 +1,6 @@
 import {
+  call,
+  changed,
   emptySummary,
   fp,
   headings,
@@ -7,9 +9,10 @@ import {
   rule,
   sectionOf,
 } from "@aburi/test-support"
-import type { Symbol as IRSymbol } from "@aburi/types"
+import type { Symbol as IRSymbol, SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { projectDiff } from "../src"
+import { symbolWithBody } from "./fixtures"
 import { bytes, noteOf } from "./markdown"
 
 const COMMENT_BUDGET = 65507
@@ -41,17 +44,35 @@ function handler(i: number): IRSymbol {
   })
 }
 
+const row = (symbol: IRSymbol) =>
+  `- \`${symbol.name}\` *(function)* — \`${symbol.source.file}:${symbol.source.startLine}\``
+
+/** How many of `removed` the cut Removed section names, and the rows below its cut line. */
+function cutRemoved(md: string, removed: readonly IRSymbol[]) {
+  const [, , cutLine = "", , ...rows] = sectionOf(md, "## ➖ Removed")
+  const shown = Number(new RegExp(`first (\\d+) of ${removed.length} entries`).exec(cutLine)?.[1])
+  return { shown, rows }
+}
+
+/** `md` as it would read naming one more of `removed`. */
+function withOneMore(md: string, removed: readonly IRSymbol[], shown: number): string {
+  const rest = removed.length - shown
+  return md
+    .replace(`first ${shown} of`, `first ${shown + 1} of`)
+    .replace(`- … and ${rest} more`, `${row(removed[shown] as IRSymbol)}\n- … and ${rest - 1} more`)
+}
+
+const removals = (removed: readonly IRSymbol[]): SymbolChange[] =>
+  removed.map((symbol) => ({ status: "removed", symbol, duplicateOf: null }))
+
 describe("projectDiff — maxBytes over a list too long even for its names", () => {
   const removed = Array.from({ length: COUNT }, (_, i) => handler(i))
   const diff = makeDiff({
     summary: { ...emptySummary(), removed: COUNT },
-    symbols: removed.map((symbol) => ({ status: "removed" as const, symbol })),
+    symbols: removals(removed),
   })
-  const row = (symbol: IRSymbol) =>
-    `- \`${symbol.name}\` *(function)* — \`${symbol.source.file}:${symbol.source.startLine}\``
   const md = projectDiff(diff, { maxBytes: COMMENT_BUDGET })
-  const [, , cutLine = "", , ...rows] = sectionOf(md, "## ➖ Removed")
-  const shown = Number(/first (\d+) of 1200 entries/.exec(cutLine)?.[1])
+  const { shown, rows } = cutRemoved(md, removed)
 
   it("names the first removed symbols that fit, in order, and counts the rest", () => {
     expect(bytes(md)).toBeLessThanOrEqual(COMMENT_BUDGET)
@@ -64,18 +85,55 @@ describe("projectDiff — maxBytes over a list too long even for its names", () 
   })
 
   it("names as many as the budget holds", () => {
-    const oneMore = md
-      .replace(`first ${shown} of`, `first ${shown + 1} of`)
-      .replace(
-        `- … and ${COUNT - shown} more`,
-        `${row(removed[shown] as IRSymbol)}\n- … and ${COUNT - shown - 1} more`,
-      )
-    expect(bytes(oneMore)).toBeGreaterThan(COMMENT_BUDGET)
+    expect(bytes(withOneMore(md, removed, shown))).toBeGreaterThan(COMMENT_BUDGET)
   })
 
   it("says in the note that the section was cut short", () => {
     expect(noteOf(md)).toBe(
       `> ⚠ **1 section was cut short** to keep this report within ${COMMENT_BUDGET} bytes: ➖ Removed. The full report is the same diff rendered without a size cap.`,
+    )
+  })
+})
+
+describe("projectDiff — maxBytes over a list cut short above a long list of whole entries", () => {
+  const BUDGET = 12000
+  const removed = Array.from({ length: 400 }, (_, i) => handler(i))
+  const reviewed = (i: number) =>
+    makeSymbol({
+      id: `ts:src/reviewed${i}.ts#Reviewed${i}`,
+      name: `Reviewed${i}`,
+      fingerprint: fp(`reviewed${i}`),
+      rules: Array.from({ length: 6 }, (_, r) =>
+        rule({ type: "guard", condition: `input.field${r} !== null && input.other${r} > ${r}` }),
+      ),
+      calls: Array.from({ length: 4 }, (_, c) => call({ target: `service.method${c}` })),
+    })
+  const diff = makeDiff({
+    summary: { ...emptySummary(), removed: removed.length, changed: 22 },
+    symbols: [
+      changed(symbolWithBody("ApiOne"), { apiChanged: true }),
+      changed(symbolWithBody("ApiTwo"), { apiChanged: true }),
+      ...removals(removed),
+      ...Array.from({ length: 20 }, (_, i) =>
+        changed(reviewed(i), { confidenceChanged: true }, { confidence: "medium" }),
+      ),
+    ],
+  })
+  const md = projectDiff(diff, { maxBytes: BUDGET })
+  const { shown } = cutRemoved(md, removed)
+
+  it("makes the list below names-only, as below a names-only list, to name more removals", () => {
+    expect(bytes(md)).toBeLessThanOrEqual(BUDGET)
+    expect(headings(md)).toEqual(["## ⚠ API changes", "## ➖ Removed", "## 🎚 Confidence changes"])
+    expect(sectionOf(md, "## 🎚 Confidence changes")[2]).toBe(
+      "_Names and locations only: the full entries did not fit within the size cap._",
+    )
+    expect(bytes(withOneMore(md, removed, shown))).toBeGreaterThan(BUDGET)
+  })
+
+  it("says which list is names only and which was cut short", () => {
+    expect(noteOf(md)).toBe(
+      `> ⚠ **1 section lists names only** and **1 section was cut short** to keep this report within ${BUDGET} bytes. Names only: 🎚 Confidence changes. Cut short: ➖ Removed. The full report is the same diff rendered without a size cap.`,
     )
   })
 })

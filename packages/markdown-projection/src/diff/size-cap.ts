@@ -168,8 +168,9 @@ export function arrangeWithin(
 }
 
 /**
- * Runs after the passes, so the sections they placed keep their forms and a cut takes only room
- * nothing more important could use. Each list cut leaves the rest of the room to the ones below.
+ * Runs after the passes, so the sections they placed keep their forms, but for the full lists below
+ * a cut one, which give way to names-only as they do below a names-only one, and a cut takes only
+ * room nothing more important could use. Each list cut leaves the rest of the room to the ones below.
  */
 export function cutIntoRoom(
   arrangement: Arrangement,
@@ -191,12 +192,14 @@ function cutAt(
   size: (arrangement: Arrangement) => number,
   maxBytes: number,
 ): Arrangement {
+  const cut = (count: number): Shown => ({ kind: "cut", lines: cutLines(names, count) })
+  const rows = arrangement.map(
+    ({ section, shown }, at): Row => ({ section, shown: at === index ? cut(1) : shown }),
+  )
+  // Which lists below give way does not depend on how many names the cut shows.
+  if (orderBelow(rows, index, size, size(rows)) === null) return arrangement
   const cutTo = (count: number): Arrangement =>
-    arrangement.map((row, at) =>
-      at === index
-        ? { section: row.section, shown: { kind: "cut", lines: cutLines(names, count) } }
-        : row,
-    )
+    rows.map(({ section, shown }, at) => ({ section, shown: at === index ? cut(count) : shown }))
   // Every name fitting would be the names-only form, which the passes already tried.
   let fits = 0
   let fitsNot = names.rows.length
@@ -230,7 +233,7 @@ function orderBelow(
   }
 }
 
-/** On a tie a list stays whole below a names-only one: whole shows more for the same bytes. */
+/** On a tie a list stays whole below a shortened one: whole shows more for the same bytes. */
 function firstOutOfOrder(
   rows: readonly Row[],
   size: (arrangement: Arrangement) => number,
@@ -240,7 +243,7 @@ function firstOutOfOrder(
   for (const [index, row] of rows.entries()) {
     const { section, shown } = row
     if (section.short === undefined) continue
-    if (shown.kind === "short") shortAbove = true
+    if (shown.kind === "short" || shown.kind === "cut") shortAbove = true
     if (shown.kind !== "full" || !shortAbove) continue
     const short: Shown = { kind: "short", lines: section.short }
     row.shown = short

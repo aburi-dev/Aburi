@@ -10,9 +10,11 @@ import {
   zeroFp,
 } from "@aburi/test-support"
 import type {
+  ArrayDelta,
   Component,
   Dependency,
   Symbol as IRSymbol,
+  SignatureDelta,
   SymbolChange,
   SymbolDelta,
   SymbolMovedChanged,
@@ -22,6 +24,23 @@ import { type ProjectDiffOptions, projectComponent, projectDiff } from "../src"
 /** Longer than a code span may be, so a rule carrying it fences. */
 export const LONG_CONDITION =
   "user.role === 'admin' && flags.enabled && !session.expired && ctx.tenant === wantedTenantName"
+
+export function none(): ArrayDelta {
+  return { added: [], removed: [], modified: [] }
+}
+
+/** A signature delta that moved only where `overrides` says. */
+export function signature(overrides: Partial<SignatureDelta>): SignatureDelta {
+  return {
+    inputs: none(),
+    outputs: none(),
+    throws: none(),
+    asyncChanged: false,
+    generatorChanged: false,
+    typeParametersChanged: false,
+    ...overrides,
+  }
+}
 
 /** `diff.md` for these changes alone; the Summary line reads all zeros. */
 export function projectChanges(
@@ -78,7 +97,7 @@ export function renamedPair(
   fromFile: string,
   to: string,
   toFile: string,
-  flags: Partial<SymbolDelta> = { apiChanged: true, syntaxChanged: true },
+  flags: Partial<SymbolDelta> = { apiChanged: true },
 ): SymbolMovedChanged {
   return movedChanged(
     makeSymbol({ id: `ts:${fromFile}#${from}`, name: from }),

@@ -16,23 +16,14 @@ import type {
   SymbolDelta,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { LONG_CONDITION, namedSymbol, projectChanges, renamedPair } from "./fixtures"
-
-function none(): ArrayDelta {
-  return { added: [], removed: [], modified: [] }
-}
-
-function signature(overrides: Partial<SignatureDelta>): SignatureDelta {
-  return {
-    inputs: none(),
-    outputs: none(),
-    throws: none(),
-    asyncChanged: false,
-    generatorChanged: false,
-    typeParametersChanged: false,
-    ...overrides,
-  }
-}
+import {
+  LONG_CONDITION,
+  namedSymbol,
+  none,
+  projectChanges,
+  renamedPair,
+  signature,
+} from "./fixtures"
 
 type SymbolArrays = Parameters<typeof namedSymbol>[1]
 

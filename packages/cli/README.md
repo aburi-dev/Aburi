@@ -73,6 +73,7 @@ an empty clause (`added,`, `added,,removed`).
 - Status tokens: `added`, `removed`, `changed`, `moved`, `moved+changed`, `dropped-toggled`, `unknown`.
   `removed` leaves out a removed duplicate: a removal whose head revision holds a Symbol of its
   kind with the same body, when that body names something and no framework plugin classified it.
+  A copy kept only in a test or generated file makes no removal from authored code a duplicate.
 - Subtypes: `dropped-toggled:to-dropped`, `dropped-toggled:to-kept`, and `removed:duplicate` for the
   removed duplicates `removed` leaves out. A `removed` clause with no `removed:duplicate` beside it
   names those it left out on stderr.

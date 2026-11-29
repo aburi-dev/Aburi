@@ -268,6 +268,39 @@ describe("cutIntoRoom — each omitted list, from the top, takes the room left",
     expect(shownLines(cut)).toBe(budget)
   })
 
+  it.each([
+    [
+      "makes a full list below it names-only, to name more",
+      section("thick", 8, 2),
+      18,
+      [7, "short"],
+    ],
+    [
+      "keeps a list below it full where names-only is no smaller",
+      section("thin", 2, 2),
+      14,
+      [3, "full"],
+    ],
+    [
+      "keeps the list below it full where not one name fits even so",
+      section("thick", 8, 2),
+      11,
+      ["omitted", "full"],
+    ],
+  ])("%s", (_, below, budget, forms) => {
+    const cut = cutIntoRoom(
+      [
+        { section: section("kept", 3, null), shown: { kind: "full" } },
+        { section: listed("first", 10), shown: OMITTED },
+        { section: below, shown: { kind: "full" } },
+      ],
+      shownLines,
+      budget,
+    )
+    expect(namesShown(cut)).toEqual(["full", ...forms])
+    expect(shownLines(cut)).toBeLessThanOrEqual(budget)
+  })
+
   it("counts the names it leaves out after the ones it shows", () => {
     const [, , first] = cutIntoRoom(arrangement, shownLines, SHOWN + CUT_FRAME + 3)
     expect(first?.shown).toEqual({

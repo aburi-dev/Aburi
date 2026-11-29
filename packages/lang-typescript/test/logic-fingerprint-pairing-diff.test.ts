@@ -119,4 +119,30 @@ describe("diff — two identical helpers deduplicated into one", () => {
     expect(pairingOutcome(diff)).toEqual(["removed checkTree"])
     expect(diff.symbols[0]).toMatchObject({ duplicateOf })
   })
+
+  const roundCents = [
+    "export function roundCents(amount: number): number {",
+    '  if (!Number.isFinite(amount)) throw new RangeError("amount")',
+    "  return Math.round(amount * 100) / 100",
+    "}",
+    "",
+  ].join("\n")
+
+  it.each([
+    ["authored code", "src/rounding.ts", roundCents, "ts:src/rounding.ts#roundCents"],
+    ["a test file", "test/money.test.ts", roundCents, null],
+    ["a generated file", "src/api/money.ts", `// @generated\n${roundCents}`, null],
+  ])(
+    "reads a function deleted from authored code beside a copy kept in %s",
+    async (_label, file, kept, duplicateOf) => {
+      const diff = await diffOfMove(
+        workspace,
+        { "src/money.ts": roundCents, [file]: kept },
+        { [file]: kept },
+      )
+
+      expect(pairingOutcome(diff)).toEqual(["removed roundCents"])
+      expect(diff.symbols[0]).toMatchObject({ duplicateOf })
+    },
+  )
 })
