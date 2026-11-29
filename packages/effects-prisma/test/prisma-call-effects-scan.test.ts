@@ -115,7 +115,7 @@ describe("scan — Prisma calls in a service file", () => {
     ])
   })
 
-  it("names each raw query it declines and keeps the call, a tagged template included", async () => {
+  it("names each raw query it declines and keeps the call, tagged templates included", async () => {
     await workspace.writeSource(
       "src/reports.ts",
       [
@@ -127,6 +127,10 @@ describe("scan — Prisma calls in a service file", () => {
         "",
         "export async function purge(prisma: PrismaClient) {",
         '  return prisma.$executeRawUnsafe("DELETE FROM session")',
+        "}",
+        "",
+        "export async function typed(prisma: PrismaClient) {",
+        '  return prisma.$queryRaw<User[]>`SELECT * FROM "User"`',
         "}",
         "",
       ].join("\n"),
@@ -144,6 +148,7 @@ describe("scan — Prisma calls in a service file", () => {
     expect(result.ir.stats.declinedCalls).toEqual([
       declined("purge", "prisma.$executeRawUnsafe", 8),
       declined("totals", "prisma.$queryRaw", 4),
+      declined("typed", "prisma.$queryRaw", 12),
     ])
     expect(symbolNamed(result, "totals").calls.map((c) => c.target)).toEqual(["prisma.$queryRaw"])
     expect(symbolNamed(result, "purge").calls.map((c) => c.target)).toEqual([
@@ -151,6 +156,42 @@ describe("scan — Prisma calls in a service file", () => {
     ])
     expect(result.ir.symbols.flatMap((s) => s.effects)).toEqual([])
     expect(irSchemaViolations(result.ir)).toEqual([])
+  })
+
+  it("reads MongoDB's findRaw and declines its aggregateRaw", async () => {
+    await workspace.writeSource(
+      "src/mongo.ts",
+      [
+        'import { PrismaClient } from "@prisma/client"',
+        "",
+        "const prisma = new PrismaClient()",
+        "",
+        "export async function adults() {",
+        "  return prisma.user.findRaw({ filter: { age: { $gt: 25 } } })",
+        "}",
+        "",
+        "export async function registered() {",
+        '  return prisma.user.aggregateRaw({ pipeline: [{ $match: { status: "registered" } }] })',
+        "}",
+        "",
+      ].join("\n"),
+    )
+
+    const result = await scanWorkspace()
+
+    expect(symbolNamed(result, "adults").effects).toMatchObject([
+      { id: "db.read", target: "prisma.user.findRaw", confidence: "high" },
+    ])
+    expect(symbolNamed(result, "registered").effects).toEqual([])
+    expect(result.ir.stats.declinedCalls).toEqual([
+      {
+        plugin: "effects-prisma",
+        symbolId: "ts:src/mongo.ts#registered",
+        target: "prisma.user.aggregateRaw",
+        line: 10,
+        reason: "effects-plugin:prisma:raw-query",
+      },
+    ])
   })
 
   it("records nothing in a file that does not import @prisma/client", async () => {

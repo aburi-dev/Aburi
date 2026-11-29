@@ -1,5 +1,5 @@
 import { component, makeCall, useScratchWorkspace } from "@aburi/test-support"
-import type { Component, ComponentId } from "@aburi/types"
+import type { Component, ComponentId, FileComponent, FilePackage } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { buildComponentAttribution, serializeCanonical } from "../../src"
 import {
@@ -7,6 +7,7 @@ import {
   scanStubs,
   stubCandidate,
   stubEffectsPlugin,
+  stubFrameworkPlugin,
   stubLanguagePlugin,
 } from "../fixtures/plugins"
 
@@ -187,6 +188,68 @@ describe("scan — attribution", () => {
     const seen: (ComponentId | null)[] = []
     await scanWorkspace(seen)
     expect(seen).toEqual(["api", "web", null])
+  })
+
+  it("hands a framework plugin the file's Component, under the root the file lies in", async () => {
+    const seen = new Map<string, FileComponent | null>()
+    await scanStubs(workspace.root, {
+      languages: [twoPerFile],
+      frameworks: [
+        stubFrameworkPlugin("framework-stub", {
+          classifySymbol: (_symbol, ctx) => {
+            seen.set(ctx.file.path, ctx.component)
+            return null
+          },
+        }),
+      ],
+      components: [
+        component({
+          id: "api",
+          name: "api",
+          roots: ["services/api", "packages/api"],
+          frameworks: ["express"],
+        }),
+        rooted("root", "."),
+      ],
+    })
+    expect(Object.fromEntries(seen)).toEqual({
+      "packages/api/src/orders.stub": { id: "api", root: "packages/api", frameworks: ["express"] },
+      "packages/web/page.stub": { id: "root", root: ".", frameworks: [] },
+      "scripts/release.stub": { id: "root", root: ".", frameworks: [] },
+    })
+  })
+
+  it("hands a framework plugin the nearest package.json at or above each file git keeps, and the frameworks its dependencies name", async () => {
+    const manifest = (dependencies: Record<string, string>): string =>
+      JSON.stringify({ dependencies })
+    await workspace.writeSource("package.json", manifest({ express: "^5" }))
+    await workspace.writeSource(
+      "packages/web/package.json",
+      `\uFEFF${manifest({ next: "^16", react: "^19", "react-dom": "^19" })}`,
+    )
+    await workspace.writeSource("packages/api/package.json", "{ not json")
+    await workspace.writeSource("packages/api/main.stub", "d")
+    await workspace.writeSource("packages/api/src/package.json", JSON.stringify(["express"]))
+    await workspace.writeSource(".gitignore", "scripts/package.json\n")
+    await workspace.writeSource("scripts/package.json", manifest({ react: "^19" }))
+    const seen = new Map<string, FilePackage | null>()
+    await scanStubs(workspace.root, {
+      languages: [twoPerFile],
+      frameworks: [
+        stubFrameworkPlugin("framework-stub", {
+          classifySymbol: (_symbol, ctx) => {
+            seen.set(ctx.file.path, ctx.nearestPackage)
+            return null
+          },
+        }),
+      ],
+    })
+    expect(Object.fromEntries(seen)).toEqual({
+      "packages/api/main.stub": { root: "packages/api", frameworks: [] },
+      "packages/api/src/orders.stub": { root: "packages/api/src", frameworks: [] },
+      "packages/web/page.stub": { root: "packages/web", frameworks: ["nextjs", "react"] },
+      "scripts/release.stub": { root: ".", frameworks: ["express"] },
+    })
   })
 
   it("resolves a qualified name to the callee in the caller's own component", async () => {

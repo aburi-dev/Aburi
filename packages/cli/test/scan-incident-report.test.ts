@@ -1,3 +1,4 @@
+import { resolve } from "node:path"
 import type {
   IgnoredPublicApiReason,
   SkippedFile,
@@ -289,6 +290,24 @@ describe("reportScanIncidents — a workspace package no Document path can name"
   })
 })
 
+describe("reportScanIncidents — languages no loaded plugin reads", () => {
+  it("gives each Component one line, naming its languages in the order the scan gave them", () => {
+    const unread = (component: string, language: string, files: number) => ({
+      component: makeComponentId(component),
+      language: makeLanguageId(language),
+      files,
+    })
+    const lines = incidentLinesFrom({
+      unreadLanguages: [unread("ml", "go", 12), unread("ml", "py", 10), unread("web", "py", 11)],
+    })
+
+    expect(lines).toEqual([
+      `⚠ Component "ml" has files no loaded language plugin reads (12 go, 10 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
+      `⚠ Component "web" has files no loaded language plugin reads (11 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
+    ])
+  })
+})
+
 describe("reportScanIncidents — LSP enrichment", () => {
   it.each<[string, Partial<LspEnrichmentStats>, string[]]>([
     [
@@ -520,14 +539,35 @@ describe("reportScanIncidents — the other incidents", () => {
     ])
   })
 
-  it("names a config that sits below the workspace root, labelled like the rest", () => {
-    const lines = incidentLinesFrom(
-      { configSource: "/repo/apps/web/aburi.json", workspaceRoot: "/repo" },
-      'base ref "main"',
-    )
-    expect(lines).toHaveLength(1)
-    expect(lines[0]).toContain('⚠ base ref "main": Config /repo/apps/web/aburi.json sits below')
-  })
+  function configLinesAt(configSource: string): string[] {
+    return incidentLinesFrom({ configSource, workspaceRoot: resolve("/repo") }, 'base ref "main"')
+  }
+
+  function configLine(where: string, configSource: string): string {
+    return `⚠ base ref "main": Config ${configSource} ${where} the workspace root ${resolve("/repo")}. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the config's own directory, and the scan covers the whole workspace.`
+  }
+
+  it.each([
+    ["sits below", "/repo/apps/web/aburi.json"],
+    ["sits below", "/repo/..cache/aburi.json"],
+    ["is outside", "/shared/aburi.json"],
+    ["is outside", "/repo-tools/aburi.json"],
+    ["is outside", "/aburi.json"],
+  ])(
+    "says a config %s the workspace root when it is at %s, labelled like the rest",
+    (where, at) => {
+      const configSource = resolve(at)
+      expect(configLinesAt(configSource)).toEqual([configLine(where, configSource)])
+    },
+  )
+
+  it.runIf(process.platform === "win32")(
+    "says a config on a share, which no path from the root reaches, is outside the root",
+    () => {
+      const configSource = "\\\\host\\share\\aburi.json"
+      expect(configLinesAt(configSource)).toEqual([configLine("is outside", configSource)])
+    },
+  )
 
   it("stays quiet about a config the caller pinned, however far from the root it is", () => {
     const lines = incidentLinesFrom({

@@ -71,8 +71,12 @@ export type ReceiverCalls = ReadonlyMap<string, string>
 
 export type ReceiverCallEntry = readonly [key: string, callSite: string]
 
+// An assertion after the head (`this!.m`) changes nothing it names.
 export function receiverHead(target: string): string | undefined {
-  return target.split(".").find((segment) => segment.length > 0)
+  return target
+    .split(".")
+    .find((segment) => segment.length > 0)
+    ?.replace(/!+$/u, "")
 }
 
 /**

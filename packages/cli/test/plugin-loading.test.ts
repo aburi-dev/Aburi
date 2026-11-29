@@ -1,10 +1,13 @@
+import { mkdir } from "node:fs/promises"
 import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { frameworkHintPlugins } from "@aburi/config"
 import { makeLanguageId } from "@aburi/core"
+import { prismaEffectsPlugin } from "@aburi/effects-prisma"
 import { RegistryError } from "@aburi/plugin-registry"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
 import type { Config, FrameworkPlugin, Provides } from "@aburi/types"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   CliError,
   DEFAULT_OUTPUT_DIRNAME,
@@ -87,6 +90,50 @@ describe("loadPlugins — finding the plugin in a module", () => {
     expect(loaded.effects).toEqual([FAKE_EFFECTS_PLUGIN])
   })
 
+  it("refuses two entries that load different modules under one manifest, naming both", async () => {
+    const patched = { ...FAKE_LANGUAGE_PLUGIN }
+    const modules: Record<string, unknown> = {
+      "@aburi/lang-fake": { plugin: FAKE_LANGUAGE_PLUGIN },
+      "./patched/lang-fake.mjs": { plugin: patched },
+    }
+
+    const error = await errorFrom(CliError, () =>
+      loadPlugins({
+        config: { languages: ["lang-fake", "./patched/lang-fake.mjs"] },
+        workspaceRoot: "/tmp",
+        importModule: async (specifier) =>
+          modules[specifier.startsWith("file:") ? "./patched/lang-fake.mjs" : specifier],
+      }),
+    )
+
+    expect([error.code, error.message]).toEqual([
+      "plugin-error",
+      `Plugin "./patched/lang-fake.mjs" cannot be registered: it loads other code than "lang-fake" under the same manifest, "${LANG_MANIFEST.name}" ${LANG_MANIFEST.version}. List the one to run.`,
+    ])
+  })
+
+  it("loads a plugin listed twice once, under the entry that loaded it first", async () => {
+    const modules: Record<string, unknown> = {
+      "@aburi/lang-fake": { plugin: FAKE_LANGUAGE_PLUGIN },
+      "@aburi/effects-fake": { plugin: FAKE_EFFECTS_PLUGIN },
+    }
+    const loaded = await loadPlugins({
+      config: {
+        languages: ["lang-fake", "@aburi/lang-fake"],
+        effects: ["@aburi/effects-fake", "effects-fake"],
+      },
+      workspaceRoot: "/tmp",
+      importModule: async (specifier) => modules[specifier],
+    })
+
+    expect(loaded.languages).toEqual([FAKE_LANGUAGE_PLUGIN])
+    expect(loaded.effects).toEqual([FAKE_EFFECTS_PLUGIN])
+    expect([...loaded.listedIn]).toEqual([
+      ["lang-fake", { field: "languages", ref: "lang-fake" }],
+      ["effects-fake", { field: "effects", ref: "@aburi/effects-fake" }],
+    ])
+  })
+
   it.each<[string, Config, () => Promise<unknown>, string]>([
     [
       "a module that fails to import",
@@ -114,6 +161,12 @@ describe("loadPlugins — finding the plugin in a module", () => {
       async () => ({ plugin: FAKE_LANGUAGE_PLUGIN }),
       'Plugin "lang-fake" is listed under effects but its manifest declares type "lang".',
     ],
+    [
+      "a plugin listed again under a field its type disagrees with",
+      { languages: ["lang-fake"], effects: ["@aburi/lang-fake"] },
+      async () => ({ plugin: FAKE_LANGUAGE_PLUGIN }),
+      'Plugin "@aburi/lang-fake" is listed under effects but its manifest declares type "lang".',
+    ],
   ])("reports %s as the plugin's fault", async (_, config, importModule, says) => {
     const error = await errorFrom(CliError, () =>
       loadPlugins({ config, workspaceRoot: "/tmp", importModule }),
@@ -121,6 +174,185 @@ describe("loadPlugins — finding the plugin in a module", () => {
 
     expect(error.code).toBe("plugin-error")
     expect(error.message).toContain(says)
+  })
+})
+
+describe("loadPlugins — where a plugin named by package is imported from", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  const entry = (plugin: Partial<typeof EFFECTS_MANIFEST> = {}) =>
+    pluginModuleSource({ ...EFFECTS_MANIFEST, ...plugin }, "  classify: () => null,")
+
+  /** A package in the scratch root's `node_modules`: `manifest` goes into its package.json. */
+  async function installInWorkspace(
+    name: string,
+    manifest: Record<string, unknown>,
+    files: Record<string, string> = { "index.js": entry() },
+  ): Promise<string> {
+    const directory = resolve(workspace.root, "node_modules", name)
+    await writeFileAt(
+      directory,
+      "package.json",
+      JSON.stringify({ name, type: "module", ...manifest }),
+    )
+    for (const [file, content] of Object.entries(files)) {
+      await writeFileAt(directory, file, content)
+    }
+    return directory
+  }
+
+  const loadFromWorkspace = (effects: string[], root = ".") =>
+    loadPlugins({ config: { effects }, workspaceRoot: resolve(workspace.root, root) })
+
+  it.each([
+    ["at the workspace root", "."],
+    ["above the workspace root", "apps/web"],
+  ])("imports a package the workspace installed %s and the CLI does not carry", async (_, root) => {
+    await installInWorkspace(
+      "@myorg/aburi-x",
+      { exports: "./index.js" },
+      { "index.js": entry({ name: "effects-x" }) },
+    )
+
+    const loaded = await loadFromWorkspace(["@myorg/aburi-x"], root)
+
+    expect(loaded.effects.map((plugin) => plugin.manifest.name)).toEqual(["effects-x"])
+  })
+
+  it("imports a package the workspace installed, whatever the workspace's own package.json holds", async () => {
+    await writeFileAt(workspace.root, "package.json", "{ not json")
+    await installInWorkspace(
+      "@myorg/aburi-x",
+      { exports: "./index.js" },
+      { "index.js": entry({ name: "effects-x" }) },
+    )
+
+    const loaded = await loadFromWorkspace(["@myorg/aburi-x"])
+
+    expect(loaded.effects.map((plugin) => plugin.manifest.name)).toEqual(["effects-x"])
+  })
+
+  it("imports the workspace's copy of a package the CLI carries too", async () => {
+    await installInWorkspace(
+      "@aburi/effects-prisma",
+      { main: "./index.js" },
+      { "index.js": entry({ name: "effects-prisma", version: "9.9.9" }) },
+    )
+
+    const loaded = await loadFromWorkspace(["effects-prisma"])
+
+    expect(loaded.effects.map((plugin) => plugin.manifest.version)).toEqual(["9.9.9"])
+  })
+
+  it.each([
+    ["only a directory with no manifest", true],
+    ["nothing", false],
+  ])(
+    "imports the CLI's own copy of a package where the workspace holds %s",
+    async (_, leftover) => {
+      if (leftover) {
+        await mkdir(resolve(workspace.root, "node_modules/@aburi/effects-prisma/dist"), {
+          recursive: true,
+        })
+      }
+
+      const loaded = await loadFromWorkspace(["effects-prisma"])
+
+      expect(loaded.effects).toHaveLength(1)
+      expect(loaded.effects[0]).toBe(prismaEffectsPlugin)
+    },
+  )
+
+  it.each<[string, Record<string, unknown>, Record<string, string>]>([
+    [
+      "an `exports` map with no entry for it",
+      { exports: { "./other": "./index.js" } },
+      { "index.js": entry() },
+    ],
+    [
+      "an `exports` target that is not there",
+      { exports: "./dist/index.js" },
+      { "index.js": entry() },
+    ],
+    ["a `main` that is not there, nor an index", { main: "./dist/index.js" }, {}],
+    [
+      "a module it imports that is not installed",
+      { exports: "./index.js" },
+      { "index.js": `import "aburi-no-such-dependency"\n${entry()}` },
+    ],
+  ])(
+    "fails on a workspace install with %s, rather than taking the CLI's copy",
+    async (_, manifest, files) => {
+      const directory = await installInWorkspace("@aburi/effects-prisma", manifest, files)
+
+      const error = await errorFrom(CliError, () => loadFromWorkspace(["effects-prisma"]))
+
+      expect(error.code).toBe("plugin-error")
+      expect(error.message).toContain(directory)
+    },
+  )
+
+  it.each<[string, string, string[], string]>([
+    ["Node's own conditions", "", [], "effects-sync"],
+    ["one Node's command line adds", "", ["--conditions", "development"], "effects-development"],
+    ["one NODE_OPTIONS adds", "--conditions=development", [], "effects-development"],
+    [
+      "one NODE_OPTIONS adds by the short flag",
+      "--no-warnings -C development",
+      [],
+      "effects-development",
+    ],
+    ["one NODE_OPTIONS quotes", '--conditions "development"', [], "effects-development"],
+  ])(
+    "picks the entry of a workspace package's exports by %s",
+    async (_, nodeOptions, execArgv, name) => {
+      vi.stubEnv("NODE_OPTIONS", nodeOptions)
+      const nodeExecArgv = process.execArgv
+      process.execArgv = execArgv
+      onTestFinished(() => {
+        process.execArgv = nodeExecArgv
+      })
+      await installInWorkspace(
+        "@myorg/aburi-x",
+        {
+          exports: {
+            development: "./development.js",
+            "module-sync": "./sync.js",
+            default: "./index.js",
+          },
+        },
+        {
+          "index.js": entry({ name: "effects-default" }),
+          "development.js": entry({ name: "effects-development" }),
+          "sync.js": entry({ name: "effects-sync" }),
+        },
+      )
+
+      const loaded = await loadFromWorkspace(["@myorg/aburi-x"])
+
+      expect(loaded.effects.map((plugin) => plugin.manifest.name)).toEqual([name])
+    },
+  )
+
+  it("names the workspace and the CLI when neither has the package", async () => {
+    const error = await errorFrom(CliError, () => loadFromWorkspace(["@myorg/aburi-missing"]))
+
+    expect(error.code).toBe("plugin-error")
+    expect(error.message).toContain("Cannot find package '@myorg/aburi-missing'")
+    expect(error.message).toContain(workspace.root)
+    expect(error.message).toContain(fileURLToPath(new URL("../src", import.meta.url)))
+  })
+
+  it("reports the import's own failure when the CLI holds the package but not the module named", async () => {
+    const error = await errorFrom(CliError, () =>
+      loadFromWorkspace(["@aburi/schema/aburi.no-such-plugin.json"]),
+    )
+
+    expect(error.code).toBe("plugin-error")
+    expect(error.message).toContain("aburi.no-such-plugin.json")
+    expect(error.message).not.toContain(workspace.root)
   })
 })
 

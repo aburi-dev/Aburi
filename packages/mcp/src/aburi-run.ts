@@ -1,7 +1,9 @@
-import { spawn } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { type ChildProcessByStdio, spawn } from "node:child_process"
+import { accessSync, constants, readFileSync, statSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, resolve, sep } from "node:path"
+import type { Readable } from "node:stream"
+import { isMissing, messageOf } from "./errors"
 
 export interface AburiRun {
   /** The CLI's bin the run started: the workspace's own, or the one this package was installed with. */
@@ -34,12 +36,19 @@ export function runAburi(argv: readonly string[], options: AburiRunOptions): Pro
       return
     }
     const bin = aburiBin(options.cwd)
-    const child = spawn(process.execPath, [bin, ...argv], {
-      cwd: options.cwd,
-      // Its stderr is kept as text, where colour would be escape sequences.
-      env: { ...options.env, FORCE_COLOR: "0" },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
+    let child: ChildProcessByStdio<null, Readable, Readable>
+    try {
+      child = spawn(process.execPath, [bin, ...argv], {
+        cwd: options.cwd,
+        // Its stderr is kept as text, where colour would be escape sequences.
+        env: { ...options.env, FORCE_COLOR: "0" },
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+    } catch (error) {
+      // Node emits a few start failures and throws the rest, ENOTDIR for a cwd that is a file.
+      fail(startFailure(error, options.cwd))
+      return
+    }
     let escalation: NodeJS.Timeout | undefined
     const stop = () => {
       // On Windows this ends the process at once, with no cleanup of its own.
@@ -52,7 +61,7 @@ export function runAburi(argv: readonly string[], options: AburiRunOptions): Pro
     const stderr: Buffer[] = []
     child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk))
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk))
-    child.on("error", fail)
+    child.on("error", (error) => fail(startFailure(error, options.cwd)))
     child.on("close", (code) => {
       signal?.removeEventListener("abort", stop)
       clearTimeout(escalation)
@@ -67,9 +76,29 @@ export function runAburi(argv: readonly string[], options: AburiRunOptions): Pro
   })
 }
 
+// Node names the executable, not the directory it could not start the run in.
+function startFailure(error: unknown, cwd: string): unknown {
+  const fault = directoryFault(cwd)
+  return fault === null
+    ? error
+    : new Error(`aburi cannot start in ${cwd}: it ${fault}.`, { cause: error })
+}
+
+/** What keeps a run from starting in `path`, said of it; `null` when nothing does. */
+export function directoryFault(path: string): string | null {
+  try {
+    if (!statSync(path).isDirectory()) return "is not a directory"
+    // A directory the process may not enter stats as one all the same.
+    accessSync(path, constants.R_OK | constants.X_OK)
+    return null
+  } catch (error) {
+    return isMissing(error) ? "does not exist" : `cannot be read: ${messageOf(error)}`
+  }
+}
+
 /**
- * The workspace's own CLI when `cwd` resolves one, since a plugin `aburi.json` names by package is
- * imported from where the CLI is installed; else the CLI this package was installed with.
+ * The workspace's own CLI when `cwd` resolves one, so a run answers as the CLI the workspace pinned
+ * would; else the CLI this package was installed with.
  */
 function aburiBin(cwd: string): string {
   const manifestPath =

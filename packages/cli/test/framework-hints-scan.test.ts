@@ -69,6 +69,24 @@ describe("frameworkHints in aburi scan", () => {
     expect((await scanned("Secret")).extKind).toBeNull()
   })
 
+  it("applies a hint named for a framework detection records in a Component that records another", async () => {
+    await writeConfig({
+      frameworkHints: [
+        {
+          name: "express",
+          classNamePatterns: { "*Handler": { extKind: "framework:express:handler" } },
+        },
+      ],
+      components: [{ id: "app", roots: ["src"], languages: ["ts"], frameworks: ["react"] }],
+    })
+    await workspace.writeSource("src/a.ts", SOURCE)
+
+    const { exitCode, output } = await scan()
+
+    expect(exitCode, output).toBe(EXIT.SUCCESS)
+    expect((await scanned("OrderHandler")).extKind).toBe("framework:hint:express:handler")
+  })
+
   it("applies boundary, derivedBy and drop from a hint that sets no extKind", async () => {
     await writeConfig({
       frameworkHints: [

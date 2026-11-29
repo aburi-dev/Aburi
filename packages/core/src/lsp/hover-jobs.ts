@@ -1,5 +1,6 @@
 import type { Symbol as IRSymbol, SymbolId, ThisBinding } from "@aburi/types"
 import { makeCallSiteKey, type ThisBindingSites, thisBindingOfSite } from "../call-site"
+import { splitTargetSegments } from "../callgraph-scopes"
 import { type MemberSeparator, memberSeparator, symbolIdParts, trySymbolId } from "../id"
 import { compareCodeUnit } from "../order"
 import type { LspClient, LspFailure } from "./client"
@@ -33,7 +34,7 @@ export function buildHoverJobs(
     for (const call of symbol.calls) {
       if (call.resolved !== null) continue
       const line = lines[call.line - 1]
-      const [head, method, ...rest] = call.target.split(".").filter((s) => s.length > 0)
+      const [head, method, ...rest] = splitTargetSegments(call.target)
       if (line === undefined || method === undefined || rest.length > 0) continue
       if (head !== "this" && head !== "super") continue
       let masked = maskedLines.get(call.line)

@@ -42,6 +42,12 @@ export interface ImportEdge {
   dynamic: boolean
   namespaceBinding?: string
   /**
+   * The local names, of those `symbols` and `namespaceBinding` bind, that the import binds as a type
+   * alone (`import type { X }`, `import { type X }`, `import type * as ns`): they name no value at
+   * run time, so no call reaches through them. Absent when the edge binds none.
+   */
+  typeOnlyLocals?: readonly string[]
+  /**
    * What the importing module exports from the edge's module: a named or namespace re-export
    * (`export { A as B } from`, `export * as ns from`), or an import that an export clause or
    * `export default` republishes. `symbols` cannot say it: a re-export binds no local, and an
@@ -274,8 +280,35 @@ export interface WalkContext<TNode = OpaqueAstNode> extends ExtractionContext {
   symbol: SymbolCandidate<TNode>
 }
 
+/** The Component a file is attributed to, as the framework plugins classifying the file see it. */
+export interface FileComponent {
+  id: ComponentId
+  /**
+   * The Component's root the file lies under, normalised: NFC, no `.` or empty segments, no
+   * trailing `/`, and `.` for the workspace root.
+   */
+  root: RelativePath
+  /** `Component.frameworks`, empty where the Component records none. */
+  frameworks: readonly string[]
+}
+
 export interface FrameworkClassifyContext extends ExtractionContext {
   imports: readonly ImportEdge[]
+  /** Null for a file no Component holds. */
+  component: FileComponent | null
+  /** Null when no directory at or above the file holds a `package.json` the scan walked. */
+  nearestPackage: FilePackage | null
+}
+
+/** The nearest `package.json` at or above a file, as the framework plugins classifying it see it. */
+export interface FilePackage {
+  /** The directory holding it, normalised as `FileComponent.root` is. */
+  root: RelativePath
+  /**
+   * The frameworks its dependency fields name, in the ids Component autodetect records; empty
+   * where they name none or the file does not parse.
+   */
+  frameworks: readonly string[]
 }
 
 export type OwnerDecorator = Pick<Decorator, "name" | "qualifier" | "boundary">
@@ -448,6 +481,8 @@ export interface VocabRegistry {
   listExtKinds(): ExtKindVocab[]
   listFrameworks(): FrameworkVocab[]
   listPlugins(): PluginManifest[]
+  /** Whether `pluginName` was registered as a `frameworkHints` entry. */
+  isHint(pluginName: string): boolean
 
   /** Whether a registered plugin declares that `module`'s `exported` never returns to its caller. */
   isExitCall(module: string, exported: string): boolean
