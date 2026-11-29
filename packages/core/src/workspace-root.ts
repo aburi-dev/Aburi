@@ -2,7 +2,7 @@ import { readFile, realpath } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { stripUtf8Bom } from "./codepoints"
 import { CoreError } from "./errors"
-import { isRepository } from "./git-directory"
+import { readDotGit } from "./git-directory"
 import { isVanishedFile } from "./scan/faults"
 import { pathExists, readJson } from "./workspace-fs"
 
@@ -57,6 +57,8 @@ export async function detectWorkspaceRoot(
   let stoppedAtRepository = false
   while (true) {
     const probe = await probeDirectoryMarkers(dir)
+    // Told where the repository is, git reads no `.git` on the way up.
+    if (probe.refusal !== null && workTree === undefined) throw probe.refusal
     if (probe.marker !== null) outermost = dir
     if (failure === null && probe.failure !== null) failure = { dir, cause: probe.failure }
     if (probe.marker === REPOSITORY_MARKER) {
@@ -102,23 +104,32 @@ interface MarkerProbe {
   marker: RootMarker | null
   /** `null` when every probe answered. */
   failure: unknown
+  /** The `.git` file git stops at with an error, `null` when the directory holds none. */
+  refusal: CoreError | null
 }
 
 async function probeDirectoryMarkers(dir: string): Promise<MarkerProbe> {
   let failure: unknown = null
+  let refusal: CoreError | null = null
   const remember = (cause: unknown): void => {
     if (failure === null) failure = cause
   }
+  const store = join(dir, REPOSITORY_MARKER)
   try {
-    if (await isRepository(join(dir, REPOSITORY_MARKER))) {
-      return { marker: REPOSITORY_MARKER, failure }
+    const dotGit = await readDotGit(store)
+    if (dotGit.kind === "repository") return { marker: REPOSITORY_MARKER, failure, refusal }
+    if (dotGit.kind === "refused") {
+      refusal = new CoreError(
+        `The .git file ${store} is ${dotGit.detail}, so git stops there rather than looking further up for a repository. Point it at the repository's git directory, or remove it`,
+        { code: "workspace-git-file-refused", value: store },
+      )
     }
   } catch (cause) {
     remember(cause)
   }
   for (const name of ROOT_MARKERS) {
     try {
-      if (await pathExists(join(dir, name))) return { marker: name, failure }
+      if (await pathExists(join(dir, name))) return { marker: name, failure, refusal }
     } catch (cause) {
       remember(cause)
     }
@@ -127,12 +138,14 @@ async function probeDirectoryMarkers(dir: string): Promise<MarkerProbe> {
     const path = join(dir, name)
     try {
       if (!(await pathExists(path))) continue
-      if (await fileSatisfiesWorkspacePredicate(name, path)) return { marker: name, failure }
+      if (await fileSatisfiesWorkspacePredicate(name, path)) {
+        return { marker: name, failure, refusal }
+      }
     } catch (cause) {
       remember(cause)
     }
   }
-  return { marker: null, failure }
+  return { marker: null, failure, refusal }
 }
 
 function isAtOrBelow(dir: string, root: string): boolean {

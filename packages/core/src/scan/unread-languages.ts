@@ -1,4 +1,6 @@
 import type { Component, ComponentId, LanguageId } from "@aburi/types"
+import { isFrequentLanguage } from "../component-languages"
+import { compareBy } from "../order"
 import { buildComponentAttribution } from "./attribute"
 import type { UnclaimedFile } from "./discover"
 
@@ -9,17 +11,27 @@ export interface UnreadLanguage {
 }
 
 /**
- * A language the census gave a Component no file of, as its fallback does, warns of nothing, so
- * each is checked against the files discovery passed over.
+ * Held to the census's threshold, over the files discovery found in the Component, so that a
+ * handful of files warns of nothing whatever its language, the `ts` a Component falls back to
+ * included. Counted at every depth, which the census does not read to, so files too deep for it
+ * still warn.
  */
 export function unreadLanguages(
   components: readonly Component[],
-  unclaimed: readonly UnclaimedFile[],
+  read: readonly { readonly path: string }[],
+  unread: readonly UnclaimedFile[],
 ): UnreadLanguage[] {
   const attribute = buildComponentAttribution(components)
+  const totals = new Map<ComponentId, number>()
+  const tally = (path: string): ComponentId | null => {
+    const owner = attribute(path)
+    if (owner !== null) totals.set(owner, (totals.get(owner) ?? 0) + 1)
+    return owner
+  }
+  for (const file of read) tally(file.path)
   const counts = new Map<ComponentId, Map<LanguageId, number>>()
-  for (const file of unclaimed) {
-    const owner = attribute(file.path)
+  for (const file of unread) {
+    const owner = tally(file.path)
     if (owner === null) continue
     let perLanguage = counts.get(owner)
     if (perLanguage === undefined) {
@@ -28,10 +40,11 @@ export function unreadLanguages(
     }
     perLanguage.set(file.language, (perLanguage.get(file.language) ?? 0) + 1)
   }
-  return components.flatMap((component) =>
-    component.languages.flatMap((language) => {
-      const files = counts.get(component.id)?.get(language) ?? 0
-      return files === 0 ? [] : [{ component: component.id, language, files }]
-    }),
-  )
+  return components.flatMap((component) => {
+    const total = totals.get(component.id) ?? 0
+    return [...(counts.get(component.id) ?? [])]
+      .filter(([, files]) => isFrequentLanguage(files, total))
+      .map(([language, files]) => ({ component: component.id, language, files }))
+      .sort(compareBy((entry) => entry.language))
+  })
 }

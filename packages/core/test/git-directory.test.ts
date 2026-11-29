@@ -9,7 +9,7 @@ import {
   useScratchWorkspace,
 } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { isRepository } from "../src/git-directory"
+import { isRepository, readDotGit } from "../src/git-directory"
 
 const scratch = useScratchWorkspace("core-git-directory")
 
@@ -54,20 +54,20 @@ describe("a .git directory", () => {
     await makeGitDirectory(at(".git"))
     await writeFile(at(".git", "HEAD"), head, "utf8")
 
-    expect(await isRepository(at(".git"))).toBe(false)
+    expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
   })
 
   it.each(["HEAD", "objects", "refs"])("is no repository without %s", async (entry) => {
     await makeGitDirectory(at(".git"))
     await rm(at(".git", entry), { recursive: true })
 
-    expect(await isRepository(at(".git"))).toBe(false)
+    expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
   })
 
   it("is no repository when it is empty", async () => {
     await mkdir(at(".git"))
 
-    expect(await isRepository(at(".git"))).toBe(false)
+    expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
   })
 
   it.skipIf(process.platform === "win32")("reads a HEAD symlink by where it points", async () => {
@@ -113,19 +113,36 @@ describe("a .git file", () => {
   })
 
   it.each([
-    ["is empty", () => ""],
-    ["names no directory", () => "gitdir: \n"],
-    ["is no pointer", (root: string) => `${join(root, "store")}\n`],
-    ["points at nothing", (root: string) => `gitdir: ${join(root, "absent")}\n`],
-    ["points at a directory that is no git directory", (root: string) => `gitdir: ${root}\n`],
-  ])("is no repository when it %s", async (_, content) => {
+    ["is empty", () => "", () => 'does not open with "gitdir: "'],
+    ["names no directory", () => "gitdir: \n", () => "names no directory"],
+    [
+      "is no pointer",
+      (root: string) => `${join(root, "store")}\n`,
+      () => 'does not open with "gitdir: "',
+    ],
+    [
+      "points at nothing",
+      (root: string) => `gitdir: ${join(root, "absent")}\n`,
+      (root: string) => `a pointer to ${join(root, "absent")}, which is no git directory`,
+    ],
+    [
+      "points at a directory that is no git directory",
+      (root: string) => `gitdir: ${root}\n`,
+      (root: string) => `a pointer to ${root}, which is no git directory`,
+    ],
+    ["is over the 1 MiB git reads", () => `gitdir: ${"a".repeat(1 << 20)}`, () => "1 MiB"],
+  ])("is refused, as git stops at it, when it %s", async (_, content, detail) => {
     await makeGitDirectory(at("store"))
     await writeFile(at(".git"), content(scratch.root), "utf8")
 
+    expect(await readDotGit(at(".git"))).toEqual({
+      kind: "refused",
+      detail: expect.stringContaining(detail(scratch.root)),
+    })
     expect(await isRepository(at(".git"))).toBe(false)
   })
 })
 
 it("is no repository where nothing is", async () => {
-  expect(await isRepository(at(".git"))).toBe(false)
+  expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
 })

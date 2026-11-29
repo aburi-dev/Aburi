@@ -101,14 +101,6 @@ describe("the walk upward", () => {
   })
 
   it.each<[string, () => Promise<void>]>([
-    [
-      "a `.git` file that is not a `gitdir:` pointer",
-      () => tree.writeSource("vendor/lib/.git", ""),
-    ],
-    [
-      "a `gitdir:` pointer to nothing",
-      () => tree.writeSource("vendor/lib/.git", "gitdir: ../../gone/.git\n"),
-    ],
     ["an empty `.git` directory", () => tree.mkdir("vendor/lib/.git")],
     [
       "a `.git` directory with no `objects/`",
@@ -123,6 +115,24 @@ describe("the walk upward", () => {
     await write()
 
     expect(await rootFrom("vendor", "lib", "src")).toBe(tree.root)
+  })
+
+  it.each([
+    ["is empty", ""],
+    ["is no `gitdir:` pointer", "../../.git\n"],
+    ["names no path", "gitdir: \n"],
+    ["points at nothing", "gitdir: ../../gone/.git\n"],
+    ["points at a directory that is no git directory", "gitdir: ../../vendor\n"],
+  ])("ends at a `.git` file that %s, which git stops at with an error", async (_, content) => {
+    await gitDirectory(".git")
+    await tree.mkdir("vendor/lib/src")
+    await tree.writeSource("vendor/lib/.git", content)
+
+    const error = await errorFrom(CoreError, () => rootFrom("vendor", "lib", "src"))
+    expect(error).toMatchObject({
+      code: "workspace-git-file-refused",
+      value: join(tree.root, "vendor", "lib", ".git"),
+    })
   })
 })
 
@@ -204,6 +214,19 @@ describe("a working tree git reports for a repository kept outside it", () => {
 
     expect(await rootFor("start", "outer", "wt", "src")).toBe(join(tree.root, "outer", "wt", "src"))
   })
+
+  it.each<[string, () => GitWorkTree]>([
+    ["names the top", () => named("outer", "wt")],
+    ["takes the start as the top", () => "start"],
+  ])(
+    "passes a `.git` file git refuses when git %s, as it reads no `.git` then",
+    async (_, workTree) => {
+      await workTreeBelowMarker()
+      await tree.writeSource("outer/wt/.git", "gitdir: ../gone\n")
+
+      expect(await rootFor(workTree(), "outer", "wt")).toBe(join(tree.root, "outer", "wt"))
+    },
+  )
 
   it("roots at the `.git` above a start git takes as the top, as a hook run from a package does", async () => {
     await gitDirectory(".git")

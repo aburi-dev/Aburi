@@ -1,4 +1,4 @@
-import { chmod, mkdir, symlink, writeFile } from "node:fs/promises"
+import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
   errorFrom,
@@ -165,6 +165,13 @@ describe("discoverFiles — another checkout below the root", () => {
     ["a .git file that is not a gitdir: pointer", (store) => writeFile(store, "")],
     ["a gitdir: pointer to nothing", (store) => writeFile(store, "gitdir: /nonexistent/.git/wt\n")],
     ["an empty .git directory", (store) => mkdir(store)],
+    [
+      "a .git directory with HEAD and no objects/",
+      async (store) => {
+        await makeGitDirectory(store)
+        await rm(join(store, "objects"), { recursive: true })
+      },
+    ],
   ])("lists the files beside %s, as git does", async (_label, makeStore) => {
     await workspace.writeSource("libs/plain/a.ts", "1")
     await makeStore(join(workspace.root, "libs", "plain", ".git"))
@@ -188,6 +195,27 @@ describe("discoverFiles — another checkout below the root", () => {
         expect(error.message).toContain("EACCES")
       } finally {
         await chmod(store, 0o644)
+      }
+    },
+  )
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "ends the run naming the directory whose git directory's HEAD cannot be read",
+    async () => {
+      await workspace.writeSource("libs/vendored/a.ts", "1")
+      const store = join(workspace.root, "libs", "vendored", ".git")
+      await makeGitDirectory(store)
+      await chmod(join(store, "HEAD"), 0o000)
+      try {
+        const error = await errorFrom(CoreError, () => discover(["src/keep.ts"]))
+        expect(error).toMatchObject({
+          code: "scan-directory-unreadable",
+          value: join(workspace.root, "libs", "vendored"),
+        })
+        expect(error.message).toContain("The .git in")
+        expect(error.message).toContain("EACCES")
+      } finally {
+        await chmod(join(store, "HEAD"), 0o644)
       }
     },
   )

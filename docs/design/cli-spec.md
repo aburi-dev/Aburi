@@ -342,8 +342,8 @@ file's skip detail carries one of them: the refusal when there is one, otherwise
 recoverable error with its position.
 
 The unread-language line comes ahead of the census, one per Component that holds files in a
-language no loaded plugin reads, naming each such language with the number of its files there
-([component-detect.md](./component-detect.md) §6.5). Discovery lists none of those files, so they
+language no loaded plugin reads, as many as the census names a language for, naming each such
+language with the number of its files there ([component-detect.md](./component-detect.md) §6.5). Discovery lists none of those files, so they
 are in no count below and in nothing the IR holds; the line is their only account. It keeps its
 scan's label.
 

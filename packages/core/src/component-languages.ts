@@ -66,9 +66,12 @@ function frequentLanguages(counts: ReadonlyMap<LanguageId, number>): LanguageId[
   if (total === 0) return []
   const out: LanguageId[] = []
   for (const [lang, count] of counts) {
-    if (count < LANGUAGE_MIN_FILES) continue
-    if (count / total < LANGUAGE_MIN_SHARE) continue
-    out.push(lang)
+    if (isFrequentLanguage(count, total)) out.push(lang)
   }
   return out.sort(compareCodeUnit)
+}
+
+/** Whether `count` files of a language among `total` are enough for the census to name it. */
+export function isFrequentLanguage(count: number, total: number): boolean {
+  return count >= LANGUAGE_MIN_FILES && count / total >= LANGUAGE_MIN_SHARE
 }

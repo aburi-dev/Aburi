@@ -294,7 +294,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     unrepresentableFiles: discovered.unrepresentableFiles,
     undeclaredVocab: extracted.undeclaredVocab,
     lspWarnings: enrichment.warnings,
-    unreadLanguages: unreadLanguages(ir.components, discovered.unclaimedFiles),
+    unreadLanguages: unreadLanguages(ir.components, discovered.files, discovered.unclaimedFiles),
   }
 }
 
