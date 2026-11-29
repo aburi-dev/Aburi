@@ -13,6 +13,7 @@ import type { DiffResult, IR, SymbolChange } from "@aburi/types"
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import { type AburiRun, runAburi } from "./aburi-run"
+import { isMissing, messageOf } from "./errors"
 import { removeLeftovers } from "./leftovers"
 
 export interface AburiServerOptions {
@@ -59,7 +60,11 @@ const RUN = z.object({
 })
 
 const ANSWER = {
-  answer: z.string().describe("The answer: the text the first content block holds"),
+  answer: z
+    .string()
+    .describe(
+      "The answer: the text the first content block holds; empty when the call failed, and the first content block says why",
+    ),
   runs: z.array(RUN).describe("The runs of the aburi CLI this call made, in order"),
 }
 
@@ -88,9 +93,10 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
   let queue: Promise<unknown> = Promise.resolve()
 
   // Each run sizes its work as the only one on the machine, and scan ids follow the calls.
-  const serially = <T>(task: () => Promise<T>): Promise<T> => {
-    const next = queue.then(task)
-    queue = next.catch(() => {})
+  const serially = (task: () => Promise<CallToolResult>): Promise<CallToolResult> => {
+    // A run that cannot start rejects, and the SDK would answer for it with no structured result.
+    const next = queue.then(task).catch((error: unknown) => refused(messageOf(error)))
+    queue = next
     return next
   }
 
@@ -260,7 +266,10 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
               target,
             ],
             ctx.mcpReq.signal,
-          )
+          ).catch(messageOf)
+          if (typeof explained === "string") {
+            return refused(explained, { runs: found.runs, scan: found.scan.id })
+          }
           const runs = [...found.runs, explained]
           if (explained.exitCode === null || explained.stdout.length === 0) {
             return unanswered(explained, { runs, scan: found.scan.id })
@@ -407,9 +416,10 @@ async function readAnswer(
   try {
     return { text: await readFile(join(directory, rel), "utf8") }
   } catch (error) {
-    const missing = error instanceof Error && "code" in error && error.code === "ENOENT"
     return {
-      lack: missing ? `it wrote no ${rel}` : `${rel} could not be read: ${messageOf(error)}`,
+      lack: isMissing(error)
+        ? `it wrote no ${rel}`
+        : `${rel} could not be read: ${messageOf(error)}`,
     }
   }
 }
@@ -431,10 +441,6 @@ function sliceHolding(
 
 function idsOf(change: SymbolChange): string[] {
   return "symbol" in change ? [change.symbol.id] : [change.before.id, change.after.id]
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function said(runs: readonly AburiRun[]): CallToolResult["content"] {

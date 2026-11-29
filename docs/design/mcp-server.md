@@ -33,9 +33,9 @@ The server speaks MCP over stdio: requests on stdin, answers on stdout, one JSON
 line. It serves the workspace of the directory it is started in, or of `--cwd`; `--config` is
 passed to every run it makes, as `--config` is to the CLI ([`cli-spec.md`](./cli-spec.md) §13).
 `--help` and `--version` print and exit `0`; any other argument exits `2` with the reason on
-stderr, and so does a `--cwd` that does not exist or is not a directory, which every run would
-otherwise fail to start in. A directory removed while the server runs fails each call after it,
-naming the directory.
+stderr. A `--cwd` that is missing, not a directory, or cannot be read makes `aburi-mcp` exit `2`
+at startup too, since no run could start there. A directory that becomes one of those while the
+server runs fails each call that starts a run, naming the directory and what is wrong with it.
 
 The server exits `0` once stdin closes: the calls then in flight are cancelled (MC-3), and it ends
 when their runs have, removing its directory (MC-4). `SIGINT` or `SIGTERM` closes the connection,
@@ -117,9 +117,12 @@ replaces the answer.
   ([`slice-view.md`](./slice-view.md)) and the change of each member, from `diff.json`.
 
 Every answer carries, beside its text, a structured result with each run's bin, arguments, exit
-code and stderr, and the `scan` it read when there is one, failures included. Each tool's output
-schema marks `scan`, and the `scan` tool's `components`, optional, since a failure has them only
-when it got that far: every result the server sends conforms to the schema it declared. The stderr is the
+code and stderr, and the `scan` it read when there is one, failures included: a run that cannot
+start, whether its directory or the workspace's CLI is at fault, fails its call with the reason
+and the runs made before it. The output schemas of `scan`, `workspace`, `component` and `explain`
+mark `scan` optional, and `scan`'s marks `components` optional too, since a failure has them only
+when it got that far, so every result the server sends conforms to the schema it declared. A
+failure's `answer` is empty, and its first text block says why. The stderr is the
 second text block of the answer when it is not empty, headed
 `aburi <command> wrote on stderr (exit <code>):`, since what a scan warns about — a file it
 withdrew, a value it could not classify — qualifies the answer. Each run is started with
@@ -153,7 +156,7 @@ naming that Symbol alone.
 | MC10 | A workspace whose language plugin cannot be loaded | `scan` fails with the CLI's message and exit `3` |
 | MC11 | Two `diff` calls sent at once | The second run starts once the first has exited |
 | MC12 | `aburi-mcp` over stdio, then stdin closed | The tools listed and a `scan` answered; the process exits and its directory is gone |
-| MC13 | `aburi-mcp --bogus`; `aburi-mcp --cwd` naming nothing, or a file | exit 2, the argument named on stderr; the directory named, with the usage |
+| MC13 | `aburi-mcp --bogus`; `aburi-mcp --cwd` naming a path that does not exist, one under a file, a file, or a directory it may not enter | exit 2, the argument named on stderr; the directory named with what is wrong with it, and the usage. A path under a file is missing, as on Windows |
 | MC14 | A `scan` the client cancels while a plugin that holds `SIGTERM` is loading, then another call | The run's process has exited before the next call is answered, and the cancelled scan is given no id |
 | MC15 | A workspace whose `node_modules` holds an `@aburi/cli`, and one whose `@aburi/cli` has a `package.json` that does not parse | Every run starts that CLI, and each run names its bin; the second fails, naming the `package.json` |
 | MC16 | `explain` with a `target` of `--output`, `--config` or `-x`; `diff` with a `refspec` of `--config=<path>` | Each read as the target or the refspec: no matches, and not a valid ref spec; nothing written in the workspace |
@@ -163,8 +166,8 @@ naming that Symbol alone.
 | MC20 | A `diff` of `HEAD..HEAD` the client cancels while a plugin that takes away the CLI's `SIGTERM` handling is loading | The base worktree is unregistered and removed once the run is killed, and the server's directory holds no run's temp dir |
 | MC21 | A diff, or the server closing, where the directory cannot be removed | The report answered, or the server closed, and the directory named on stderr |
 | MC22 | The server closing, or `aburi-mcp`'s stdin closing, while a run is going | The run's process ends, and the server's directory is removed |
-| MC23 | `scan`, `workspace`, `component` and `explain` in a workspace whose language plugin cannot be loaded, and `workspace` naming a scan that does not exist | Each fails, with a structured result its tool's output schema admits |
-| MC24 | A call after the server's `--cwd` was removed | Fails, naming the directory, not the Node binary |
+| MC23 | `scan`, `workspace`, `component`, `explain` and `diff` of `HEAD..HEAD` in a workspace whose language plugin cannot be loaded, whose own `@aburi/cli` has a `package.json` that does not parse, that is not there, and that is a file; and the calls of MC9 | Each fails, with a structured result its tool's output schema admits |
+| MC24 | `scan` once the server's `--cwd` was removed, and once a file was written in its place; `explain` of an earlier scan once it was removed | Fails, naming the directory and that it does not exist or is not a directory, not the Node binary; the `explain` with the scan it read |
 
 ## 5. Design Decisions
 

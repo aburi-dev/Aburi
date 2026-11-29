@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { access, readdir, readFile } from "node:fs/promises"
+import { access, chmod, mkdir, readdir, readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
@@ -128,8 +128,9 @@ describe("aburi-mcp", () => {
 
   it.each([
     ["does not exist", "absent"],
+    ["does not exist", "package.json/absent"],
     ["is not a directory", "package.json"],
-  ])("exits 2 at startup for a --cwd that %s", async (fault, name) => {
+  ])("exits 2 at startup for a --cwd that %s: %s", async (fault, name) => {
     await workspace.writeSource("package.json", "{}")
     const cwd = join(workspace.root, name)
 
@@ -139,4 +140,18 @@ describe("aburi-mcp", () => {
     expect(stderr).toContain(`--cwd ${cwd} ${fault}.`)
     expect(stderr).toContain("Usage: aburi-mcp")
   })
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "exits 2 at startup for a --cwd it may not enter",
+    async () => {
+      const cwd = join(workspace.root, "locked")
+      await mkdir(cwd, { mode: 0o000 })
+
+      const { code, stderr } = await start(["--cwd", cwd]).exited.finally(() => chmod(cwd, 0o700))
+
+      expect(code).toBe(2)
+      expect(stderr).toContain(`--cwd ${cwd} cannot be read: EACCES`)
+      expect(stderr).toContain("Usage: aburi-mcp")
+    },
+  )
 })

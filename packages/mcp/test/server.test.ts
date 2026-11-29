@@ -1,5 +1,6 @@
-import { access, mkdir, readdir, readFile, rm } from "node:fs/promises"
+import { access, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { DEFAULT_OUTPUT_DIRNAME } from "@aburi/cli"
 import { editFile, git, gitTestEnv, useScratchWorkspace } from "@aburi/test-support"
 import { Client } from "@modelcontextprotocol/client"
@@ -83,6 +84,18 @@ function irOf(answer: Answer): string {
   const [scanned] = answer.structured.runs
   if (scanned === undefined) throw new Error("the call made no scan")
   return join(outputOf(scanned), "aburi.ir.json")
+}
+
+/** What validating the structured result against `tool`'s declared output schema says. */
+async function checked(client: Client, tool: string, answer: Answer): Promise<unknown> {
+  const { tools } = await client.listTools()
+  const declared = tools.find((listed) => listed.name === tool)?.outputSchema
+  if (declared === undefined) throw new Error(`${tool} declares no output schema`)
+  // The listing may leave `$schema` undefined, which the validator's parameter type refuses.
+  const { $schema, ...schema } = declared
+  return new AjvJsonSchemaValidator().getValidator(
+    $schema === undefined ? schema : { $schema, ...schema },
+  )(answer.structured)
 }
 
 /** What the server's own directory holds besides the scans it keeps. */
@@ -254,13 +267,15 @@ describe("the aburi MCP server", () => {
     expect(await leftInServer()).toEqual([])
   })
 
-  it("answers diff of two scans with the report of the two IRs they wrote", async () => {
+  it("answers diff of two scans with the report of the two IRs they wrote, named by their ids", async () => {
     await writeRepository(workspace)
     const client = await connected()
     const first = await call(client, "scan")
+    await call(client, "diff", { refspec: "HEAD..HEAD" })
     await editService(workspace.root)
     const second = await call(client, "scan")
     const report = await call(client, "diff", { base: "scan-1", head: "scan-2" })
+    const directory = open?.aburi.directory ?? ""
     await aburi(workspace.root, [
       "diff",
       "--base",
@@ -274,18 +289,6 @@ describe("the aburi MCP server", () => {
     expect(report.isError).toBe(false)
     expect(report.text).toBe(await readFile(join(cli.root, "diff.md"), "utf8"))
     expect(report.text).toContain("InvoiceService.create")
-  })
-
-  it("names the two scans a diff compares as the agent did, whatever ran between them", async () => {
-    await writeRepository(workspace)
-    const client = await connected()
-    await call(client, "scan")
-    await call(client, "diff", { refspec: "HEAD..HEAD" })
-    await editService(workspace.root)
-    await call(client, "scan")
-    const report = await call(client, "diff", { base: "scan-1", head: "scan-2" })
-    const directory = open?.aburi.directory ?? ""
-
     expect(report.text.split("\n", 1)[0]).toBe(
       `# Aburi diff: \`${join(directory, "scan-1", "aburi.ir.json")}\`..\`${join(directory, "scan-2", "aburi.ir.json")}\``,
     )
@@ -368,42 +371,76 @@ describe("the aburi MCP server", () => {
       expect(answer.text).toBe(reason)
       expect(answer.structured.runs).toHaveLength(runs)
       expect(answer.structured.scan).toBe(scan)
+      expect(await checked(client, tool, answer)).toMatchObject({ valid: true })
     },
   )
 
-  it.each<[string, Record<string, unknown>]>([
-    ["scan", {}],
-    ["workspace", {}],
-    ["workspace", { scan: "scan-9" }],
-    ["component", { id: "api" }],
-    ["explain", { target: ID }],
-  ])("fails %s %j with a structured result its output schema admits", async (tool, args) => {
-    await writeRepository(workspace, { languages: ["./absent-plugin.mjs"] })
-    const client = await connected()
-    const { tools } = await client.listTools()
-    const declared = tools.find((listed) => listed.name === tool)?.outputSchema
-    if (declared === undefined) throw new Error(`${tool} declares no output schema`)
-    const { $schema: _dialect, ...schema } = declared
+  describe.each<[string, () => Promise<Partial<AburiServerOptions>>]>([
+    [
+      "whose language plugin cannot be loaded",
+      async () => {
+        await writeRepository(workspace, { languages: ["./absent-plugin.mjs"] })
+        return {}
+      },
+    ],
+    [
+      "whose own aburi has a package.json that does not parse",
+      async () => {
+        await writeRepository(workspace)
+        await workspace.writeSource("node_modules/@aburi/cli/package.json", "{")
+        return {}
+      },
+    ],
+    ["that is not there", async () => ({ cwd: join(cli.root, "absent") })],
+    [
+      "that is a file",
+      async () => {
+        await cli.writeSource("file", "")
+        return { cwd: join(cli.root, "file") }
+      },
+    ],
+  ])("a call about a workspace %s", (_, prepare) => {
+    it.each<[string, Record<string, unknown>]>([
+      ["scan", {}],
+      ["workspace", {}],
+      ["component", { id: "api" }],
+      ["explain", { target: ID }],
+      ["diff", { refspec: "HEAD..HEAD" }],
+    ])("fails %s %j with a structured result its output schema admits", async (tool, args) => {
+      const client = await connected({}, await prepare())
 
-    const answer = await call(client, tool, args)
+      const answer = await call(client, tool, args)
 
-    expect(answer.isError).toBe(true)
-    expect(new AjvJsonSchemaValidator().getValidator(schema)(answer.structured)).toMatchObject({
-      valid: true,
+      expect(answer.isError).toBe(true)
+      expect(await checked(client, tool, answer)).toMatchObject({ valid: true })
     })
   })
 
-  it("fails a call once the directory it answers about is gone, naming the directory", async () => {
-    const gone = join(cli.root, "gone")
-    await mkdir(gone)
-    const client = await connected({}, { cwd: gone })
-    await rm(gone, { recursive: true })
+  it.each<[string, string, boolean, string | undefined]>([
+    ["scan", "removed", false, undefined],
+    ["scan", "removed and a file written in its place", true, undefined],
+    ["explain of an earlier scan", "removed", false, "scan-1"],
+  ])(
+    "fails %s once the directory it answers about is %s, naming the directory",
+    async (_, __, replaced, scan) => {
+      if (scan !== undefined) await writeRepository(workspace)
+      const client = await connected()
+      if (scan !== undefined) await call(client, "scan")
+      await rm(workspace.root, { recursive: true })
+      if (replaced) await writeFile(workspace.root, "")
 
-    const answer = await call(client, "scan")
+      const answer =
+        scan === undefined
+          ? await call(client, "scan")
+          : await call(client, "explain", { target: ID, scan })
 
-    expect(answer.isError).toBe(true)
-    expect(answer.text).toContain(`aburi cannot start in ${gone}: it is not a directory any more.`)
-  })
+      expect(answer.isError).toBe(true)
+      expect(answer.text).toBe(
+        `aburi cannot start in ${workspace.root}: it ${replaced ? "is not a directory" : "does not exist"}.`,
+      )
+      expect(answer.structured.scan).toBe(scan)
+    },
+  )
 
   it("fails a scan whose plugin cannot be loaded, with what aburi scan says", async () => {
     await writeRepository(workspace, { languages: ["./absent-plugin.mjs"] })
@@ -458,7 +495,14 @@ ${writes}
       expect((await call(client, "workspace", { scan: "scan-1" })).text).toMatch(
         /^No scan is named "scan-1": this server has made none\./,
       )
-      expect(await leftInServer()).toEqual([])
+      await installWorkspaceCli(
+        workspace,
+        `await import(${JSON.stringify(pathToFileURL(BUNDLED_BIN).href)})\n`,
+      )
+      const next = await call(client, "scan")
+      const directory = open?.aburi.directory ?? ""
+      expect(irOf(next)).toBe(join(directory, "scan-1", "aburi.ir.json"))
+      expect(await readdir(directory)).toEqual(["scan-1"])
     }
   })
 

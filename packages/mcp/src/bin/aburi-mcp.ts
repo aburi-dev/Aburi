@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-import { rmSync, statSync } from "node:fs"
+import { rmSync } from "node:fs"
 import { createRequire } from "node:module"
 import { constants } from "node:os"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { serveStdio } from "@modelcontextprotocol/server/stdio"
+import { directoryFault } from "../aburi-run"
+import { messageOf } from "../errors"
 import { createAburiServer } from "../server"
 
 const USAGE = `Usage: aburi-mcp [--cwd <path>] [--config <path>]
@@ -89,24 +91,8 @@ function main(): void {
   }
 }
 
-function directoryFault(path: string): string | null {
-  try {
-    return statSync(path).isDirectory() ? null : "is not a directory"
-  } catch (error) {
-    return isMissing(error) ? "does not exist" : `cannot be read: ${messageOf(error)}`
-  }
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT"
-}
-
 function say(line: string): void {
   process.stderr.write(`aburi-mcp: ${line}\n`)
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function parseOptions() {
