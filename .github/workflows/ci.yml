@@ -5,6 +5,8 @@ on:
     branches: [main]
   # Every base branch, so a pull request stacked on another one is tested before its base merges.
   pull_request:
+  # By hand as well, so the action's run off a pull request can be tried on a branch before it merges.
+  workflow_dispatch:
 
 # Pushes to main always finish: the release run needs a completed CI run, not a cancelled one.
 concurrency:
@@ -60,6 +62,53 @@ jobs:
 
       - name: Test
         run: ${{ env.RUN_TASK }} test
+
+  action-off-pull-request:
+    name: action off a pull request
+    # A pull request's own run always carries its number, so only another event reaches the path
+    # where there is no pull request to comment on.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the CLI and the plugin aburi.json names
+        run: pnpm turbo run build --filter=@aburi/cli... --filter=@aburi/lang-typescript...
+
+      - name: Aburi diff
+        id: aburi
+        uses: $/packages/github-action
+        with:
+          cli: workspace
+          comment: true
+          refspec: HEAD~1..HEAD
+
+      - name: The comment is skipped, and the job stays green
+        env:
+          EXIT_CODE: ${{ steps.aburi.outputs.cli-exit-code }}
+          COMMENT_ID: ${{ steps.aburi.outputs.comment-id }}
+          COMMENT_ACTION: ${{ steps.aburi.outputs.comment-action }}
+        run: |
+          set -euo pipefail
+          if [ "$EXIT_CODE" != "0" ] || [ -n "$COMMENT_ID$COMMENT_ACTION" ]; then
+            echo "::error::Expected exit 0 and no comment; got exit '$EXIT_CODE', comment-id '$COMMENT_ID' and comment-action '$COMMENT_ACTION'."
+            exit 1
+          fi
 
   actions-lock:
     name: actions lockfile

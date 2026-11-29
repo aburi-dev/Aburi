@@ -1,12 +1,9 @@
-import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { toNfc } from "./codepoints"
 import { isRecord } from "./collections"
-import { CoreError } from "./errors"
 import { unnameableSite } from "./id"
 import { compareCodeUnit } from "./order"
-import { describeThrown, isVanishedFile } from "./scan/faults"
-import { parseManifestJson } from "./workspace-fs"
+import { parseManifestJson, readManifestText } from "./workspace-fs"
 
 const NPM_DEP_TO_FRAMEWORK: ReadonlyArray<readonly [string, string]> = [
   ["@nestjs/core", "nestjs"],
@@ -143,17 +140,8 @@ export interface NpmManifest extends ManifestIdentity {
 }
 
 async function readJsonManifest(path: string): Promise<Readonly<Record<string, unknown>> | null> {
-  let raw: string
-  try {
-    raw = await readFile(path, "utf8")
-  } catch (cause) {
-    if (isVanishedFile(cause)) return null
-    throw new CoreError(
-      `Manifest at ${path} could not be read: ${describeThrown(cause)}`,
-      { code: "workspace-manifest-malformed", value: path },
-      { cause },
-    )
-  }
+  const raw = await readManifestText(path)
+  if (raw === null) return null
   const parsed = parseManifestJson(raw, path)
   return isRecord(parsed) ? parsed : null
 }

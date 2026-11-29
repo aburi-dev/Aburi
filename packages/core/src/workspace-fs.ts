@@ -13,6 +13,23 @@ export async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * A workspace manifest's text, or `null` when there is none. One that is there and cannot be read
+ * is an identity this run cannot see, so it is refused rather than read as absent.
+ */
+export async function readManifestText(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8")
+  } catch (cause) {
+    if (isVanishedFile(cause)) return null
+    throw new CoreError(
+      `Manifest at ${path} could not be read: ${describeThrown(cause)}`,
+      { code: "workspace-manifest-unreadable", value: path },
+      { cause },
+    )
+  }
+}
+
 export async function readJson(path: string): Promise<unknown> {
   return parseManifestJson(await readFile(path, "utf8"), path)
 }

@@ -96,7 +96,7 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 |---|---|
 | `--output <path>` | Output destination (default: `./aburi.json`) |
 | `--force` | Overwrite an existing file |
-| `--with-suggestions` | Include enable candidates for the plugins written for the detected languages, frameworks and effect libraries as JSONC comments |
+| `--with-suggestions` | Name the plugins written for the detected languages, frameworks and effect libraries that the workspace has not installed, with the command that installs them (§4.6) |
 | `--respect-gitignore` / `--no-respect-gitignore` | Whether the language census and the nx detector's search for `project.json` honour `.gitignore` (default: honour), as `config.respectGitignore` decides for `aburi scan`: whether a git-ignored file counts, a git-ignored `project.json` is a project, and a git-ignored directory either search cannot list may go unread. No config exists yet to override, so this is also the only way past a `.gitignore` that cannot be read |
 
 ### 4.3 Behavior
@@ -133,23 +133,45 @@ aburi init [--output <path>] [--force] [--with-suggestions]
   effects: effects-prisma
   components: 3
   suggested: @aburi/framework-nestjs, @aburi/effects-prisma
+  install: pnpm add -D -w @aburi/framework-nestjs @aburi/effects-prisma
 ```
 
-The `suggested:` line appears under `--with-suggestions` when it names anything. Warnings go to
+The `suggested:` and `install:` lines appear under `--with-suggestions` when it names anything. Warnings go to
 stderr: a `--force` that replaced a file (`⚠ Overwrote /repo/aburi.json; the config that was there
 is gone.`), and a detected language or framework no first-party plugin covers.
 
 `languages`, `frameworks` and `effects` always name the first-party plugins for what was detected,
 installed or not, because a scan loads nothing it is not told to. `effects` comes from the
 dependencies the workspace's manifests declare ([`config.md`](./config.md) §13), and the `effects:`
-line names the plugins written there, or `—`. `--with-suggestions` adds one JSONC comment per
-plugin among them that the workspace has not installed — no `node_modules/@aburi/<name>` directory
-in the workspace root or any directory above it, the walk an ESM import from there makes:
+line names the plugins written there, or `—`. `--with-suggestions` names each plugin among them
+that the workspace has not installed: one for which the walk a scan makes first for a plugin named
+by package ([`config.md`](./config.md) §5.2) finds no directory with a `package.json`. A copy the
+walk finds counts as installed whether or not it imports, since installing the plugin again is not
+what fixes it: the scan reports it, with the reason. A plugin the CLI carries beside it is still
+named, because the config is the project's and is loaded from the project wherever else the CLI
+runs.
+
+The `install:` line is the command that adds them to the workspace root's dev dependencies, for
+the package manager the root uses:
+
+| The workspace root holds | `install:` |
+|---|---|
+| `pnpm-workspace.yaml` | `pnpm add -D -w <packages>` |
+| `pnpm-lock.yaml` | `pnpm add -D <packages>` |
+| `yarn.lock` of Yarn 1 (`# yarn lockfile v1`), and a `package.json` declaring `workspaces` | `yarn add -D -W <packages>` |
+| any other `yarn.lock` | `yarn add -D <packages>` |
+| `bun.lockb` or `bun.lock` | `bun add -d <packages>` |
+| none of these | `npm install -D <packages>` |
+
+The first row that applies wins, in the order of the table. pnpm refuses to add to the root of a
+workspace without `-w`, and Yarn 1 without `-W`, which later versions of Yarn do not accept.
+
+When the output is a `.jsonc` file, the config opens with the command as a comment too. A `.json`
+file stays JSON, which `JSON.parse`, `jq` and an editor read as it stands (`config.md` §1):
 
 ```jsonc
 {
-  // Suggested install: pnpm add -D @aburi/framework-nestjs
-  // Suggested install: pnpm add -D @aburi/effects-prisma
+  // Suggested install: pnpm add -D -w @aburi/framework-nestjs @aburi/effects-prisma
   "$schema": "https://aburi.dev/schema/aburi.config.v1.json",
   "languages": ["lang-typescript"],
   "frameworks": ["framework-nestjs"],
@@ -220,7 +242,12 @@ A manifest violation is any refusal by the registry while the configured plugins
 plugin already declared, a reserved namespace, a namespace the plugin's type may not own, a manifest
 value JSON cannot carry, a `name`, `version` or `provides` entry of a type the registry cannot read. The message names the config entry that loaded the plugin, ahead of the
 registry's reason, because the registry knows plugins by manifest name and a manifest name need
-appear nowhere in `aburi.json`. A `frameworkHints` entry the registry refuses is not a plugin fault:
+appear nowhere in `aburi.json`. A plugin listed twice, under two spellings of one package or two
+paths to one file, registers the same manifest again and is routed and run once, under the entry
+that loaded it first. Two entries that load different modules under one manifest, as a patched copy
+listed by path beside the installed package does, are a manifest violation naming both entries:
+the manifest is all the registry knows a plugin by, so running either would drop the other's code
+without a word. A `frameworkHints` entry the registry refuses is not a plugin fault:
 it is a config error (exit `2`) naming the entry, since the fix is in `aburi.json`.
 
 A fault in the plugin set is an error whose code says the plugin set, not the file, is at fault, so
@@ -267,6 +294,7 @@ calls 1310 · resolved 1203 · unresolved 107 (external 30 · dynamic 60 · ambi
     src/table.tsx: 88:9 — syntax error
 ⚠ Config /repo/apps/web/aburi.json sits below the workspace root /repo. …
 ⚠ 1 file(s) could not be parsed and were left out of the IR.
+⚠ Component "ml" has files no loaded language plugin reads (10 py): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.
 ⚠ 5 file(s) contributed no Symbols: over-size=3, parse-failed=1, extraction-failed=1
 ⚠ over-size (3) — larger than maxFileSizeBytes. Raise the budget, or leave them out with ignore.
     vendor/bundle.js: 2100000 > 1048576
@@ -339,6 +367,12 @@ send the reader to raise a budget that was never the problem.
 The first line was previously the only account of an unparseable file's errors, so a withdrawn
 file's skip detail carries one of them: the refusal when there is one, otherwise the first
 recoverable error with its position.
+
+The unread-language line comes ahead of the census, one per Component that holds files in a
+language no loaded plugin reads, as many as the census names a language for, naming each such
+language with the number of its files there ([component-detect.md](./component-detect.md) §6.5). Discovery lists none of those files, so they
+are in no count below and in nothing the IR holds; the line is their only account. It keeps its
+scan's label.
 
 The "contributed no Symbols" line is a census; under it each reason present gets a line of its
 own, saying what to do about it, and then its files with the detail `@aburi/core` recorded for
@@ -734,7 +768,7 @@ The two diagnosing questions are asked only once a ref has failed, so a run whos
 When scanning a revision it checked out for `aburi diff <base>..<head>` — the base, and a head that is not the working tree (§6.3) — Aburi **shares the working tree's `node_modules`** (the worktree only materializes that revision's sources at a separate path; dependency resolution uses the original cwd's `node_modules`). The rest of this section says "the base" for such a revision, and "the head" for the working tree whose environment both scans use.
 
 - **Rationale**: since §6.4 decided to "apply the head's `aburi.json` to the base scan as well", the plugin set also comes from the head. Reinstalling from the base ref's `package.json` for the base scan would explode build time, and `--frozen-lockfile` does not work on shallow clones
-- A **relative plugin ref** (`./plugins/x.mjs`) in that config resolves against the head's workspace root, not the worktree, for the same reason: the ref belongs to the head's plugin set, and a commit that adds a plugin file would otherwise make the base scan fail to load a config the head reads fine. Everything else inside the config — `ignore`, `components[].roots` — keeps resolving against the scan's own workspace root, which for the base scan is the worktree, because those name *sources* and the base's sources are what the worktree holds
+- A **relative plugin ref** (`./plugins/x.mjs`) in that config resolves against the head's workspace root, not the worktree, and a **package ref** is imported from the head's `node_modules` first ([`config.md`](./config.md) §5.2), which the worktree has none of, for the same reason: the ref belongs to the head's plugin set, and a commit that adds a plugin file would otherwise make the base scan fail to load a config the head reads fine. Everything else inside the config — `ignore`, `components[].roots` — keeps resolving against the scan's own workspace root, which for the base scan is the worktree, because those name *sources* and the base's sources are what the worktree holds
 - The base scan's **import resolvers** look up a dependency in the head's `node_modules` too, since the worktree has none: the scan passes the head's workspace root as `installedRoot` ([lang-plugin.md](./lang-plugin.md) §4.8). A workspace package that the head's install links there, such as a shared `tsconfig` package, is read from the worktree's copy, so the base's own revision of it applies; anything else installed is read as the head has it
 - **Known limitation**: when the base ref's sources cannot be extracted with the head's plugins (e.g. the base uses syntax from an older framework version and the head's framework plugin only supports the newer one), parsing/extraction may fail
   - This is a consequence of the "IR generator is pinned to the head environment" design
@@ -1068,7 +1102,7 @@ than a name, and is looked up as any other path.
 | Option | Meaning |
 |---|---|
 | `--output <path>` | Write to a file (default: stdout). The directories the path names are created, as `--output-dir` creates its own; a path that cannot hold a file — it names a directory, or a file stands on its parent path — is exit 2 |
-| `--ir <path>` | Use an existing IR file. Resolved against the working directory, as every path-bearing flag is. Without it the command looks for `<output-dir>/aburi.ir.json` — `config.output.dir` when the config names one, otherwise `.aburi` — starting at the working directory and walking up to the workspace root, taking the nearest — `aburi scan` writes under the directory it was run from, and a scan covers the whole workspace wherever it was started, so either place holds an answer about the same tree. Nothing found triggers a scan, or exits 2 under `--no-rescan` |
+| `--ir <path>` | Use an existing IR file. Resolved against the working directory, as every path-bearing flag is. Without it the command looks for `<output-dir>/aburi.ir.json` — `config.output.dir` when the config names one, otherwise `.aburi` — starting at the working directory and walking up to the workspace root, taking the nearest — `aburi scan` writes under the directory it was run from, and a scan covers the whole workspace wherever it was started, so either place holds an answer about the same tree. One found above the working directory is named on stderr, `⚠ Answering from <path>; there is no IR under <working directory>.`, since the answer may come from a scan run elsewhere. Nothing found triggers a scan, or exits 2 under `--no-rescan` |
 | `--no-rescan` | Exit `2` when the lookup above finds no IR, instead of scanning. Staleness is not examined: an IR that is found is read whatever its age. An `aburi scan --format md` removes the IR an earlier run left in its output directory (§5.3), so a scan that wrote only pages leaves none to be read in its place |
 | `--concurrency <n>` | How many parser workers the scan of §7.4 step 1 extracts its files on (§14.2), with `aburi scan`'s default. No effect when an IR is read, though anything but a positive integer is exit 2 there too |
 | `--config <path>` | The config file the rescan reads, and where `config.output.dir` comes from for the lookup above (§13) |
@@ -1226,16 +1260,17 @@ another cell follows, so a row that ends early does not push the next column out
 core effect id is `core`, and a prefix is written `(prefix <prefix>)`, since it stands for every
 value under it ([`extension-vocab.md`](./extension-vocab.md) §3.2). A plugin listed twice, whose
 manifest registers again unchanged ([`extension-vocab.md`](./extension-vocab.md) V9), is one
-plugin, under the entry that loaded it first.
+plugin, under the entry that loaded it first. A scan routes and runs it once too (§5.4), so its
+`generator.plugins` names it once and a call it declines is declined once.
 
 `aburi vocab effects` — owner, id, description:
 ```
-core            db.read                          Database read
-core            db.write                         Database write
+core          db.read               Database read
+core          db.write              Database write
 ...
-core            process.signal                   Process signal sent or handled
-effects-nest    x-nest:lifecycle.on-module-init  NestJS OnModuleInit hook
-effects-prisma  (prefix x-prisma)
+core          process.signal        Process signal sent or handled
+effects-acme  x-acme:invoice.issue  Issue an invoice
+effects-acme  (prefix x-acme)
 ```
 
 `aburi vocab extkinds` — owner, id, base kind, description:
@@ -1250,7 +1285,7 @@ hint-acme         (prefix framework:hint:acme)
 lang-typescript   0.6.0  lang       languages "lang-typescript"
 framework-nestjs  0.6.0  framework  frameworks "framework-nestjs"
 effects-nest      1.2.3  effects    effects "effects-nest"
-effects-prisma    0.6.0  effects    effects "./plugins/effects-prisma.mjs"
+effects-acme      0.6.0  effects    effects "./plugins/effects-acme.mjs"
 hint-acme         0.0.0  framework  frameworkHints "acme"
 ```
 
@@ -1272,19 +1307,19 @@ manifest lists its frameworks as bare names.
 
 ```
 Vocabulary:  effect
-Plugin:      effects-nest (v1.2.3)
+Plugin:      effects-acme (v0.6.0)
 Type:        effects
-Listed in:   effects "effects-nest"
+Listed in:   effects "./plugins/effects-acme.mjs"
 Declaration: explicit (provides.effects[])
-Description: NestJS OnModuleInit hook
+Description: Issue an invoice
 ```
 
 ```
 Vocabulary:  effect
-Plugin:      effects-prisma (v0.6.0)
+Plugin:      effects-acme (v0.6.0)
 Type:        effects
-Listed in:   effects "./plugins/effects-prisma.mjs"
-Declaration: prefix x-prisma (provides.effectPrefixes[])
+Listed in:   effects "./plugins/effects-acme.mjs"
+Declaration: prefix x-acme (provides.effectPrefixes[])
 ```
 
 A core effect id has no plugin to name:
@@ -1317,14 +1352,14 @@ reads these too:
 ```jsonc
 {
   "plugins": [
-    { "name": "effects-prisma", "version": "0.6.0", "type": "effects",
-      "listedIn": { "field": "effects", "ref": "./plugins/effects-prisma.mjs" } }   // field: languages | frameworks | effects | frameworkHints
+    { "name": "effects-acme", "version": "0.6.0", "type": "effects",
+      "listedIn": { "field": "effects", "ref": "./plugins/effects-acme.mjs" } }   // field: languages | frameworks | effects | frameworkHints
   ],
   "effects": [
     { "id": "db.read", "description": "Database read", "owner": null },   // null: the core vocabulary
-    { "id": "x-nest:lifecycle.on-module-init", "description": "NestJS OnModuleInit hook", "owner": "effects-nest" }
+    { "id": "x-acme:invoice.issue", "description": "Issue an invoice", "owner": "effects-acme" }
   ],
-  "effectPrefixes": [{ "prefix": "x-prisma", "owner": "effects-prisma" }],
+  "effectPrefixes": [{ "prefix": "x-acme", "owner": "effects-acme" }],
   "extKinds": [
     { "id": "framework:nestjs:controller", "baseKind": "class", "description": "NestJS controller", "owner": "framework-nestjs" }
   ],
@@ -1342,11 +1377,11 @@ still on stderr:
 {
   "vocabulary": "effect",            // effect | extKind | framework | derivedBy
   "declaration": "prefix",           // core | explicit | prefix
-  "prefix": "x-prisma",              // null unless declaration is prefix
+  "prefix": "x-acme",                // null unless declaration is prefix
   "description": null,               // null for a value only a prefix covers, and for a framework name
   "plugin": {                        // null for a core effect id; as a plugins[] entry otherwise
-    "name": "effects-prisma", "version": "0.6.0", "type": "effects",
-    "listedIn": { "field": "effects", "ref": "./plugins/effects-prisma.mjs" }
+    "name": "effects-acme", "version": "0.6.0", "type": "effects",
+    "listedIn": { "field": "effects", "ref": "./plugins/effects-acme.mjs" }
   }
 }
 ```
@@ -1384,10 +1419,14 @@ both streams refuse, that line is lost too, and the code still says `1`.
 
 The line between `1` and `2` is who has to act, not which subsystem failed. `2` covers the whole
 of what the reader wrote: a config that does not parse, does not conform, or names the same
-component twice — and a `--config` path that names nothing, which is the "missing" in the table
-above and is a mistyped argument rather than an IO failure. `1` covers a config that is **there
-and cannot be read**: a permission, a mount, a directory of that name. No edit to `aburi.json`
-fixes any of those. And a failure Aburi's own invariants raised is `1` with the run named as a
+component twice; a workspace manifest that does not parse, a `pnpm-workspace.yaml` that holds no
+mapping, a `packages:` or `workspaces` that is not a list of strings, and a package one of those
+declares outside the workspace root (`pnpm-workspace.yaml`, the root `package.json`, and the
+`package.json` or `project.json` of a package a Component holds); and a `--config` path that names
+nothing, which is the "missing" in the table above and is a mistyped argument rather than an IO
+failure. `1` covers a config that is **there and cannot be read**: a permission, a mount, a
+directory of that name, and a workspace manifest in the same state. No edit to `aburi.json` fixes
+any of those. And a failure Aburi's own invariants raised is `1` with the run named as a
 bug in Aburi, since `2` is a sentence about the reader's file and would send them looking for
 something that is not in it.
 
@@ -1434,7 +1473,14 @@ Colour is decided once per run, by the first rule that applies:
 
 `FORCE_COLOR` is read as Node reads it, so that aburi and the Node tools beside it in a pipeline
 agree, and it wins over `NO_COLOR` as it does for Node itself: it is the one a user sets for a
-single run against a `NO_COLOR` exported for every program. With colour on:
+single run against a `NO_COLOR` exported for every program. Node says so too, in a warning of its
+own on stderr, at the first colour check each thread makes while `FORCE_COLOR` holds a value Node
+reads as on beside `NO_COLOR` or `NODE_DISABLE_COLORS`. Every thread whose modules or plugins check
+colour would add those lines, which no colour-off run writes, to each CI log that forces colour
+under an exported `NO_COLOR`. So the CLI, and each worker thread it starts, makes that check itself
+before it loads anything else, and drops the warning. Neither variable leaves the environment: a
+process the run starts, such as a plugin's parser, reads them as it would outside aburi. With colour
+on:
 
 | Line | Colour |
 |---|---|
@@ -1534,6 +1580,14 @@ found") to both scans. Re-running it from inside the worktree would resolve step
 exactly like a relative `--config`, since both arrive as the same value — and would turn a
 head-side step 6 into a step 3-5 hit whenever the base ref still carries a config the head
 deleted. Either is what §6.4 step 3 forbids.
+
+A config found anywhere but at the workspace root is named in the scan's incident report (§5.6):
+`⚠ Config <path> sits below the workspace root <root>.` for one inside the workspace, and
+`⚠ Config <path> is outside the workspace root <root>.` for one above it or beside it, as a config
+shared across repositories or one named by `--config ../shared.json` is. Both go on: `Paths inside
+it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the
+config's own directory, and the scan covers the whole workspace.` Neither is said for a config the
+caller pinned, as `aburi diff <base>..<head>` pins one for both its scans.
 
 ## 14. Concurrency
 
@@ -1702,6 +1756,7 @@ a command's option, not a global one (§3).
 | CL13 | `aburi vocab list --json` | One JSON object on stdout holding the seven lists of §8.6, the core effect ids first with `owner: null`, exit 0 |
 | CL14 | `aburi scan --quiet \| wc -l` | `2`: the census lines alone, whatever the format, with no escape sequences |
 | CL15 | `NO_COLOR=1 aburi scan` with stderr on a terminal, over a workspace that draws a warning | No escape sequence on stderr; the progress line still drawn. `FORCE_COLOR=1` beside it colours the warning yellow, and `--no-color` beside that leaves it plain |
+| CL15a | `FORCE_COLOR=1` beside `NO_COLOR=1`, `NODE_DISABLE_COLORS=1` or both, stderr piped: a scan on parser workers and a ref diff, over a workspace that draws a warning, with a plugin that checks colour as it loads in every thread and starts a process there; and `aburi --version` | The warning yellow, and the process reads each variable as set; none of Node's own warnings on stderr in any of them (§10.1) |
 | CL16 | `CI=true aburi scan`, or `aburi scan --ci`, with stderr on a terminal | No progress line and no colour, `discoveredAt` left out as under `--no-timestamp`; stdout and the exit code those of the run outside CI mode |
 | CL18 | `aburi scan --config ./custom.json` | Uses the specified config. `aburi --config ./custom.json scan` exits 2: `--config` is the command's option (§3) |
 | CL19 | `aburi explain <name>` where a plugin threw during the rescan | exit 3, incident lines on stderr |
@@ -1739,9 +1794,10 @@ a command's option, not a global one (§3).
 | CL46 | A strict `aburi scan` stopping at an undeclared value (exit 3) after one that completed, or an `aburi scan --format md` stopping at a directory where `workspace.md` would go (exit 2) after an `aburi scan --format json` | The earlier run's IR, `workspace.md` and component pages are left as they were |
 | CL47 | `aburi explain <name>` with no IR on disk, after `aburi scan --format md`; `runScan` with `command: "explain"` or `"diff"` and `format: "md"`, after an `aburi scan` that wrote both beside a stale page | The scan it runs writes the IR beside the pages and removes none of them; the `runScan` call removes nothing, neither the IR nor the stale page |
 | CL48 | `aburi diff … --format json` or `--format md` after an `aburi diff --max-bytes` that wrote `diff.full.md` | Only the files that run writes are left of the report: no `diff.md` naming a `diff.full.md` that is gone, no earlier `diff.json`. The caller's own file in the output directory stays |
-| CL49 | `aburi scan` with a configured plugin that fails to import, or whose manifest the registry refuses (§5.4): a prefix another configured plugin declared, another configured plugin's name with a different manifest, a reserved namespace, a namespace its type may not own, a value JSON cannot carry, a `version` that is not a string, or a language plugin's manifest that declares no `languageId` (one set on the plugin object instead is not read), one outside `[a-z][a-z0-9]*`, the reserved `slice`, or a token another configured plugin declared | exit 3 before anything is written, stderr naming the config entry that loaded the plugin. A `frameworkHints` entry the registry refuses is exit 2, naming the entry |
+| CL49 | `aburi scan` with a configured plugin that fails to import, or whose manifest the registry refuses (§5.4): a prefix another configured plugin declared, another configured plugin's name with a different manifest, a reserved namespace, a namespace its type may not own, a value JSON cannot carry, a `version` that is not a string, or a language plugin's manifest that declares no `languageId` (one set on the plugin object instead is not read), one outside `[a-z][a-z0-9]*`, the reserved `slice`, or a token another configured plugin declared; or a second entry that loads a different module under a manifest an earlier entry registered | exit 3 before anything is written, stderr naming the config entry that loaded the plugin, and for the last the entry that loaded the first module too. A `frameworkHints` entry the registry refuses is exit 2, naming the entry |
 | CL50 | `aburi scan` where an effect plugin's `classify` refuses a value through `ctx.registry.assertEffectDeclared`, or returns a Promise | exit 3 with that error's message, nothing on stdout and no IR written, though the first is the registry's error and the second the core's. The first exits 3 under `--discover` too, since the registry does not read `strict`. `aburi explain` and `aburi diff` exit 3 for both, since they run the same scan, and `aburi diff` writes no report |
 | CL51 | `aburi scan` in a workspace holding a directory the process may not list, whether the census, a manifest search or discovery meets it, or `aburi init` there | exit 1, with `Directory "<path>" could not be listed` and the errno on stderr, after `Failed to resolve components: ` (scan) or `Failed to detect components: ` (init) when a component search meets it. With `.gitignore` excluding that directory and no declared package pattern reaching it, `aburi scan` exits 0 and the IR holds the rest of the workspace, and with `--no-respect-gitignore` it exits 1 |
+| CL51a | `aburi scan` or `aburi init` with a workspace manifest at fault: a `pnpm-workspace.yaml` that is not YAML, holds a list or a scalar rather than a mapping, has a `packages:` entry that is not a string, or declares `../outside/*`; a root `package.json` that is not JSON; a `package.json` or `project.json` that is not JSON, of a package a Component holds | exit 2 (§9), with `Failed to resolve components: ` (scan) or `Failed to detect components: ` (init) on stderr ahead of the reason: the manifest's path and the parser's reason for one that does not parse, the YAML's with the line and column it stopped at; the manifest's path and the shape it holds for one that is no mapping; the key, the manifest's path and the entry for a list that is not one of strings; the package's root for one outside the workspace root. A `pnpm-workspace.yaml` that is a directory is exit 1 after the same prefix, `Manifest at <path> could not be read:` and the errno |
 | CL52 | `aburi diff --base <ir> --head <ir>` or `aburi explain --ir <ir>` where the file opens with one byte order mark (U+FEFF) | Read as without it. Two of them, or one after the first character, is exit 2, `IR file "<path>" is not valid JSON` |
 | CL53 | `aburi scan` where `package.json` and `aburi.json` both open with one byte order mark | exit 0, the Component named after the `package.json` |
 | CL54 | `aburi diff HEAD~1..HEAD`, with and without a `--fail-on` that trips, or `aburi explain <ambiguous>`, with nothing reading stdout; the same two diffs or `aburi scan` with nothing reading stderr | The code the same run exits with when both streams are read (`0`, `3` or `2`), never `1`; the other stream byte for byte, the same artefacts, and no base worktree or temporary directory left behind |
@@ -1777,8 +1833,11 @@ a command's option, not a global one (§3).
 | CL84 | `aburi diff HEAD..main` with the commit before `main` checked out and an uncommitted edit in the working tree; `aburi diff HEAD~1..HEAD` and `HEAD~1..main` with `main` checked out and the same edit | The first reports only what `main` added, without the edit, labels the head's lines `head ref "main"`, and leaves no worktree behind; the other two report the edit as well, labelling the head `head (working tree)` (§6.3) |
 | CL85 | `aburi diff HEAD..HEAD --fail-on removed` after `git mv src/a.ts src/b.ts`, or after a plain `mv` git was not told of; `aburi diff HEAD..main` with the rename committed on `main` and the commit before it checked out | exit 0, every Symbol of the file moved by `git-rename` and none removed, and the caller's index as it was ([`diff-algorithm.md`](./diff-algorithm.md) §3.2) |
 | CL86 | `aburi diff main..HEAD^{tree}`; `aburi diff <tag>..HEAD` where the annotated tag names a tree | exit 2, `Head ref 'HEAD^{tree}' names no commit` (`Base ref '<tag>'` for the second) with git's own report appended, before anything is checked out |
-| CL87 | `aburi init` in a workspace whose manifests depend, in any of the four dependency fields, on a package of the table in [`config.md`](./config.md) §13 (`@prisma/client`, `drizzle-orm`, `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs`, `@trpc/client`, `@trpc/react-query`, `@trpc/next`), in the root manifest alone or in a workspace package's, a manifest that opens with a byte order mark included; with `--with-suggestions` and none installed | `effects` names that package's plugin, each plugin once and sorted, and the `suggested:` line and banner name each after the language and framework plugins; a workspace depending on none gets `"effects": []` |
+| CL87 | `aburi init` in a workspace whose manifests depend, in any of the four dependency fields, on a package of the table in [`config.md`](./config.md) §13 (`@prisma/client`, `drizzle-orm`, `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs`, `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query`), in the root manifest alone or in a workspace package's, a manifest that opens with a byte order mark included; with `--with-suggestions` and none installed | `effects` names that package's plugin, each plugin once and sorted, and the `suggested:` line and the `install:` command name each after the language and framework plugins; a workspace depending on none gets `"effects": []` |
 | CL88 | `aburi scan` after `aburi init` wrote the components of two packages and a third, `c`, was added; the same scan with the components detected, with all three declared, with `c`'s files under `ignore`, or with a declared root inside `c` | One warning naming `c`'s root and its Symbol count; none in the other four |
+| CL89 | `aburi init --with-suggestions` with nothing installed, at a root holding `pnpm-workspace.yaml`; `pnpm-lock.yaml`; a Yarn 1 `yarn.lock` with and without `workspaces` in `package.json`; a later Yarn's `yarn.lock` with `workspaces`; `bun.lock`; `bun.lockb`; `package-lock.json`; no lockfile | `install:` reads `pnpm add -D -w`, `pnpm add -D`, `yarn add -D -W`, `yarn add -D`, `yarn add -D`, `bun add -d`, `bun add -d`, `npm install -D`, `npm install -D`, then the packages |
+| CL90 | `aburi init --with-suggestions` writing `aburi.json`, then `--output aburi.jsonc` | The first file parses as JSON, the command on stdout alone; the second opens with `// Suggested install: <command>` and loads as the config |
+| CL91 | `aburi init --with-suggestions` with `node_modules/@aburi/lang-typescript` a package the workspace can import, the same in a directory above the workspace root, one whose `exports` has no `.` entry, one whose `main` is not there; then an empty directory | Exit 0, the config written and no suggestion for it in each of the first four; one in the last |
 
 ## 18. Design Decisions
 
