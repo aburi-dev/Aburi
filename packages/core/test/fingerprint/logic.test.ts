@@ -56,6 +56,7 @@ describe("logicFingerprint ignores", () => {
     ["calls", body({ calls: [{ target: "console.log", line: 12, resolved: null }] }), body()],
     ["decorators", body({ decorators: [decorator({ name: "UseGuards" })] }), body()],
     ["the signature", body({ signature: sig({ inputs: [{ name: "a", type: "A" }] }) }), body()],
+    ["extKind", body({ extKind: "fp:match:exhaustive" }), body({ extKind: "fp:match" })],
     [
       "whitespace inside a rule string",
       body({ rules: [{ ...GUARD, condition: "amount  \n  <=  0" }, THROW] }),

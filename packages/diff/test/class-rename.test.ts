@@ -82,6 +82,7 @@ describe("ownersAreCompatible", () => {
     ["the same owner", "UserRepo.x", "UserRepo.x"],
     ["two empty owners", "x", "y"],
     ["`::` owners read like dotted ones", "UserRepo::create", "UserRepos::create"],
+    ["an inflection past a first `::`", "Billing::Store::x", "Billing::Stores::x"],
     ["a matching a greedy pass would strand", "UsersUser.x", "UsersUserses.x"],
   ])("accepts %s", (_, base, head) => {
     expect(ownersAreCompatible(base, head)).toBe(true)
@@ -114,7 +115,8 @@ describe("ownersAreCompatible", () => {
       "Billing::Store::create",
       "Billing::Cart::create",
     ],
-    ["a `.` owner inside a `::` one", "Repo::helpers.save", "Repo::loaders.save"],
+    ["a `::` owner a `.` member sits in", "Repo::helpers.save", "Repo::loaders.save"],
+    ["a `::` owner under a namespace", "Ns.UserRepo::create", "Ns.AdminRepo::create"],
   ])("refuses %s", (_, base, head) => {
     expect(ownersAreCompatible(base, head)).toBe(false)
   })

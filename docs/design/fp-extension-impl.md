@@ -15,6 +15,7 @@ This document locks the concrete shape of the `fp:*` extension vocabulary — `f
 - [ir-schema.md](./ir-schema.md) §5.2 — `Symbol.extKind`, the primary carrier for every `fp:*` value in this document.
 - [ir-schema.md](./ir-schema.md) §9 — the Effect record shape and §9.1 core vocabulary; §9.2 restricts extension effect ids to the `x-<plugin>:` prefix, which is why `fp:effect` cannot be an effect id and MUST be an `extKind` namespace.
 - [fingerprint.md](./fingerprint.md) §3.1 — api input rules (relevant to variant addition).
+- [drop-list.md](./drop-list.md) §4.1 — the data-model drop an `fp:adt` Symbol is exempt from.
 - [fingerprint.md](./fingerprint.md) §4.1 — logic input rules (relevant to match arms).
 - [lang-plugin.md](./lang-plugin.md) §2 — lang plugins own extraction and therefore vocab population.
 - [lang-plugin.md](./lang-plugin.md) §4 — where `extKind` and `rules[]` are populated.
@@ -42,7 +43,7 @@ Slot placement in the vocabulary framework:
 `fp:*` values are emitted during the tag-propagation step of [overview.md](./overview.md) §4. Concretely, they land in two IR slots:
 
 - `Symbol.extKind` — the primary carrier for every `fp:*` value in this document (`fp:adt:*`, `fp:match(:exhaustive)`, `fp:effect:*`). Follows the `<namespace>(:<segment>)+` grammar of [ir-schema.md](./ir-schema.md) §5.2.
-- `Symbol.rules[]` — the existing `"match"` rule value ([ir-schema.md](./ir-schema.md) §8.1) is added when the enclosing Symbol contains a match expression.
+- `Symbol.rules[]` — the existing `"match"` and `"case"` rule values ([ir-schema.md](./ir-schema.md) §8.1): one `match` for each match expression the enclosing Symbol contains, and one `case` for each of its arms (§4.3).
 
 No new IR field is introduced. Concrete effect ids inside a Symbol carrying `extKind: "fp:effect:*"` (e.g. `db.write`, `network.http`, `x-prisma:query`) go in `Symbol.effects[]` under their existing shape — see §5.3 for the composition rule.
 
@@ -93,9 +94,13 @@ Rule FP-A3: `derivedBy` is a string array ([ir-schema.md](./ir-schema.md) §5, �
 
 ### 3.4 Public API implication
 
-Adding or removing a variant on an ADT changes the api fingerprint. The api input holds no type shape of its own — it reads `kind`, `extKind`, `shortName`, `visibility`, `exportedAs`, `decorators` and `signature` ([fingerprint.md](./fingerprint.md) §3.1) — so the plugin carries the variants in the one of those fields that can hold them: the ADT Symbol's `signature.outputs`, one entry per variant, written as its constructor with its fields (`Some(value: A)`, `None`), sorted by variant name since the variants are unordered (FP-M6). `outputs` is hashed for every Symbol, exported or not, so no new fingerprint rule is needed.
+Adding or removing a variant on an ADT changes the api fingerprint. Two rules make that hold: the core keeps the Symbol, and the variants are in an input the api fingerprint reads.
 
-Rule FP-A4: an `fp:adt` Symbol's `signature.outputs` MUST list its variants as above, so that adding a variant surfaces as an api-fingerprint change on that Symbol. Renaming a variant, changing a variant's field shape, and removing a variant change the same entries and follow from the same rule.
+Rule FP-A5 (an ADT is not dropped as a data model): the core drops a `type` or `interface` declaration as a data model, which fixes its fingerprints to `000000000000` ([drop-list.md](./drop-list.md) §4.1, [fingerprint.md](./fingerprint.md) §6), and it keeps a Symbol whose `extKind` lies under `fp:adt:` from that drop, whatever kind the plugin gives it. A type alias's shape is not a contract the core reads; an ADT's variants are what callers construct and match on. Every other drop rule still applies: a re-export is dropped, and a language or framework plugin's `symbolDropHint` may drop an ADT as it may any Symbol.
+
+The api input holds no type shape of its own — it reads `kind`, `extKind`, `shortName`, `visibility`, `exportedAs`, `decorators` and `signature` ([fingerprint.md](./fingerprint.md) §3.1) — so the variants go in the ADT's `signature`. A variant is a constructor: `Some(value)` builds an `Option[A]` as a call does, so the constructors are the callable surface the type has ([ir-schema.md](./ir-schema.md) §7). They are written in `outputs` rather than `inputs` because the api input leaves a parameter's name out, and the variant's name is what a renamed variant changes; `outputs` is hashed whole.
+
+Rule FP-A4: an `fp:adt` Symbol's `signature.outputs` MUST list its variants, one entry per variant, written as its constructor with its fields (`Some(value: A)`, `None`) and sorted by variant name since the variants are unordered (FP-M6); the ADT's own type parameters go in `typeParameters`, and `inputs` and `throws` are empty. Adding a variant then surfaces as an api-fingerprint change on that Symbol, exported or not. Renaming a variant, changing a variant's field shape, and removing a variant change the same entries and follow from the same rule.
 
 ## 4. `fp:match` — Pattern match expressions
 
@@ -112,7 +117,7 @@ Rule FP-A4: an `fp:adt` Symbol's `signature.outputs` MUST list its variants as a
 | F# | `match x with \| A -> ... \| B y -> ...` |
 | Swift | `switch x { case .a: ...; case .b(let y): ... }` |
 
-Rule FP-M1 (TS `switch` is NOT `fp:match`): a TypeScript `switch(true) { case cond: ... }` or plain `switch(x)` does NOT emit `fp:match`. It falls back to the existing `"switch"` rule, which the logic input reads ([fingerprint.md](./fingerprint.md) §4.1). Rationale: TS `switch` is not structural pattern-matching against an ADT; it is value equality, and treating it as `fp:match` would blur two very different diff signals.
+Rule FP-M1 (TS `switch` is NOT `fp:match`): a TypeScript `switch(true) { case cond: ... }` or plain `switch(x)` does NOT emit `fp:match`. It falls back to the existing `"switch"` and `"case"` rules, which the logic input reads ([fingerprint.md](./fingerprint.md) §4.1). Rationale: TS `switch` is not structural pattern-matching against an ADT; it is value equality, and treating it as `fp:match` would blur two very different diff signals.
 
 ### 4.2 Sub-values
 
@@ -125,17 +130,17 @@ Rule FP-M2: at most one of these two sub-values per Symbol. `fp:match:exhaustive
 
 ### 4.3 Symbol shape
 
-Rule FP-M3: for each match expression, the enclosing Symbol picks up `"match"` in its `rules[]` array. Additionally, if match is the Symbol's primary construct (e.g. an interpreter dispatch function whose body is one big `match`), the Symbol's `extKind` is set to `fp:match` or `fp:match:exhaustive`. When match is only one construct among many inside the Symbol body, `extKind` is left as whatever the enclosing Symbol's classification is; only `rules[]` picks up the `"match"` marker.
+Rule FP-M3: for each match expression, the enclosing Symbol's `rules[]` picks up one `"match"` rule, its `condition` the scrutinee, followed by one `"case"` rule per arm, its `condition` the arm's pattern with any guard (`B(y) if y > 0`), and `_` for a wildcard. That is the shape a TypeScript `switch` statement gives, one `switch` rule and a `case` rule per clause ([ir-schema.md](./ir-schema.md) §8.1). Additionally, if match is the Symbol's primary construct (e.g. an interpreter dispatch function whose body is one big `match`), the Symbol's `extKind` is set to `fp:match` or `fp:match:exhaustive`. When match is only one construct among many inside the Symbol body, `extKind` is left as whatever the enclosing Symbol's classification is; only `rules[]` picks up the `"match"` marker.
 
-Rule FP-M4 (multiple matches, one Symbol): a Symbol body containing multiple match expressions gets `"match"` added to `rules[]` exactly once (no duplicates). That is the plugin's to keep: the logic input reads every rule in source order ([fingerprint.md](./fingerprint.md) §4.1), so a second `"match"` entry would move `logic` whenever a match is added beside the first.
+Rule FP-M4 (multiple matches, one Symbol): a Symbol body containing several match expressions gets one `"match"` rule for each, each followed by its own arms' `"case"` rules, in source order. The logic input reads every rule in that order ([fingerprint.md](./fingerprint.md) §4.1), so the `match` rules are what tell two matches of two arms from one match of four.
 
 ### 4.4 Diff behavior
 
-Match arm addition or removal MUST participate in the `logic` fingerprint input, same treatment as `switch` (per [fingerprint.md](./fingerprint.md) §4.1, which reads every rule). This is the primary diff signal for `fp:match`.
+Match arm addition or removal MUST participate in the `logic` fingerprint input, same treatment as a `switch` clause: each arm is a `case` rule (FP-M3), and the logic input reads every rule ([fingerprint.md](./fingerprint.md) §4.1). An edit to an arm's pattern or guard changes that rule's `condition`, and moves `logic` too. This is the primary diff signal for `fp:match`.
 
-Rule FP-M5 (exhaustiveness transition is an api change): transitioning between `fp:match` and `fp:match:exhaustive` on the same Symbol surfaces as an `api` fingerprint change, whether or not the Symbol is exported, and moves neither `logic` nor `syntax` on its own. `extKind` is an api input of every Symbol and the logic input does not read it ([fingerprint.md](./fingerprint.md) §3.1, §4.1); see §11.3. The arm whose addition makes a match exhaustive moves `logic` and `syntax` as any arm does.
+Rule FP-M5 (exhaustiveness transition is an api change): transitioning between `fp:match` and `fp:match:exhaustive` on the same Symbol surfaces as an `api` fingerprint change, whether or not the Symbol is exported, and moves neither `logic` nor `syntax` on its own. `extKind` is an api input of every Symbol and the logic input does not read it ([fingerprint.md](./fingerprint.md) §3.1, §4.1); see §11.3. The arm whose addition makes a match exhaustive moves `logic` and `syntax` as any arm does. Exhaustiveness can also flip with no edit to the Symbol, when a variant is added to or removed from the scrutinee's ADT elsewhere, and then `api` alone moves (FP8).
 
-Rule FP-M6 (arm reorder is not a logic change unless the language cares): if the language's semantics do not depend on arm order (Scala, Rust, Haskell all match first-to-last but the ADT variants are unordered per §3.4), then reordering arms that all match distinct variants MUST NOT change the logic fingerprint. Concretely: the plugin normalizes match arms by scrutinee-variant name before fingerprinting. Cases with wildcards or guards are left in source order (their reorder is semantically meaningful).
+Rule FP-M6 (arm reorder is not a logic change unless the language cares): if the language's semantics do not depend on arm order (Scala, Rust, Haskell all match first-to-last but the ADT variants are unordered per §3.4), then reordering arms that all match distinct variants MUST NOT change the logic fingerprint. Concretely: when every arm of a match names a distinct variant, with no guard and no wildcard, the plugin writes its `case` rules sorted by variant name; any other match's `case` rules stay in source order, since there the position of a wildcard or a guard decides which arm runs.
 
 ## 5. `fp:effect` — Effect systems
 
@@ -240,10 +245,10 @@ Rule FP-R4: this document adds no new central reservation ([extension-vocab.md](
 
 | Change | Fingerprint bucket | Notes |
 | --- | --- | --- |
-| Add a variant to an ADT, exported or not | api | Rule FP-A4 — the variants are the Symbol's `signature.outputs`, an api input ([fingerprint.md](./fingerprint.md) §3.1) |
+| Add a variant to an ADT, exported or not | api | Rules FP-A4 and FP-A5 — the ADT is kept, and the variants are its `signature.outputs`, an api input ([fingerprint.md](./fingerprint.md) §3.1) |
 | Rename a variant on an ADT | api | Same rule |
 | Change a variant's field shape (add/remove/rename field) | api | Same rule |
-| Add or remove a `match` arm | logic | [fingerprint.md](./fingerprint.md) §4.1 — `"match"` rule participates in logic |
+| Add or remove a `match` arm, or edit its pattern or guard | logic | Rule FP-M3 — each arm is a `case` rule, which the logic input reads ([fingerprint.md](./fingerprint.md) §4.1) |
 | Reorder match arms across distinct variants (no wildcards) | none | Rule FP-M6 — arms normalized before fingerprinting |
 | Transition `fp:match` ⇄ `fp:match:exhaustive` | api | Rule FP-M5 — `extKind` is an api input of every Symbol |
 | Wrap / unwrap a return value in `fp:effect:io` (etc.), on a public or a private Symbol | api | `extKind` is an api input of every Symbol, exported or not ([fingerprint.md](./fingerprint.md) §3.1) — the wrapper changes what callers see; concrete `effects[]` entries typically move alongside it, and move `logic` |
@@ -275,8 +280,8 @@ A Scala plugin and a Rust plugin coexisting in one monorepo falls under [multi-l
 | FP2 | Plugin emits `extKind: "fp:adt:xyz"` NOT covered by `provides.extKinds[]` or `provides.extKindPrefixes[]` | Extraction error per [extension-vocab.md](./extension-vocab.md) §6.3 |
 | FP3 | Same Symbol carries both `fp:adt:sum` and `fp:adt:product` | Extraction error per Rule FP-A1 |
 | FP4 | ADT declaration with 3 variants, plugin emits 1 Symbol for the ADT | `symbols[]` contains exactly 1 Symbol; no per-variant Symbols unless a variant has standalone logic |
-| FP5 | Add a variant to an exported `fp:adt` Symbol between two scans | api fingerprint on that Symbol changes |
-| FP6 | Add an arm to a match expression inside Symbol S | logic fingerprint of S changes |
+| FP5 | Add a variant to an `fp:adt` Symbol between two scans, exported or not | The Symbol is `dropped: false` in both scans (Rule FP-A5), and its api fingerprint changes |
+| FP6 | Add an arm to a match expression inside Symbol S | S's `rules[]` gains a `case` rule among that match's (Rule FP-M3), and its logic fingerprint changes |
 | FP7 | Reorder two match arms that match distinct variants, no wildcards | logic fingerprint of the enclosing Symbol is UNCHANGED (Rule FP-M6) |
 | FP8 | Transition `extKind: "fp:match"` → `"fp:match:exhaustive"` on the same private Symbol | api fingerprint changes; logic fingerprint does NOT change (Rule FP-M5) |
 | FP9 | Scala Symbol has `extKind: "fp:effect:io"` and calls `db.query` inside | `extKind` is `"fp:effect:io"` and `effects[]` contains a `db.write` entry with the shape from [ir-schema.md](./ir-schema.md) §9 (Rule FP-E3) |
@@ -300,7 +305,7 @@ Variants are structural, not behavioral: two ADTs with the same variant set are 
 
 ### 11.3 Why exhaustiveness transitions are api, not logic
 
-Exhaustiveness describes what the Symbol does with its inputs internally, which reads like a logic fact. It is written on `extKind`, though (FP-M3), and the api fingerprint reads `extKind` for every Symbol, exported or not ([fingerprint.md](./fingerprint.md) §3.1, A11): a classifier's name for a Symbol's role is read as part of its contract, so a function that becomes a React component or a route that becomes a plain function is never mistaken for a body edit. A plugin cannot exempt one family of values from that. The noise this costs is bounded: the extKind is set only where match is the Symbol's primary construct (FP-M3), and the arm that completes the match moves `logic` beside it, so the change reads as an API change with the logic change that caused it.
+Exhaustiveness describes what the Symbol does with its inputs internally, which reads like a logic fact. It is written on `extKind`, though (FP-M3), and the api fingerprint reads `extKind` for every Symbol, exported or not ([fingerprint.md](./fingerprint.md) §3.1, A11): a classifier's name for a Symbol's role is read as part of its contract, so a function that becomes a React component or a route that becomes a plain function is never mistaken for a body edit. A plugin cannot exempt one family of values from that. The noise this costs is bounded: the extKind is set only where match is the Symbol's primary construct (FP-M3), and the arm that completes the match moves `logic` beside it, so the change reads as an API change with the logic change that caused it. It can also flip when the scrutinee's ADT changes elsewhere, and then reads as an api change alone.
 
 ### 11.4 Why `fp:effect` lives on `extKind` and composes with concrete `effects[]` entries instead of replacing them
 

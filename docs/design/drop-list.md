@@ -25,7 +25,7 @@ drop means "removed from view", not "discarded". For transparency, symbol-level 
 |---|---|---|
 | A. File-level skip | Entire file | Never appears in symbols/dependencies (also excluded from stats.totalFiles) |
 | B. Symbol-level drop | Single Symbol | Retained with `dropped: true` + `dropReason`; fingerprint is all zeros |
-| C. Node-level filter | call / return / decorator inside a Symbol | Individually excluded from call/return/effect/rule; the Symbol itself remains |
+| C. Node-level filter | call / trivial return inside a Symbol | Individually excluded from calls, effects and rules; the Symbol itself remains. Decorators are never filtered (§5.6) |
 | D. Config/Plugin extension | Layered on top of all of A/B/C | Follows the evaluation order in §7 |
 
 ## 3. Category A: File-level skip
@@ -113,8 +113,8 @@ Excluded from the Markdown projection; shown only via `aburi explain <symbol>`.
 | Pattern | dropReason | Decided by |
 |---|---|---|
 | class with only field declarations, no methods or static blocks, no boundary decorator | `"pure DTO"` | the language plugin |
-| interface declaration | `"interface (data model)"` | the core |
-| type alias declaration | `"type alias"` | the core |
+| interface declaration, unless its `extKind` lies under `fp:adt:` | `"interface (data model)"` | the core |
+| type alias declaration, unless its `extKind` lies under `fp:adt:` | `"type alias"` | the core |
 | empty function/method (no body, or a body of `{}` beside no parameter default that holds a call or a rule), unless it is declared without one: an abstract member or a declaration under `declare` (`derivedBy` carrying `abstract-declaration` or `ambient-declaration`) | `"empty body"` | the core (no body); the language plugin (`{}`) |
 | re-export only (`export { X } from './y'`) | `"re-export"` | the core |
 | single-literal class (only `static` / `readonly` constant fields) | `"pure constants"` | the language plugin |
@@ -371,6 +371,7 @@ Properties the extraction pipeline must satisfy.
 | B1f | B1 and B1e's classes held by a binding (`export const Foo = class { x = 0; y = 0 }`) | the hint the declared class gets: `"pure DTO"`, `"pure constants"` |
 | B2 | `interface Foo { x: number }` | `dropped: true, dropReason: "interface (data model)"` |
 | B3 | `type Bar = string` | `dropped: true, dropReason: "type alias"` |
+| B3b | a `type` or `interface` candidate whose `extKind` is `fp:adt:sum`, and a `type` one whose `extKind` is `fp:match` | `dropped: false` for the first two: an algebraic data type's variants are its constructors and an api input ([`fp-extension-impl.md`](./fp-extension-impl.md) §3.4), and dropped, it would hash to the fixed fingerprint and no new variant would be reported. The third is `dropped: true, dropReason: "type alias"` |
 | B4 | `export { x } from './y'` | `dropped: true, dropReason: "re-export"` |
 | B5 | class with a boundary decorator (`@Controller`), even without methods | `dropped: false` |
 | B6 | a file whose top level is `i18n.init({ lng: "en" })`, with and without `suppress: ["i18n"]` | its `<module>` is `dropped: false` either way, with the call `i18n.init` without the suppression and none under it (§10.9) |

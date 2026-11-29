@@ -12,8 +12,8 @@ Invariance tests: [`packages/core/test/fingerprint/`](https://github.com/aburi-d
 
 | Axis | Changes when | Invariant under |
 |---|---|---|
-| `api` | Public signature / decorators / visibility / exception declarations change | Body implementation changes |
-| `logic` | The set of rules / effects changes | Local variable renames, method reordering, comments, added decoration calls |
+| `api` | Kind, extKind, short name, signature (declared throws included), visibility, decorators or export names change (§3.5) | Body implementation changes |
+| `logic` | The rules, effects or middleware change, or the order of rules, local effects or middleware (§4.4) | Local variable renames, method reordering, comments, added decoration calls, the order of propagated effects |
 | `syntax` | AST structure changes | Formatting-only changes, comments |
 
 Separating the three axes lets the Diff report distinguish "API change", "implementation logic change", and "an edit outside what `api` and `logic` read" (§4.6), which is not the same as "no change in behaviour".

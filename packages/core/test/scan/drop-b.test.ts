@@ -33,6 +33,16 @@ describe("decideSymbolDrop", () => {
       candidate({ kind: "function", bodyNode: BODY, derivedBy: ["export-keyword", "re-export"] }),
       "re-export",
     ],
+    [
+      "a type alias another `fp:` family names",
+      candidate({ kind: "type", extKind: "fp:match" }),
+      "type alias",
+    ],
+    [
+      "a re-exported ADT",
+      candidate({ kind: "type", extKind: "fp:adt:sum", derivedBy: ["re-export"] }),
+      "re-export",
+    ],
   ])("drops %s", (_label, symbol, reason) => {
     expect(decideSymbolDrop(symbol)).toBe(reason)
   })
@@ -64,6 +74,8 @@ describe("decideSymbolDrop", () => {
         derivedBy: ["class-method", "ambient-declaration"],
       }),
     ],
+    ["an ADT declared as a type", candidate({ kind: "type", extKind: "fp:adt:sum" })],
+    ["an ADT declared as an interface", candidate({ kind: "interface", extKind: "fp:adt:enum" })],
     [
       "an interface a boundary decorator marks as framework surface",
       candidate({

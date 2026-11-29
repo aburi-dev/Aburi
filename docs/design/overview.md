@@ -60,9 +60,9 @@ Full specification: [`slice-view.md`](./slice-view.md).
 | # | Stage | Produces |
 |---|---|---|
 | 1 | tree-sitter parse (plus LSP enrichment when available) | AST |
-| 2 | Drop list — file patterns skip whole files, and the core's and plugins' rules filter calls, trivial returns and decorators ([`drop-list.md`](./drop-list.md) §3, §5) | Filtered AST |
+| 2 | Drop list — the core's, plugins' and `config.suppress` rules filter calls and trivial returns ([`drop-list.md`](./drop-list.md) §5); file patterns ([`drop-list.md`](./drop-list.md) §3) skip whole files before stage 1 | Filtered AST |
 | 3 | Tag propagation — Boundary / Effect / Rule / DataModel / language extensions | Tagged nodes |
-| 4 | Symbol-level drop — interfaces, type aliases, pure DTOs, empty bodies and re-exports are kept with `dropped: true` and a zero fingerprint ([`drop-list.md`](./drop-list.md) §4); every other Symbol is kept, tagged or not | Symbols |
+| 4 | Symbol-level drop — the core's, framework plugins' and the language plugin's Category B rules ([`drop-list.md`](./drop-list.md) §4, §6.3) keep a Symbol with `dropped: true` and a zero fingerprint; no Symbol is dropped for being untagged | Symbols |
 | 5 | Normalize — callee whitespace, expression canonicalization, sort | Normalized symbols |
 | 6 | Call resolution — fill in `Symbol.calls[].resolved` | `CallEdge[]` |
 | 7 | Effect propagation — augment `Symbol.effects[]` along resolved edges | Propagated effects |

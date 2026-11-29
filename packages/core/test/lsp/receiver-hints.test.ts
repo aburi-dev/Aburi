@@ -25,6 +25,9 @@ function resolveWith(enrichment: EnrichmentResult) {
 const SUPER_FOO_SOURCE =
   "class Base {\n  foo() {}\n}\nclass Sub extends Base {\n  foo() {\n    super.foo()\n  }\n}"
 
+const MIXIN_FOO_SOURCE =
+  "class Base {\n  foo() {}\n}\nclass Svc extends Timestamped(Base) {\n  run() {\n    this.foo()\n  }\n}"
+
 const STATIC_FOO_SOURCE =
   "class F {\n  foo() {}\n  static foo() {}\n  static bar() {\n    this.foo()\n  }\n  baz() {\n    this.foo()\n  }\n}"
 
@@ -87,28 +90,36 @@ describe("receiver hints", () => {
     ])
   })
 
-  it("resolves `super.foo()` to the base member the hover names", async () => {
-    const enrichment = await enrich({
-      symbols: [
+  it.each<[string, "this" | "super", string, string, string]>([
+    ["`super.foo()`", "super", SUPER_FOO_SOURCE, "Sub", "foo"],
+    ["`this.foo()` in a class that extends a call", "this", MIXIN_FOO_SOURCE, "Svc", "run"],
+  ])(
+    "resolves %s to the base member the hover names",
+    async (_, receiver, source, owner, caller) => {
+      const symbols = [
         makeClassSymbol("src/a.ts", "Base", 1),
         makeMethodSymbol("src/a.ts", "Base", "foo", 2),
-        makeClassSymbol("src/a.ts", "Sub", 4),
-        makeMethodSymbol("src/a.ts", "Sub", "foo", 5, [{ target: "super.foo", line: 6 }]),
-      ],
-      fileContents: { "src/a.ts": SUPER_FOO_SOURCE },
-      serverFactory: hoverServer(() => ({ contents: "(method) Base.foo(): void" })),
-    })
+        makeClassSymbol("src/a.ts", owner, 4),
+        makeMethodSymbol("src/a.ts", owner, caller, 5, [{ target: `${receiver}.foo`, line: 6 }]),
+      ]
+      expect(resolveCallGraph({ symbols, importsByFile: new Map() }).edges).toEqual([])
 
-    expect(enrichment.receiverHints.get(makeCallSiteKey("src/a.ts", 6, "super.foo"))).toEqual({
-      kind: "super",
-      targetSymbolId: "ts:src/a.ts#Base.foo",
-    })
-    const result = resolveWith(enrichment)
-    expect(result.edges.map((e) => [e.from, e.to, e.confidence])).toEqual([
-      ["ts:src/a.ts#Sub.foo", "ts:src/a.ts#Base.foo", "high"],
-    ])
-    expect(result.diagnostics).toEqual([])
-  })
+      const enrichment = await enrich({
+        symbols,
+        fileContents: { "src/a.ts": source },
+        serverFactory: hoverServer(() => ({ contents: "(method) Base.foo(): void" })),
+      })
+
+      expect(
+        enrichment.receiverHints.get(makeCallSiteKey("src/a.ts", 6, `${receiver}.foo`)),
+      ).toEqual({ kind: receiver, targetSymbolId: "ts:src/a.ts#Base.foo" })
+      const result = resolveWith(enrichment)
+      expect(result.edges.map((e) => [e.from, e.to, e.confidence])).toEqual([
+        [`ts:src/a.ts#${owner}.${caller}`, "ts:src/a.ts#Base.foo", "high"],
+      ])
+      expect(result.diagnostics).toEqual([])
+    },
+  )
 
   it("resolves a `#`-private member, which keeps its `#` in the Symbol table", async () => {
     const enrichment = await enrich({
