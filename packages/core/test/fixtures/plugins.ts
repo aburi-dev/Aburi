@@ -14,6 +14,8 @@ import {
   type Config,
   type EffectPlugin,
   type ExtractionContext,
+  type FileComponent,
+  type FilePackage,
   type FrameworkPlugin,
   type ImportEdge,
   type LangManifest,
@@ -26,6 +28,7 @@ import {
   type PluginManifest,
   type SourceFile,
   type SymbolCandidate,
+  type VocabRegistry,
   type WalkContext,
 } from "@aburi/types"
 import { beforeEach, expect } from "vitest"
@@ -246,6 +249,7 @@ export function runPipeline(
     config,
     dropCFilter: buildDropCFilter(),
     component: null,
+    nearestPackage: null,
     treeReleaseFailures: [],
     log: silentLogger,
     ...overrides,
@@ -266,6 +270,9 @@ export interface OneSymbolFile {
   effects?: readonly EffectPlugin[]
   language?: Partial<LanguagePlugin>
   config?: Config
+  component?: FileComponent | null
+  nearestPackage?: FilePackage | null
+  registry?: VocabRegistry
 }
 
 /** The pipeline over a file declaring one candidate (`stubCandidate("Fn")` by default). */
@@ -282,6 +289,9 @@ export async function extractOneSymbol(file: OneSymbolFile = {}): Promise<Extrac
     frameworks: file.frameworks ?? [],
     effects: file.effects ?? [],
     config: file.config ?? {},
+    component: file.component ?? null,
+    nearestPackage: file.nearestPackage ?? null,
+    ...(file.registry === undefined ? {} : { registry: file.registry }),
   })
   return expectExtracted(result)
 }

@@ -26,6 +26,21 @@ Priorities are first-match-wins in the order listed above: a `useX` function
 that also returns JSX still classifies as `hook`, and a `<Ctx.Provider>`-shaped
 component classifies as `provider` rather than `component`.
 
+A component's own returns must hand back what React renders: an element or a
+fragment, an array of them, the `children` it is handed or `props.children`, a
+`createElement`, `cloneElement` or `createPortal` call through React (`React.`,
+`ReactDOM.`, or a name imported from `react` or `react-dom`), or what a function
+hands back that the body calls (`renderBody()`) or hands to `.map`, `.flatMap` or
+`useMemo` (`items.map((i) => <li />)`, `items.map(renderItem)`,
+`Children.map(children, (c) => …)`). The value is read as a provider's is (below),
+and a name through what the declarations and assignments of the function, and of
+the functions it was reached from, give it (`const content = <p />; return
+content`); a function called by name is one they declare. JSX elsewhere makes no
+component: `Format(v)` building an element it logs and returning `v.toFixed(2)`,
+`renderToStaticMarkup(<p />)`, an Open Graph `GET` returning
+`new ImageResponse(<div />)`, `document.createElement("div")` and a tree walker
+returning `node.children` have no role.
+
 A role read off a name is `high` only in a file that imports React, and
 `medium` elsewhere, which the report badges: `useCounter` is a Vue composable's
 name too, and `memo` or `createContext` can be any library's. A file imports
@@ -159,9 +174,9 @@ The plugin's `provides.frameworks: ["react"]` matches `@aburi/core`'s Component
 autodetect against a workspace `react` npm dependency. Adding
 `"@aburi/framework-react"` to `aburi.json`'s `frameworks` array wires it into
 the scan pipeline. `aburi init` writes it there (as `framework-react`) when it
-detects a React dependency, and with `--with-suggestions` adds a
-`// Suggested install: pnpm add -D @aburi/framework-react` comment while the
-package is not installed.
+detects a React dependency, and with `--with-suggestions` names
+`@aburi/framework-react` and the command that installs it while the package is
+not installed.
 
 ## See also
 

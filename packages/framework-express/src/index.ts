@@ -17,6 +17,7 @@ export {
   analyzeUseArguments,
   ERROR_MIDDLEWARE_ARITY,
   EXPRESS_MIDDLEWARE_METHOD,
+  type MountedArgument,
   REGULAR_HANDLER_ARITY,
   type UseArgumentShape,
 } from "./middleware"

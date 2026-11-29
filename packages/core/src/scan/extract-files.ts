@@ -36,6 +36,7 @@ export async function extractFiles(input: ExtractFilesInput): Promise<ExtractedF
     config: input.config,
     components: input.components,
     workspacePackages: input.workspacePackages,
+    packages: input.packages,
   }
   const collator = new ExtractionCollator(input.files, input.logger)
   const total = input.files.length

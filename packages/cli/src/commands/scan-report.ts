@@ -3,6 +3,7 @@ import type {
   SkippedFile,
   TreeReleaseFailure,
   UnnameableRoot,
+  UnreadLanguage,
   UnrepresentableFile,
   UnresolvedDeclaration,
 } from "@aburi/core"
@@ -38,6 +39,13 @@ export interface PluginNamedFramework {
   frameworkIds: readonly string[]
 }
 
+export interface UnmatchedFramework {
+  component: string
+  value: string
+  /** The loaded framework plugins, in config order, that classify none of the Component's files. */
+  leftOut: readonly string[]
+}
+
 export interface StrayPluginOptions {
   key: string
   /** The `frameworkHints` entry whose plugin the key names; null when it names no loaded plugin. */
@@ -61,6 +69,7 @@ export interface ScanReport {
   treeReleaseFailures: readonly TreeReleaseFailure[]
   lspEnrichment: LspEnrichmentStats | undefined
   lspWarnings: readonly string[]
+  unreadLanguages: readonly UnreadLanguage[]
   callResolutionLine: string
   unresolvedCalls: readonly UnresolvedCallDiagnostic[]
   configSource: string | null
@@ -74,6 +83,7 @@ export interface ScanReport {
   unnameableRoots: readonly UnnameableRoot[]
   fellBackToSingleComponent: boolean
   pluginNamedFrameworks: readonly PluginNamedFramework[]
+  unmatchedFrameworks: readonly UnmatchedFramework[]
   ignoredPublicApi: readonly IgnoredPublicApi[]
   unreadPackageManifests: readonly UnreadPackageManifest[]
   packagesInNoComponent: readonly PackageInNoComponent[]

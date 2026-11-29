@@ -4,6 +4,7 @@ import type {
   Component,
   Config,
   EffectPlugin,
+  FilePackage,
   FrameworkPlugin,
   LanguagePlugin,
   SourceFile,
@@ -11,7 +12,7 @@ import type {
 } from "@aburi/types"
 import type { WorkspacePackage } from "../component-manifest"
 import { CoreError, REPORT_BUG } from "../errors"
-import { buildComponentAttribution } from "./attribute"
+import { buildComponentPlacement, buildPackagePlacement } from "./attribute"
 import type { DiscoveredFile } from "./discover"
 import { buildDropCFilter } from "./drop-c"
 import { type ExtractionEvent, eventLogger } from "./extraction-events"
@@ -31,6 +32,8 @@ export interface ExtractionJob {
   readonly components: readonly Component[]
   /** Each workspace package's name, root and entry points. */
   readonly workspacePackages: readonly WorkspacePackage[]
+  /** What each `package.json` the scan walked records. */
+  readonly packages: readonly FilePackage[]
 }
 
 export interface ExtractionPlugins {
@@ -70,7 +73,8 @@ export interface FileExtractor {
 // parsed once for all of them.
 export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugins): FileExtractor {
   const router = buildLanguageRouter(plugins.languages)
-  const attribute = buildComponentAttribution(job.components)
+  const place = buildComponentPlacement(job.components)
+  const packageOf = buildPackagePlacement(job.packages)
   const dropCFilter = buildDropCFilter({
     pluginDropCallees: plugins.effects.flatMap((effect) => effect.dropCallees ?? []),
     ...(job.config.suppress === undefined ? {} : { suppress: job.config.suppress }),
@@ -121,7 +125,8 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
         registry: plugins.registry,
         config: job.config,
         dropCFilter,
-        component: attribute(sourceFile.path),
+        component: place(sourceFile.path),
+        nearestPackage: packageOf(sourceFile.path),
         log,
         treeReleaseFailures: released,
         vocab,

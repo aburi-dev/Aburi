@@ -70,6 +70,7 @@ describe("aburi init — the plugins it writes", () => {
     ["@trpc/client", "effects-trpc"],
     ["@trpc/react-query", "effects-trpc"],
     ["@trpc/next", "effects-trpc"],
+    ["@trpc/tanstack-react-query", "effects-trpc"],
   ])("writes the effects plugin for a dependency on %s, %s", async (dependency, plugin) => {
     const { report, config } = await initWithDependencies({ [dependency]: "^1.0.0" })
 
@@ -137,6 +138,9 @@ describe("aburi init — the plugins it writes", () => {
       "@aburi/framework-nestjs",
       "@aburi/effects-prisma",
     ])
+    expect(report.installCommand).toBe(
+      "npm install -D @aburi/lang-typescript @aburi/framework-nestjs @aburi/effects-prisma",
+    )
   })
 
   it("reports a framework it has no plugin for instead of writing a ref nothing resolves", async () => {

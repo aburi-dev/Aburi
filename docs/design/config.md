@@ -192,6 +192,26 @@ Examples:
 A bare name is therefore *only* resolvable under the `@aburi` scope. Third-party plugins
 must be listed by their full package name.
 
+A specifier from rule 2 or 3 that names a package, not a `file:` URL, is looked for where the
+workspace's own modules would find it: the `node_modules` of the workspace root and of each
+directory above it, up to the first that has a directory of the package's name, which is where
+Node's own walk stops. When that directory holds a `package.json`, the plugin is imported from it,
+resolved as Node's `import` resolves it: through its `exports` with the conditions Node's `import`
+matches (`node`, `import`, `module-sync`, and any `--conditions` given on Node's command line or in
+`NODE_OPTIONS`), else its `main`. Only when the walk finds no such directory, or one with no
+`package.json` (what an interrupted or pruned install leaves), is the plugin imported from where
+the CLI is installed — what a CLI run by `pnpm dlx` or installed globally finds the plugins
+installed beside it with. So a CLI run from anywhere loads the plugin the project pinned, and the
+config means the same under every way of running it. A package the workspace holds but that cannot
+be imported fails there (exit 3) with the reason — an `exports` map with no entry for the
+specifier, an entry file that is not there, a module it imports that is not installed — because
+the install the project pinned is the one to fix. Neither having it fails the same way, naming
+both places; a package the CLI holds that fails to import gives the import's own reason.
+
+The walk reads `node_modules` alone, so a workspace root that is itself the plugin's package is
+not found by its own name, as Node's self-reference would find it: name its entry by path
+(`./dist/index.js`) instead.
+
 ### 5.3 Meaning of Array Order
 
 | Array | Meaning of order |
@@ -247,16 +267,27 @@ When not specified explicitly, the core Component autodetect infers them from `p
 
 Each field has the same shape as [`ir-schema.md`](./ir-schema.md) §4. **However, `languages` and `name` may be omitted on the config side.** Autodetect fills in neither: an omitted `name` is the entry's `id`, and an omitted or empty `languages` is `["ts"]`. In the schema, both are required on the IR Component; the config Component is lenient.
 
-A `publicApi` entry is carried into the IR as written, in NFC, so one the IR schema refuses is refused here, with exit 2 naming the component, before anything is scanned: an entry holding a backslash, which this schema admits and the IR's does not. A root the IR cannot record is refused the same way.
+A `publicApi` entry is carried into the IR as written, in NFC, so one the IR schema refuses is refused here, with exit 2 naming the component, before anything is scanned: an entry holding a backslash, which this schema admits and the IR's does not. A root the IR cannot record is refused the same way. The list's order and repeats are not carried: the IR holds its entries sorted, each once ([`ir-schema.md`](./ir-schema.md) §1), so reordering it, or naming an entry twice, changes nothing a diff can see.
 
 `frameworks` holds framework ids (`nestjs`, what a plugin's `provides.frameworks[]` or the
 detector names), not plugin names. A value that is a plugin's own name (`framework-nestjs`),
 of a loaded plugin or a first-party one, is kept as written and reported on stderr with the
 id that plugin provides, or with the advice to remove it when that plugin provides none: the
-schema admits it, since a framework hint's name is an id that may carry a hyphen. Nothing
-else is checked. A value in neither set, such as a typo or an id no loaded plugin provides,
-passes silently into the IR, because the detector itself records ids no plugin provides
-(`vue`, `fastify`), so silence is not confirmation.
+schema admits it, since a framework hint's name is an id that may carry a hyphen.
+
+A non-empty list also decides which framework plugins read the Component's files
+(lang-plugin.md §5.2.1). A plugin is left out when every framework it provides is one the
+detector records, none of them is in the list or implied by a value that is (`nextjs` implies
+`react`), and the list does not name the plugin itself. A plugin providing no framework, or any
+id the detector never records, and every `frameworkHints` entry, still read every file. Leaving
+`frameworks` out, or empty, leaves every configured plugin on. Under a `package.json` nested below
+a root of the Component, the frameworks that manifest's dependencies name decide instead.
+
+A value that the detector never records, no loaded plugin provides and no plugin is named, such as
+a typo (`reactjs`) or a package's name (`next`), is kept in the IR as written, since a list may
+describe frameworks no plugin reads. But in a non-empty list such a value switches off the plugin
+of the framework it was meant to name, so where the list leaves a loaded plugin out, stderr names
+the value and every plugin the list leaves out.
 
 ### 6.1 Merge Rules
 
@@ -547,7 +578,7 @@ classifies, to the first-party plugin for it (§13).
 | `@prisma/client` | `effects-prisma` |
 | `drizzle-orm` | `effects-drizzle` |
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |
-| `@trpc/client`, `@trpc/react-query`, `@trpc/next` | `effects-trpc` |
+| `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query` | `effects-trpc` |
 
 Each names a package an effects plugin's import gate reads, so a plugin is written where the manifests declare a library it classifies: a NestJS service that depends on neither an event emitter nor `@nestjs/cqrs` gets no `effects-nest`. A declared dependency is not a call, so a library a root `devDependencies` entry or a test alone names still gets its plugin. The other modules `effects-prisma`'s gate reads, a driver adapter, a client extension and a generated client, are installed beside `@prisma/client`, so they need no entry of their own. The components it writes are the whole set from then on (§6.1), so a package added later is in none until it is added to them.
 
@@ -581,8 +612,11 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C20 | `languages: ["ts"]`, or `frameworks: ["nestjs"]` | Exit 2 before any plugin is imported, naming `lang-typescript` or `framework-nestjs` |
 | C21 | `components: [{ …, "frameworks": ["framework-nestjs"] }]` | Exit 0; stderr names the component and suggests `nestjs`; the IR carries `framework-nestjs` |
 | C21a | `components: [{ …, "frameworks": ["lang-typescript"] }]`, a plugin that provides no framework | Exit 0; stderr says to remove it or write the component's framework id |
+| C21b | `frameworks: ["framework-next", "framework-react"]` and `components: [{ …, "frameworks": ["reactjs"] }]`, or `["next"]`; the same with `["react", "graphql"]` | Exit 0; stderr names the value and both plugins, in config order; for the third, `graphql` and `framework-next` alone |
+| C21c | The same plugins and `["nextjs", "vue"]`; `framework-react` alone and `["react", "graphql"]`; a `frameworkHints` entry `acme-rpc` and `["react", "acme-rpc"]` | Exit 0, and stderr says nothing of the list |
 | C22 | A config that opens with one byte order mark (U+FEFF) | Loads as without it; a key named twice is reported at the column an editor shows. Two of them, or one after the first character, is `config-parse-failed` naming `InvalidSymbol` and its offset |
 | C23 | `components: [{ …, "publicApi": ["src\\index.ts"] }]` | Exit 2 naming the component and the entry |
+| C23a | `components: [{ …, "publicApi": ["src/z/**", "src/a/**", "src/z/**"] }]` | The IR's Component holds `["src/a/**", "src/z/**"]`; a diff against the same config with the list as `["src/a/**", "src/z/**"]` reports no Component change |
 | C24 | `testFiles` omitted, over `src/a.test.ts`, `src/__tests__/b.ts`, `test/c.ts`, `tools/.harness/test/d.ts` and `src/testing.ts` | Every Symbol of the first four carries `inTestFile: true`; the last file's carry no key |
 | C25 | `testFiles: ["src/order.ts"]` | Only that file's Symbols carry the key: the default list no longer applies |
 | C25a | `testFiles: ["...", "src/order.ts"]`, the two in either order, and `testFiles: ["...", "!tools"]` | The first marks every file C24 marks and `src/order.ts`; the second marks those of C24 but `tools/.harness/test/d.ts` |
@@ -591,6 +625,9 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C27 | `testFiles: ["test", "src/__mocks__/"]` | The Symbols of `test/helpers.ts` and `src/__mocks__/db.ts` carry the key; those of `tools/test/run.ts` do not, as neither pattern starts with `**/` |
 | C28 | `testFiles: ["**/test/**", "!tools"]`, and `testFiles: ["!tools/**"]` | The first marks `test/helpers.ts` and not `tools/test/run.ts`; the second marks no file |
 | C29 | C24 with a plugin that drops the Symbol of `src/a.test.ts` | That Symbol carries `dropped: true` and `inTestFile: true` |
+| C30 | `effects: ["@myorg/aburi-x"]` with the package in the `node_modules` of the workspace root, or of a directory above it, and not beside the CLI; `effects: ["effects-prisma"]` with a copy in each, with none in the workspace or only a directory with no `package.json`, with a workspace copy whose `exports` has no `.` entry, whose `exports` target or `main` (and no `index.js`) is not there, or whose module imports a package not installed; `effects: ["@myorg/aburi-missing"]` with neither; `effects: ["@aburi/schema/aburi.no-such-plugin.json"]`, a module the CLI's copy of the package does not have | The workspace's plugin loads; the workspace's copy; the CLI's; exit 3 with the reason, naming the workspace's copy; exit 3 naming the workspace root and the CLI's location; exit 3 with the import's own reason, naming neither |
+| C31 | `aburi diff main..HEAD` whose head config names a package only the head's `node_modules` holds | The base scan loads it from there |
+| C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
 
 ## 14.1 Config Schema Compatibility Policy
 

@@ -4,6 +4,9 @@ export type { ImportBinding }
 
 export const DEFAULT_EXPORT_NAME = "default"
 
+// TypeScript's own name for the value `export =` makes the module: no identifier can spell it.
+export const EXPORT_ASSIGNMENT_NAME = "export="
+
 export function splitAliasedImportName(raw: string): ImportBinding {
   const marker = " as "
   const idx = raw.indexOf(marker)
@@ -21,6 +24,10 @@ export function importBindsLocal(edge: ImportEdge, local: string): boolean {
   if (edge.dynamic) return false
   if (edge.symbols === "*") return edge.namespaceBinding === local
   return edge.symbols.some((raw) => splitAliasedImportName(raw).local === local)
+}
+
+export function reexportsAny(edge: ImportEdge): boolean {
+  return edge.reexportsAll === true || (edge.reexports?.length ?? 0) > 0
 }
 
 export interface DecoratorReference {

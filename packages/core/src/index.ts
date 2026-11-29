@@ -23,6 +23,7 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  DETECTED_FRAMEWORKS,
   type IgnoredPublicApiReason,
   NPM_MANIFEST,
   readWorkspacePackages,
@@ -83,6 +84,7 @@ export {
   DEFAULT_EXPORT_NAME,
   type DecoratorReference,
   decoratorReference,
+  EXPORT_ASSIGNMENT_NAME,
   type ImportBinding,
   splitAliasedImportName,
 } from "./import-edge"
@@ -117,6 +119,7 @@ export {
   buildComponentAttribution,
   type ComponentAttribution,
 } from "./scan/attribute"
+export { isRuledOut, recordedFrameworks } from "./scan/classify-symbol"
 export {
   type CollidingFile,
   DEFAULT_MAX_FILE_SIZE_BYTES,
@@ -125,6 +128,7 @@ export {
   type DiscoverResult,
   discoverFiles,
   type SkippedFile,
+  type UnclaimedFile,
   type UnnameableFile,
   type UnrepresentableFile,
 } from "./scan/discover"
@@ -182,6 +186,7 @@ export {
   type ParseTimeoutEvent,
   startParseDeadline,
 } from "./scan/timeout"
+export type { UnreadLanguage } from "./scan/unread-languages"
 export { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./scan/vocab"
 export {
   type DecodedLiteral,
@@ -213,6 +218,7 @@ export { computeWeaklyConnectedComponents } from "./wcc"
 export {
   type DetectManagersOptions,
   type DetectManagersResult,
+  detectJsPackageManagerTool,
   detectManagers,
   type UnnameableRoot,
   type UnresolvedDeclaration,

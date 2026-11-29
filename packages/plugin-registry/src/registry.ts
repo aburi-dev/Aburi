@@ -127,6 +127,7 @@ export class VocabRegistry implements VocabRegistryContract {
   readonly #languages = new Map<string, PluginManifest>()
   // Two plugins may both declare that an export never returns: neither owns the module.
   readonly #exitCalls = new Map<string, Set<string>>()
+  readonly #hints = new Set<string>()
 
   register(manifest: PluginManifest): void {
     this.#register(manifest, null)
@@ -134,6 +135,7 @@ export class VocabRegistry implements VocabRegistryContract {
 
   registerHint(manifest: PluginManifest): void {
     this.#register(manifest, HINT_NAMESPACE)
+    this.#hints.add(manifest.name)
   }
 
   #register(manifest: PluginManifest, granted: string | null): void {
@@ -343,6 +345,10 @@ export class VocabRegistry implements VocabRegistryContract {
 
   listFrameworks(): FrameworkVocab[] {
     return [...this.#frameworks.values()]
+  }
+
+  isHint(pluginName: string): boolean {
+    return this.#hints.has(pluginName)
   }
 
   listPlugins(): PluginManifest[] {

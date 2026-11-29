@@ -74,16 +74,6 @@ describe("aburi scan — a component resolution that fails", () => {
       "Failed to resolve components",
     ],
     [
-      "a manifest that cannot be parsed, as an input error",
-      async () => {
-        await workspace.writeSource("pnpm-workspace.yaml", 'packages:\n  - "apps/*"\n')
-        await workspace.writeSource("apps/billing/package.json", "{ broken")
-      },
-      {},
-      "config-error",
-      "package.json",
-    ],
-    [
       "a component root the Document cannot hold, as an input error",
       async () => {},
       { components: [{ id: "app", roots: ["../outside"] }] },

@@ -1,6 +1,12 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { frameworkEntries, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import {
+  type ComponentOverrides,
+  component,
+  frameworkEntries,
+  symbolNamed,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { reactFrameworkPlugin } from "../src/index"
 
@@ -136,6 +142,130 @@ describe("scan — React source shapes across .tsx and .jsx files", () => {
       Gate: "framework:react:component",
       Badge: "framework:react:component",
     })
+  })
+})
+
+describe("scan — what a component returns", () => {
+  it("gives the component role to a capitalised function that returns an element, and not to one that only builds one", async () => {
+    await workspace.writeSource(
+      "src/format.tsx",
+      [
+        'import { renderToStaticMarkup } from "react-dom/server"',
+        'import { ImageResponse } from "next/og"',
+        "export function Format(value: number): string {",
+        "  const preview = <span>{value}</span>",
+        "  console.debug(preview)",
+        "  return value.toFixed(2)",
+        "}",
+        "export function RenderEmail(name: string): string {",
+        "  return renderToStaticMarkup(<p>Hello {name}</p>)",
+        "}",
+        "export async function GET() { return new ImageResponse(<div>Hello</div>) }",
+        "export function Greeting({ name }: { name: string }) { return <p>Hello {name}</p> }",
+        "export function List({ items }: { items: string[] }) { return items.map((i) => <li key={i}>{i}</li>) }",
+        "export function Slot({ children }: { children: React.ReactNode }) { return children }",
+        "export function MapRef({ items }: { items: string[] }) { const renderItem = (i: string) => <li>{i}</li>; return items.map(renderItem) }",
+        "export function RenderFn() { const renderBody = () => <p />; return renderBody() }",
+        'export function Spinner() { return document.createElement("div") }',
+        "export function Kids(node: { children: unknown[] }) { return node.children }",
+      ].join("\n"),
+    )
+
+    const { ir } = await scanWith(workspace.root, {
+      languages: [langTypescriptPlugin],
+      frameworks: [reactFrameworkPlugin],
+    })
+
+    expect(Object.fromEntries(ir.symbols.map((symbol) => [symbol.name, symbol.extKind]))).toEqual({
+      Format: null,
+      RenderEmail: null,
+      GET: null,
+      Greeting: "framework:react:component",
+      List: "framework:react:component",
+      Slot: "framework:react:component",
+      MapRef: "framework:react:component",
+      RenderFn: "framework:react:component",
+      Spinner: null,
+      Kids: null,
+    })
+  })
+})
+
+describe("scan — the frameworks of a file's Component", () => {
+  it("leaves the code of a Component that records frameworks, React not among them, alone", async () => {
+    await workspace.writeSource(
+      "apps/api/src/db.ts",
+      [
+        "export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> { return fn() }",
+        "export function useDatabase(url: string) { return { url } }",
+      ].join("\n"),
+    )
+    await workspace.writeSource(
+      "apps/web/src/Button.tsx",
+      "export function Button() { return <button /> }\nexport function useToggle() { return true }\n",
+    )
+    await workspace.writeSource(
+      "scripts/useEnv.ts",
+      "export function useEnv() { return process.env }\n",
+    )
+
+    const { ir } = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [reactFrameworkPlugin] },
+      {},
+      {
+        components: [
+          component({ id: "api", name: "api", frameworks: ["express"] }),
+          component({ id: "web", name: "web", frameworks: ["react"] }),
+        ],
+      },
+    )
+
+    expect(Object.fromEntries(ir.symbols.map((symbol) => [symbol.name, symbol.extKind]))).toEqual({
+      withTransaction: null,
+      useDatabase: null,
+      Button: "framework:react:component",
+      useToggle: "framework:react:hook",
+      useEnv: "framework:react:hook",
+    })
+  })
+})
+
+describe("scan — the frameworks the evidence for a file records", () => {
+  it.each<[string, Record<string, string>, ComponentOverrides, Record<string, string | null>]>([
+    [
+      "a package below the Component's root, which no workspace lists",
+      {
+        "package.json": JSON.stringify({ dependencies: { express: "^5", mongoose: "^8" } }),
+        "client/package.json": JSON.stringify({ dependencies: { react: "^19" } }),
+        "client/src/App.jsx":
+          "export function App() { return <main /> }\nexport function useThing() { return useState(0) }\n",
+      },
+      { id: "root", name: "root", roots: ["."], frameworks: ["express"] },
+      { App: "framework:react:component", useThing: "framework:react:hook" },
+    ],
+    [
+      "a Component recording Next.js alone",
+      {
+        "apps/web/components/Button.tsx":
+          "export function Button() { return <button /> }\nexport function useToggle() { return useState(false) }\n",
+      },
+      { id: "web", name: "web", roots: ["apps/web"], frameworks: ["nextjs"] },
+      { Button: "framework:react:component", useToggle: "framework:react:hook" },
+    ],
+  ])("classifies React code of %s", async (_label, files, overrides, expected) => {
+    for (const [path, source] of Object.entries(files)) await workspace.writeSource(path, source)
+
+    const { ir } = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [reactFrameworkPlugin] },
+      {},
+      { components: [component(overrides)] },
+    )
+
+    expect(Object.fromEntries(ir.symbols.map((symbol) => [symbol.name, symbol.extKind]))).toEqual(
+      expected,
+    )
   })
 })
 
