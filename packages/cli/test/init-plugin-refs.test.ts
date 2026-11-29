@@ -138,6 +138,9 @@ describe("aburi init — the plugins it writes", () => {
       "@aburi/framework-nestjs",
       "@aburi/effects-prisma",
     ])
+    expect(report.installCommand).toBe(
+      "npm install -D @aburi/lang-typescript @aburi/framework-nestjs @aburi/effects-prisma",
+    )
   })
 
   it("reports a framework it has no plugin for instead of writing a ref nothing resolves", async () => {
