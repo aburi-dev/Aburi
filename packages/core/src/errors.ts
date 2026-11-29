@@ -10,6 +10,7 @@ export type CoreErrorCode =
   | "integrity-violation"
   | "workspace-root-not-found"
   | "workspace-manifest-malformed"
+  | "workspace-manifest-unreadable"
   | "workspace-root-outside"
   | "workspace-git-file-refused"
   | "language-routing-collision"

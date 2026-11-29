@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import { errorFrom } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { CoreError, detectManagers, type UnresolvedDeclaration } from "../src/index"
@@ -106,5 +107,52 @@ describe("a packages field that is not a list of patterns", () => {
     expect(error.code).toBe("workspace-manifest-malformed")
     expect(error.message).toContain(fault)
     expect(error.message).toContain(file)
+  })
+})
+
+describe("a pnpm-workspace.yaml that holds no mapping", () => {
+  it.each([
+    ["a list", "- tools/*\n"],
+    ["a string", "tools/*\n"],
+  ])("refuses one that holds %s, as pnpm does", async (shape, content) => {
+    await tree.writeSource("pnpm-workspace.yaml", content)
+
+    const error = await errorFrom(CoreError, () => detectManagers(tree.root))
+
+    expect(error.code).toBe("workspace-manifest-malformed")
+    expect(error.message).toContain(`must be a mapping of settings, but it is ${shape}`)
+  })
+
+  it("reads an empty one as declaring no package, as pnpm does", async () => {
+    await tree.writeSource("pnpm-workspace.yaml", "")
+
+    expect(await unresolved()).toEqual([])
+  })
+})
+
+describe("a manager manifest the filesystem will not hand over", () => {
+  it.each(["pnpm-workspace.yaml", "package.json"])("refuses %s as unreadable", async (file) => {
+    await tree.mkdir(file)
+
+    const error = await errorFrom(CoreError, () => detectManagers(tree.root))
+
+    expect([error.code, error.value]).toEqual([
+      "workspace-manifest-unreadable",
+      join(tree.root, file),
+    ])
+    expect(error.message).toContain(" could not be read: EISDIR")
+  })
+})
+
+describe("a pnpm-workspace.yaml that does not parse", () => {
+  it("names the file and the parser's reason, with its line and column", async () => {
+    await tree.writeSource("pnpm-workspace.yaml", "packages:\n  - [packages/*\n")
+
+    const error = await errorFrom(CoreError, () => detectManagers(tree.root))
+
+    expect(error.code).toBe("workspace-manifest-malformed")
+    expect(error.message).toMatch(
+      /^Failed to parse pnpm-workspace\.yaml at .*pnpm-workspace\.yaml: \S.* at line 3, column 1$/,
+    )
   })
 })

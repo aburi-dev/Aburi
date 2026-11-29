@@ -37,6 +37,22 @@ describe("checkIRIntegrity — ordering", () => {
       "components[]",
     ],
     [
+      "a Component's publicApi by value",
+      () =>
+        makeIR({
+          components: [component({ id: "a", name: "a", publicApi: ["src/z/**", "src/a/**"] })],
+        }),
+      "components[id=a].publicApi[]",
+    ],
+    [
+      "a Component's publicApi naming one value twice",
+      () =>
+        makeIR({
+          components: [component({ id: "a", name: "a", publicApi: ["src/a/**", "src/a/**"] })],
+        }),
+      "components[id=a].publicApi[]",
+    ],
+    [
       "symbols[] by id",
       () => makeIR({ symbols: [makeSymbol("ts:src/a.ts#z"), makeSymbol("ts:src/a.ts#a")] }),
       "symbols[]",
@@ -105,7 +121,7 @@ describe("checkIRIntegrity — ordering", () => {
     expect(orderViolations(build()).map((v) => v.subject)).toEqual([subject])
   })
 
-  it("names the first pair out of order, by value or by line", () => {
+  it("names the first pair out of order, by value or by line, or the value a list holds twice", () => {
     const byId = makeIR({ symbols: [makeSymbol("ts:src/a.ts#z"), makeSymbol("ts:src/a.ts#a")] })
     expect(orderViolations(byId)[0]?.message).toBe(
       'symbols[] not sorted: "ts:src/a.ts#z" precedes "ts:src/a.ts#a"',
@@ -114,6 +130,12 @@ describe("checkIRIntegrity — ordering", () => {
       rules: [rule({ type: "guard", line: 5 }), rule({ type: "throw", line: 2 })],
     })
     expect(orderViolations(byLine)[0]?.message).toContain("line 5 precedes 2")
+    const repeated = makeIR({
+      components: [component({ id: "a", name: "a", publicApi: ["src/a/**", "src/a/**"] })],
+    })
+    expect(orderViolations(repeated)[0]?.message).toBe(
+      'components[id=a].publicApi[] not sorted: "src/a/**" appears twice',
+    )
   })
 
   it("reports a collection once, however many of its pairs are out of order", () => {
