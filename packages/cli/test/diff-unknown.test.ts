@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import { useScratchWorkspace } from "@aburi/test-support"
 import type { DiffResult, SkippedFile } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { EXIT } from "../src"
+import { EVERY_CHANGE, EXIT } from "../src"
 import { diffDocuments, documentWith, symbolFor } from "./ir-documents"
 
 const workspace = useScratchWorkspace("diff-unknown")
@@ -35,7 +35,7 @@ describe("aburi diff — a file the head scan never read", () => {
         clause: { token: "unknown", threshold: null },
         observed: 2,
         symbols: [ALSO_GONE.id, GONE.id],
-        scope: "all",
+        scope: EVERY_CHANGE,
       },
     ],
     ["unknown:>2", null],

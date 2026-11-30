@@ -38,7 +38,8 @@ inputs:
   fail-on-scope:
     description: >-
       Value passed to `aburi diff --fail-on-scope`: `all`, or `non-test` to leave the Symbols of
-      the files the config's `testFiles` names out of the `fail-on` gate. Empty passes no flag,
+      the files the config's `testFiles` names out of the `fail-on` gate, `exported` to count only
+      the Symbols their modules export, or `non-test,exported` for both. Empty passes no flag,
       which counts all of them.
     required: false
     default: ""

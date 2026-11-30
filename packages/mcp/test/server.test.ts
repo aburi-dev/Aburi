@@ -574,6 +574,13 @@ process.stdout.write("1 kept · 0 dropped · 1 files\\ncalls 0\\n→ " + join(ou
       { refspec: "HEAD..HEAD", failOnScope: "non-test" },
       ["--fail-on-scope", "non-test"],
     ],
+    [
+      "a failOnScope of both narrowings",
+      {},
+      "diff",
+      { refspec: "HEAD..HEAD", failOnScope: "non-test,exported" },
+      ["--fail-on-scope", "non-test,exported"],
+    ],
   ])("passes %s on to the run", async (_, options, tool, args, passed) => {
     await writeRepository(workspace)
     await installWorkspaceCli(workspace, ECHOING_CLI)
