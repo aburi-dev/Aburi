@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { PackageEntryFields } from "../../src/component-manifest"
-import { packageEntryPaths } from "../../src/scan/package-entry"
+import { builtOutputGuesses, packageEntryPaths } from "../../src/scan/package-entry"
 
 const ROOT = "packages/kit"
 
@@ -146,5 +146,45 @@ describe("the files an import of a workspace package by its name can load", () =
     ["a name with no package", "#kit", { exports: "./src/index.ts" }],
   ])("reads nothing for %s", (_label, specifier, entry) => {
     expect(pathsOf(specifier, entry)).toEqual([])
+  })
+})
+
+describe("where the sources of a package's built output are commonly kept", () => {
+  it.each<[string, string, string, string[]]>([
+    [
+      "an output directory, replaced by `src` and then by the package's own, the extension left out",
+      ROOT,
+      `${ROOT}/dist/index.mjs`,
+      [`${ROOT}/src/index`, `${ROOT}/index`],
+    ],
+    [
+      "a declaration file",
+      ROOT,
+      `${ROOT}/build/types/index.d.mts`,
+      [`${ROOT}/src/types/index`, `${ROOT}/src/index`, `${ROOT}/types/index`, `${ROOT}/index`],
+    ],
+    [
+      "a format directory under the output directory, kept and then left out",
+      ROOT,
+      `${ROOT}/lib/esm/sort/index.js`,
+      [
+        `${ROOT}/src/esm/sort/index`,
+        `${ROOT}/src/sort/index`,
+        `${ROOT}/esm/sort/index`,
+        `${ROOT}/sort/index`,
+      ],
+    ],
+    ["a package at the workspace root", ".", "out/cli.cjs", ["src/cli", "cli"]],
+  ])("reads %s", (_case, root, output, guesses) => {
+    expect(builtOutputGuesses(root, output)).toEqual(guesses)
+  })
+
+  it.each<[string, string]>([
+    ["a file outside an output directory", `${ROOT}/src/index.js`],
+    ["an output directory itself", `${ROOT}/dist`],
+    ["a file no build emits as JavaScript", `${ROOT}/dist/styles.css`],
+    ["a file outside the package", "packages/other/dist/index.js"],
+  ])("guesses nothing for %s", (_case, output) => {
+    expect(builtOutputGuesses(ROOT, output)).toEqual([])
   })
 })

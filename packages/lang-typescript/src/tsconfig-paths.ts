@@ -18,18 +18,27 @@ interface Declared<T> {
   readonly dir: string
 }
 
-interface CompilerPaths {
+interface CompilerOptions {
   baseUrl?: Declared<string>
   paths?: Declared<readonly PathPattern[]>
+  outDir?: Declared<string>
+  declarationDir?: Declared<string>
+  rootDir?: Declared<string>
 }
+
+/** The `compilerOptions` that say where `tsc` writes a source's output. */
+const LAYOUT_OPTIONS = ["outDir", "declarationDir", "rootDir"] as const
+
+type LayoutOption = (typeof LAYOUT_OPTIONS)[number]
 
 interface RawConfig {
   readonly extends: readonly string[]
   readonly baseUrl: string | undefined
   readonly paths: readonly PathPattern[] | undefined
+  readonly layout: Readonly<Partial<Record<LayoutOption, string>>>
 }
 
-const UNUSABLE: RawConfig = { extends: [], baseUrl: undefined, paths: undefined }
+const UNUSABLE: RawConfig = { extends: [], baseUrl: undefined, paths: undefined, layout: {} }
 
 type PathPattern =
   | { readonly kind: "exact"; readonly key: string; readonly substitutions: readonly string[] }
@@ -46,6 +55,13 @@ interface PathMapping {
   readonly paths: { readonly base: string; readonly patterns: readonly PathPattern[] } | null
 }
 
+/** Where `tsc` writes its output under a config, all absolute; null where it does not say. */
+interface OutputLayout {
+  readonly rootDir: string
+  readonly outDir: string | null
+  readonly declarationDir: string | null
+}
+
 interface ConfigReader {
   /** The config at `path` in the workspace, or null where there is none. */
   read(path: string): Promise<RawConfig | null>
@@ -57,18 +73,25 @@ interface ConfigReader {
 
 type Resolve = ImportResolver["resolve"]
 
+interface OpenedResolver {
+  readonly resolve: Resolve
+  readonly sourcesOf: (output: string) => Promise<readonly string[]>
+}
+
 export function createTsconfigResolver(ctx: ImportResolverContext): ImportResolver {
-  let opened: Promise<Resolve> | undefined
+  let opened: Promise<OpenedResolver> | undefined
+  const open = () => {
+    opened ??= openResolver(ctx)
+    return opened
+  }
   return {
-    resolve(specifier, fromFile) {
-      opened ??= openResolver(ctx)
-      return opened.then((resolve) => resolve(specifier, fromFile))
-    },
+    resolve: (specifier, fromFile) => open().then((ready) => ready.resolve(specifier, fromFile)),
+    sourcesOf: (output) => open().then((ready) => ready.sourcesOf(output)),
   }
 }
 
 // The roots are compared with paths whose links are followed, so their own are followed first.
-async function openResolver(ctx: ImportResolverContext): Promise<Resolve> {
+async function openResolver(ctx: ImportResolverContext): Promise<OpenedResolver> {
   const warned = new Set<string>()
   const warn = (message: string): void => {
     if (warned.has(message)) return
@@ -80,7 +103,9 @@ async function openResolver(ctx: ImportResolverContext): Promise<Resolve> {
   const installedRoot = ctx.installedRoot === undefined ? null : await realRoot(ctx.installedRoot)
   const reader = new ConfigFiles(root, installedRoot, ctx.log, warn)
   const scopes = new AsyncMemo<string, string | null>()
+  const options = new AsyncMemo<string, CompilerOptions>()
   const mappings = new AsyncMemo<string, PathMapping>()
+  const layouts = new AsyncMemo<string, OutputLayout>()
 
   const nearestConfig = (directory: string): Promise<string | null> =>
     scopes.get(directory, async () => {
@@ -92,19 +117,35 @@ async function openResolver(ctx: ImportResolverContext): Promise<Resolve> {
       return directory === root || !isInside(root, parent) ? null : nearestConfig(parent)
     })
 
+  const optionsOf = (configPath: string): Promise<CompilerOptions> =>
+    options.get(configPath, () => compilerOptions(configPath, [], reader))
   const mappingOf = (configPath: string): Promise<PathMapping> =>
     mappings.get(configPath, async () =>
-      buildMapping(await compilerPaths(configPath, [], reader), dirname(configPath)),
+      buildMapping(await optionsOf(configPath), dirname(configPath)),
     )
+  const layoutOf = (configPath: string): Promise<OutputLayout> =>
+    layouts.get(configPath, async () =>
+      buildLayout(await optionsOf(configPath), dirname(configPath)),
+    )
+  const inWorkspace = (paths: readonly string[]): string[] =>
+    paths.filter((path) => isInside(root, path)).map((path) => posixRelative(root, path))
 
-  return async (specifier, fromFile) => {
-    const directory = dirname(join(root, fromFile))
-    if (!isInside(root, directory)) return []
-    const configPath = await nearestConfig(directory)
-    if (configPath === null) return []
-    return mappedPaths(await mappingOf(configPath), specifier)
-      .filter((path) => isInside(root, path))
-      .map((path) => posixRelative(root, path))
+  return {
+    async resolve(specifier, fromFile) {
+      const directory = dirname(join(root, fromFile))
+      if (!isInside(root, directory)) return []
+      const configPath = await nearestConfig(directory)
+      if (configPath === null) return []
+      return inWorkspace(mappedPaths(await mappingOf(configPath), specifier))
+    },
+    // The output is compiled under the config nearest above it, as its sources are.
+    async sourcesOf(output) {
+      const path = join(root, output)
+      if (!isInside(root, dirname(path))) return []
+      const configPath = await nearestConfig(dirname(path))
+      if (configPath === null) return []
+      return inWorkspace(sourcePaths(await layoutOf(configPath), path))
+    },
   }
 }
 
@@ -263,17 +304,28 @@ async function readConfig(path: string, reader: ConfigReader): Promise<RawConfig
   const extendsList =
     typeof written === "string" ? [written] : Array.isArray(written) ? written : []
   const options = isRecord(config.compilerOptions) ? config.compilerOptions : {}
+  const warn = (problem: string) => reader.warn(`${name} ${problem}.`)
+  const layout: Partial<Record<LayoutOption, string>> = {}
+  for (const option of LAYOUT_OPTIONS) {
+    const value = readStringOption(option, options[option], warn)
+    if (value !== undefined) layout[option] = value
+  }
   return {
     extends: extendsList.filter((entry): entry is string => typeof entry === "string"),
-    baseUrl: readBaseUrl(options.baseUrl, (problem) => reader.warn(`${name} ${problem}.`)),
-    paths: readPaths(options.paths, (problem) => reader.warn(`${name} ${problem}.`)),
+    baseUrl: readStringOption("baseUrl", options.baseUrl, warn),
+    paths: readPaths(options.paths, warn),
+    layout,
   }
 }
 
-function readBaseUrl(value: unknown, warn: (problem: string) => void): string | undefined {
+function readStringOption(
+  option: string,
+  value: unknown,
+  warn: (problem: string) => void,
+): string | undefined {
   if (value === undefined || typeof value === "string") return value
   warn(
-    `declares compilerOptions.baseUrl as ${describeJsonType(value)}, not a string, so it is ignored`,
+    `declares compilerOptions.${option} as ${describeJsonType(value)}, not a string, so it is ignored`,
   )
   return undefined
 }
@@ -325,15 +377,15 @@ function readPaths(value: unknown, warn: (problem: string) => void): PathPattern
   return patterns
 }
 
-async function compilerPaths(
+async function compilerOptions(
   configPath: string,
   chain: readonly string[],
   reader: ConfigReader,
-): Promise<CompilerPaths> {
+): Promise<CompilerOptions> {
   const config = await reader.read(configPath)
   if (config === null) return {}
   const dir = dirname(configPath)
-  const merged: CompilerPaths = {}
+  const merged: CompilerOptions = {}
   for (const entry of config.extends) {
     const base = await locateExtended(entry, dir, reader)
     if (base === null) {
@@ -344,10 +396,14 @@ async function compilerPaths(
       continue
     }
     if (base === configPath || chain.includes(base)) continue
-    Object.assign(merged, await compilerPaths(base, [...chain, configPath], reader))
+    Object.assign(merged, await compilerOptions(base, [...chain, configPath], reader))
   }
   if (config.baseUrl !== undefined) merged.baseUrl = { value: config.baseUrl, dir }
   if (config.paths !== undefined) merged.paths = { value: config.paths, dir }
+  for (const option of LAYOUT_OPTIONS) {
+    const value = config.layout[option]
+    if (value !== undefined) merged[option] = { value, dir }
+  }
   return merged
 }
 
@@ -389,7 +445,7 @@ function throughNodeModules(relativePath: string): boolean {
   return relativePath.split(sep).includes(NODE_MODULES)
 }
 
-function buildMapping(options: CompilerPaths, leafDir: string): PathMapping {
+function buildMapping(options: CompilerOptions, leafDir: string): PathMapping {
   const baseUrl =
     options.baseUrl === undefined
       ? null
@@ -410,6 +466,44 @@ function mappedPaths(mapping: PathMapping, specifier: string): string[] {
   }
   if (mapping.baseUrl !== null) out.push(resolve(mapping.baseUrl, specifier))
   return out
+}
+
+function buildLayout(options: CompilerOptions, leafDir: string): OutputLayout {
+  const at = (declared: Declared<string> | undefined): string | null =>
+    declared === undefined ? null : optionPath(declared.value, declared.dir, leafDir)
+  const outDir = at(options.outDir)
+  return {
+    // Since TypeScript 6 an unset `rootDir` is the config's own directory.
+    rootDir: at(options.rootDir) ?? leafDir,
+    outDir,
+    // Declarations go beside the JavaScript unless `declarationDir` says otherwise.
+    declarationDir: at(options.declarationDir) ?? outDir,
+  }
+}
+
+// What `tsc` emits for a source, by the source's extension, read backwards: a source's path is
+// given with the extension its output's replaced, which the core probes for every source
+// extension that compiles to it.
+const EMITTED_EXTENSIONS: readonly (readonly [output: string, probe: string])[] = [
+  [".d.ts", ".js"],
+  [".d.mts", ".mjs"],
+  [".d.cts", ".cjs"],
+  [".js", ".js"],
+  [".mjs", ".mjs"],
+  [".cjs", ".cjs"],
+  [".jsx", ".jsx"],
+]
+
+function sourcePaths(layout: OutputLayout, output: string): string[] {
+  const emitted = EMITTED_EXTENSIONS.find(([extension]) => output.endsWith(extension))
+  if (emitted === undefined) return []
+  const [extension, probe] = emitted
+  const declaration = extension.startsWith(".d.")
+  const outDir = declaration ? layout.declarationDir : layout.outDir
+  if (outDir === null || !isInside(outDir, output) || outDir === output) return []
+  const written = relative(outDir, output)
+  const source = join(layout.rootDir, `${written.slice(0, -extension.length)}${probe}`)
+  return isInside(layout.rootDir, source) ? [source] : []
 }
 
 function substitutionsFor(patterns: readonly PathPattern[], specifier: string): readonly string[] {

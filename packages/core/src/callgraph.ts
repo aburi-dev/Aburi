@@ -26,8 +26,13 @@ import {
 } from "./callgraph-diagnostics"
 import { buildSymbolTable } from "./callgraph-index"
 import { CallResolver } from "./callgraph-outcomes"
-import { filesReachedFrom, mappedTargetOf, type ResolutionRun } from "./callgraph-scopes"
-import { DEFAULT_EXTENSIONS } from "./callgraph-specifier"
+import {
+  filesReachedFrom,
+  isWorkspaceSpecifier,
+  mappedTargetOf,
+  type ResolutionRun,
+} from "./callgraph-scopes"
+import { DEFAULT_EXTENSIONS, type MappedSpecifier } from "./callgraph-specifier"
 import { CoreError } from "./errors"
 import type { ReceiverHint } from "./lsp/enrich"
 import { emptyHintUsage, type LspHintUsage } from "./lsp/stats"
@@ -65,9 +70,9 @@ export interface ResolveCallGraphInput {
   receiverCalls?: ReceiverCalls
   /**
    * By importing file, then by bare specifier: the workspace-relative paths the language's import
-   * resolver maps the specifier to, probed in order as a relative specifier's path is.
+   * resolver and the workspace's package manifests map the specifier to.
    */
-  specifierPaths?: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>
+  specifierPaths?: ReadonlyMap<string, ReadonlyMap<string, MappedSpecifier>>
   /**
    * The `package.json` names of the workspace's packages, private ones included. A named import of
    * a bare specifier that reaches no file the scan read ends the search when the specifier's
@@ -181,6 +186,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
             trace,
             dynamicReceiver: dynamicCallSites.has(callSiteKey),
             reachesWorkspace: (specifier) =>
+              isWorkspaceSpecifier(run, specifier) ||
               mappedTargetOf(run, symbol.language, symbol.source.file, specifier) !== null,
             unboundHead: unboundHeads.has(makeSymbolCallKey(symbol.id, call.line, call.target)),
             names: workspaceNames(),

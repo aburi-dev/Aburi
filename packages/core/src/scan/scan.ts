@@ -45,6 +45,7 @@ import {
 import { markGeneratedFiles, withGeneratedCallCensus } from "./generated-files"
 import { readFilePackages } from "./packages"
 import type { TreeReleaseFailure } from "./pipeline"
+import { withPublicApiSources } from "./public-api"
 import { buildLanguageRouter, type LanguageRouter } from "./route"
 import { markTestFiles } from "./test-files"
 import type { ClassifyTimeoutEvent, ParseTimeoutEvent } from "./timeout"
@@ -244,6 +245,10 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   )
 
   const skipped = [...discovered.skipped, ...extracted.skipped].sort(compareBy((file) => file.path))
+  const withdrawn = new Set(extracted.skipped.map((file) => file.path))
+  const readFiles = new Set(
+    discovered.files.map((file) => file.path).filter((path) => !withdrawn.has(path)),
+  )
   const stats = buildStats({
     totalFiles: discovered.files.length + discovered.skipped.length,
     parsedFiles: discovered.files.length - extracted.skipped.length,
@@ -277,7 +282,16 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
       plugins: buildPluginRefs(input),
     },
     workspace,
-    components: sortComponents(input.components ?? []),
+    components: sortComponents(
+      await withPublicApiSources({
+        workspaceRoot: input.workspaceRoot,
+        ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
+        components: input.components ?? [],
+        files: readFiles,
+        router,
+        logger,
+      }),
+    ),
     symbols: propagatedSymbols,
     dependencies: [...symbolEdges, ...componentEdges.dependencies].sort(compareDependencies),
     stats,

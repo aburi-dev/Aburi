@@ -13,6 +13,7 @@ import {
   DEFAULT_EXTENSIONS,
   dirname,
   isRelativeSpecifier,
+  type MappedSpecifier,
   resolveRelativeSpecifier,
 } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
@@ -32,11 +33,12 @@ import {
   edgesReadOnce,
   eventLogger,
   resolverCreatedOnce,
+  sourcesReadOnce,
   targetResolvedOnce,
 } from "./extraction-events"
 import { describeJsonType, describeThrown } from "./faults"
 import { normalizeCandidates, normalizeImportEdge } from "./normalize"
-import { packageEntryPaths } from "./package-entry"
+import { builtOutputGuesses, packageEntryPaths } from "./package-entry"
 import { releaseParsedTree, type TreeReleaseFailure } from "./pipeline"
 import type { LanguageRouter } from "./route"
 
@@ -110,10 +112,12 @@ interface ModuleRead {
   readonly declarations: ModuleDeclarations | null
 }
 
-/** A bare specifier a file imports through and the paths its language maps it to, in order. */
-export type SpecifierPaths = readonly [specifier: string, paths: readonly string[]]
+/** A bare specifier a file imports through and the paths it maps to. */
+export type SpecifierPaths = readonly [specifier: string, mapped: MappedSpecifier]
 
 const NAMESPACE = "*"
+
+const NO_PACKAGE_MAPPING: Required<MappedSpecifier> = { paths: [], guessed: [] }
 
 // A module another file leads to is parsed once per thread, so an effect plugin's gate, a call's
 // class and a decorator's origin cost one parse of each module the workspace imports from. Its
@@ -129,6 +133,8 @@ export class ImportOrigins {
   readonly #edges = new AsyncMemo<string, readonly ImportEdge[]>()
   readonly #targets = new AsyncMemo<string, Target>()
   readonly #mapped = new AsyncMemo<string, readonly string[] | "fault">()
+  readonly #packageMappings = new AsyncMemo<string, Required<MappedSpecifier>>()
+  readonly #builtSources = new AsyncMemo<string, readonly string[]>()
   readonly #sources = new Map<string, readonly string[]>()
   readonly #upstreamTargets = new AsyncMemo<string, Target>()
   readonly #declarations = new AsyncMemo<string, ModuleDeclarations>()
@@ -442,7 +448,8 @@ export class ImportOrigins {
         this.#resolveTarget(fromFile, specifier),
       )
       if (target !== "outside" || isRelativeSpecifier(specifier)) return target
-      for (const path of this.#packagePaths(specifier)) {
+      const { paths, guessed } = await this.#packageMapping(fromFile, specifier)
+      for (const path of [...paths, ...guessed]) {
         const found = this.#probe("", path)
         if (found !== null) return { file: found }
       }
@@ -453,7 +460,7 @@ export class ImportOrigins {
   /**
    * What the file's language maps each bare specifier it imports, written without its query, to,
    * then, for a workspace package's name, the files its manifest names, which the language looks
-   * up last.
+   * up last, and the sources of those the scan did not read.
    */
   async mapSpecifiers(
     fromFile: string,
@@ -466,8 +473,10 @@ export class ImportOrigins {
       if (isRelativeSpecifier(specifier) || asked.has(specifier)) continue
       asked.add(specifier)
       const mapped = await this.#mappedPaths(fromFile, specifier)
-      const paths = [...(mapped === "fault" ? [] : mapped), ...this.#packagePaths(specifier)]
-      if (paths.length > 0) out.push([specifier, paths])
+      const own = await this.#packageMapping(fromFile, specifier)
+      const paths = [...(mapped === "fault" ? [] : mapped), ...own.paths]
+      if (paths.length === 0 && own.guessed.length === 0) continue
+      out.push([specifier, own.guessed.length === 0 ? { paths } : { paths, guessed: own.guessed }])
     }
     return out
   }
@@ -498,10 +507,51 @@ export class ImportOrigins {
     }
   }
 
-  #packagePaths(specifier: string): readonly string[] {
-    const name = packageName(specifier)
-    const pkg = name === null ? null : this.#workspacePackages.get(name)
-    return pkg == null ? [] : packageEntryPaths(pkg, specifier)
+  /**
+   * For a workspace package's name, the files its manifest names, then the sources the language's
+   * build config compiles those the scan did not read from, and the guesses at their sources.
+   */
+  #packageMapping(fromFile: string, specifier: string): Promise<Required<MappedSpecifier>> {
+    const language = this.#input.router.route(fromFile)
+    const languageKey = language?.manifest.name ?? ""
+    return this.#packageMappings.get(`${languageKey}\0${specifier}`, async () => {
+      const name = packageName(specifier)
+      const pkg = name === null ? null : this.#workspacePackages.get(name)
+      if (pkg == null) return NO_PACKAGE_MAPPING
+      const outputs = packageEntryPaths(pkg, specifier)
+      const built = outputs.filter((output) => this.#probe("", output) === null)
+      const sources: string[] = []
+      for (const output of built) sources.push(...(await this.#builtSourcesOf(language, output)))
+      return {
+        paths: [...new Set([...outputs, ...sources])],
+        guessed: [...new Set(built.flatMap((output) => builtOutputGuesses(pkg.root, output)))],
+      }
+    })
+  }
+
+  #builtSourcesOf(language: Language | null, output: string): Promise<readonly string[]> {
+    if (language === null) return Promise.resolve([])
+    const plugin = language.manifest.name
+    return this.#builtSources.get(`${plugin}\0${output}`, async () => {
+      const resolver = this.#resolverFor(language)
+      if (resolver === "none" || resolver === "fault") return []
+      if (typeof resolver.sourcesOf !== "function") return []
+      try {
+        const paths: unknown = await resolver.sourcesOf(output)
+        if (!Array.isArray(paths)) {
+          throw new TypeError(`expected a list of paths, got ${describeJsonType(paths)}`)
+        }
+        return paths.filter((path): path is string => typeof path === "string").map(toNfc)
+      } catch (error) {
+        this.#fault(
+          language,
+          `its import resolver threw on the sources of ${output}`,
+          error,
+          sourcesReadOnce(plugin, output),
+        )
+        return []
+      }
+    })
   }
 
   // An origin names a package outside the workspace, so a workspace package's name ends the chain.

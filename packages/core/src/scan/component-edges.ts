@@ -5,6 +5,7 @@ import {
   dirname,
   isRelativeSpecifier,
   joinPosix,
+  type MappedSpecifier,
   resolveRelativeSpecifier,
 } from "../callgraph-specifier"
 import { NPM_MANIFEST, packageName, type WorkspacePackage } from "../component-manifest"
@@ -21,7 +22,7 @@ export interface ComponentImportEdgesInput {
    * By importing file, then by bare specifier without its query: the paths its language maps the
    * specifier to.
    */
-  specifierPaths: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>
+  specifierPaths: ReadonlyMap<string, ReadonlyMap<string, MappedSpecifier>>
   /** Every file the scan read, parsed in time or not, which a mapped path is probed against. */
   files: ReadonlySet<string>
 }
@@ -98,11 +99,11 @@ function relativeOwner(
 // Unlike a relative specifier's path, a mapped one must name a file the scan read: `baseUrl` maps
 // every bare specifier, a registry package's included, to a path under it.
 function mappedOwner(
-  paths: readonly string[] | undefined,
+  mapped: MappedSpecifier | undefined,
   files: ReadonlySet<string>,
   attribute: ComponentAttribution,
 ): ComponentId | null {
-  for (const path of paths ?? []) {
+  for (const path of [...(mapped?.paths ?? []), ...(mapped?.guessed ?? [])]) {
     const found = resolveRelativeSpecifier({
       fromDirectory: "",
       specifier: path,

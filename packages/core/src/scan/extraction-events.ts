@@ -51,6 +51,11 @@ export function targetResolvedOnce(from: string, specifier: string): string {
   return `target\0${from}\0${specifier}`
 }
 
+/** The `once` of what asking a language for the sources of a package's built output said. */
+export function sourcesReadOnce(plugin: string, output: string): string {
+  return `sources\0${plugin}\0${output}`
+}
+
 export function eventLogger(
   event: (level: ExtractionLogLevel, message: string, meta?: Record<string, unknown>) => void,
 ): Logger {
