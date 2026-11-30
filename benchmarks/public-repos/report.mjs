@@ -74,6 +74,7 @@ export function parseArgs(argv) {
     baseline: null,
     baselineFailed: null,
     previous: null,
+    failOnGrowth: null,
   }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -84,12 +85,17 @@ export function parseArgs(argv) {
     else if (arg === "--work-dir") options.workDir = resolve(requireValue(argv, ++i, "--work-dir"))
     else if (arg === "--baseline") options.baseline = resolve(requireValue(argv, ++i, "--baseline"))
     else if (arg === "--previous") options.previous = resolve(requireValue(argv, ++i, "--previous"))
-    else if (arg === "--baseline-failed") {
+    else if (arg === "--fail-on-growth") {
+      options.failOnGrowth = requireCount(argv, ++i, "--fail-on-growth", 1)
+    } else if (arg === "--baseline-failed") {
       options.baselineFailed = requireValue(argv, ++i, "--baseline-failed")
     } else throw new Error(`Unknown flag: ${arg}`)
   }
   if (options.baseline !== null && options.baselineFailed !== null) {
     throw new Error("--baseline and --baseline-failed both name the baseline build; pass one.")
+  }
+  if (options.failOnGrowth !== null && options.baseline === null) {
+    throw new Error("--fail-on-growth compares against --baseline, which this sweep was not given.")
   }
   return options
 }
@@ -227,6 +233,10 @@ function percentOf(part, whole) {
   return whole > 0 && part != null ? `${((part / whole) * 100).toFixed(1)}%` : "—"
 }
 
+function formatShare(part, whole) {
+  return part == null ? "—" : `${part} (${percentOf(part, whole)})`
+}
+
 function formatExitCodes(scan) {
   const codes = scan.exitCodes ?? [scan.exitCode]
   if (codes.every((code) => code === codes[0])) return formatCount(codes[0])
@@ -247,6 +257,59 @@ export function authoredCalls(census) {
     reachableCalls: authored.totalCalls - authored.unresolved.external,
     generatedCalls: census.generated?.totalCalls ?? 0,
   }
+}
+
+/**
+ * The calls made in authored test files. Since a test file's `<module>` Symbol holds the calls its
+ * `describe` and `it` bodies make, they are most of a repository's calls and most of a scan's work.
+ */
+export function testFileCalls(symbols) {
+  if (!Array.isArray(symbols)) return null
+  let calls = 0
+  for (const symbol of symbols) {
+    if (symbol.inTestFile === true && symbol.inGeneratedFile !== true) {
+      calls += symbol.calls?.length ?? 0
+    }
+  }
+  return calls
+}
+
+const GROWTH_MEASURES = [
+  ["scan wall time", (scan) => scan.wallMsMedian, (ms) => `${formatSeconds(ms)} s`],
+  ["scan peak RSS", (scan) => scan.peakRssKb, (kb) => `${formatMiB(kb)} MiB`],
+]
+
+/**
+ * Each way a sweep fails `--fail-on-growth`: a scan that took more time or memory than the same
+ * runner's baseline by more than `limit` percent, and a repository that could not be compared.
+ */
+export function growthOverBaseline(results, limit) {
+  const faults = []
+  for (const result of results) {
+    if (result.failed) {
+      faults.push(`\`${result.id}\`: not compared, this build ${formatFailure(result)}`)
+      continue
+    }
+    const before = result.baseline?.scan
+    if (before === undefined) {
+      const why = result.baseline?.failed
+        ? `the baseline ${formatFailure(result.baseline)}`
+        : "no baseline"
+      faults.push(`\`${result.id}\`: not compared, ${why}`)
+      continue
+    }
+    for (const [measure, read, format] of GROWTH_MEASURES) {
+      const [from, to] = [read(before), read(result.scan)]
+      if (from == null || to == null) continue
+      const growth = ((to - from) / from) * 100
+      if (growth > limit) {
+        faults.push(
+          `\`${result.id}\`: ${measure} ${format(from)} → ${format(to)} (+${growth.toFixed(0)}%, over ${limit}%)`,
+        )
+      }
+    }
+  }
+  return faults
 }
 
 export function renderReport(report) {
@@ -307,7 +370,9 @@ export function renderReport(report) {
   // does one recorded before `external` took every call out of the workspace's reach.
   const generatedCounted = results.some((result) => result.metrics?.generatedCalls != null)
   const reachableCounted = results.some((result) => result.metrics?.reachableCalls != null)
-  const callColumns = (generatedCounted ? 1 : 0) + (reachableCounted ? 2 : 0)
+  const testCounted = results.some((result) => result.metrics?.testFileCalls != null)
+  const callColumns =
+    (generatedCounted ? 1 : 0) + (reachableCounted ? 2 : 0) + (testCounted ? 1 : 0)
   lines.push("## Call resolution and losses")
   lines.push("")
   lines.push(
@@ -315,6 +380,7 @@ export function renderReport(report) {
       "Repo",
       "Components",
       "Calls",
+      ...(testCounted ? ["In test files"] : []),
       "Resolved",
       "Resolved %",
       ...(reachableCounted ? ["Reachable", "Resolved % of reachable"] : []),
@@ -342,6 +408,7 @@ export function renderReport(report) {
         `\`${result.id}\``,
         formatCount(metrics.components),
         formatCount(metrics.totalCalls),
+        ...(testCounted ? [formatShare(metrics.testFileCalls, metrics.totalCalls)] : []),
         formatCount(metrics.resolvedCalls),
         share,
         ...(reachableCounted
@@ -406,6 +473,7 @@ export function renderReport(report) {
     }
   }
   if (report.previous || report.baseline) lines.push(...renderComparison(report))
+  if (report.options.failOnGrowth != null) lines.push(...renderGrowth(report))
   lines.push("")
   return `${lines.join("\n")}\n`
 }
@@ -465,6 +533,20 @@ function renderComparison(report) {
       ]),
     )
   }
+  return lines
+}
+
+function renderGrowth({ options, results }) {
+  const limit = options.failOnGrowth
+  const faults = growthOverBaseline(results, limit)
+  const lines = ["", `## Growth limit (${limit}%)`, ""]
+  if (faults.length === 0) {
+    lines.push(
+      `No scan took more than ${limit}% more wall time or peak RSS than the baseline on this runner.`,
+    )
+    return lines
+  }
+  lines.push("The sweep fails `--fail-on-growth`:", "", ...faults.map((fault) => `- ${fault}`))
   return lines
 }
 

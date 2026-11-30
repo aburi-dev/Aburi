@@ -109,8 +109,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...(receiverCall === null ? {} : { receiverCall }),
-    ...(isUnboundHead(callee) ? { unboundHead: true } : {}),
-    ...(isLocalHead(callee) ? { localHead: true } : {}),
+    ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
   }
 }
@@ -131,18 +130,14 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
 // module's exports, any of which may be the workspace's.
 const MODULE_WRAPPER_NAMES: ReadonlySet<string> = new Set(["module", "exports"])
 
-function isUnboundHead(callee: Node): boolean {
+function headBindingFlags(callee: Node): { unboundHead?: true; localHead?: true } {
   const head = leadingName(callee)
-  if (head === null || bindingOf(head, head.text) !== null) return false
-  if (MODULE_WRAPPER_NAMES.has(head.text)) return false
-  return head.text !== "require" || head.id === callee.id
-}
-
-function isLocalHead(callee: Node): boolean {
-  const head = leadingName(callee)
-  if (head === null) return false
-  const binding = bindingOf(head, head.text)
-  return binding !== null && !isModuleDeclaration(binding, head.text)
+  if (head === null) return {}
+  const name = head.text
+  const binding = bindingOf(head, name)
+  if (binding !== null) return isModuleDeclaration(binding, name) ? {} : { localHead: true }
+  if (MODULE_WRAPPER_NAMES.has(name)) return {}
+  return name !== "require" || head.id === callee.id ? { unboundHead: true } : {}
 }
 
 // The name the target spells first, read down the chain as `describeCallee` reads it.
