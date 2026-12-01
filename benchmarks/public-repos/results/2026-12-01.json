@@ -1,0 +1,1509 @@
+{
+  "startedAt": "2026-12-01T03:07:11.024Z",
+  "options": {
+    "runs": 3,
+    "warmup": 1,
+    "diff": true
+  },
+  "generator": "0.10.0",
+  "commit": "33a5f813bc297a64d691bc657d3aaa421919ff1d",
+  "dirty": false,
+  "environment": {
+    "node": "v24.22.3",
+    "platform": "linux-x64",
+    "cpus": 4,
+    "cpuModel": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+    "totalMemGiB": 16
+  },
+  "previous": {
+    "startedAt": "2026-11-01T03:05:43.655Z",
+    "commit": "ceaa9240f306efcaa6f597954faa3b08b7c2b369",
+    "dirty": false,
+    "environment": {
+      "node": "v24.22.1",
+      "platform": "linux-x64",
+      "cpus": 4,
+      "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "totalMemGiB": 16
+    }
+  },
+  "baseline": {
+    "commit": "ceaa9240f306efcaa6f597954faa3b08b7c2b369",
+    "dirty": false
+  },
+  "results": [
+    {
+      "id": "zustand",
+      "url": "https://github.com/pmndrs/zustand.git",
+      "head": "b57db4f86ef179285da216eeb291266da82c361c",
+      "base": "5561e9bc2555b6e98ac2c6292219f3f9cd7e9bcc",
+      "note": "Small single-package React state library — the floor of the size ladder.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [
+          "framework-react"
+        ],
+        "effects": []
+      },
+      "init": {
+        "wallMs": 37.621769,
+        "maxRssKb": 86720,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          1023.457809,
+          1014.072085,
+          1004.246991
+        ],
+        "wallMsMedian": 1014.072085,
+        "wallMsMin": 1004.246991,
+        "wallMsMax": 1023.457809,
+        "peakRssKb": 208996,
+        "filesPerSecond": 48.32003634140072,
+        "irHash": "564f2c17c19d5178ca2ef1a75c107d480764a0e40646e19de82e8d4c6b04e10d",
+        "irHashes": [
+          "564f2c17c19d5178ca2ef1a75c107d480764a0e40646e19de82e8d4c6b04e10d",
+          "564f2c17c19d5178ca2ef1a75c107d480764a0e40646e19de82e8d4c6b04e10d",
+          "564f2c17c19d5178ca2ef1a75c107d480764a0e40646e19de82e8d4c6b04e10d"
+        ],
+        "deterministic": true,
+        "warnings": ""
+      },
+      "metrics": {
+        "components": 1,
+        "totalFiles": 49,
+        "parsedFiles": 49,
+        "keptSymbols": 112,
+        "droppedSymbols": 81,
+        "symbols": 193,
+        "dependencies": 87,
+        "totalCalls": 4319,
+        "resolvedCalls": 787,
+        "reachableCalls": 1886,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 20,
+          "external": 2433,
+          "localScope": 1074,
+          "noMatch": 5
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 749612
+      },
+      "diff": {
+        "wallMs": 1564.65805,
+        "peakRssKb": 328152,
+        "exitCode": 0,
+        "summary": {
+          "added": 4,
+          "changed": 6,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 6,
+          "depsRemoved": 0,
+          "depsUnknown": 0,
+          "droppedAdded": 1,
+          "droppedRemoved": 0,
+          "droppedToggled": 0,
+          "moved": 0,
+          "movedChanged": 0,
+          "removed": 0,
+          "removedDuplicates": 0,
+          "unchanged": 182,
+          "unknown": 0
+        },
+        "reportBytes": 2583,
+        "warnings": ""
+      },
+      "previous": {
+        "scanWallMsMedian": 344.051022,
+        "diff": {
+          "wallMs": 1038.776047,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            414.566528,
+            402.714566,
+            402.582135
+          ],
+          "wallMsMedian": 402.714566,
+          "wallMsMin": 402.582135,
+          "wallMsMax": 414.566528,
+          "peakRssKb": 140372,
+          "filesPerSecond": null,
+          "irHash": "2dce70f58ad2f7f015f1ed5cc6a89ab0e48b8045ce6d9f3800968391d64fe39a",
+          "irHashes": [
+            "2dce70f58ad2f7f015f1ed5cc6a89ab0e48b8045ce6d9f3800968391d64fe39a",
+            "2dce70f58ad2f7f015f1ed5cc6a89ab0e48b8045ce6d9f3800968391d64fe39a",
+            "2dce70f58ad2f7f015f1ed5cc6a89ab0e48b8045ce6d9f3800968391d64fe39a"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ 4 file(s) had recoverable parse errors.\n    src/middleware/subscribeWithSelector.ts: 2 errors, first at 30:77 — syntax error\n    src/react.ts: 2 errors, first at 40:7 — syntax error\n    src/traditional.ts: 2 errors, first at 48:7 — syntax error\n    src/vanilla.ts: 46:6 — syntax error\n⚠ Config <work-dir>/zustand.baseline.json sits below the workspace root <work-dir>/zustand. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 685.990853,
+          "peakRssKb": 151464,
+          "exitCode": 0,
+          "summary": {
+            "added": 3,
+            "changed": 2,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 0,
+            "depsRemoved": 0,
+            "depsUnknown": 0,
+            "droppedAdded": 1,
+            "droppedRemoved": 0,
+            "droppedToggled": 0,
+            "moved": 0,
+            "movedChanged": 0,
+            "removed": 0,
+            "removedDuplicates": 0,
+            "unchanged": 166,
+            "unknown": 0
+          },
+          "reportBytes": 1626,
+          "warnings": "⚠ base ref \"5561e9bc2555b6e98ac2c6292219f3f9cd7e9bcc\": 4 file(s) had recoverable parse errors.\n    src/middleware/subscribeWithSelector.ts: 2 errors, first at 30:77 — syntax error\n    src/react.ts: 2 errors, first at 40:7 — syntax error\n    src/traditional.ts: 2 errors, first at 48:7 — syntax error\n    src/vanilla.ts: 46:6 — syntax error\n⚠ head (working tree): 4 file(s) had recoverable parse errors.\n    src/middleware/subscribeWithSelector.ts: 2 errors, first at 30:77 — syntax error\n    src/react.ts: 2 errors, first at 40:7 — syntax error\n    src/traditional.ts: 2 errors, first at 48:7 — syntax error\n    src/vanilla.ts: 46:6 — syntax error\n⚠ Files with recoverable parse errors (base 4, head 4) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.\n"
+        }
+      },
+      "elapsedMs": 12677
+    },
+    {
+      "id": "express",
+      "url": "https://github.com/expressjs/express.git",
+      "head": "023767fe9872e029271df1418f73401bff20ff40",
+      "base": "bc7d155f53ef6457140dc2070b0b959869dd36da",
+      "note": "Plain JavaScript, no TypeScript — exercises the JS side of lang-typescript.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [],
+        "effects": []
+      },
+      "init": {
+        "wallMs": 34.895372,
+        "maxRssKb": 87044,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          1779.040683,
+          1833.864805,
+          1844.312632
+        ],
+        "wallMsMedian": 1833.864805,
+        "wallMsMin": 1779.040683,
+        "wallMsMax": 1844.312632,
+        "peakRssKb": 266424,
+        "filesPerSecond": 76.88680191449555,
+        "irHash": "79d9442c297c54caa3a19ee5480938ee81874f22490f8a86fbc1c5a5ebfe1e20",
+        "irHashes": [
+          "79d9442c297c54caa3a19ee5480938ee81874f22490f8a86fbc1c5a5ebfe1e20",
+          "79d9442c297c54caa3a19ee5480938ee81874f22490f8a86fbc1c5a5ebfe1e20",
+          "79d9442c297c54caa3a19ee5480938ee81874f22490f8a86fbc1c5a5ebfe1e20"
+        ],
+        "deterministic": true,
+        "warnings": ""
+      },
+      "metrics": {
+        "components": 1,
+        "totalFiles": 141,
+        "parsedFiles": 141,
+        "keptSymbols": 811,
+        "droppedSymbols": 0,
+        "symbols": 811,
+        "dependencies": 328,
+        "totalCalls": 11541,
+        "resolvedCalls": 2184,
+        "reachableCalls": 5503,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 77,
+          "external": 6038,
+          "localScope": 3181,
+          "noMatch": 61
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 2086125
+      },
+      "diff": {
+        "wallMs": 3350.581619,
+        "peakRssKb": 450816,
+        "exitCode": 0,
+        "summary": {
+          "added": 4,
+          "changed": 16,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 4,
+          "depsRemoved": 2,
+          "depsUnknown": 0,
+          "droppedAdded": 0,
+          "droppedRemoved": 0,
+          "droppedToggled": 0,
+          "moved": 0,
+          "movedChanged": 0,
+          "removed": 7,
+          "removedDuplicates": 0,
+          "unchanged": 791,
+          "unknown": 0
+        },
+        "reportBytes": 5473,
+        "warnings": ""
+      },
+      "previous": {
+        "scanWallMsMedian": 485.462817,
+        "diff": {
+          "wallMs": 1217.507743,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            574.522082,
+            568.584002,
+            573.25762
+          ],
+          "wallMsMedian": 573.25762,
+          "wallMsMin": 568.584002,
+          "wallMsMax": 574.522082,
+          "peakRssKb": 126184,
+          "filesPerSecond": null,
+          "irHash": "4f6f13e8d36cfe81de1a93fa5817da089019d0657a503813383ded533dfb1192",
+          "irHashes": [
+            "4f6f13e8d36cfe81de1a93fa5817da089019d0657a503813383ded533dfb1192",
+            "4f6f13e8d36cfe81de1a93fa5817da089019d0657a503813383ded533dfb1192",
+            "4f6f13e8d36cfe81de1a93fa5817da089019d0657a503813383ded533dfb1192"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ Config <work-dir>/express.baseline.json sits below the workspace root <work-dir>/express. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 1010.317664,
+          "peakRssKb": 150432,
+          "exitCode": 0,
+          "summary": {
+            "added": 4,
+            "changed": 1,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 0,
+            "depsRemoved": 0,
+            "depsUnknown": 0,
+            "droppedAdded": 0,
+            "droppedRemoved": 0,
+            "droppedToggled": 0,
+            "moved": 0,
+            "movedChanged": 0,
+            "removed": 6,
+            "removedDuplicates": 0,
+            "unchanged": 666,
+            "unknown": 0
+          },
+          "reportBytes": 2351,
+          "warnings": ""
+        }
+      },
+      "elapsedMs": 18578
+    },
+    {
+      "id": "hono",
+      "url": "https://github.com/honojs/hono.git",
+      "head": "e2740d5a1bd0b4254e517e3af8b60789284bc7bd",
+      "base": "b0c2d90eb07fefa6c06dc556c97ed8ecffc8b2c0",
+      "note": "Mid-size server framework, heavy on generics and re-exports.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [],
+        "effects": []
+      },
+      "init": {
+        "wallMs": 51.113217,
+        "maxRssKb": 87964,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          4865.025288,
+          4847.498138,
+          4855.368664
+        ],
+        "wallMsMedian": 4855.368664,
+        "wallMsMin": 4847.498138,
+        "wallMsMax": 4865.025288,
+        "peakRssKb": 580392,
+        "filesPerSecond": 79.08771229817371,
+        "irHash": "20e51f6c81f3c02c6b15fab574b20b10d93fb4c8409791d74352deda21ed9b96",
+        "irHashes": [
+          "20e51f6c81f3c02c6b15fab574b20b10d93fb4c8409791d74352deda21ed9b96",
+          "20e51f6c81f3c02c6b15fab574b20b10d93fb4c8409791d74352deda21ed9b96",
+          "20e51f6c81f3c02c6b15fab574b20b10d93fb4c8409791d74352deda21ed9b96"
+        ],
+        "deterministic": true,
+        "warnings": ""
+      },
+      "metrics": {
+        "components": 1,
+        "totalFiles": 384,
+        "parsedFiles": 384,
+        "keptSymbols": 1317,
+        "droppedSymbols": 589,
+        "symbols": 1906,
+        "dependencies": 1490,
+        "totalCalls": 40190,
+        "resolvedCalls": 6835,
+        "reachableCalls": 18117,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 473,
+          "external": 22073,
+          "localScope": 10534,
+          "noMatch": 275
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 7311175
+      },
+      "diff": {
+        "wallMs": 8966.80499,
+        "peakRssKb": 1006408,
+        "exitCode": 0,
+        "summary": {
+          "added": 15,
+          "changed": 87,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 22,
+          "depsRemoved": 5,
+          "depsUnknown": 0,
+          "droppedAdded": 0,
+          "droppedRemoved": 0,
+          "droppedToggled": 0,
+          "moved": 0,
+          "movedChanged": 0,
+          "removed": 4,
+          "removedDuplicates": 0,
+          "unchanged": 1804,
+          "unknown": 0
+        },
+        "reportBytes": 37056,
+        "warnings": ""
+      },
+      "previous": {
+        "scanWallMsMedian": 2016.787602,
+        "diff": {
+          "wallMs": 4207.621217,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            2215.756563,
+            2215.014937,
+            2168.707695
+          ],
+          "wallMsMedian": 2215.014937,
+          "wallMsMin": 2168.707695,
+          "wallMsMax": 2215.756563,
+          "peakRssKb": 210664,
+          "filesPerSecond": null,
+          "irHash": "419a0b9bc762616abeae82455b725b7a4afc8cf3adabe9683a8eb763a0618189",
+          "irHashes": [
+            "419a0b9bc762616abeae82455b725b7a4afc8cf3adabe9683a8eb763a0618189",
+            "419a0b9bc762616abeae82455b725b7a4afc8cf3adabe9683a8eb763a0618189",
+            "419a0b9bc762616abeae82455b725b7a4afc8cf3adabe9683a8eb763a0618189"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ 8 file(s) had recoverable parse errors.\n    src/context.ts: 11 errors, first at 96:68 — missing token\n    src/helper/factory/index.ts: 23 errors, first at 25:16 — missing token\n    src/helper/ssg/middleware.ts: 2 errors, first at 32:26 — missing token\n    src/jsx/dom/index.ts: 169:8 — syntax error\n    src/jsx/hooks/index.ts: 179:37 — syntax error\n    src/jsx/index.ts: 112:8 — syntax error\n    src/types.ts: 848 errors, first at 1:1 — syntax error\n    src/utils/body.ts: 2 errors, first at 94:16 — missing token\n⚠ Config <work-dir>/hono.baseline.json sits below the workspace root <work-dir>/hono. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 4321.262663,
+          "peakRssKb": 289612,
+          "exitCode": 0,
+          "summary": {
+            "added": 14,
+            "changed": 63,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 18,
+            "depsRemoved": 5,
+            "depsUnknown": 0,
+            "droppedAdded": 0,
+            "droppedRemoved": 0,
+            "droppedToggled": 0,
+            "moved": 0,
+            "movedChanged": 0,
+            "removed": 4,
+            "removedDuplicates": 0,
+            "unchanged": 1609,
+            "unknown": 0
+          },
+          "reportBytes": 26640,
+          "warnings": "⚠ base ref \"b0c2d90eb07fefa6c06dc556c97ed8ecffc8b2c0\": 8 file(s) had recoverable parse errors.\n    src/context.ts: 11 errors, first at 96:68 — missing token\n    src/helper/factory/index.ts: 23 errors, first at 25:16 — missing token\n    src/helper/ssg/middleware.ts: 2 errors, first at 32:26 — missing token\n    src/jsx/dom/index.ts: 169:8 — syntax error\n    src/jsx/hooks/index.ts: 179:37 — syntax error\n    src/jsx/index.ts: 112:8 — syntax error\n    src/types.ts: 848 errors, first at 1:1 — syntax error\n    src/utils/body.ts: 2 errors, first at 91:16 — missing token\n⚠ head (working tree): 8 file(s) had recoverable parse errors.\n    src/context.ts: 11 errors, first at 96:68 — missing token\n    src/helper/factory/index.ts: 23 errors, first at 25:16 — missing token\n    src/helper/ssg/middleware.ts: 2 errors, first at 32:26 — missing token\n    src/jsx/dom/index.ts: 169:8 — syntax error\n    src/jsx/hooks/index.ts: 179:37 — syntax error\n    src/jsx/index.ts: 112:8 — syntax error\n    src/types.ts: 848 errors, first at 1:1 — syntax error\n    src/utils/body.ts: 2 errors, first at 94:16 — missing token\n⚠ Files with recoverable parse errors (base 8, head 8) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.\n"
+        }
+      },
+      "elapsedMs": 46794
+    },
+    {
+      "id": "zod",
+      "url": "https://github.com/colinhacks/zod.git",
+      "head": "cafbee4772ef481611fef6f5fb9ed9a1b9597069",
+      "base": "e8e206fa33ac5fe7ce20a2beb12d57b1cb3df653",
+      "note": "pnpm workspace, type-heavy library plus a Next.js docs app.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [
+          "framework-next",
+          "framework-react"
+        ],
+        "effects": [
+          "effects-drizzle"
+        ]
+      },
+      "init": {
+        "wallMs": 60.666882,
+        "maxRssKb": 88300,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          7444.347499,
+          7513.811653,
+          7464.259402
+        ],
+        "wallMsMedian": 7464.259402,
+        "wallMsMin": 7444.347499,
+        "wallMsMax": 7513.811653,
+        "peakRssKb": 777256,
+        "filesPerSecond": 68.4595714697537,
+        "irHash": "f3ae542ba8a8a95a685ab9cfa48e9b6c477afc893b9bc461e52a55c53ba341a6",
+        "irHashes": [
+          "f3ae542ba8a8a95a685ab9cfa48e9b6c477afc893b9bc461e52a55c53ba341a6",
+          "f3ae542ba8a8a95a685ab9cfa48e9b6c477afc893b9bc461e52a55c53ba341a6",
+          "f3ae542ba8a8a95a685ab9cfa48e9b6c477afc893b9bc461e52a55c53ba341a6"
+        ],
+        "deterministic": true,
+        "warnings": ""
+      },
+      "metrics": {
+        "components": 8,
+        "totalFiles": 511,
+        "parsedFiles": 511,
+        "keptSymbols": 3418,
+        "droppedSymbols": 938,
+        "symbols": 4356,
+        "dependencies": 5730,
+        "totalCalls": 50350,
+        "resolvedCalls": 18054,
+        "reachableCalls": 28180,
+        "unresolved": {
+          "ambiguous": 5,
+          "dynamic": 3191,
+          "external": 22170,
+          "localScope": 5834,
+          "noMatch": 1096
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 13207261
+      },
+      "diff": {
+        "wallMs": 13162.954206,
+        "peakRssKb": 1136220,
+        "exitCode": 0,
+        "summary": {
+          "added": 85,
+          "changed": 119,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 178,
+          "depsRemoved": 101,
+          "depsUnknown": 0,
+          "droppedAdded": 12,
+          "droppedRemoved": 2,
+          "droppedToggled": 0,
+          "moved": 0,
+          "movedChanged": 1,
+          "removed": 49,
+          "removedDuplicates": 4,
+          "unchanged": 4139,
+          "unknown": 0
+        },
+        "reportBytes": 122220,
+        "warnings": ""
+      },
+      "previous": {
+        "scanWallMsMedian": 2908.10721,
+        "diff": {
+          "wallMs": 6380.887532,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            3180.911829,
+            3185.464833,
+            3161.395267
+          ],
+          "wallMsMedian": 3180.911829,
+          "wallMsMin": 3161.395267,
+          "wallMsMax": 3185.464833,
+          "peakRssKb": 323544,
+          "filesPerSecond": null,
+          "irHash": "2ea3453fa12f7c5329e70b1e3db5db72652a76fedb0a4126ac68076ab3ae25c2",
+          "irHashes": [
+            "2ea3453fa12f7c5329e70b1e3db5db72652a76fedb0a4126ac68076ab3ae25c2",
+            "2ea3453fa12f7c5329e70b1e3db5db72652a76fedb0a4126ac68076ab3ae25c2",
+            "2ea3453fa12f7c5329e70b1e3db5db72652a76fedb0a4126ac68076ab3ae25c2"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ Config <work-dir>/zod.baseline.json sits below the workspace root <work-dir>/zod. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 6180.918589,
+          "peakRssKb": 341828,
+          "exitCode": 0,
+          "summary": {
+            "added": 72,
+            "changed": 85,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 78,
+            "depsRemoved": 27,
+            "depsUnknown": 0,
+            "droppedAdded": 16,
+            "droppedRemoved": 2,
+            "droppedToggled": 0,
+            "moved": 0,
+            "movedChanged": 2,
+            "removed": 47,
+            "removedDuplicates": 4,
+            "unchanged": 3848,
+            "unknown": 0
+          },
+          "reportBytes": 77380,
+          "warnings": ""
+        }
+      },
+      "elapsedMs": 68038
+    },
+    {
+      "id": "trpc",
+      "url": "https://github.com/trpc/trpc.git",
+      "head": "4f5315219f947589c9ef0f67b7aa551243312d61",
+      "base": "b682e395881d3b6a49cf68338e58d5f714bc2e51",
+      "note": "Many small packages and example apps — the component detector's stress case.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [
+          "framework-express",
+          "framework-next",
+          "framework-react",
+          "framework-trpc"
+        ],
+        "effects": [
+          "effects-drizzle",
+          "effects-prisma",
+          "effects-trpc"
+        ]
+      },
+      "init": {
+        "wallMs": 115.075826,
+        "maxRssKb": 92652,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          5272.540432,
+          5281.320835,
+          5331.781703
+        ],
+        "wallMsMedian": 5281.320835,
+        "wallMsMin": 5272.540432,
+        "wallMsMax": 5331.781703,
+        "peakRssKb": 530096,
+        "filesPerSecond": 156.96830885677483,
+        "irHash": "fe3e9c9e1a24d923c8dd7640fca6df908cc65d0752ad3fb1a38fda04ae1dbe72",
+        "irHashes": [
+          "fe3e9c9e1a24d923c8dd7640fca6df908cc65d0752ad3fb1a38fda04ae1dbe72",
+          "fe3e9c9e1a24d923c8dd7640fca6df908cc65d0752ad3fb1a38fda04ae1dbe72",
+          "fe3e9c9e1a24d923c8dd7640fca6df908cc65d0752ad3fb1a38fda04ae1dbe72"
+        ],
+        "deterministic": true,
+        "warnings": "warn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/node-lts\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/strictest\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/esm\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-api-router01/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-api/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-app/tsconfig.json extends \"@monotest/tsconfig/react.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-trpc/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/nuxt/tsconfig.json extends \"./.nuxt/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/nuxt/server/tsconfig.json extends \"../.nuxt/tsconfig.server.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: www/tsconfig.json extends \"@docusaurus/tsconfig\", but no config file was found for it, so the path aliases it would supply are not resolved.\n"
+      },
+      "metrics": {
+        "components": 50,
+        "totalFiles": 829,
+        "parsedFiles": 829,
+        "keptSymbols": 2028,
+        "droppedSymbols": 922,
+        "symbols": 2950,
+        "dependencies": 1953,
+        "totalCalls": 24130,
+        "resolvedCalls": 3678,
+        "reachableCalls": 10753,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 295,
+          "external": 13377,
+          "localScope": 6232,
+          "noMatch": 548
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 7285128
+      },
+      "diff": {
+        "wallMs": 9123.292426,
+        "peakRssKb": 763628,
+        "exitCode": 0,
+        "summary": {
+          "added": 77,
+          "changed": 84,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 108,
+          "depsRemoved": 9,
+          "depsUnknown": 0,
+          "droppedAdded": 57,
+          "droppedRemoved": 2,
+          "droppedToggled": 0,
+          "moved": 45,
+          "movedChanged": 3,
+          "removed": 6,
+          "removedDuplicates": 0,
+          "unchanged": 2684,
+          "unknown": 0
+        },
+        "reportBytes": 63707,
+        "warnings": "warn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/node-lts\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/strictest\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/esm\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-api-router01/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-api/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-app/tsconfig.json extends \"@monotest/tsconfig/react.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-trpc/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/nuxt/tsconfig.json extends \"./.nuxt/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/nuxt/server/tsconfig.json extends \"../.nuxt/tsconfig.server.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: www/tsconfig.json extends \"@docusaurus/tsconfig\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/node-lts\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/strictest\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/internal-types-export/tsconfig.json extends \"@tsconfig/esm\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-api-router01/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-api/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-app/tsconfig.json extends \"@monotest/tsconfig/react.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/.test/monotest-trpc/tsconfig.json extends \"@monotest/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/nuxt/tsconfig.json extends \"./.nuxt/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/nuxt/server/tsconfig.json extends \"../.nuxt/tsconfig.server.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: www/tsconfig.json extends \"@docusaurus/tsconfig\", but no config file was found for it, so the path aliases it would supply are not resolved.\n"
+      },
+      "previous": {
+        "scanWallMsMedian": 2357.341765,
+        "diff": {
+          "wallMs": 5073.623281,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            2475.432697,
+            2488.954811,
+            2498.018507
+          ],
+          "wallMsMedian": 2488.954811,
+          "wallMsMin": 2475.432697,
+          "wallMsMax": 2498.018507,
+          "peakRssKb": 230124,
+          "filesPerSecond": null,
+          "irHash": "888810bd071aa503886b2f69ae0f90426eabe2189407d4d1b4b13248f642dcd5",
+          "irHashes": [
+            "888810bd071aa503886b2f69ae0f90426eabe2189407d4d1b4b13248f642dcd5",
+            "888810bd071aa503886b2f69ae0f90426eabe2189407d4d1b4b13248f642dcd5",
+            "888810bd071aa503886b2f69ae0f90426eabe2189407d4d1b4b13248f642dcd5"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ 1 file(s) had recoverable parse errors.\n    packages/tanstack-react-query/src/index.ts: 26:8 — syntax error\n⚠ Config <work-dir>/trpc.baseline.json sits below the workspace root <work-dir>/trpc. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 4840.519701,
+          "peakRssKb": 334660,
+          "exitCode": 0,
+          "summary": {
+            "added": 73,
+            "changed": 69,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 65,
+            "depsRemoved": 2,
+            "depsUnknown": 0,
+            "droppedAdded": 57,
+            "droppedRemoved": 2,
+            "droppedToggled": 0,
+            "moved": 45,
+            "movedChanged": 3,
+            "removed": 6,
+            "removedDuplicates": 0,
+            "unchanged": 2390,
+            "unknown": 0
+          },
+          "reportBytes": 59259,
+          "warnings": "⚠ base ref \"b682e395881d3b6a49cf68338e58d5f714bc2e51\": 1 file(s) had recoverable parse errors.\n    packages/tanstack-react-query/src/index.ts: 26:8 — syntax error\n⚠ head (working tree): 1 file(s) had recoverable parse errors.\n    packages/tanstack-react-query/src/index.ts: 26:8 — syntax error\n⚠ Files with recoverable parse errors (base 1, head 1) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.\n"
+        }
+      },
+      "elapsedMs": 51550
+    },
+    {
+      "id": "tanstack-query",
+      "url": "https://github.com/TanStack/query.git",
+      "head": "a85d4f16c9b44b5f9107e42cd2146739e2020788",
+      "base": "80fbf73e77892d702c107e14a84c219a8ed825dc",
+      "note": "Multi-framework monorepo — React, Solid, Svelte and Vue adapters over one core.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [
+          "framework-next",
+          "framework-react"
+        ],
+        "effects": []
+      },
+      "init": {
+        "wallMs": 185.539157,
+        "maxRssKb": 94676,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          8051.765207,
+          8026.913641,
+          8106.551056
+        ],
+        "wallMsMedian": 8051.765207,
+        "wallMsMin": 8026.913641,
+        "wallMsMax": 8106.551056,
+        "peakRssKb": 795364,
+        "filesPerSecond": 131.89654351529327,
+        "irHash": "1dc4d9c492653b9cecc83dc309db42912a2f9149322770c5c4db7a3284eed72d",
+        "irHashes": [
+          "1dc4d9c492653b9cecc83dc309db42912a2f9149322770c5c4db7a3284eed72d",
+          "1dc4d9c492653b9cecc83dc309db42912a2f9149322770c5c4db7a3284eed72d",
+          "1dc4d9c492653b9cecc83dc309db42912a2f9149322770c5c4db7a3284eed72d"
+        ],
+        "deterministic": true,
+        "warnings": "warn: examples/react/react-native/tsconfig.json extends \"expo/tsconfig.base\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/solid/astro/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/auto-refetching/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/basic/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/load-more-infinite-scroll/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/optimistic-updates/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/playground/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/simple/tsconfig.json extends \"@tsconfig/svelte/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/ssr/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/star-wars/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/vue/nuxt3/tsconfig.json extends \"./.nuxt/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\n"
+      },
+      "metrics": {
+        "components": 101,
+        "totalFiles": 1062,
+        "parsedFiles": 1062,
+        "keptSymbols": 2814,
+        "droppedSymbols": 716,
+        "symbols": 3530,
+        "dependencies": 4136,
+        "totalCalls": 65577,
+        "resolvedCalls": 16002,
+        "reachableCalls": 28451,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 241,
+          "external": 37126,
+          "localScope": 12057,
+          "noMatch": 151
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 13854301
+      },
+      "diff": {
+        "wallMs": 14703.352465,
+        "peakRssKb": 1238080,
+        "exitCode": 0,
+        "summary": {
+          "added": 5,
+          "changed": 87,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 67,
+          "depsRemoved": 67,
+          "depsUnknown": 0,
+          "droppedAdded": 0,
+          "droppedRemoved": 0,
+          "droppedToggled": 0,
+          "moved": 7,
+          "movedChanged": 0,
+          "removed": 6,
+          "removedDuplicates": 0,
+          "unchanged": 3431,
+          "unknown": 0
+        },
+        "reportBytes": 57104,
+        "warnings": "warn: examples/react/react-native/tsconfig.json extends \"expo/tsconfig.base\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/solid/astro/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/auto-refetching/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/basic/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/load-more-infinite-scroll/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/optimistic-updates/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/playground/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/simple/tsconfig.json extends \"@tsconfig/svelte/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/ssr/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/star-wars/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/vue/nuxt3/tsconfig.json extends \"./.nuxt/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/react/react-native/tsconfig.json extends \"expo/tsconfig.base\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/solid/astro/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/auto-refetching/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/basic/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/load-more-infinite-scroll/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/optimistic-updates/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/playground/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/simple/tsconfig.json extends \"@tsconfig/svelte/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/ssr/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/svelte/star-wars/tsconfig.json extends \"./.svelte-kit/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: examples/vue/nuxt3/tsconfig.json extends \"./.nuxt/tsconfig.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\n"
+      },
+      "previous": {
+        "scanWallMsMedian": 3466.940976,
+        "diff": {
+          "wallMs": 7714.510432,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            3734.561686,
+            3753.863195,
+            3767.008607
+          ],
+          "wallMsMedian": 3753.863195,
+          "wallMsMin": 3734.561686,
+          "wallMsMax": 3767.008607,
+          "peakRssKb": 310208,
+          "filesPerSecond": null,
+          "irHash": "d1555df4b0882adecbd9d29daf5304404ada3263e397f1532c365333a456f0cb",
+          "irHashes": [
+            "d1555df4b0882adecbd9d29daf5304404ada3263e397f1532c365333a456f0cb",
+            "d1555df4b0882adecbd9d29daf5304404ada3263e397f1532c365333a456f0cb",
+            "d1555df4b0882adecbd9d29daf5304404ada3263e397f1532c365333a456f0cb"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ 1 file(s) had recoverable parse errors.\n    packages/react-query/src/index.ts: 7:8 — syntax error\n⚠ Config <work-dir>/tanstack-query.baseline.json sits below the workspace root <work-dir>/tanstack-query. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 7306.410648,
+          "peakRssKb": 365740,
+          "exitCode": 0,
+          "summary": {
+            "added": 5,
+            "changed": 51,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 23,
+            "depsRemoved": 21,
+            "depsUnknown": 0,
+            "droppedAdded": 0,
+            "droppedRemoved": 0,
+            "droppedToggled": 0,
+            "moved": 7,
+            "movedChanged": 0,
+            "removed": 6,
+            "removedDuplicates": 0,
+            "unchanged": 3001,
+            "unknown": 0
+          },
+          "reportBytes": 27486,
+          "warnings": "⚠ base ref \"80fbf73e77892d702c107e14a84c219a8ed825dc\": 1 file(s) had recoverable parse errors.\n    packages/react-query/src/index.ts: 7:8 — syntax error\n⚠ head (working tree): 1 file(s) had recoverable parse errors.\n    packages/react-query/src/index.ts: 7:8 — syntax error\n⚠ Files with recoverable parse errors (base 1, head 1) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.\n"
+        }
+      },
+      "elapsedMs": 76736
+    },
+    {
+      "id": "shadcn-ui",
+      "url": "https://github.com/shadcn-ui/ui.git",
+      "head": "63c1308d112b6b1205d86244a156cca1abef5087",
+      "base": "43b8fb0f5250d52ab3a87fb38706b276ceeb3e40",
+      "note": "Next.js App Router site plus a large .tsx component registry.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [
+          "framework-next",
+          "framework-react"
+        ],
+        "effects": []
+      },
+      "init": {
+        "wallMs": 110.748201,
+        "maxRssKb": 92988,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          14839.274607,
+          14867.557951,
+          14738.946686
+        ],
+        "wallMsMedian": 14839.274607,
+        "wallMsMin": 14738.946686,
+        "wallMsMax": 14867.557951,
+        "peakRssKb": 1075032,
+        "filesPerSecond": 264.2312447099255,
+        "irHash": "be6f49e139a2f1530533f36142728f4358acd309eb1990af66efd127d575e972",
+        "irHashes": [
+          "be6f49e139a2f1530533f36142728f4358acd309eb1990af66efd127d575e972",
+          "be6f49e139a2f1530533f36142728f4358acd309eb1990af66efd127d575e972",
+          "be6f49e139a2f1530533f36142728f4358acd309eb1990af66efd127d575e972"
+        ],
+        "deterministic": true,
+        "warnings": "warn: templates/astro-app/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/astro-monorepo/apps/web/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/next-monorepo/apps/web/tsconfig.json extends \"@workspace/typescript-config/nextjs.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/next-monorepo/packages/ui/tsconfig.json extends \"@workspace/typescript-config/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\n"
+      },
+      "metrics": {
+        "components": 5,
+        "totalFiles": 3921,
+        "parsedFiles": 3921,
+        "keptSymbols": 10398,
+        "droppedSymbols": 575,
+        "symbols": 10973,
+        "dependencies": 4802,
+        "totalCalls": 47647,
+        "resolvedCalls": 9716,
+        "reachableCalls": 19957,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 130,
+          "external": 27690,
+          "localScope": 9605,
+          "noMatch": 506
+        },
+        "generatedCalls": 15485,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 26724327
+      },
+      "diff": {
+        "wallMs": 27410.787089,
+        "peakRssKb": 1603996,
+        "exitCode": 0,
+        "summary": {
+          "added": 260,
+          "changed": 103,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 236,
+          "depsRemoved": 12,
+          "depsUnknown": 0,
+          "droppedAdded": 41,
+          "droppedRemoved": 0,
+          "droppedToggled": 0,
+          "moved": 0,
+          "movedChanged": 0,
+          "removed": 5,
+          "removedDuplicates": 0,
+          "unchanged": 10569,
+          "unknown": 0
+        },
+        "reportBytes": 184633,
+        "warnings": "warn: templates/astro-app/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/astro-monorepo/apps/web/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/next-monorepo/apps/web/tsconfig.json extends \"@workspace/typescript-config/nextjs.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/next-monorepo/packages/ui/tsconfig.json extends \"@workspace/typescript-config/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/astro-app/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/astro-monorepo/apps/web/tsconfig.json extends \"astro/tsconfigs/strict\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/next-monorepo/apps/web/tsconfig.json extends \"@workspace/typescript-config/nextjs.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: templates/next-monorepo/packages/ui/tsconfig.json extends \"@workspace/typescript-config/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\n"
+      },
+      "previous": {
+        "scanWallMsMedian": 13008.623146,
+        "diff": {
+          "wallMs": 26818.936977,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            14245.679448,
+            14060.597219,
+            14546.666531
+          ],
+          "wallMsMedian": 14245.679448,
+          "wallMsMin": 14060.597219,
+          "wallMsMax": 14546.666531,
+          "peakRssKb": 512104,
+          "filesPerSecond": null,
+          "irHash": "f52d17db68723ba5797cb7bc348dcefadadb0654132404ae35c3bdcd9bb6d1b8",
+          "irHashes": [
+            "f52d17db68723ba5797cb7bc348dcefadadb0654132404ae35c3bdcd9bb6d1b8",
+            "f52d17db68723ba5797cb7bc348dcefadadb0654132404ae35c3bdcd9bb6d1b8",
+            "f52d17db68723ba5797cb7bc348dcefadadb0654132404ae35c3bdcd9bb6d1b8"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ Config <work-dir>/shadcn-ui.baseline.json sits below the workspace root <work-dir>/shadcn-ui. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 28998.976559,
+          "peakRssKb": 738672,
+          "exitCode": 0,
+          "summary": {
+            "added": 249,
+            "changed": 88,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 155,
+            "depsRemoved": 1,
+            "depsUnknown": 0,
+            "droppedAdded": 41,
+            "droppedRemoved": 0,
+            "droppedToggled": 0,
+            "moved": 0,
+            "movedChanged": 0,
+            "removed": 5,
+            "removedDuplicates": 0,
+            "unchanged": 10364,
+            "unknown": 0
+          },
+          "reportBytes": 152283,
+          "warnings": ""
+        }
+      },
+      "elapsedMs": 180193
+    },
+    {
+      "id": "nest",
+      "url": "https://github.com/nestjs/nest.git",
+      "head": "39fbddae51281ca56bf2fed9123d98e61509066c",
+      "base": "55425779a1e2a1523b062a7dff872826641834d8",
+      "note": "NestJS itself: decorators everywhere, and past the 1,000-file roadmap target.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [
+          "framework-express",
+          "framework-nestjs"
+        ],
+        "effects": []
+      },
+      "init": {
+        "wallMs": 139.042453,
+        "maxRssKb": 94056,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          7445.354693,
+          7404.202277,
+          7416.867249
+        ],
+        "wallMsMedian": 7416.867249,
+        "wallMsMin": 7404.202277,
+        "wallMsMax": 7445.354693,
+        "peakRssKb": 564872,
+        "filesPerSecond": 258.0604365351234,
+        "irHash": "71ef7d289f6b26d6681281276d937af996f9762536e38fa253f21287b0c79ce1",
+        "irHashes": [
+          "71ef7d289f6b26d6681281276d937af996f9762536e38fa253f21287b0c79ce1",
+          "71ef7d289f6b26d6681281276d937af996f9762536e38fa253f21287b0c79ce1",
+          "71ef7d289f6b26d6681281276d937af996f9762536e38fa253f21287b0c79ce1"
+        ],
+        "deterministic": true,
+        "warnings": "⚠ 2 file(s) had recoverable parse errors.\n    packages/microservices/test/decorators/event-pattern.decorator.spec.ts: 5 errors, first at 76:8 — syntax error\n    packages/microservices/test/decorators/message-pattern.decorator.spec.ts: 5 errors, first at 58:8 — syntax error\n"
+      },
+      "metrics": {
+        "components": 9,
+        "totalFiles": 1914,
+        "parsedFiles": 1914,
+        "keptSymbols": 5288,
+        "droppedSymbols": 774,
+        "symbols": 6062,
+        "dependencies": 6404,
+        "totalCalls": 47338,
+        "resolvedCalls": 11570,
+        "reachableCalls": 19166,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 840,
+          "external": 28172,
+          "localScope": 6628,
+          "noMatch": 128
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 14926960
+      },
+      "diff": {
+        "wallMs": 13433.10049,
+        "peakRssKb": 1005104,
+        "exitCode": 0,
+        "summary": {
+          "added": 33,
+          "changed": 95,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 58,
+          "depsRemoved": 5,
+          "depsUnknown": 0,
+          "droppedAdded": 3,
+          "droppedRemoved": 0,
+          "droppedToggled": 0,
+          "moved": 2,
+          "movedChanged": 0,
+          "removed": 2,
+          "removedDuplicates": 0,
+          "unchanged": 5929,
+          "unknown": 0
+        },
+        "reportBytes": 47224,
+        "warnings": "⚠ base ref \"55425779a1e2a1523b062a7dff872826641834d8\": 2 file(s) had recoverable parse errors.\n    packages/microservices/test/decorators/event-pattern.decorator.spec.ts: 5 errors, first at 76:8 — syntax error\n    packages/microservices/test/decorators/message-pattern.decorator.spec.ts: 5 errors, first at 58:8 — syntax error\n⚠ head (working tree): 2 file(s) had recoverable parse errors.\n    packages/microservices/test/decorators/event-pattern.decorator.spec.ts: 5 errors, first at 76:8 — syntax error\n    packages/microservices/test/decorators/message-pattern.decorator.spec.ts: 5 errors, first at 58:8 — syntax error\n⚠ Files with recoverable parse errors (base 2, head 2) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.\n"
+      },
+      "previous": {
+        "scanWallMsMedian": 3806.022533,
+        "diff": {
+          "wallMs": 8116.977937,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            4108.744312,
+            4175.887301,
+            4187.439059
+          ],
+          "wallMsMedian": 4175.887301,
+          "wallMsMin": 4108.744312,
+          "wallMsMax": 4187.439059,
+          "peakRssKb": 313444,
+          "filesPerSecond": null,
+          "irHash": "630266edf874bc0539aebff01af69fb8a1b35a5bc68f74959db6df80051cba79",
+          "irHashes": [
+            "630266edf874bc0539aebff01af69fb8a1b35a5bc68f74959db6df80051cba79",
+            "630266edf874bc0539aebff01af69fb8a1b35a5bc68f74959db6df80051cba79",
+            "630266edf874bc0539aebff01af69fb8a1b35a5bc68f74959db6df80051cba79"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ 2 file(s) had recoverable parse errors.\n    packages/microservices/test/decorators/event-pattern.decorator.spec.ts: 5 errors, first at 76:8 — syntax error\n    packages/microservices/test/decorators/message-pattern.decorator.spec.ts: 5 errors, first at 58:8 — syntax error\n⚠ Config <work-dir>/nest.baseline.json sits below the workspace root <work-dir>/nest. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 8276.517533,
+          "peakRssKb": 373588,
+          "exitCode": 0,
+          "summary": {
+            "added": 29,
+            "changed": 83,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 7,
+            "depsRemoved": 1,
+            "depsUnknown": 0,
+            "droppedAdded": 3,
+            "droppedRemoved": 0,
+            "droppedToggled": 0,
+            "moved": 1,
+            "movedChanged": 0,
+            "removed": 1,
+            "removedDuplicates": 0,
+            "unchanged": 5288,
+            "unknown": 0
+          },
+          "reportBytes": 33899,
+          "warnings": "⚠ base ref \"55425779a1e2a1523b062a7dff872826641834d8\": 2 file(s) had recoverable parse errors.\n    packages/microservices/test/decorators/event-pattern.decorator.spec.ts: 5 errors, first at 76:8 — syntax error\n    packages/microservices/test/decorators/message-pattern.decorator.spec.ts: 5 errors, first at 58:8 — syntax error\n⚠ head (working tree): 2 file(s) had recoverable parse errors.\n    packages/microservices/test/decorators/event-pattern.decorator.spec.ts: 5 errors, first at 76:8 — syntax error\n    packages/microservices/test/decorators/message-pattern.decorator.spec.ts: 5 errors, first at 58:8 — syntax error\n⚠ Files with recoverable parse errors (base 2, head 2) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.\n"
+        }
+      },
+      "elapsedMs": 75161
+    },
+    {
+      "id": "cal-com",
+      "url": "https://github.com/calcom/cal.com.git",
+      "head": "176037d0afbe572f870a3c702985e7cd83fe6c0c",
+      "base": "46eb533dbd20b74686efa520684e662c0f21051c",
+      "note": "Large production Next.js + tRPC + Prisma monorepo — the top of the ladder.",
+      "detected": {
+        "languages": [
+          "lang-typescript"
+        ],
+        "frameworks": [
+          "framework-nestjs",
+          "framework-next",
+          "framework-react",
+          "framework-trpc"
+        ],
+        "effects": [
+          "effects-prisma",
+          "effects-trpc"
+        ]
+      },
+      "init": {
+        "wallMs": 378.63655,
+        "maxRssKb": 104992,
+        "exitCode": 0
+      },
+      "scan": {
+        "runs": 3,
+        "exitCode": 0,
+        "exitCodes": [
+          0,
+          0,
+          0
+        ],
+        "wallMsSamples": [
+          26756.811882,
+          26344.128288,
+          26571.021823
+        ],
+        "wallMsMedian": 26571.021823,
+        "wallMsMin": 26344.128288,
+        "wallMsMax": 26756.811882,
+        "peakRssKb": 1262164,
+        "filesPerSecond": 188.28782849703506,
+        "irHash": "0025abf15268947b6705382a3779035ab9f18de8e9144f6ebd529c8d616044c0",
+        "irHashes": [
+          "0025abf15268947b6705382a3779035ab9f18de8e9144f6ebd529c8d616044c0",
+          "0025abf15268947b6705382a3779035ab9f18de8e9144f6ebd529c8d616044c0",
+          "0025abf15268947b6705382a3779035ab9f18de8e9144f6ebd529c8d616044c0"
+        ],
+        "deterministic": true,
+        "warnings": "warn: packages/platform/libraries/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/features/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: apps/web/tsconfig.json extends \"@calcom/tsconfig/nextjs.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/dayjs/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/lib/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/app-store/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/coss-ui/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/debugging/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/emails/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-core/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-react/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-react/test/packaged/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-snippet/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/features/auth/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/atoms/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/enums/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/types/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/utils/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/testing/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/trpc/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/types/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/ui/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\n"
+      },
+      "metrics": {
+        "components": 113,
+        "totalFiles": 5003,
+        "parsedFiles": 5003,
+        "keptSymbols": 14544,
+        "droppedSymbols": 3683,
+        "symbols": 18227,
+        "dependencies": 14204,
+        "totalCalls": 125299,
+        "resolvedCalls": 24873,
+        "reachableCalls": 59188,
+        "unresolved": {
+          "ambiguous": 0,
+          "dynamic": 1305,
+          "external": 66111,
+          "localScope": 29177,
+          "noMatch": 3833
+        },
+        "generatedCalls": 0,
+        "skippedFiles": 0,
+        "skippedByReason": {},
+        "skippedSample": [],
+        "irBytes": 49082772
+      },
+      "diff": {
+        "wallMs": 45912.178769,
+        "peakRssKb": 2151100,
+        "exitCode": 0,
+        "summary": {
+          "added": 27,
+          "changed": 118,
+          "componentsAdded": 0,
+          "componentsChanged": 0,
+          "componentsRemoved": 0,
+          "depsAdded": 66,
+          "depsRemoved": 27,
+          "depsUnknown": 0,
+          "droppedAdded": 1,
+          "droppedRemoved": 0,
+          "droppedToggled": 0,
+          "moved": 0,
+          "movedChanged": 0,
+          "removed": 1,
+          "removedDuplicates": 0,
+          "unchanged": 18081,
+          "unknown": 0
+        },
+        "reportBytes": 78712,
+        "warnings": "warn: packages/platform/libraries/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/features/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: apps/web/tsconfig.json extends \"@calcom/tsconfig/nextjs.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/dayjs/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/lib/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/app-store/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/coss-ui/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/debugging/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/emails/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-core/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-react/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-react/test/packaged/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/embeds/embed-snippet/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/features/auth/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/atoms/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/enums/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/types/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/utils/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/testing/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/trpc/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/types/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/ui/tsconfig.json extends \"@calcom/tsconfig/react-library.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn: packages/platform/libraries/tsconfig.json extends \"@calcom/tsconfig/base.json\", but no config file was found for it, so the path aliases it would supply are not resolved.\nwarn"
+      },
+      "previous": {
+        "scanWallMsMedian": 15165.109703,
+        "diff": {
+          "wallMs": 31194.924772,
+          "exitCode": 0
+        }
+      },
+      "baseline": {
+        "scan": {
+          "runs": 3,
+          "exitCode": 0,
+          "exitCodes": [
+            0,
+            0,
+            0
+          ],
+          "wallMsSamples": [
+            16532.580641,
+            16373.752829,
+            16351.778916
+          ],
+          "wallMsMedian": 16373.752829,
+          "wallMsMin": 16351.778916,
+          "wallMsMax": 16532.580641,
+          "peakRssKb": 601624,
+          "filesPerSecond": null,
+          "irHash": "6e591777876f5660c8b31694c33f93adc08374c8206821b60cd92cdab313cb82",
+          "irHashes": [
+            "6e591777876f5660c8b31694c33f93adc08374c8206821b60cd92cdab313cb82",
+            "6e591777876f5660c8b31694c33f93adc08374c8206821b60cd92cdab313cb82",
+            "6e591777876f5660c8b31694c33f93adc08374c8206821b60cd92cdab313cb82"
+          ],
+          "deterministic": true,
+          "warnings": "⚠ 8 file(s) had recoverable parse errors.\n    packages/emails/src/components/BaseEmailHtml.tsx: 6 errors, first at 1:1 — syntax error\n    packages/emails/src/components/EmailCommonDivider.tsx: 1:1 — syntax error\n    packages/emails/src/components/EmailHead.tsx: 12 errors, first at 5:10 — syntax error\n    packages/emails/src/components/V2BaseEmailHtml.tsx: 5 errors, first at 1:1 — syntax error\n    packages/features/eventtypes/lib/getEventTypesPublic.ts: 33:60 — missing token\n    packages/features/webhooks/lib/repository/WebhookRepository.ts: 134:70 — missing token\n    packages/trpc/server/routers/viewer/availability/team/listTeamAvailability.handler.ts: 179:4 — missing token\n    packages/trpc/server/routers/viewer/bookings/get.handler.ts: 882:58 — missing token\n⚠ Config <work-dir>/cal-com.baseline.json sits below the workspace root <work-dir>/cal-com. Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, and the scan covers the whole workspace.\n"
+        },
+        "reproduced": true,
+        "diff": {
+          "wallMs": 33635.961018,
+          "peakRssKb": 939456,
+          "exitCode": 0,
+          "summary": {
+            "added": 22,
+            "changed": 89,
+            "componentsAdded": 0,
+            "componentsChanged": 0,
+            "componentsRemoved": 0,
+            "depsAdded": 10,
+            "depsRemoved": 8,
+            "depsUnknown": 0,
+            "droppedAdded": 1,
+            "droppedRemoved": 0,
+            "droppedToggled": 0,
+            "moved": 0,
+            "movedChanged": 0,
+            "removed": 1,
+            "removedDuplicates": 0,
+            "unchanged": 17283,
+            "unknown": 0
+          },
+          "reportBytes": 38637,
+          "warnings": "⚠ base ref \"46eb533dbd20b74686efa520684e662c0f21051c\": 8 file(s) had recoverable parse errors.\n    packages/emails/src/components/BaseEmailHtml.tsx: 6 errors, first at 1:1 — syntax error\n    packages/emails/src/components/EmailCommonDivider.tsx: 1:1 — syntax error\n    packages/emails/src/components/EmailHead.tsx: 12 errors, first at 5:10 — syntax error\n    packages/emails/src/components/V2BaseEmailHtml.tsx: 5 errors, first at 1:1 — syntax error\n    packages/features/eventtypes/lib/getEventTypesPublic.ts: 33:60 — missing token\n    packages/features/webhooks/lib/repository/WebhookRepository.ts: 134:70 — missing token\n    packages/trpc/server/routers/viewer/availability/team/listTeamAvailability.handler.ts: 179:4 — missing token\n    packages/trpc/server/routers/viewer/bookings/get.handler.ts: 882:58 — missing token\n⚠ head (working tree): 8 file(s) had recoverable parse errors.\n    packages/emails/src/components/BaseEmailHtml.tsx: 6 errors, first at 1:1 — syntax error\n    packages/emails/src/components/EmailCommonDivider.tsx: 1:1 — syntax error\n    packages/emails/src/components/EmailHead.tsx: 12 errors, first at 5:10 — syntax error\n    packages/emails/src/components/V2BaseEmailHtml.tsx: 5 errors, first at 1:1 — syntax error\n    packages/features/eventtypes/lib/getEventTypesPublic.ts: 33:60 — missing token\n    packages/features/webhooks/lib/repository/WebhookRepository.ts: 134:70 — missing token\n    packages/trpc/server/routers/viewer/availability/team/listTeamAvailability.handler.ts: 179:4 — missing token\n    packages/trpc/server/routers/viewer/bookings/get.handler.ts: 882:58 — missing token\n⚠ Files with recoverable parse errors (base 8, head 8) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. Their Symbol sets can be short, which moves added / removed without a file having been skipped.\n"
+        }
+      },
+      "elapsedMs": 265022
+    }
+  ]
+}
