@@ -109,7 +109,7 @@ replaces the answer.
   files are kept in a directory named after its id, so the report's title, which names the two IR
   files, and the run's arguments show the ids the call passed.
 - `failOn` is a list of `--fail-on` values ([`cli-spec.md`](./cli-spec.md) §6.7), `failOnScope` is
-  `--fail-on-scope`, and `maxBytes` is `--max-bytes`, capping `diff.md`. The uncapped
+  `--fail-on-scope` (`all`, `non-test`, `exported` or `non-test,exported`), and `maxBytes` is `--max-bytes`, capping `diff.md`. The uncapped
   `diff.full.md` a capped report points to is not returned, since the server removes the run's
   output: the call without `maxBytes`, or with `format: "json"`, has every change.
 - `target` and `refspec` follow `--` on the command line, so a value that reads as an option is

@@ -9,7 +9,7 @@ import {
 } from "@aburi/test-support"
 import type { DiffResult } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { EXIT, runDiff } from "../src"
+import { EVERY_CHANGE, EXIT, runDiff } from "../src"
 import { writeDiffWorkspace, writeFileAt } from "./workspace"
 
 const workspace = useScratchWorkspace("diff-submodules")
@@ -90,7 +90,7 @@ describe("aburi diff in a repository with a submodule", () => {
       clause: { token: "added", threshold: null },
       observed: 1,
       symbols: ["ts:src/main.ts#main2"],
-      scope: "all",
+      scope: EVERY_CHANGE,
     })
     expect(report.exitCode).toBe(EXIT.GATE)
     expect(warnings).toEqual([WARNING("libs/sub")])

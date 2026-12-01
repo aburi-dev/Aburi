@@ -60,7 +60,11 @@ export { type AburiEnv, type LogLevel, readEnv } from "./env"
 export { CliError, type CliErrorCode } from "./errors"
 export { EXIT, type ExitCode } from "./exit-codes"
 export {
+  type ChangeScope,
   type ClauseOutcome,
+  type ComparedDocuments,
+  changeScope,
+  EVERY_CHANGE,
   evaluateClause,
   evaluateFailOn,
   type FailOnClause,
