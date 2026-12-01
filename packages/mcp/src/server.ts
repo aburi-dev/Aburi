@@ -296,7 +296,10 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
             .array(z.string())
             .optional()
             .describe("--fail-on values, such as removed or changed:>10"),
-          failOnScope: z.enum(["all", "non-test"]).optional().describe("--fail-on-scope"),
+          failOnScope: z
+            .enum(["all", "non-test", "exported", "non-test,exported"])
+            .optional()
+            .describe("--fail-on-scope"),
           maxBytes: z
             .number()
             .int()

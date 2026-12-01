@@ -11,7 +11,7 @@ import {
 } from "@aburi/test-support"
 import type { DiffResult } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { CliError, EXIT, runDiff } from "../src"
+import { CliError, EVERY_CHANGE, EXIT, runDiff } from "../src"
 import { fakeGit, gitOutput } from "./git"
 import {
   TYPESCRIPT,
@@ -78,7 +78,7 @@ const addedOne = (id: string) => ({
   clause: { token: "added", threshold: null },
   observed: 1,
   symbols: [id],
-  scope: "all",
+  scope: EVERY_CHANGE,
 })
 
 describe("aburi diff — where the base revision is checked out", () => {

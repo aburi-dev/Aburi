@@ -3,25 +3,36 @@ import {
   emptySummary,
   fp,
   makeDiff,
+  makeIR,
   makeSymbol,
   movedChanged,
   rule,
   symbolId,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { DiffResult, IR, SymbolChange, SymbolRemoved, SymbolUnknown } from "@aburi/types"
+import type {
+  DiffResult,
+  IR,
+  Symbol as IRSymbol,
+  SymbolChange,
+  SymbolRemoved,
+  SymbolUnknown,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
+  type ChangeScope,
+  changeScope,
   DEFAULT_OUTPUT_DIRNAME,
+  EVERY_CHANGE,
   EXIT,
   type ExitCode,
   evaluateClause,
   evaluateFailOn,
   FailOnParseError,
-  type FailOnScope,
   formatTriggered,
   parseFailOn,
 } from "../src"
+import { parseFailOnScope } from "../src/cli-options"
 import { uncountedDuplicates } from "../src/fail-on"
 import { documentWith, symbolFor } from "./ir-documents"
 import { runCliIn } from "./run-cli"
@@ -55,7 +66,9 @@ function removedEntry(
 const DUPLICATE = { duplicateOf: symbolId("ts:src/fixtures.ts#emptyIR") }
 const BARE = { duplicateOf: null }
 
-function evaluation(spec: string, diff: DiffResult, scope?: FailOnScope) {
+const NON_TEST = changeScope({ nonTest: true, exported: false })
+
+function evaluation(spec: string, diff: DiffResult, scope?: ChangeScope) {
   const [clause] = parseFailOn(spec)
   if (clause === undefined) throw new Error(`no clause in ${spec}`)
   return evaluateClause(clause, diff, scope)
@@ -209,7 +222,7 @@ describe("evaluateClause — what a clause counts", () => {
       removedEntry("duplicate", DUPLICATE),
       { ...inTestFile, symbol: { ...inTestFile.symbol, inTestFile: true } },
     ])
-    expect(uncountedDuplicates(parseFailOn("removed"), diff, "non-test")).toEqual([
+    expect(uncountedDuplicates(parseFailOn("removed"), diff, NON_TEST)).toEqual([
       "ts:src/a.ts#duplicate",
     ])
   })
@@ -273,10 +286,121 @@ describe("evaluateClause — the non-test scope", () => {
         apiChanged: true,
       }),
     ])
-    expect(evaluation("removed", diff, "non-test").symbols).toEqual(["ts:src/a.ts#gone"])
-    expect(evaluation("api-changed", diff, "non-test").symbols).toEqual(["ts:src/parse.ts#parse"])
+    expect(evaluation("removed", diff, NON_TEST).symbols).toEqual(["ts:src/a.ts#gone"])
+    expect(evaluation("api-changed", diff, NON_TEST).symbols).toEqual(["ts:src/parse.ts#parse"])
     expect(evaluation("removed", diff).observed).toBe(2)
-    expect(evaluation("api-changed", diff, "all").observed).toBe(2)
+    expect(evaluation("api-changed", diff, EVERY_CHANGE).observed).toBe(2)
+  })
+})
+
+describe("evaluateClause — the exported scope", () => {
+  const symbol = (name: string, overrides: Partial<IRSymbol> = {}) =>
+    makeSymbol({ id: `ts:src/a.ts#${name}`, name, ...overrides })
+  const internal = { visibility: "internal" } as const
+  const removed = (gone: IRSymbol): SymbolChange => ({ status: "removed", symbol: gone })
+  const added = (made: IRSymbol): SymbolChange => ({ status: "added", symbol: made })
+
+  const BASE = [
+    symbol("helper", internal),
+    symbol("Store", internal),
+    symbol("Store.get"),
+    symbol("Api"),
+    symbol("Api.list"),
+    symbol("Api::create"),
+    symbol("Api.#secret", { visibility: "private" }),
+    symbol("Api.guard", { visibility: "protected" }),
+    symbol("api"),
+    symbol("api.v1.get"),
+    symbol("<module>", { kind: "module", ...internal }),
+  ]
+
+  it("counts a removal of what another module can reach by name, and of nothing else", () => {
+    const base = makeIR({ symbols: BASE })
+    const diff = diffWith(BASE.map(removed))
+    const scope = changeScope({ nonTest: false, exported: true }, { base, head: makeIR() })
+    expect(evaluation("removed", diff, scope).symbols).toEqual([
+      "ts:src/a.ts#Api",
+      "ts:src/a.ts#Api.list",
+      "ts:src/a.ts#Api::create",
+      "ts:src/a.ts#api",
+      "ts:src/a.ts#api.v1.get",
+    ])
+  })
+
+  it("reads an added Symbol in the head and an unknown one where it is present", () => {
+    const head = makeIR({
+      symbols: [symbol("made"), symbol("Hidden", internal), symbol("Hidden.m")],
+    })
+    const base = makeIR({ symbols: [symbol("lost", internal), symbol("kept")] })
+    const diff = diffWith([
+      added(symbol("made")),
+      added(symbol("Hidden.m")),
+      {
+        status: "unknown",
+        symbol: symbol("lost", internal),
+        absentFrom: "head",
+        reason: "parse-failed",
+      },
+      { status: "unknown", symbol: symbol("kept"), absentFrom: "head", reason: "parse-failed" },
+    ])
+    const scope = changeScope({ nonTest: false, exported: true }, { base, head })
+    expect(evaluation("added", diff, scope).symbols).toEqual(["ts:src/a.ts#made"])
+    expect(evaluation("unknown", diff, scope).symbols).toEqual(["ts:src/a.ts#kept"])
+  })
+
+  it("counts a pair whose Symbol either side exports, so un-exporting one counts", () => {
+    const base = makeIR({
+      symbols: [symbol("closed"), symbol("opened", internal), symbol("kept", internal)],
+    })
+    const head = makeIR({
+      symbols: [symbol("closed", internal), symbol("opened"), symbol("kept", internal)],
+    })
+    const diff = diffWith([
+      changed(symbol("closed"), { visibilityChanged: true }, internal),
+      changed(symbol("opened", internal), { visibilityChanged: true }, { visibility: "public" }),
+      changed(symbol("kept", internal), { logicChanged: true }),
+    ])
+    const scope = changeScope({ nonTest: false, exported: true }, { base, head })
+    expect(evaluation("changed", diff, scope).symbols).toEqual([
+      "ts:src/a.ts#closed",
+      "ts:src/a.ts#opened",
+    ])
+  })
+
+  it("narrows with the non-test scope, each leaving out what it leaves out", () => {
+    const exported = symbol("shared")
+    const fixture = makeSymbol({
+      id: "ts:src/a.test.ts#fixture",
+      name: "fixture",
+      inTestFile: true,
+    })
+    const base = makeIR({ symbols: [exported, fixture, symbol("helper", internal)] })
+    const diff = diffWith(base.symbols.map(removed))
+    const scope = changeScope({ nonTest: true, exported: true }, { base, head: makeIR() })
+    expect(evaluation("removed", diff, scope).symbols).toEqual(["ts:src/a.ts#shared"])
+  })
+
+  it("needs the compared documents to read what a module exports", () => {
+    expect(() => changeScope({ nonTest: false, exported: true })).toThrow(TypeError)
+  })
+})
+
+describe("parseFailOnScope", () => {
+  it.each<[string, { nonTest: boolean; exported: boolean }]>([
+    ["all", { nonTest: false, exported: false }],
+    ["non-test", { nonTest: true, exported: false }],
+    ["exported", { nonTest: false, exported: true }],
+    ["non-test,exported", { nonTest: true, exported: true }],
+    ["exported, non-test", { nonTest: true, exported: true }],
+    ["exported,exported", { nonTest: false, exported: true }],
+  ])("reads %j", (value, scope) => {
+    expect(parseFailOnScope(value)).toEqual(scope)
+  })
+
+  it.each(["tests", "all,non-test", "non-test,", "", "Exported"])("refuses %j", (value) => {
+    expect(() => parseFailOnScope(value)).toThrow(
+      "--fail-on-scope must be all, or one or both of non-test | exported, comma-separated",
+    )
   })
 })
 
@@ -291,7 +415,7 @@ describe("evaluateFailOn — which clause trips", () => {
       clause: { token: "changed", threshold: null },
       observed: 2,
       symbols: ["ts:src/a.ts#f0", "ts:src/a.ts#f1"],
-      scope: "all",
+      scope: EVERY_CHANGE,
     })
     expect(evaluations.map((e) => [e.clause.token, e.observed, e.triggered])).toEqual([
       ["added", 0, false],
@@ -308,15 +432,28 @@ describe("evaluateFailOn — which clause trips", () => {
     [{ token: "changed", threshold: null }, "--fail-on changed tripped (observed: 1 changed)"],
     [{ token: "removed", threshold: 10 }, "--fail-on removed:>10 tripped (observed: 1 removed)"],
   ] as const)("phrases %j tripping", (clause, line) => {
-    const tripped = { clause, observed: 1, symbols: [SYMBOL.id], scope: "all" } as const
+    const tripped = { clause, observed: 1, symbols: [SYMBOL.id], scope: EVERY_CHANGE }
     const [first] = formatTriggered(tripped).split("\n")
     expect(first).toBe(line)
   })
 
-  it("says when it counted outside test files alone", () => {
+  it.each<[string, { nonTest: boolean; exported: boolean }, string]>([
+    ["outside test files", { nonTest: true, exported: false }, "removed outside test files"],
+    [
+      "among exported Symbols",
+      { nonTest: false, exported: true },
+      "removed among exported Symbols",
+    ],
+    [
+      "among exported Symbols outside test files",
+      { nonTest: true, exported: true },
+      "removed among exported Symbols outside test files",
+    ],
+  ])("says when it counted %s alone", (_case, scope, counted) => {
     const clause = { token: "removed", threshold: null } as const
-    expect(formatTriggered({ clause, observed: 2, symbols: [], scope: "non-test" })).toBe(
-      "--fail-on removed tripped (observed: 2 removed outside test files)",
+    const asked = { ...scope, includes: () => true }
+    expect(formatTriggered({ clause, observed: 2, symbols: [], scope: asked })).toBe(
+      `--fail-on removed tripped (observed: 2 ${counted})`,
     )
   })
 
@@ -331,7 +468,7 @@ describe("evaluateFailOn — which clause trips", () => {
     [12, [...named(10), "  … and 2 more"]],
   ])("names the Symbols under the line, ten at most, for %i of them", (count, lines) => {
     const clause = { token: "removed", threshold: null } as const
-    const tripped = { clause, observed: count, symbols: ids(count), scope: "all" } as const
+    const tripped = { clause, observed: count, symbols: ids(count), scope: EVERY_CHANGE }
     expect(formatTriggered(tripped).split("\n")).toEqual([
       `--fail-on removed tripped (observed: ${count} removed)`,
       ...lines,
@@ -408,11 +545,14 @@ describe("aburi diff --fail-on", () => {
 
   describe("under --fail-on-scope", () => {
     const FIXTURE = { ...symbolFor("ts:src/a.test.ts#fixture"), inTestFile: true as const }
-    const WITH_FIXTURE = documentWith({ symbols: [ALPHA, BETA, FIXTURE] })
+    const HELPER = { ...symbolFor("ts:src/b.ts#helper"), visibility: "internal" as const }
+    const WITH_FIXTURE = documentWith({ symbols: [ALPHA, BETA, FIXTURE, HELPER] })
 
-    const FIXTURE_GONE = documentWith({ symbols: [ALPHA, BETA] })
-    const BOTH_GONE = documentWith({ symbols: [ALPHA] })
-    const FIXTURE_GONE_ALPHA_EDITED = documentWith({ symbols: [ALPHA_EDITED, BETA] })
+    const FIXTURE_GONE = documentWith({ symbols: [ALPHA, BETA, HELPER] })
+    const BOTH_GONE = documentWith({ symbols: [ALPHA, HELPER] })
+    const FIXTURE_GONE_ALPHA_EDITED = documentWith({ symbols: [ALPHA_EDITED, BETA, HELPER] })
+    const HELPER_GONE = documentWith({ symbols: [ALPHA, BETA] })
+    const HELPER_AND_BETA_GONE = documentWith({ symbols: [ALPHA] })
 
     it.each<[string, string, string, IR, ExitCode, string[], string[]]>([
       ["non-test", "removed", "a removed fixture", FIXTURE_GONE, EXIT.SUCCESS, [], []],
@@ -443,6 +583,35 @@ describe("aburi diff --fail-on", () => {
         ["--fail-on changed tripped (observed: 1 changed outside test files)"],
         ["  ts:src/a.ts#alpha"],
       ],
+      [
+        "exported",
+        "removed",
+        "a removed fixture and a removed module-internal helper",
+        HELPER_GONE,
+        EXIT.GATE,
+        ["--fail-on removed tripped (observed: 1 removed among exported Symbols)"],
+        ["  ts:src/a.test.ts#fixture"],
+      ],
+      [
+        "non-test,exported",
+        "removed",
+        "a removed fixture and a removed module-internal helper",
+        HELPER_GONE,
+        EXIT.SUCCESS,
+        [],
+        [],
+      ],
+      [
+        "non-test,exported",
+        "removed",
+        "a removed fixture, helper and exported Symbol",
+        HELPER_AND_BETA_GONE,
+        EXIT.GATE,
+        [
+          "--fail-on removed tripped (observed: 1 removed among exported Symbols outside test files)",
+        ],
+        ["  ts:src/b.ts#beta"],
+      ],
     ])(
       "%s, --fail-on %s over %s, exits %i, prints %j and names %j",
       async (scope, spec, _over, head, code, tripped, named) => {
@@ -466,7 +635,9 @@ describe("aburi diff --fail-on", () => {
         "tests",
       ])
       expect(code).toBe(EXIT.INPUT_ERROR)
-      expect(stderr).toContain("--fail-on-scope must be one of: all | non-test")
+      expect(stderr).toContain(
+        "--fail-on-scope must be all, or one or both of non-test | exported, comma-separated",
+      )
     })
   })
 

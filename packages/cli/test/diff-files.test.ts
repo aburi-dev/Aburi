@@ -7,6 +7,7 @@ import {
   DEFAULT_OUTPUT_DIRNAME,
   DIFF_JSON_FILENAME,
   DIFF_MD_FILENAME,
+  EVERY_CHANGE,
   EXIT,
   FailOnParseError,
   runDiff,
@@ -42,7 +43,7 @@ describe("aburi diff --base/--head", () => {
       clause: { token: "added", threshold: null },
       observed: 1,
       symbols: ["ts:src/a.ts#Foo"],
-      scope: "all",
+      scope: EVERY_CHANGE,
     })
   })
 

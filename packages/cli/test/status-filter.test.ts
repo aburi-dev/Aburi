@@ -1,10 +1,11 @@
 import { changed, makeDiff, movedChanged, symbolAt } from "@aburi/test-support"
 import type { SymbolChangeStatus } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { evaluateFailOn, type FailOnScope, parseFailOn } from "../src"
+import { changeScope, EVERY_CHANGE, evaluateFailOn, parseFailOn } from "../src"
 import { unlistedTripped } from "../src/status-filter"
 
 const api = { apiChanged: true }
+const SCOPES = { all: EVERY_CHANGE, "non-test": changeScope({ nonTest: true, exported: false }) }
 
 /** Two API changes in place, one moved with its API, and one moved within test code. */
 const DIFF = makeDiff({
@@ -23,9 +24,9 @@ const DIFF = makeDiff({
 function warning(
   failOn: string,
   statuses: readonly SymbolChangeStatus[],
-  scope: FailOnScope = "all",
+  scope: keyof typeof SCOPES = "all",
 ): string | null {
-  const { firstTriggered } = evaluateFailOn(parseFailOn(failOn), DIFF, scope)
+  const { firstTriggered } = evaluateFailOn(parseFailOn(failOn), DIFF, SCOPES[scope])
   if (firstTriggered === null) throw new Error(`--fail-on ${failOn} did not trip`)
   return unlistedTripped(firstTriggered, DIFF, statuses)
 }

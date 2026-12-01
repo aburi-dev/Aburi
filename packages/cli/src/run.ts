@@ -300,7 +300,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option(
       "--fail-on-scope <scope>",
-      "all | non-test: whether --fail-on counts the Symbols of the files config testFiles names (default: all)",
+      "all, or non-test and exported comma-separated: --fail-on leaves out the Symbols of the files config testFiles names, counts only the Symbols their modules export, or both (default: all)",
       parseFailOnScope,
     )
     .option(
