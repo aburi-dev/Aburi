@@ -46,7 +46,8 @@ jobs:
           cli: workspace
           comment: ${{ env.CAN_COMMENT }}
           fail-on: "removed,dropped-toggled:to-dropped:>10"
-          fail-on-scope: non-test
+          # A helper no other module can reach is the refactor's to remove.
+          fail-on-scope: non-test,exported
           # Under the default cap by the line aburi-comment.yml puts above a report whose head has
           # moved on, which would otherwise push a report at the cap past GitHub's comment limit.
           max-bytes: 65300

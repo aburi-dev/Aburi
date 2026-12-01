@@ -247,7 +247,7 @@ whose two scans load your working tree's plugins.
 | `<base>..<head>` | Ref-spec dispatch. A ref git cannot resolve exits `2`, and the message says whether that is because the directory is not a repository, the repository has no commits, or the name is unknown. |
 | `--base <path>` `--head <path>` | File-mode dispatch. Mutually exclusive with the ref-spec. |
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
-| `--fail-on-scope <scope>` | `all` (default) or `non-test`: whether the gate counts the Symbols of test files. See below. |
+| `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test files, and those no other module can reach. See below. |
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
 | `--format <fmt>` | `json`, `md`, or `both`. |
 | `--compact` | JSON without indentation. |
@@ -393,6 +393,24 @@ aburi diff main..HEAD --fail-on removed --fail-on-scope non-test
 
 Every clause counts that way. A pair is judged by its head: a helper moved out of a test file
 into `src/` counts, one moved into a test file does not. The default, `all`, counts every change.
+
+`--fail-on-scope exported` counts only what another module can reach: a Symbol its module
+exports, or a public member of one. Deleting an unexported helper, or a method of a class the
+module keeps to itself, is the module's own business and does not fail the build. A change
+counts when either revision exports the Symbol, so un-exporting a function is caught. The two
+combine:
+
+```bash
+aburi diff main..HEAD --fail-on removed --fail-on-scope non-test,exported
+```
+
+```
+--fail-on removed tripped (observed: 1 removed among exported Symbols outside test files)
+  ts:src/billing/index.ts#refundInvoice
+```
+
+A module that exports through `module.exports` marks nothing exported that Aburi reads, so
+`exported` counts none of its Symbols.
 
 ---
 

@@ -21,9 +21,16 @@ export function parseFormat(value: string): OutputFormat {
   throw new InvalidArgumentError(`--format must be one of: json | md | both`)
 }
 
+const FAIL_ON_SCOPE_USAGE =
+  "--fail-on-scope must be all, or one or both of non-test | exported, comma-separated"
+
 export function parseFailOnScope(value: string): FailOnScope {
-  if (value === "all" || value === "non-test") return value
-  throw new InvalidArgumentError(`--fail-on-scope must be one of: all | non-test`)
+  const names = value.split(",").map((name) => name.trim())
+  if (names.length === 1 && names[0] === "all") return { nonTest: false, exported: false }
+  if (!names.every((name) => name === "non-test" || name === "exported")) {
+    throw new InvalidArgumentError(FAIL_ON_SCOPE_USAGE)
+  }
+  return { nonTest: names.includes("non-test"), exported: names.includes("exported") }
 }
 
 export function parseLogLevel(value: string): LogLevel {

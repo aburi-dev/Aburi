@@ -18,6 +18,7 @@ import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, unplacedErrorCode } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import {
+  changeScope,
   evaluateFailOn,
   type FailOnClause,
   type FailOnScope,
@@ -158,7 +159,11 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   }
 
   const written = await writeReport(diff, outputDir, options, filter, warn)
-  const { firstTriggered } = evaluateFailOn(failOn, diff, options.failOnScope)
+  const scope =
+    options.failOnScope === undefined
+      ? undefined
+      : changeScope(options.failOnScope, { base: compared.baseIR, head: compared.headIR })
+  const { firstTriggered } = evaluateFailOn(failOn, diff, scope)
   const faultedScans = faultedSides(compared.scans)
   const exitCode: ExitCode =
     firstTriggered === null && (faultedScans === null || faultedScans.length === 0)
@@ -166,7 +171,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       : EXIT.GATE
 
   warnAboutComparison({ ...compared, notCompared: diff.notCompared }, warn)
-  warnOnUncountedDuplicates(uncountedDuplicates(failOn, diff, options.failOnScope), warn)
+  warnOnUncountedDuplicates(uncountedDuplicates(failOn, diff, scope), warn)
   if (firstTriggered !== null && filter.statuses !== undefined && written.diffMdPath !== null) {
     const unlisted = unlistedTripped(firstTriggered, diff, filter.statuses)
     if (unlisted !== null) warn(unlisted)
