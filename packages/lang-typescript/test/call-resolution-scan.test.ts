@@ -1231,8 +1231,62 @@ describe("scan — a call into a workspace package by its name", () => {
     expect(unresolvedCalls.map((d) => [d.target, d.bucket])).toEqual([
       ["missing", "no-match"],
       ["other", "external"],
-      ["twin", "external"],
+      ["twin", "no-match"],
     ])
+  })
+
+  it("reaches the sources of the built output the manifest names, by the package's tsconfig or where they are commonly kept", async () => {
+    const sources: Record<string, string> = {
+      "packages/bundled/src/index.ts": 'export { sortBy } from "./sort"\n',
+      "packages/bundled/src/sort.ts": "export function sortBy() { return 1 }\n",
+      "packages/compiled/tsconfig.json": JSON.stringify({
+        compilerOptions: { outDir: "out", rootDir: "lib" },
+      }),
+      "packages/compiled/lib/index.ts": "export function compile() { return 2 }\n",
+      "packages/formats/src/index.ts": "export function format() { return 3 }\n",
+      "apps/web/use.ts": [
+        'import { sortBy, missing } from "@acme/bundled"',
+        'import { compile } from "@acme/compiled"',
+        'import * as formats from "@acme/formats/esm"',
+        "export function main() {",
+        "  sortBy()",
+        "  compile()",
+        "  formats.format()",
+        "  missing()",
+        "}",
+        "",
+      ].join("\n"),
+    }
+    for (const [path, source] of Object.entries(sources)) await workspace.writeSource(path, source)
+    const { ir, unresolvedCalls } = await scanTypeScript(
+      workspace.root,
+      {},
+      {
+        workspacePackages: [
+          {
+            name: "@acme/bundled",
+            root: "packages/bundled",
+            entry: {
+              exports: { ".": { types: "./dist/index.d.mts", default: "./dist/index.mjs" } },
+            },
+          },
+          { name: "@acme/compiled", root: "packages/compiled", entry: { main: "./out/index.js" } },
+          {
+            name: "@acme/formats",
+            root: "packages/formats",
+            entry: { exports: { "./esm": "./build/esm/index.js" } },
+          },
+        ],
+      },
+    )
+    const main = ir.symbols.find((symbol) => symbol.id === "ts:apps/web/use.ts#main")
+    expect(main?.calls.map((call) => [call.target, call.resolved])).toEqual([
+      ["sortBy", "ts:packages/bundled/src/sort.ts#sortBy"],
+      ["compile", "ts:packages/compiled/lib/index.ts#compile"],
+      ["formats.format", "ts:packages/formats/src/index.ts#format"],
+      ["missing", null],
+    ])
+    expect(unresolvedCalls.map((d) => [d.target, d.bucket])).toEqual([["missing", "no-match"]])
   })
 })
 

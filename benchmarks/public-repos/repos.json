@@ -58,6 +58,13 @@
       "note": "NestJS itself: decorators everywhere, and past the 1,000-file roadmap target."
     },
     {
+      "id": "aburi",
+      "url": "https://github.com/aburi-dev/Aburi.git",
+      "head": "33a5f813bc297a64d691bc657d3aaa421919ff1d",
+      "base": "8a9e38b86339dad54c07d704d6f2b40f883ce13b",
+      "note": "This repository: a pnpm workspace whose packages export built `dist/` and import each other by name, which no tsconfig `paths` maps."
+    },
+    {
       "id": "cal-com",
       "url": "https://github.com/calcom/cal.com.git",
       "head": "176037d0afbe572f870a3c702985e7cd83fe6c0c",

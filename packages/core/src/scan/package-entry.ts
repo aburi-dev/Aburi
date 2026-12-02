@@ -19,6 +19,49 @@ export function packageEntryPaths(pkg: WorkspacePackage, specifier: string): str
   return paths
 }
 
+// Where a build commonly writes its output, and the directories it splits one output into by
+// module format or target.
+const OUTPUT_DIRECTORIES: ReadonlySet<string> = new Set(["dist", "build", "lib", "out"])
+const FORMAT_DIRECTORIES: ReadonlySet<string> = new Set([
+  "browser",
+  "cjs",
+  "commonjs",
+  "es",
+  "esm",
+  "legacy",
+  "mjs",
+  "modern",
+  "module",
+  "node",
+  "types",
+])
+const SOURCE_DIRECTORY = "src"
+const EMITTED_EXTENSION = /(\.d\.[cm]?ts|\.[cm]?jsx?)$/
+
+/**
+ * Where the sources of `output`, a file under `root` that the package's manifest names, are
+ * commonly kept, though nothing says so: with the output directory, and a format directory under
+ * it, replaced by `src` and then by the package's own directory. Each is written without the
+ * output's extension, which a bundler need not keep (`dist/index.mjs` from `src/index.ts`).
+ */
+export function builtOutputGuesses(root: string, output: string): string[] {
+  const prefix = root === "." || root === "" ? "" : `${root}/`
+  if (!output.startsWith(prefix)) return []
+  const [first, ...rest] = output.slice(prefix.length).split("/")
+  if (first === undefined || !OUTPUT_DIRECTORIES.has(first) || rest.length === 0) return []
+  const written = rest.join("/")
+  if (!EMITTED_EXTENSION.test(written)) return []
+  const stems = [written.replace(EMITTED_EXTENSION, "")]
+  const [format, ...within] = rest
+  if (format !== undefined && FORMAT_DIRECTORIES.has(format) && within.length > 0) {
+    stems.push(within.join("/").replace(EMITTED_EXTENSION, ""))
+  }
+  return [
+    ...stems.map((stem) => `${prefix}${SOURCE_DIRECTORY}/${stem}`),
+    ...stems.map((stem) => `${prefix}${stem}`),
+  ]
+}
+
 function legacyEntries(entry: PackageEntryFields, subpath: string): string[] {
   if (subpath !== ".") return [subpath]
   const fields = [entry.main, entry.module, entry.types, entry.typings]

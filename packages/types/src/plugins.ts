@@ -268,6 +268,12 @@ export interface ImportResolver {
    * leave out the extension or name a directory.
    */
   resolve(specifier: string, fromFile: string): Promise<readonly string[]>
+  /**
+   * The workspace-relative POSIX paths of the sources the build config compiles to `output`, a
+   * workspace-relative file a workspace package's manifest names, in the order the language tries
+   * them; none where the config does not say. The core probes each as it probes `resolve`'s paths.
+   */
+  sourcesOf?(output: string): Promise<readonly string[]>
 }
 
 export interface ExtractionContext {

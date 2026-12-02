@@ -8,7 +8,12 @@ import {
 } from "@aburi/types"
 import type { ClassHeritages, ValueTypes } from "./call-site"
 import { componentKeyOf, type SymbolTable } from "./callgraph-index"
-import { dirname, isRelativeSpecifier, resolveRelativeSpecifier } from "./callgraph-specifier"
+import {
+  dirname,
+  isRelativeSpecifier,
+  type MappedSpecifier,
+  resolveRelativeSpecifier,
+} from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
 import { DEFAULT_EXPORT_QNAME, trySymbolId } from "./id"
 import {
@@ -70,10 +75,10 @@ export interface ResolutionRun {
   extensions: readonly string[]
   relativeTargets: Map<string, string | null>
   /** By importing file, then by bare specifier: the paths its language maps the specifier to. */
-  specifierPaths: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>
+  specifierPaths: ReadonlyMap<string, ReadonlyMap<string, MappedSpecifier>>
   /** The `package.json` names of the workspace's packages, private ones included. */
   workspacePackageNames: ReadonlySet<string>
-  mappedTargets: Map<string, string | null>
+  mappedTargets: Map<string, SpecifierTarget | null>
   /** Every file's import edges, which say what a module re-exports. */
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>
   /** By language, file and name: where a module's export of the name is declared. */
@@ -405,14 +410,17 @@ function resolveInImportScope(
   if (imported.foreign !== null) return { hit: null, foreign: imported.foreign }
   // A member only some of the disagreeing declarations hold would otherwise pick one of them.
   if (conflicting) return NO_MEMBER
-  const candidates = new Set<SymbolId>()
-  for (const { file, name, rest } of names) {
+  // By Symbol id: whether every way the import reaches it passes a guess.
+  const candidates = new Map<SymbolId, boolean>()
+  for (const { file, name, rest, guessed } of names) {
     const id = memberId(ctx, file, name, rest)
-    if (id !== null) candidates.add(id)
+    if (id !== null) candidates.set(id, guessed && candidates.get(id) !== false)
   }
-  const [only, ...others] = candidates
-  if (only !== undefined && others.length === 0) return { hit: { id: only, confidence: "high" } }
-  for (const id of candidates) trace.ambiguousCandidates.add(id)
+  const [only, ...others] = candidates.keys()
+  if (only !== undefined && others.length === 0) {
+    return { hit: { id: only, confidence: candidates.get(only) === true ? "medium" : "high" } }
+  }
+  for (const id of candidates.keys()) trace.ambiguousCandidates.add(id)
   // Under an alias, or a default or namespace import, the target never spells the declaration's
   // name, so the import binds the head even where the module does not declare it.
   const bound = renamed || names.some(({ file, name }) => ownsMembers(ctx, file, name))
@@ -423,6 +431,8 @@ interface ImportedName {
   file: string
   name: string
   rest: readonly string[]
+  /** The way to `file` passes a guess at the sources of a package's built output. */
+  guessed: boolean
 }
 
 interface ImportedNames {
@@ -456,16 +466,17 @@ function importedNamesOf(
     if (edge.symbols === "*") {
       if (edge.namespaceBinding !== head) continue
       renamed = true
-      const file = importTargetOf(ctx, edge)
-      if (file === null) continue
+      const target = importTargetOf(ctx, edge)
+      if (target === null) continue
+      const { file, guessed } = target
       // A whole-module binding of a module that writes `export =` is that value: such a module
       // exports nothing else.
       if (writesExportAssignment(ctx.run, file)) {
-        names.push({ file, name: EXPORT_ASSIGNMENT_NAME, rest: tail })
+        names.push({ file, name: EXPORT_ASSIGNMENT_NAME, rest: tail, guessed })
         continue
       }
       const [first, ...rest] = tail
-      if (first !== undefined) names.push({ file, name: first, rest })
+      if (first !== undefined) names.push({ file, name: first, rest, guessed })
       continue
     }
 
@@ -473,8 +484,8 @@ function importedNamesOf(
       const { imported, local } = splitAliasedImportName(raw)
       if (local !== head) continue
       if (imported !== local) renamed = true
-      const file = importTargetOf(ctx, edge)
-      if (file !== null) names.push({ file, name: imported, rest: tail })
+      const target = importTargetOf(ctx, edge)
+      if (target !== null) names.push({ ...target, name: imported, rest: tail })
       else if (foreign === null && isForeignSpecifier(ctx.run, edge.source)) foreign = edge.source
     }
   }
@@ -499,8 +510,20 @@ function isForeignSpecifier(run: ResolutionRun, specifier: string): boolean {
   return name !== null && !run.workspacePackageNames.has(name)
 }
 
-function importTargetOf(ctx: ResolveTargetContext, edge: ImportEdge): string | null {
+/** Whether a bare specifier names one of the workspace's packages, or a subpath of one. */
+export function isWorkspaceSpecifier(run: ResolutionRun, specifier: string): boolean {
+  const name = packageName(specifier)
+  return name !== null && run.workspacePackageNames.has(name)
+}
+
+function importTargetOf(ctx: ResolveTargetContext, edge: ImportEdge): SpecifierTarget | null {
   return specifierTargetOf(ctx.run, ctx.caller.language, ctx.caller.source.file, edge.source)
+}
+
+/** The file a specifier leads to, and whether it was reached by a guess (`MappedSpecifier`). */
+export interface SpecifierTarget {
+  readonly file: string
+  readonly guessed: boolean
 }
 
 function specifierTargetOf(
@@ -508,10 +531,10 @@ function specifierTargetOf(
   language: string,
   fromFile: string,
   specifier: string,
-): string | null {
-  return isRelativeSpecifier(specifier)
-    ? relativeTargetOf(run, language, fromFile, specifier)
-    : mappedTargetOf(run, language, fromFile, specifier)
+): SpecifierTarget | null {
+  if (!isRelativeSpecifier(specifier)) return mappedTargetOf(run, language, fromFile, specifier)
+  const file = relativeTargetOf(run, language, fromFile, specifier)
+  return file === null ? null : { file, guessed: false }
 }
 
 /**
@@ -522,8 +545,8 @@ export function filesReachedFrom(run: ResolutionRun, language: string, file: str
   const reached = new Set([file])
   const pending: string[] = []
   const follow = (from: string, edge: ImportEdge): void => {
-    const target = specifierTargetOf(run, language, from, edge.source)
-    if (target === null || reached.has(target)) return
+    const target = specifierTargetOf(run, language, from, edge.source)?.file
+    if (target === undefined || reached.has(target)) return
     reached.add(target)
     pending.push(target)
   }
@@ -538,12 +561,17 @@ export function filesReachedFrom(run: ResolutionRun, language: string, file: str
  * Where a module's export of a name is declared: in the module, or where its re-exports lead.
  * `declared` holds one site, or each default export of a module declaring several; `conflict`
  * holds the declarations star exports disagree on; `namespace` is a module exported whole under
- * the name; `outside` is a chain that left the workspace.
+ * the name; `outside` is a chain that left the workspace. `guessed` marks one whose re-exports
+ * reached it through a guess at the sources of a package's built output.
  */
 export type ExportAnswer =
-  | { readonly kind: "declared"; readonly sites: readonly ExportSite[] }
+  | {
+      readonly kind: "declared"
+      readonly sites: readonly ExportSite[]
+      readonly guessed?: true
+    }
   | { readonly kind: "conflict"; readonly sites: readonly ExportSite[] }
-  | { readonly kind: "namespace"; readonly file: string }
+  | { readonly kind: "namespace"; readonly file: string; readonly guessed?: true }
   | { readonly kind: "outside" }
   | { readonly kind: "none" }
 
@@ -564,13 +592,14 @@ function declarationsOf(
   entry: ImportedName,
   trace: ResolutionTrace,
 ): ImportedName[] | null {
-  let { file, name, rest } = entry
+  let { file, name, rest, guessed } = entry
   const assigned = new Set<string>()
   for (;;) {
     const answer = exportAnswerOf(ctx.run, ctx.caller.language, file, name)
+    if ("guessed" in answer) guessed = true
     switch (answer.kind) {
       case "declared":
-        return answer.sites.map((site) => ({ file: site.file, name: site.name, rest }))
+        return answer.sites.map((site) => ({ file: site.file, name: site.name, rest, guessed }))
       case "conflict":
         trace.conflictingExport = true
         for (const site of answer.sites) {
@@ -584,7 +613,7 @@ function declarationsOf(
       case "none":
         return name === DEFAULT_EXPORT_NAME || name === EXPORT_ASSIGNMENT_NAME
           ? []
-          : [{ file, name, rest }]
+          : [{ file, name, rest, guessed }]
       case "namespace": {
         if (writesExportAssignment(ctx.run, answer.file)) {
           // Two modules that each `export =` the other bind nothing either could call.
@@ -657,9 +686,13 @@ function searchExport(
       return { answer: isRelativeSpecifier(edge.source) ? NO_ANSWER : OUTSIDE, whole: true }
     }
     if (reexport.imported === NAMESPACE_EXPORT) {
-      return { answer: { kind: "namespace", file: target }, whole: true }
+      return {
+        answer: withGuess({ kind: "namespace", file: target.file }, target.guessed),
+        whole: true,
+      }
     }
-    return answerExport(run, language, target, reexport.imported, visited)
+    const answered = answerExport(run, language, target.file, reexport.imported, visited)
+    return { answer: withGuess(answered.answer, target.guessed), whole: answered.whole }
   }
   // The default export of a module that writes `export =` is that value, as `esModuleInterop` has it.
   if (name === DEFAULT_EXPORT_NAME) {
@@ -688,10 +721,10 @@ function starExport(
       outside ||= !isRelativeSpecifier(edge.source)
       continue
     }
-    const answered = answerExport(run, language, target, name, visited)
+    const answered = answerExport(run, language, target.file, name, visited)
     whole &&= answered.whole
     if (answered.answer.kind === "outside") outside = true
-    else if (answered.answer.kind !== "none") found.push(answered.answer)
+    else if (answered.answer.kind !== "none") found.push(withGuess(answered.answer, target.guessed))
   }
   const [only, ...others] = distinctAnswers(found)
   if (only === undefined) return { answer: outside ? OUTSIDE : NO_ANSWER, whole }
@@ -700,7 +733,8 @@ function starExport(
   return { answer: { kind: "conflict", sites }, whole }
 }
 
-// Two star exports of one module, or of two barrels over it, agree.
+// Two star exports of one module, or of two barrels over it, agree. Where only one of them passes
+// a guess, the other vouches for the answer.
 function distinctAnswers(answers: readonly ExportAnswer[]): ExportAnswer[] {
   const byKey = new Map<string, ExportAnswer>()
   for (const answer of answers) {
@@ -710,9 +744,17 @@ function distinctAnswers(answers: readonly ExportAnswer[]): ExportAnswer[] {
         : answer.kind === "namespace"
           ? `*\0${answer.file}`
           : answer.kind
-    if (!byKey.has(key)) byKey.set(key, answer)
+    const kept = byKey.get(key)
+    if (kept === undefined || ("guessed" in kept && !("guessed" in answer))) byKey.set(key, answer)
   }
   return [...byKey.values()]
+}
+
+function withGuess(answer: ExportAnswer, guessed: boolean): ExportAnswer {
+  if (!guessed || "guessed" in answer) return answer
+  return answer.kind === "declared" || answer.kind === "namespace"
+    ? { ...answer, guessed: true }
+    : answer
 }
 
 const NAMESPACE_EXPORT = "*"
@@ -744,31 +786,41 @@ function defaultExportsOf(table: SymbolTable, file: string): readonly string[] {
 
 const NO_FILES: ReadonlySet<string> = new Set()
 
-/** The first path a file's language maps a bare specifier to that is a file the scan read. */
+/** The first path a bare specifier maps to that is a file the scan read in the file's language. */
 export function mappedTargetOf(
   run: ResolutionRun,
   language: string,
   fromFile: string,
   specifier: string,
-): string | null {
-  const paths = run.specifierPaths.get(fromFile)?.get(specifier)
-  if (paths === undefined) return null
+): SpecifierTarget | null {
+  const mapped = run.specifierPaths.get(fromFile)?.get(specifier)
+  if (mapped === undefined) return null
   const key = `${language}\0${fromFile}\0${specifier}`
   const cached = run.mappedTargets.get(key)
   if (cached !== undefined) return cached
   const knownFiles = run.table.filesByLanguage.get(language) ?? NO_FILES
-  let resolved: string | null = null
-  for (const path of paths) {
-    resolved = resolveRelativeSpecifier({
-      fromDirectory: "",
-      specifier: path,
-      extensions: run.extensions,
-      knownFiles,
-    })
-    if (resolved !== null) break
+  const probe = (paths: readonly string[]): string | null => {
+    for (const path of paths) {
+      const resolved = resolveRelativeSpecifier({
+        fromDirectory: "",
+        specifier: path,
+        extensions: run.extensions,
+        knownFiles,
+      })
+      if (resolved !== null) return resolved
+    }
+    return null
   }
-  run.mappedTargets.set(key, resolved)
-  return resolved
+  const vouched = probe(mapped.paths)
+  const guessed = vouched === null ? probe(mapped.guessed ?? []) : null
+  const target =
+    vouched !== null
+      ? { file: vouched, guessed: false }
+      : guessed !== null
+        ? { file: guessed, guessed: true }
+        : null
+  run.mappedTargets.set(key, target)
+  return target
 }
 
 function relativeTargetOf(

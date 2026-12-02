@@ -9,6 +9,18 @@ export const DEFAULT_EXTENSIONS: readonly string[] = [
   "cjs",
 ]
 
+/**
+ * The workspace-relative paths a bare specifier written in a file maps to, each probed in turn as
+ * a relative specifier's path is: `paths`, which the language's build config and the manifests of
+ * the workspace's packages name, then `guessed`, the sources built output they name is commonly
+ * built from, which nothing the scan read vouches for.
+ */
+export interface MappedSpecifier {
+  readonly paths: readonly string[]
+  /** Absent where nothing is guessed. */
+  readonly guessed?: readonly string[]
+}
+
 export function isRelativeSpecifier(specifier: string): boolean {
   return (
     specifier === "." ||
