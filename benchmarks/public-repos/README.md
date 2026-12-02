@@ -1,6 +1,6 @@
 # Public-repository benchmark
 
-Runs `aburi scan` and `aburi diff` against pinned commits of nine public
+Runs `aburi scan` and `aburi diff` against pinned commits of ten public
 repositories and records both what it cost and what it produced.
 
 The synthetic corpus in [`docs/design/performance.md`](../../docs/design/performance.md)
@@ -51,8 +51,8 @@ inherits Aburi's own `pnpm-workspace.yaml` as its workspace root, and the scan
 then measures the wrong tree; the harness refuses rather than reporting that
 number.
 
-The first run fetches ~125 MB and leaves a ~760 MB work directory once the
-nine trees are checked out. Clones are `--filter=blob:none`
+The first run fetches ~130 MB and leaves a ~800 MB work directory once the
+ten trees are checked out. Clones are `--filter=blob:none`
 rather than `--depth 1` because `aburi diff` refuses a shallow repository — it
 needs the base ref's history — while a partial clone keeps every commit and
 fetches only the blobs a checkout touches. Reruns reuse the clones.
@@ -66,7 +66,7 @@ fetches only the blobs a checkout touches. Reruns reuse the clones.
 2. Run `aburi init` (measured) and keep what it detected.
 3. Rewrite the detected plugin refs to `file://` URLs for this checkout's built
    plugins. A benchmark clone has no `node_modules`, and installing the workspace
-   into nine unrelated repositories would cost more than the measurement and risk
+   into ten unrelated repositories would cost more than the measurement and risk
    measuring a published version instead of the working tree.
 4. Run `aburi scan --no-timestamp` `--warmup` + `--runs` times, removing the IR
    before each run and hashing the one each measured run wrote.

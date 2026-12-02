@@ -319,6 +319,109 @@ describe("the TypeScript import resolver — a config it cannot use", () => {
   )
 })
 
+describe("the TypeScript import resolver — the sources of built output", () => {
+  const sourcesOf = (output: string, logger = recordingLogger()) => {
+    const resolver = langTypescriptPlugin.createImportResolver({
+      workspaceRoot: workspace.root,
+      log: logger,
+    })
+    return resolver.sourcesOf?.(output)
+  }
+  const layout = (options: object) => ({ compilerOptions: options })
+
+  it.each<[string, Files, string, string[]]>([
+    [
+      "an output under `outDir`, at its place under `rootDir`, with the extension it compiles from",
+      { "packages/p/tsconfig.json": layout({ outDir: "dist", rootDir: "src" }) },
+      "packages/p/dist/sort/index.js",
+      ["packages/p/src/sort/index.js"],
+    ],
+    [
+      "a declaration file under `outDir`",
+      { "packages/p/tsconfig.json": layout({ outDir: "dist", rootDir: "src" }) },
+      "packages/p/dist/index.d.mts",
+      ["packages/p/src/index.mjs"],
+    ],
+    [
+      "a declaration file under `declarationDir`",
+      {
+        "packages/p/tsconfig.json": layout({
+          outDir: "dist",
+          declarationDir: "types",
+          rootDir: "src",
+        }),
+      },
+      "packages/p/types/index.d.ts",
+      ["packages/p/src/index.js"],
+    ],
+    [
+      "an unset `rootDir` as the config's own directory",
+      { "packages/p/tsconfig.json": layout({ outDir: "dist" }) },
+      "packages/p/dist/index.cjs",
+      ["packages/p/index.cjs"],
+    ],
+    [
+      `options an extended config declares, \`\${configDir}\` as the extending config's`,
+      {
+        "tsconfig.base.json": layout({ outDir: `\${configDir}/out`, rootDir: `\${configDir}/lib` }),
+        "packages/p/tsconfig.json": { extends: "../../tsconfig.base.json" },
+      },
+      "packages/p/out/index.js",
+      ["packages/p/lib/index.js"],
+    ],
+  ])("reads %s", async (_case, files, output, expected) => {
+    await write(files)
+    expect(await sourcesOf(output)).toEqual(expected)
+  })
+
+  it.each<[string, Files, string]>([
+    [
+      "an output outside `outDir`",
+      { "packages/p/tsconfig.json": layout({ outDir: "dist", rootDir: "src" }) },
+      "packages/p/lib/index.js",
+    ],
+    [
+      "a declaration file outside `declarationDir`",
+      {
+        "packages/p/tsconfig.json": layout({
+          outDir: "dist",
+          declarationDir: "types",
+          rootDir: "src",
+        }),
+      },
+      "packages/p/dist/index.d.ts",
+    ],
+    [
+      "a config with no `outDir`",
+      { "packages/p/tsconfig.json": layout({ rootDir: "src" }) },
+      "packages/p/dist/index.js",
+    ],
+    [
+      "a file `tsc` does not emit",
+      { "packages/p/tsconfig.json": layout({ outDir: "dist", rootDir: "src" }) },
+      "packages/p/dist/style.css",
+    ],
+    [
+      "a source `rootDir` would put outside the workspace",
+      { "packages/p/tsconfig.json": layout({ outDir: "dist", rootDir: "../../../elsewhere" }) },
+      "packages/p/dist/index.js",
+    ],
+    ["no config above the output", {}, "packages/p/dist/index.js"],
+  ])("reads nothing for %s", async (_case, files, output) => {
+    await write(files)
+    expect(await sourcesOf(output)).toEqual([])
+  })
+
+  it("warns about an `outDir` that is not a string, which `tsc` refuses, and maps nothing through it", async () => {
+    const logger = recordingLogger()
+    await write({ "packages/p/tsconfig.json": layout({ outDir: 1, rootDir: "src" }) })
+    expect(await sourcesOf("packages/p/dist/index.js", logger)).toEqual([])
+    expect(logger.warnings).toEqual([
+      "packages/p/tsconfig.json declares compilerOptions.outDir as a number, not a string, so it is ignored.",
+    ])
+  })
+})
+
 // `base` is a checkout made without `node_modules`, as the base of a refspec diff is, unless a case
 // writes one; `head` is the checkout its dependencies are installed in, with a workspace package
 // linked into its `node_modules`.

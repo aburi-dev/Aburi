@@ -17,6 +17,7 @@ import type {
   ThisBindingSites,
   ValueTypes,
 } from "../call-site"
+import type { MappedSpecifier } from "../callgraph-specifier"
 import { countBy } from "../collections"
 import { CoreError, REPORT_BUG } from "../errors"
 import { symbolIdFile } from "../id"
@@ -62,7 +63,7 @@ export interface ExtractedFiles {
   returnSources: ReturnSources
   receiverCalls: ReceiverCalls
   /** By importing file, then by bare specifier: the paths its language maps the specifier to. */
-  specifierPaths: Map<string, ReadonlyMap<string, readonly string[]>>
+  specifierPaths: Map<string, ReadonlyMap<string, MappedSpecifier>>
 }
 
 type Ran = Extract<FileOutcome, { kind: "ran" }>

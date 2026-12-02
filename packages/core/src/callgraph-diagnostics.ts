@@ -20,7 +20,10 @@ interface ClassifyUnresolvedInput {
   imports: readonly ImportEdge[]
   trace: ResolutionTrace
   dynamicReceiver: boolean
-  /** Whether a bare specifier the caller's file imports leads to a file the scan read. */
+  /**
+   * Whether a bare specifier the caller's file imports is the workspace's: it leads to a file the
+   * scan read, or names a workspace package.
+   */
   reachesWorkspace?: (specifier: string) => boolean
   /** Whether no scope around the call declares the target's leading name. */
   unboundHead?: boolean

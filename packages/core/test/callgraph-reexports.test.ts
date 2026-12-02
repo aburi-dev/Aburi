@@ -196,7 +196,11 @@ describe("a call through a barrel", () => {
       { "src/a.ts": "X" },
       { "src/a.ts": [importing("./barrel", "X")], "src/barrel.ts": [reexportEdge("@app/x", "X")] },
       classes("ts:src/lib/x.ts#X"),
-      { specifierPaths: new Map([["src/barrel.ts", new Map([["@app/x", ["src/lib/x"]]])]]) },
+      {
+        specifierPaths: new Map([
+          ["src/barrel.ts", new Map([["@app/x", { paths: ["src/lib/x"] }]])],
+        ]),
+      },
     )
     expect(edgesOf(result)).toEqual([["ts:src/a.ts#caller", "ts:src/lib/x.ts#X", "high"]])
   })
@@ -424,5 +428,36 @@ describe("a call through a barrel", () => {
     )
     expect(result.edges).toEqual([])
     expect(bucketsOf(result)).toEqual([["no-match", []]])
+  })
+})
+
+describe("a barrel that re-exports from a guess at a workspace package's sources", () => {
+  const run = makeSymbol("ts:packages/x/src/index.ts#run")
+  const guessing = {
+    specifierPaths: new Map([
+      ["src/barrel.ts", new Map([["@app/x", { paths: [], guessed: ["packages/x/src/index"] }]])],
+    ]),
+  }
+
+  it.each<[string, Modules, string]>([
+    [
+      "only the guess reaches the declaration",
+      {
+        "src/a.ts": [importing("./barrel", "run")],
+        "src/barrel.ts": [reexportEdge("@app/x", "run")],
+      },
+      "medium",
+    ],
+    [
+      "another star export reaches it too, by a path the scan read",
+      {
+        "src/a.ts": [importing("./barrel", "run")],
+        "src/barrel.ts": [starReexportEdge("@app/x"), starReexportEdge("../packages/x/src/index")],
+      },
+      "high",
+    ],
+  ])("resolves where %s, at %s confidence", (_case, modules, confidence) => {
+    const result = resolveThrough({ "src/a.ts": "run" }, modules, [run], guessing)
+    expect(edgesOf(result)).toEqual([["ts:src/a.ts#caller", run.id, confidence]])
   })
 })
