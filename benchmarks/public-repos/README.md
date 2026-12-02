@@ -19,6 +19,11 @@ Every repo therefore yields two kinds of number:
   lost and why. A scan that skips half the workspace is fast for the wrong
   reason, and the timing column alone cannot say so.
 
+The call count is split by where the calls are made. A test file's `<module>`
+Symbol holds the calls of its `describe` and `it` bodies, which are most of a
+repository's calls (about nine in ten on `express` and `hono`) and so most of the
+time a scan spends resolving them; **In test files** says how many.
+
 ## Running it
 
 ```bash
@@ -36,6 +41,7 @@ node benchmarks/public-repos/run.mjs        # every repo, 1 warmup + 3 measured 
 | `--previous <results.json>` | A previous sweep's results file, whose medians the report compares with across runners |
 | `--baseline <aburi checkout>` | Another built Aburi checkout, measured beside this one on this machine (see below) |
 | `--baseline-failed <commit>` | The commit a `--baseline` checkout could not be built at; the report says the same-runner comparison was not measured |
+| `--fail-on-growth <percent>` | Exit 1 when a scan's median wall time or peak RSS is more than this much above the `--baseline` build's, or a repository could not be compared (needs `--baseline`) |
 
 Every flag value is checked before the build and the clones are paid for, a
 `--previous` file's shape included, and an `--only` id `repos.json` does not carry
@@ -180,6 +186,18 @@ previous results file that records no commit leaves the sweep comparing across
 runners only. So does a baseline that fails to build, and then the run carries a
 warning and the report says the same-runner comparison was not measured
 (`--baseline-failed`) rather than dropping its columns unexplained.
+
+When the sweep has a baseline it runs with `--fail-on-growth 20`: after the pull
+request with its results is opened, the workflow fails if any repository's scan took
+more than 20% more wall time or peak RSS than the previous commit's on the same
+runner, and the report's **Growth limit** section names each one. The limit reads
+the same-runner numbers alone, since the across-runner ones move with the CPU.
+
+A pull request that touches `packages/`, this harness, the lockfile or the workflow
+runs the same check on `express` alone: it builds the pull request's base in a
+worktree, scans `express` five times on each build after a warmup, interleaved, and
+fails over 20%. `express` scans in under two seconds, so the check costs a few
+minutes rather than the sweep's forty, and the rendered report is the job's summary.
 
 The pull request is where the reading happens. The counters are what carry across
 runners, and the same-runner column is what separates the code from the hardware;

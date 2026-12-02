@@ -3,6 +3,12 @@ name: Benchmark
 on:
   schedule:
     - cron: "0 3 1 * *"
+  pull_request:
+    paths:
+      - "packages/**"
+      - "benchmarks/public-repos/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/benchmark.yml"
   workflow_dispatch:
     inputs:
       only:
@@ -15,18 +21,23 @@ on:
         default: "3"
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
+# Sweeps queue rather than cancel one another, so a scheduled one is never lost; a pull request's
+# run is replaced by the next push to it.
 concurrency:
-  group: benchmark
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('benchmark-pr-{0}', github.event.pull_request.number) || 'benchmark' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   measure:
     name: measure
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -78,6 +89,7 @@ jobs:
         run: echo "::warning title=No same-runner comparison::The step that builds the commit the previous run measured failed, so the report has no same-runner columns. See that step's log."
 
       - name: Run the benchmark
+        id: sweep
         env:
           ONLY: ${{ inputs.only }}
           RUNS: ${{ inputs.runs || '3' }}
@@ -90,7 +102,7 @@ jobs:
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
           if [ -n "$PREVIOUS" ]; then args+=(--previous "$PREVIOUS"); fi
           if [ -n "$BASELINE" ]; then
-            args+=(--baseline "$BASELINE")
+            args+=(--baseline "$BASELINE" --fail-on-growth 20)
           elif [ "$BASELINE_OUTCOME" = failure ] && [ -n "$BASELINE_COMMIT" ]; then
             args+=(--baseline-failed "$BASELINE_COMMIT")
           fi
@@ -104,7 +116,9 @@ jobs:
           path: benchmarks/public-repos/results/
           if-no-files-found: ignore
 
+      # A sweep that grew past the limit still records its results for the pull request to read.
       - name: Open a pull request with the results
+        if: ${{ !cancelled() && steps.sweep.outcome != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.sha }}
@@ -143,3 +157,51 @@ jobs:
             --head "$branch" \
             --title "Record the $stamp public-repository benchmark" \
             --body-file "$RUNNER_TEMP/benchmark-pr-body.md"
+
+  pull-request:
+    name: express against the base
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm turbo run build --filter='./packages/*'
+
+      - name: Build the base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/aburi-baseline"
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$baseline" "$BASE_SHA"
+          cd "$baseline"
+          pnpm install --frozen-lockfile
+          pnpm turbo run build --filter='./packages/*'
+
+      # express scans in under 2 s, so five interleaved runs of each build fit a pull request's wait.
+      - name: Measure express against the base
+        run: >-
+          node benchmarks/public-repos/run.mjs --only express --no-diff --runs 5
+          --work-dir "$RUNNER_TEMP/aburi-bench-work" --baseline "$RUNNER_TEMP/aburi-baseline"
+          --fail-on-growth 20
+
+      - name: Show the report
+        if: ${{ !cancelled() }}
+        run: |
+          report="$(git status --porcelain benchmarks/public-repos/results | awk '$NF ~ /[0-9]\.md$/ { print $NF }' | sort | tail -1)"
+          if [ -n "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi

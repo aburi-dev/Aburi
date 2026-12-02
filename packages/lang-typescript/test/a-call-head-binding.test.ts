@@ -193,6 +193,17 @@ describe("a call marks which scope binds its leading name", () => {
     expect(await marksOf(source, target, symbol)).toEqual(MARKS[binder])
   })
 
+  it("reads a name in a parameter's decorator around the method, and in a later default inside it", async () => {
+    const source = [
+      'import { log } from "./log"',
+      "export class C {",
+      "  m(@Use(log.write()) log: Logger, size = log.read()) {}",
+      "}",
+    ].join("\n")
+    expect(await marksOf(source, "log.write", "ts:src/a.ts#C")).toEqual(MARKS["the module"])
+    expect(await marksOf(source, "log.read", "ts:src/a.ts#C.m")).toEqual(MARKS["an inner scope"])
+  })
+
   it("marks neither on a call through `this`", async () => {
     const source = "export class C {\n  f() { this.run() }\n}"
     expect(await marksOf(source, "this.run", "ts:src/a.ts#C.f")).toEqual({})

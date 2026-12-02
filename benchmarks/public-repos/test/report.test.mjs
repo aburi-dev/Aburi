@@ -4,6 +4,7 @@ import {
   authoredCalls,
   comparedFields,
   countRecoverableParseErrors,
+  growthOverBaseline,
   parseArgs,
   previousResultFor,
   readSweep,
@@ -13,6 +14,7 @@ import {
   scanSchedule,
   scrubPaths,
   summariseScans,
+  testFileCalls,
 } from "../report.mjs"
 
 function measurement(overrides = {}) {
@@ -188,6 +190,17 @@ describe("parseArgs", () => {
       baseline: resolve("prev"),
       previous: resolve("results/prev.json"),
     })
+  })
+
+  it("takes a growth limit only beside a baseline to grow from", () => {
+    expect(parseArgs(["--baseline", "prev", "--fail-on-growth", "20"]).failOnGrowth).toBe(20)
+    expect(parseArgs([]).failOnGrowth).toBeNull()
+    expect(() => parseArgs(["--baseline", "prev", "--fail-on-growth", "0"])).toThrow(
+      /--fail-on-growth needs a whole number of at least 1/,
+    )
+    expect(() => parseArgs(["--fail-on-growth", "20"])).toThrow(
+      "--fail-on-growth compares against --baseline, which this sweep was not given.",
+    )
   })
 
   it("refuses a baseline that is both given and said to have failed to build", () => {
@@ -422,6 +435,58 @@ describe("authoredCalls", () => {
   })
 })
 
+describe("testFileCalls", () => {
+  it("counts the calls of authored test files' Symbols alone", () => {
+    const calls = (count) => Array.from({ length: count }, () => ({ target: "f" }))
+    expect(
+      testFileCalls([
+        { calls: calls(2) },
+        { inTestFile: true, calls: calls(3) },
+        { inTestFile: true },
+        { inTestFile: true, inGeneratedFile: true, calls: calls(5) },
+        { inTestFile: true, calls: calls(1) },
+      ]),
+    ).toBe(4)
+    expect(testFileCalls(undefined)).toBeNull()
+  })
+})
+
+describe("growthOverBaseline", () => {
+  const grown = (scan, baseline) =>
+    measured("zod", {
+      scan: { wallMsMedian: 1200, peakRssKb: 120_000, ...scan },
+      baseline: { scan: { wallMsMedian: 1000, peakRssKb: 120_000, ...baseline }, reproduced: null },
+    })
+
+  it.each([
+    ["a scan within the limit", grown({ wallMsMedian: 1100 }, {}), []],
+    ["a scan exactly at the limit", grown({ wallMsMedian: 1200 }, {}), []],
+    [
+      "a scan slower by more than the limit",
+      grown({ wallMsMedian: 1201 }, {}),
+      ["`zod`: scan wall time 1.00 s → 1.20 s (+20%, over 20%)"],
+    ],
+    [
+      "a scan that took more memory by more than the limit",
+      grown({ peakRssKb: 307_200 }, { peakRssKb: 204_800 }),
+      ["`zod`: scan peak RSS 200 MiB → 300 MiB (+50%, over 20%)"],
+    ],
+    [
+      "a repository this build could not scan",
+      { id: "zod", failed: "scan", fault: "run 1 of 3: exit 1" },
+      ["`zod`: not compared, this build ✗ scan (run 1 of 3: exit 1)"],
+    ],
+    [
+      "a repository the baseline could not scan",
+      measured("zod", { baseline: { failed: "init", fault: "exit 2" } }),
+      ["`zod`: not compared, the baseline ✗ init (exit 2)"],
+    ],
+    ["a repository with no baseline", measured("zod"), ["`zod`: not compared, no baseline"]],
+  ])("fails %s", (_, result, faults) => {
+    expect(growthOverBaseline([result], 20)).toEqual(faults)
+  })
+})
+
 describe("renderReport — the Call resolution table", () => {
   function sweep(...metrics) {
     return {
@@ -429,7 +494,7 @@ describe("renderReport — the Call resolution table", () => {
       generator: "0.6.0",
       options: { runs: 1, warmup: 0, diff: false },
       environment: { node: "v24.0.0", cpus: 4, cpuModel: "CPU", totalMemGiB: 16 },
-      results: metrics.map(([id, generatedCalls, reachableCalls]) => ({
+      results: metrics.map(([id, generatedCalls, reachableCalls, testFileCalls]) => ({
         id,
         scan: { wallMsMedian: 1000, peakRssKb: 120_000, exitCode: 0, warnings: "" },
         metrics: {
@@ -441,6 +506,7 @@ describe("renderReport — the Call resolution table", () => {
           skippedByReason: {},
           ...(generatedCalls === undefined ? {} : { generatedCalls }),
           ...(reachableCalls === undefined ? {} : { reachableCalls }),
+          ...(testFileCalls === undefined ? {} : { testFileCalls }),
         },
       })),
     }
@@ -466,6 +532,14 @@ describe("renderReport — the Call resolution table", () => {
       "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
       "| `hono` | 1 | 200 | 50 | 25.0% | 80 | 62.5% | 0 | 40 | 0 | 0 | — |",
       "| `zod` | 1 | 200 | 50 | 25.0% | 0 | — | 0 | 40 | 0 | 0 | — |",
+    ])
+  })
+
+  it("counts the calls test files make beside every call", () => {
+    expect(resolutionTable(sweep(["express", 0, 80, 180])).slice(0, 3)).toEqual([
+      "| Repo | Components | Calls | In test files | Resolved | Resolved % | Reachable | Resolved % of reachable | Generated calls | Deps | Parse errors | Files lost | Reasons |",
+      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+      "| `express` | 1 | 200 | 180 (90.0%) | 50 | 25.0% | 80 | 62.5% | 0 | 40 | 0 | 0 | — |",
     ])
   })
 
@@ -615,5 +689,47 @@ describe("renderReport — against the previous run", () => {
 
   it("leaves the section out of a sweep that compared against nothing", () => {
     expect(comparison(sweep({}, measured("zod")))).toBeNull()
+  })
+})
+
+describe("renderReport — the growth limit", () => {
+  function growth(...results) {
+    const report = sweep({ baseline: BASELINE }, ...results)
+    const text = renderReport({ ...report, options: { ...report.options, failOnGrowth: 20 } })
+    return text.slice(text.indexOf("## Growth limit")).trimEnd().split("\n")
+  }
+
+  const baseline = (wallMsMedian) => ({
+    scan: { wallMsMedian, peakRssKb: 120_000 },
+    reproduced: null,
+  })
+
+  it("says no scan grew past the limit", () => {
+    expect(growth(measured("zod", { baseline: baseline(2390) }))).toEqual([
+      "## Growth limit (20%)",
+      "",
+      "No scan took more than 20% more wall time or peak RSS than the baseline on this runner.",
+    ])
+  })
+
+  it("lists each scan that grew past it", () => {
+    expect(
+      growth(
+        measured("zod", { baseline: baseline(1000) }),
+        measured("nest", { baseline: baseline(2390) }),
+      ),
+    ).toEqual([
+      "## Growth limit (20%)",
+      "",
+      "The sweep fails `--fail-on-growth`:",
+      "",
+      "- `zod`: scan wall time 1.00 s → 2.39 s (+139%, over 20%)",
+    ])
+  })
+
+  it("leaves the section out of a sweep given no limit", () => {
+    expect(renderReport(sweep({ baseline: BASELINE }, measured("zod")))).not.toContain(
+      "Growth limit",
+    )
   })
 })

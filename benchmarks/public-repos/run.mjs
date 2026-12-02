@@ -19,12 +19,14 @@ import {
 import {
   authoredCalls,
   comparedFields,
+  growthOverBaseline,
   parseArgs,
   readSweep,
   renderReport,
   scanSchedule,
   scrubPaths,
   summariseScans,
+  testFileCalls,
 } from "./report.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -80,6 +82,7 @@ function readIrMetrics(ir, irBytes) {
     symbols: ir.symbols?.length ?? null,
     dependencies: ir.dependencies?.length ?? null,
     totalCalls: calls?.totalCalls ?? null,
+    testFileCalls: testFileCalls(ir.symbols),
     resolvedCalls: calls?.resolvedCalls ?? null,
     reachableCalls: calls?.reachableCalls ?? null,
     unresolved: calls?.unresolved ?? null,
@@ -294,7 +297,12 @@ async function main() {
 
   const report = {
     startedAt: new Date().toISOString(),
-    options: { runs: options.runs, warmup: options.warmup, diff: options.diff },
+    options: {
+      runs: options.runs,
+      warmup: options.warmup,
+      diff: options.diff,
+      ...(options.failOnGrowth === null ? {} : { failOnGrowth: options.failOnGrowth }),
+    },
     generator: await aburiVersion(),
     ...(await aburiCommit()),
     environment: {
@@ -342,6 +350,10 @@ async function main() {
   }
 
   process.stderr.write(`\n→ ${relative(REPO_ROOT, jsonPath)}\n→ ${relative(REPO_ROOT, mdPath)}\n`)
+  if (options.failOnGrowth === null) return
+  const faults = growthOverBaseline(report.results, options.failOnGrowth)
+  for (const fault of faults) process.stderr.write(`✗ ${fault.replaceAll("`", "")}\n`)
+  if (faults.length > 0) process.exitCode = 1
 }
 
 await main()

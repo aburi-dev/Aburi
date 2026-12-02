@@ -12,27 +12,100 @@ export interface NameBinding {
 
 /** `null` when no scope around `use` declares the name: a global, or a name nothing declares. */
 export function bindingOf(use: Node, name: string): NameBinding | null {
-  let child = use
-  let inParameterDecorator = false
-  for (let node = use.parent; node !== null; child = node, node = node.parent) {
-    if (node.type === "decorator" && PARAMETER_TYPES.has(node.parent?.type ?? "")) {
-      inParameterDecorator = true
-    }
-    const arrow = arrowAround(node, child)
-    const ofArrow = arrow === null ? undefined : scopeBindings(arrow).get(name)
-    if (arrow !== null && ofArrow !== undefined) return { scope: arrow, declarations: ofArrow }
-    if (!seesScopeOf(node, child)) continue
-    // A parameter's decorator is evaluated around the function its parameter list belongs to.
-    if (inParameterDecorator && FUNCTION_SCOPES.has(node.type)) {
-      inParameterDecorator = false
+  for (let lookup = lookupsAbove(use); lookup !== null; lookup = lookup.next) {
+    if (lookup.ownName !== null) {
+      if (lookup.ownName === name) return { scope: lookup.scope, declarations: [lookup.scope] }
       continue
     }
-    const declarations = scopeBindings(node).get(name)
-    if (declarations !== undefined) return { scope: node, declarations }
-    const ownName = ownNameOf(node)
-    if (ownName?.text === name) return { scope: node, declarations: [node] }
+    const declarations = lookup.bindings.get(name)
+    if (declarations !== undefined) return { scope: lookup.scope, declarations }
   }
   return null
+}
+
+/** One place a name is looked up in: a scope's bindings, or a function expression's own name. */
+interface Lookup {
+  readonly scope: Node
+  readonly bindings: ScopeBindings
+  readonly ownName: string | null
+  readonly next: Lookup | null
+}
+
+type LocalLookup = Omit<Lookup, "next">
+
+/** The node the walk up reached a scope from, and whether that node is in a parameter's decorator. */
+interface WalkStep {
+  readonly child: Node
+  readonly inParameterDecorator: boolean
+}
+
+type LookupMemo = readonly [Map<number, Lookup | null>, Map<number, Lookup | null>]
+
+// Every use under a scope shares the chain above it, so `.parent`, which tree-sitter answers by
+// descending from the root, and each node's type cross into Wasm once per node, not once per use.
+const lookupCache = new WeakMap<Tree, LookupMemo>()
+
+function lookupsAbove(use: Node): Lookup | null {
+  const memo = lookupMemoOf(use.tree)
+  const byStep = (step: WalkStep) => memo[step.inParameterDecorator ? 1 : 0]
+  const climbed: { from: WalkStep; local: readonly LocalLookup[] }[] = []
+  let step: WalkStep = { child: use, inParameterDecorator: false }
+  let above = byStep(step).get(use.id)
+  while (above === undefined) {
+    const node = step.child.parent
+    if (node === null) {
+      climbed.push({ from: step, local: [] })
+      above = null
+      break
+    }
+    const { local, inParameterDecorator } = lookupsAt(node, step)
+    climbed.push({ from: step, local })
+    step = { child: node, inParameterDecorator }
+    above = byStep(step).get(node.id)
+  }
+  let chain: Lookup | null = above
+  for (const { from, local } of climbed.reverse()) {
+    chain = local.reduceRight<Lookup | null>((next, lookup) => ({ ...lookup, next }), chain)
+    byStep(from).set(from.child.id, chain)
+  }
+  return chain
+}
+
+function lookupMemoOf(tree: Tree): LookupMemo {
+  let memo = lookupCache.get(tree)
+  if (memo === undefined) {
+    memo = [new Map(), new Map()]
+    lookupCache.set(tree, memo)
+  }
+  return memo
+}
+
+// What `node` adds to the chain when the walk reaches it from `step.child`, nearest first.
+function lookupsAt(
+  node: Node,
+  step: WalkStep,
+): { local: LocalLookup[]; inParameterDecorator: boolean } {
+  const type = node.type
+  const local: LocalLookup[] = []
+  const inParameterDecorator =
+    step.inParameterDecorator ||
+    (type === "decorator" && PARAMETER_TYPES.has(node.parent?.type ?? ""))
+  const arrow = arrowAround(node, step.child)
+  if (arrow !== null) addBindings(local, arrow)
+  if (!seesScopeOf(node, type, step.child)) return { local, inParameterDecorator }
+  // A parameter's decorator is evaluated around the function its parameter list belongs to.
+  if (inParameterDecorator && FUNCTION_SCOPES.has(type)) {
+    return { local, inParameterDecorator: false }
+  }
+  addBindings(local, node)
+  const ownName = ownNameOf(node, type)
+  if (ownName !== null) local.push({ scope: node, bindings: EMPTY_BINDINGS, ownName: ownName.text })
+  return { local, inParameterDecorator }
+}
+
+function addBindings(local: LocalLookup[], scope: Node): void {
+  const bindings = scopeBindings(scope)
+  if (bindings.size > 0) local.push({ scope, bindings, ownName: null })
 }
 
 /**
@@ -169,8 +242,8 @@ export const PARAMETER_TYPES: ReadonlySet<string> = new Set([
 
 // A function expression's own name is bound in a scope between its parameters and the code
 // around it, so a parameter or a `var` of that name hides it.
-function ownNameOf(scope: Node): Node | null {
-  if (scope.type !== "function_expression" && scope.type !== "generator_function") return null
+function ownNameOf(scope: Node, type: string): Node | null {
+  if (type !== "function_expression" && type !== "generator_function") return null
   return scope.childForFieldName("name")
 }
 
@@ -193,13 +266,13 @@ const NAMESPACE_SCOPES: ReadonlySet<string> = new Set(["internal_module", "modul
 
 // What a function's parameters bind, its own body and parameters see; its name and decorators are
 // evaluated around it. A class's name is bound in its body.
-function seesScopeOf(scope: Node, child: Node): boolean {
-  if (FUNCTION_SCOPES.has(scope.type)) {
+function seesScopeOf(scope: Node, type: string, child: Node): boolean {
+  if (FUNCTION_SCOPES.has(type)) {
     return ["body", "parameters", "parameter"].some(
       (field) => scope.childForFieldName(field)?.id === child.id,
     )
   }
-  if (CLASS_SCOPES.has(scope.type)) return scope.childForFieldName("body")?.id === child.id
+  if (CLASS_SCOPES.has(type)) return scope.childForFieldName("body")?.id === child.id
   return true
 }
 
@@ -398,19 +471,41 @@ const IMPORT_BINDERS: ReadonlySet<string> = new Set([
 // Every `var` the body declares, however deep in its blocks, but not in a nested function,
 // namespace, or a class's methods and static blocks, which bind their own.
 function bindVars(body: Node, bind: Bind): void {
-  const descend = (node: Node): boolean => node.id === body.id || !bindsOwnVars(node)
-  for (const node of walkDescendants(body, { descend })) {
-    if (node.id !== body.id && bindsOwnVars(node)) continue
-    if (node.type === "variable_declaration") bindDeclarators(node, bind)
-    else if (node.type === "for_in_statement" && node.childForFieldName("kind")?.type === "var") {
+  const stack = reversedNamedChildren(body)
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    const type = node.type
+    if (bindsOwnVars(type) || HOLDS_NO_VAR.has(type)) continue
+    if (type === "variable_declaration") {
+      bindDeclarators(node, bind)
+      continue
+    }
+    if (type === "for_in_statement" && node.childForFieldName("kind")?.type === "var") {
       const left = node.childForFieldName("left")
       if (left !== null) bindPattern(left, node, bind)
     }
+    stack.push(...reversedNamedChildren(node))
   }
 }
 
-function bindsOwnVars(node: Node): boolean {
-  return (
-    FUNCTION_SCOPES.has(node.type) || CLASS_SCOPES.has(node.type) || NAMESPACE_SCOPES.has(node.type)
-  )
+// Reversed, so a stack pops them in source order.
+function reversedNamedChildren(node: Node): Node[] {
+  return node.namedChildren.filter((child): child is Node => child !== null).reverse()
+}
+
+// These hold only expressions, types and names, where a `var` can stand only inside a function or
+// class that binds it itself, so the walk for a body's `var`s need not read what is under them.
+const HOLDS_NO_VAR: ReadonlySet<string> = new Set([
+  "expression_statement",
+  "lexical_declaration",
+  "return_statement",
+  "throw_statement",
+  "parenthesized_expression",
+  "import_statement",
+  "type_alias_declaration",
+  "interface_declaration",
+  "comment",
+])
+
+function bindsOwnVars(type: string): boolean {
+  return FUNCTION_SCOPES.has(type) || CLASS_SCOPES.has(type) || NAMESPACE_SCOPES.has(type)
 }

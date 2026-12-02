@@ -56,6 +56,8 @@ The corpus above does not exist yet. Ten public repositories at pinned commits d
 
 That prices this document rather than retiring it. On Aburi's own repository (878 files, 4 processors) the pool takes a scan from 6.0 s to 3.9 s — 1.5×, short of the 3× three workers would ideally give, because each worker loads every plugin again and a file costs about 1.4× on a worker what it costs inline (§14.8) — on a workload that already finishes inside both SLAs. The scan worth being impatient with was `aburi diff`'s, which ran two of them at a measured 1.7–2.2× a single scan; those two are *independent* scans, which is a cheaper parallelism than sharding one, and they now run at once ([cli-spec.md](./cli-spec.md) §14.1), each on its share of the processors (Rule PF-2).
 
+Until the corpus exists, the public repositories also guard both numbers against regression. A pull request that touches the packages scans `express` five times on its own build and on its base's, interleaved on one runner, and fails when the median wall time or the peak RSS grows by more than 20%; the monthly sweep holds every repository to the same limit against the commit the previous sweep measured. Only the same-runner comparison gates, since a comparison across runners moves with the CPU as much as with the code.
+
 Rule PF-11 (§7.1) is measured on both halves. Three consecutive `aburi scan --no-timestamp` runs over an unchanged tree produced byte-identical IR on all nine repositories, and on Aburi's own repository every `--concurrency` from 1 to 4 wrote the same IR; §13 tests the second half as PT2.
 
 ## 3. Worker model — decision
