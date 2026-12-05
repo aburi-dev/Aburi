@@ -55,7 +55,7 @@ export interface ProjectDiffOptions {
 }
 
 export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}): string {
-  const { maxBytes, fullReportLocation } = options
+  const { maxBytes, fullReportLocation, sourceUrl } = options
   if (maxBytes !== undefined && (!Number.isInteger(maxBytes) || maxBytes <= 0)) {
     throw new RangeError(
       `projectDiff: maxBytes must be a positive integer (got ${String(maxBytes)}).`,
@@ -66,6 +66,23 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
       "projectDiff: fullReportLocation must not contain a line break; it is set inside a one-line note.",
     )
   }
+  if (sourceUrl === undefined || maxBytes === undefined) {
+    return renderDiff(diff, options, { maxBytes, sourceUrl, linksLeftOut: false })
+  }
+  // A link says nothing its text does not, so the links go before anything a reader would miss.
+  const linked = renderDiff(diff, options, { maxBytes: undefined, sourceUrl, linksLeftOut: false })
+  if (Buffer.byteLength(linked, "utf8") <= maxBytes) return linked
+  return renderDiff(diff, options, { maxBytes, sourceUrl: undefined, linksLeftOut: true })
+}
+
+/** What one rendering is held to: its size cap, its links, and whether links gave way to the cap. */
+interface Rendering {
+  readonly maxBytes: number | undefined
+  readonly sourceUrl: SourceUrl | undefined
+  readonly linksLeftOut: boolean
+}
+
+function renderDiff(diff: DiffResult, options: ProjectDiffOptions, rendering: Rendering): string {
   const listed = listedChanges(diff.symbols, options.statuses)
   const every = byOrigin(diff.symbols)
   const shown = byOrigin(listed)
@@ -84,7 +101,7 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
   const buckets = partition(shown.authored)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
-  const locate = makeLocator(options.sourceUrl ?? null)
+  const locate = makeLocator(rendering.sourceUrl ?? null)
   const context = { notes: calleeNotesOf(diff.symbols), impactOf, locate }
   const moves = movedChangedPlacement(buckets)
   const listedAuthored = new Set(shown.authored)
@@ -182,7 +199,11 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     ),
   ].filter((entry): entry is Section => entry !== null)
 
-  return assemble(heading, sections, maxBytes, fullReportLocation)
+  return assemble(heading, sections, {
+    maxBytes: rendering.maxBytes,
+    fullReportLocation: options.fullReportLocation,
+    linksLeftOut: rendering.linksLeftOut,
+  })
 }
 
 const API_CHANGES = "## ⚠ API changes"

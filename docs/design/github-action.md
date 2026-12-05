@@ -431,6 +431,10 @@ repository's own URL like any commit of `refs/pull/*`; a fork's head commit is s
 `{path}` is the path the IR holds, from the workspace root, which is the checkout's top level
 whatever `working-directory` says, so it is the path the repository serves the file under.
 
+A link costs about 130 bytes, so a report near the comment's budget (§5.2) is rendered without
+them before any section is shortened, and the note says so
+([`markdown-projection.md`](./markdown-projection.md) §6.6). `diff.full.md` keeps the links.
+
 `source-links: false` passes no flag, and the report keeps plain locations. The decision lives in
 [`scripts/resolve-source-url.mjs`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/scripts/resolve-source-url.mjs),
 for the reason §5.2 gives, and it probes for the flag as §5.2 does, with one difference: a CLI

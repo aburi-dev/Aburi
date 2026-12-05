@@ -354,6 +354,9 @@ is anything else the report marks as the base's — `` `src/a.ts:9` (base) ``, o
 `-` line — and everything else at the head commit. A head read from your working tree is linked
 at the commit checked out.
 
+A link is about 130 bytes. With `--max-bytes`, a linked report over the budget is written without
+links before any section is shortened, and the note at the top says so; `diff.full.md` keeps them.
+
 A template that names another placeholder, or no `{path}`, exits `2`. Two IR files compared with
 `--base`/`--head` carry no commit, so there `{commit}` exits `2` too: write the revision into the
 template instead. The [GitHub Action](../guide/ci-integration.md) passes a template for the

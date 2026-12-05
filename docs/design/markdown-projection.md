@@ -1375,6 +1375,20 @@ link's destination or a table cell early. Absent, every location is text, as it 
 `diff.json` holds no URL, and a report rendered without one is the report a file on disk keeps.
 `aburi diff --source-url` builds one from a template ([`cli-spec.md`](./cli-spec.md) §6.9).
 
+A link costs about 130 bytes, the URL repeating the path its text already has: on four of this
+repository's pull requests the linked report was 46–65% larger. Under `maxBytes` (§6.4) the links
+are what gives way first, before the Overview: a link says nothing its text does not. A linked
+report over the budget is rendered without any link and capped as §6.4 says, and the note opens
+with what went:
+
+```md
+> ⚠ **Locations are not linked** and **1 section lists names only** to keep this report within 65507 bytes. Names only: ➕ Added. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
+```
+
+`> ⚠ **Locations are not linked** to keep this report within 65507 bytes.` when nothing else
+went. The links go all at once rather than from the bottom up: a report whose links stop halfway
+down reads as one whose lower half has nowhere to go. The full report is the linked one.
+
 ## 7. `aburi explain <id>` — single Symbol
 
 Renders L2 standalone. Printed to `stdout`, or written to the path `--output` names.
@@ -1534,6 +1548,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP31 | diff with a removed Symbol at `src/a.ts:9` whose head line 9 holds another, an Unknown Symbol the head skipped, a pair moved within its file from line 12 to 30, and a changed Symbol whose loop moved from line 3 to 5 | `` `src/a.ts:9` (base) `` on the Removed entry, its names-only row and its Slice row, and on the Unknown entry; ``from `Repo.save` (base L12) to `UserRepo.save` (L30)`` in the route; `- loop … base L3` above `+ loop … L5`; no head location marked |
 | MP32 | diff with a moved+changed pair whose API changed, one whose logic changed, one whose syntax alone changed and one whose confidence alone changed | The first two in full under ⚠ API changes and 🔧 Logic changes, a **Moved** line under each **File** line, and as rows ending `· ⚠ API changes` and `· 🔧 Logic changes` after 🔀 Moved + Changed's own entries; the other two in full there, the last as a row under 🎚 Confidence changes ending ``(was `high`, now `medium`) · 🔀 Moved + Changed``; no Symbol's `###` heading written twice |
 | MP33 | diff projected with a `sourceUrl` answering `https://example.test/<revision>/<file>#L<line>`; with one answering `null`; a changed Symbol in `src/my file (1).ts` | Each **File** line, Overview File cell, route line and Slice row links its location in its own revision, `(base)` outside the link; with `null` the text alone; the destination reads `src/my%20file%20%281%29.ts#L1` |
+| MP33a | twelve added Symbols projected with that `sourceUrl` and a `maxBytes` of the linked report's size, of one byte less, and of one byte less than the report without links | The linked report as it is; the report without a link, its note ``> ⚠ **Locations are not linked** to keep this report within <n> bytes. …``; the same with ``**Locations are not linked** and **1 section lists names only** … Names only: ➕ Added.`` |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |

@@ -10,6 +10,8 @@ import {
 import type { SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { projectDiff, type SourceUrl } from "../src"
+import { symbolWithBody } from "./fixtures"
+import { bytes, noteOf } from "./markdown"
 
 const sourceUrl: SourceUrl = ({ revision, file, line }) =>
   `https://example.test/${revision}/${file}#L${line}`
@@ -89,5 +91,40 @@ describe("projectDiff — sourceUrl", () => {
     expect(md).toContain(
       "**File**: [`src/my file (1).ts:1`](https://example.test/head/src/my%20file%20%281%29.ts#L1)",
     )
+  })
+
+  describe("under a size cap", () => {
+    const added = Array.from(
+      { length: 12 },
+      (_, i): SymbolChange => ({
+        status: "added",
+        symbol: symbolWithBody(`Added${String(i).padStart(2, "0")}`),
+      }),
+    )
+    const diff = makeDiff({ symbols: added })
+    const linkedBytes = bytes(projectDiff(diff, { sourceUrl }))
+    const plainBytes = bytes(projectDiff(diff))
+
+    it("keeps the links where the linked report fits", () => {
+      const md = projectDiff(diff, { sourceUrl, maxBytes: linkedBytes })
+      expect(md).toBe(projectDiff(diff, { sourceUrl }))
+    })
+
+    it("leaves the links out before anything else, and says so", () => {
+      const md = projectDiff(diff, { sourceUrl, maxBytes: linkedBytes - 1 })
+      expect(md).not.toContain("](https://example.test/")
+      expect(noteOf(md)).toBe(
+        `> ⚠ **Locations are not linked** to keep this report within ${linkedBytes - 1} bytes. The full report is the same diff rendered without a size cap.`,
+      )
+      expect(md).toContain("**File**: `src/Added00.ts:1`")
+    })
+
+    it("names the sections it shortened beside the links it left out", () => {
+      const maxBytes = plainBytes - 1
+      const md = projectDiff(diff, { sourceUrl, maxBytes })
+      expect(noteOf(md)).toBe(
+        `> ⚠ **Locations are not linked** and **1 section lists names only** to keep this report within ${maxBytes} bytes. Names only: ➕ Added. The full report is the same diff rendered without a size cap.`,
+      )
+    })
   })
 })
