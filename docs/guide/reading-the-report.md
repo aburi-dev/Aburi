@@ -50,7 +50,7 @@ Generated files, last, is a single line.
 
 | Section | What it tells you | Your next move |
 |---|---|---|
-| 📋 Overview | Every changed symbol in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
+| 📋 Overview | Every API, logic or confidence change in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
 | ⚠ API changes | A public surface moved: signature, throws, decorators, or the names a declaration is exported under, such as a new `DELETE` route handler. | Check every caller. |
 | 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
 | 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. | Read a feature end to end. |

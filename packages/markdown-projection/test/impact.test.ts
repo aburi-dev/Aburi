@@ -311,7 +311,7 @@ describe("the walk up to the entry points", () => {
       at("OrderHandler", { extKind: "framework:hint:acme:handler" }),
       false,
     ],
-  ])("takes %s for its own entry point: %s", (_, symbol, itself) => {
+  ])("says whether %s is its own entry point", (_, symbol, itself) => {
     const md = project([changed(symbol, { logicChanged: true })], {
       symbols: [symbol, target],
       dependencies: [calls(symbol, target)],

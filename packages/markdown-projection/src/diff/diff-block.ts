@@ -13,9 +13,7 @@ import { changeSummary } from "./change-summary"
 /** `+` the head has it, `-` the base had it. */
 export type Side = "+" | "-"
 
-export type DiffLine =
-  /** A remark on the whole entry, set apart by the blank sign. */
-  { readonly kind: "note"; readonly text: string } | ElementLine
+export type DiffLine = { readonly kind: "note"; readonly text: string } | ElementLine
 
 export interface ElementLine {
   readonly kind: "element"
@@ -58,7 +56,6 @@ export function note(text: string): DiffLine {
   return { kind: "note", text }
 }
 
-/** A modified element marked changed, after whatever its line already says. */
 export function markedChanged(element: ElementLine): ElementLine {
   const comment = element.comment === null ? "changed" : `${element.comment}; changed`
   return { ...element, comment }

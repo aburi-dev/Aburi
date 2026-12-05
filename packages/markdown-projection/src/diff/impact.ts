@@ -16,12 +16,10 @@ export interface Impact {
   readonly reach: Reach
 }
 
-/** A handler is its own entry point; any other Symbol's are found by walking up its callers. */
 export type Reach =
   | { readonly kind: "handler" }
   | {
       readonly kind: "walked"
-      /** Handlers first, then the others, each by id. */
       readonly entryPoints: readonly EntryPoint[]
       /** The walk reached its limit, so the entry points are a part of them. */
       readonly stopped: boolean
@@ -140,7 +138,6 @@ function isHandler(symbol: IRSymbol): boolean {
   return HANDLER_EXT_KINDS.has(symbol.extKind ?? "")
 }
 
-/** A label for the file of each Symbol whose name another authored head Symbol carries too. */
 function sharedNameFiles(symbols: readonly IRSymbol[]): (symbol: IRSymbol) => string | null {
   const filesByName = new Map<string, string[]>()
   for (const symbol of symbols) {
@@ -179,7 +176,6 @@ export function impactLines(impact: Impact): string[] {
   return entries === "" ? [callers] : [callers, `**Entry points**: ${entries}`]
 }
 
-/** Empty where there is nothing to say: no entry point found by a walk that ran to its end. */
 export function entryPointsText(
   reach: Reach,
   shown: number,
