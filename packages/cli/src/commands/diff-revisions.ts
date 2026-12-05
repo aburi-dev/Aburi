@@ -21,6 +21,7 @@ import { cleanUpOnFatalSignal } from "../signal-cleanup"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
 import type { RefSpec } from "./diff-inputs"
+import { thrownByRevision } from "./revision-errors"
 import { runScan } from "./scan"
 import { reportScanIncidents } from "./scan-incidents"
 import type { ScanReport } from "./scan-report"
@@ -70,12 +71,14 @@ export async function scanRevisions(
 ): Promise<ScannedRevisions> {
   const { cwd, warn } = context
   const git = context.git ?? defaultGitRunner
-  await assertRefResolvable(git, cwd, spec.base, "base")
-  const headCommit = await assertRefResolvable(git, cwd, spec.head, "head")
+  const commits: Record<DiffSide, string> = {
+    base: await assertRefResolvable(git, cwd, spec.base, "base"),
+    head: await assertRefResolvable(git, cwd, spec.head, "head"),
+  }
   await assertNotShallow(git, cwd)
   await assertNotSparse(git, cwd)
 
-  const headIsWorkingTree = headCommit === (await checkedOutCommit(git, cwd))
+  const headIsWorkingTree = commits.head === (await checkedOutCommit(git, cwd))
   const pinnedConfig = await context.pinConfigOnce()
   const headWorkspaceRoot = await resolveWorkspaceRoot(cwd)
   // Read before either worktree exists, as every other check is, unless the head has an index
@@ -127,6 +130,18 @@ export async function scanRevisions(
       }
       return sayPlainFileLinks(side, await readIR(report.irPath))
     }
+  const failureOf =
+    (side: DiffSide) =>
+    async (error: unknown): Promise<unknown> => {
+      const checkout = checkouts[side]
+      if (checkout === null) return error
+      return thrownByRevision(error, {
+        label: labels[side],
+        ref: checkout.ref,
+        shortCommit: await abbreviated(git, cwd, commits[side]),
+        worktree: checkout.dir,
+      })
+    }
 
   const releaseSignals = cleanUpOnFatalSignal(() => {
     for (const { dir } of planned) removeCheckoutSynchronously(cwd, dir)
@@ -171,6 +186,7 @@ export async function scanRevisions(
           scansAtOnce: together ? 2 : 1,
         },
         read: readerOf(side),
+        failed: failureOf(side),
         ...reportOf(side, context.progress),
       }
     }
@@ -234,6 +250,8 @@ async function listHead(git: GitRunner, root: string, warn: WarnFn): Promise<Hea
 interface SideScan {
   options: PortableScanOptions
   read: (report: ScanReport) => Promise<IR>
+  /** What the side's scan, wherever it ran, fails with in place of what it threw. */
+  failed: (error: unknown) => Promise<unknown>
   report?: SideReport
 }
 
@@ -267,6 +285,8 @@ async function scanHere(side: SideScan, log: LogWrite, signal?: AbortSignal): Pr
       ...(side.report === undefined ? {} : { progress: side.report.progress }),
       ...(signal === undefined ? {} : { signal }),
     })
+  } catch (error) {
+    throw await side.failed(error)
   } finally {
     side.report?.scanned()
   }
@@ -307,6 +327,8 @@ async function scanTogether(
         ...baseThread,
         ...(base.report === undefined ? {} : { progress: base.report.progress }),
       })
+    } catch (error) {
+      throw await base.failed(error)
     } finally {
       base.report?.scanned()
     }
@@ -369,6 +391,15 @@ function reportFromSignal(message: string): void {
     writeSync(2, `${message}\n`)
   } catch {
     // stderr may have gone with the terminal (SIGHUP); a throw would skip the rest of the cleanup.
+  }
+}
+
+/** `commit` as `git rev-parse --short` abbreviates it, or nothing when git will not say. */
+async function abbreviated(git: GitRunner, cwd: string, commit: string): Promise<string> {
+  try {
+    return (await git.run(["rev-parse", "--short", commit], { cwd })).stdout.trim()
+  } catch {
+    return ""
   }
 }
 
