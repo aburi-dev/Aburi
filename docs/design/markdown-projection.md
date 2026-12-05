@@ -663,7 +663,35 @@ A delta body lists rules, effects and calls in that order, each array's `added`,
   - loop: `queue.length > 0` (`while`) (L12)
 - effects removed:
   - event.publish: `eventBus.emit` (L78) [effects-nest] ⚠ medium
+- calls added: `methodRoleOf`, `isFromDefiningPackage` ×2
+- calls removed: `assertDecoratorName`, `resolveDecoratorName`
 ```
+
+A call added or removed is the exception: each bucket is one row, its targets inline (§6.2.1).
+
+##### 6.2.1 Calls, once per target
+
+Every place `diff.md` lists a Symbol's calls writes them on one line: the `calls added` and `calls
+removed` rows of a delta body, and the **Calls** line of an Added, Removed or Unknown entry. Each
+target is named once, in the order of the line it is first called on, followed by `×N` when N of
+the listed calls name it; no line is given.
+
+```md
+**Calls**: `assertDecoratorName`, `resolveDecoratorName`, `isFromDefiningPackage` ×2
+```
+
+A call row carries nothing but its target and its line, and the line is the one part a reviewer
+reading the change does not use: the entry already gives the Symbol's `file:line`, and the source
+diff beside the report shows every call in place. One row per call made the calls the longest
+part of a large report to scroll past — 158 of the 1,264 lines of one pull request's report were
+the call rows of its Added entries, one call each — while saying no more than the targets do. The
+count keeps what the rows said about repetition: a body that gained three `log` calls reads
+`` `log` ×3 ``. The component page (§5.8) and `aburi explain` (§7) keep their lines, because they
+describe the code rather than a change to it.
+
+`calls modified` keeps a row per call, ``- calls modified:`` then
+``  - `useInvoices` (L15) resolved: `ts:src/hooks.ts#useInvoices` → none``: each differs in what it
+resolves to, which is the fact the row exists for.
 
 A `modified` element is one the diff paired with a base element of the same key whose contents differ ([`diff-algorithm.md`](./diff-algorithm.md) §5.2), and the bucket holds the head element alone. Its row therefore shows every field the diff compares, and sets the base value in place beside each field that differs, so, wherever the base element can be told (below), the row does not read like the element nobody touched:
 
@@ -681,7 +709,8 @@ The base element is looked up in the entry's `before` and `after`. The diff leav
 
 #### ➕ Added / ➖ Removed
 
-Full symbol rendering (same as §5.2), less the fingerprint line (§12.7):
+Full symbol rendering (same as §5.2), less the fingerprint line (§12.7), and with its calls on one
+**Calls** line (§6.2.1):
 
 ```md
 ### `InvoiceService.refundInvoice` *(method)*
@@ -693,7 +722,11 @@ Full symbol rendering (same as §5.2), less the fingerprint line (§12.7):
 
 **Effects**:
 - db.write: `prisma.invoice.update` (L120) [effects-prisma]
+
+**Calls**: `this.find`, `audit.log` ×2
 ```
+
+An Unknown entry (below) renders its Symbol the same way.
 
 A removed duplicate of a head Symbol (`duplicateOf`, [`diff-algorithm.md`](./diff-algorithm.md) §3.5.2) names the survivor under its **File** line, so the entry does not read as deleted behaviour:
 
@@ -826,19 +859,33 @@ component whose only difference is in a field this version of the projection has
 - `billing` → `legacy-auth` (via `import`)
 
 ### Symbol-level added
-- `exitsFrom` → `scopeInside` in `packages/lang-typescript/src/walk-body.ts` (via `call`)
-- `wrappedExpression` in `packages/lang-typescript/src/walk-body.ts` → `firstNonCommentChild` in `packages/lang-typescript/src/ast-helpers.ts` (via `call`)
+- within `src/classify.ts` (via `call`):
+  - `classifyClass` → `resolveDecorator`
+  - `classifyMethod` → `resolveDecorator`, `assertName`
+- `src/classify.ts` → `src/decorators.ts` (via `call`): `resolveDecorator` → `isFromPackage`
+- `billing` → `format` in `src/util.ts` (via `import`)
 
 ### Unknown — the other revision never read one end
 - `handleRequest` in `src/route.ts` → `log` in `src/log.ts` (via `call`) — the head scan skipped `src/route.ts` (parse-failed)
 ```
 
-A Symbol end is written by its name and file, the way a moved Symbol's route is, rather than by its
-id: the id repeats the language on every end, and an edge between two Symbols of one file, the
-common case for a call, wrote the same path twice. Such an edge names the file once, after both
-names. A Component end is written by its id. An added or removed edge whose caller is a change of
-test code is listed in **Test files** instead, and one whose caller is a change of a generated file
-is counted in **Generated files** (§6.1).
+The edges between two Symbols are grouped by the files they join and their `via`, one row per
+group: the two files, or `within` the one file when both ends are in it, then each caller with the
+callees it gained or lost there, ``<caller> → <callee>, <callee>``. A group with one caller ends its
+row with it; a group with several gives each caller a row of its own, nested under the files, so
+no row runs on for every call a new module makes inside itself. A reviewer reads this section for
+layering, which is a question about which file reaches which; one row per edge wrote both paths on
+every row, and the edges of a refactor were a third of its report (130 rows, 14 KB of one pull
+request's 41 KB), every one of them a call the Slice View and the callers' `calls` rows already
+name. The groups are ordered by the caller's file, a file's calls within itself first, then by the
+callee's file and `via`, in code-unit order; callers and their callees follow the order of their
+edges, which is the diff's (from, to, via) order.
+
+The edges with a Component at one end follow the groups, in the diff's order. Each keeps a row of its own, its Symbol end written by name and
+file, the way a moved Symbol's route is, and its Component end by its id. A Symbol end is never
+written as its id: the id repeats the language on every end. An added or removed edge whose caller
+is a change of test code is listed in **Test files** instead, in the same rows, and one whose
+caller is a change of a generated file is counted in **Generated files** (§6.1).
 
 The Unknown group is not split by level the way the added and removed groups are: what a reviewer acts on is the file each line names, not the level. A symbol-level edge names the file of an endpoint, and a Component-level one every file of the Component it leaves that the other revision skipped ([`diff-algorithm.md`](./diff-algorithm.md) §6.2.1). Each line names the file and the reason after the edge, because that is what decides the reviewer's next move — `parse-timeout` says re-run, `parse-failed` and `extraction-failed` say fix something.
 
@@ -898,7 +945,7 @@ The changes of test code, by name, grouped in the order of the sections above:
 - `mock` *(const)* — `packages/cli/test/serializer.test.ts:21` (from `packages/cli/test/serializer-refusal.test.ts`)
 
 **1 dependency added**
-- `documentWith` in `packages/cli/test/ir-documents.ts` → `makeIR` in `packages/test-support/src/ir.ts` (via `call`)
+- `packages/cli/test/ir-documents.ts` → `packages/test-support/src/ir.ts` (via `call`): `documentWith` → `makeIR`
 
 </details>
 ```
@@ -906,7 +953,7 @@ The changes of test code, by name, grouped in the order of the sections above:
 Each Symbol row is the names-only row of the section the change would otherwise be in (§6.4), so a
 reviewer who does open the fold finds each Symbol where its full entry would have been. The edges
 of those Symbols (§6.1) follow the moved groups as `dependency added` and `dependency removed`, in
-the row form of Dependency changes. A moved
+the rows of Dependency changes, grouped as there; the group's count is of edges. A moved
 pair is listed once, under moved + changed or moved, where the sections above list a moved pair
 with a changed body in both Moved + Changed and the section of its delta. A group counts one in
 the singular (`1 API change`, `1 added`), and so does the fold's summary (`1 symbol in a test file`).
@@ -1297,7 +1344,8 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17d | diff entry whose `delta.exportedAs` holds an added or a removed name | ``- export name added: `<name>`, …`` and ``- export name removed: `<name>`, …``, one row per bucket after the decorator rows; either row explains the API flag, so no `fingerprint changed` note follows. An empty bucket writes no row. A renamed pair whose `removed` is exactly the base's name and whose `added` is exactly the head's writes neither row, and keeps the note MP11b gives a new owner alone; one that also gained or lost another name writes both rows, the two own names included |
 | MP17e | diff with a `removed` entry whose `duplicateOf` names a head Symbol, and `summary.removedDuplicates` 1 | The entry carries ``**Duplicate of**: `<id>`, which holds the same body`` under its **File** line, and its names-only row ends `` (duplicate of `<id>`) ``; the Summary line reads `-1 removed (1 duplicate)`, `(2 duplicates)` for two, and the glyph line `-1`. A `duplicateOf` of `null`, an absent one, and a `removedDuplicates` of 0 or absent add nothing |
 | MP17f | diff with a `moved` or `moved+changed` entry carrying `throughMembers` | The route ends ``(`name-signature` through <N> members)``, `1 member` for one, on the **Moved** line and in the folded Moved list, where the owner has a row apart from the members that moved along its route; an entry without the field ends ``(`<rationale>`)`` |
-| MP18 | diff whose `dependencies.added` holds a call edge between two Symbols of one file, one between two files, and one from a Component to a Symbol | The first reads `` `a` → `b` in `<file>` (via `call`) ``, the second `` `a` in `<file>` → `b` in `<file>` (via `call`) ``, the third `` `billing` → `b` in `<file>` (via `import`) ``; no Symbol id appears |
+| MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | One group per file pair and `via`: the earlier file's row first, then ``within `<file>` (via `call`):`` with ``  - `a` → `b`, `c` `` and ``  - `d` → `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, `` `<file>` → `<other>` (via `inherit`): `a` → `e` ``; the Component edge last, `` `billing` → `b` in `<file>` (via `import`) ``; no Symbol id appears. The Test files fold writes its edges in the same rows under a count of edges |
+| MP28 | diff with a changed Symbol whose delta adds `log` on two lines and `save`, and removes `find`; an added, a removed and an unknown Symbol each calling `log` on two lines and `save` once | The delta body reads ``- calls added: `log` ×2, `save` `` and ``- calls removed: `find` `` with no line; each entry's last line reads ``**Calls**: `log` ×2, `save` `` in the order of the first call. A `calls modified` row still names each call with its line and what it resolves to, and the component page still lists each target with its lines |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
@@ -1358,7 +1406,19 @@ cap. The component pages keep it, and the IR keeps every hash.
 
 Emoji in section headings (⚠ / 🔧 / ➕ etc.) serve visibility. Only emoji that are CommonMark-compatible and render stably on GitHub are used. A config to disable them by preference (`output.emoji: false`) will be considered for a future release (see the [roadmap](../roadmap.md)).
 
-### 12.9 Dropping sections rather than truncating the string
+### 12.9 Calls and edges are compacted, not folded
+
+The two row families that grew longest with a change were the ones a reviewer reads least: a row
+per call, with its line, and a row per call edge, with both paths. On one pull request's report,
+writing them as §6.2.1 and Dependency changes do took it from 1,262 lines to 1,064 and from 57 KB
+to 48 KB, its Dependency changes from 14 KB to 8 KB. A `<details>` fold
+would hide them and keep every byte, and the size cap (§6.4) reads bytes, so a report that folded them would
+still go names-only as soon as it does now. Writing each call target once, and each pair of files
+once, takes the lines and the bytes together, and keeps every target, caller and callee in the
+document an AI reader is handed. The lines a call row gave are in the source diff and in
+`diff.json`.
+
+### 12.10 Dropping sections rather than truncating the string
 
 A byte budget can be met by cutting at the last code point that fits, and for most documents that
 would be the smaller change. Not for this one: its sections are `<details>` blocks and fenced code,

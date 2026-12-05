@@ -355,14 +355,14 @@ describe("a changed Symbol's rule, effect and call rows", () => {
       "- effects modified:\n  - db.write: `prisma.user.create` [propagated from `ts:src/repository.ts#Repository.save`] [effects-prisma]\n",
     ],
     [
-      "a removed call by target and line",
+      "a removed call by target",
       {
         calls: {
           ...none(),
           removed: [{ target: "helper.doWork", line: 8, resolved: "ts:src/helper.ts#doWork" }],
         },
       },
-      "- calls removed:\n  - `helper.doWork` (L8)\n",
+      "- calls removed: `helper.doWork`\n",
     ],
     [
       "a call that stopped resolving, with no base to set beside it, by what it resolves to",
@@ -975,7 +975,7 @@ describe("a changed Symbol's effects reordered row", () => {
         "- effects removed:",
         "  - db.read: `repo.find` [propagated from `ts:src/b.ts#b`] [effects-prisma]",
         "- effects reordered: db.write `a.save`, event.publish `events.emit` → event.publish `events.emit`, db.write `a.save`",
-        "- calls added:",
+        "- calls added: `go`",
       ].join("\n"),
     )
   })

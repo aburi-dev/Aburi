@@ -1,6 +1,6 @@
 import type { SymbolChange } from "@aburi/types"
 import { counted } from "../format"
-import { dependencyRow } from "./dependency-changes"
+import { dependencyRows } from "./dependency-changes"
 import type { FoldedDependencies } from "./folded-dependencies"
 import {
   indexChanged,
@@ -21,7 +21,7 @@ export function renderTestFiles(
   // Moved + Changed lists a moved pair whole, so the delta groups take only what stayed put.
   const stayed = (items: readonly ChangedEntry[]) =>
     items.filter((item) => item.status === "changed")
-  const groups: ReadonlyArray<readonly [readonly [string, string], readonly string[]]> = [
+  const groups: ReadonlyArray<readonly [readonly [string, string], readonly string[], number?]> = [
     [["API change", "API changes"], indexChanged(stayed(buckets.apiChanged))],
     [["logic change", "logic changes"], indexChanged(stayed(buckets.logicOnly))],
     [["added", "added"], indexSymbols(buckets.added)],
@@ -29,17 +29,26 @@ export function renderTestFiles(
     [["unknown", "unknown"], indexUnknown(buckets.unknown)],
     [["moved + changed", "moved + changed"], indexMoved(buckets.movedChanged)],
     [["moved", "moved"], indexMoved(buckets.moved)],
-    [["dependency added", "dependencies added"], dependencies.added.map(dependencyRow)],
-    [["dependency removed", "dependencies removed"], dependencies.removed.map(dependencyRow)],
+    // A row holds every edge between one pair of files, and the count is of edges.
+    [
+      ["dependency added", "dependencies added"],
+      dependencyRows(dependencies.added),
+      dependencies.added.length,
+    ],
+    [
+      ["dependency removed", "dependencies removed"],
+      dependencyRows(dependencies.removed),
+      dependencies.removed.length,
+    ],
     [["dropped change", "dropped changes"], indexDroppedToggled(buckets.droppedToggled)],
     [["confidence change", "confidence changes"], indexConfidence(stayed(buckets.confidenceOnly))],
     [["syntax-only change", "syntax-only changes"], indexChanged(stayed(buckets.syntaxOnly))],
   ]
   return groups
     .filter(([, rows]) => rows.length > 0)
-    .flatMap(([[one, many], rows], index) => [
+    .flatMap(([[one, many], rows, count = rows.length], index) => [
       ...(index === 0 ? [] : [""]),
-      `**${counted(rows.length, one, many)}**`,
+      `**${counted(count, one, many)}**`,
       ...rows,
     ])
 }

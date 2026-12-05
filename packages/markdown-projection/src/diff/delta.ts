@@ -11,6 +11,7 @@ import {
 } from "@aburi/types"
 import {
   callRowText,
+  callTargetsInline,
   compareStrings,
   confidenceBadge,
   effectOrigin,
@@ -98,9 +99,14 @@ export function renderDeltaBody(change: ChangedEntry): string[] {
       )
     }
   })
-  const calls = arrayRows(delta.calls, CALLS, [before.calls, after.calls])
-  explaining(SYNTAX, () => appendBuckets(rows, "calls", calls, ["added", "removed"]))
+  explaining(SYNTAX, () => {
+    for (const bucket of ["added", "removed"] as const) {
+      const targets = callTargetsInline(readAll(delta.calls?.[bucket] ?? [], CALLS))
+      if (targets !== "") rows.push(`- calls ${bucket}: ${targets}`)
+    }
+  })
   // A modified call differs only in what it resolves to, which no fingerprint reads.
+  const calls = arrayRows(delta.calls, CALLS, [before.calls, after.calls])
   appendBuckets(rows, "calls", calls, ["modified"])
   if (delta.componentChanged) {
     rows.push(`- component: ${componentText(before.component)} → ${componentText(after.component)}`)

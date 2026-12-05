@@ -59,7 +59,7 @@ Generated files, last, is a single line.
 | 🔀 Moved + Changed | Relocated and modified. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
-| 🔗 Dependency changes | A call between two symbols that appeared or went. | Watch for layering violations. |
+| 🔗 Dependency changes | Calls between two symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
 | 🎨 Syntax-only changes | Edits outside the API, rules, effects and middleware: a reformat or a rename inside a body, but also what Aburi does not weigh, such as an operator outside a rule, which function a call calls, an `await`, or a `break` taken out of a `switch`. | Skim the names. A behaviour change Aburi cannot read lands here. |
@@ -102,6 +102,16 @@ beside the new one:
 When several elements of one kind were edited at once, such as two guards, and
 their old values differ, that field shows only the new value.
 
+Calls are the exception to one row per element. Each target appears once, on
+one line, with `×2` when it gained or lost two calls:
+
+```md
+- calls added: `chargeCard`, `logger.info` ×2
+- calls removed: `legacyCharge`
+```
+
+The line numbers are in the source diff next to the report.
+
 A single value that changed reads the same way, old value first:
 
 ```md
@@ -121,6 +131,8 @@ For an added or removed symbol, Aburi renders the whole thing:
 
 **Effects**:
 - db.write: `prisma.order.update` (L72) [effects-prisma]
+
+**Calls**: `findOrder`, `audit.log` ×2
 ```
 
 Three field groups carry most of the meaning.

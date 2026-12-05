@@ -4,6 +4,7 @@ export {
   type ProjectComponentInput,
   projectComponent,
   renderSymbolBlock,
+  type SymbolBlockOptions,
 } from "./component"
 export {
   type ProjectDiffOptions,

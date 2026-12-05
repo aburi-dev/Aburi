@@ -268,7 +268,7 @@ const ROWS: readonly RowCase[] = [
       const audit = call({ target: "audit", line: 2 })
       return changed(f, { ...flags, calls: { ...none(), added: [audit] } }, { calls: [audit] })
     },
-    "  - `audit` (L2)",
+    "- calls added: `audit`",
     ["syntax"],
   ],
   [

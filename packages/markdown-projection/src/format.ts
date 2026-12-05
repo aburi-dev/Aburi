@@ -361,18 +361,34 @@ export function callRowText(call: { readonly target: string; readonly line: numb
   return `${inlineCode(call.target)} (L${call.line})`
 }
 
+type CallSite = { readonly target: string; readonly line: number }
+
+/** Each target with the lines it is called on, in the order of the first. */
+function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
+  const grouped = new Map<string, number[]>()
+  for (const call of [...calls].sort((a, b) => a.line - b.line)) {
+    const lines = grouped.get(call.target) ?? []
+    lines.push(call.line)
+    grouped.set(call.target, lines)
+  }
+  return grouped
+}
+
 /** A body that logs ten times would otherwise list `log` ten times, a line apart. */
 export function groupedCallRows(calls: readonly Call[]): string[] {
-  const linesByTarget = new Map<string, Set<number>>()
-  for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const lines = linesByTarget.get(call.target) ?? new Set<number>()
-    lines.add(call.line)
-    linesByTarget.set(call.target, lines)
-  }
-  return [...linesByTarget].map(
+  return [...linesByTarget(calls)].map(
     ([target, lines]) =>
-      `- ${inlineCode(target)} (${[...lines].map((line) => `L${line}`).join(", ")})`,
+      `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => `L${line}`).join(", ")})`,
   )
+}
+
+/** A change is read beside the source diff, which has the lines; the targets are what it adds. */
+export function callTargetsInline(calls: readonly CallSite[]): string {
+  return [...linesByTarget(calls)]
+    .map(([target, lines]) =>
+      lines.length === 1 ? inlineCode(target) : `${inlineCode(target)} ×${lines.length}`,
+    )
+    .join(", ")
 }
 
 export function fingerprintLine(fp: Fingerprint): string | null {

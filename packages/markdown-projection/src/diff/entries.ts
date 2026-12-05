@@ -61,7 +61,7 @@ function symbolEntry(symbol: IRSymbol, extraRows: readonly string[]): string[] {
     `**File**: ${fileLine(symbol)}`,
     ...extraRows,
     // One side's hashes explain nothing a reviewer could compare them with.
-    ...renderSymbolBlock(symbol, { fingerprint: false }).slice(1),
+    ...renderSymbolBlock(symbol, { fingerprint: false, calls: "inline" }).slice(1),
     "",
   ]
 }

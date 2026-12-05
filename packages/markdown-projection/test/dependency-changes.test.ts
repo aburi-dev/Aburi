@@ -42,22 +42,41 @@ describe("projectDiff — Dependency changes", () => {
       "- `old` → `gone` (via `import`)",
       "",
       "### Symbol-level added",
-      "- `caller` in `src/caller.ts` → `helper` in `src/helper.ts` (via `call`)",
+      "- `src/caller.ts` → `src/helper.ts` (via `call`): `caller` → `helper`",
       "- `billing` → `format` in `src/util.ts` (via `import`)",
       "",
     ])
   })
 
-  it("names the file once for an edge between two Symbols of one file", () => {
+  it("writes each pair of files and via once, a file's calls within itself before the files it reaches, each caller once with its callees", () => {
+    const edge = (from: string, to: string, via: Dependency["via"] = "call") =>
+      dependency({ from: `ts:${from}`, to: `ts:${to}`, via })
     expect(
       changes([
-        dependency({
-          from: "ts:src/walk.ts#Walker.visit",
-          to: "ts:src/walk.ts#exitsFrom",
-          via: "call",
-        }),
+        dependency({ from: "billing", to: "ts:src/ast.ts#Node", via: "import" }),
+        edge("src/ast.ts#Node.walk", "src/walk.ts#visit"),
+        edge("src/walk.ts#Walker.visit", "src/ast.ts#Node", "inherit"),
+        edge("src/walk.ts#Walker.visit", "src/ast.ts#firstChild"),
+        edge("src/walk.ts#Walker.visit", "src/walk.ts#exitsFrom"),
+        edge("src/walk.ts#Walker.visit", "src/walk.ts#scopeInside"),
+        edge("src/walk.ts#wrapped", "src/ast.ts#firstChild"),
+        edge("src/walk.ts#wrapped", "src/walk.ts#exitsFrom"),
       ]),
-    ).toContain("- `Walker.visit` → `exitsFrom` in `src/walk.ts` (via `call`)")
+    ).toEqual([
+      HEADING,
+      "",
+      "### Symbol-level added",
+      "- `src/ast.ts` → `src/walk.ts` (via `call`): `Node.walk` → `visit`",
+      "- within `src/walk.ts` (via `call`):",
+      "  - `Walker.visit` → `exitsFrom`, `scopeInside`",
+      "  - `wrapped` → `exitsFrom`",
+      "- `src/walk.ts` → `src/ast.ts` (via `call`):",
+      "  - `Walker.visit` → `firstChild`",
+      "  - `wrapped` → `firstChild`",
+      "- `src/walk.ts` → `src/ast.ts` (via `inherit`): `Walker.visit` → `Node`",
+      "- `billing` → `Node` in `src/ast.ts` (via `import`)",
+      "",
+    ])
   })
 
   it("omits the section when nothing changed at any level", () => {
@@ -88,7 +107,7 @@ describe("projectDiff — the Unknown dependency group", () => {
       "- `billing` → `payments` (via `import`)",
       "",
       "### Symbol-level removed",
-      "- `caller` in `src/caller.ts` → `callee` in `src/callee.ts` (via `call`)",
+      "- `src/caller.ts` → `src/callee.ts` (via `call`): `caller` → `callee`",
       "",
       "### Unknown — the other revision never read one end",
       "- `handleRequest` in `src/handleRequest.ts` → `log` in `src/log.ts` (via `call`) — " +

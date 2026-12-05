@@ -208,15 +208,35 @@ describe("projectDiff — the Dependency edges of test code", () => {
       "- `scratch` *(function)* — `test/scratch.ts:1` (from `src/scratch.test.ts`)",
       "",
       "**2 dependencies added**",
-      "- `makeOrder` in `src/makeOrder.test.ts` → `total` in `src/order.ts` (via `call`)",
-      "- `scratch` in `test/scratch.ts` → `total` in `src/order.ts` (via `call`)",
+      "- `src/makeOrder.test.ts` → `src/order.ts` (via `call`): `makeOrder` → `total`",
+      "- `test/scratch.ts` → `src/order.ts` (via `call`): `scratch` → `total`",
       "",
       "**1 dependency removed**",
-      "- `scratch` in `src/scratch.test.ts` → `total` in `src/order.ts` (via `call`)",
+      "- `src/scratch.test.ts` → `src/order.ts` (via `call`): `scratch` → `total`",
       "",
       "</details>",
       "",
     ])
+  })
+
+  it("count edges, not the rows that group them by file", () => {
+    const makeOrder = fixture("makeOrder")
+    const report = projectDiff(
+      makeDiff({
+        symbols: [{ status: "added", symbol: makeOrder }],
+        dependencies: {
+          added: [
+            dependency({ from: makeOrder.id, to: total, via: "call" }),
+            dependency({ from: makeOrder.id, to: "ts:src/order.ts#tax", via: "call" }),
+          ],
+          removed: [],
+        },
+      }),
+    )
+    expect(sectionOf(report, HEADING)).toContain("**2 dependencies added**")
+    expect(sectionOf(report, HEADING)).toContain(
+      "- `src/makeOrder.test.ts` → `src/order.ts` (via `call`): `makeOrder` → `total`, `tax`",
+    )
   })
 
   it("stay in the Dependency section when the caller is production code", () => {
@@ -234,7 +254,7 @@ describe("projectDiff — the Dependency edges of test code", () => {
       "## 🔗 Dependency changes",
       "",
       "### Symbol-level added",
-      "- `checkout` in `src/checkout.ts` → `total` in `src/order.ts` (via `call`)",
+      "- `src/checkout.ts` → `src/order.ts` (via `call`): `checkout` → `total`",
       "",
     ])
   })
