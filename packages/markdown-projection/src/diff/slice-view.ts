@@ -8,7 +8,13 @@ import {
   type SymbolChange,
   type SymbolId,
 } from "@aburi/types"
-import { appendAll, compareStrings, inlineCode, ProjectionInvariantError } from "../format"
+import {
+  appendAll,
+  compareStrings,
+  inlineCode,
+  ProjectionInvariantError,
+  shortFileLabels,
+} from "../format"
 import { deltaAxisSummary, surface } from "./change-summary"
 import { fileLine, moveRoute, skippedFile } from "./entries"
 import { assertNeverChange } from "./partition"
@@ -252,29 +258,6 @@ function strongComponents(
     }
   }
   return component
-}
-
-/** The fewest trailing path segments that tell each file apart from the others listed with it. */
-function shortFileLabels(files: readonly string[]): Map<string, string> {
-  const labels = new Map<string, string>()
-  let unsettled = [...new Set(files)]
-  for (let take = 1; unsettled.length > 0; take++) {
-    const byTail = new Map<string, string[]>()
-    for (const file of unsettled) {
-      const tail = file.split("/").slice(-take).join("/")
-      const group = byTail.get(tail)
-      if (group === undefined) byTail.set(tail, [file])
-      else group.push(file)
-    }
-    unsettled = []
-    for (const [tail, group] of byTail) {
-      for (const file of group) {
-        if (group.length === 1 || tail === file) labels.set(file, tail)
-        else unsettled.push(file)
-      }
-    }
-  }
-  return labels
 }
 
 /**

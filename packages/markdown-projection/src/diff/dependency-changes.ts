@@ -25,7 +25,10 @@ function appendDependencyGroup(rows: string[], heading: string, deps: readonly D
   rows.push(`### ${heading}`, ...dependencyRows(deps), "")
 }
 
-/** The callers' `calls` rows and the Slice View already name these calls; the fold keeps them for layering. */
+/**
+ * Most of these edges are calls, which their callers' `call` lines and the Slice View name already;
+ * the imports and heritage among them matter for the files they join, which the fold keeps.
+ */
 function appendFoldedGroup(rows: string[], heading: string, deps: readonly Dependency[]): void {
   if (deps.length === 0) return
   rows.push(

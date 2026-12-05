@@ -74,7 +74,8 @@ does.
 
 ## The overview
 
-When three or more symbols changed, the report opens with a table of them,
+When three or more symbols changed their API, logic or confidence, the report
+opens with a table of them,
 one row each: the section it is in, its file, how many rules, effects and
 calls it gained (`+`), lost (`−`) or had edited (`~`), how many symbols call
 it, and the entry points those callers lead up to.
@@ -89,7 +90,8 @@ it, and the entry points those callers lead up to.
 
 Read it to decide where to start: a row with many callers or an entry point
 you care about is the change that reaches furthest. Added and removed symbols
-are not in it, as their sections are lists already. A report cut down to fit
+are not in it, as their sections are lists already, and neither are changes to
+syntax alone. A report cut down to fit
 a pull request comment leaves the table out.
 
 ## An entry
@@ -108,7 +110,7 @@ a pull request comment leaves the table out.
 + guard      cart.items.length === 0 || cart.locked  L21
 + effect     db.write prisma.receipt.create  L40 [effects-prisma]
 - calls      legacyCharge  # unresolved
-+ call       chargeCard  # logic changed
++ call       chargeCard  # logic and syntax changed
 ```
 ````
 
@@ -128,7 +130,7 @@ Aburi cannot tell which old one became which new one, the new one is shown
 alone and marked `# changed`.
 
 A call line says what this change did to the function it calls: `# new
-function`, `# logic changed`, `# removed function`. That is the call to
+function`, `# logic and syntax changed`, `# removed function`. That is the call to
 follow. Calls Aburi could not resolve to a symbol share one line marked
 `# unresolved`, and `×2` means two calls to the same target. Call lines carry
 no line number; the source diff beside the report has them.
@@ -136,9 +138,14 @@ no line number; the source diff beside the report has them.
 **Callers** counts the symbols whose calls Aburi resolved to this one, test
 code apart, and how many of them this change edited too. Not every call is
 resolved, so read it as at least that many; `none resolved` does not mean
-nothing calls it. **Entry points** follows the callers up to where a request
-comes in — a route handler or another boundary — or to an exported function
-no resolved call reaches, and names them. A route handler reads `itself`.
+nothing calls it. **Entry points** follows the callers up to the handler the
+framework calls when a request comes in — a route handler, a page, a server
+action, a tRPC procedure, a NestJS route or a decorated job — or to an exported
+function no resolved call reaches, and names them. A handler reads `itself`.
+Hooks, components and providers are passed through, not stopped at, but
+rendering a component in JSX is not a call, so the walk from a hook ends at the
+outermost exported component. A name several symbols share, such as `POST`, is
+followed by its file: `` `POST` (`orders/route.ts`) ``.
 
 For an added or removed symbol, Aburi shows the whole thing, every line
 marked `+` or `-`:
@@ -195,8 +202,8 @@ in it calls, with each member on one line saying what happened to it:
 Files: `src/app/orders/actions.ts`, `src/lib/payments.ts`
 
 - `submitOrder` — API and logic changed · `actions.ts:18`
-  - `chargeCard` — new function with network.http · `payments.ts:7`
-  - `recordOrder` — logic changed · `actions.ts:40`
+  - `chargeCard` — logic and syntax changed · `payments.ts:7`
+  - `recordOrder` — logic and syntax changed · `actions.ts:40`
 ```
 
 A member reached twice is written out once, and *(see above)* where it recurs.

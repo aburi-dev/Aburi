@@ -23,7 +23,7 @@ import {
 } from "./entries"
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
-import { type CallGraph, impactIndex, NO_IMPACT } from "./impact"
+import { type CallGraph, impactIndex } from "./impact"
 import {
   indexChanged,
   indexConfidence,
@@ -78,7 +78,7 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
   const buckets = partition(shown.authored)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
-  const context = { notes: calleeNotesOf(diff.symbols), impactOf: impactOf ?? NO_IMPACT }
+  const context = { notes: calleeNotesOf(diff.symbols), impactOf }
   const listedAuthored = new Set(shown.authored)
   const hiddenIds = new Set(
     diff.symbols
@@ -155,6 +155,8 @@ function headIdsOf(changes: readonly SymbolChange[]): Set<string> {
   const ids = new Set<string>()
   for (const change of changes) {
     if (change.status === "removed") continue
+    // An unknown change the head could not read carries the base's Symbol.
+    if (change.status === "unknown" && change.absentFrom === "head") continue
     ids.add(("symbol" in change ? change.symbol : change.after).id)
   }
   return ids

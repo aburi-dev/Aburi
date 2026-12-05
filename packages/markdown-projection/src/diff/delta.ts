@@ -12,13 +12,15 @@ import {
   type CalleeNotes,
   callLines,
   type DiffLine,
+  type ElementLine,
   effectLine,
   line,
+  markedChanged,
   note,
   renderDiffBlock,
   renderLine,
   ruleLine,
-  type Sign,
+  type Side,
   symbolName,
 } from "./diff-block"
 import type { ChangedEntry } from "./partition"
@@ -100,8 +102,8 @@ function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
   explaining(effectAxes(before.effects, after.effects), () => {
     appendElements(lines, delta.effects, EFFECTS, [before.effects, after.effects])
     if (delta.effectsReordered === true) {
-      lines.push(line("-", "effects", localEffectOrder(before.effects), "  # order"))
-      lines.push(line("+", "effects", localEffectOrder(after.effects), "  # order"))
+      lines.push(line("-", "effects", localEffectOrder(before.effects), { comment: "order" }))
+      lines.push(line("+", "effects", localEffectOrder(after.effects), { comment: "order" }))
     }
   })
   explaining(SYNTAX, () => {
@@ -163,11 +165,11 @@ function appendSignatureDelta(
     if (removed.length > 0) lines.push(line("-", "returns", removed.join(" | ")))
     if (added.length > 0) lines.push(line("+", "returns", added.join(" | ")))
     for (const output of strings(sig.outputs.modified)) {
-      lines.push(line("+", "returns", output, "  # changed"))
+      lines.push(markedChanged(line("+", "returns", output)))
     }
     for (const thrown of strings(sig.throws.removed)) lines.push(line("-", "throws", thrown))
     for (const thrown of strings(sig.throws.modified)) {
-      lines.push(line("+", "throws", thrown, "  # changed"))
+      lines.push(markedChanged(line("+", "throws", thrown)))
     }
     for (const thrown of strings(sig.throws.added)) lines.push(line("+", "throws", thrown))
   })
@@ -203,8 +205,8 @@ function appendMiddlewareDelta(
   for (const name of strings(delta.removed)) lines.push(line("-", "middleware", name))
   for (const name of strings(delta.added)) lines.push(line("+", "middleware", name))
   if (delta.reordered) {
-    lines.push(line("-", "middleware", before.join(", "), "  # order"))
-    lines.push(line("+", "middleware", after.join(", "), "  # order"))
+    lines.push(line("-", "middleware", before.join(", "), { comment: "order" }))
+    lines.push(line("+", "middleware", after.join(", "), { comment: "order" }))
   }
 }
 
@@ -252,16 +254,14 @@ function appendModified<T>(
     const now = elements.line("+", item)
     // A base that reads like the head says nothing a reader could see, as with a line break.
     if (was === null || renderLine(was).slice(1) === renderLine(now).slice(1)) {
-      lines.push(
-        elements.changedLine?.(item) ?? { ...now, suffix: `${now.suffix ?? ""}  # changed` },
-      )
+      lines.push(elements.changedLine?.(item) ?? markedChanged(now))
       continue
     }
     lines.push(was, now)
   }
 }
 
-function baseLine<T>(candidates: readonly T[], elements: DeltaElements<T>): DiffLine | null {
+function baseLine<T>(candidates: readonly T[], elements: DeltaElements<T>): ElementLine | null {
   const [first, ...others] = candidates
   if (first === undefined || others.some((other) => !alike(elements, other, first))) return null
   const was = elements.line("-", first)
@@ -318,9 +318,9 @@ interface DeltaElements<T> {
   key(item: T): string
   /** Under one key, two elements agree on every part exactly when the diff calls them equal. */
   parts: readonly Part<T>[]
-  line(sign: Sign, item: T): DiffLine
+  line(sign: Side, item: T): ElementLine
   /** A modified element's line where its base cannot be told; by default, marked changed. */
-  changedLine?(item: T): DiffLine
+  changedLine?(item: T): ElementLine
 }
 
 /**
@@ -479,8 +479,8 @@ const CALLS: DeltaElements<CallLike> = {
   key: (c) => c.target,
   parts: [{ text: (c) => c.resolved ?? "" }],
   // What a call resolves to is all a modified one can differ in, so that is what its line says.
-  line: (sign, c) => line(sign, "call", c.target, `  # ${resolution(c)}`),
-  changedLine: (c) => line("+", "call", c.target, `  # now ${resolution(c)}`),
+  line: (sign, c) => line(sign, "call", c.target, { comment: resolution(c) }),
+  changedLine: (c) => line("+", "call", c.target, { comment: `now ${resolution(c)}` }),
 }
 
 function resolution(call: CallLike): string {

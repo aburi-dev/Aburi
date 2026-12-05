@@ -11,7 +11,7 @@ snapshot-test outputs without stubbing side effects.
 |---|---|---|
 | `projectWorkspace(ir, options?)` | L0 workspace overview (component list + dependency edges); `options.suppressTimestamp` mirrors the CLI's `--no-timestamp` for reproducible snapshots. | `.aburi/workspace.md` |
 | `projectComponent({ component, symbols, dependencies })` | L1 + L2 component detail (public API surface + module logic). The single-argument form makes it explicit that the caller must have pre-filtered `symbols` / `dependencies` to the ones belonging to `component`. | `.aburi/components/<id>.md` |
-| `projectDiff(diff, { maxBytes?, fullReportLocation?, statuses? })` | Review-facing PR summary (added / removed / changed / moved with confidence badges), optionally capped to a byte budget; `fullReportLocation` names where the uncapped report is, for the note a capped one carries; `statuses` lists only the Symbol changes of those statuses, with a note saying how many it left out, and throws `RangeError` for an empty list or a value that is no status | `.aburi/diff.md`, PR comment |
+| `projectDiff(diff, { maxBytes?, fullReportLocation?, statuses?, head? })` | Review-facing PR summary (added / removed / changed / moved with confidence badges), each changed entry a `diff` block, optionally capped to a byte budget; `head` is the head revision's call graph (a `CallGraph`: its `symbols` and `dependencies`, so the head IR itself will do), from which each changed entry says who calls it and which entry points that leads up to, and a report of three or more API, logic or confidence changes opens with an overview table of them; `fullReportLocation` names where the uncapped report is, for the note a capped one carries; `statuses` lists only the Symbol changes of those statuses, with a note saying how many it left out, and throws `RangeError` for an empty list or a value that is no status | `.aburi/diff.md`, PR comment |
 | `projectSymbolExplain(symbol)` | Per-Symbol detail (rules / effects / calls / dropped fold-out) | `aburi explain` stdout |
 
 Also exports a small gate over a diff's `summary` counts: a `FailOnClause` is a
@@ -42,6 +42,10 @@ import {
 const markdown = projectDiff(diffResult)
 // review-ready Markdown with confidence badges + dropped Symbols folded under
 // <details>. Boundary sections group by symbol status per the design.
+
+const withCallers = projectDiff(diffResult, { head: headIR })
+// each API, logic, moved + changed and confidence entry gains **Callers** and **Entry points**
+// lines, read from the head's resolved calls; a head with no resolved call adds neither.
 
 const forAComment = projectDiff(diffResult, { maxBytes: 65507 })
 // the same document, cut to fit: sections are kept most important first at their smallest (a

@@ -248,7 +248,6 @@ export function ruleRow(rule: Rule): string[] {
   }
 }
 
-/** A rule row's parts, each already rendered, so a diff's delta row can set a base value beside one. */
 interface RuleRowParts {
   readonly type: string
   readonly payload: string | null
@@ -330,7 +329,6 @@ export function compareEffectIdentity(a: Effect, b: Effect): number {
   return compareStrings(a.id, b.id) || compareStrings(a.target, b.target)
 }
 
-/** An effect row's parts, each already rendered, so a diff's delta row can set a base value beside one. */
 interface EffectRowParts {
   readonly id: string
   readonly target: string
@@ -472,4 +470,27 @@ export function formatInput(input: {
   const name = `${input.rest === true ? "..." : ""}${input.name}${input.optional === true ? "?" : ""}`
   const head = prefix.length === 0 ? name : `${prefix.join(" ")} ${name}`
   return input.type === "" ? head : `${head}: ${input.type}`
+}
+
+/** The fewest trailing path segments that tell each file apart from the others listed with it. */
+export function shortFileLabels(files: readonly string[]): Map<string, string> {
+  const labels = new Map<string, string>()
+  let unsettled = [...new Set(files)]
+  for (let take = 1; unsettled.length > 0; take++) {
+    const byTail = new Map<string, string[]>()
+    for (const file of unsettled) {
+      const tail = file.split("/").slice(-take).join("/")
+      const group = byTail.get(tail)
+      if (group === undefined) byTail.set(tail, [file])
+      else group.push(file)
+    }
+    unsettled = []
+    for (const [tail, group] of byTail) {
+      for (const file of group) {
+        if (group.length === 1 || tail === file) labels.set(file, tail)
+        else unsettled.push(file)
+      }
+    }
+  }
+  return labels
 }

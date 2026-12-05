@@ -243,7 +243,7 @@ async function writeReport(
   diff: BuiltDiff,
   outputDir: string,
   options: Pick<DiffOptions, "format" | "compact" | "maxBytes">,
-  filter: Pick<ProjectDiffOptions, "statuses" | "head">,
+  projection: Pick<ProjectDiffOptions, "statuses" | "head">,
   warn: WarnFn,
 ): Promise<WrittenReport> {
   const format = options.format ?? "both"
@@ -272,7 +272,7 @@ async function writeReport(
         `⚠ --max-bytes has no effect under --format json: the cap applies to ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
-    if (filter.statuses !== undefined) {
+    if (projection.statuses !== undefined) {
       warn(
         `⚠ --filter has no effect under --format json: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
       )
@@ -280,7 +280,7 @@ async function writeReport(
     return written
   }
   const diffMdPath = resolve(outputDir, DIFF_MD_FILENAME)
-  const uncapped = projectDiff(diff, filter)
+  const uncapped = projectDiff(diff, projection)
   let markdown = uncapped
   if (options.maxBytes !== undefined && Buffer.byteLength(uncapped, "utf8") > options.maxBytes) {
     const fullMdPath = resolve(outputDir, DIFF_FULL_MD_FILENAME)
@@ -290,14 +290,14 @@ async function writeReport(
     )
     written.diffFullMdPath = fullMdPath
     markdown = projectDiff(diff, {
-      ...filter,
+      ...projection,
       maxBytes: options.maxBytes,
       fullReportLocation: `\`${DIFF_FULL_MD_FILENAME}\` beside \`${DIFF_MD_FILENAME}\``,
     })
     const bytes = Buffer.byteLength(markdown, "utf8")
     if (bytes > options.maxBytes) {
       warn(
-        `⚠ ${DIFF_MD_FILENAME} is ${bytes} bytes, over the ${options.maxBytes} requested: every section was dropped and ${filter.statuses === undefined ? "the title and summary" : "the title, the summary and the filter's note"} alone exceed it. Raise --max-bytes.`,
+        `⚠ ${DIFF_MD_FILENAME} is ${bytes} bytes, over the ${options.maxBytes} requested: every section was dropped and ${projection.statuses === undefined ? "the title and summary" : "the title, the summary and the filter's note"} alone exceed it. Raise --max-bytes.`,
       )
     }
   }

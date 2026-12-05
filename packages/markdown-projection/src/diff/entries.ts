@@ -10,7 +10,7 @@ import type {
 import { renderSymbolBlock } from "../component"
 import { counted, inlineCode, requireDropReason, symbolTitle } from "../format"
 import { renderDeltaBody } from "./delta"
-import { type CalleeNotes, renderDiffBlock, type Sign, symbolLines } from "./diff-block"
+import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./diff-block"
 import { type ImpactOf, impactLines } from "./impact"
 import type { ChangedEntry } from "./partition"
 
@@ -21,14 +21,19 @@ export function fileLine(symbol: IRSymbol): string {
 /** What an entry reads beyond its own Symbols: the callees' changes, and the head's callers. */
 export interface EntryContext {
   readonly notes: CalleeNotes
-  readonly impactOf: ImpactOf
+  /** Null without the head's call graph, or where it resolved no call. */
+  readonly impactOf: ImpactOf | null
+}
+
+function impactOn(symbol: IRSymbol, context: EntryContext): string[] {
+  return context.impactOf === null ? [] : impactLines(context.impactOf(symbol))
 }
 
 export function renderChangedList(items: readonly ChangedEntry[], context: EntryContext): string[] {
   return items.flatMap((item) => [
     `### ${symbolTitle(item.after)}`,
     `**File**: ${fileLine(item.after)}`,
-    ...impactLines(context.impactOf(item.after)),
+    ...impactOn(item.after, context),
     "",
     ...renderDeltaBody(item, context.notes),
     "",
@@ -42,7 +47,7 @@ export function renderMovedChanged(
   return items.flatMap((item) => [
     `### ${symbolTitle(item.after)}`,
     `**Moved**: ${moveRoute(item.before, item.after)} ${pairedBy(item)}`,
-    ...impactLines(context.impactOf(item.after)),
+    ...impactOn(item.after, context),
     "",
     ...renderDeltaBody(item, context.notes),
     "",
@@ -65,10 +70,9 @@ export function renderRemoved(items: readonly SymbolRemoved[], context: EntryCon
   })
 }
 
-/** One side's hashes explain nothing a reviewer could compare them with, so none are shown. */
 function sidedEntry(
   symbol: IRSymbol,
-  sign: Sign,
+  sign: Side,
   extraRows: readonly string[],
   notes: CalleeNotes,
 ): string[] {
@@ -83,6 +87,7 @@ function sidedEntry(
 }
 
 export function renderUnknown(items: readonly SymbolUnknown[]): string[] {
+  // One side's hashes explain nothing a reviewer could compare them with, so none are shown.
   return items.flatMap((item) => [
     `### ${symbolTitle(item.symbol)}`,
     `**File**: ${fileLine(item.symbol)}`,

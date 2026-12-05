@@ -605,8 +605,8 @@ not in N, as it is listed there.
 
 A table of the Symbols the diff changed, one row each, ahead of every section: where each one is,
 how much of it moved, and how far it reaches. The rows are those of API changes, Logic changes,
-the Moved + Changed pairs no other section lists (a syntax change alone), and Confidence changes,
-in that order and in each section's order:
+the Moved + Changed pairs in none of API, Logic or Confidence changes, and Confidence changes, in
+that order and in each section's order:
 
 ```md
 ## 📋 Overview
@@ -621,8 +621,9 @@ in that order and in each section's order:
 The first cell is the heading glyph of the section the row comes from (🔀 for a Moved + Changed
 pair). Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
 are empty where the array did not move. Callers and Entry points are §6.2.2's, the callers as
-`N (F files)`, `—` for none resolved, and the first entry point with a count of the rest. Without
-the head's call graph the two columns are left out of the table.
+`N (F files)`, `—` for none resolved, and the first entry point with a count of the rest, followed
+by `(partial)` where the walk stopped at its limit. Without the head's call graph, or with one
+that resolved no call, the two columns are left out of the table.
 
 Added and removed Symbols have no row: their sections are lists already, and a new Symbol's
 callers are new too. A table of one or two rows says nothing the headings below it do not, so the
@@ -713,8 +714,8 @@ the element's text, then where it sits and what it is worth knowing about it:
 |---|---|---|
 | a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>` |
 | an effect | `effect`: its id and target | `L<line>`, or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
-| a resolved call | `call`: its target, `×N` when N calls name it | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
-| unresolved calls | `calls`: every such target of the bucket, each once, `×N` as above | `# unresolved` |
+| a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
+| unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | |
 | anything else | `name`, `kind`, `extKind`, `decorator`, `export`, `middleware`, `component`, `visibility`, `confidence`, and `signature`, `boundary` on an Added or Removed entry | |
 
@@ -748,17 +749,52 @@ says who calls the Symbol, under its **File** or **Moved** line:
 The callers are the head's Symbol-level `call` edges into the Symbol, a Symbol's call to itself
 left out. Those in test files are counted apart, after the others; `changed here` counts the callers
 the diff changed too, so the rest are callers this change reaches without having been edited. Only
-a resolved call is an edge, and a call graph resolves a part of a workspace's calls (Aburi's own
-resolves about a third), so the count is a lower bound: a Symbol with no resolved caller reads
-`**Callers**: none resolved`, never that nothing calls it.
+a resolved call is an edge, and a call graph resolves a part of a workspace's calls, so the count
+is a lower bound: a Symbol with no resolved caller reads `**Callers**: none resolved`, never that
+nothing calls it.
+
+A head with no Symbol-level `call` edge at all, as from a language plugin that resolves no call,
+has nothing to count, and every entry would read `none resolved`. The report is then projected as
+it is without the call graph: no entry gets either line, and the Overview has neither column. The
+choice is made once for the whole report, from the edges themselves, so it holds for an IR that
+records no call resolution figures as well.
 
 The entry points are where the callers lead: walking up the callers, test files left out, each
-Symbol that is a boundary (a boundary decorator, or a `framework:` extKind), or a `public` one no
-resolved call reaches. The walk stops at a boundary, which is where a request comes in, and walks no
-more than 10,000 Symbols. Boundaries come first, then the others, each by id; three are named and
-the rest counted. A boundary reads `**Entry points**: itself`. Any other Symbol is never its own
-entry point, even a `public` one no resolved call reaches, as the calls to it may be ones the scan
-could not resolve; one whose walk finds none has no Entry points line.
+Symbol that is a handler, or a `public` one no resolved call reaches. A handler is a Symbol the
+framework calls when a request or an event comes in:
+
+- a Symbol other than a class that carries a boundary decorator, such as a route method or a
+  `@Cron` job. On a class, such a decorator says the framework builds it, not that it calls it.
+- a Symbol whose extKind is one of these:
+
+  | Plugin | extKinds |
+  |---|---|
+  | Next.js | `framework:next:page`, `layout`, `template`, `loading`, `error`, `not-found`, `route`, `server-action`, `middleware` |
+  | Express | `framework:express:route`, `middleware`, `error-middleware`: the registrations, which call what they register |
+  | NestJS | `framework:nestjs:route` |
+  | tRPC | `framework:trpc:procedure` |
+
+Other extKinds are not handlers. A React hook or component, a NestJS provider or module, a tRPC
+base procedure or middleware, and an Express router or mount are what the code calls or builds on
+the way to a handler. Stopping at one would name the hook a change passes through, not the page
+behind it, and would call every changed hook its own entry point. An extKind set by a Framework
+hint ([`config.md`](./config.md) §8) is not a handler either. A hint's boundary decorator is one,
+as any boundary decorator is. Rendering a component in JSX is not a call, so a walk up from a
+hook ends at the outermost component no resolved call reaches, not at the page that renders it.
+
+The walk stops at a handler and walks no more than 10,000 Symbols. Handlers come first, then the
+others, each by id; three are named and the rest counted. Some names are shared by two or more of
+the head's Symbols outside test files, as `POST` is by every App Router route file. Such a name is
+followed by its file, the fewest trailing path segments that tell those Symbols' files apart:
+`` `POST` (`orders/route.ts`) ``. A walk that reaches its limit says so after what it found,
+``**Entry points**: `checkout` (the walk stopped at 10,000 Symbols)``, or reads
+`**Entry points**: none found (the walk stopped at 10,000 Symbols)`. Either way, the names are a
+part of the entry points. A hub called from everywhere is where the limit is reached, and it is the
+entry a reviewer most needs to read as unfinished.
+
+A handler reads `**Entry points**: itself`. Any other Symbol is never its own entry point, even a
+`public` one no resolved call reaches, as the calls to it may be ones the scan could not resolve.
+One whose walk finds none, and stops before its limit, has no Entry points line.
 
 Added and removed Symbols get neither line: a new Symbol's callers are new as well, which the Slice
 View draws, and a removed one is not in the head. Without the call graph neither line is written.
@@ -957,10 +993,11 @@ then by the callee's file and `via`, in code-unit order; callers and their calle
 order of their edges, which is the diff's (from, to, via) order.
 
 Each Symbol-level group is folded under its heading, its `<summary>` counting its edges (`1 edge`,
-`5 edges`). A Symbol-level edge comes or goes only as its caller's calls change, so the caller's
-`calls` row, or the **Calls** line of its entry, already names each call where the change is
-read; the fold keeps the file-to-file view for the reviewer checking layering without putting
-every call in front of the one who is not. The Component-level groups, which say a component now
+`5 edges`). Most Symbol-level edges are calls, which the `call` lines of their callers' entries
+and the Slice View already name where the change is read; the rest, the imports and the
+`extends` and `implements` a Symbol or a Component end has, matter here for the files they join.
+The fold keeps the file-to-file view for the reviewer checking layering without putting every
+edge in front of the one who is not. The Component-level groups, which say a component now
 reaches another, and the Unknown group, which asks for a re-scan, stay open.
 
 The edges with a Component at one end follow the groups, in the diff's order. Each keeps a row of its own, its Symbol end written by name and
@@ -1048,7 +1085,7 @@ Symbol, so a fixture that calls a fixture draws no call tree. A Slice that reach
 into the code under test is drawn whole, test members included: the slice is about the code it
 reaches, and its calls are the reason it is one.
 
-The size cap (§6.4) omits it before any other section but Generated files.
+The size cap (§6.4) omits it before any other section but the Overview and Generated files.
 
 #### ⚙ Generated files
 
@@ -1081,7 +1118,7 @@ keeps every one of them.
 The Slice View leaves out a Slice whose members are all in generated files, as it does one of
 test code, and draws one that reaches beyond them whole.
 
-The section is the last, so the size cap (§6.4) omits it before any other.
+The section is the last, so the size cap (§6.4) omits it before any other but the Overview.
 
 ### 6.3 One-line summary (CLI stdout)
 
@@ -1106,7 +1143,7 @@ hold everything, and `diff.json` always does.
 The cap is honoured **section by section**, never by cutting the string. A cut at 65536 bytes
 lands inside a `<details>` block or a code fence as often as not, and what GitHub then renders is
 an open fence swallowing the rest of the report. Sections give way in ascending order of
-importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last.
+importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last. The Overview is the exception: it goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
 Logic changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
@@ -1416,7 +1453,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP11b1 | diff entry flagged on every axis with no line; and entries each carrying one kind of line — a name whose last segment changed, one whose owner alone did, a kind, an extKind, a return type, a thrown type, an input, `async`, a generator, a type parameter, a decorator, an export name, a middleware, a rule, an effect detected in the body, one propagated from a callee, one propagated to a target the body's effects already name, an effect's confidence, an effect's id, the order of the body's effects, a call, what a call resolves to, a component, a visibility, a confidence — under one fingerprint flag at a time; and a renamed entry whose `kind` went from `function` to `class` and whose `extKind` went from `framework:react:component` to none, beside a return type | The first gets one note line per axis in the order API, logic, syntax. Each of the others writes its line, and the note for its flag unless the line explains that flag: API by the name whose last segment changed, kind, extKind, return type, thrown type, input, `async`, generator, type parameter, decorator, export and visibility lines; logic by the middleware, rule, body effect, propagated effect and effect order lines; syntax by the kind, input, middleware, rule, body effect, effect order and call lines; no flag by the others. The last writes `- kind function`, `+ kind class` and `- extKind framework:react:component` after the name lines and before `- returns …` |
 | MP11c | diff with several Symbols moved between the same two files under their own names, beside a rename and a move to a third file | The folded Moved list writes the first group on one row, `` `A`, `B`: from `<old>` to `<new>` ``, and the other two on a row each; its summary reads `4 moved (no semantic change)`, and one entry `1 moved (no semantic change)` |
 | MP12 | 0 components (empty IR) | workspace.md is emitted, but the Components table is empty |
-| MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line and the note alone exceed the budget — which is not achievable, and says so in the note instead. A section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
+| MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line and the note alone exceed the budget — which is not achievable, and says so in the note instead. The Overview is omitted whenever the whole document does not fit, before any other section shrinks; any other section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no such omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
 | MP13a | diff of a large refactor (+142 · −302 · ~326 · 25 moved · 44 moved+changed) projected with `maxBytes: 65507` | Fits, and every removed Symbol is named with its `file:line` |
 | MP13b | diff with one thin removed Symbol and eight syntax-only changes, a component added, projected with a budget that holds Removed whole but not as names | `➖ Removed` is kept whole rather than omitted, since its names-only form costs more in the note than it saves; with a budget that also holds Component changes, both are kept |
 | MP13c | diff with twelve API changes and one thin removed Symbol, projected with a budget that holds API changes only as names | `➖ Removed` is kept whole below the names-only API changes wherever that fits: not named only in a larger document, and not omitted |
@@ -1434,8 +1471,10 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17e | diff with a `removed` entry whose `duplicateOf` names a head Symbol, and `summary.removedDuplicates` 1 | The entry carries ``**Duplicate of**: `<id>`, which holds the same body`` under its **File** line, and its names-only row ends `` (duplicate of `<id>`) ``; the Summary line reads `-1 removed (1 duplicate)`, `(2 duplicates)` for two, and the glyph line `-1`. A `duplicateOf` of `null`, an absent one, and a `removedDuplicates` of 0 or absent add nothing |
 | MP17f | diff with a `moved` or `moved+changed` entry carrying `throughMembers` | The route ends ``(`name-signature` through <N> members)``, `1 member` for one, on the **Moved** line and in the folded Moved list, where the owner has a row apart from the members that moved along its route; an entry without the field ends ``(`<rationale>`)`` |
 | MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | Each Symbol-level group under `<details>` with `<summary>N edges</summary>`, one group per file pair and `via`: the earlier file's row first, then ``within `<file>`:`` with ``  - `a` calls `b`, `c` `` and ``  - `d` calls `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, ``from `<file>` into `<other>`: `a` extends `e` ``; the Component edge last, `` `billing` imports `b` in `<file>` ``; no Symbol id and no arrow appears. The Test files fold writes its edges in the same rows under a count of edges |
-| MP28 | diff with a changed Symbol whose delta adds `helper`, a function the diff added, `audit`, whose logic it changed, `log` on two lines and `Map`, all but the first two unresolved, and removes `legacy`; an added and a removed Symbol calling `find` on two lines | `- calls legacy  # unresolved`, `+ call helper  # new function`, `+ call audit  # logic and syntax changed`, `+ calls log ×2, Map  # unresolved`, with no line number; the added and removed entries' blocks end `+ calls find ×2  # unresolved` and `- calls find ×2  # unresolved`. An unknown Symbol's entry keeps a `**Calls**:` line, each target once, and the component page lists each target with its lines |
+| MP28 | diff with a changed Symbol whose delta adds `helper`, a function the diff added, `audit`, whose logic it changed, `log` on two lines and `Map`, all but the first two unresolved, and removes `legacy`; an added and a removed Symbol calling `find` on two lines | `- calls legacy  # unresolved`, `+ call helper  # new function`, `+ call audit  # logic and syntax changed`, `+ calls log ×2, Map  # unresolved`, with no line number; the added and removed entries' blocks end `+ calls find ×2  # unresolved` and `- calls find ×2  # unresolved`. Two `save` calls, one resolved to a changed Symbol and one not, give `+ call save  # <its change>` and `+ calls save  # unresolved`; a `get` resolving to two Symbols gets a `call` line for each. An unknown Symbol's entry keeps a `**Calls**:` line, each target once, and the component page lists each target with its lines |
 | MP29 | diff entry of a changed Symbol, with the head's call graph: two callers in two files, one in a test file, one walk up to a boundary and one to a `public` Symbol nothing calls; the same with one caller changed; a boundary with no caller; five entry points; no call graph; an added and a removed Symbol | `**Callers**: 2 in 2 files · 1 in tests` and `**Entry points**: <boundary>, <public>` under the **File** line; `· 1 changed here` before the tests; `**Callers**: none resolved` and `**Entry points**: itself` for the boundary; no Entry points line for a `public` Symbol no resolved call reaches; three named `and 2 more`; neither line without the graph, nor on the added or removed entry |
+| MP29a | callers and entry points over small head graphs: two callers in one file; a recursive Symbol; two internal Symbols calling each other under a boundary; a boundary with a `public` caller; an internal Symbol nothing calls; a deep handler and a shallow `public` root fed in reverse order; a Next.js route, a React hook, a NestJS provider class with a boundary decorator, a `@Cron` method, a tRPC base procedure and an Express route as callers; a Moved + Changed pair | `2 in 1 file`; the self-call is no caller and not `changed here`; the boundary alone; the walk stops at the boundary; no entry for the internal Symbol; handlers first, then by id; the route, the `@Cron` method, the procedure and the Express route are handlers, and the walk passes the hook, the provider and the base procedure up to what calls them, none of them reading `itself`; the pair's callers are its head's |
+| MP29b | entry points named alike: two routes named `POST` in `app/api/orders/route.ts` and `app/api/users/route.ts`; a name one head Symbol alone carries; a walk past 10,000 Symbols that found one entry first, and one that found none; a head with no Symbol-level `call` edge | ``**Entry points**: `POST` (`orders/route.ts`), `POST` (`users/route.ts`)`` and the Overview cell `` `POST` (`orders/route.ts`) +1 ``; the lone name unqualified; ``**Entry points**: `<entry>` (the walk stopped at 10,000 Symbols)``, `**Entry points**: none found (the walk stopped at 10,000 Symbols)` and the Overview's `(partial)`; neither line on any entry and no Callers or Entry points column, as without the graph |
 | MP30 | diff of three changed Symbols, one API, one logic, one confidence, beside an added one, with and without the call graph; the same with two; projected with a budget just under its size | `## 📋 Overview` first, one row per changed Symbol in section order with its glyph, rule, effect and call counts, callers `N (F files)` or `—`, and its first entry point `+N` or `itself`; the added Symbol has no row; the Callers and Entry points columns are left out without the graph; no table for two; under the budget the table is left out, ahead of any other section, and the note names it |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |

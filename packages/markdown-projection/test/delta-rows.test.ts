@@ -22,21 +22,11 @@ import {
   none,
   projectChanges,
   renamedPair,
+  renderDelta,
   signature,
 } from "./fixtures"
 
 type SymbolArrays = Parameters<typeof namedSymbol>[1]
-
-/** `flags` describe how the arrays in `before` became those in `after`. */
-function renderDelta(
-  flags: Partial<SymbolDelta>,
-  before: SymbolArrays = {},
-  after: Partial<IRSymbol> = {},
-): string {
-  return projectChanges([
-    changed(namedSymbol("Foo", before), { apiChanged: true, ...flags }, after),
-  ])
-}
 
 /** A schema-invalid copy of `value` without `key`. */
 function lacking<T extends object>(value: T, key: keyof T): T {

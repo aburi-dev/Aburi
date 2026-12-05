@@ -16,9 +16,8 @@ interface OverviewRow {
 }
 
 /**
- * One row per Symbol the diff changed, in the sections' order, so a reviewer sees where the change
- * is and how far it reaches before reading any entry. Added and removed Symbols have sections that
- * are lists already, and no callers that predate the change.
+ * Added Symbols have no row since their callers are as new as they are, and removed ones since the
+ * head the callers are read from no longer has them; both sections are lists already.
  */
 export function renderOverview(buckets: Buckets, impactOf: ImpactOf | null): string[] {
   const rows: OverviewRow[] = [
@@ -52,11 +51,13 @@ export function renderOverview(buckets: Buckets, impactOf: ImpactOf | null): str
   ]
 }
 
-function reachCells(impact: Impact | null): string[] {
-  if (impact === null) return ["", ""]
+function reachCells(impact: Impact): string[] {
   const callers =
     impact.callers === 0 ? "—" : `${impact.callers} (${counted(impact.files, "file", "files")})`
-  return [callers, entryPointsText(impact, 1, (rest) => ` +${rest}`)]
+  return [
+    callers,
+    entryPointsText(impact.reach, 1, { more: (rest) => ` +${rest}`, stopped: " (partial)" }),
+  ]
 }
 
 function deltaRow(mark: string, entry: ChangedEntry): OverviewRow {

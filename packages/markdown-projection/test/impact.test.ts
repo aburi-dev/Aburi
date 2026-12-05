@@ -1,7 +1,15 @@
-import { changed, decorator, dependency, makeDiff, sectionOf, symbolAt } from "@aburi/test-support"
-import type { Symbol as IRSymbol, SymbolChange } from "@aburi/types"
+import {
+  changed,
+  decorator,
+  dependency,
+  makeDiff,
+  movedChanged,
+  sectionOf,
+  symbolAt,
+} from "@aburi/test-support"
+import type { Dependency, Symbol as IRSymbol, SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { projectDiff } from "../src"
+import { type CallGraph, projectDiff } from "../src"
 
 const handler = symbolAt("src/invoice.controller.ts", "InvoiceController.create", 10, {
   decorators: [decorator({ name: "Post", raw: 'Post("/invoices")', boundary: true })],
@@ -12,31 +20,57 @@ const formatter = symbolAt("src/format.ts", "formatTotal", 3, { visibility: "int
 const exported = symbolAt("src/index.ts", "printInvoice", 1)
 const spec = symbolAt("test/money.test.ts", "<module>", 1, { inTestFile: true })
 
-const HEAD = {
+const HEAD: CallGraph = {
   symbols: [handler, service, helper, formatter, exported, spec],
   dependencies: [
-    dependency({ from: handler.id, to: service.id, via: "call" }),
-    dependency({ from: service.id, to: helper.id, via: "call" }),
-    dependency({ from: formatter.id, to: helper.id, via: "call" }),
-    dependency({ from: exported.id, to: formatter.id, via: "call" }),
-    dependency({ from: spec.id, to: helper.id, via: "call" }),
+    calls(handler, service),
+    calls(service, helper),
+    calls(formatter, helper),
+    calls(exported, formatter),
+    calls(spec, helper),
   ],
 }
 
-function project(changes: SymbolChange[], head: typeof HEAD | null = HEAD): string {
+function calls(from: IRSymbol, to: IRSymbol): Dependency {
+  return dependency({ from: from.id, to: to.id, via: "call" })
+}
+
+function project(changes: SymbolChange[], head: CallGraph | null = HEAD): string {
   return projectDiff(makeDiff({ symbols: changes }), head === null ? {} : { head })
 }
 
-function entryOf(md: string, heading: string, symbol: IRSymbol): string[] {
-  const section = sectionOf(md, heading)
-  const start = section.indexOf(`### \`${symbol.name}\` *(function)*`)
-  return section.slice(start, section.indexOf("```diff", start))
+/** The Callers and Entry points lines of the entry headed by `symbol`'s name, wherever it is. */
+function impactOf(md: string, symbol: IRSymbol): string[] {
+  const lines = md.split("\n")
+  const start = lines.findIndex((line) => line.startsWith(`### \`${symbol.name}\``))
+  if (start === -1) throw new Error(`no entry for ${symbol.name} in:\n${md}`)
+  const end = lines.indexOf("", start)
+  return lines
+    .slice(start + 1, end)
+    .filter((line) => line.startsWith("**Callers**") || line.startsWith("**Entry points**"))
+}
+
+function overviewRowOf(md: string, symbol: IRSymbol): string {
+  const row = sectionOf(md, "## 📋 Overview").find((line) =>
+    line.includes(`| \`${symbol.name}\` |`),
+  )
+  if (row === undefined) throw new Error(`no overview row for ${symbol.name} in:\n${md}`)
+  return row
+}
+
+/** A logic change to `target`, projected over a head of `symbols` and the calls between them. */
+function walked(target: IRSymbol, symbols: IRSymbol[], edges: Dependency[]): string[] {
+  const md = project([changed(target, { logicChanged: true })], {
+    symbols: [target, ...symbols],
+    dependencies: edges,
+  })
+  return impactOf(md, target)
 }
 
 describe("an entry's callers and entry points", () => {
   it("counts the resolved callers by file, the test callers apart, and walks up to each entry point", () => {
     const md = project([changed(helper, { logicChanged: true })])
-    expect(entryOf(md, "## 🔧 Logic changes", helper)).toEqual([
+    expect(sectionOf(md, "## 🔧 Logic changes").slice(2, 7)).toEqual([
       "### `roundCents` *(function)*",
       "**File**: `src/money.ts:1`",
       "**Callers**: 2 in 2 files · 1 in tests",
@@ -50,44 +84,46 @@ describe("an entry's callers and entry points", () => {
       changed(helper, { logicChanged: true }),
       changed(service, { logicChanged: true }),
     ])
-    expect(entryOf(md, "## 🔧 Logic changes", helper)).toContain(
+    expect(impactOf(md, helper)).toContain(
       "**Callers**: 2 in 2 files · 1 changed here · 1 in tests",
     )
   })
 
-  it("says none were resolved rather than that nothing calls it", () => {
+  it("says none were resolved rather than that nothing calls it, and calls a boundary its own entry point", () => {
     const md = project([changed(handler, { logicChanged: true })])
-    expect(entryOf(md, "## 🔧 Logic changes", handler)).toContain("**Callers**: none resolved")
+    expect(impactOf(md, handler)).toEqual([
+      "**Callers**: none resolved",
+      "**Entry points**: itself",
+    ])
   })
 
   it("names no entry point for a public Symbol no resolved call reaches, whose callers may be unresolved", () => {
     const md = project([changed(exported, { logicChanged: true })])
-    expect(entryOf(md, "## 🔧 Logic changes", exported)).toEqual([
-      "### `printInvoice` *(function)*",
-      "**File**: `src/index.ts:1`",
-      "**Callers**: none resolved",
-      "",
-    ])
-  })
-
-  it("calls a boundary an entry point itself", () => {
-    const md = project([changed(handler, { logicChanged: true })])
-    expect(entryOf(md, "## 🔧 Logic changes", handler)).toContain("**Entry points**: itself")
+    expect(impactOf(md, exported)).toEqual(["**Callers**: none resolved"])
   })
 
   it("names three entry points and counts the rest", () => {
     const roots = [1, 2, 3, 4, 5].map((n) => symbolAt(`src/r${n}.ts`, `root${n}`, 1))
-    const md = project([changed(helper, { logicChanged: true })], {
-      symbols: [helper, ...roots],
-      dependencies: roots.map((root) => dependency({ from: root.id, to: helper.id, via: "call" })),
-    })
-    expect(entryOf(md, "## 🔧 Logic changes", helper)).toContain(
-      "**Entry points**: `root1`, `root2`, `root3` and 2 more",
-    )
+    expect(
+      walked(
+        helper,
+        roots,
+        roots.map((root) => calls(root, helper)),
+      ),
+    ).toContain("**Entry points**: `root1`, `root2`, `root3` and 2 more")
   })
 
   it("writes neither line without the head's call graph", () => {
     const md = project([changed(helper, { logicChanged: true })], null)
+    expect(md).not.toContain("**Callers**")
+    expect(md).not.toContain("**Entry points**")
+  })
+
+  it("writes neither line, on any entry, for a head that resolved no call", () => {
+    const md = project([changed(helper, { logicChanged: true })], {
+      symbols: HEAD.symbols,
+      dependencies: [dependency({ from: service.id, to: helper.id, via: "import" })],
+    })
     expect(md).not.toContain("**Callers**")
     expect(md).not.toContain("**Entry points**")
   })
@@ -105,6 +141,241 @@ describe("an entry's callers and entry points", () => {
     ],
   ])("writes neither line for %s", (_, change, heading) => {
     expect(sectionOf(project([change]), heading).join("\n")).not.toContain("**Callers**")
+  })
+
+  it("reads a moved and changed pair's callers off its head side", () => {
+    const moved = symbolAt("src/cents.ts", "roundCents", 4)
+    const md = project([movedChanged(helper, moved, { logicChanged: true })], {
+      symbols: [moved, service, handler],
+      dependencies: [calls(handler, service), calls(service, moved)],
+    })
+    expect(impactOf(md, moved)).toEqual([
+      "**Callers**: 1 in 1 file",
+      "**Entry points**: `InvoiceController.create`",
+    ])
+  })
+})
+
+describe("the walk up to the entry points", () => {
+  const target = symbolAt("src/target.ts", "target", 1)
+  const at = (name: string, overrides: Parameters<typeof symbolAt>[3] = {}) =>
+    symbolAt("src/callers.ts", name, 1, overrides)
+  const internal = (name: string) => at(name, { visibility: "internal" })
+  const route = at("handle", {
+    kind: "method",
+    decorators: [decorator({ name: "Get", boundary: true })],
+  })
+
+  it.each<[string, IRSymbol[], Dependency[], string[]]>(
+    (() => {
+      const [a, b] = [at("a"), at("b")]
+      const [loopA, loopB] = [internal("loopA"), internal("loopB")]
+      const outer = at("outer")
+      const lonely = internal("lonely")
+      const [zRoot, aRoot, middle] = [at("zRoot"), at("aRoot"), internal("middle")]
+      return [
+        [
+          "counts two callers in one file as one file",
+          [a, b],
+          [calls(a, target), calls(b, target)],
+          ["**Callers**: 2 in 1 file", "**Entry points**: `a`, `b`"],
+        ],
+        [
+          "stops at the boundary above two Symbols that call each other",
+          [loopA, loopB, route],
+          [calls(loopA, target), calls(loopA, loopB), calls(loopB, loopA), calls(route, loopB)],
+          ["**Callers**: 1 in 1 file", "**Entry points**: `handle`"],
+        ],
+        [
+          "walks no further than a boundary, past its public caller",
+          [route, outer],
+          [calls(route, target), calls(outer, route)],
+          ["**Callers**: 1 in 1 file", "**Entry points**: `handle`"],
+        ],
+        [
+          "names no internal Symbol nothing calls",
+          [lonely],
+          [calls(lonely, target)],
+          ["**Callers**: 1 in 1 file"],
+        ],
+        [
+          "names the handlers first, then the others by id, in whatever order the edges come",
+          [zRoot, aRoot, middle, route],
+          [
+            calls(route, middle),
+            calls(middle, target),
+            calls(aRoot, target),
+            calls(zRoot, target),
+          ].reverse(),
+          ["**Callers**: 3 in 1 file", "**Entry points**: `handle`, `aRoot`, `zRoot`"],
+        ],
+      ]
+    })(),
+  )("%s", (_, symbols, edges, expected) => {
+    expect(walked(target, symbols, edges)).toEqual(expected)
+  })
+
+  it("counts a recursive Symbol's call to itself neither as a caller nor as changed here", () => {
+    const caller = at("caller")
+    const md = project([changed(target, { logicChanged: true })], {
+      symbols: [target, caller],
+      dependencies: [calls(target, target), calls(caller, target)],
+    })
+    expect(impactOf(md, target)).toEqual(["**Callers**: 1 in 1 file", "**Entry points**: `caller`"])
+  })
+
+  it.each<[string, string, IRSymbol]>([
+    [
+      "a React hook up to the component that calls it",
+      "ProductCard",
+      at("usePrice", { extKind: "framework:react:hook" }),
+    ],
+    [
+      "a tRPC base procedure up to the procedure built on it",
+      "deletePost",
+      at("protectedProcedure", { kind: "const", extKind: "framework:trpc:base-procedure" }),
+    ],
+    [
+      "a NestJS provider's method up to the route calling it",
+      "InvoicesController.void",
+      at("InvoicesService.void", { kind: "method" }),
+    ],
+  ])("passes %s", (_, entry, through) => {
+    const above: Record<string, IRSymbol> = {
+      ProductCard: at("ProductCard", { extKind: "framework:react:component" }),
+      deletePost: at("deletePost", { kind: "const", extKind: "framework:trpc:procedure" }),
+      "InvoicesController.void": at("InvoicesController.void", {
+        kind: "method",
+        extKind: "framework:nestjs:route",
+        decorators: [decorator({ name: "Post", boundary: true })],
+      }),
+    }
+    const top = above[entry] as IRSymbol
+    expect(walked(target, [through, top], [calls(through, target), calls(top, through)])).toEqual([
+      "**Callers**: 1 in 1 file",
+      `**Entry points**: \`${entry}\``,
+    ])
+  })
+
+  it.each<[string, IRSymbol, boolean]>([
+    ["a Next.js route handler", at("POST", { extKind: "framework:next:route" }), true],
+    ["a Next.js page", at("Page", { extKind: "framework:next:page" }), true],
+    ["a Next.js server action", at("save", { extKind: "framework:next:server-action" }), true],
+    [
+      "an Express route",
+      at("router__get__$users__d0", { kind: "call", extKind: "framework:express:route" }),
+      true,
+    ],
+    [
+      "an Express middleware registration",
+      at("app__use__d0", { kind: "call", extKind: "framework:express:middleware" }),
+      true,
+    ],
+    ["a NestJS route", route, true],
+    [
+      "a tRPC procedure",
+      at("listPosts", { kind: "const", extKind: "framework:trpc:procedure" }),
+      true,
+    ],
+    [
+      "a @Cron job",
+      at("Jobs.nightly", {
+        kind: "method",
+        decorators: [decorator({ name: "Cron", boundary: true })],
+      }),
+      true,
+    ],
+    ["a React hook", at("usePrice", { extKind: "framework:react:hook" }), false],
+    ["a React component", at("ProductCard", { extKind: "framework:react:component" }), false],
+    [
+      "a tRPC base procedure",
+      at("authed", { kind: "const", extKind: "framework:trpc:base-procedure" }),
+      false,
+    ],
+    [
+      "an Express router",
+      at("router", { kind: "const", extKind: "framework:express:router" }),
+      false,
+    ],
+    [
+      "a NestJS provider class",
+      at("InvoicesService", {
+        kind: "class",
+        extKind: "framework:nestjs:provider",
+        decorators: [decorator({ name: "Injectable", boundary: true })],
+      }),
+      false,
+    ],
+    [
+      "a Framework hint's extKind",
+      at("OrderHandler", { extKind: "framework:hint:acme:handler" }),
+      false,
+    ],
+  ])("takes %s for its own entry point: %s", (_, symbol, itself) => {
+    const md = project([changed(symbol, { logicChanged: true })], {
+      symbols: [symbol, target],
+      dependencies: [calls(symbol, target)],
+    })
+    expect(impactOf(md, symbol).includes("**Entry points**: itself")).toBe(itself)
+  })
+})
+
+describe("entry points named alike, and a walk cut short", () => {
+  const target = symbolAt("src/lib/orders.ts", "placeOrder", 1)
+  const orders = symbolAt("app/api/orders/route.ts", "POST", 3, {
+    extKind: "framework:next:route",
+  })
+  const users = symbolAt("app/api/users/route.ts", "POST", 3, { extKind: "framework:next:route" })
+  const others = [symbolAt("src/a.ts", "first", 1), symbolAt("src/b.ts", "second", 1)]
+  const threeRows = (head: CallGraph) =>
+    project(
+      [target, ...others].map((symbol) => changed(symbol, { logicChanged: true })),
+      head,
+    )
+
+  it("follows a name two head Symbols share with the fewest path segments that tell them apart", () => {
+    const md = threeRows({
+      symbols: [target, orders, users, ...others],
+      dependencies: [calls(orders, target), calls(users, target)],
+    })
+    expect(impactOf(md, target)).toContain(
+      "**Entry points**: `POST` (`orders/route.ts`), `POST` (`users/route.ts`)",
+    )
+    expect(overviewRowOf(md, target)).toContain("| 2 (2 files) | `POST` (`orders/route.ts`) +1 |")
+  })
+
+  it("leaves a name one head Symbol carries as it is", () => {
+    const md = threeRows({
+      symbols: [target, orders, ...others],
+      dependencies: [calls(orders, target)],
+    })
+    expect(impactOf(md, target)).toContain("**Entry points**: `POST`")
+  })
+
+  const chain = Array.from({ length: 10_005 }, (_, n) =>
+    symbolAt(`src/chain/${n}.ts`, `link${n}`, 1, { visibility: "internal" }),
+  )
+  const chainEdges = chain.map((link, n) =>
+    calls(link, n === 0 ? target : (chain[n - 1] as IRSymbol)),
+  )
+
+  it("says where the walk stopped at its limit, after the entry points it found", () => {
+    const md = threeRows({
+      symbols: [target, orders, ...chain, ...others],
+      dependencies: [calls(orders, target), ...chainEdges],
+    })
+    expect(impactOf(md, target)).toContain(
+      "**Entry points**: `POST` (the walk stopped at 10,000 Symbols)",
+    )
+    expect(overviewRowOf(md, target)).toContain("| `POST` (partial) |")
+  })
+
+  it("says it found none before the walk stopped, rather than leaving the line out", () => {
+    const md = threeRows({ symbols: [target, ...chain, ...others], dependencies: chainEdges })
+    expect(impactOf(md, target)).toContain(
+      "**Entry points**: none found (the walk stopped at 10,000 Symbols)",
+    )
+    expect(overviewRowOf(md, target)).toContain("| none found (partial) |")
   })
 })
 
@@ -145,9 +416,11 @@ describe("the overview table", () => {
     ])
   })
 
-  it("leaves out the callers and entry points without the head's call graph", () => {
-    const md = project(THREE, null)
-    expect(sectionOf(md, "## 📋 Overview").slice(2, 4)).toEqual([
+  it.each<[string, CallGraph | null]>([
+    ["without the head's call graph", null],
+    ["for a head that resolved no call", { symbols: HEAD.symbols, dependencies: [] }],
+  ])("leaves out the callers and entry points %s", (_, head) => {
+    expect(sectionOf(project(THREE, head), "## 📋 Overview").slice(2, 4)).toEqual([
       "|  | Symbol | File | Rules | Effects | Calls |",
       "|---|---|---|---|---|---|",
     ])

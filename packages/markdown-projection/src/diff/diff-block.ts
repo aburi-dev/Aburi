@@ -10,16 +10,29 @@ import {
 } from "../format"
 import { changeSummary } from "./change-summary"
 
-/** `+` the head has it, `-` the base had it, ` ` a note about the entry. */
-export type Sign = "+" | "-" | " "
+/** `+` the head has it, `-` the base had it. */
+export type Side = "+" | "-"
 
-export interface DiffLine {
-  readonly sign: Sign
+export type DiffLine =
+  /** A remark on the whole entry, set apart by the blank sign. */
+  { readonly kind: "note"; readonly text: string } | ElementLine
+
+export interface ElementLine {
+  readonly kind: "element"
+  readonly sign: Side
   readonly label: string
   readonly text: string
   /** Where the element sits: its line, or the callees a propagated effect came through. */
+  readonly where: string
+  /** An effect's plugin and confidence badge. */
+  readonly marks: string
+  readonly comment: string | null
+}
+
+interface LineParts {
   readonly where?: string
-  readonly suffix?: string
+  readonly marks?: string
+  readonly comment?: string | null
 }
 
 /** What this diff did to the Symbol a call resolves to, or null where it did nothing. */
@@ -28,12 +41,27 @@ export type CalleeNotes = (id: string) => string | null
 /** The widest label, so every line's text starts in one column. */
 const LABEL_WIDTH = 10
 
-export function line(sign: Sign, label: string, text: string, suffix = "", where = ""): DiffLine {
-  return { sign, label, text: plain(text), where: plain(where), suffix: plain(suffix) }
+export function line(sign: Side, label: string, text: string, parts: LineParts = {}): ElementLine {
+  const { where = "", marks = "", comment = null } = parts
+  return {
+    kind: "element",
+    sign,
+    label,
+    text: plain(text),
+    where: plain(where),
+    marks: plain(marks),
+    comment: comment === null ? null : plain(comment),
+  }
 }
 
 export function note(text: string): DiffLine {
-  return { sign: " ", label: "", text }
+  return { kind: "note", text }
+}
+
+/** A modified element marked changed, after whatever its line already says. */
+export function markedChanged(element: ElementLine): ElementLine {
+  const comment = element.comment === null ? "changed" : `${element.comment}; changed`
+  return { ...element, comment }
 }
 
 /** A line of a code block holds no line break; the extractor removes them from payloads too. */
@@ -41,10 +69,13 @@ function plain(text: string): string {
   return text.replace(new RegExp(`\\s*(?:${LINE_ENDING.source})\\s*`, "g"), " ")
 }
 
-export function renderLine({ sign, label, text, where = "", suffix = "" }: DiffLine): string {
-  if (label === "") return `${sign} ${text}`
+export function renderLine(diffLine: DiffLine): string {
+  if (diffLine.kind === "note") return `  ${diffLine.text}`
+  const { sign, label, text, where, marks, comment } = diffLine
   const body = text === "" ? label : `${label.padEnd(LABEL_WIDTH)} ${text}`
-  return `${sign} ${body}${where === "" ? "" : `  ${where}`}${suffix}`.trimEnd()
+  return `${sign} ${body}${where === "" ? "" : `  ${where}`}${marks === "" ? "" : ` ${marks}`}${
+    comment === null ? "" : `  # ${comment}`
+  }`
 }
 
 /** GitHub colours a `diff` block's lines by their first character, so the sign is the change. */
@@ -53,7 +84,7 @@ export function renderDiffBlock(lines: readonly DiffLine[]): string[] {
   return fencedBlock(lines.map(renderLine).join("\n"), "", "diff").split("\n")
 }
 
-export function signatureText(signature: Signature): string {
+function signatureText(signature: Signature): string {
   const typeParameters =
     signature.typeParameters.length > 0 ? typeParametersText(signature.typeParameters) : ""
   const outputs = signature.outputs.length > 0 ? `: ${signature.outputs.join(" | ")}` : ""
@@ -71,11 +102,11 @@ export interface RuleParts {
   readonly loopKind?: string | null | undefined
 }
 
-export function ruleLine(sign: Sign, rule: RuleParts): DiffLine {
+export function ruleLine(sign: Side, rule: RuleParts): ElementLine {
   const payload = rule.condition ?? rule.what ?? rule.expr
   const loopKind =
     rule.loopKind === undefined || rule.loopKind === null ? "" : ` (${rule.loopKind})`
-  return line(sign, rule.type, `${payload ?? ""}${loopKind}`.trim(), "", `L${rule.line}`)
+  return line(sign, rule.type, `${payload ?? ""}${loopKind}`.trim(), { where: `L${rule.line}` })
 }
 
 export interface EffectParts {
@@ -88,14 +119,15 @@ export interface EffectParts {
   readonly confidence?: Effect["confidence"] | undefined
 }
 
-export function effectLine(sign: Sign, effect: EffectParts): DiffLine {
+export function effectLine(sign: Side, effect: EffectParts): ElementLine {
   const origin =
     effect.propagated === true
       ? `via ${(effect.derivedFrom ?? []).map(symbolName).join(", ")}`
       : `L${effect.line}`
-  const plugin = effect.plugin === undefined ? "" : ` [${effect.plugin}]`
-  const badge = effect.confidence === undefined ? "" : confidenceBadge(effect.confidence)
-  return line(sign, "effect", `${effect.id} ${effect.target}`, `${plugin}${badge}`, origin)
+  const plugin = effect.plugin === undefined ? "" : `[${effect.plugin}]`
+  const badge = effect.confidence === undefined ? "" : confidenceBadge(effect.confidence).trim()
+  const marks = [plugin, badge].filter((mark) => mark !== "").join(" ")
+  return line(sign, "effect", `${effect.id} ${effect.target}`, { where: origin, marks })
 }
 
 export function symbolName(id: string): string {
@@ -104,41 +136,40 @@ export function symbolName(id: string): string {
 
 /**
  * A resolved call says what this diff did to its callee, which is why the call matters; an
- * unresolved one has nothing to say beyond its target, so those share a line.
+ * unresolved one has nothing to say beyond its target, so those share a line. Calls are told apart
+ * by what they resolve to as well as by their target, so a note is only ever its own callee's.
  */
 export function callLines(
-  sign: Sign,
+  sign: Side,
   calls: readonly {
     readonly target: string
     readonly line: number
     readonly resolved: string | null
   }[],
   notes: CalleeNotes,
-): DiffLine[] {
-  const byTarget = new Map<string, { count: number; resolved: string | null }>()
+): ElementLine[] {
+  const groups = new Map<string, { target: string; resolved: string | null; count: number }>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const seen = byTarget.get(call.target) ?? { count: 0, resolved: null }
-    byTarget.set(call.target, { count: seen.count + 1, resolved: seen.resolved ?? call.resolved })
+    const key = JSON.stringify([call.target, call.resolved])
+    const group = groups.get(key) ?? { target: call.target, resolved: call.resolved, count: 0 }
+    groups.set(key, { ...group, count: group.count + 1 })
   }
   const counted = (target: string, count: number) => (count === 1 ? target : `${target} ×${count}`)
-  const lines: DiffLine[] = []
+  const lines: ElementLine[] = []
   const unresolved: string[] = []
-  for (const [target, { count, resolved }] of byTarget) {
-    if (resolved === null) {
-      unresolved.push(counted(target, count))
-      continue
-    }
-    const said = notes(resolved)
-    lines.push(line(sign, "call", counted(target, count), said === null ? "" : `  # ${said}`))
+  for (const { target, resolved, count } of groups.values()) {
+    if (resolved === null) unresolved.push(counted(target, count))
+    else lines.push(line(sign, "call", counted(target, count), { comment: notes(resolved) }))
   }
-  if (unresolved.length > 0)
-    lines.push(line(sign, "calls", unresolved.join(", "), "  # unresolved"))
+  if (unresolved.length > 0) {
+    lines.push(line(sign, "calls", unresolved.join(", "), { comment: "unresolved" }))
+  }
   return lines
 }
 
 /** Every part of a Symbol with one side, on lines of that side's sign. */
-export function symbolLines(symbol: IRSymbol, sign: Sign, notes: CalleeNotes): DiffLine[] {
-  const lines: DiffLine[] = []
+export function symbolLines(symbol: IRSymbol, sign: Side, notes: CalleeNotes): ElementLine[] {
+  const lines: ElementLine[] = []
   if (symbol.signature !== null && symbol.signature !== undefined) {
     lines.push(line(sign, "signature", signatureText(symbol.signature)))
   }
