@@ -1,9 +1,10 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process"
-import { accessSync, constants, readFileSync, statSync } from "node:fs"
-import { createRequire } from "node:module"
+import { accessSync, constants, readFileSync, realpathSync, statSync } from "node:fs"
+import { createRequire, findPackageJSON } from "node:module"
 import { dirname, resolve, sep } from "node:path"
 import type { Readable } from "node:stream"
-import { isMissing, messageOf } from "./errors"
+import { pathToFileURL } from "node:url"
+import { codeOf, isMissing, messageOf } from "./errors"
 
 export interface AburiRun {
   /** The CLI's bin the run started: the workspace's own, or the one this package was installed with. */
@@ -101,10 +102,20 @@ export function directoryFault(path: string): string | null {
  * would; else the CLI this package was installed with.
  */
 function aburiBin(cwd: string): string {
-  const manifestPath =
-    resolveFrom(`${resolve(cwd)}${sep}`) ?? createRequire(import.meta.url).resolve(MANIFEST)
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-    bin?: { aburi?: unknown }
+  const workspace = workspaceManifest(cwd)
+  const manifestPath = workspace ?? createRequire(import.meta.url).resolve(MANIFEST)
+  let text: string
+  try {
+    text = readFileSync(manifestPath, "utf8")
+  } catch (error) {
+    if (workspace !== null && isMissing(error)) throw goneError(workspace)
+    throw error
+  }
+  let manifest: { bin?: { aburi?: unknown } }
+  try {
+    manifest = JSON.parse(text) as typeof manifest
+  } catch (error) {
+    throw new Error(`${manifestPath} does not parse: ${messageOf(error)}`)
   }
   const bin = manifest.bin?.aburi
   if (typeof bin !== "string") {
@@ -113,14 +124,49 @@ function aburiBin(cwd: string): string {
   return resolve(dirname(manifestPath), bin)
 }
 
-const MANIFEST = "@aburi/cli/package.json"
+const PACKAGE = "@aburi/cli"
+const MANIFEST = `${PACKAGE}/package.json`
 
-function resolveFrom(directory: string): string | null {
+/** The `package.json` of the `@aburi/cli` that `cwd` resolves; `null` when it resolves none. */
+function workspaceManifest(cwd: string): string | null {
+  const directory = `${resolve(cwd)}${sep}`
+  // Only `require` reads Yarn PnP's dependency map, and it caches what it resolved.
+  if (isPnp()) return requireResolved(directory)
+  let found: string | undefined
+  try {
+    // Unlike `require`, it reads the disk each time, so a CLI removed or replaced since is not run.
+    found = findPackageJSON(PACKAGE, pathToFileURL(directory))
+  } catch (error) {
+    if (codeOf(error) === "ERR_MODULE_NOT_FOUND") return null
+    throw error
+  }
+  if (found === undefined) return null
+  try {
+    // The path `require` gave: the store directory behind pnpm's link.
+    return realpathSync(found)
+  } catch (error) {
+    if (isMissing(error)) throw goneError(found)
+    throw error
+  }
+}
+
+function requireResolved(directory: string): string | null {
   try {
     return createRequire(directory).resolve(MANIFEST)
   } catch (error) {
     // A workspace CLI that is there but does not load must not be answered for by another CLI.
-    if (error instanceof Error && "code" in error && error.code === "MODULE_NOT_FOUND") return null
+    if (codeOf(error) === "MODULE_NOT_FOUND") return null
     throw error
   }
+}
+
+function isPnp(): boolean {
+  return process.versions.pnp !== undefined
+}
+
+function goneError(manifestPath: string): Error {
+  const restart = isPnp()
+    ? " Yarn PnP reads the workspace's dependencies once, when the server starts: restart it after an install."
+    : ""
+  return new Error(`The workspace's ${PACKAGE} is gone: ${manifestPath} does not exist.${restart}`)
 }
