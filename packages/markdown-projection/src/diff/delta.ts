@@ -253,7 +253,7 @@ function appendModified<T>(
     const was = baseLine(candidates, elements)
     const now = elements.line("+", item)
     // A base that reads like the head says nothing a reader could see, as with a line break.
-    if (was === null || renderLine(was).slice(1) === renderLine(now).slice(1)) {
+    if (was === null || renderLine({ ...was, sign: now.sign }) === renderLine(now)) {
       lines.push(elements.changedLine?.(item) ?? markedChanged(now))
       continue
     }
@@ -265,8 +265,8 @@ function baseLine<T>(candidates: readonly T[], elements: DeltaElements<T>): Elem
   const [first, ...others] = candidates
   if (first === undefined || others.some((other) => !alike(elements, other, first))) return null
   const was = elements.line("-", first)
-  const sameLine = others.every((other) => elements.line("-", other).where === was.where)
-  return sameLine ? was : { ...was, where: "" }
+  const sameLine = others.every((other) => elements.line("-", other).line === was.line)
+  return sameLine ? was : { ...was, line: null }
 }
 
 /**

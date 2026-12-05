@@ -12,17 +12,23 @@ import { counted, inlineCode, requireDropReason, symbolTitle } from "../format"
 import { renderDeltaBody } from "./delta"
 import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./diff-block"
 import { type ImpactOf, impactLines } from "./impact"
+import type { Locator, Revision } from "./locations"
 import type { ChangedEntry } from "./partition"
 
-export function fileLine(symbol: IRSymbol): string {
-  return inlineCode(`${symbol.source.file}:${symbol.source.startLine}`)
-}
-
-/** What an entry reads beyond its own Symbols: the callees' changes, and the head's callers. */
+/**
+ * What an entry reads beyond its own Symbols: the callees' changes, the head's callers, and how
+ * the report writes a location.
+ */
 export interface EntryContext {
   readonly notes: CalleeNotes
   /** Null without the head's call graph, or where it resolved no call. */
   readonly impactOf: ImpactOf | null
+  readonly locate: Locator
+}
+
+/** The revision an unknown entry's Symbol is read in: the one that did not skip its file. */
+export function unknownRevision(item: SymbolUnknown): Revision {
+  return item.absentFrom === "head" ? "base" : "head"
 }
 
 function impactOn(symbol: IRSymbol, context: EntryContext): string[] {
@@ -32,7 +38,8 @@ function impactOn(symbol: IRSymbol, context: EntryContext): string[] {
 export function renderChangedList(items: readonly ChangedEntry[], context: EntryContext): string[] {
   return items.flatMap((item) => [
     `### ${symbolTitle(item.after)}`,
-    `**File**: ${fileLine(item.after)}`,
+    `**File**: ${context.locate.place(item.after, "head")}`,
+    ...(item.status === "moved+changed" ? [movedLine(item, context.locate)] : []),
     ...impactOn(item.after, context),
     "",
     ...renderDeltaBody(item, context.notes),
@@ -40,23 +47,25 @@ export function renderChangedList(items: readonly ChangedEntry[], context: Entry
   ])
 }
 
-export function renderMovedChanged(
-  items: readonly SymbolMovedChanged[],
-  context: EntryContext,
-): string[] {
-  return items.flatMap((item) => [
-    `### ${symbolTitle(item.after)}`,
-    `**Moved**: ${moveRoute(item.before, item.after)} ${pairedBy(item)}`,
-    ...impactOn(item.after, context),
-    "",
-    ...renderDeltaBody(item, context.notes),
-    "",
-  ])
+function movedLine(item: SymbolMoved | SymbolMovedChanged, locate: Locator): string {
+  return `**Moved**: ${moveRoute(item.before, item.after, locate)} ${pairedBy(item)}`
+}
+
+/** The row already carries the head's `file:line`, so only the base side is named. */
+export function movedFrom(
+  { before, after }: { before: IRSymbol; after: IRSymbol },
+  locate: Locator,
+): string {
+  if (before.source.file !== after.source.file) {
+    if (before.name === after.name) return ` (from ${inlineCode(before.source.file)})`
+    return ` (from ${inlineCode(before.name)} in ${inlineCode(before.source.file)})`
+  }
+  return ` (from ${inlineCode(before.name)} at ${locate.line(before, "base")})`
 }
 
 export function renderAdded(symbols: readonly IRSymbol[], context: EntryContext): string[] {
   // Who calls a new Symbol is new as well, and the Slice View draws it.
-  return symbols.flatMap((symbol) => sidedEntry(symbol, "+", [], context.notes))
+  return symbols.flatMap((symbol) => sidedEntry(symbol, "+", [], context))
 }
 
 export function renderRemoved(items: readonly SymbolRemoved[], context: EntryContext): string[] {
@@ -66,7 +75,7 @@ export function renderRemoved(items: readonly SymbolRemoved[], context: EntryCon
       survivor === null
         ? []
         : [`**Duplicate of**: ${inlineCode(survivor)}, which holds the same body`]
-    return sidedEntry(item.symbol, "-", duplicate, context.notes)
+    return sidedEntry(item.symbol, "-", duplicate, context)
   })
 }
 
@@ -74,23 +83,23 @@ function sidedEntry(
   symbol: IRSymbol,
   sign: Side,
   extraRows: readonly string[],
-  notes: CalleeNotes,
+  context: EntryContext,
 ): string[] {
-  const block = renderDiffBlock(symbolLines(symbol, sign, notes))
+  const block = renderDiffBlock(symbolLines(symbol, sign, context.notes))
   return [
     `### ${symbolTitle(symbol)}`,
-    `**File**: ${fileLine(symbol)}`,
+    `**File**: ${context.locate.place(symbol, sign === "-" ? "base" : "head")}`,
     ...extraRows,
     ...(block.length === 0 ? [] : ["", ...block]),
     "",
   ]
 }
 
-export function renderUnknown(items: readonly SymbolUnknown[]): string[] {
+export function renderUnknown(items: readonly SymbolUnknown[], locate: Locator): string[] {
   // One side's hashes explain nothing a reviewer could compare them with, so none are shown.
   return items.flatMap((item) => [
     `### ${symbolTitle(item.symbol)}`,
-    `**File**: ${fileLine(item.symbol)}`,
+    `**File**: ${locate.place(item.symbol, unknownRevision(item))}`,
     `**Why**: ${unknownExplanation(item)}`,
     ...renderSymbolBlock(item.symbol, { fingerprint: false, calls: "inline" }).slice(1),
     "",
@@ -127,7 +136,7 @@ export function renderNotCompared(files: readonly NotComparedFile[]): string[] {
   return rows
 }
 
-export function moveRoute(before: IRSymbol, after: IRSymbol): string {
+export function moveRoute(before: IRSymbol, after: IRSymbol, locate: Locator): string {
   if (before.source.file !== after.source.file) {
     if (before.name === after.name) {
       return `from ${inlineCode(before.source.file)} to ${inlineCode(after.source.file)}`
@@ -138,8 +147,8 @@ export function moveRoute(before: IRSymbol, after: IRSymbol): string {
     )
   }
   return (
-    `within ${inlineCode(after.source.file)} from ${inlineCode(before.name)} (L${before.source.startLine})` +
-    ` to ${inlineCode(after.name)} (L${after.source.startLine})`
+    `within ${inlineCode(after.source.file)} from ${inlineCode(before.name)} (${locate.line(before, "base")})` +
+    ` to ${inlineCode(after.name)} (${locate.line(after, "head")})`
   )
 }
 
@@ -157,11 +166,11 @@ function pairedBy(entry: SymbolMoved | SymbolMovedChanged): string {
  * A file that moved takes its Symbols with it, so the Symbols that kept their names along one
  * route share one row; a rename names itself in its route, and stays a row of its own.
  */
-export function renderMoved(items: readonly SymbolMoved[]): string[] {
+export function renderMoved(items: readonly SymbolMoved[], locate: Locator): string[] {
   const rows: { route: string; names: string[] }[] = []
   const shared = new Map<string, string[]>()
   for (const entry of items) {
-    const route = `${moveRoute(entry.before, entry.after)} ${pairedBy(entry)}`
+    const route = `${moveRoute(entry.before, entry.after, locate)} ${pairedBy(entry)}`
     const keepsName =
       entry.before.source.file !== entry.after.source.file && entry.before.name === entry.after.name
     if (!keepsName) {
@@ -200,6 +209,8 @@ export function renderDroppedToggled(items: readonly SymbolDroppedToggled[]): st
   return rows
 }
 
-export function renderSyntaxOnly(items: readonly ChangedEntry[]): string[] {
-  return items.map((entry) => `- ${inlineCode(entry.after.name)} (${fileLine(entry.after)})`)
+export function renderSyntaxOnly(items: readonly ChangedEntry[], locate: Locator): string[] {
+  return items.map(
+    (entry) => `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")})`,
+  )
 }

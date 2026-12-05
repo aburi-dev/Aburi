@@ -12,6 +12,7 @@ export {
   projectDiffSummaryLine,
 } from "./diff"
 export type { CallGraph } from "./diff/impact"
+export type { Revision, SourceLocation, SourceUrl } from "./diff/locations"
 export { type ProjectSymbolExplainContext, projectSymbolExplain } from "./explain"
 export {
   type DroppedToggledBreakdown,

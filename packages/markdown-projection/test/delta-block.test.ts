@@ -83,7 +83,7 @@ describe("a changed Symbol's delta, as a diff block", () => {
       },
     })
     expect(diffBlockOf(md)).toEqual([
-      "- guard      roles.length === 0  L40",
+      "- guard      roles.length === 0  base L40",
       "+ loop       const x of xs (for)  L9",
     ])
   })
@@ -164,22 +164,25 @@ describe("an added or removed Symbol, as a diff block", () => {
     calls: [call({ target: "find", line: 2 }), call({ target: "find", line: 4 })],
   })
 
-  it.each<[string, SymbolChange, string, string]>([
-    ["an added", { status: "added", symbol }, "## ➕ Added", "+"],
-    ["a removed", { status: "removed", symbol }, "## ➖ Removed", "-"],
-  ])("writes every part of %s Symbol on lines of one sign", (_, change, heading, sign) => {
-    const md = projectChanges([change])
-    expect(sectionOf(md, heading).slice(2, 4)).toEqual([
-      "### `refund` *(function)*",
-      "**File**: `src/a.ts:1`",
-    ])
-    expect(diffBlockOf(md)).toEqual([
-      `${sign} signature  (id: string): Promise<void>`,
-      `${sign} guard      !order.canRefund  L3`,
-      `${sign} effect     db.write prisma.order.update  L5 [effects-prisma]`,
-      `${sign} calls      find ×2  # unresolved`,
-    ])
-  })
+  it.each<[string, SymbolChange, string, string, string]>([
+    ["an added", { status: "added", symbol }, "## ➕ Added", "+", ""],
+    ["a removed", { status: "removed", symbol }, "## ➖ Removed", "-", "base "],
+  ])(
+    "writes every part of %s Symbol on lines of one sign, in its revision",
+    (_, change, heading, sign, revision) => {
+      const md = projectChanges([change])
+      expect(sectionOf(md, heading).slice(2, 4)).toEqual([
+        "### `refund` *(function)*",
+        `**File**: \`src/a.ts:1\`${revision === "" ? "" : " (base)"}`,
+      ])
+      expect(diffBlockOf(md)).toEqual([
+        `${sign} signature  (id: string): Promise<void>`,
+        `${sign} guard      !order.canRefund  ${revision}L3`,
+        `${sign} effect     db.write prisma.order.update  ${revision}L5 [effects-prisma]`,
+        `${sign} calls      find ×2  # unresolved`,
+      ])
+    },
+  )
 })
 
 describe("an unknown Symbol, which is no change to sign", () => {

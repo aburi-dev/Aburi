@@ -1,4 +1,11 @@
-import { changed, component, effect, makeSymbol, movedChanged } from "@aburi/test-support"
+import {
+  changed,
+  component,
+  effect,
+  makeSymbol,
+  movedChanged,
+  sectionOf,
+} from "@aburi/test-support"
 import type { Confidence, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { effectRow, projectComponent, projectSymbolExplain } from "../src"
@@ -111,15 +118,19 @@ describe("diff.md reports a confidence change", () => {
     expect(md).toContain("- confidence medium\n+ confidence high")
   })
 
-  it("lists a moved Symbol whose only change is confidence under both of its sections", () => {
+  it("writes a moved Symbol whose only change is confidence under Moved + Changed, and names it under Confidence changes", () => {
     const after = { ...relocated(sure, "src/moved/x.controller.ts"), confidence: "medium" as const }
     const md = projectChanges([movedChanged(sure, after, { confidenceChanged: true }, "id-match")])
 
-    for (const heading of ["## 🔀 Moved + Changed", "## 🎚 Confidence changes"]) {
-      const section = md.slice(md.indexOf(heading))
-      expect(section).toContain("### `XController0` *(class)* ⚠ medium")
-      expect(section).toContain("- confidence high\n+ confidence medium")
-    }
+    const moves = sectionOf(md, "## 🔀 Moved + Changed").join("\n")
+    expect(moves).toContain("### `XController0` *(class)* ⚠ medium")
+    expect(moves).toContain("- confidence high\n+ confidence medium")
+    expect(sectionOf(md, "## 🎚 Confidence changes").slice(2)).toEqual([
+      "_Also moved, with the entry in the section named:_",
+      "",
+      "- `XController0` *(class)* ⚠ medium — `src/moved/x.controller.ts:1` (was `high`, now `medium`) · 🔀 Moved + Changed",
+      "",
+    ])
   })
 
   it("says nothing about confidence for a diff written before the field existed", () => {

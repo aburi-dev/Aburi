@@ -116,20 +116,20 @@ describe("aburi diff — one edited call per effects plugin", () => {
     expect(log.warnings).toEqual([])
     expect(effectRows(await readFile(report.diffMdPath ?? "", "utf8"))).toEqual({
       "AuditRepository.forget": [
-        "- db.write this.db.delete  L22 [effects-drizzle]",
+        "- db.write this.db.delete  base L22 [effects-drizzle]",
         "+ db.write this.db.update  L22 [effects-drizzle]",
       ],
-      "OrdersService.cancel": ["- event.publish this.eventBus.emit  L44 [effects-nest]"],
+      "OrdersService.cancel": ["- event.publish this.eventBus.emit  base L44 [effects-nest]"],
       "OrdersService.purge": [
-        "- db.write prisma.order.delete  L48 [effects-prisma]",
+        "- db.write prisma.order.delete  base L48 [effects-prisma]",
         "+ db.write prisma.order.update  L47 [effects-prisma]",
       ],
       "PaymentsClient.status": [
-        "- network.rpc client.payments.status.query  L20 [effects-trpc]",
+        "- network.rpc client.payments.status.query  base L20 [effects-trpc]",
         "+ network.rpc client.payments.lookup.query  L20 [effects-trpc]",
       ],
       expiredEntries: [
-        "- db.read gateway.select  L6 [effects-drizzle] ⚠ medium",
+        "- db.read gateway.select  base L6 [effects-drizzle] ⚠ medium",
         "+ db.write gateway.delete  L6 [effects-drizzle] ⚠ medium",
       ],
     })

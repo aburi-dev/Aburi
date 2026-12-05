@@ -45,7 +45,7 @@ function handler(i: number): IRSymbol {
 }
 
 const row = (symbol: IRSymbol) =>
-  `- \`${symbol.name}\` *(function)* — \`${symbol.source.file}:${symbol.source.startLine}\``
+  `- \`${symbol.name}\` *(function)* — \`${symbol.source.file}:${symbol.source.startLine}\` (base)`
 
 /** How many of `removed` the cut Removed section names, and the rows below its cut line. */
 function cutRemoved(md: string, removed: readonly IRSymbol[]) {
