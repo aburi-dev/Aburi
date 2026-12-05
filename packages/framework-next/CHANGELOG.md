@@ -1,5 +1,11 @@
 # @aburi/framework-next
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/core@0.11.0`, `@aburi/types@0.11.0`
+
 ## 0.6.0
 
 ### Minor Changes

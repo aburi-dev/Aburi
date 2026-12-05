@@ -1,5 +1,28 @@
 # @aburi/lang-typescript
 
+## 0.11.0
+
+### Minor Changes
+
+- 64efa22: A call into a workspace package by its name now reaches the package's sources when its manifest
+  names only built output the scan does not read (`"exports": "./dist/index.mjs"`). The scan follows
+  each such file to the source it is built from: first the one the language plugin's build
+  configuration says, through the new optional `ImportResolver.sourcesOf`, which the TypeScript
+  plugin answers from the nearest config's `outDir`, `declarationDir` and `rootDir`; then, at
+  `medium` confidence, where such sources are commonly kept (`dist`, `build`, `lib` or `out`
+  replaced by `src`, then by the package's directory, a format directory such as `esm` dropped too,
+  the output's extension left for the probe). A call through a workspace package's name that still
+  reaches no file is bucketed `no-match` instead of `external`, so it stays in the census's
+  reachable rate. A Component's `publicApi` entry naming such a file is written as the source it is
+  built from, so `packages/core/dist/index.mjs` and `packages/core/dist/index.d.mts` become the one
+  entry `packages/core/src/index.ts`; a diff whose base IR an older version wrote reports that
+  Component's `publicApi` as changed once.
+
+### Patch Changes
+
+- 47bbedf: Scans resolve each call's leading name faster, and write the same IR. The scopes a name is looked up in are walked once for each node and shared by every use beneath it, rather than once for each use: each step up costs a call into tree-sitter's Wasm that it answers by descending from the root. A call's head is looked up once instead of twice, and a function body's `var`s are gathered without reading the expressions under it. On a 4-processor machine a single-thread scan of express drops from 2.2 s to 1.5 s, of hono from 6.5 s to 4.6 s, and of Aburi's own repository from 10.4 s to 8.2 s, at the same peak memory.
+- Updated dependencies: `@aburi/core@0.11.0`, `@aburi/types@0.11.0`
+
 ## 0.10.0
 
 ### Minor Changes

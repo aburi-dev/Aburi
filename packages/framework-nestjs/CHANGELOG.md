@@ -1,5 +1,11 @@
 # @aburi/framework-nestjs
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/core@0.11.0`, `@aburi/plugin-registry@0.9.1`, `@aburi/types@0.11.0`
+
 ## 0.7.0
 
 ### Minor Changes
