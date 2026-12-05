@@ -24,6 +24,7 @@ import {
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type CallGraph, impactIndex } from "./impact"
+import { splitListedCalls } from "./listed-calls"
 import {
   indexChanged,
   indexConfidence,
@@ -76,6 +77,7 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     }),
   ]
   const buckets = partition(shown.authored)
+  const calls = splitListedCalls(fromTests.kept, buckets)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const context = { notes: calleeNotesOf(diff.symbols), impactOf }
@@ -121,7 +123,7 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
       `${buckets.moved.length} moved (no semantic change)`,
     ),
     plainSection("## 🧱 Component changes", renderComponentChanges(diff)),
-    plainSection("## 🔗 Dependency changes", renderDependencyChanges(fromTests.kept)),
+    plainSection("## 🔗 Dependency changes", renderDependencyChanges(calls.unlisted, calls.listed)),
     foldedSection(
       "## 💧 Dropped changes",
       renderDroppedToggled(buckets.droppedToggled),
