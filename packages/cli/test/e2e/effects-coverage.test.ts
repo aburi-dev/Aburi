@@ -19,19 +19,16 @@ function attributed(ir: IR): string[] {
   )
 }
 
+/** Each entry's effect lines detected in its body, by sign; a propagated one names its callee. */
 function effectRows(report: string): Record<string, string[]> {
   const rows: Record<string, string[]> = {}
   let symbol = ""
-  let group: string | null = null
   for (const line of report.split("\n")) {
     const heading = /^### `(.+?)`/.exec(line)?.[1]
-    const opened = /^- (effects (?:added|removed|modified)):$/.exec(line)?.[1]
     if (heading !== undefined) symbol = heading
-    if (opened !== undefined) group = opened
-    else if (!line.startsWith("  - ")) group = null
-    else if (group !== null && !line.includes("[propagated from")) {
-      rows[symbol] = [...(rows[symbol] ?? []), `${group}: ${line.slice("  - ".length)}`]
-    }
+    const effect = /^([-+]) effect +(.*)$/.exec(line)
+    if (effect === null || line.includes("  via ")) continue
+    rows[symbol] = [...(rows[symbol] ?? []), `${effect[1]} ${effect[2]}`]
   }
   return rows
 }
@@ -119,23 +116,21 @@ describe("aburi diff — one edited call per effects plugin", () => {
     expect(log.warnings).toEqual([])
     expect(effectRows(await readFile(report.diffMdPath ?? "", "utf8"))).toEqual({
       "AuditRepository.forget": [
-        "effects added: db.write: `this.db.update` (L22) [effects-drizzle]",
-        "effects removed: db.write: `this.db.delete` (L22) [effects-drizzle]",
+        "- db.write this.db.delete  L22 [effects-drizzle]",
+        "+ db.write this.db.update  L22 [effects-drizzle]",
       ],
-      "OrdersService.cancel": [
-        "effects removed: event.publish: `this.eventBus.emit` (L44) [effects-nest]",
-      ],
+      "OrdersService.cancel": ["- event.publish this.eventBus.emit  L44 [effects-nest]"],
       "OrdersService.purge": [
-        "effects added: db.write: `prisma.order.update` (L47) [effects-prisma]",
-        "effects removed: db.write: `prisma.order.delete` (L48) [effects-prisma]",
+        "- db.write prisma.order.delete  L48 [effects-prisma]",
+        "+ db.write prisma.order.update  L47 [effects-prisma]",
       ],
       "PaymentsClient.status": [
-        "effects added: network.rpc: `client.payments.lookup.query` (L20) [effects-trpc]",
-        "effects removed: network.rpc: `client.payments.status.query` (L20) [effects-trpc]",
+        "- network.rpc client.payments.status.query  L20 [effects-trpc]",
+        "+ network.rpc client.payments.lookup.query  L20 [effects-trpc]",
       ],
       expiredEntries: [
-        "effects added: db.write: `gateway.delete` (L6) [effects-drizzle] ⚠ medium",
-        "effects removed: db.read: `gateway.select` (L6) [effects-drizzle] ⚠ medium",
+        "- db.read gateway.select  L6 [effects-drizzle] ⚠ medium",
+        "+ db.write gateway.delete  L6 [effects-drizzle] ⚠ medium",
       ],
     })
   })

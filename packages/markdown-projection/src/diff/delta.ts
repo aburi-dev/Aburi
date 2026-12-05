@@ -1,27 +1,26 @@
 import {
   type ArrayDelta,
-  type ComponentId,
   type Confidence,
   type Effect,
   lastSegment,
   type MiddlewareDelta,
   type Signature,
   type SignatureDelta,
-  type SymbolDelta,
 } from "@aburi/types"
+import { compareStrings, formatInput, typeParametersText } from "../format"
 import {
-  callRowText,
-  callTargetsInline,
-  compareStrings,
-  confidenceBadge,
-  effectOrigin,
-  effectRowText,
-  formatInput,
-  inlineCode,
-  joinCode,
-  ruleRowText,
-  typeParametersText,
-} from "../format"
+  type CalleeNotes,
+  callLines,
+  type DiffLine,
+  effectLine,
+  line,
+  note,
+  renderDiffBlock,
+  renderLine,
+  ruleLine,
+  type Sign,
+  symbolName,
+} from "./diff-block"
 import type { ChangedEntry } from "./partition"
 
 type FingerprintAxis = "api" | "logic" | "syntax"
@@ -32,7 +31,7 @@ const AXIS_NAMES: Readonly<Record<FingerprintAxis, string>> = {
   syntax: "syntax",
 }
 
-/** Appends rows, and counts the axes given as explained when it appended any. */
+/** Appends lines, and counts the axes given as explained when it appended any. */
 type Explaining = (axes: readonly FingerprintAxis[], append: () => void) => void
 
 // The syntax string is the language plugin's: what this module can count on it holding is the
@@ -44,88 +43,96 @@ const LOGIC_AND_SYNTAX: readonly FingerprintAxis[] = ["logic", "syntax"]
 const SYNTAX: readonly FingerprintAxis[] = ["syntax"]
 const NO_AXIS: readonly FingerprintAxis[] = []
 
-export function renderDeltaBody(change: ChangedEntry): string[] {
+export function renderDeltaBody(change: ChangedEntry, notes: CalleeNotes): string[] {
+  return renderDiffBlock(deltaLines(change, notes))
+}
+
+function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
   const { delta, before, after } = change
-  const rows: string[] = []
+  const lines: DiffLine[] = []
   const explained = new Set<FingerprintAxis>()
   const explaining: Explaining = (axes, append) => {
-    const count = rows.length
+    const count = lines.length
     append()
-    if (rows.length > count) for (const axis of axes) explained.add(axis)
+    if (lines.length > count) for (const axis of axes) explained.add(axis)
+  }
+  const pair = (label: string, was: string | null, now: string | null) => {
+    if (was !== null) lines.push(line("-", label, was))
+    if (now !== null) lines.push(line("+", label, now))
   }
 
-  // Only the last segment reaches the api fingerprint, so the name row explains it only when that
+  // Only the last segment reaches the api fingerprint, so the name line explains it only when that
   // segment changed.
   explaining(lastSegment(before.name) === lastSegment(after.name) ? NO_AXIS : API, () => {
-    if (before.name !== after.name) {
-      rows.push(`- name: ${inlineCode(before.name)} → ${inlineCode(after.name)}`)
-    }
+    if (before.name !== after.name) pair("name", before.name, after.name)
   })
   // A Symbol of another kind is another declaration, which the syntax string describes anew.
   explaining(API_AND_SYNTAX, () => {
-    if (before.kind !== after.kind) {
-      rows.push(`- kind: ${inlineCode(before.kind)} → ${inlineCode(after.kind)}`)
-    }
+    if (before.kind !== after.kind) pair("kind", before.kind, after.kind)
   })
   explaining(API, () => {
-    if (before.extKind !== after.extKind) {
-      rows.push(`- extKind: ${extKindText(before.extKind)} → ${extKindText(after.extKind)}`)
-    }
+    if (before.extKind !== after.extKind) pair("extKind", before.extKind, after.extKind)
   })
   appendSignatureDelta(
-    rows,
+    lines,
     delta.signature ?? null,
     [before.signature, after.signature],
     explaining,
   )
   explaining(API, () => {
-    appendDecoratorDelta(rows, delta.decorators, [before.decorators, after.decorators])
+    appendElements(lines, delta.decorators, DECORATORS, [before.decorators, after.decorators])
   })
   explaining(API, () => {
     if (!onlyOwnNameRenamed(delta.exportedAs, before.name, after.name)) {
-      appendInlineRow(rows, "export name added", delta.exportedAs?.added ?? [])
-      appendInlineRow(rows, "export name removed", delta.exportedAs?.removed ?? [])
+      for (const name of strings(delta.exportedAs?.removed ?? []))
+        lines.push(line("-", "export", name))
+      for (const name of strings(delta.exportedAs?.added ?? []))
+        lines.push(line("+", "export", name))
     }
   })
   explaining(LOGIC_AND_SYNTAX, () => {
-    appendMiddlewareDelta(rows, delta.middleware, [before.middleware ?? [], after.middleware ?? []])
-    appendArrayGroup(rows, "rules", delta.rules, RULES, [before.rules, after.rules])
+    appendMiddlewareDelta(lines, delta.middleware, [
+      before.middleware ?? [],
+      after.middleware ?? [],
+    ])
+    appendElements(lines, delta.rules, RULES, [before.rules, after.rules])
   })
   explaining(effectAxes(before.effects, after.effects), () => {
-    appendArrayGroup(rows, "effects", delta.effects, EFFECTS, [before.effects, after.effects])
+    appendElements(lines, delta.effects, EFFECTS, [before.effects, after.effects])
     if (delta.effectsReordered === true) {
-      rows.push(
-        `- effects reordered: ${localEffectOrder(before.effects)} → ${localEffectOrder(after.effects)}`,
-      )
+      lines.push(line("-", "effects", localEffectOrder(before.effects), "  # order"))
+      lines.push(line("+", "effects", localEffectOrder(after.effects), "  # order"))
     }
   })
   explaining(SYNTAX, () => {
-    for (const bucket of ["added", "removed"] as const) {
-      const targets = callTargetsInline(readAll(delta.calls?.[bucket] ?? [], CALLS))
-      if (targets !== "") rows.push(`- calls ${bucket}: ${targets}`)
-    }
+    lines.push(...callLines("-", readAll(delta.calls?.removed ?? [], CALLS), notes))
   })
   // A modified call differs only in what it resolves to, which no fingerprint reads.
-  const calls = arrayRows(delta.calls, CALLS, [before.calls, after.calls])
-  appendBuckets(rows, "calls", calls, ["modified"])
-  if (delta.componentChanged) {
-    rows.push(`- component: ${componentText(before.component)} → ${componentText(after.component)}`)
-  }
-  explaining(API, () => {
-    if (delta.visibilityChanged) {
-      rows.push(`- visibility: ${inlineCode(before.visibility)} → ${inlineCode(after.visibility)}`)
-    }
+  appendModified(lines, delta.calls, CALLS, [before.calls, after.calls])
+  explaining(SYNTAX, () => {
+    lines.push(...callLines("+", readAll(delta.calls?.added ?? [], CALLS), notes))
   })
-  if (delta.confidenceChanged === true) {
-    rows.push(
-      `- confidence: ${inlineCode(change.before.confidence)} → ${inlineCode(change.after.confidence)}`,
-    )
+  if (delta.componentChanged) pair("component", before.component ?? null, after.component ?? null)
+  explaining(API, () => {
+    if (delta.visibilityChanged) pair("visibility", before.visibility, after.visibility)
+  })
+  if (delta.confidenceChanged === true) pair("confidence", before.confidence, after.confidence)
+  for (const axis of ["api", "logic", "syntax"] as const) {
+    const flagged = {
+      api: delta.apiChanged,
+      logic: delta.logicChanged,
+      syntax: delta.syntaxChanged,
+    }
+    if (flagged[axis] && !explained.has(axis)) {
+      lines.push(
+        note(`${AXIS_NAMES[axis]} fingerprint changed; no field-level detail was recorded`),
+      )
+    }
   }
-  appendUnexplainedChangeNote(delta, explained, rows)
-  return rows
+  return lines
 }
 
-// The name row already says it, and it alone decides whether a name change explains the API flag.
+// The name line already says it, and it alone decides whether a name change explains the API flag.
 function onlyOwnNameRenamed(
   exportedAs: ArrayDelta | undefined,
   before: string,
@@ -136,154 +143,130 @@ function onlyOwnNameRenamed(
   return added.length === 1 && added[0] === after && removed.length === 1 && removed[0] === before
 }
 
-function appendUnexplainedChangeNote(
-  delta: SymbolDelta,
-  explained: ReadonlySet<FingerprintAxis>,
-  rows: string[],
-): void {
-  const flagged: Readonly<Record<FingerprintAxis, boolean>> = {
-    api: delta.apiChanged,
-    logic: delta.logicChanged,
-    syntax: delta.syntaxChanged,
-  }
-  for (const axis of ["api", "logic", "syntax"] as const) {
-    if (!flagged[axis] || explained.has(axis)) continue
-    rows.push(`- ${AXIS_NAMES[axis]} fingerprint changed; no field-level detail was recorded`)
-  }
-}
-
-function extKindText(extKind: string | null): string {
-  return extKind === null ? "none" : inlineCode(extKind)
-}
-
-// An absent key reads as null, as a Symbol outside every declared Component.
-function componentText(component: ComponentId | null | undefined): string {
-  return component === undefined || component === null ? "none" : inlineCode(component)
-}
-
 type SignatureSides = readonly [
   before: Signature | null | undefined,
   after: Signature | null | undefined,
 ]
 
 // Of a signature, only the parameter list is in the syntax string; a return type, a type parameter,
-// `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body is a rule row.
+// `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body is a rule.
 function appendSignatureDelta(
-  rows: string[],
+  lines: DiffLine[],
   sig: SignatureDelta | null,
   [before, after]: SignatureSides,
   explaining: Explaining,
 ): void {
   if (sig === null) return
   explaining(API, () => {
-    if (sig.outputs.added.length > 0 || sig.outputs.removed.length > 0) {
-      const removed = renderStringList(sig.outputs.removed)
-      const added = renderStringList(sig.outputs.added)
-      rows.push(`- signature.outputs: ${inlineCode(removed)} → ${inlineCode(added)}`)
+    const removed = strings(sig.outputs.removed)
+    const added = strings(sig.outputs.added)
+    if (removed.length > 0) lines.push(line("-", "returns", removed.join(" | ")))
+    if (added.length > 0) lines.push(line("+", "returns", added.join(" | ")))
+    for (const output of strings(sig.outputs.modified)) {
+      lines.push(line("+", "returns", output, "  # changed"))
     }
-    appendInlineRow(rows, "signature.outputs modified", sig.outputs.modified)
-    appendInlineRow(rows, "signature.throws added", sig.throws.added)
-    appendInlineRow(rows, "signature.throws removed", sig.throws.removed)
-    appendInlineRow(rows, "signature.throws modified", sig.throws.modified)
+    for (const thrown of strings(sig.throws.removed)) lines.push(line("-", "throws", thrown))
+    for (const thrown of strings(sig.throws.modified)) {
+      lines.push(line("+", "throws", thrown, "  # changed"))
+    }
+    for (const thrown of strings(sig.throws.added)) lines.push(line("+", "throws", thrown))
   })
   explaining(API_AND_SYNTAX, () => {
-    const inputs = bucketRows(sig.inputs, INPUTS, [before?.inputs ?? [], after?.inputs ?? []])
-    for (const bucket of BUCKETS) {
-      const count = sig.inputs[bucket].length
-      if (count === 0) continue
-      const rendered = inputs[bucket].length > 0 ? inputs[bucket].join(", ") : `${count} item(s)`
-      rows.push(`- signature.inputs ${bucket}: ${rendered}`)
-    }
+    appendElements(lines, sig.inputs, INPUTS, [before?.inputs ?? [], after?.inputs ?? []])
   })
   explaining(API, () => {
-    if (sig.asyncChanged) {
-      rows.push(`- signature.async: ${flagOrNone(before, "async")} → ${flagOrNone(after, "async")}`)
-    }
-    if (sig.generatorChanged) {
-      rows.push(
-        `- signature.generator: ${flagOrNone(before, "generator")} → ${flagOrNone(after, "generator")}`,
-      )
+    for (const flag of ["async", "generator"] as const) {
+      if (!(flag === "async" ? sig.asyncChanged : sig.generatorChanged)) continue
+      if (before?.[flag] === true) lines.push(line("-", flag, ""))
+      if (after?.[flag] === true) lines.push(line("+", flag, ""))
     }
     if (sig.typeParametersChanged) {
-      rows.push(
-        `- signature.typeParameters: ${typeParametersOrNone(before)} → ${typeParametersOrNone(after)}`,
-      )
+      for (const [sign, side] of [
+        ["-", before],
+        ["+", after],
+      ] as const) {
+        const typeParameters = side?.typeParameters ?? []
+        if (typeParameters.length > 0) {
+          lines.push(line(sign, "generics", typeParametersText(typeParameters)))
+        }
+      }
     }
   })
-}
-
-/** A side with no signature never said whether it was async; `false` would claim it did. */
-function flagOrNone(signature: Signature | null | undefined, flag: "async" | "generator"): string {
-  return signature === null || signature === undefined ? "none" : String(signature[flag])
-}
-
-function typeParametersOrNone(signature: Signature | null | undefined): string {
-  const typeParameters = signature?.typeParameters ?? []
-  return typeParameters.length === 0 ? "none" : inlineCode(typeParametersText(typeParameters))
-}
-
-function appendDecoratorDelta(rows: string[], delta: ArrayDelta | undefined, sides: Sides): void {
-  if (delta === undefined) return
-  const lines = bucketRows(delta, DECORATORS, sides)
-  for (const bucket of BUCKETS) {
-    for (const line of lines[bucket]) rows.push(`- decorator ${bucket}: ${line}`)
-  }
 }
 
 function appendMiddlewareDelta(
-  rows: string[],
+  lines: DiffLine[],
   delta: MiddlewareDelta | undefined,
   [before, after]: readonly [before: readonly string[], after: readonly string[]],
 ): void {
   if (delta === undefined) return
-  appendInlineRow(rows, "middleware added", delta.added)
-  appendInlineRow(rows, "middleware removed", delta.removed)
+  for (const name of strings(delta.removed)) lines.push(line("-", "middleware", name))
+  for (const name of strings(delta.added)) lines.push(line("+", "middleware", name))
   if (delta.reordered) {
-    rows.push(`- middleware reordered: ${joinCode(before)} → ${joinCode(after)}`)
+    lines.push(line("-", "middleware", before.join(", "), "  # order"))
+    lines.push(line("+", "middleware", after.join(", "), "  # order"))
   }
 }
 
 function localEffectOrder(effects: readonly Effect[]): string {
   return effects
     .filter((effect) => effect.propagated !== true)
-    .map((effect) => `${effect.id} ${inlineCode(effect.target)}`)
+    .map((effect) => `${effect.id} ${effect.target}`)
     .join(", ")
 }
 
-function qualifiedName(d: DecoratorLike): string {
-  return d.qualifier === undefined ? d.name : `${d.qualifier}.${d.name}`
+function strings(values: readonly unknown[]): string[] {
+  return values.filter((v): v is string => typeof v === "string")
 }
 
-function appendArrayGroup<T>(
-  rows: string[],
-  label: string,
+/** An array's removed elements, then each modified one beside its base, then the added ones. */
+function appendElements<T>(
+  lines: DiffLine[],
   delta: ArrayDelta | undefined,
   elements: DeltaElements<T>,
   sides: Sides,
 ): void {
-  appendBuckets(rows, label, arrayRows(delta, elements, sides), BUCKETS)
+  if (delta === undefined) return
+  for (const item of readAll(delta.removed, elements)) lines.push(elements.line("-", item))
+  appendModified(lines, delta, elements, sides)
+  for (const item of readAll(delta.added, elements)) lines.push(elements.line("+", item))
 }
 
-function arrayRows<T>(
+/**
+ * The base element is set beside the head one only when every candidate the diff may have paired
+ * it with reads alike; a line number the diff does not compare is kept only when they share it.
+ */
+function appendModified<T>(
+  lines: DiffLine[],
   delta: ArrayDelta | undefined,
   elements: DeltaElements<T>,
   sides: Sides,
-): BucketRows | null {
-  return delta === undefined ? null : bucketRows(delta, elements, sides)
-}
-
-function appendBuckets(
-  rows: string[],
-  label: string,
-  lines: BucketRows | null,
-  buckets: readonly Bucket[],
 ): void {
-  if (lines === null) return
-  for (const bucket of buckets) {
-    if (lines[bucket].length === 0) continue
-    rows.push(`- ${label} ${bucket}:`)
-    for (const line of lines[bucket]) rows.push(`  - ${line}`)
+  if (delta === undefined || delta.modified.length === 0) return
+  const bases = modifiedBases(delta, elements, sides)
+  for (const item of readAll(delta.modified, elements)) {
+    const candidates = bases.filter(
+      (b) => elements.key(b) === elements.key(item) && !alike(elements, b, item),
+    )
+    const was = baseLine(candidates, elements)
+    const now = elements.line("+", item)
+    // A base that reads like the head says nothing a reader could see, as with a line break.
+    if (was === null || renderLine(was).slice(1) === renderLine(now).slice(1)) {
+      lines.push(
+        elements.changedLine?.(item) ?? { ...now, suffix: `${now.suffix ?? ""}  # changed` },
+      )
+      continue
+    }
+    lines.push(was, now)
   }
+}
+
+function baseLine<T>(candidates: readonly T[], elements: DeltaElements<T>): DiffLine | null {
+  const [first, ...others] = candidates
+  if (first === undefined || others.some((other) => !alike(elements, other, first))) return null
+  const was = elements.line("-", first)
+  const sameLine = others.every((other) => elements.line("-", other).where === was.where)
+  return sameLine ? was : { ...was, where: "" }
 }
 
 /**
@@ -315,16 +298,10 @@ function propagatedTargets(effects: readonly Effect[], local: readonly string[])
   return [...new Set(propagated)].sort(compareStrings)
 }
 
-const BUCKETS = ["added", "removed", "modified"] as const
-
-type Bucket = (typeof BUCKETS)[number]
-
-type BucketRows = Record<Bucket, string[]>
-
 /** One array as the base and the head Symbol hold it. */
 type Sides = readonly [before: readonly unknown[], after: readonly unknown[]]
 
-/** One field a delta row shows. */
+/** One field the diff compares an element on. */
 interface Part<T> {
   text(item: T): string
   /**
@@ -332,8 +309,6 @@ interface Part<T> {
    * what it prints; by default, whether they read alike.
    */
   same?(a: T, b: T): boolean
-  /** This part of a modified row whose base element was `was`; by default `was → now`. */
-  changed?(was: T, now: T): string
 }
 
 /** How one delta array's elements read, and what the diff pairs and compares them on. */
@@ -343,26 +318,9 @@ interface DeltaElements<T> {
   key(item: T): string
   /** Under one key, two elements agree on every part exactly when the diff calls them equal. */
   parts: readonly Part<T>[]
-  row(item: T, show: (part: Part<T>) => string): string
-  /** A modified element's row, where it is not `row`. */
-  modifiedRow?(item: T, show: (part: Part<T>) => string): string
-}
-
-function bucketRows<T>(delta: ArrayDelta, elements: DeltaElements<T>, sides: Sides): BucketRows {
-  const plain = (item: T) => elements.row(item, (part) => part.text(item))
-  const modifiedRow = elements.modifiedRow ?? elements.row
-  const bases = delta.modified.length === 0 ? [] : modifiedBases(delta, elements, sides)
-  const modified = (item: T) => {
-    const candidates = bases.filter(
-      (b) => elements.key(b) === elements.key(item) && !alike(elements, b, item),
-    )
-    return modifiedRow(item, (part) => modifiedPart(part, item, candidates))
-  }
-  return {
-    added: readAll(delta.added, elements).map(plain),
-    removed: readAll(delta.removed, elements).map(plain),
-    modified: readAll(delta.modified, elements).map(modified),
-  }
+  line(sign: Sign, item: T): DiffLine
+  /** A modified element's line where its base cannot be told; by default, marked changed. */
+  changedLine?(item: T): DiffLine
 }
 
 /**
@@ -435,34 +393,6 @@ function agree<T>(part: Part<T>, a: T, b: T): boolean {
   return part.same?.(a, b) ?? part.text(a) === part.text(b)
 }
 
-/**
- * The diff paired `now` with one of `candidates`, so where every one of them differs from `now`
- * on this part and all of them read alike, that reading is the base value.
- */
-function modifiedPart<T>(part: Part<T>, now: T, candidates: readonly T[]): string {
-  const [was, ...others] = candidates
-  if (
-    was === undefined ||
-    candidates.some((c) => agree(part, c, now)) ||
-    others.some((c) => part.text(c) !== part.text(was)) ||
-    part.text(was) === part.text(now)
-  ) {
-    return part.text(now)
-  }
-  return part.changed?.(was, now) ?? `${part.text(was)} → ${part.text(now)}`
-}
-
-/** A part the element lacks, shown only where the row sets a base value beside it. */
-function optionalPart<T>(
-  absent: boolean,
-  part: Part<T>,
-  item: T,
-  show: (part: Part<T>) => string,
-): string | null {
-  const shown = show(part)
-  return absent && shown === part.text(item) ? null : shown
-}
-
 interface DecoratorLike {
   name: string
   qualifier: string | undefined
@@ -470,16 +400,20 @@ interface DecoratorLike {
   arguments: readonly string[]
 }
 
-const decoratorText: Part<DecoratorLike> = {
-  text: (d) => inlineCode(`@${d.raw ?? qualifiedName(d)}`),
-  same: (a, b) => a.qualifier === b.qualifier && sameStrings(a.arguments, b.arguments),
-}
-
 const DECORATORS: DeltaElements<DecoratorLike> = {
   read: asDecoratorLike,
   key: (d) => d.name,
-  parts: [decoratorText],
-  row: (_, show) => show(decoratorText),
+  parts: [
+    {
+      text: (d) => `@${d.raw ?? qualifiedName(d)}`,
+      same: (a, b) => a.qualifier === b.qualifier && sameStrings(a.arguments, b.arguments),
+    },
+  ],
+  line: (sign, d) => line(sign, "decorator", `@${d.raw ?? qualifiedName(d)}`),
+}
+
+function qualifiedName(d: DecoratorLike): string {
+  return d.qualifier === undefined ? d.name : `${d.qualifier}.${d.name}`
 }
 
 interface RuleLike {
@@ -491,32 +425,17 @@ interface RuleLike {
   loopKind: string | undefined
 }
 
-const rulePayload: Part<RuleLike> = {
-  text: (r) => codeOrNone(payloadOf(r)),
-  same: (a, b) => a.condition === b.condition && a.what === b.what && a.expr === b.expr,
-}
-
-const ruleLoopKind: Part<RuleLike> = { text: (r) => codeOrNone(r.loopKind) }
-
 const RULES: DeltaElements<RuleLike> = {
   read: asRuleLike,
   key: (r) => r.type,
-  parts: [rulePayload, ruleLoopKind],
-  row: (r, show) =>
-    ruleRowText({
-      type: r.type,
-      payload: optionalPart(payloadOf(r) === undefined, rulePayload, r, show),
-      loopKind: optionalPart(r.loopKind === undefined, ruleLoopKind, r, show),
-      line: r.line,
-    }),
-}
-
-function payloadOf(rule: RuleLike): string | undefined {
-  return rule.condition ?? rule.what ?? rule.expr
-}
-
-function codeOrNone(value: string | undefined): string {
-  return value === undefined ? "none" : inlineCode(value)
+  parts: [
+    {
+      text: (r) => r.condition ?? r.what ?? r.expr ?? "",
+      same: (a, b) => a.condition === b.condition && a.what === b.what && a.expr === b.expr,
+    },
+    { text: (r) => r.loopKind ?? "" },
+  ],
+  line: ruleLine,
 }
 
 interface EffectLike {
@@ -529,48 +448,24 @@ interface EffectLike {
   confidence: Confidence | undefined
 }
 
-const effectFrom: Part<EffectLike> = {
-  text: effectOrigin,
-  same: (a, b) =>
-    (a.propagated ?? false) === (b.propagated ?? false) &&
-    sameStrings(sortedSources(a), sortedSources(b)),
-}
-
-const effectPlugin: Part<EffectLike> = {
-  text: (e) => e.plugin ?? "none",
-  same: (a, b) => a.plugin === b.plugin,
-}
-
-const effectConfidence: Part<EffectLike> = {
-  text: badgeOf,
-  same: (a, b) => a.confidence === b.confidence,
-  // `high` has no badge to show, so the base side spells it.
-  changed: (was, now) =>
-    was.confidence === undefined
-      ? badgeOf(now)
-      : `${badgeOf(now)} (was ${badgeOf(was).trim() || "high"})`,
-}
-
 const EFFECTS: DeltaElements<EffectLike> = {
   read: asEffectLike,
   key: (e) => `${e.id}::${e.target}`,
-  parts: [effectFrom, effectPlugin, effectConfidence],
-  row: (e, show) =>
-    effectRowText({
-      id: e.id,
-      target: inlineCode(e.target),
-      origin: show(effectFrom),
-      plugin: optionalPart(e.plugin === undefined, effectPlugin, e, show),
-      badge: show(effectConfidence),
-    }),
+  parts: [
+    {
+      text: (e) => (e.propagated === true ? sortedSources(e).join(",") : `L${e.line}`),
+      same: (a, b) =>
+        (a.propagated ?? false) === (b.propagated ?? false) &&
+        sameStrings(sortedSources(a), sortedSources(b)),
+    },
+    { text: (e) => e.plugin ?? "", same: (a, b) => a.plugin === b.plugin },
+    { text: (e) => e.confidence ?? "", same: (a, b) => a.confidence === b.confidence },
+  ],
+  line: effectLine,
 }
 
 function sortedSources(effect: EffectLike): string[] {
   return [...(effect.derivedFrom ?? [])].sort(compareStrings)
-}
-
-function badgeOf(effect: EffectLike): string {
-  return effect.confidence === undefined ? "" : confidenceBadge(effect.confidence)
 }
 
 interface CallLike {
@@ -579,17 +474,17 @@ interface CallLike {
   resolved: string | null
 }
 
-const callResolved: Part<CallLike> = {
-  text: (c) => (c.resolved === null ? "none" : inlineCode(c.resolved)),
-}
-
 const CALLS: DeltaElements<CallLike> = {
   read: asCallLike,
   key: (c) => c.target,
-  parts: [callResolved],
-  row: (c) => callRowText(c),
-  // What a call resolves to is all a modified one can differ in, so only its row names it.
-  modifiedRow: (c, show) => `${callRowText(c)} resolved: ${show(callResolved)}`,
+  parts: [{ text: (c) => c.resolved ?? "" }],
+  // What a call resolves to is all a modified one can differ in, so that is what its line says.
+  line: (sign, c) => line(sign, "call", c.target, `  # ${resolution(c)}`),
+  changedLine: (c) => line("+", "call", c.target, `  # now ${resolution(c)}`),
+}
+
+function resolution(call: CallLike): string {
+  return call.resolved === null ? "unresolved" : `resolves to ${symbolName(call.resolved)}`
 }
 
 interface InputLike {
@@ -597,13 +492,11 @@ interface InputLike {
   written: string
 }
 
-const inputText: Part<InputLike> = { text: (i) => inlineCode(i.written) }
-
 const INPUTS: DeltaElements<InputLike> = {
   read: asInputLike,
   key: (i) => i.name,
-  parts: [inputText],
-  row: (_, show) => show(inputText),
+  parts: [{ text: (i) => i.written }],
+  line: (sign, i) => line(sign, "param", i.written),
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -697,15 +590,4 @@ function asInputLike(value: unknown): InputLike | null {
       decorators: stringsOf(decorators),
     }),
   }
-}
-
-function renderStringList(values: readonly unknown[]): string {
-  const strings = values.filter((v): v is string => typeof v === "string")
-  return strings.length === 0 ? "—" : strings.join(" | ")
-}
-
-function appendInlineRow(rows: string[], label: string, values: readonly unknown[]): void {
-  const rendered = joinCode(values.filter((v): v is string => typeof v === "string"))
-  if (rendered === "") return
-  rows.push(`- ${label}: ${rendered}`)
 }

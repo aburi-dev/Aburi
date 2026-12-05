@@ -50,7 +50,7 @@ describe("a changed Symbol's signature rows", () => {
     [
       "the outputs as before → after",
       { outputs: { added: ["Promise<B>"], removed: ["Promise<A>"], modified: [] } },
-      "- signature.outputs: `Promise<A>` → `Promise<B>`\n",
+      "- returns    Promise<A>\n+ returns    Promise<B>\n",
     ],
     [
       "modified outputs and throws",
@@ -58,12 +58,12 @@ describe("a changed Symbol's signature rows", () => {
         outputs: { ...none(), modified: ["Promise<User>"] },
         throws: { ...none(), modified: ["NotFoundError"] },
       },
-      "- signature.outputs modified: `Promise<User>`\n- signature.throws modified: `NotFoundError`\n",
+      "+ returns    Promise<User>  # changed\n+ throws     NotFoundError  # changed\n",
     ],
     [
       "added and removed throws on rows of their own",
       { throws: { added: ["NotFound"], removed: ["Legacy"], modified: [] } },
-      "- signature.throws added: `NotFound`\n- signature.throws removed: `Legacy`\n",
+      "- throws     Legacy\n+ throws     NotFound\n",
     ],
     [
       "each added and removed input by name and type, not as a count",
@@ -74,69 +74,58 @@ describe("a changed Symbol's signature rows", () => {
           modified: [],
         },
       },
-      "- signature.inputs added: `b: number`\n- signature.inputs removed: `a: string`\n",
+      "- param      a: string\n+ param      b: number\n",
     ],
     [
       "an added rest input with its `...`",
       { inputs: { ...none(), added: [{ name: "ids", type: "string[]", rest: true }] } },
-      "- signature.inputs added: `...ids: string[]`\n",
+      "+ param      ...ids: string[]\n",
     ],
     [
       "the parameter and its new type when an input's type changes",
       { inputs: { ...none(), modified: [{ name: "id", type: "number" }] } },
-      "- signature.inputs modified: `id: number`\n",
-    ],
-    [
-      "a count for inputs none of which can be read",
-      { inputs: { ...none(), removed: [{ name: 1 }, "id"] } },
-      "- signature.inputs removed: 2 item(s)\n",
+      "+ param      id: number  # changed\n",
     ],
   ])("names %s", (_, overrides, rows) => {
     expect(renderDelta({ signature: signature(overrides) })).toContain(rows)
   })
 
   it.each<[string, Partial<SignatureDelta>, Signature | null, Signature | null, string]>([
-    [
-      "an async toggle",
-      { asyncChanged: true },
-      sig(),
-      sig({ async: true }),
-      "- signature.async: false → true\n",
-    ],
+    ["an async toggle", { asyncChanged: true }, sig(), sig({ async: true }), "+ async\n"],
     [
       "a generator toggle",
       { generatorChanged: true },
       sig({ generator: true }),
       sig(),
-      "- signature.generator: true → false\n",
+      "- generator\n",
     ],
     [
       "an async toggle on a Symbol that had no signature",
       { asyncChanged: true },
       null,
       sig({ async: true }),
-      "- signature.async: none → true\n",
+      "+ async\n",
     ],
     [
       "a generator toggle on a Symbol that has no signature left",
       { generatorChanged: true },
       sig({ generator: true }),
       null,
-      "- signature.generator: true → none\n",
+      "- generator\n",
     ],
     [
       "type parameters gained",
       { typeParametersChanged: true },
       sig(),
       sig({ typeParameters: ["N extends SyntaxNode"] }),
-      "- signature.typeParameters: none → `<N extends SyntaxNode>`\n",
+      "+ generics   <N extends SyntaxNode>\n",
     ],
     [
       "type parameters edited",
       { typeParametersChanged: true },
       sig({ typeParameters: ["T"] }),
       sig({ typeParameters: ["T", "U = T"] }),
-      "- signature.typeParameters: `<T>` → `<T,U = T>`\n",
+      "- generics   <T>\n+ generics   <T,U = T>\n",
     ],
   ])("sets the base value before the head one for %s", (_, overrides, before, after, row) => {
     const md = renderDelta(
@@ -154,37 +143,37 @@ describe("a changed Symbol's decorator rows", () => {
       "an added decorator as written",
       "added",
       { name: "Post", raw: "Post('/x')", arguments: ["'/x'"], boundary: false, line: 3 },
-      "- decorator added: `@Post('/x')`",
+      "+ decorator  @Post('/x')",
     ],
     [
       "a removed decorator as written",
       "removed",
       { name: "Legacy", raw: "Legacy()", arguments: [], boundary: false, line: 5 },
-      "- decorator removed: `@Legacy()`",
+      "- decorator  @Legacy()",
     ],
     [
       "a modified decorator with no base to set beside it as written, arguments included",
       "modified",
       { name: "UseGuards", raw: "UseGuards(A,B)", arguments: ["A", "B"], line: 7 },
-      "- decorator modified: `@UseGuards(A,B)`\n",
+      "+ decorator  @UseGuards(A,B)  # changed\n",
     ],
     [
       "an added decorator with no raw form by its name and receiver",
       "added",
       { name: "Post", qualifier: "nest", arguments: [], boundary: false, line: 3 },
-      "- decorator added: `@nest.Post`",
+      "+ decorator  @nest.Post",
     ],
     [
       "a multi-segment receiver whole",
       "added",
       { name: "Post", qualifier: "a.b", arguments: [], line: 7 },
-      "- decorator added: `@a.b.Post`",
+      "+ decorator  @a.b.Post",
     ],
     [
       "an empty receiver as no receiver at all",
       "added",
       { name: "Post", qualifier: "", arguments: [], boundary: false, line: 7 },
-      "- decorator added: `@Post`\n",
+      "+ decorator  @Post\n",
     ],
   ])("names %s", (_, bucket, entry, row) => {
     expect(renderDelta({ decorators: { ...none(), [bucket]: [entry] } })).toContain(row)
@@ -192,15 +181,15 @@ describe("a changed Symbol's decorator rows", () => {
 })
 
 describe("a changed Symbol's export name rows", () => {
-  it("names the names gained and lost on rows of their own", () => {
+  it("names the names gained and lost on lines of their own", () => {
     const md = renderDelta({
       exportedAs: { added: ["DELETE", "PUT"], removed: ["GET"], modified: [] },
     })
-    expect(md).toContain("- export name added: `DELETE`, `PUT`\n- export name removed: `GET`\n")
+    expect(md).toContain("- export     GET\n+ export     DELETE\n+ export     PUT\n")
   })
 
   it("writes no row when the names did not move", () => {
-    expect(renderDelta({ exportedAs: none() })).not.toContain("export name")
+    expect(renderDelta({ exportedAs: none() })).not.toMatch(/^[-+] export /m)
   })
 
   const renamedExport = (added: string[], removed: string[]) =>
@@ -214,8 +203,8 @@ describe("a changed Symbol's export name rows", () => {
 
   it("leaves a rename of the one name a declaration is exported under to the name row", () => {
     const md = renamedExport(["canAdministerSite"], ["isAdminUser"])
-    expect(md).toContain("- name: `isAdminUser` → `canAdministerSite`")
-    expect(md).not.toContain("export name")
+    expect(md).toContain("- name       isAdminUser\n+ name       canAdministerSite\n")
+    expect(md).not.toMatch(/^[-+] export /m)
   })
 
   it.each([
@@ -223,13 +212,13 @@ describe("a changed Symbol's export name rows", () => {
       "lost",
       ["canAdministerSite"],
       ["isAdminUser", "isUser"],
-      "- export name added: `canAdministerSite`\n- export name removed: `isAdminUser`, `isUser`\n",
+      "- export     isAdminUser\n- export     isUser\n+ export     canAdministerSite\n",
     ],
     [
       "gained",
       ["canAdministerSite", "isAdmin"],
       ["isAdminUser"],
-      "- export name added: `canAdministerSite`, `isAdmin`\n- export name removed: `isAdminUser`\n",
+      "- export     isAdminUser\n+ export     canAdministerSite\n+ export     isAdmin\n",
     ],
   ])(
     "names every name gained and lost when a rename also %s another",
@@ -244,22 +233,22 @@ describe("a changed Symbol's rule, effect and call rows", () => {
     [
       "an added rule by type, payload and line",
       { rules: { ...none(), added: [{ type: "guard", line: 12, condition: "x > 0" }] } },
-      "- rules added:\n  - guard: `x > 0` (L12)\n",
+      "+ guard      x > 0  L12\n",
     ],
     [
       "a rule with no payload by type and line",
       { rules: { ...none(), removed: [{ type: "try", line: 5 }] } },
-      "- rules removed:\n  - try (L5)\n",
+      "- try  L5\n",
     ],
     [
       "an added loop by its kind",
       { rules: { ...none(), added: [rule({ type: "loop", line: 9, loopKind: "do" })] } },
-      "- rules added:\n  - loop (`do`) (L9)\n",
+      "+ loop       (do)  L9\n",
     ],
     [
       "a modified loop with no base to set beside it by its new kind",
       { rules: { ...none(), modified: [rule({ type: "loop", line: 3, loopKind: "while" })] } },
-      "- rules modified:\n  - loop (`while`) (L3)\n",
+      "+ loop       (while)  L3  # changed\n",
     ],
     [
       "a rewritten guard condition",
@@ -278,12 +267,12 @@ describe("a changed Symbol's rule, effect and call rows", () => {
           ],
         },
       },
-      "- rules modified:\n  - guard: `user.isAdmin && !user.banned` (L3)\n",
+      "+ guard      user.isAdmin && !user.banned  L3  # changed\n",
     ],
     [
       "a condition too long for a code span inline all the same",
       { rules: { ...none(), added: [{ type: "guard", line: 3, condition: LONG_CONDITION }] } },
-      `- rules added:\n  - guard: \`${LONG_CONDITION}\` (L3)\n`,
+      `+ guard      ${LONG_CONDITION}  L3\n`,
     ],
     [
       "an added effect by id, target, line and plugin",
@@ -295,7 +284,7 @@ describe("a changed Symbol's rule, effect and call rows", () => {
           ],
         },
       },
-      "- effects added:\n  - db.write: `prisma.user.create` (L42) [effects-prisma]\n",
+      "+ effect     db.write prisma.user.create  L42 [effects-prisma]\n",
     ],
     [
       "a removed effect with its confidence badge",
@@ -313,7 +302,7 @@ describe("a changed Symbol's rule, effect and call rows", () => {
           ],
         },
       },
-      "- effects removed:\n  - event.publish: `bus.emit` (L3) [effects-nest] ⚠ medium\n",
+      "- effect     event.publish bus.emit  L3 [effects-nest] ⚠ medium\n",
     ],
     [
       "an effect whose confidence was downgraded, with no base to set beside it, by its badge",
@@ -332,7 +321,7 @@ describe("a changed Symbol's rule, effect and call rows", () => {
           ],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L7) [effects-prisma] ⚠ low\n",
+      "+ effect     db.write prisma.user.create  L7 [effects-prisma] ⚠ low  # changed\n",
     ],
     [
       "a propagated effect by its direct sources",
@@ -352,7 +341,7 @@ describe("a changed Symbol's rule, effect and call rows", () => {
           ],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` [propagated from `ts:src/repository.ts#Repository.save`] [effects-prisma]\n",
+      "+ effect     db.write prisma.user.create  via Repository.save [effects-prisma]  # changed\n",
     ],
     [
       "a removed call by target",
@@ -362,12 +351,12 @@ describe("a changed Symbol's rule, effect and call rows", () => {
           removed: [{ target: "helper.doWork", line: 8, resolved: "ts:src/helper.ts#doWork" }],
         },
       },
-      "- calls removed: `helper.doWork`\n",
+      "- call       helper.doWork\n",
     ],
     [
       "a call that stopped resolving, with no base to set beside it, by what it resolves to",
       { calls: { ...none(), modified: [{ target: "useInvoices", line: 15, resolved: null }] } },
-      "- calls modified:\n  - `useInvoices` (L15) resolved: none\n",
+      "+ call       useInvoices  # now unresolved\n",
     ],
   ])("names %s", (_, flags, rows) => {
     expect(renderDelta(flags)).toContain(rows)
@@ -389,14 +378,14 @@ describe("a modified element's row beside the base element the diff paired it wi
       { rules: [loop(3, "for")] },
       { rules: [loop(3, "while")] },
       { rules: { ...none(), modified: [loop(3, "while")] } },
-      "- rules modified:\n  - loop (`for` → `while`) (L3)\n",
+      "- loop       (for)  L3\n+ loop       (while)  L3\n",
     ],
     [
-      "the old kind of a loop that moved, and its new line alone",
+      "the old kind of a loop that moved, each side at its own line",
       { rules: [loop(3, "for")] },
       { rules: [loop(4, "while")] },
       { rules: { ...none(), modified: [loop(4, "while")] } },
-      "- rules modified:\n  - loop (`for` → `while`) (L4)\n",
+      "- loop       (for)  L3\n+ loop       (while)  L4\n",
     ],
     [
       "a loop's header beside a base loop an earlier version wrote with none",
@@ -408,21 +397,21 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [rule({ type: "loop", line: 3, loopKind: "while", condition: "q.size > 0" })],
         },
       },
-      "- rules modified:\n  - loop: none → `q.size > 0` (`while`) (L3)\n",
+      "- loop       (while)  L3\n+ loop       q.size > 0 (while)  L3\n",
     ],
     [
       "a guard's old condition before its new one",
       { rules: [guard(4, "!data.name")] },
       { rules: [guard(4, "!data.name || data.name.length > 64")] },
       { rules: { ...none(), modified: [guard(4, "!data.name || data.name.length > 64")] } },
-      "- rules modified:\n  - guard: `!data.name` → `!data.name || data.name.length > 64` (L4)\n",
+      "- guard      !data.name  L4\n+ guard      !data.name || data.name.length > 64  L4\n",
     ],
     [
       "what a throw threw before",
       { rules: [rule({ type: "throw", line: 5, what: "new NotFound()" })] },
       { rules: [rule({ type: "throw", line: 5, what: "new Gone()" })] },
       { rules: { ...none(), modified: [rule({ type: "throw", line: 5, what: "new Gone()" })] } },
-      "- rules modified:\n  - throw: `new NotFound()` → `new Gone()` (L5)\n",
+      "- throw      new NotFound()  L5\n+ throw      new Gone()  L5\n",
     ],
     [
       "what a return returned before",
@@ -434,42 +423,42 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [rule({ type: "return", line: 7, expr: "{ ...user, id }" })],
         },
       },
-      "- rules modified:\n  - return: `user` → `{ ...user, id }` (L7)\n",
+      "- return     user  L7\n+ return     { ...user, id }  L7\n",
     ],
     [
       "the value a return no longer returns",
       { rules: [rule({ type: "return", line: 7, expr: "user" })] },
       { rules: [rule({ type: "return", line: 7 })] },
       { rules: { ...none(), modified: [rule({ type: "return", line: 7 })] } },
-      "- rules modified:\n  - return: `user` → none (L7)\n",
+      "- return     user  L7\n+ return  L7\n",
     ],
     [
       "an effect's old confidence after its new badge",
       { effects: [userCreate({ line: 5 })] },
       { effects: [userCreate({ line: 5, confidence: "medium" })] },
       { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium (was high)\n",
+      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "the badge an effect lost when its confidence rose",
       { effects: [userCreate({ line: 5, confidence: "medium" })] },
       { effects: [userCreate({ line: 5 })] },
       { effects: { ...none(), modified: [userCreate({ line: 5 })] } },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma] (was ⚠ medium)\n",
+      "- effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
     ],
     [
       "an effect's old plugin before its new one",
       { effects: [userCreate({ line: 5, plugin: "effects-drizzle" })] },
       { effects: [userCreate({ line: 5 })] },
       { effects: { ...none(), modified: [userCreate({ line: 5 })] } },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-drizzle → effects-prisma]\n",
+      "- effect     db.write prisma.user.create  L5 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
     ],
     [
       "the plugin a head effect without one had",
       { effects: [userCreate({ line: 5 })] },
       { effects: [lacking(userCreate({ line: 5 }), "plugin")] },
       { effects: { ...none(), modified: [lacking(userCreate({ line: 5 }), "plugin")] } },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma → none]\n",
+      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5\n",
     ],
     [
       "a propagated effect's old sources before its new ones",
@@ -487,7 +476,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           ],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` [propagated from `ts:src/a.ts#a`] → [propagated from `ts:src/a.ts#a`, `ts:src/b.ts#b`] [effects-prisma]\n",
+      "- effect     db.write prisma.user.create  via a [effects-prisma]\n+ effect     db.write prisma.user.create  via a, b [effects-prisma]\n",
     ],
     [
       "the line of a local effect that is now propagated",
@@ -499,7 +488,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] })],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) → [propagated from `ts:src/a.ts#a`] [effects-prisma]\n",
+      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  via a [effects-prisma]\n",
     ],
     [
       "a call's old resolution before its new one",
@@ -508,7 +497,7 @@ describe("a modified element's row beside the base element the diff paired it wi
       },
       { calls: [call({ target: "useInvoices", line: 15 })] },
       { calls: { ...none(), modified: [call({ target: "useInvoices", line: 15 })] } },
-      "- calls modified:\n  - `useInvoices` (L15) resolved: `ts:src/hooks.ts#useInvoices` → none\n",
+      "- call       useInvoices  # resolves to useInvoices\n+ call       useInvoices  # unresolved\n",
     ],
     [
       "a decorator's old arguments, each side as written",
@@ -538,14 +527,14 @@ describe("a modified element's row beside the base element the diff paired it wi
           ],
         },
       },
-      "- decorator modified: `@UseGuards(AuthGuard)` → `@UseGuards(AuthGuard, RoleGuard)`\n",
+      "- decorator  @UseGuards(AuthGuard)\n+ decorator  @UseGuards(AuthGuard, RoleGuard)\n",
     ],
     [
       "a decorator's old receiver",
       { decorators: [decorator({ name: "Post", qualifier: "nest" })] },
       { decorators: [decorator({ name: "Post" })] },
       { decorators: { ...none(), modified: [decorator({ name: "Post" })] } },
-      "- decorator modified: `@nest.Post()` → `@Post()`\n",
+      "- decorator  @nest.Post()\n+ decorator  @Post()\n",
     ],
     [
       "an input's old type before its new one",
@@ -554,7 +543,7 @@ describe("a modified element's row beside the base element the diff paired it wi
       {
         signature: signature({ inputs: { ...none(), modified: [{ name: "id", type: "number" }] } }),
       },
-      "- signature.inputs modified: `id: string` → `id: number`\n",
+      "- param      id: string\n+ param      id: number\n",
     ],
     [
       "an input that turned optional",
@@ -579,7 +568,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           inputs: { ...none(), modified: [{ name: "limit", type: "number", optional: true }] },
         }),
       },
-      "- signature.inputs modified: `limit: number` → `limit?: number`\n",
+      "- param      limit: number\n+ param      limit?: number\n",
     ],
     [
       "a parameter property whose accessibility and injection token changed",
@@ -601,14 +590,14 @@ describe("a modified element's row beside the base element the diff paired it wi
           },
         }),
       },
-      "- signature.inputs modified: `@Inject(A) private s: S` → `@Inject(B) public s: S`\n",
+      "- param      @Inject(A) private s: S\n+ param      @Inject(B) public s: S\n",
     ],
     [
       "the loop it replaced, beside a removed loop of another kind",
       { rules: [loop(3, "for"), loop(7, "do")] },
       { rules: [loop(5, "while")] },
       { rules: { added: [], removed: [loop(7, "do")], modified: [loop(5, "while")] } },
-      "- rules modified:\n  - loop (`for` → `while`) (L5)\n",
+      "- loop       (for)  L3\n+ loop       (while)  L5\n",
     ],
     [
       "the effect it replaced, beside a removed effect",
@@ -626,7 +615,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ line: 5, confidence: "medium" })],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-drizzle → effects-prisma] ⚠ medium (was high)\n",
+      "- effect     db.write prisma.user.create  L3 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "an effect's old confidence, beside an unchanged effect of another plugin",
@@ -643,17 +632,17 @@ describe("a modified element's row beside the base element the diff paired it wi
         ],
       },
       { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium (was ⚠ low)\n",
+      "- effect     db.write prisma.user.create  L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "a guard's old condition, beside an unchanged guard that had the same one",
       { rules: [guard(3, "a"), guard(10, "a")] },
       { rules: [guard(3, "a"), guard(10, "c")] },
       { rules: { ...none(), modified: [guard(10, "c")] } },
-      "- rules modified:\n  - guard: `a` → `c` (L10)\n",
+      "- guard      a\n+ guard      c  L10\n",
     ],
     [
-      "an effect's old confidence, not that of the base effect equal to it that another took",
+      "an effect's old confidence, not that of the base effect equal to it that another took, and no base for one whose candidates disagree",
       {
         effects: [
           userCreate({ line: 1 }),
@@ -674,7 +663,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ line: 1, plugin: "effects-drizzle" }), userCreate({ line: 3 })],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L1) [effects-prisma → effects-drizzle]\n  - db.write: `prisma.user.create` (L3) [effects-prisma] (was ⚠ low)\n",
+      "+ effect     db.write prisma.user.create  L1 [effects-drizzle]  # changed\n- effect     db.write prisma.user.create  L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L3 [effects-prisma]\n",
     ],
   ])("writes %s", (_, before, after, flags, row) => {
     expect(renderDelta(flags, before, after)).toContain(row)
@@ -682,7 +671,7 @@ describe("a modified element's row beside the base element the diff paired it wi
 
   it.each<Case>([
     [
-      "a line or derivedBy, which the diff does not compare",
+      "a derivedBy, which the diff does not compare, though the base keeps its own line",
       { effects: [userCreate({ line: 9, derivedBy: "convention:a" })] },
       { effects: [userCreate({ line: 5, derivedBy: "convention:b", confidence: "medium" })] },
       {
@@ -691,14 +680,14 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ line: 5, derivedBy: "convention:b", confidence: "medium" })],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium (was high)\n",
+      "- effect     db.write prisma.user.create  L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "a base element equal to the head one, which an unchanged element was paired with",
       { rules: [loop(3, "for"), loop(8, "while")] },
       { rules: [loop(3, "while"), loop(8, "while")] },
       { rules: { ...none(), modified: [loop(3, "while")] } },
-      "- rules modified:\n  - loop (`for` → `while`) (L3)\n",
+      "- loop       (for)  L3\n+ loop       (while)  L3\n",
     ],
     [
       "a base element under another key",
@@ -725,14 +714,14 @@ describe("a modified element's row beside the base element the diff paired it wi
         ],
       },
       { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium (was high)\n",
+      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
-      "a base effect with no confidence, which no unchanged effect at high equals",
+      "a base effect with no confidence, which no unchanged effect at high equals, as written",
       { effects: [userCreate({ line: 3 }), lacking(userCreate({ line: 9 }), "confidence")] },
       { effects: [userCreate({ line: 3 }), userCreate({ line: 9, confidence: "low" })] },
       { effects: { ...none(), modified: [userCreate({ line: 9, confidence: "low" })] } },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L9) [effects-prisma] ⚠ low\n",
+      "- effect     db.write prisma.user.create  L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L9 [effects-prisma] ⚠ low\n",
     ],
     [
       "a base Symbol holding an effect it cannot read, which either could have been paired with",
@@ -757,9 +746,9 @@ describe("a modified element's row beside the base element the diff paired it wi
           ],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium\n  - db.write: `prisma.user.create` (L9) [effects-prisma] ⚠ low\n",
+      "+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium  # changed\n+ effect     db.write prisma.user.create  L9 [effects-prisma] ⚠ low  # changed\n",
     ],
-  ])("takes no base value from %s", (_, before, after, flags, row) => {
+  ])("sets the base beside the head, or not, for %s", (_, before, after, flags, row) => {
     expect(renderDelta(flags, before, after)).toContain(row)
   })
 
@@ -769,7 +758,7 @@ describe("a modified element's row beside the base element the diff paired it wi
       { rules: [guard(3, "a"), guard(10, "b")] },
       { rules: [guard(3, "c"), guard(10, "d")] },
       { rules: { ...none(), modified: [guard(3, "c"), guard(10, "d")] } },
-      "- rules modified:\n  - guard: `c` (L3)\n  - guard: `d` (L10)\n",
+      "+ guard      c  L3  # changed\n+ guard      d  L10  # changed\n",
     ],
     [
       "two edited effects, on a field one of their bases shares with it or the two disagree on",
@@ -794,10 +783,10 @@ describe("a modified element's row beside the base element the diff paired it wi
           ],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium\n  - db.write: `prisma.user.create` (L9) [effects-drizzle]\n",
+      "+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium  # changed\n+ effect     db.write prisma.user.create  L9 [effects-drizzle]  # changed\n",
     ],
     [
-      "the origin of two base effects alike but for their line, one paired with an unchanged effect",
+      "no line for two base effects alike but for their line, one paired with an unchanged effect",
       { effects: [userCreate({ line: 3 }), userCreate({ line: 9 })] },
       {
         effects: [
@@ -811,7 +800,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] })],
         },
       },
-      "- effects modified:\n  - db.write: `prisma.user.create` [propagated from `ts:src/a.ts#a`] [effects-prisma]\n",
+      "- effect     db.write prisma.user.create [effects-prisma]\n+ effect     db.write prisma.user.create  via a [effects-prisma]\n",
     ],
     [
       "a decorator whose arguments changed only in their line breaks",
@@ -837,9 +826,9 @@ describe("a modified element's row beside the base element the diff paired it wi
           ],
         },
       },
-      '- decorator modified: `@Get({ path: "/x" })`\n',
+      '+ decorator  @Get({ path: "/x" })  # changed\n',
     ],
-  ])("writes the head value alone for %s", (_, before, after, flags, row) => {
+  ])("writes the head line alone, marked changed, for %s", (_, before, after, flags, row) => {
     expect(renderDelta(flags, before, after)).toContain(row)
   })
 })
@@ -851,11 +840,11 @@ describe("a changed Symbol's delta entries that cannot be read", () => {
       { decorators: { ...none(), added: [{ nope: "x" }] } },
       "decorator",
     ],
-    ["a rule with no line", { rules: { ...none(), added: [{ type: "guard" }] } }, "rules added"],
+    ["a rule with no line", { rules: { ...none(), added: [{ type: "guard" }] } }, "+ guard"],
     [
       "a local effect with no line",
       { effects: { ...none(), removed: [{ id: "db.read", target: "t" }] } },
-      "effects removed",
+      "- effect",
     ],
     [
       "a propagated effect with no direct sources",
@@ -865,22 +854,27 @@ describe("a changed Symbol's delta entries that cannot be read", () => {
           added: [{ id: "db.read", target: "t", propagated: true, derivedFrom: [] }],
         },
       },
-      "effects added",
+      "+ effect",
     ],
-    ["a call with no target", { calls: { ...none(), added: [{ line: 3 }] } }, "calls added"],
+    ["a call with no target", { calls: { ...none(), added: [{ line: 3 }] } }, "+ call"],
     [
       "a throw that is not a string",
       { signature: signature({ throws: { ...none(), added: [42] } }) },
-      "signature.throws",
+      "throws",
     ],
-  ])("writes no row for %s", (_, flags, label) => {
+    [
+      "inputs none of which can be read",
+      { signature: signature({ inputs: { ...none(), removed: [{ name: 1 }, "id"] } }) },
+      "param",
+    ],
+  ])("writes no line for %s", (_, flags, label) => {
     const md = renderDelta(flags)
     expect(md).not.toContain(label)
     expect(md).not.toContain("@?")
   })
 })
 
-describe("a changed Symbol's middleware rows", () => {
+describe("a changed Symbol's middleware lines", () => {
   const route = (middleware: string[]) => (middleware.length === 0 ? {} : { middleware })
 
   it.each<[string, string[], string[], Partial<SymbolDelta>, string]>([
@@ -889,21 +883,21 @@ describe("a changed Symbol's middleware rows", () => {
       ["requireAdmin", "audit"],
       ["audit"],
       { middleware: { added: [], removed: ["requireAdmin"], reordered: false } },
-      "- middleware removed: `requireAdmin`\n",
+      "- middleware requireAdmin\n",
     ],
     [
       "an added middleware by name",
       [],
       ["rateLimit(…)"],
       { middleware: { added: ["rateLimit(…)"], removed: [], reordered: false } },
-      "- middleware added: `rateLimit(…)`\n",
+      "+ middleware rateLimit(…)\n",
     ],
     [
-      "a reorder as the base order → the head order",
+      "a reorder as the base order, then the head order",
       ["requireAdmin", "audit"],
       ["audit", "requireAdmin"],
       { middleware: { added: [], removed: [], reordered: true } },
-      "- middleware reordered: `requireAdmin`, `audit` → `audit`, `requireAdmin`\n",
+      "- middleware requireAdmin, audit  # order\n+ middleware audit, requireAdmin  # order\n",
     ],
   ])("names %s", (_, before, after, flags, row) => {
     const md = renderDelta(
@@ -915,7 +909,7 @@ describe("a changed Symbol's middleware rows", () => {
     expect(md).not.toContain("no field-level detail")
   })
 
-  it("sets the middleware rows after the export name rows and before the rule rows", () => {
+  it("sets the middleware lines after the export lines and before the rule lines", () => {
     const md = renderDelta(
       {
         logicChanged: true,
@@ -927,11 +921,11 @@ describe("a changed Symbol's middleware rows", () => {
       route([]),
     )
     expect(md).toContain(
-      "- export name added: `DELETE`\n- middleware removed: `requireAdmin`\n- rules added:\n",
+      "+ export     DELETE\n- middleware requireAdmin\n+ guard      x > 0  L12\n",
     )
   })
 
-  it("writes no row for middleware that did not move", () => {
+  it("writes no line for middleware that did not move", () => {
     const md = renderDelta(
       { middleware: { added: [], removed: [], reordered: false } },
       route(["requireAdmin"]),
@@ -941,7 +935,7 @@ describe("a changed Symbol's middleware rows", () => {
   })
 })
 
-describe("a changed Symbol's effects reordered row", () => {
+describe("a changed Symbol's effect order lines", () => {
   const save = effect({ id: "db.write", target: "a.save", plugin: "effects-prisma", line: 2 })
   const emit = effect({
     id: "event.publish",
@@ -972,10 +966,10 @@ describe("a changed Symbol's effects reordered row", () => {
 
     expect(md).toContain(
       [
-        "- effects removed:",
-        "  - db.read: `repo.find` [propagated from `ts:src/b.ts#b`] [effects-prisma]",
-        "- effects reordered: db.write `a.save`, event.publish `events.emit` → event.publish `events.emit`, db.write `a.save`",
-        "- calls added: `go`",
+        "- effect     db.read repo.find  via b [effects-prisma]",
+        "- effects    db.write a.save, event.publish events.emit  # order",
+        "+ effects    event.publish events.emit, db.write a.save  # order",
+        "+ calls      go  # unresolved",
       ].join("\n"),
     )
   })
@@ -993,7 +987,7 @@ describe("a changed Symbol's effects reordered row", () => {
         { effects: [emit, save] },
       )
 
-      expect(md.includes("- effects reordered:")).toBe(reordered)
+      expect(md.includes("  # order")).toBe(reordered)
       expect(md.includes("logic fingerprint changed; no field-level detail was recorded")).toBe(
         !reordered,
       )
@@ -1001,8 +995,8 @@ describe("a changed Symbol's effects reordered row", () => {
   )
 })
 
-describe("a changed Symbol's component, visibility and confidence rows", () => {
-  it("sets each base value before the head one, the confidence row last", () => {
+describe("a changed Symbol's component, visibility and confidence lines", () => {
+  it("sets each base value before the head one, the confidence last", () => {
     const md = projectChanges([
       changed(
         namedSymbol("Foo", { component: "framework-express", visibility: "internal" }),
@@ -1016,13 +1010,13 @@ describe("a changed Symbol's component, visibility and confidence rows", () => {
       ),
     ])
     expect(md).toContain(
-      "- component: `framework-express` → `core`\n- visibility: `internal` → `public`\n- confidence: `high` → `low`\n",
+      "- component  framework-express\n+ component  core\n- visibility internal\n+ visibility public\n- confidence high\n+ confidence low\n",
     )
   })
 
   it.each<[string, string | null, string | null, string]>([
-    ["joined one", null, "billing", "- component: none → `billing`\n"],
-    ["left every one", "billing", null, "- component: `billing` → none\n"],
+    ["joined one", null, "billing", "```diff\n+ component  billing\n"],
+    ["left every one", "billing", null, "```diff\n- component  billing\n  logic"],
   ])("names no Component for a Symbol that %s", (_, from, to, row) => {
     const md = projectChanges([
       changed(
@@ -1035,24 +1029,25 @@ describe("a changed Symbol's component, visibility and confidence rows", () => {
   })
 })
 
-describe("the name row of a pair whose name changed", () => {
+describe("the name lines of a pair whose name changed", () => {
   it.each([
     ["between files", "parseAmount", "src/parse.ts", "readAmount", "src/amount.ts"],
     ["within one file", "convertCurrency", "src/money.ts", "convertCurrencyAmount", "src/money.ts"],
   ])("opens the delta body, on a rename %s", (_, from, fromFile, to, toFile) => {
     const md = projectChanges([renamedPair(from, fromFile, to, toFile)])
-    expect(md).toContain(`**Delta**:\n- name: \`${from}\` → \`${to}\`\n`)
+    expect(md).toContain(`\`\`\`diff\n- name       ${from}\n+ name       ${to}\n`)
   })
 
-  it("comes before the signature rows in both bodies, the API entry titled by its new name", () => {
+  it("come before the signature lines in both bodies, the API entry titled by its new name", () => {
     const md = projectChanges([
       renamedPair("parseAmount", "src/parse.ts", "readAmount", "src/amount.ts", {
         apiChanged: true,
         signature: signature({ outputs: { added: ["number"], removed: ["string"], modified: [] } }),
       }),
     ])
-    const rows = "- name: `parseAmount` → `readAmount`\n- signature.outputs: `string` → `number`\n"
-    expect(md).toContain(`**Delta**:\n${rows}`)
+    const rows =
+      "```diff\n- name       parseAmount\n+ name       readAmount\n- returns    string\n+ returns    number\n"
+    expect(md).toContain(rows)
     expect(sectionOf(md, "## ⚠ API changes").join("\n")).toContain(
       `### \`readAmount\` *(function)*\n**File**: \`src/amount.ts:1\`\n\n${rows}`,
     )

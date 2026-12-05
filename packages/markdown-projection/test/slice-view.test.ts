@@ -278,7 +278,7 @@ describe("projectDiff — the Slice View", () => {
     expect(treeRows(lines)).toEqual([
       "- `Ctl.route` — logic changed · `ctl.ts:42`",
       "  - `Svc.op` — logic changed · `svc.ts:88`",
-      "  - `Repo.save` *(call removed)* — moved: `src/old-repo.ts` → `src/repo.ts`; logic changed · `repo.ts:15`",
+      "  - `Repo.save` *(call removed)* — moved from `src/old-repo.ts` to `src/repo.ts`; logic changed · `repo.ts:15`",
     ])
   })
 

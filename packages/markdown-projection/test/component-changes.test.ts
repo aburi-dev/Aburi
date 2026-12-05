@@ -62,7 +62,7 @@ describe("projectDiff — Component changes", () => {
       "a display-name change with its before → after",
       billing(),
       billing({ name: "Billing & Invoicing" }),
-      "- `billing`: name (`Billing` → `Billing & Invoicing`)",
+      "- `billing`: name (was `Billing`, now `Billing & Invoicing`)",
     ],
     [
       "an added language",
@@ -74,19 +74,19 @@ describe("projectDiff — Component changes", () => {
       "a description added, spelling the absent one `none`",
       billing({ description: null }),
       billing({ description: "Invoices" }),
-      "- `billing`: description (none → `Invoices`)",
+      "- `billing`: description (was none, now `Invoices`)",
     ],
     [
       "a description removed",
       billing({ description: "Invoices" }),
       billing({ description: null }),
-      "- `billing`: description (`Invoices` → none)",
+      "- `billing`: description (was `Invoices`, now none)",
     ],
     [
       "an empty description apart from an absent one",
       billing({ description: null }),
       billing({ description: "" }),
-      "- `billing`: description (none → (empty))",
+      "- `billing`: description (was none, now (empty))",
     ],
     [
       "the three delta axes in Component field order",
@@ -107,8 +107,8 @@ describe("projectDiff — Component changes", () => {
         languages: [languageId("ts"), languageId("py")],
         description: "Invoices and dunning",
       }),
-      "- `billing`: name (`Billing` → `Billing, Invoicing & Dunning`), roots, languages, " +
-        "description (`Invoices` → `Invoices and dunning`)",
+      "- `billing`: name (was `Billing`, now `Billing, Invoicing & Dunning`), roots, languages, " +
+        "description (was `Invoices`, now `Invoices and dunning`)",
     ],
     ["the component alone when no field shows the change", billing(), billing(), "- `billing`"],
     [
@@ -144,12 +144,12 @@ describe("projectDiff — Component changes cannot be broken by free-form text",
     [
       "widens the fence past a backtick run inside the value",
       "a ``b`` c",
-      "- `billing`: name (`Billing` → ```a ``b`` c```)",
+      "- `billing`: name (was `Billing`, now ```a ``b`` c```)",
     ],
     [
       "pads a value whose edge is a backtick, so CommonMark's strip does not eat it",
       "`code`",
-      "- `billing`: name (`Billing` → `` `code` ``)",
+      "- `billing`: name (was `Billing`, now `` `code` ``)",
     ],
   ])("%s", (_, name, row) => {
     expect(changedSection(billing(), billing({ name }))).toContain(row)
@@ -161,7 +161,7 @@ describe("projectDiff — Component changes cannot be broken by free-form text",
       billing({ description: "one\n\n## two\n- three" }),
     )
     expect(section.filter((line) => line.startsWith("-"))).toEqual([
-      "- `billing`: description (none → `one ## two - three`)",
+      "- `billing`: description (was none, now `one ## two - three`)",
     ])
   })
 })

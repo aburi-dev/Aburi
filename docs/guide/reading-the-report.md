@@ -50,6 +50,7 @@ Generated files, last, is a single line.
 
 | Section | What it tells you | Your next move |
 |---|---|---|
+| 📋 Overview | Every changed symbol in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
 | ⚠ API changes | A public surface moved: signature, throws, decorators, or the names a declaration is exported under, such as a new `DELETE` route handler. | Check every caller. |
 | 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
 | 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. | Read a feature end to end. |
@@ -60,7 +61,7 @@ Generated files, last, is a single line.
 | 🔀 Moved + Changed | Relocated and modified. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
-| 🔗 Dependency changes | A component that now reaches another, and, folded, the calls between two symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
+| 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
 | 🎨 Syntax-only changes | Edits outside the API, rules, effects and middleware: a reformat or a rename inside a body, but also what Aburi does not weigh, such as an operator outside a rule, which function a call calls, an `await`, or a `break` taken out of a `switch`. | Skim the names. A behaviour change Aburi cannot read lands here. |
@@ -71,15 +72,44 @@ Learn the split between **API changes** and **Logic changes** first. An API
 change breaks other people's code. A logic change alters what your own code
 does.
 
-## An entry
+## The overview
+
+When three or more symbols changed, the report opens with a table of them,
+one row each: the section it is in, its file, how many rules, effects and
+calls it gained (`+`), lost (`−`) or had edited (`~`), how many symbols call
+it, and the entry points those callers lead up to.
 
 ```md
+|  | Symbol | File | Rules | Effects | Calls | Callers | Entry points |
+|---|---|---|---|---|---|---|---|
+| ⚠ | `submitOrder` | `src/app/orders/actions.ts:18` | +1 |  | +1 −1 | 2 (2 files) | `POST /orders` |
+| 🔧 | `chargeCard` | `src/lib/payments.ts:7` | ~1 | +1 |  | 3 (2 files) | `submitOrder` +1 |
+```
+
+Read it to decide where to start: a row with many callers or an entry point
+you care about is the change that reaches furthest. Added and removed symbols
+are not in it, as their sections are lists already. A report cut down to fit
+a pull request comment leaves the table out.
+
+## An entry
+
+````md
 ### `submitOrder` *(function)*
 **File**: `src/app/orders/actions.ts:18`
+**Callers**: 2 in 2 files · 1 in tests
+**Entry points**: `OrdersController.create`
 
-- signature.outputs: `Promise<Order>` → `Promise<OrderWithReceipt>`
-- signature.throws added: `PaymentDeclined`
+```diff
+- returns    Promise<Order>
++ returns    Promise<OrderWithReceipt>
++ throws     PaymentDeclined
+- guard      !cart.items.length  L21
++ guard      cart.items.length === 0 || cart.locked  L21
++ effect     db.write prisma.receipt.create  L40 [effects-prisma]
++ call       chargeCard  # logic changed
+- calls      legacyCharge  # unresolved
 ```
+````
 
 An entry is named after the symbol it is about. Two names are not written in
 the source: `<default>` is a file's anonymous default export, and `<module>` is
@@ -89,52 +119,42 @@ file that includes the functions assigned to `module.exports` or
 `exports.handler`: an assignment declares nothing, so their calls are
 reported under `<module>` rather than under a name of their own.
 
-A change entry lists what differs. A rule, effect, call or decorator that was
-edited rather than added or removed sits under `modified`, with the old value
-beside the new one:
+The body is a diff of what Aburi extracted, not of the source: `-` is what
+the base revision had, `+` what the head has, red and green on GitHub. A rule,
+effect or decorator that was edited shows its old line above its new one. When
+several elements of one kind were edited at once, such as two guards, and
+Aburi cannot tell which old one became which new one, the new one is shown
+alone and marked `# changed`.
 
-```md
-- rules modified:
-  - loop: `const item of queue` → `queue.length > 0` (`for` → `while`) (L3)
-- effects modified:
-  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium (was high)
-```
+A call line says what this change did to the function it calls: `# new
+function`, `# logic changed`, `# removed function`. That is the call to
+follow. Calls Aburi could not resolve to a symbol share one line marked
+`# unresolved`, and `×2` means two calls to the same target. Call lines carry
+no line number; the source diff beside the report has them.
 
-When several elements of one kind were edited at once, such as two guards, and
-their old values differ, that field shows only the new value.
+**Callers** counts the symbols whose calls Aburi resolved to this one, test
+code apart, and how many of them this change edited too. Not every call is
+resolved, so read it as at least that many; `none resolved` does not mean
+nothing calls it. **Entry points** follows the callers up to where a request
+comes in — a route handler or another boundary — or to an exported function
+nothing in the repository calls, and names them.
 
-Calls are the exception to one row per element. Each target appears once, on
-one line, with `×2` when it gained or lost two calls:
+For an added or removed symbol, Aburi shows the whole thing, every line
+marked `+` or `-`:
 
-```md
-- calls added: `chargeCard`, `logger.info` ×2
-- calls removed: `legacyCharge`
-```
-
-The line numbers are in the source diff next to the report.
-
-A single value that changed reads the same way, old value first:
-
-```md
-- signature.typeParameters: none → `<T extends Order>`
-- component: `orders` → `checkout`
-- visibility: `internal` → `public`
-```
-
-For an added or removed symbol, Aburi renders the whole thing:
-
-```md
+````md
 ### `refundOrder` *(function)*
 **File**: `src/app/orders/actions.ts:64`
-**Rules**:
-- guard: `!order.canRefund` (L67)
-- throw: `RefundNotAllowed` (L68)
 
-**Effects**:
-- db.write: `prisma.order.update` (L72) [effects-prisma]
-
-**Calls**: `findOrder`, `audit.log` ×2
+```diff
++ signature  (orderId: OrderId): Promise<void>
++ guard      !order.canRefund  L67
++ throw      RefundNotAllowed  L68
++ effect     db.write prisma.order.update  L72 [effects-prisma]
++ call       findOrder  # new function
++ calls      audit.log ×2  # unresolved
 ```
+````
 
 Three field groups carry most of the meaning.
 
@@ -146,7 +166,7 @@ its route handlers under Derived by instead, which `aburi explain` shows, and th
 entry has no Boundary line.
 
 **Rules** are the control flow Aburi kept. Guards, throws, returns, loops,
-`try` blocks and `switch`es. A removed `guard` line means somebody removed a condition.
+`try` blocks and `switch`es. A `- guard` line means somebody removed a condition.
 
 **Effects** are what the symbol does to the world: `db.read`, `db.write`,
 `db.transaction`, `event.publish`, `network.rpc`. A method that gained
@@ -156,8 +176,8 @@ A framework registration also lists its **Middleware**, the functions an
 Express route or `use` runs before its handler, in order. Removing one is a
 logic change that names it:
 
-```md
-- middleware removed: `requireAdmin`
+```diff
+- middleware requireAdmin
 ```
 
 A route that lost its authorization check reads as that, not as a reformat.
@@ -200,8 +220,8 @@ libraries and built-ins rarely are.
 
 Aburi flags anything it is less sure about. A symbol carries the badge on its
 heading; an effect, at the end of its row. When the badge on a symbol moves, the
-entry says so with a `confidence: before → after` line; when an effect's moves,
-its row under `effects modified` ends with the old one, `(was high)`.
+entry says so with a `- confidence` line and a `+ confidence` line; when an
+effect's moves, its old line and its new one carry their badges.
 
 | Marker | Meaning |
 |---|---|
@@ -252,7 +272,7 @@ grouped by file, with its boundaries, signature, rules, effects, and calls.
 
 ```md
 #### `submitOrder` *(function)*
-**Signature**: `(cart: Cart) → Promise<Order>` throws `EmptyCart` ⚡async
+**Signature**: `(cart: Cart): Promise<Order>` throws `EmptyCart` ⚡async
 **Rules**:
 - guard: `cart.items.length === 0` (L21)
 - throw: `EmptyCart` (L22)

@@ -22,14 +22,12 @@ const REPORT_LINES: Line[] = [
   { kind: "blank", text: "" },
   { kind: "head", text: "⚠ API changes" },
   { kind: "sym", text: "submitOrder  (function)  actions.ts:18" },
-  { kind: "dim", text: "  signature.throws added: PaymentDeclined" },
+  { kind: "add", text: "+ throws     PaymentDeclined" },
   { kind: "blank", text: "" },
   { kind: "head", text: "🔧 Logic changes" },
   { kind: "sym", text: "POST  (function)  route.ts:9" },
-  { kind: "dim", text: "  rules removed:" },
-  { kind: "del", text: "    guard: session.user.role !== 'admin'" },
-  { kind: "dim", text: "  effects added:" },
-  { kind: "add", text: "    db.write: prisma.auditLog.create" },
+  { kind: "del", text: "- guard      session.user.role !== 'admin'" },
+  { kind: "add", text: "+ effect     db.write prisma.auditLog.create" },
 ]
 
 const pane = (opts: {

@@ -44,7 +44,7 @@ describe("aburi diff — a route that loses its middleware", () => {
     expect(run.code, run.stderr).toBe(EXIT.GATE)
 
     const report = await readFile(defaultOutput(workspace.root, "diff.md"), "utf8")
-    expect(report).toContain("- middleware removed: `requireAdmin`")
+    expect(report).toContain("- middleware requireAdmin")
     expect(report).not.toContain("Syntax-only changes")
   })
 })

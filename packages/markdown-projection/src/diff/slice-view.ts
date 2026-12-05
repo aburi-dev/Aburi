@@ -6,10 +6,10 @@ import {
   type SliceId,
   type SliceRecord,
   type SymbolChange,
-  type SymbolDelta,
   type SymbolId,
 } from "@aburi/types"
 import { appendAll, compareStrings, inlineCode, ProjectionInvariantError } from "../format"
+import { deltaAxisSummary, surface } from "./change-summary"
 import { fileLine, moveRoute, skippedFile } from "./entries"
 import { assertNeverChange } from "./partition"
 
@@ -472,9 +472,9 @@ function renderMemberFollowup(change: SymbolChange): string {
     case "removed":
       return `removed ${surface(change.symbol)}`
     case "moved":
-      return `moved: ${moveRoute(change.before, change.after)}`
+      return `moved ${moveRoute(change.before, change.after)}`
     case "moved+changed":
-      return `moved: ${moveRoute(change.before, change.after)}; ${deltaAxisSummary(change.delta)}`
+      return `moved ${moveRoute(change.before, change.after)}; ${deltaAxisSummary(change.delta)}`
     case "changed":
       return deltaAxisSummary(change.delta)
     case "dropped-toggled":
@@ -484,30 +484,6 @@ function renderMemberFollowup(change: SymbolChange): string {
       return `unknown: the ${change.absentFrom} scan skipped ${file} (${change.reason})`
     }
   }
-}
-
-/** The kind, and the effects that make an added or removed Symbol worth a look. */
-function surface(symbol: IRSymbol): string {
-  const effects = [...new Set(symbol.effects.map((effect) => effect.id))]
-  return effects.length === 0 ? symbol.kind : `${symbol.kind} with ${effects.join(", ")}`
-}
-
-const AXES: ReadonlyArray<readonly [keyof SymbolDelta, string]> = [
-  ["apiChanged", "API"],
-  ["logicChanged", "logic"],
-  ["syntaxChanged", "syntax"],
-  ["componentChanged", "component"],
-  ["visibilityChanged", "visibility"],
-  ["confidenceChanged", "confidence"],
-]
-
-function deltaAxisSummary(delta: SymbolDelta): string {
-  const axes = AXES.filter(([flag]) => delta[flag] === true).map(([, label]) => label)
-  if (axes.length === 0) return "nothing flagged"
-  if (axes.length === 1 && axes[0] === "syntax") return "syntax only"
-  const leading = axes.slice(0, -1)
-  const last = axes[axes.length - 1]
-  return `${leading.length === 0 ? last : `${leading.join(", ")} and ${last}`} changed`
 }
 
 function indexChangesById(symbols: readonly SymbolChange[]): Map<SymbolId, SymbolChange> {

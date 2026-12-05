@@ -370,7 +370,7 @@ Files: `apps/billing/src/RefundController.ts`, `apps/billing/src/RefundRepo.ts`,
 - Each member is a row: its name, then what changed about it in words, then `file:line`:
   - a `changed` member names the delta axes that tripped, in the order API, logic, syntax, component, visibility, confidence: `API and logic changed`, `logic, syntax and visibility changed`. A member whose only axis is syntax reads `syntax only`, the reading [`markdown-projection.md`](./markdown-projection.md) §6.2 gives the section such a change lands in;
   - an `added` or `removed` member names its kind and, when it has any, the effects that make it worth reading, each id once: `new method with db.write, event.publish`, `removed const`;
-  - a `moved+changed` member opens with where it moved, as [`markdown-projection.md`](./markdown-projection.md) writes a move, then its axes: `moved: <route>; logic changed`. A `moved` member has the route alone;
+  - a `moved+changed` member opens with where it moved, as [`markdown-projection.md`](./markdown-projection.md) writes a move, then its axes: `moved <route>; logic changed`. A `moved` member has the route alone;
   - a `dropped-toggled` member reads `now dropped` or `no longer dropped`.
 
   The wording is for a reader, so it carries no field name of the diff document: `delta.logicChanged` says the same thing as `logic changed` to someone who has the schema open, and nothing to someone reading a pull request. Nor does the row carry the member's status in italics, which the wording already says.

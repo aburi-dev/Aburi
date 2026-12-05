@@ -158,7 +158,14 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     throw error
   }
 
-  const written = await writeReport(diff, outputDir, options, filter, warn)
+  // The head's call graph says who calls each changed Symbol; diff.json does not hold it.
+  const written = await writeReport(
+    diff,
+    outputDir,
+    options,
+    { ...filter, head: compared.headIR },
+    warn,
+  )
   const scope =
     options.failOnScope === undefined
       ? undefined
@@ -236,7 +243,7 @@ async function writeReport(
   diff: BuiltDiff,
   outputDir: string,
   options: Pick<DiffOptions, "format" | "compact" | "maxBytes">,
-  filter: Pick<ProjectDiffOptions, "statuses">,
+  filter: Pick<ProjectDiffOptions, "statuses" | "head">,
   warn: WarnFn,
 ): Promise<WrittenReport> {
   const format = options.format ?? "both"

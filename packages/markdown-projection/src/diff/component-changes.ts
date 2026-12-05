@@ -35,7 +35,7 @@ export function renderComponentChanges(diff: DiffResult): string[] {
 function changedComponentFields(before: Component, after: Component): string[] {
   const fields: string[] = []
   if (before.name !== after.name) {
-    fields.push(`name (${inlineCode(before.name)} → ${inlineCode(after.name)})`)
+    fields.push(`name (was ${inlineCode(before.name)}, now ${inlineCode(after.name)})`)
   }
   if (!sameList(before.roots, after.roots)) fields.push("roots")
   if (!sameList(before.publicApi ?? [], after.publicApi ?? [])) fields.push("publicApi")
@@ -45,7 +45,7 @@ function changedComponentFields(before: Component, after: Component): string[] {
   const afterDescription = after.description ?? null
   if (beforeDescription !== afterDescription) {
     fields.push(
-      `description (${renderDescription(beforeDescription)} → ${renderDescription(afterDescription)})`,
+      `description (was ${renderDescription(beforeDescription)}, now ${renderDescription(afterDescription)})`,
     )
   }
   fields.push(...unknownChangedFields(before, after))

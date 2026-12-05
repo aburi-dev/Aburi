@@ -10,60 +10,86 @@ import type {
 import { renderSymbolBlock } from "../component"
 import { counted, inlineCode, requireDropReason, symbolTitle } from "../format"
 import { renderDeltaBody } from "./delta"
+import { type CalleeNotes, renderDiffBlock, type Sign, symbolLines } from "./diff-block"
+import { type ImpactOf, impactLines } from "./impact"
 import type { ChangedEntry } from "./partition"
 
 export function fileLine(symbol: IRSymbol): string {
   return inlineCode(`${symbol.source.file}:${symbol.source.startLine}`)
 }
 
-export function renderChangedList(items: readonly ChangedEntry[]): string[] {
+/** What an entry reads beyond its own Symbols: the callees' changes, and the head's callers. */
+export interface EntryContext {
+  readonly notes: CalleeNotes
+  readonly impactOf: ImpactOf
+}
+
+export function renderChangedList(items: readonly ChangedEntry[], context: EntryContext): string[] {
   return items.flatMap((item) => [
     `### ${symbolTitle(item.after)}`,
     `**File**: ${fileLine(item.after)}`,
+    ...impactLines(context.impactOf(item.after)),
     "",
-    ...renderDeltaBody(item),
+    ...renderDeltaBody(item, context.notes),
     "",
   ])
 }
 
-export function renderMovedChanged(items: readonly SymbolMovedChanged[]): string[] {
+export function renderMovedChanged(
+  items: readonly SymbolMovedChanged[],
+  context: EntryContext,
+): string[] {
   return items.flatMap((item) => [
     `### ${symbolTitle(item.after)}`,
     `**Moved**: ${moveRoute(item.before, item.after)} ${pairedBy(item)}`,
-    "**Delta**:",
-    ...renderDeltaBody(item),
+    ...impactLines(context.impactOf(item.after)),
+    "",
+    ...renderDeltaBody(item, context.notes),
     "",
   ])
 }
 
-export function renderAdded(symbols: readonly IRSymbol[]): string[] {
-  return symbols.flatMap((symbol) => symbolEntry(symbol, []))
+export function renderAdded(symbols: readonly IRSymbol[], context: EntryContext): string[] {
+  // Who calls a new Symbol is new as well, and the Slice View draws it.
+  return symbols.flatMap((symbol) => sidedEntry(symbol, "+", [], context.notes))
 }
 
-export function renderRemoved(items: readonly SymbolRemoved[]): string[] {
+export function renderRemoved(items: readonly SymbolRemoved[], context: EntryContext): string[] {
   return items.flatMap((item) => {
     const survivor = item.duplicateOf ?? null
     const duplicate =
       survivor === null
         ? []
         : [`**Duplicate of**: ${inlineCode(survivor)}, which holds the same body`]
-    return symbolEntry(item.symbol, duplicate)
+    return sidedEntry(item.symbol, "-", duplicate, context.notes)
   })
 }
 
-export function renderUnknown(items: readonly SymbolUnknown[]): string[] {
-  return items.flatMap((item) => symbolEntry(item.symbol, [`**Why**: ${unknownExplanation(item)}`]))
-}
-
-function symbolEntry(symbol: IRSymbol, extraRows: readonly string[]): string[] {
+/** One side's hashes explain nothing a reviewer could compare them with, so none are shown. */
+function sidedEntry(
+  symbol: IRSymbol,
+  sign: Sign,
+  extraRows: readonly string[],
+  notes: CalleeNotes,
+): string[] {
+  const block = renderDiffBlock(symbolLines(symbol, sign, notes))
   return [
     `### ${symbolTitle(symbol)}`,
     `**File**: ${fileLine(symbol)}`,
     ...extraRows,
-    // One side's hashes explain nothing a reviewer could compare them with.
-    ...renderSymbolBlock(symbol, { fingerprint: false, calls: "inline" }).slice(1),
+    ...(block.length === 0 ? [] : ["", ...block]),
     "",
   ]
+}
+
+export function renderUnknown(items: readonly SymbolUnknown[]): string[] {
+  return items.flatMap((item) => [
+    `### ${symbolTitle(item.symbol)}`,
+    `**File**: ${fileLine(item.symbol)}`,
+    `**Why**: ${unknownExplanation(item)}`,
+    ...renderSymbolBlock(item.symbol, { fingerprint: false, calls: "inline" }).slice(1),
+    "",
+  ])
 }
 
 function unknownExplanation(item: SymbolUnknown): string {
@@ -89,7 +115,7 @@ export function renderNotCompared(files: readonly NotComparedFile[]): string[] {
     const name =
       file.basePath === undefined
         ? inlineCode(file.path)
-        : `${inlineCode(file.basePath)} → ${inlineCode(file.path)}`
+        : `${inlineCode(file.path)} (renamed from ${inlineCode(file.basePath)})`
     rows.push(`- ${name} — ${reasons}`)
   }
   rows.push("")
@@ -99,16 +125,16 @@ export function renderNotCompared(files: readonly NotComparedFile[]): string[] {
 export function moveRoute(before: IRSymbol, after: IRSymbol): string {
   if (before.source.file !== after.source.file) {
     if (before.name === after.name) {
-      return `${inlineCode(before.source.file)} → ${inlineCode(after.source.file)}`
+      return `from ${inlineCode(before.source.file)} to ${inlineCode(after.source.file)}`
     }
     return (
-      `${inlineCode(before.name)} in ${inlineCode(before.source.file)}` +
-      ` → ${inlineCode(after.name)} in ${inlineCode(after.source.file)}`
+      `from ${inlineCode(before.name)} in ${inlineCode(before.source.file)}` +
+      ` to ${inlineCode(after.name)} in ${inlineCode(after.source.file)}`
     )
   }
   return (
-    `within ${inlineCode(after.source.file)}: ${inlineCode(before.name)} (L${before.source.startLine})` +
-    ` → ${inlineCode(after.name)} (L${after.source.startLine})`
+    `within ${inlineCode(after.source.file)} from ${inlineCode(before.name)} (L${before.source.startLine})` +
+    ` to ${inlineCode(after.name)} (L${after.source.startLine})`
   )
 }
 

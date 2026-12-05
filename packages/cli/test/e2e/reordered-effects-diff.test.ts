@@ -48,7 +48,10 @@ describe("aburi diff — two writes swapped", () => {
 
     const report = await readFile(defaultOutput(workspace.root, "diff.md"), "utf8")
     expect(report).toContain(
-      "- effects reordered: db.write `prisma.account.update`, db.write `prisma.audit.create` → db.write `prisma.audit.create`, db.write `prisma.account.update`",
+      [
+        "- effects    db.write prisma.account.update, db.write prisma.audit.create  # order",
+        "+ effects    db.write prisma.audit.create, db.write prisma.account.update  # order",
+      ].join("\n"),
     )
     expect(report).not.toContain("no field-level detail")
   })

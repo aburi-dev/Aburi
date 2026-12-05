@@ -96,28 +96,40 @@ function byFilePair(a: FilePair, b: FilePair): number {
   )
 }
 
+/** The verb says how one end reaches the other, so no arrow is left to read as a change. */
+const VIA_VERB: Readonly<Record<Dependency["via"], string>> = {
+  import: "imports",
+  call: "calls",
+  inherit: "extends",
+  implement: "implements",
+  compose: "composes",
+  http: "sends HTTP requests to",
+  event: "sends events to",
+  sql: "queries",
+}
+
 /** A pair with one caller stays on its row; each of several gets a row of its own beneath it. */
 function filePairRows({ from, to, via, callees }: FilePair): string[] {
   const files =
-    from === to ? `within ${inlineCode(from)}` : `${inlineCode(from)} → ${inlineCode(to)}`
+    from === to ? `within ${inlineCode(from)}` : `from ${inlineCode(from)} into ${inlineCode(to)}`
   const calls = [...callees].map(
-    ([caller, names]) => `${inlineCode(caller)} → ${names.map(inlineCode).join(", ")}`,
+    ([caller, names]) =>
+      `${inlineCode(caller)} ${VIA_VERB[via]} ${names.map(inlineCode).join(", ")}`,
   )
-  const heading = `- ${files} (via ${inlineCode(via)}):`
   const [only] = calls
-  if (only !== undefined && calls.length === 1) return [`${heading} ${only}`]
-  return [heading, ...calls.map((call) => `  - ${call}`)]
+  if (only !== undefined && calls.length === 1) return [`- ${files}: ${only}`]
+  return [`- ${files}:`, ...calls.map((call) => `  - ${call}`)]
 }
 
 /** A Symbol id repeats its language on every end, and an edge inside one file writes the path twice. */
 function edge(d: Dependency): string {
   const from = symbolIdParts(d.from)
   const to = symbolIdParts(d.to)
-  const via = ` (via ${inlineCode(d.via)})`
+  const verb = VIA_VERB[d.via]
   if (from !== null && to !== null && from.file === to.file) {
-    return `${inlineCode(from.name)} → ${inlineCode(to.name)} in ${inlineCode(from.file)}${via}`
+    return `${inlineCode(from.name)} ${verb} ${inlineCode(to.name)} in ${inlineCode(from.file)}`
   }
-  return `${endpoint(d.from)} → ${endpoint(d.to)}${via}`
+  return `${endpoint(d.from)} ${verb} ${endpoint(d.to)}`
 }
 
 function endpoint(id: Dependency["from"]): string {

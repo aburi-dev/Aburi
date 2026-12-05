@@ -105,7 +105,7 @@ describe("projectDiff — the changes of test files", () => {
       "a confidence-only change",
       changed(fixture("unsure"), { confidenceChanged: true }, { confidence: "low" }),
       "**1 confidence change**",
-      "- `unsure` *(function)* ⚠ low — `src/unsure.test.ts:1` (`high` → `low`)",
+      "- `unsure` *(function)* ⚠ low — `src/unsure.test.ts:1` (was `high`, now `low`)",
     ],
     ...(["apiChanged", "confidenceChanged", "syntaxChanged"] as const).map(
       (flag): [string, SymbolChange, string, string] => [
@@ -208,11 +208,11 @@ describe("projectDiff — the Dependency edges of test code", () => {
       "- `scratch` *(function)* — `test/scratch.ts:1` (from `src/scratch.test.ts`)",
       "",
       "**2 dependencies added**",
-      "- `src/makeOrder.test.ts` → `src/order.ts` (via `call`): `makeOrder` → `total`",
-      "- `test/scratch.ts` → `src/order.ts` (via `call`): `scratch` → `total`",
+      "- from `src/makeOrder.test.ts` into `src/order.ts`: `makeOrder` calls `total`",
+      "- from `test/scratch.ts` into `src/order.ts`: `scratch` calls `total`",
       "",
       "**1 dependency removed**",
-      "- `src/scratch.test.ts` → `src/order.ts` (via `call`): `scratch` → `total`",
+      "- from `src/scratch.test.ts` into `src/order.ts`: `scratch` calls `total`",
       "",
       "</details>",
       "",
@@ -235,7 +235,7 @@ describe("projectDiff — the Dependency edges of test code", () => {
     )
     expect(sectionOf(report, HEADING)).toContain("**2 dependencies added**")
     expect(sectionOf(report, HEADING)).toContain(
-      "- `src/makeOrder.test.ts` → `src/order.ts` (via `call`): `makeOrder` → `total`, `tax`",
+      "- from `src/makeOrder.test.ts` into `src/order.ts`: `makeOrder` calls `total`, `tax`",
     )
   })
 
@@ -258,7 +258,7 @@ describe("projectDiff — the Dependency edges of test code", () => {
       "<details>",
       "<summary>1 edge</summary>",
       "",
-      "- `src/checkout.ts` → `src/order.ts` (via `call`): `checkout` → `total`",
+      "- from `src/checkout.ts` into `src/order.ts`: `checkout` calls `total`",
       "",
       "</details>",
       "",

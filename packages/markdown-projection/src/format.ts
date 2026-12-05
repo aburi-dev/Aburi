@@ -35,14 +35,14 @@ export function fitsInline(value: string): boolean {
 
 export const LINE_ENDING: RegExp = /\r\n|\r|\n/
 
-export function fencedBlock(source: string, indent = ""): string {
+export function fencedBlock(source: string, indent = "", info = ""): string {
   const fence = "`".repeat(Math.max(MIN_BLOCK_FENCE, longestBacktickRun(source) + 1))
   // A blank line stays empty: indenting it would write trailing whitespace a linter reports.
   const body = source
     .split(new RegExp(LINE_ENDING, "g"))
     .map((line) => (line === "" ? "" : `${indent}${line}`))
     .join("\n")
-  return `${indent}${fence}\n${body}\n${indent}${fence}`
+  return `${indent}${fence}${info}\n${body}\n${indent}${fence}`
 }
 
 /** CommonMark's own minimum; `fencedBlock` only ever goes above it. */
@@ -207,7 +207,7 @@ export function signatureLine(signature: Signature | null | undefined): string |
   if (signature === null || signature === undefined) return null
   const inputs = signature.inputs.map(formatInput).join(", ")
   // An empty list means nothing was written or inferred, which is not `void`.
-  const outputs = signature.outputs.length > 0 ? ` → ${signature.outputs.join(" | ")}` : ""
+  const outputs = signature.outputs.length > 0 ? `: ${signature.outputs.join(" | ")}` : ""
   const throwsPart = signature.throws.length > 0 ? ` throws ${joinCode(signature.throws)}` : ""
   const asyncBadge = signature.async ? " ⚡async" : ""
   const genBadge = signature.generator ? " *generator*" : ""
@@ -249,14 +249,14 @@ export function ruleRow(rule: Rule): string[] {
 }
 
 /** A rule row's parts, each already rendered, so a diff's delta row can set a base value beside one. */
-export interface RuleRowParts {
+interface RuleRowParts {
   readonly type: string
   readonly payload: string | null
   readonly loopKind: string | null
   readonly line: number
 }
 
-export function ruleRowText(parts: RuleRowParts): string {
+function ruleRowText(parts: RuleRowParts): string {
   const payload = parts.payload === null ? "" : `: ${parts.payload}`
   const loopKind = parts.loopKind === null ? "" : ` (${parts.loopKind})`
   return `${parts.type}${payload}${loopKind} (L${parts.line})`
@@ -331,7 +331,7 @@ export function compareEffectIdentity(a: Effect, b: Effect): number {
 }
 
 /** An effect row's parts, each already rendered, so a diff's delta row can set a base value beside one. */
-export interface EffectRowParts {
+interface EffectRowParts {
   readonly id: string
   readonly target: string
   readonly origin: string
@@ -339,12 +339,12 @@ export interface EffectRowParts {
   readonly badge: string
 }
 
-export function effectRowText(parts: EffectRowParts): string {
+function effectRowText(parts: EffectRowParts): string {
   const plugin = parts.plugin === null ? "" : ` [${parts.plugin}]`
   return `${parts.id}: ${parts.target} ${parts.origin}${plugin}${parts.badge}`
 }
 
-export function effectOrigin(eff: {
+function effectOrigin(eff: {
   readonly line?: number | undefined
   readonly propagated?: boolean | undefined
   readonly derivedFrom?: readonly string[] | undefined
@@ -445,7 +445,7 @@ export function isSymbolIdEndpoint(endpoint: DependencyEndpoint): boolean {
 }
 
 export function symbolIdParts(
-  endpoint: DependencyEndpoint,
+  endpoint: string,
 ): { readonly file: string; readonly name: string } | null {
   const match = SYMBOL_ID_PATTERN.exec(endpoint)
   if (match === null) return null

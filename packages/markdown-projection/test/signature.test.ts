@@ -36,20 +36,20 @@ describe("signatureLine", () => {
           { name: "ids", type: "string[]", rest: true },
         ],
       },
-      "`(a?: string, ...ids: string[]) → void`",
+      "`(a?: string, ...ids: string[]): void`",
     ],
     ["no outputs as nothing after the inputs, not as void", { outputs: [] }, "`()`"],
-    ["several outputs as a union", { outputs: ["A", "B"] }, "`() → A | B`"],
-    ["type parameters ahead of the inputs", { typeParameters: ["T", "U"] }, "`<T,U>() → void`"],
+    ["several outputs as a union", { outputs: ["A", "B"] }, "`(): A | B`"],
+    ["type parameters ahead of the inputs", { typeParameters: ["T", "U"] }, "`<T,U>(): void`"],
     [
       "what it throws after the code span, each type in a span of its own",
       { throws: ["NotFound", "Denied"] },
-      "`() → void` throws `NotFound`, `Denied`",
+      "`(): void` throws `NotFound`, `Denied`",
     ],
     [
       "async and generator as badges",
       { async: true, generator: true },
-      "`() → void` ⚡async *generator*",
+      "`(): void` ⚡async *generator*",
     ],
   ])("writes %s", (_, overrides, line) => {
     expect(signatureLine(sig(overrides))).toBe(line)

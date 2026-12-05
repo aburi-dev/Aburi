@@ -60,6 +60,7 @@ describe("projectDiff — section order", () => {
       }),
     )
     expect(headings(md)).toEqual([
+      "## 📋 Overview",
       "## ⚠ API changes",
       "## 🔧 Logic changes",
       "## 🧵 Slice View",
@@ -149,7 +150,7 @@ describe("projectDiff — folded sections", () => {
       "<details>",
       "<summary>2 moved (no semantic change)</summary>",
       "",
-      "- `MovedA`, `MovedB`: `src/old.ts` → `src/new.ts` (`git-rename`)",
+      "- `MovedA`, `MovedB`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
       "",
       "</details>",
       "",
@@ -171,9 +172,9 @@ describe("projectDiff — folded sections", () => {
       "## 🔀 Moved",
     )
     expect(section.filter((line) => line.startsWith("- "))).toEqual([
-      "- `Gone`: `src/old.ts` → `src/far.ts` (`git-rename`)",
-      "- `Before` in `src/old.ts` → `After` in `src/new.ts` (`logic-fingerprint`)",
-      "- `MovedA`, `MovedB`: `src/old.ts` → `src/new.ts` (`git-rename`)",
+      "- `Gone`: from `src/old.ts` to `src/far.ts` (`git-rename`)",
+      "- from `Before` in `src/old.ts` to `After` in `src/new.ts` (`logic-fingerprint`)",
+      "- `MovedA`, `MovedB`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
     ])
   })
 
@@ -227,7 +228,7 @@ describe("projectDiff — folded sections", () => {
       projectChanges([movedChanged(before, after, { logicChanged: true })]),
       "## 🔀 Moved + Changed",
     )
-    expect(section).toContain("**Delta**:")
+    expect(section).toContain("```diff")
     expect(section).not.toContain("<details>")
   })
 })

@@ -99,7 +99,7 @@ describe("projectDiff — the Not compared section", () => {
         baseReason: "over-size",
         headReason: "over-size",
       },
-      "- `src/big.ts` → `src/billing.ts` — over-size on both",
+      "- `src/billing.ts` (renamed from `src/big.ts`) — over-size on both",
     ],
   ])("names %s", (_, file, row) => {
     expect(sectionOf(notCompared(file), "## 🚫 Not compared")).toEqual([

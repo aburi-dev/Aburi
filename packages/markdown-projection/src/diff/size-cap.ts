@@ -6,6 +6,8 @@ export interface Section {
   readonly short?: readonly string[]
   /** The rows of the names-only form, which a section too long for it lists as many of as fit. */
   readonly names?: { readonly heading: string; readonly rows: readonly string[] }
+  /** Left out of any report the size cap changes: it restates the sections below it. */
+  readonly yieldsFirst?: boolean
 }
 
 export type Shown =
@@ -37,6 +39,11 @@ export function plainSection(
     ...(short === undefined || byteLength(short) >= byteLength(lines) ? {} : { short }),
     ...(namesOnly === undefined ? {} : { names: { heading, rows: namesOnly } }),
   }
+}
+
+export function yieldingSection(heading: string, body: readonly string[]): Section | null {
+  const section = plainSection(heading, body)
+  return section === null ? null : { ...section, yieldsFirst: true }
 }
 
 function cutLines(names: NonNullable<Section["names"]>, count: number): string[] {
@@ -103,10 +110,15 @@ export function assemble(
 
   const whole = sections.map((section) => ({ section, shown: FULL }))
   if (size(whole) <= maxBytes) return render(whole, false)
-  const arrangement = arrangeWithin(sections, size, maxBytes)
+  // A section that restates the others goes as soon as anything must, before any other shrinks,
+  // and the note does not name it: what it held is in the sections it restates.
+  const rest = sections.filter((section) => section.yieldsFirst !== true)
+  const restWhole = rest.map((section) => ({ section, shown: FULL }))
+  if (size(restWhole) <= maxBytes) return render(restWhole, false)
+  const arrangement = arrangeWithin(rest, size, maxBytes)
   if (size(arrangement) <= maxBytes) return render(cutIntoRoom(arrangement, size, maxBytes), false)
   return render(
-    sections.map((section) => ({ section, shown: OMITTED })),
+    rest.map((section) => ({ section, shown: OMITTED })),
     true,
   )
 }

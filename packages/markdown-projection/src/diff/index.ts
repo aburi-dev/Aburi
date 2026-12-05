@@ -9,6 +9,7 @@ import {
 import { counted, inlineCode } from "../format"
 import { renderComponentChanges } from "./component-changes"
 import { renderDependencyChanges } from "./dependency-changes"
+import { calleeNotesOf } from "./diff-block"
 import {
   renderAdded,
   renderChangedList,
@@ -22,6 +23,7 @@ import {
 } from "./entries"
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
+import { type CallGraph, impactIndex, NO_IMPACT } from "./impact"
 import {
   indexChanged,
   indexConfidence,
@@ -31,12 +33,15 @@ import {
   indexUnknown,
 } from "./names-only"
 import { byOrigin } from "./origin"
+import { renderOverview } from "./overview"
 import { partition } from "./partition"
-import { assemble, foldedSection, plainSection, type Section } from "./size-cap"
+import { assemble, foldedSection, plainSection, type Section, yieldingSection } from "./size-cap"
 import { renderSliceView } from "./slice-view"
 import { renderTestFiles } from "./test-files"
 
 export interface ProjectDiffOptions {
+  /** The head revision's call graph; absent, no entry says who calls it. */
+  readonly head?: CallGraph
   readonly maxBytes?: number
   readonly fullReportLocation?: string
   /** The statuses whose Symbol changes the report lists; absent, every one. */
@@ -71,6 +76,9 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     }),
   ]
   const buckets = partition(shown.authored)
+  const impactOf =
+    options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
+  const context = { notes: calleeNotesOf(diff.symbols), impactOf: impactOf ?? NO_IMPACT }
   const listedAuthored = new Set(shown.authored)
   const hiddenIds = new Set(
     diff.symbols
@@ -82,24 +90,29 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     ({ members }) => members.length === 0 || members.some((id) => !hiddenIds.has(id)),
   )
   const sections = [
+    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf)),
     plainSection(
       "## ⚠ API changes",
-      renderChangedList(buckets.apiChanged),
+      renderChangedList(buckets.apiChanged, context),
       indexChanged(buckets.apiChanged),
     ),
     plainSection(
       "## 🔧 Logic changes",
-      renderChangedList(buckets.logicOnly),
+      renderChangedList(buckets.logicOnly, context),
       indexChanged(buckets.logicOnly),
     ),
     plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols)),
-    plainSection("## ➕ Added", renderAdded(buckets.added), indexSymbols(buckets.added)),
-    plainSection("## ➖ Removed", renderRemoved(buckets.removed), indexRemoved(buckets.removed)),
+    plainSection("## ➕ Added", renderAdded(buckets.added, context), indexSymbols(buckets.added)),
+    plainSection(
+      "## ➖ Removed",
+      renderRemoved(buckets.removed, context),
+      indexRemoved(buckets.removed),
+    ),
     plainSection("## ❔ Unknown", renderUnknown(buckets.unknown), indexUnknown(buckets.unknown)),
     plainSection("## 🚫 Not compared", renderNotCompared(diff.notCompared ?? [])),
     plainSection(
       "## 🔀 Moved + Changed",
-      renderMovedChanged(buckets.movedChanged),
+      renderMovedChanged(buckets.movedChanged, context),
       indexMoved(buckets.movedChanged),
     ),
     foldedSection(
@@ -116,7 +129,7 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     ),
     plainSection(
       "## 🎚 Confidence changes",
-      renderChangedList(buckets.confidenceOnly),
+      renderChangedList(buckets.confidenceOnly, context),
       indexConfidence(buckets.confidenceOnly),
     ),
     foldedSection(
@@ -136,6 +149,15 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
   ].filter((entry): entry is Section => entry !== null)
 
   return assemble(heading, sections, maxBytes, fullReportLocation)
+}
+
+function headIdsOf(changes: readonly SymbolChange[]): Set<string> {
+  const ids = new Set<string>()
+  for (const change of changes) {
+    if (change.status === "removed") continue
+    ids.add(("symbol" in change ? change.symbol : change.after).id)
+  }
+  return ids
 }
 
 function listedChanges(
