@@ -60,7 +60,17 @@ describe("an entry's callers and entry points", () => {
     expect(entryOf(md, "## 🔧 Logic changes", handler)).toContain("**Callers**: none resolved")
   })
 
-  it("calls an entry point that is one itself so", () => {
+  it("names no entry point for a public Symbol no resolved call reaches, whose callers may be unresolved", () => {
+    const md = project([changed(exported, { logicChanged: true })])
+    expect(entryOf(md, "## 🔧 Logic changes", exported)).toEqual([
+      "### `printInvoice` *(function)*",
+      "**File**: `src/index.ts:1`",
+      "**Callers**: none resolved",
+      "",
+    ])
+  })
+
+  it("calls a boundary an entry point itself", () => {
     const md = project([changed(handler, { logicChanged: true })])
     expect(entryOf(md, "## 🔧 Logic changes", handler)).toContain("**Entry points**: itself")
   })
@@ -147,7 +157,7 @@ describe("the overview table", () => {
     expect(project(THREE.slice(0, 2))).not.toContain("## 📋 Overview")
   })
 
-  it("comes first, and is left out, unnamed, of a report the size cap changes", () => {
+  it("comes first, and is the first section a size cap leaves out, named in the note", () => {
     const md = project(THREE)
     expect(md.indexOf("## 📋 Overview")).toBeLessThan(md.indexOf("## 🔧 Logic changes"))
     const capped = projectDiff(makeDiff({ symbols: THREE }), {
@@ -156,6 +166,7 @@ describe("the overview table", () => {
     })
     expect(capped).not.toContain("## 📋 Overview")
     expect(capped).toContain("## 🔧 Logic changes")
-    expect(capped).not.toContain("> ⚠")
+    expect(capped).toContain("**1 section was omitted** to keep this report within")
+    expect(capped).toContain(": 📋 Overview.")
   })
 })

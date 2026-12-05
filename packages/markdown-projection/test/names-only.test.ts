@@ -174,7 +174,9 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
     while (headings(md).includes("## 🔀 Moved + Changed")) {
       md = projectChanges(changes, { maxBytes: bytes(md) - 1 })
     }
-    expect(noteOf(md)).toContain("Names only: ⚠ API changes. Omitted: 🔀 Moved + Changed.")
+    expect(noteOf(md)).toContain(
+      "Names only: ⚠ API changes. Omitted: 📋 Overview, 🔀 Moved + Changed.",
+    )
     for (let i = 0; i < 40; i++) {
       expect(md).toContain(`(from \`parse${pad(i)}\` in \`src/parse${pad(i)}.ts\`)`)
     }
@@ -353,9 +355,9 @@ describe("projectDiff — maxBytes over a 302-removal diff", () => {
 
   it("says which sections are short and which are gone, apart", () => {
     expect(noteOf(projectDiff(diff, { maxBytes: COMMENT_BUDGET }))).toBe(
-      "> ⚠ **5 sections list names only** and **1 section was omitted** to keep this report within 65507 bytes. " +
+      "> ⚠ **5 sections list names only** and **2 sections were omitted** to keep this report within 65507 bytes. " +
         "Names only: ⚠ API changes, 🔧 Logic changes, ➕ Added, ➖ Removed, 🔀 Moved + Changed. " +
-        "Omitted: 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.",
+        "Omitted: 📋 Overview, 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.",
     )
   })
 
@@ -368,10 +370,10 @@ describe("projectDiff — maxBytes over a 302-removal diff", () => {
       "## 🔀 Moved + Changed",
     ])
     expect(noteOf(md)).toBe(
-      "> ⚠ **2 sections list names only**, **1 section was cut short** and **4 sections were omitted** to keep this report within 12000 bytes. " +
+      "> ⚠ **2 sections list names only**, **1 section was cut short** and **5 sections were omitted** to keep this report within 12000 bytes. " +
         "Names only: ⚠ API changes, 🔀 Moved + Changed. " +
         "Cut short: 🔧 Logic changes. " +
-        "Omitted: ➕ Added, ➖ Removed, 🔀 Moved, 🎨 Syntax-only changes. " +
+        "Omitted: 📋 Overview, ➕ Added, ➖ Removed, 🔀 Moved, 🎨 Syntax-only changes. " +
         "The full report is the same diff rendered without a size cap.",
     )
   })

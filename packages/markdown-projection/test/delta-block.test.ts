@@ -249,3 +249,23 @@ describe("an added or removed Symbol, as a diff block", () => {
     ])
   })
 })
+
+describe("an unknown Symbol, which is no change to sign", () => {
+  it("keeps the Symbol block, its calls on one line, each target once", () => {
+    const symbol = makeSymbol({
+      id: "ts:src/a.ts#handle",
+      name: "handle",
+      calls: [
+        call({ target: "save", line: 7 }),
+        call({ target: "log", line: 3 }),
+        call({ target: "log", line: 9 }),
+      ],
+    })
+    const section = sectionOf(
+      projectChanges([{ status: "unknown", symbol, absentFrom: "head", reason: "parse-failed" }]),
+      "## ❔ Unknown",
+    )
+    expect(section).toContain("**Calls**: `log` ×2, `save`")
+    expect(section.join("\n")).not.toContain("```diff")
+  })
+})

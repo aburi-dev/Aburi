@@ -80,7 +80,7 @@ describe("projectDiff — maxBytes", () => {
       "## 🎨 Syntax-only changes",
     ])
     expect(noteOf(md)).toBe(
-      "> ⚠ **1 section was cut short** to keep this report within 2000 bytes: ➕ Added. The full report is the same diff rendered without a size cap.",
+      "> ⚠ **1 section was cut short** and **1 section was omitted** to keep this report within 2000 bytes. Cut short: ➕ Added. Omitted: 📋 Overview. The full report is the same diff rendered without a size cap.",
     )
   })
 
@@ -155,9 +155,9 @@ describe("projectDiff — maxBytes at a budget nothing fits", () => {
   })
 
   it("names every section it dropped, in the order the document would have shown them", () => {
-    expect(noteOf(md)).toContain("**7 sections were omitted**")
+    expect(noteOf(md)).toContain("**8 sections were omitted**")
     expect(noteOf(md)).toContain(
-      ": ⚠ API changes, 🔧 Logic changes, ➕ Added, 🔀 Moved, 💧 Dropped changes, 🎚 Confidence changes, 🎨 Syntax-only changes.",
+      ": 📋 Overview, ⚠ API changes, 🔧 Logic changes, ➕ Added, 🔀 Moved, 💧 Dropped changes, 🎚 Confidence changes, 🎨 Syntax-only changes.",
     )
     expect(noteOf(md)).not.toContain("names only")
   })

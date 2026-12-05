@@ -13,7 +13,7 @@ export interface Impact {
   readonly files: number
   readonly changedHere: number
   readonly tests: number
-  /** The entry points the callers lead up to, boundaries first; empty when it is one itself. */
+  /** The entry points the callers lead up to, boundaries first; empty when it is a boundary. */
   readonly entryPoints: readonly string[]
   readonly itself: boolean
 }
@@ -47,17 +47,29 @@ export function impactIndex(graph: CallGraph, changedHere: ReadonlySet<string>):
     )
   }
 
+  // An entry is read for the overview and for each section that lists it, so each walk runs once.
+  const known = new Map<string, Impact>()
   return (symbol) => {
+    const cached = known.get(symbol.id)
+    if (cached !== undefined) return cached
+    const impact = impactOn(symbol)
+    known.set(symbol.id, impact)
+    return impact
+  }
+
+  function impactOn(symbol: IRSymbol): Impact {
     const all = [...(callersOf.get(symbol.id) ?? [])]
     const callers = all.filter((id) => !isTest(id))
-    const itself = isEntry(symbol.id)
+    // Only a boundary is an entry point by what it is; a Symbol with no resolved caller may have
+    // callers the scan could not resolve.
+    const symbolIsBoundary = isBoundary(symbol)
     return {
       callers: callers.length,
       files: new Set(callers.map((id) => byId.get(id)?.source.file ?? id)).size,
       changedHere: callers.filter((id) => changedHere.has(id)).length,
       tests: all.length - callers.length,
-      entryPoints: itself ? [] : entryPointsAbove(symbol.id),
-      itself,
+      entryPoints: symbolIsBoundary ? [] : entryPointsAbove(symbol.id),
+      itself: symbolIsBoundary,
     }
   }
 

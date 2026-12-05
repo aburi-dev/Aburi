@@ -627,7 +627,7 @@ the head's call graph the two columns are left out of the table.
 Added and removed Symbols have no row: their sections are lists already, and a new Symbol's
 callers are new too. A table of one or two rows says nothing the headings below it do not, so the
 section is written only for three rows or more. It restates the sections below it, so a report the
-size cap changes leaves it out, and the note does not name it (§6.4).
+size cap changes leaves it out before any other section shrinks, and the note names it (§6.4).
 
 #### ⚠ API changes
 
@@ -753,11 +753,12 @@ resolves about a third), so the count is a lower bound: a Symbol with no resolve
 `**Callers**: none resolved`, never that nothing calls it.
 
 The entry points are where the callers lead: walking up the callers, test files left out, each
-Symbol that is a boundary (a boundary decorator, or a `framework:` extKind) or that nothing calls
-and is `public`. The walk stops at a boundary, which is where a request comes in, and walks no
+Symbol that is a boundary (a boundary decorator, or a `framework:` extKind), or a `public` one no
+resolved call reaches. The walk stops at a boundary, which is where a request comes in, and walks no
 more than 10,000 Symbols. Boundaries come first, then the others, each by id; three are named and
-the rest counted. A Symbol that is an entry point itself reads `**Entry points**: itself`, and one
-whose walk finds none has no Entry points line.
+the rest counted. A boundary reads `**Entry points**: itself`. Any other Symbol is never its own
+entry point, even a `public` one no resolved call reaches, as the calls to it may be ones the scan
+could not resolve; one whose walk finds none has no Entry points line.
 
 Added and removed Symbols get neither line: a new Symbol's callers are new as well, which the Slice
 View draws, and a removed one is not in the head. Without the call graph neither line is written.
@@ -1140,9 +1141,10 @@ _Names and locations of the first <k> of 1200 entries: the rest did not fit with
 - … and <1200 − k> more
 ```
 
-A document that fits whole is emitted as it is. Otherwise the Overview is left out first, and the
-note does not name it: its rows are the entries of the sections below, which the note accounts for,
-and a reader who misses the table misses no change. A document that fits without it is emitted so.
+A document that fits whole is emitted as it is. Otherwise the Overview is left out first, before
+any other section shrinks, and the note names it as it names any section it omits: its rows are the
+entries of the sections below, so a reader who misses the table misses no change, but one looking
+for it learns where it went. A document that fits without it is emitted so.
 Otherwise the form of each other section is decided in
 three passes and a cut, each walking the §6.1 order from the top and measuring the whole document, note
 included. The note matters: it names every section it shortens or omits, so a names-only form
@@ -1433,8 +1435,8 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17f | diff with a `moved` or `moved+changed` entry carrying `throughMembers` | The route ends ``(`name-signature` through <N> members)``, `1 member` for one, on the **Moved** line and in the folded Moved list, where the owner has a row apart from the members that moved along its route; an entry without the field ends ``(`<rationale>`)`` |
 | MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | Each Symbol-level group under `<details>` with `<summary>N edges</summary>`, one group per file pair and `via`: the earlier file's row first, then ``within `<file>`:`` with ``  - `a` calls `b`, `c` `` and ``  - `d` calls `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, ``from `<file>` into `<other>`: `a` extends `e` ``; the Component edge last, `` `billing` imports `b` in `<file>` ``; no Symbol id and no arrow appears. The Test files fold writes its edges in the same rows under a count of edges |
 | MP28 | diff with a changed Symbol whose delta adds `helper`, a function the diff added, `audit`, whose logic it changed, `log` on two lines and `Map`, all but the first two unresolved, and removes `legacy`; an added and a removed Symbol calling `find` on two lines | `- calls legacy  # unresolved`, `+ call helper  # new function`, `+ call audit  # logic and syntax changed`, `+ calls log ×2, Map  # unresolved`, with no line number; the added and removed entries' blocks end `+ calls find ×2  # unresolved` and `- calls find ×2  # unresolved`. An unknown Symbol's entry keeps a `**Calls**:` line, each target once, and the component page lists each target with its lines |
-| MP29 | diff entry of a changed Symbol, with the head's call graph: two callers in two files, one in a test file, one walk up to a boundary and one to a `public` Symbol nothing calls; the same with one caller changed; a boundary with no caller; five entry points; no call graph; an added and a removed Symbol | `**Callers**: 2 in 2 files · 1 in tests` and `**Entry points**: <boundary>, <public>` under the **File** line; `· 1 changed here` before the tests; `**Callers**: none resolved` and `**Entry points**: itself`; three named `and 2 more`; neither line without the graph, nor on the added or removed entry |
-| MP30 | diff of three changed Symbols, one API, one logic, one confidence, beside an added one, with and without the call graph; the same with two; projected with a budget just under its size | `## 📋 Overview` first, one row per changed Symbol in section order with its glyph, rule, effect and call counts, callers `N (F files)` or `—`, and its first entry point `+N` or `itself`; the added Symbol has no row; the Callers and Entry points columns are left out without the graph; no table for two; under the budget the table is left out and no note names it |
+| MP29 | diff entry of a changed Symbol, with the head's call graph: two callers in two files, one in a test file, one walk up to a boundary and one to a `public` Symbol nothing calls; the same with one caller changed; a boundary with no caller; five entry points; no call graph; an added and a removed Symbol | `**Callers**: 2 in 2 files · 1 in tests` and `**Entry points**: <boundary>, <public>` under the **File** line; `· 1 changed here` before the tests; `**Callers**: none resolved` and `**Entry points**: itself` for the boundary; no Entry points line for a `public` Symbol no resolved call reaches; three named `and 2 more`; neither line without the graph, nor on the added or removed entry |
+| MP30 | diff of three changed Symbols, one API, one logic, one confidence, beside an added one, with and without the call graph; the same with two; projected with a budget just under its size | `## 📋 Overview` first, one row per changed Symbol in section order with its glyph, rule, effect and call counts, callers `N (F files)` or `—`, and its first entry point `+N` or `itself`; the added Symbol has no row; the Callers and Entry points columns are left out without the graph; no table for two; under the budget the table is left out, ahead of any other section, and the note names it |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
@@ -1519,8 +1521,8 @@ diff rather than a field of the diff, and they are left out where the graph is n
 
 On one of Aburi's own pull requests, of 113 changed and added Symbols, the report with the overview
 and the impact lines came to 57.5 KB, against 56.8 KB for the rows it replaced: the blocks and the
-grouped edges paid for the table. A report the size cap changes leaves the table out first (§6.4),
-since every row of it is an entry below.
+grouped edges paid for the table. A report the size cap changes leaves the table out first, and
+says so (§6.4), since every row of it is an entry below.
 
 ### 12.10 Dropping sections rather than truncating the string
 

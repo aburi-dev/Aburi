@@ -82,8 +82,9 @@ it, and the entry points those callers lead up to.
 ```md
 |  | Symbol | File | Rules | Effects | Calls | Callers | Entry points |
 |---|---|---|---|---|---|---|---|
-| ⚠ | `submitOrder` | `src/app/orders/actions.ts:18` | +1 |  | +1 −1 | 2 (2 files) | `POST /orders` |
-| 🔧 | `chargeCard` | `src/lib/payments.ts:7` | ~1 | +1 |  | 3 (2 files) | `submitOrder` +1 |
+| ⚠ | `submitOrder` | `src/app/orders/actions.ts:18` | ~1 | +1 | +1 −1 | 2 (2 files) | `POST` |
+| 🔧 | `chargeCard` | `src/lib/payments.ts:7` | ~1 | +1 |  | 3 (2 files) | `POST` +1 |
+| 🔧 | `recordOrder` | `src/app/orders/actions.ts:40` | +2 |  | +1 | 1 (1 file) | `POST` |
 ```
 
 Read it to decide where to start: a row with many callers or an entry point
@@ -97,7 +98,7 @@ a pull request comment leaves the table out.
 ### `submitOrder` *(function)*
 **File**: `src/app/orders/actions.ts:18`
 **Callers**: 2 in 2 files · 1 in tests
-**Entry points**: `OrdersController.create`
+**Entry points**: `POST`
 
 ```diff
 - returns    Promise<Order>
@@ -106,8 +107,8 @@ a pull request comment leaves the table out.
 - guard      !cart.items.length  L21
 + guard      cart.items.length === 0 || cart.locked  L21
 + effect     db.write prisma.receipt.create  L40 [effects-prisma]
-+ call       chargeCard  # logic changed
 - calls      legacyCharge  # unresolved
++ call       chargeCard  # logic changed
 ```
 ````
 
@@ -137,7 +138,7 @@ code apart, and how many of them this change edited too. Not every call is
 resolved, so read it as at least that many; `none resolved` does not mean
 nothing calls it. **Entry points** follows the callers up to where a request
 comes in — a route handler or another boundary — or to an exported function
-nothing in the repository calls, and names them.
+no resolved call reaches, and names them. A route handler reads `itself`.
 
 For an added or removed symbol, Aburi shows the whole thing, every line
 marked `+` or `-`:
