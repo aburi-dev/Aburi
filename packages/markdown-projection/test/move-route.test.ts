@@ -55,29 +55,29 @@ describe("a move's route in diff.md", () => {
 
   it("names both sides and their lines, not the path twice, in Moved + Changed", () => {
     expect(md).toContain(
-      "**Moved**: within `src/repo.ts`: `Repo.save` (L12) → `UserRepo.save` (L30) (`name-signature`)",
+      "**Moved**: within `src/repo.ts` from `Repo.save` (L12) to `UserRepo.save` (L30) (`name-signature`)",
     )
-    expect(md).not.toContain("`src/repo.ts` → `src/repo.ts`")
+    expect(md).not.toContain("from `src/repo.ts` to `src/repo.ts`")
   })
 
   it("names both sides and their lines in the folded Moved list, and the head name once", () => {
     expect(md).toContain(
-      "- within `src/output-file.ts`: `isADirectory` (L40) → `outputIsADirectory` (L60) " +
+      "- within `src/output-file.ts` from `isADirectory` (L40) to `outputIsADirectory` (L60) " +
         "(`logic-fingerprint`)",
     )
   })
 
   it("keeps the two paths, and the leading name, for a move between files", () => {
-    expect(md).toContain("**Moved**: `src/old.ts` → `src/new.ts` (`git-rename`)")
-    expect(md).toContain("- `slug`: `src/util.ts` → `src/text/slug.ts` (`git-rename`)")
+    expect(md).toContain("**Moved**: from `src/old.ts` to `src/new.ts` (`git-rename`)")
+    expect(md).toContain("- `slug`: from `src/util.ts` to `src/text/slug.ts` (`git-rename`)")
   })
 
   it("names each side with its file when a move between files changed its name too", () => {
     expect(md).toContain(
-      "**Moved**: `parseAmount` in `src/parse.ts` → `readAmount` in `src/amount.ts` (`logic-fingerprint`)",
+      "**Moved**: from `parseAmount` in `src/parse.ts` to `readAmount` in `src/amount.ts` (`logic-fingerprint`)",
     )
     expect(md).toContain(
-      "- `Slugger.slugify` in `src/strings.ts` → `TextSlugger.slugify` in `src/text/slug.ts` (`logic-fingerprint`)",
+      "- from `Slugger.slugify` in `src/strings.ts` to `TextSlugger.slugify` in `src/text/slug.ts` (`logic-fingerprint`)",
     )
   })
 })
@@ -109,16 +109,16 @@ describe("an owner paired on its members, in diff.md", () => {
 
   it("counts the member pairs after the rationale, in Moved + Changed", () => {
     expect(md).toContain(
-      "**Moved**: within `src/repo.ts`: `UserRepo` (L1) → `UsersRepo` (L1) (`name-signature` through 3 members)",
+      "**Moved**: within `src/repo.ts` from `UserRepo` (L1) to `UsersRepo` (L1) (`name-signature` through 3 members)",
     )
   })
 
   it("gives the owner a row apart from the members that moved along its route", () => {
     expect(md).toContain(
-      "- `Invoice`: `src/old.ts` → `src/new.ts` (`name-signature` through 1 member)",
+      "- `Invoice`: from `src/old.ts` to `src/new.ts` (`name-signature` through 1 member)",
     )
     expect(md).toContain(
-      "- `Invoice.render`: `src/old.ts` → `src/new.ts` (`logic-fingerprint+name-disambiguation`)",
+      "- `Invoice.render`: from `src/old.ts` to `src/new.ts` (`logic-fingerprint+name-disambiguation`)",
     )
   })
 })
@@ -144,11 +144,11 @@ describe("a move's route on a Slice member's row", () => {
   it("leads a moved+changed member with its route, then its axes", () => {
     const md = projectSlice(reownedInFile, acrossFiles, renamedAcrossFiles)
     expect(md).toContain(
-      "— moved: within `src/repo.ts`: `Repo.save` (L12) → `UserRepo.save` (L30); logic changed",
+      "— moved within `src/repo.ts` from `Repo.save` (L12) to `UserRepo.save` (L30); logic changed",
     )
-    expect(md).toContain("— moved: `src/old.ts` → `src/new.ts`; logic changed")
+    expect(md).toContain("— moved from `src/old.ts` to `src/new.ts`; logic changed")
     expect(md).toContain(
-      "— moved: `parseAmount` in `src/parse.ts` → `readAmount` in `src/amount.ts`; " +
+      "— moved from `parseAmount` in `src/parse.ts` to `readAmount` in `src/amount.ts`; " +
         "API and syntax changed",
     )
   })
@@ -156,11 +156,11 @@ describe("a move's route on a Slice member's row", () => {
   it("renders a pure moved member the same way, though `@aburi/diff` never lists one", () => {
     const md = projectSlice(renamedInFile, relocated, reownedAcrossFiles)
     expect(md).toContain(
-      "— moved: within `src/output-file.ts`: `isADirectory` (L40) → `outputIsADirectory` (L60)",
+      "— moved within `src/output-file.ts` from `isADirectory` (L40) to `outputIsADirectory` (L60)",
     )
-    expect(md).toContain("— moved: `src/util.ts` → `src/text/slug.ts`")
+    expect(md).toContain("— moved from `src/util.ts` to `src/text/slug.ts`")
     expect(md).toContain(
-      "— moved: `Slugger.slugify` in `src/strings.ts` → `TextSlugger.slugify` in `src/text/slug.ts`",
+      "— moved from `Slugger.slugify` in `src/strings.ts` to `TextSlugger.slugify` in `src/text/slug.ts`",
     )
   })
 })

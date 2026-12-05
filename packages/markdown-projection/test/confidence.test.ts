@@ -3,7 +3,7 @@ import type { Confidence, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { effectRow, projectComponent, projectSymbolExplain } from "../src"
 import { projectChanges, relocated } from "./fixtures"
-import { bytes } from "./markdown"
+import { bytes, withoutOverview } from "./markdown"
 
 const controller = (confidence: Confidence, i = 0): IRSymbol =>
   makeSymbol({
@@ -34,7 +34,9 @@ const views: [string, (symbol: IRSymbol) => string, (title: string) => string][]
     (symbol) => {
       const added = [symbol, ...Array.from({ length: 49 }, (_, i) => controller("high", i + 1))]
       const changes = added.map((entry) => ({ status: "added" as const, symbol: entry }))
-      return projectChanges(changes, { maxBytes: bytes(projectChanges(changes)) - 1 })
+      return projectChanges(changes, {
+        maxBytes: bytes(withoutOverview(projectChanges(changes))) - 1,
+      })
     },
     (title) => `- ${title} — \`src/x.controller.ts:1\``,
   ],
@@ -96,17 +98,17 @@ describe("diff.md reports a confidence change", () => {
     ])
 
     expect(md).toContain(
-      "## 🎚 Confidence changes\n\n### `XController0` *(class)* ⚠ medium\n**File**: `src/x.controller.ts:1`\n\n- confidence: `high` → `medium`\n",
+      "## 🎚 Confidence changes\n\n### `XController0` *(class)* ⚠ medium\n**File**: `src/x.controller.ts:1`\n\n```diff\n- confidence high\n+ confidence medium\n```\n",
     )
   })
 
-  it("shows the row, and no badge, when the machine became sure", () => {
+  it("shows both sides, and no badge, when the machine became sure", () => {
     const md = projectChanges([
       changed(controller("medium"), { confidenceChanged: true }, { confidence: "high" }),
     ])
 
     expect(md).toContain("### `XController0` *(class)*\n")
-    expect(md).toContain("- confidence: `medium` → `high`")
+    expect(md).toContain("- confidence medium\n+ confidence high")
   })
 
   it("lists a moved Symbol whose only change is confidence under both of its sections", () => {
@@ -116,7 +118,7 @@ describe("diff.md reports a confidence change", () => {
     for (const heading of ["## 🔀 Moved + Changed", "## 🎚 Confidence changes"]) {
       const section = md.slice(md.indexOf(heading))
       expect(section).toContain("### `XController0` *(class)* ⚠ medium")
-      expect(section).toContain("- confidence: `high` → `medium`")
+      expect(section).toContain("- confidence high\n+ confidence medium")
     }
   })
 

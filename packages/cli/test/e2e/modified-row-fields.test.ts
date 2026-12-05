@@ -83,8 +83,8 @@ const SOURCES = [
 
 const workspace = useScratchWorkspace("modified-row-fields")
 
-describe("e2e diff → Markdown — modified rows beside the base values the diff paired them with", () => {
-  it("sets the base loop kind, condition and confidence beside the head ones", async () => {
+describe("e2e diff to Markdown — modified elements beside the base elements the diff paired them with", () => {
+  it("sets the base loop, condition and confidence beside the head ones", async () => {
     for (const [file, source] of SOURCES) await workspace.writeSource(file, source.base)
     const base = await scanWith(workspace.root, lineup)
     for (const [file, source] of SOURCES) await workspace.writeSource(file, source.head)
@@ -93,23 +93,22 @@ describe("e2e diff → Markdown — modified rows beside the base values the dif
     const md = projectDiff(diffIRs(base.ir, head.ir))
 
     expect(md).toContain(
-      "### `drain` *(function)*\n**File**: `src/queue.ts:1`\n\n- rules modified:\n  - loop: `const item of queue` → `queue.length > 0` (`for` → `while`) (L3)\n",
+      "### `drain` *(function)*\n**File**: `src/queue.ts:1`\n\n```diff\n- loop       const item of queue (for)  L3\n+ loop       queue.length > 0 (while)  L3\n",
     )
     expect(md).toContain(
       [
-        "- rules modified:",
-        "  - guard: `!data.name` → `!data.name || data.name.length > 64` (L4)",
-        "- effects modified:",
-        "  - db.write: `prisma.user.create` (L5) [effects-prisma] ⚠ medium (was high)",
+        "- guard      !data.name  L4",
+        "+ guard      !data.name || data.name.length > 64  L4",
+        "- effect     db.write prisma.user.create  L5 [effects-prisma]",
+        "+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium",
       ].join("\n"),
     )
-    expect(md).toContain("- rules modified:\n  - guard: `a < 0` → `a <= 0` (L2)\n")
+    expect(md).toContain("- guard      a < 0  L2\n+ guard      a <= 0  L2\n")
     expect(md).toContain(
       [
-        "- rules removed:",
-        "  - loop: `n > 100` (`do`) (L4)",
-        "- rules modified:",
-        "  - loop: `const item of items` → `items.length > 0` (`for` → `while`) (L3)",
+        "- loop       n > 100 (do)  L4",
+        "- loop       const item of items (for)  L3",
+        "+ loop       items.length > 0 (while)  L3",
       ].join("\n"),
     )
   })

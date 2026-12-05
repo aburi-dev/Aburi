@@ -133,7 +133,7 @@ describe("projectDiff — maxBytes over a list cut short above a long list of wh
 
   it("says which list is names only and which was cut short", () => {
     expect(noteOf(md)).toBe(
-      `> ⚠ **1 section lists names only** and **1 section was cut short** to keep this report within ${BUDGET} bytes. Names only: 🎚 Confidence changes. Cut short: ➖ Removed. The full report is the same diff rendered without a size cap.`,
+      `> ⚠ **1 section lists names only**, **1 section was cut short** and **1 section was omitted** to keep this report within ${BUDGET} bytes. Names only: 🎚 Confidence changes. Cut short: ➖ Removed. Omitted: 📋 Overview. The full report is the same diff rendered without a size cap.`,
     )
   })
 })

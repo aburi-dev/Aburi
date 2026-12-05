@@ -6,10 +6,16 @@ import {
   type SliceId,
   type SliceRecord,
   type SymbolChange,
-  type SymbolDelta,
   type SymbolId,
 } from "@aburi/types"
-import { appendAll, compareStrings, inlineCode, ProjectionInvariantError } from "../format"
+import {
+  appendAll,
+  compareStrings,
+  inlineCode,
+  ProjectionInvariantError,
+  shortFileLabels,
+} from "../format"
+import { deltaAxisSummary, surface } from "./change-summary"
 import { fileLine, moveRoute, skippedFile } from "./entries"
 import { assertNeverChange } from "./partition"
 
@@ -254,29 +260,6 @@ function strongComponents(
   return component
 }
 
-/** The fewest trailing path segments that tell each file apart from the others listed with it. */
-function shortFileLabels(files: readonly string[]): Map<string, string> {
-  const labels = new Map<string, string>()
-  let unsettled = [...new Set(files)]
-  for (let take = 1; unsettled.length > 0; take++) {
-    const byTail = new Map<string, string[]>()
-    for (const file of unsettled) {
-      const tail = file.split("/").slice(-take).join("/")
-      const group = byTail.get(tail)
-      if (group === undefined) byTail.set(tail, [file])
-      else group.push(file)
-    }
-    unsettled = []
-    for (const [tail, group] of byTail) {
-      for (const file of group) {
-        if (group.length === 1 || tail === file) labels.set(file, tail)
-        else unsettled.push(file)
-      }
-    }
-  }
-  return labels
-}
-
 /**
  * The calls each changed Symbol makes to another, read from both revisions as the Slices were:
  * a base call is named by the head ids of the pairs at its ends. A head call's line wins over a
@@ -472,9 +455,9 @@ function renderMemberFollowup(change: SymbolChange): string {
     case "removed":
       return `removed ${surface(change.symbol)}`
     case "moved":
-      return `moved: ${moveRoute(change.before, change.after)}`
+      return `moved ${moveRoute(change.before, change.after)}`
     case "moved+changed":
-      return `moved: ${moveRoute(change.before, change.after)}; ${deltaAxisSummary(change.delta)}`
+      return `moved ${moveRoute(change.before, change.after)}; ${deltaAxisSummary(change.delta)}`
     case "changed":
       return deltaAxisSummary(change.delta)
     case "dropped-toggled":
@@ -484,30 +467,6 @@ function renderMemberFollowup(change: SymbolChange): string {
       return `unknown: the ${change.absentFrom} scan skipped ${file} (${change.reason})`
     }
   }
-}
-
-/** The kind, and the effects that make an added or removed Symbol worth a look. */
-function surface(symbol: IRSymbol): string {
-  const effects = [...new Set(symbol.effects.map((effect) => effect.id))]
-  return effects.length === 0 ? symbol.kind : `${symbol.kind} with ${effects.join(", ")}`
-}
-
-const AXES: ReadonlyArray<readonly [keyof SymbolDelta, string]> = [
-  ["apiChanged", "API"],
-  ["logicChanged", "logic"],
-  ["syntaxChanged", "syntax"],
-  ["componentChanged", "component"],
-  ["visibilityChanged", "visibility"],
-  ["confidenceChanged", "confidence"],
-]
-
-function deltaAxisSummary(delta: SymbolDelta): string {
-  const axes = AXES.filter(([flag]) => delta[flag] === true).map(([, label]) => label)
-  if (axes.length === 0) return "nothing flagged"
-  if (axes.length === 1 && axes[0] === "syntax") return "syntax only"
-  const leading = axes.slice(0, -1)
-  const last = axes[axes.length - 1]
-  return `${leading.length === 0 ? last : `${leading.join(", ")} and ${last}`} changed`
 }
 
 function indexChangesById(symbols: readonly SymbolChange[]): Map<SymbolId, SymbolChange> {

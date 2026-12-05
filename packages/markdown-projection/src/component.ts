@@ -1,6 +1,7 @@
 import type { Component, ComponentId, Dependency, Symbol as IRSymbol } from "@aburi/types"
 import {
   appendAll,
+  callTargetsInline,
   compareEffectIdentity,
   compareStrings,
   decoratorRows,
@@ -153,10 +154,13 @@ function renderSymbolsGroupedByFile(symbols: readonly IRSymbol[]): string[] {
   return lines
 }
 
-export function renderSymbolBlock(
-  symbol: IRSymbol,
-  options: { readonly fingerprint?: boolean } = {},
-): string[] {
+export interface SymbolBlockOptions {
+  readonly fingerprint?: boolean
+  /** `inline` writes the calls on the **Calls** line, each target once and without its lines. */
+  readonly calls?: "rows" | "inline"
+}
+
+export function renderSymbolBlock(symbol: IRSymbol, options: SymbolBlockOptions = {}): string[] {
   const rows: string[] = []
   let afterList = false
   const push = (row: string) => {
@@ -188,7 +192,8 @@ export function renderSymbolBlock(
     )
   }
   if (symbol.calls.length > 0) {
-    pushList("**Calls**:", groupedCallRows(symbol.calls))
+    if (options.calls === "inline") push(`**Calls**: ${callTargetsInline(symbol.calls)}`)
+    else pushList("**Calls**:", groupedCallRows(symbol.calls))
   }
   const fp = options.fingerprint === false ? null : fingerprintLine(symbol.fingerprint)
   if (fp !== null) push(fp)

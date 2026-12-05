@@ -1,5 +1,6 @@
 import {
   call,
+  changed,
   component,
   fp,
   makeDiff,
@@ -105,4 +106,17 @@ export function renamedPair(
     flags,
     "logic-fingerprint",
   )
+}
+
+/** `diff.md` for one changed `Foo`, whose `flags` describe how `before`'s arrays became `after`'s. */
+export function renderDelta(
+  flags: Partial<SymbolDelta>,
+  before: Omit<Parameters<typeof makeSymbol>[0], "id" | "name"> = {},
+  after: Partial<IRSymbol> = {},
+  others: readonly SymbolChange[] = [],
+): string {
+  return projectChanges([
+    changed(namedSymbol("Foo", before), { apiChanged: true, ...flags }, after),
+    ...others,
+  ])
 }

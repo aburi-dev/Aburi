@@ -35,14 +35,14 @@ export function fitsInline(value: string): boolean {
 
 export const LINE_ENDING: RegExp = /\r\n|\r|\n/
 
-export function fencedBlock(source: string, indent = ""): string {
+export function fencedBlock(source: string, indent = "", info = ""): string {
   const fence = "`".repeat(Math.max(MIN_BLOCK_FENCE, longestBacktickRun(source) + 1))
   // A blank line stays empty: indenting it would write trailing whitespace a linter reports.
   const body = source
     .split(new RegExp(LINE_ENDING, "g"))
     .map((line) => (line === "" ? "" : `${indent}${line}`))
     .join("\n")
-  return `${indent}${fence}\n${body}\n${indent}${fence}`
+  return `${indent}${fence}${info}\n${body}\n${indent}${fence}`
 }
 
 /** CommonMark's own minimum; `fencedBlock` only ever goes above it. */
@@ -207,7 +207,7 @@ export function signatureLine(signature: Signature | null | undefined): string |
   if (signature === null || signature === undefined) return null
   const inputs = signature.inputs.map(formatInput).join(", ")
   // An empty list means nothing was written or inferred, which is not `void`.
-  const outputs = signature.outputs.length > 0 ? ` → ${signature.outputs.join(" | ")}` : ""
+  const outputs = signature.outputs.length > 0 ? `: ${signature.outputs.join(" | ")}` : ""
   const throwsPart = signature.throws.length > 0 ? ` throws ${joinCode(signature.throws)}` : ""
   const asyncBadge = signature.async ? " ⚡async" : ""
   const genBadge = signature.generator ? " *generator*" : ""
@@ -248,15 +248,14 @@ export function ruleRow(rule: Rule): string[] {
   }
 }
 
-/** A rule row's parts, each already rendered, so a diff's delta row can set a base value beside one. */
-export interface RuleRowParts {
+interface RuleRowParts {
   readonly type: string
   readonly payload: string | null
   readonly loopKind: string | null
   readonly line: number
 }
 
-export function ruleRowText(parts: RuleRowParts): string {
+function ruleRowText(parts: RuleRowParts): string {
   const payload = parts.payload === null ? "" : `: ${parts.payload}`
   const loopKind = parts.loopKind === null ? "" : ` (${parts.loopKind})`
   return `${parts.type}${payload}${loopKind} (L${parts.line})`
@@ -330,8 +329,7 @@ export function compareEffectIdentity(a: Effect, b: Effect): number {
   return compareStrings(a.id, b.id) || compareStrings(a.target, b.target)
 }
 
-/** An effect row's parts, each already rendered, so a diff's delta row can set a base value beside one. */
-export interface EffectRowParts {
+interface EffectRowParts {
   readonly id: string
   readonly target: string
   readonly origin: string
@@ -339,12 +337,12 @@ export interface EffectRowParts {
   readonly badge: string
 }
 
-export function effectRowText(parts: EffectRowParts): string {
+function effectRowText(parts: EffectRowParts): string {
   const plugin = parts.plugin === null ? "" : ` [${parts.plugin}]`
   return `${parts.id}: ${parts.target} ${parts.origin}${plugin}${parts.badge}`
 }
 
-export function effectOrigin(eff: {
+function effectOrigin(eff: {
   readonly line?: number | undefined
   readonly propagated?: boolean | undefined
   readonly derivedFrom?: readonly string[] | undefined
@@ -361,18 +359,34 @@ export function callRowText(call: { readonly target: string; readonly line: numb
   return `${inlineCode(call.target)} (L${call.line})`
 }
 
+type CallSite = { readonly target: string; readonly line: number }
+
+/** Each target with the lines it is called on, in the order of the first. */
+function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
+  const grouped = new Map<string, number[]>()
+  for (const call of [...calls].sort((a, b) => a.line - b.line)) {
+    const lines = grouped.get(call.target) ?? []
+    lines.push(call.line)
+    grouped.set(call.target, lines)
+  }
+  return grouped
+}
+
 /** A body that logs ten times would otherwise list `log` ten times, a line apart. */
 export function groupedCallRows(calls: readonly Call[]): string[] {
-  const linesByTarget = new Map<string, Set<number>>()
-  for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const lines = linesByTarget.get(call.target) ?? new Set<number>()
-    lines.add(call.line)
-    linesByTarget.set(call.target, lines)
-  }
-  return [...linesByTarget].map(
+  return [...linesByTarget(calls)].map(
     ([target, lines]) =>
-      `- ${inlineCode(target)} (${[...lines].map((line) => `L${line}`).join(", ")})`,
+      `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => `L${line}`).join(", ")})`,
   )
+}
+
+/** A change is read beside the source diff, which has the lines; the targets are what it adds. */
+export function callTargetsInline(calls: readonly CallSite[]): string {
+  return [...linesByTarget(calls)]
+    .map(([target, lines]) =>
+      lines.length === 1 ? inlineCode(target) : `${inlineCode(target)} ×${lines.length}`,
+    )
+    .join(", ")
 }
 
 export function fingerprintLine(fp: Fingerprint): string | null {
@@ -429,7 +443,7 @@ export function isSymbolIdEndpoint(endpoint: DependencyEndpoint): boolean {
 }
 
 export function symbolIdParts(
-  endpoint: DependencyEndpoint,
+  endpoint: string,
 ): { readonly file: string; readonly name: string } | null {
   const match = SYMBOL_ID_PATTERN.exec(endpoint)
   if (match === null) return null
@@ -456,4 +470,27 @@ export function formatInput(input: {
   const name = `${input.rest === true ? "..." : ""}${input.name}${input.optional === true ? "?" : ""}`
   const head = prefix.length === 0 ? name : `${prefix.join(" ")} ${name}`
   return input.type === "" ? head : `${head}: ${input.type}`
+}
+
+/** The fewest trailing path segments that tell each file apart from the others listed with it. */
+export function shortFileLabels(files: readonly string[]): Map<string, string> {
+  const labels = new Map<string, string>()
+  let unsettled = [...new Set(files)]
+  for (let take = 1; unsettled.length > 0; take++) {
+    const byTail = new Map<string, string[]>()
+    for (const file of unsettled) {
+      const tail = file.split("/").slice(-take).join("/")
+      const group = byTail.get(tail)
+      if (group === undefined) byTail.set(tail, [file])
+      else group.push(file)
+    }
+    unsettled = []
+    for (const [tail, group] of byTail) {
+      for (const file of group) {
+        if (group.length === 1 || tail === file) labels.set(file, tail)
+        else unsettled.push(file)
+      }
+    }
+  }
+  return labels
 }

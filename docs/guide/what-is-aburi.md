@@ -28,7 +28,7 @@ the effects they perform.
 
 ## What the report looks like
 
-```md
+````md
 # Aburi diff: `main`..`HEAD`
 
 **Summary**: +2 added · -1 removed · ~3 changed · 1 moved · 0 moved+changed
@@ -37,20 +37,27 @@ the effects they perform.
 
 ### `submitOrder` *(function)*
 **File**: `src/app/orders/actions.ts:18`
+**Callers**: 2 in 2 files
+**Entry points**: `POST`
 
-- signature.outputs: `Promise<Order>` → `Promise<OrderWithReceipt>`
-- signature.throws added: `PaymentDeclined`
+```diff
+- returns    Promise<Order>
++ returns    Promise<OrderWithReceipt>
++ throws     PaymentDeclined
+```
 
 ## 🔧 Logic changes
 
 ### `POST` *(function)*
 **File**: `src/app/api/orders/route.ts:9`
+**Callers**: none resolved
+**Entry points**: itself
 
-- rules removed:
-  - guard: `session.user.role !== 'admin'` (L14)
-- effects added:
-  - db.write: `prisma.auditLog.create` (L31) [effects-prisma]
+```diff
+- guard      session.user.role !== 'admin'  L14
++ effect     db.write prisma.auditLog.create  L31 [effects-prisma]
 ```
+````
 
 That deleted guard is a single red line somewhere in the raw diff. Aburi gives
 it a heading.

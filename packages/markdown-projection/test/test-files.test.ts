@@ -105,7 +105,7 @@ describe("projectDiff — the changes of test files", () => {
       "a confidence-only change",
       changed(fixture("unsure"), { confidenceChanged: true }, { confidence: "low" }),
       "**1 confidence change**",
-      "- `unsure` *(function)* ⚠ low — `src/unsure.test.ts:1` (`high` → `low`)",
+      "- `unsure` *(function)* ⚠ low — `src/unsure.test.ts:1` (was `high`, now `low`)",
     ],
     ...(["apiChanged", "confidenceChanged", "syntaxChanged"] as const).map(
       (flag): [string, SymbolChange, string, string] => [
@@ -208,15 +208,35 @@ describe("projectDiff — the Dependency edges of test code", () => {
       "- `scratch` *(function)* — `test/scratch.ts:1` (from `src/scratch.test.ts`)",
       "",
       "**2 dependencies added**",
-      "- `makeOrder` in `src/makeOrder.test.ts` → `total` in `src/order.ts` (via `call`)",
-      "- `scratch` in `test/scratch.ts` → `total` in `src/order.ts` (via `call`)",
+      "- from `src/makeOrder.test.ts` into `src/order.ts`: `makeOrder` calls `total`",
+      "- from `test/scratch.ts` into `src/order.ts`: `scratch` calls `total`",
       "",
       "**1 dependency removed**",
-      "- `scratch` in `src/scratch.test.ts` → `total` in `src/order.ts` (via `call`)",
+      "- from `src/scratch.test.ts` into `src/order.ts`: `scratch` calls `total`",
       "",
       "</details>",
       "",
     ])
+  })
+
+  it("count edges, not the rows that group them by file", () => {
+    const makeOrder = fixture("makeOrder")
+    const report = projectDiff(
+      makeDiff({
+        symbols: [{ status: "added", symbol: makeOrder }],
+        dependencies: {
+          added: [
+            dependency({ from: makeOrder.id, to: total, via: "call" }),
+            dependency({ from: makeOrder.id, to: "ts:src/order.ts#tax", via: "call" }),
+          ],
+          removed: [],
+        },
+      }),
+    )
+    expect(sectionOf(report, HEADING)).toContain("**2 dependencies added**")
+    expect(sectionOf(report, HEADING)).toContain(
+      "- from `src/makeOrder.test.ts` into `src/order.ts`: `makeOrder` calls `total`, `tax`",
+    )
   })
 
   it("stay in the Dependency section when the caller is production code", () => {
@@ -234,7 +254,13 @@ describe("projectDiff — the Dependency edges of test code", () => {
       "## 🔗 Dependency changes",
       "",
       "### Symbol-level added",
-      "- `checkout` in `src/checkout.ts` → `total` in `src/order.ts` (via `call`)",
+      "",
+      "<details>",
+      "<summary>1 edge</summary>",
+      "",
+      "- from `src/checkout.ts` into `src/order.ts`: `checkout` calls `total`",
+      "",
+      "</details>",
       "",
     ])
   })

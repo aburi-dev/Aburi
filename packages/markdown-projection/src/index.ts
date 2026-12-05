@@ -4,12 +4,14 @@ export {
   type ProjectComponentInput,
   projectComponent,
   renderSymbolBlock,
+  type SymbolBlockOptions,
 } from "./component"
 export {
   type ProjectDiffOptions,
   projectDiff,
   projectDiffSummaryLine,
 } from "./diff"
+export type { CallGraph } from "./diff/impact"
 export { type ProjectSymbolExplainContext, projectSymbolExplain } from "./explain"
 export {
   type DroppedToggledBreakdown,

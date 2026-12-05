@@ -64,7 +64,7 @@ resolver calls `prisma.user.create(…)` carries `db.write`.
 A procedure or base procedure also names its middleware, which `@aburi/core`
 writes to the Symbol's `middleware` and the logic fingerprint reads, so a
 procedure that loses `.use(isAuthed)` is a logic change the report names
-(`- middleware removed: isAuthed`) rather than a reformat, and two `.use` calls
+(`- middleware isAuthed`) rather than a reformat, and two `.use` calls
 swapped are one with `reordered: true`. The names are, in the order they run,
 the base procedure the chain starts from, what each `.use(…)` on the
 declaration's own chain is handed, and the builder each `.concat(…)` joins:
@@ -113,7 +113,7 @@ protectedProcedure.use(isAdmin).mutation(fn) })` names
 `delete:protectedProcedure`, `delete:isAdmin` and `list:publicProcedure`, and
 calls `protectedProcedure`, `isAdmin` and `publicProcedure`. Switching `delete`
 to `publicProcedure` is then a logic change to the router
-(`- middleware removed: delete:protectedProcedure`). The entries follow the
+(`- middleware delete:protectedProcedure`). The entries follow the
 paths rather than the order the keys are written in, since tRPC serves a
 procedure by its path, so swapping two keys is no logic change.
 

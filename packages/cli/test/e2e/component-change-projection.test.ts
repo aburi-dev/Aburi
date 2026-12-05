@@ -18,7 +18,7 @@ function billing(overrides: { name?: string; description?: string | null } = {})
   })
 }
 
-describe("component change: diff → Markdown", () => {
+describe("component change: diff to Markdown", () => {
   it("carries a rename from buildDiff through to a rendered row", () => {
     const diff = diffIRs(billing(), billing({ name: "Billing & Invoicing" }))
 
@@ -30,13 +30,13 @@ describe("component change: diff → Markdown", () => {
     })
     const md = projectDiff(diff)
     expect(md).toContain("## 🧱 Component changes")
-    expect(md).toContain("- `billing`: name (`Billing` → `Billing & Invoicing`)")
+    expect(md).toContain("- `billing`: name (was `Billing`, now `Billing & Invoicing`)")
   })
 
   it("carries a description edit through, spelling an absent one `none`", () => {
     const md = projectDiff(diffIRs(billing(), billing({ description: "Settlement and payouts" })))
 
-    expect(md).toContain("- `billing`: description (none → `Settlement and payouts`)")
+    expect(md).toContain("- `billing`: description (was none, now `Settlement and payouts`)")
   })
 
   it("leaves an untouched component out of the report entirely", () => {

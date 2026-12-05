@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest"
 import { none, projectChanges, renamedPair, signature } from "./fixtures"
 
 const f = makeSymbol({ id: "ts:src/a.ts#f", name: "f" })
-const note = (side: string) => `- ${side} fingerprint changed; no field-level detail was recorded`
+const note = (side: string) => `  ${side} fingerprint changed; no field-level detail was recorded`
 
 const AXES = [
   ["api", "apiChanged", "API"],
@@ -24,7 +24,7 @@ const AXES = [
 
 type Axis = (typeof AXES)[number][0]
 
-/** A change whose delta body holds `row`, under the fingerprint flags it is handed. */
+/** A change whose delta block holds `row`, under the fingerprint flags it is handed. */
 type RowCase = readonly [
   label: string,
   change: (flags: Partial<SymbolDelta>) => SymbolChange,
@@ -57,26 +57,26 @@ const ROWS: readonly RowCase[] = [
   [
     "a name whose last segment changed",
     (flags) => renamedPair("parseAmount", "src/a.ts", "readAmount", "src/a.ts", flags),
-    "- name: `parseAmount` → `readAmount`",
+    "- name       parseAmount\n+ name       readAmount",
     ["api"],
   ],
   [
     "a name whose owner alone changed",
     (flags) => renamedPair("Repo.save", "src/a.ts", "UserRepo.save", "src/a.ts", flags),
-    "- name: `Repo.save` → `UserRepo.save`",
+    "- name       Repo.save\n+ name       UserRepo.save",
     [],
   ],
   [
     "a kind",
     (flags) => changed(f, flags, { kind: "class" }),
-    "- kind: `function` → `class`",
+    "- kind       function\n+ kind       class",
     ["api", "syntax"],
   ],
   [
     "an extKind",
     (flags) =>
       changed(makeSymbol({ ...f, extKind: "framework:react:component" }), flags, { extKind: null }),
-    "- extKind: `framework:react:component` → none",
+    "- extKind    framework:react:component\n",
     ["api"],
   ],
   [
@@ -92,7 +92,7 @@ const ROWS: readonly RowCase[] = [
         },
         { signature: sig({ outputs: ["number"] }) },
       ),
-    "- signature.outputs: `string` → `number`",
+    "- returns    string\n+ returns    number",
     ["api"],
   ],
   [
@@ -106,7 +106,7 @@ const ROWS: readonly RowCase[] = [
         },
         { signature: sig({ throws: ["RangeError"] }) },
       ),
-    "- signature.throws added: `RangeError`",
+    "+ throws     RangeError",
     ["api"],
   ],
   [
@@ -119,7 +119,7 @@ const ROWS: readonly RowCase[] = [
         { signature: sig({ inputs: [limit] }) },
       )
     },
-    "- signature.inputs added: `limit: number`",
+    "+ param      limit: number",
     ["api", "syntax"],
   ],
   [
@@ -130,7 +130,7 @@ const ROWS: readonly RowCase[] = [
         { ...flags, signature: signature({ asyncChanged: true }) },
         { signature: sig({ async: true }) },
       ),
-    "- signature.async: false → true",
+    "+ async\n",
     ["api"],
   ],
   [
@@ -141,7 +141,7 @@ const ROWS: readonly RowCase[] = [
         { ...flags, signature: signature({ generatorChanged: true }) },
         { signature: sig({ generator: true }) },
       ),
-    "- signature.generator: false → true",
+    "+ generator\n",
     ["api"],
   ],
   [
@@ -152,7 +152,7 @@ const ROWS: readonly RowCase[] = [
         { ...flags, signature: signature({ typeParametersChanged: true }) },
         { signature: sig({ typeParameters: ["T"] }) },
       ),
-    "- signature.typeParameters: none → `<T>`",
+    "+ generics   <T>",
     ["api"],
   ],
   [
@@ -165,13 +165,13 @@ const ROWS: readonly RowCase[] = [
         { decorators: [guard] },
       )
     },
-    "- decorator added: `@UseGuards(A)`",
+    "+ decorator  @UseGuards(A)",
     ["api"],
   ],
   [
     "an export name",
     (flags) => changed(f, { ...flags, exportedAs: { ...none(), added: ["DELETE"] } }),
-    "- export name added: `DELETE`",
+    "+ export     DELETE",
     ["api"],
   ],
   [
@@ -182,7 +182,7 @@ const ROWS: readonly RowCase[] = [
         { ...flags, middleware: { added: ["requireAdmin"], removed: [], reordered: false } },
         { middleware: ["requireAdmin"] },
       ),
-    "- middleware added: `requireAdmin`",
+    "+ middleware requireAdmin",
     ["logic", "syntax"],
   ],
   [
@@ -191,7 +191,7 @@ const ROWS: readonly RowCase[] = [
       const guard = rule({ type: "try", line: 2 })
       return changed(f, { ...flags, rules: { ...none(), added: [guard] } }, { rules: [guard] })
     },
-    "  - try (L2)",
+    "+ try  L2",
     ["logic", "syntax"],
   ],
   [
@@ -200,7 +200,7 @@ const ROWS: readonly RowCase[] = [
       const payment = effect({ ...PAYMENT, line: 2 })
       return effectsChange([], [payment], { added: [payment] }, flags)
     },
-    "- effects added:",
+    "+ effect     db.write prisma.payment.create  L2",
     ["logic", "syntax"],
   ],
   [
@@ -209,7 +209,7 @@ const ROWS: readonly RowCase[] = [
       const payment = effect({ ...PAYMENT, ...fromCallee })
       return effectsChange([], [payment], { added: [payment] }, flags)
     },
-    "- effects added:",
+    "+ effect     db.write prisma.payment.create  via charge",
     ["logic"],
   ],
   [
@@ -219,7 +219,7 @@ const ROWS: readonly RowCase[] = [
       const payment = effect({ ...PAYMENT, ...fromCallee })
       return effectsChange([own], [own, payment], { added: [payment] }, flags)
     },
-    "- effects added:",
+    "+ effect     db.write prisma.payment.create  via charge",
     [],
   ],
   [
@@ -233,7 +233,7 @@ const ROWS: readonly RowCase[] = [
         flags,
       )
     },
-    "- effects modified:",
+    "+ effect     db.write prisma.payment.create  L2 [effects-prisma] ⚠ medium",
     [],
   ],
   [
@@ -245,7 +245,7 @@ const ROWS: readonly RowCase[] = [
       ]
       return effectsChange([was], [now], { added: [now], removed: [was] }, flags)
     },
-    "- effects added:",
+    "+ effect     db.read prisma.payment.create  L2",
     [],
   ],
   [
@@ -259,7 +259,7 @@ const ROWS: readonly RowCase[] = [
         effectsReordered: true,
       })
     },
-    "- effects reordered:",
+    "  # order",
     ["logic", "syntax"],
   ],
   [
@@ -268,7 +268,7 @@ const ROWS: readonly RowCase[] = [
       const audit = call({ target: "audit", line: 2 })
       return changed(f, { ...flags, calls: { ...none(), added: [audit] } }, { calls: [audit] })
     },
-    "  - `audit` (L2)",
+    "+ calls      audit  # unresolved",
     ["syntax"],
   ],
   [
@@ -281,30 +281,30 @@ const ROWS: readonly RowCase[] = [
         { calls: [audit] },
       )
     },
-    "- calls modified:",
+    "+ call       audit  # resolves to audit",
     [],
   ],
   [
     "a component",
     (flags) => changed(f, { ...flags, componentChanged: true }, { component: componentId("core") }),
-    "- component: none → `core`",
+    "+ component  core",
     [],
   ],
   [
     "a visibility",
     (flags) => changed(f, { ...flags, visibilityChanged: true }, { visibility: "internal" }),
-    "- visibility: `public` → `internal`",
+    "- visibility public\n+ visibility internal",
     ["api"],
   ],
   [
     "a confidence",
     (flags) => changed(f, { ...flags, confidenceChanged: true }, { confidence: "medium" }),
-    "- confidence: `high` → `medium`",
+    "- confidence high\n+ confidence medium",
     [],
   ],
 ]
 
-describe("the note under a fingerprint flag no row explains", () => {
+describe("the note under a fingerprint flag no line explains", () => {
   it.each<[string, Partial<SymbolDelta>, string[]]>([
     ["a logic change", { logicChanged: true }, ["logic"]],
     ["an API change", { apiChanged: true }, ["API"]],
@@ -345,16 +345,16 @@ describe("the note under a fingerprint flag no row explains", () => {
     const md = projectChanges([
       movedChanged(f, makeSymbol({ id: "ts:src/b.ts#f", name: "f" }), { syntaxChanged: true }),
     ])
-    expect(md).toContain(`**Delta**:\n${note("syntax")}\n`)
+    expect(md).toContain(`\`\`\`diff\n${note("syntax")}\n`)
   })
 
   it.each([
     ["parseAmount", "readAmount"],
     ["Repo.save", "Repo.persist"],
     ["C::Inner.g", "C::Inner.h"],
-  ])("gives way to a name row whose last segment changed, %s → %s", (from, to) => {
+  ])("gives way to name lines whose last segment changed, %s to %s", (from, to) => {
     const md = projectChanges([renamedPair(from, "src/a.ts", to, "src/a.ts")])
-    expect(md).toContain(`- name: \`${from}\` → \`${to}\``)
+    expect(md).toContain(`- name       ${from}\n+ name       ${to}\n`)
     expect(md).not.toContain("no field-level detail")
   })
 
@@ -364,9 +364,9 @@ describe("the note under a fingerprint flag no row explains", () => {
     ["a new owner", "A.B.save", "A.C.save"],
     ["a new owner", "C::Inner.g", "C::Outer.g"],
     ["a new separator", "Repo.save", "Repo::save"],
-  ])("does not count %s as explaining the API flag, %s → %s", (_, from, to) => {
+  ])("does not count %s as explaining the API flag, %s to %s", (_, from, to) => {
     const md = projectChanges([renamedPair(from, "src/a.ts", to, "src/a.ts")])
-    expect(md).toContain(`- name: \`${from}\` → \`${to}\``)
+    expect(md).toContain(`- name       ${from}\n+ name       ${to}\n`)
     expect(md).toContain(note("API"))
   })
 
@@ -377,19 +377,19 @@ describe("the note under a fingerprint flag no row explains", () => {
         exportedAs: { added: ["UserRepo.save"], removed: ["Repo.save"], modified: [] },
       }),
     ])
-    expect(md).not.toContain("export name")
+    expect(md).not.toMatch(/^[-+] export /m)
     expect(md).toContain(note("syntax"))
   })
 
   it("is not written for a change no fingerprint flag records", () => {
     const md = projectChanges([changed(f, { confidenceChanged: true }, { confidence: "low" })])
-    expect(md).toContain("- confidence: `high` → `low`")
+    expect(md).toContain("- confidence high\n+ confidence low")
     expect(md).not.toContain("no field-level detail")
   })
 })
 
-describe("the rows of a Symbol whose kind and extKind changed", () => {
-  it("sit after the name row and before the signature rows", () => {
+describe("the lines of a Symbol whose kind and extKind changed", () => {
+  it("sit after the name lines and before the signature lines", () => {
     const before = makeSymbol({
       id: "ts:src/a.ts#parseAmount",
       name: "parseAmount",
@@ -408,12 +408,15 @@ describe("the rows of a Symbol whose kind and extKind changed", () => {
     ])
     expect(md).toContain(
       [
-        "**Delta**:",
-        "- name: `parseAmount` → `ReadAmount`",
-        "- kind: `function` → `class`",
-        "- extKind: `framework:react:component` → none",
-        "- signature.outputs: `string` → `number`",
-        "",
+        "```diff",
+        "- name       parseAmount",
+        "+ name       ReadAmount",
+        "- kind       function",
+        "+ kind       class",
+        "- extKind    framework:react:component",
+        "- returns    string",
+        "+ returns    number",
+        "```",
       ].join("\n"),
     )
   })

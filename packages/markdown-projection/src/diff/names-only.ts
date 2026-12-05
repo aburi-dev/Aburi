@@ -29,7 +29,7 @@ export function indexConfidence(items: readonly ChangedEntry[]): string[] {
   return items.map((item) =>
     indexRow(
       item.after,
-      `${oldName(item)} (${inlineCode(item.before.confidence)} → ${inlineCode(item.after.confidence)})`,
+      `${oldName(item)} (was ${inlineCode(item.before.confidence)}, now ${inlineCode(item.after.confidence)})`,
     ),
   )
 }

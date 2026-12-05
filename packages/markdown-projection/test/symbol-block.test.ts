@@ -70,7 +70,7 @@ describe("renderSymbolBlock — what a Symbol block holds", () => {
       "#### `handle` *(function)*",
       "**Boundary**: `@Post('/x')`",
       "**Decorators**: `@UseGuards(Auth)`",
-      "**Signature**: `(id: string) → Promise<User>`",
+      "**Signature**: `(id: string): Promise<User>`",
       "**Middleware**: `requireAdmin`, `validate(user)`",
       "**Rules**:",
       "- guard: `x > 0` (L3)",
@@ -162,7 +162,6 @@ describe("renderSymbolBlock — blank lines between list sections", () => {
           dependencies: [],
         }),
     ],
-    ["an Added symbol in diff.md", (symbol) => projectChanges([{ status: "added", symbol }])],
   ]
 
   it.each(

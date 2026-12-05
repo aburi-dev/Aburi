@@ -122,7 +122,7 @@ describe("aburi diff — a renamed file one scan skipped", () => {
         headReason: "over-size",
       },
     ])
-    expect(md).toContain("- `src/big.ts` → `src/billing.ts` — over-size on both")
+    expect(md).toContain("- `src/billing.ts` (renamed from `src/big.ts`) — over-size on both")
     expect(said).toContain(
       "1 file(s) were skipped by both scans; see notCompared[] in diff.json: src/big.ts → src/billing.ts.",
     )

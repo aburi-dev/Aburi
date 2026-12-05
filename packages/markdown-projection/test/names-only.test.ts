@@ -17,7 +17,7 @@ import type { Symbol as IRSymbol, SymbolChange, SymbolDelta } from "@aburi/types
 import { describe, expect, it } from "vitest"
 import { projectDiff } from "../src"
 import { namedSymbol, projectChanges, relocated, symbolWithBody } from "./fixtures"
-import { bytes, noteOf } from "./markdown"
+import { bytes, noteOf, withoutOverview } from "./markdown"
 
 const pad = (i: number, width = 4) => String(i).padStart(width, "0")
 
@@ -94,7 +94,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
           },
         ),
       ),
-      "- `Unsure0000` *(function)* ⚠ medium — `src/Unsure0000.ts:1` (`high` → `medium`)",
+      "- `Unsure0000` *(function)* ⚠ medium — `src/Unsure0000.ts:1` (was `high`, now `medium`)",
     ],
     [
       "a removed duplicate of a head Symbol, with the Symbol it duplicated",
@@ -153,7 +153,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       Array.from({ length: 40 }, (_, i) =>
         reowned(i, { confidenceChanged: true }, { confidence: "medium" }),
       ),
-      "- `UserRepo0000.save` *(function)* ⚠ medium — `src/repo0000.ts:30` (from `Repo0000.save` at L1) (`high` → `medium`)",
+      "- `UserRepo0000.save` *(function)* ⚠ medium — `src/repo0000.ts:30` (from `Repo0000.save` at L1) (was `high`, now `medium`)",
     ],
   ])("for %s", (_, heading, changes, row) => {
     expect(sectionOf(firstNamesOnly(changes, heading), heading)).toContain(row)
@@ -174,7 +174,9 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
     while (headings(md).includes("## 🔀 Moved + Changed")) {
       md = projectChanges(changes, { maxBytes: bytes(md) - 1 })
     }
-    expect(noteOf(md)).toContain("Names only: ⚠ API changes. Omitted: 🔀 Moved + Changed.")
+    expect(noteOf(md)).toContain(
+      "Names only: ⚠ API changes. Omitted: 📋 Overview, 🔀 Moved + Changed.",
+    )
     for (let i = 0; i < 40; i++) {
       expect(md).toContain(`(from \`parse${pad(i)}\` in \`src/parse${pad(i)}.ts\`)`)
     }
@@ -185,7 +187,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       status: "added" as const,
       symbol: symbolWithBody(`Added${pad(i)}`),
     }))
-    const budget = bytes(projectChanges(added)) - 1
+    const budget = bytes(withoutOverview(projectChanges(added))) - 1
     expect(noteOf(projectChanges(added, { maxBytes: budget }))).toBe(
       `> ⚠ **1 section lists names only** to keep this report within ${budget} bytes: ➕ Added. The full report is the same diff rendered without a size cap.`,
     )
@@ -205,7 +207,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       }),
       notCompared,
     })
-    const md = projectDiff(diff, { maxBytes: bytes(projectDiff(diff)) - 1 })
+    const md = projectDiff(diff, { maxBytes: bytes(withoutOverview(projectDiff(diff))) - 1 })
     expect(headings(md)).toEqual(["## 🚫 Not compared"])
     for (const file of notCompared) expect(md).toContain(`\`${file.path}\``)
   })
@@ -276,7 +278,7 @@ describe("projectDiff — maxBytes weighs a names-only form with its name in the
       ],
       summary: { ...emptySummary(), removed: 1, changed: 12 },
     })
-    const tight = projectDiff(diff, { maxBytes: bytes(projectDiff(diff)) - 1 })
+    const tight = projectDiff(diff, { maxBytes: bytes(withoutOverview(projectDiff(diff))) - 1 })
     expect(headings(tight)).toEqual(["## ⚠ API changes", "## ➖ Removed"])
     expect(noteOf(tight)).toContain("**1 section lists names only**")
     expect(sectionOf(tight, "## ➖ Removed")).toContain("### `voidInvoice` *(function)*")
@@ -353,9 +355,9 @@ describe("projectDiff — maxBytes over a 302-removal diff", () => {
 
   it("says which sections are short and which are gone, apart", () => {
     expect(noteOf(projectDiff(diff, { maxBytes: COMMENT_BUDGET }))).toBe(
-      "> ⚠ **5 sections list names only** and **1 section was omitted** to keep this report within 65507 bytes. " +
+      "> ⚠ **5 sections list names only** and **2 sections were omitted** to keep this report within 65507 bytes. " +
         "Names only: ⚠ API changes, 🔧 Logic changes, ➕ Added, ➖ Removed, 🔀 Moved + Changed. " +
-        "Omitted: 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.",
+        "Omitted: 📋 Overview, 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.",
     )
   })
 
@@ -368,10 +370,10 @@ describe("projectDiff — maxBytes over a 302-removal diff", () => {
       "## 🔀 Moved + Changed",
     ])
     expect(noteOf(md)).toBe(
-      "> ⚠ **2 sections list names only**, **1 section was cut short** and **4 sections were omitted** to keep this report within 12000 bytes. " +
+      "> ⚠ **2 sections list names only**, **1 section was cut short** and **5 sections were omitted** to keep this report within 12000 bytes. " +
         "Names only: ⚠ API changes, 🔀 Moved + Changed. " +
         "Cut short: 🔧 Logic changes. " +
-        "Omitted: ➕ Added, ➖ Removed, 🔀 Moved, 🎨 Syntax-only changes. " +
+        "Omitted: 📋 Overview, ➕ Added, ➖ Removed, 🔀 Moved, 🎨 Syntax-only changes. " +
         "The full report is the same diff rendered without a size cap.",
     )
   })

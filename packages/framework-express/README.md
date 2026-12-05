@@ -79,8 +79,8 @@ filter on either method finds the chain.
 
 A route or `use` registration also names its middleware, which `@aburi/core`
 writes to the Symbol's `middleware` and the logic fingerprint reads, so a route
-that loses its authorization check is a logic change the report names (`-
-middleware removed: requireAdmin`) rather than a reformat. For a route it is
+that loses its authorization check is a logic change the report names
+(`- middleware requireAdmin`) rather than a reformat. For a route it is
 every handler argument but the last, the handler; for `use`, every argument
 after the path, the router a mount hands over included; in a chain, each
 registration's in the order the chain makes them. An `all` with a later method
@@ -99,7 +99,7 @@ method each guard is on:
 updateUser).delete(deleteUser)` names `get:`, `put:requireAdmin` and `delete:`.
 A route that takes no middleware is the bare mark (`get:`), which runs nothing,
 so moving a guard to another method, adding a method or dropping one is a logic
-change (`- middleware removed: delete:requireAdmin`), not a reformat. A
+change (`- middleware delete:requireAdmin`), not a reformat. A
 `.route(path)` chain is qualified and marked even while it holds one method
 (`app.route("/users").get(listUsers)` names `get:`), so adding a method or
 dropping one changes the list by that method's entries alone. A plain
