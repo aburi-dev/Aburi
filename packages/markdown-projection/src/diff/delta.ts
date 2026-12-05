@@ -483,6 +483,28 @@ const CALLS: DeltaElements<CallLike> = {
   changedLine: (c) => line("+", "call", c.target, { comment: `now ${resolution(c)}` }),
 }
 
+/** The Symbols the call lines of `change`'s entry say it now calls, and those it said it called. */
+export function listedCallees(change: ChangedEntry): {
+  readonly gained: readonly string[]
+  readonly lost: readonly string[]
+} {
+  const { delta, before, after } = change
+  const calls = delta.calls
+  if (calls === undefined) return { gained: [], lost: [] }
+  const modified = readAll(calls.modified, CALLS)
+  const modifiedTargets = new Set(modified.map(CALLS.key))
+  // A modified call's line says what it resolved to before only through its base.
+  const modifiedBasesOf = modifiedBases(calls, CALLS, [before.calls, after.calls]).filter((base) =>
+    modifiedTargets.has(CALLS.key(base)),
+  )
+  const resolvedOf = (items: readonly CallLike[]) =>
+    items.flatMap(({ resolved }) => (resolved === null ? [] : [resolved]))
+  return {
+    gained: resolvedOf([...readAll(calls.added, CALLS), ...modified]),
+    lost: resolvedOf([...readAll(calls.removed, CALLS), ...modifiedBasesOf]),
+  }
+}
+
 function resolution(call: CallLike): string {
   return call.resolved === null ? "unresolved" : `resolves to ${symbolName(call.resolved)}`
 }
