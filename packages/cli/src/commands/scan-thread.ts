@@ -24,7 +24,7 @@ export type PortableScanOptions = DataOnly<
 >
 
 export interface ThreadedScan {
-  /** How a failure of the thread itself names the scan, as `base ref "main"`. */
+  /** How a warning from the thread after the scan ended names the scan, as `base ref "main"`. */
   name: string
   log: LogWrite
   progress?: (progress: ScanProgress) => void
@@ -48,7 +48,10 @@ const PHASE = " while scanning in a worker thread"
 const ON_THE_MAIN_THREAD =
   "Run with --no-parallel-scans (parallelScans: false) to scan it on the main thread."
 
-/** `runScan` on a thread of its own; its log lines and progress reach `scan` in the order sent. */
+/**
+ * `runScan` on a thread of its own; its log lines and progress reach `scan` in the order sent. A
+ * failure, the thread's own included, is said of "the scan", which the caller names.
+ */
 export function scanInThread(
   options: PortableScanOptions,
   scan: ThreadedScan,
@@ -56,7 +59,7 @@ export function scanInThread(
   return new Promise((resolve, reject) => {
     const data: ThreadData = { options, progress: scan.progress !== undefined }
     // Sized as a parser worker is, so the base nests no deeper than a scan on the main thread.
-    const worker = new Worker(scanWorkerPath(scan.name), {
+    const worker = new Worker(scanWorkerPath(), {
       workerData: data,
       resourceLimits: { stackSizeMb: WORKER_STACK_MB },
     })
@@ -103,7 +106,7 @@ export function scanInThread(
       settle(() =>
         reject(
           new CliError(
-            `The scan of ${scan.name} threw outside its own error handling, on its worker thread: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n${ON_THE_MAIN_THREAD}`,
+            `The scan threw outside its own error handling, on its worker thread: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n${ON_THE_MAIN_THREAD}`,
             "runtime-error",
             { cause: error },
           ),
@@ -115,7 +118,7 @@ export function scanInThread(
       settled = true
       reject(
         new CliError(
-          `The scan of ${scan.name} ended its worker thread with exit code ${code} before it finished; a plugin may have called process.exit(). ${ON_THE_MAIN_THREAD}`,
+          `The scan ended its worker thread with exit code ${code} before it finished; a plugin may have called process.exit(). ${ON_THE_MAIN_THREAD}`,
           "runtime-error",
         ),
       )
@@ -138,13 +141,13 @@ export function serveScan(): void {
     .catch((error: unknown) => send({ kind: "failed", thrown: describedForThread(error) }))
 }
 
-function scanWorkerPath(name: string): string {
+function scanWorkerPath(): string {
   try {
     return createRequire(import.meta.url).resolve("#scan-worker")
   } catch (error) {
     // A bundle that inlines @aburi/cli leaves its worker script behind.
     throw new CliError(
-      `The worker script that scans ${name} on a thread of its own cannot be found from ${import.meta.url}. ${ON_THE_MAIN_THREAD}`,
+      `The worker script that scans on a thread of its own cannot be found from ${import.meta.url}. ${ON_THE_MAIN_THREAD}`,
       "runtime-error",
       { cause: error },
     )
