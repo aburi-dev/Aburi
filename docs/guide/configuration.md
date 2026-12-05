@@ -44,11 +44,11 @@ Generated code, vendored trees, and fixtures rarely belong in the report.
 }
 ```
 
-Tests are scanned like the rest of the workspace. A file's top-level code is
-reported as one entry, `<module>`, and in a test file that code is its
-`describe` and `it` blocks, so an edit to a test shows up as a change to that
-file's `<module>`. Like the file's other Symbols, it is test code: the report
-folds it into the `🧪 Test files` section, and the gate can skip it
+Tests are scanned like the rest of the workspace. Each `describe`, `it`,
+`test` and `bench` block is an entry of its own, named by its title, so an
+edit to a test shows up as a change to that test, and a deleted one as
+removed. Like the file's other Symbols, they are test code: the report folds
+them into the `🧪 Test files` section, and the gate can skip them
 ([Mark test code](#mark-test-code)), so tests need no `ignore` entry.
 
 Write POSIX globs relative to the workspace root. Aburi adds them to the

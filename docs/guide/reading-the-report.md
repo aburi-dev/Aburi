@@ -117,7 +117,11 @@ a pull request comment leaves the table out.
 An entry is named after the symbol it is about. Two names are not written in
 the source: `<default>` is a file's anonymous default export, and `<module>` is
 what a file does when it is imported, the statements at its top level that
-declare nothing (`await seed()`, `process.on("SIGTERM", …)`). In a CommonJS
+declare nothing (`await seed()`, `process.on("SIGTERM", …)`). A test is named
+by its title and the suites around it, with the characters a name cannot hold
+made `_`: `describe("parse", () => { it("reads a number", …) })` is
+`describe__parse.test__reads_a_number`, and a second test of the same title in
+one suite ends in `__2`. In a CommonJS
 file that includes the functions assigned to `module.exports` or
 `exports.handler`: an assignment declares nothing, so their calls are
 reported under `<module>` rather than under a name of their own.
