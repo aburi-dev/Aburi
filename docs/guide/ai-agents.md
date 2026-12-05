@@ -31,7 +31,9 @@ Most other clients take a JSON entry:
 ```
 
 Either way the server runs the `@aburi/cli` your workspace installed, because that is the CLI
-that can load the plugins `aburi.json` names. `--cwd <path>` serves another directory (a `--cwd`
+that can load the plugins `aburi.json` names. It looks the CLI up again for each run, so an install
+while the server runs is picked up; under Yarn PnP, which reads the dependencies once, restart the
+server after an install. `--cwd <path>` serves another directory (a `--cwd`
 that is missing, not a directory, or cannot be read makes `aburi-mcp` exit 2 at startup), and
 `--config <path>` passes a config file to every run.
 

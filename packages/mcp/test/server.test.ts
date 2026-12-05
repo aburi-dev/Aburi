@@ -1,8 +1,8 @@
-import { access, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { DEFAULT_OUTPUT_DIRNAME } from "@aburi/cli"
-import { editFile, git, gitTestEnv, useScratchWorkspace } from "@aburi/test-support"
+import { editFile, git, gitTestEnv, linkDirectory, useScratchWorkspace } from "@aburi/test-support"
 import { Client } from "@modelcontextprotocol/client"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv"
 import { InMemoryTransport } from "@modelcontextprotocol/server"
@@ -117,6 +117,18 @@ async function pidOnceLoaded(): Promise<number> {
 }
 
 const ID = "ts:pkgs/api/src/invoice.service.ts#InvoiceService.create"
+
+/** Writes an `@aburi/cli` whose bin names `version`, as pnpm's store would hold it. */
+async function storedCli(version: string): Promise<void> {
+  await cli.writeSource(
+    `${version}/package.json`,
+    JSON.stringify({ name: "@aburi/cli", bin: { aburi: "./bin.mjs" } }),
+  )
+  await cli.writeSource(
+    `${version}/bin.mjs`,
+    `process.stderr.write(${JSON.stringify(version)})\nprocess.exitCode = 1\n`,
+  )
+}
 
 // Answers every run with the arguments it was given, on stderr.
 const ECHOING_CLI = `process.stderr.write(JSON.stringify(process.argv.slice(2)) + "\\n")
@@ -553,9 +565,65 @@ process.stdout.write("1 kept · 0 dropped · 1 files\\ncalls 0\\n→ " + join(ou
     const scanned = await call(client, "scan")
 
     expect(scanned.isError).toBe(true)
-    expect(scanned.text).toContain("Invalid package config")
+    expect(scanned.text).toContain("does not parse")
     // Windows names the file behind its long-path prefix.
     expect(scanned.text).toContain(join(workspace.root, "node_modules/@aburi/cli/package.json"))
+  })
+
+  it("runs the workspace's aburi as installed at each call, replaced or removed since the last", async () => {
+    await writeRepository(workspace)
+    const linked = join(workspace.root, "node_modules/@aburi/cli")
+    await mkdir(join(workspace.root, "node_modules/@aburi"), { recursive: true })
+    const bins: string[] = []
+    const client = await connected()
+    // pnpm links a package's store directory, and an update links another beside it.
+    for (const version of ["one", "two"]) {
+      await storedCli(version)
+      await rm(linked, { force: true, recursive: true })
+      await linkDirectory(join(cli.root, version), linked)
+      bins.push(...(await call(client, "scan")).structured.runs.map((run) => run.bin))
+    }
+    await rm(linked, { recursive: true })
+    bins.push(...(await call(client, "scan")).structured.runs.map((run) => run.bin))
+
+    expect(bins).toEqual([
+      await realpath(join(cli.root, "one", "bin.mjs")),
+      await realpath(join(cli.root, "two", "bin.mjs")),
+      BUNDLED_BIN,
+    ])
+  })
+
+  it("fails a call once the workspace's aburi leaves its directory without a package.json", async () => {
+    await writeRepository(workspace)
+    await mkdir(join(workspace.root, "node_modules/@aburi/cli"), { recursive: true })
+    const client = await connected()
+    const scanned = await call(client, "scan")
+
+    expect(scanned.isError).toBe(true)
+    expect(scanned.text).toContain("The workspace's @aburi/cli is gone: ")
+    expect(scanned.text).toContain(join(workspace.root, "node_modules/@aburi/cli/package.json"))
+    expect(scanned.text).not.toContain("restart")
+  })
+
+  it("under Yarn PnP, fails a call once the workspace's aburi it resolved is gone, saying to restart", async () => {
+    await writeRepository(workspace)
+    await installWorkspaceCli(workspace, ECHOING_CLI)
+    process.versions.pnp = "3"
+    try {
+      const client = await connected()
+      const first = await call(client, "scan")
+      await rm(join(workspace.root, "node_modules/@aburi/cli"), { recursive: true })
+      const second = await call(client, "scan")
+
+      expect(first.isError).toBe(true)
+      expect(first.structured.runs).toHaveLength(1)
+      expect(second.isError).toBe(true)
+      expect(second.structured.runs).toEqual([])
+      expect(second.text).toContain("The workspace's @aburi/cli is gone: ")
+      expect(second.text).toContain("restart it after an install")
+    } finally {
+      delete process.versions.pnp
+    }
   })
 
   it.each<[string, Partial<AburiServerOptions>, string, Record<string, unknown>, string[]]>([
