@@ -567,7 +567,8 @@ projection is a size cap that drops the wrong thing.
 Four sections — **Moved**, **Dropped changes**, **Syntax-only changes** and **Test files** — are
 folded in `<details>`. They are not contiguous: Component changes and Dependency changes sit
 between Moved and Dropped changes, unfolded, and Confidence changes between Dropped changes and
-Syntax-only changes. Moved + Changed is not folded either, because it carries semantic
+Syntax-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
+headings (§6.2). Moved + Changed is not folded either, because it carries semantic
 change worth reading.
 
 A change whose Symbol carries `inTestFile` ([`ir-schema.md`](./ir-schema.md) §5.7) — the head's
@@ -669,30 +670,6 @@ A delta body lists rules, effects and calls in that order, each array's `added`,
 
 A call added or removed is the exception: each bucket is one row, its targets inline (§6.2.1).
 
-##### 6.2.1 Calls, once per target
-
-Every place `diff.md` lists a Symbol's calls writes them on one line: the `calls added` and `calls
-removed` rows of a delta body, and the **Calls** line of an Added, Removed or Unknown entry. Each
-target is named once, in the order of the line it is first called on, followed by `×N` when N of
-the listed calls name it; no line is given.
-
-```md
-**Calls**: `assertDecoratorName`, `resolveDecoratorName`, `isFromDefiningPackage` ×2
-```
-
-A call row carries nothing but its target and its line, and the line is the one part a reviewer
-reading the change does not use: the entry already gives the Symbol's `file:line`, and the source
-diff beside the report shows every call in place. One row per call made the calls the longest
-part of a large report to scroll past — 158 of the 1,264 lines of one pull request's report were
-the call rows of its Added entries, one call each — while saying no more than the targets do. The
-count keeps what the rows said about repetition: a body that gained three `log` calls reads
-`` `log` ×3 ``. The component page (§5.8) and `aburi explain` (§7) keep their lines, because they
-describe the code rather than a change to it.
-
-`calls modified` keeps a row per call, ``- calls modified:`` then
-``  - `useInvoices` (L15) resolved: `ts:src/hooks.ts#useInvoices` → none``: each differs in what it
-resolves to, which is the fact the row exists for.
-
 A `modified` element is one the diff paired with a base element of the same key whose contents differ ([`diff-algorithm.md`](./diff-algorithm.md) §5.2), and the bucket holds the head element alone. Its row therefore shows every field the diff compares, and sets the base value in place beside each field that differs, so, wherever the base element can be told (below), the row does not read like the element nobody touched:
 
 | Array (key) | Compared beside the key | Modified row |
@@ -706,6 +683,31 @@ A `modified` element is one the diff paired with a base element of the same key 
 `high` has no badge, so a confidence that fell reads `⚠ medium (was high)` and one that rose to `high` reads `(was ⚠ medium)`. An effect's origin is its line or its `[propagated from …]` list, so a local effect that is now propagated reads `` (L5) → [propagated from …] ``. A call row names what the call resolves to only under `calls modified`, the one thing a modified call can differ in, with `none` for an unresolved call.
 
 The base element is looked up in the entry's `before` and `after`. The diff leaves every base element in one of three places: in `removed`, paired with a head element it equals, or paired with a `modified` one. So of the base elements under the head element's key, those in `removed` are set aside, and so is one equal to each head element under that key that is in neither `added` nor `modified`, matched by value one for one. What is left was paired with the key's `modified` elements: with one modified element under the key, it is that element's base and any base element equal to it. The delta does not say which of two equal base elements on different lines an unchanged head element took, so while one of them is left, both are. The candidates are what is left that differs from the head element. A field gets a base value only where every candidate differs from the head element on that field and all of them read alike there; that reading is then the paired element's. Otherwise that field shows the head value alone, and the row's other fields still get theirs: two guards edited at once whose old conditions differ get their new conditions alone, and an effect whose origin changed gets its new origin alone when its candidates differ only in their line. A field whose base value reads like its head value also shows the head value alone, as on a decorator whose arguments changed only in their line breaks. A diff whose `before` holds nothing under the key, or holds an element of that array that cannot be read and is not in `removed`, gives no base value. A field the diff does not compare never gets a base value: a body that moved carries no line arrow, and an effect's `derivedBy` is not shown.
+
+##### 6.2.1 Calls, once per target
+
+Every place `diff.md` lists a Symbol's calls writes them on one line: the `calls added` and `calls
+removed` rows of a delta body, and the **Calls** line of an Added, Removed or Unknown entry. Each
+target is named once, in the order of the line it is first called on, followed by `×N` when N of
+the listed calls name it; no line is given.
+
+```md
+**Calls**: `assertDecoratorName`, `resolveDecoratorName`, `isFromDefiningPackage` ×2
+```
+
+A call row carries nothing but its target and its line, and the line is the one part a reviewer
+reading the change does not use: the entry already gives the Symbol's `file:line`, and the source
+diff beside the report shows every call in place. A row per target, with its lines, made the
+calls the longest part of a large report to scroll past — 118 rows, under 40 `**Calls**:` labels,
+of the 1,262 lines of one pull request's report were the calls of its Added entries — while saying
+no more than the targets do. The
+count keeps what the rows said about repetition: a body that gained three `log` calls reads
+`` `log` ×3 ``. The component page (§5.8) and `aburi explain` (§7) keep their lines, because they
+describe the code rather than a change to it.
+
+`calls modified` keeps a row per call, ``- calls modified:`` then
+``  - `useInvoices` (L15) resolved: `ts:src/hooks.ts#useInvoices` → none``: each differs in what it
+resolves to, which is the fact the row exists for.
 
 #### ➕ Added / ➖ Removed
 
@@ -859,11 +861,17 @@ component whose only difference is in a field this version of the projection has
 - `billing` → `legacy-auth` (via `import`)
 
 ### Symbol-level added
+
+<details>
+<summary>5 edges</summary>
+
 - within `src/classify.ts` (via `call`):
   - `classifyClass` → `resolveDecorator`
   - `classifyMethod` → `resolveDecorator`, `assertName`
 - `src/classify.ts` → `src/decorators.ts` (via `call`): `resolveDecorator` → `isFromPackage`
 - `billing` → `format` in `src/util.ts` (via `import`)
+
+</details>
 
 ### Unknown — the other revision never read one end
 - `handleRequest` in `src/route.ts` → `log` in `src/log.ts` (via `call`) — the head scan skipped `src/route.ts` (parse-failed)
@@ -876,10 +884,16 @@ row with it; a group with several gives each caller a row of its own, nested und
 no row runs on for every call a new module makes inside itself. A reviewer reads this section for
 layering, which is a question about which file reaches which; one row per edge wrote both paths on
 every row, and the edges of a refactor were a third of its report (130 rows, 14 KB of one pull
-request's 41 KB), every one of them a call the Slice View and the callers' `calls` rows already
-name. The groups are ordered by the caller's file, a file's calls within itself first, then by the
-callee's file and `via`, in code-unit order; callers and their callees follow the order of their
-edges, which is the diff's (from, to, via) order.
+request's 41 KB). The groups are ordered by the caller's file, a file's calls within itself first,
+then by the callee's file and `via`, in code-unit order; callers and their callees follow the
+order of their edges, which is the diff's (from, to, via) order.
+
+Each Symbol-level group is folded under its heading, its `<summary>` counting its edges (`1 edge`,
+`5 edges`). A Symbol-level edge comes or goes only as its caller's calls change, so the caller's
+`calls` row, or the **Calls** line of its entry, already names each call where the change is
+read; the fold keeps the file-to-file view for the reviewer checking layering without putting
+every call in front of the one who is not. The Component-level groups, which say a component now
+reaches another, and the Unknown group, which asks for a re-scan, stay open.
 
 The edges with a Component at one end follow the groups, in the diff's order. Each keeps a row of its own, its Symbol end written by name and
 file, the way a moved Symbol's route is, and its Component end by its id. A Symbol end is never
@@ -1344,7 +1358,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17d | diff entry whose `delta.exportedAs` holds an added or a removed name | ``- export name added: `<name>`, …`` and ``- export name removed: `<name>`, …``, one row per bucket after the decorator rows; either row explains the API flag, so no `fingerprint changed` note follows. An empty bucket writes no row. A renamed pair whose `removed` is exactly the base's name and whose `added` is exactly the head's writes neither row, and keeps the note MP11b gives a new owner alone; one that also gained or lost another name writes both rows, the two own names included |
 | MP17e | diff with a `removed` entry whose `duplicateOf` names a head Symbol, and `summary.removedDuplicates` 1 | The entry carries ``**Duplicate of**: `<id>`, which holds the same body`` under its **File** line, and its names-only row ends `` (duplicate of `<id>`) ``; the Summary line reads `-1 removed (1 duplicate)`, `(2 duplicates)` for two, and the glyph line `-1`. A `duplicateOf` of `null`, an absent one, and a `removedDuplicates` of 0 or absent add nothing |
 | MP17f | diff with a `moved` or `moved+changed` entry carrying `throughMembers` | The route ends ``(`name-signature` through <N> members)``, `1 member` for one, on the **Moved** line and in the folded Moved list, where the owner has a row apart from the members that moved along its route; an entry without the field ends ``(`<rationale>`)`` |
-| MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | One group per file pair and `via`: the earlier file's row first, then ``within `<file>` (via `call`):`` with ``  - `a` → `b`, `c` `` and ``  - `d` → `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, `` `<file>` → `<other>` (via `inherit`): `a` → `e` ``; the Component edge last, `` `billing` → `b` in `<file>` (via `import`) ``; no Symbol id appears. The Test files fold writes its edges in the same rows under a count of edges |
+| MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | Each Symbol-level group under `<details>` with `<summary>N edges</summary>`, one group per file pair and `via`: the earlier file's row first, then ``within `<file>` (via `call`):`` with ``  - `a` → `b`, `c` `` and ``  - `d` → `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, `` `<file>` → `<other>` (via `inherit`): `a` → `e` ``; the Component edge last, `` `billing` → `b` in `<file>` (via `import`) ``; no Symbol id appears. The Test files fold writes its edges in the same rows under a count of edges |
 | MP28 | diff with a changed Symbol whose delta adds `log` on two lines and `save`, and removes `find`; an added, a removed and an unknown Symbol each calling `log` on two lines and `save` once | The delta body reads ``- calls added: `log` ×2, `save` `` and ``- calls removed: `find` `` with no line; each entry's last line reads ``**Calls**: `log` ×2, `save` `` in the order of the first call. A `calls modified` row still names each call with its line and what it resolves to, and the component page still lists each target with its lines |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
@@ -1406,16 +1420,18 @@ cap. The component pages keep it, and the IR keeps every hash.
 
 Emoji in section headings (⚠ / 🔧 / ➕ etc.) serve visibility. Only emoji that are CommonMark-compatible and render stably on GitHub are used. A config to disable them by preference (`output.emoji: false`) will be considered for a future release (see the [roadmap](../roadmap.md)).
 
-### 12.9 Calls and edges are compacted, not folded
+### 12.9 Calls and edges are compacted before they are folded
 
 The two row families that grew longest with a change were the ones a reviewer reads least: a row
 per call, with its line, and a row per call edge, with both paths. On one pull request's report,
-writing them as §6.2.1 and Dependency changes do took it from 1,262 lines to 1,064 and from 57 KB
-to 48 KB, its Dependency changes from 14 KB to 8 KB. A `<details>` fold
-would hide them and keep every byte, and the size cap (§6.4) reads bytes, so a report that folded them would
-still go names-only as soon as it does now. Writing each call target once, and each pair of files
-once, takes the lines and the bytes together, and keeps every target, caller and callee in the
-document an AI reader is handed. The lines a call row gave are in the source diff and in
+writing them as §6.2.1 and Dependency changes do took it from 1,262 lines to 1,076 and from 57 KB
+to 49 KB, its Dependency changes from 14 KB to 8 KB; with the Symbol-level edges folded, the lines
+read before any fold is opened went from 1,193 to 894. A `<details>` fold alone
+would hide them and keep every byte, and the size cap (§6.4) reads bytes, so a report that only
+folded them would still go names-only as soon as it does now. Writing each call target once, and
+each pair of files once, takes the bytes; folding the Symbol-level edges, which the callers'
+calls already name, then takes them out of the reader's way, and the document an AI reader is
+handed still holds every target, caller and callee. The lines a call row gave are in the source diff and in
 `diff.json`.
 
 ### 12.10 Dropping sections rather than truncating the string

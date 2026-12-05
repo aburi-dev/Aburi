@@ -44,7 +44,8 @@ while `test/money.test.ts` keeps its own copy counts as a plain removal.
 ## The sections
 
 Sections appear in a fixed order, most important first. Aburi drops the empty
-ones and folds Moved, Dropped changes, Syntax-only changes and Test files behind a `<details>`.
+ones and folds Moved, Dropped changes, Syntax-only changes and Test files behind a `<details>`,
+and the symbol-to-symbol calls inside Dependency changes too.
 Generated files, last, is a single line.
 
 | Section | What it tells you | Your next move |
@@ -59,7 +60,7 @@ Generated files, last, is a single line.
 | 🔀 Moved + Changed | Relocated and modified. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
-| 🔗 Dependency changes | Calls between two symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
+| 🔗 Dependency changes | A component that now reaches another, and, folded, the calls between two symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
 | 🎨 Syntax-only changes | Edits outside the API, rules, effects and middleware: a reformat or a rename inside a body, but also what Aburi does not weigh, such as an operator outside a rule, which function a call calls, an `await`, or a `break` taken out of a `switch`. | Skim the names. A behaviour change Aburi cannot read lands here. |

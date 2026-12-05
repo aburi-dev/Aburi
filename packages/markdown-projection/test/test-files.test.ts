@@ -254,7 +254,13 @@ describe("projectDiff — the Dependency edges of test code", () => {
       "## 🔗 Dependency changes",
       "",
       "### Symbol-level added",
+      "",
+      "<details>",
+      "<summary>1 edge</summary>",
+      "",
       "- `src/checkout.ts` → `src/order.ts` (via `call`): `checkout` → `total`",
+      "",
+      "</details>",
       "",
     ])
   })

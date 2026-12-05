@@ -42,8 +42,14 @@ describe("projectDiff — Dependency changes", () => {
       "- `old` → `gone` (via `import`)",
       "",
       "### Symbol-level added",
+      "",
+      "<details>",
+      "<summary>2 edges</summary>",
+      "",
       "- `src/caller.ts` → `src/helper.ts` (via `call`): `caller` → `helper`",
       "- `billing` → `format` in `src/util.ts` (via `import`)",
+      "",
+      "</details>",
       "",
     ])
   })
@@ -66,6 +72,10 @@ describe("projectDiff — Dependency changes", () => {
       HEADING,
       "",
       "### Symbol-level added",
+      "",
+      "<details>",
+      "<summary>8 edges</summary>",
+      "",
       "- `src/ast.ts` → `src/walk.ts` (via `call`): `Node.walk` → `visit`",
       "- within `src/walk.ts` (via `call`):",
       "  - `Walker.visit` → `exitsFrom`, `scopeInside`",
@@ -75,6 +85,8 @@ describe("projectDiff — Dependency changes", () => {
       "  - `wrapped` → `firstChild`",
       "- `src/walk.ts` → `src/ast.ts` (via `inherit`): `Walker.visit` → `Node`",
       "- `billing` → `Node` in `src/ast.ts` (via `import`)",
+      "",
+      "</details>",
       "",
     ])
   })
@@ -107,7 +119,13 @@ describe("projectDiff — the Unknown dependency group", () => {
       "- `billing` → `payments` (via `import`)",
       "",
       "### Symbol-level removed",
+      "",
+      "<details>",
+      "<summary>1 edge</summary>",
+      "",
       "- `src/caller.ts` → `src/callee.ts` (via `call`): `caller` → `callee`",
+      "",
+      "</details>",
       "",
       "### Unknown — the other revision never read one end",
       "- `handleRequest` in `src/handleRequest.ts` → `log` in `src/log.ts` (via `call`) — " +

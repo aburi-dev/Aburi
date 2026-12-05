@@ -1,5 +1,5 @@
 import type { Dependency, DependencyUnknown, DiffResult } from "@aburi/types"
-import { compareStrings, inlineCode, isSymbolEdge, symbolIdParts } from "../format"
+import { compareStrings, counted, inlineCode, isSymbolEdge, symbolIdParts } from "../format"
 
 export function renderDependencyChanges(dependencies: DiffResult["dependencies"]): string[] {
   const { added, removed } = dependencies
@@ -14,8 +14,8 @@ export function renderDependencyChanges(dependencies: DiffResult["dependencies"]
     "Component-level removed",
     removed.filter((d) => !isSymbolEdge(d)),
   )
-  appendDependencyGroup(rows, "Symbol-level added", added.filter(isSymbolEdge))
-  appendDependencyGroup(rows, "Symbol-level removed", removed.filter(isSymbolEdge))
+  appendFoldedGroup(rows, "Symbol-level added", added.filter(isSymbolEdge))
+  appendFoldedGroup(rows, "Symbol-level removed", removed.filter(isSymbolEdge))
   appendUnknownDependencies(rows, dependencies.unknown ?? [])
   return rows
 }
@@ -23,6 +23,22 @@ export function renderDependencyChanges(dependencies: DiffResult["dependencies"]
 function appendDependencyGroup(rows: string[], heading: string, deps: readonly Dependency[]): void {
   if (deps.length === 0) return
   rows.push(`### ${heading}`, ...dependencyRows(deps), "")
+}
+
+/** The callers' `calls` rows and the Slice View already name these calls; the fold keeps them for layering. */
+function appendFoldedGroup(rows: string[], heading: string, deps: readonly Dependency[]): void {
+  if (deps.length === 0) return
+  rows.push(
+    `### ${heading}`,
+    "",
+    "<details>",
+    `<summary>${counted(deps.length, "edge", "edges")}</summary>`,
+    "",
+    ...dependencyRows(deps),
+    "",
+    "</details>",
+    "",
+  )
 }
 
 function appendUnknownDependencies(rows: string[], unknown: readonly DependencyUnknown[]): void {
