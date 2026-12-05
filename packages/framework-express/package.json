@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-express",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Aburi Express framework plugin: recognizes Express Router instances, route handlers (get/post/put/patch/delete/options/head/all), middleware (an arity-3 handler, a name or a factory's call), error middleware (arity-4), and mount points (app.use('/prefix', router)) — emitting framework:express:* extKinds",
   "license": "Apache-2.0",
   "author": "kage1020",

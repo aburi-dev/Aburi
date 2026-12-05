@@ -1,5 +1,15 @@
 # @aburi/markdown-projection
 
+## 0.9.0
+
+### Minor Changes
+
+- bcc3d2a: `diff.md` shows each entry as a `diff` block of what Aburi extracted, and says who each change reaches. A changed Symbol's body is `-` lines for what the base had and `+` lines for what the head has, which GitHub colours red and green: `- returns Promise<Order>` / `+ returns Promise<Receipt>`, `+ guard x > 0  L12`, `- effect db.write prisma.user.delete  L5 [effects-prisma]`, a modified element's base above it where it can be told and `# changed` where it cannot. An Added or Removed entry is the Symbol's every part on lines of one sign. A call line names what the diff did to the function it calls (`+ call arrowAround  # new function`); calls are grouped by target and by what they resolve to, so the unresolved calls of a bucket share one line, each target once with `×N`, with no line numbers. `projectDiff` takes the head's call graph as `head`, which `aburi diff` passes: each changed entry then says `**Callers**: 11 in 5 files · 1 changed here · 2 in tests` and `**Entry points**:`, the handlers a framework calls (a Next.js page, route, server action or middleware, an Express route or middleware registration, a NestJS route, a tRPC procedure, or a non-class Symbol with a boundary decorator) and the public Symbols no resolved call reaches that its callers lead up to. A hook, component, provider or base procedure is walked past, not stopped at; a name other head Symbols share is followed by its file (`` `POST` (`orders/route.ts`) ``); a walk that reaches its limit of 10,000 Symbols says so; and a head with no resolved call adds neither line. A report of three or more API, logic or confidence changes opens with a `## 📋 Overview` table of them, their rule, effect and call counts, callers and entry points, which the size cap leaves out first, naming it in the note. `→` is gone from `diff.md`: Dependency changes writes `` `billing` imports `payments` `` and groups the Symbol-level edges by pair of files, `` from `src/a.ts` into `src/b.ts`: `caller` calls `callee` ``, folded under their count of edges; a move reads `` from `a.ts` to `b.ts` ``; a renamed file not compared reads `` `b.ts` (renamed from `a.ts`) ``; a Component's or a names-only row's value reads `(was …, now …)`; and a signature is spelled `(id: string): Promise<User>` on every page. On one of Aburi's own pull requests the report with the overview and the impact lines came to 57.5 KB against 56.8 KB before.
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/types@0.11.0`
+
 ## 0.8.0
 
 ### Minor Changes

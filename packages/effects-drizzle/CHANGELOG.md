@@ -1,5 +1,11 @@
 # @aburi/effects-drizzle
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/plugin-registry@0.9.1`, `@aburi/types@0.11.0`
+
 ## 0.7.0
 
 ### Minor Changes

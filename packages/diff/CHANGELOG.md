@@ -1,5 +1,11 @@
 # @aburi/diff
 
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/core@0.11.0`, `@aburi/types@0.11.0`
+
 ## 0.10.0
 
 ### Minor Changes
