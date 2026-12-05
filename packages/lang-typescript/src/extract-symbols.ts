@@ -44,6 +44,7 @@ import { assignedValueName } from "./name-binding"
 import { defaultExportQname, makeTsSymbolId, nestedQname } from "./qname"
 import { returnedValueOf } from "./returned-value"
 import { buildSignature } from "./signature"
+import { makeTestScope, type TestScope, visitTestStatement } from "./test-symbols"
 import {
   ENUM_SHAPE,
   INTERFACE_SHAPE,
@@ -58,7 +59,11 @@ export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandid
   const root = tree.rootNode
   if (root === null) return []
   const out = makeCandidateSink()
-  const state: FileState = { calls: makeCallExtractionState(), moduleScope: [] }
+  const state: FileState = {
+    calls: makeCallExtractionState(),
+    tests: makeTestScope(),
+    moduleScope: [],
+  }
   for (const stmt of root.namedChildren) {
     if (stmt !== null) visitStatement(stmt, ctx, [], out, state)
   }
@@ -74,6 +79,7 @@ function withReturnedValue(candidate: SymbolCandidate<Node>): SymbolCandidate<No
 
 interface FileState {
   calls: CallExtractionState
+  tests: TestScope
   moduleScope: Node[]
 }
 
@@ -157,8 +163,12 @@ function visitStatement(
         visitStatement(wrapped, ctx, namespacePath, out, state)
         return
       }
-      const candidate =
-        namespacePath.length === 0 ? visitCallStatement(node, ctx, state.calls) : null
+      if (namespacePath.length > 0) {
+        if (runsCode(node)) state.moduleScope.push(node)
+        return
+      }
+      if (visitTestStatement(node, ctx, state.tests, out)) return
+      const candidate = visitCallStatement(node, ctx, state.calls)
       if (candidate !== null) out.add(candidate)
       else if (runsCode(node)) state.moduleScope.push(node)
       return

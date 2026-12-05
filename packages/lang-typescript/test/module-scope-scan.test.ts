@@ -47,7 +47,7 @@ describe("scan — a module's top-level statements", () => {
     await workspace.writeSource("src/seed.ts", seed("await main()"))
     await workspace.writeSource(
       "src/seed.test.ts",
-      'import { main } from "./seed"\n\ndescribe("seed", () => { it("runs", () => main()) })\n',
+      'import { main } from "./seed"\n\nvi.mock("./db")\n\ndescribe("seed", () => { it("runs", () => main()) })\n',
     )
 
     const ir = await scanWithoutWarnings(workspace.root)
