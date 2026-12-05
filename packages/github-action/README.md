@@ -96,6 +96,7 @@ uses the alias.
 | `comment` | `true` | Upsert the produced Markdown as a PR comment. |
 | `pr-number` | *(empty)* | The pull request to comment on. Empty takes the one the event carries. On an event that carries none (`push`, `schedule`, `workflow_dispatch`) nothing is posted unless this names one, and a notice says so instead of failing the job. A positive integer, or empty. |
 | `max-bytes` | *(empty)* | Cap for `diff.md`, in UTF-8 bytes, forwarded to `--max-bytes`. Empty means `65507` — GitHub's 65536-byte comment limit less the hidden marker. `0` means no cap. See [Report size](#report-size). |
+| `source-links` | `true` | Link each `file:line` in `diff.md` to that line on this repository, at the base commit for a removed Symbol and the other locations marked `(base)`, and at the head commit for the rest (`--source-url`). `false` keeps plain locations. A CLI without `--source-url` writes plain ones either way. |
 | `token` | `${{ github.token }}` | Token used for the comment API. |
 | `node-version` | `24` | Node.js version installed via `actions/setup-node`. `cli: dlx` only. |
 | `pnpm-version` | *(empty)* | pnpm version installed via `pnpm/action-setup`. `cli: dlx` only. Empty installs the version your root `package.json` pins in `packageManager` or `devEngines.packageManager`, and pnpm 10 when it pins neither. A version set here must equal a `packageManager` pin, because `pnpm/action-setup` refuses any other, and replaces a `devEngines.packageManager` one. |

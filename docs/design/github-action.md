@@ -34,12 +34,13 @@ prefixing a marker, and never decides what is worth failing on — `--fail-on` i
 | `comment` | `true` | Whether to upsert the report as a comment. |
 | `pr-number` | *(empty)* | The pull request the comment goes on. Empty takes the event's own (`pull_request.number`, or `issue.number` for a comment); an event with neither posts nothing (§5). A positive integer or empty, else exit 2. |
 | `max-bytes` | *(empty)* | Forwarded to `--max-bytes`. Empty means 65507; `0` means no cap. §5.2. |
+| `source-links` | `true` | Whether `diff.md` links each location to this repository's file at its side's commit, through `--source-url`. §5.3. |
 | `token` | `github.token` | Token for the comment API. |
 | `node-version` / `pnpm-version` | `24` / *(empty)* | Toolchain for `cli: dlx` only. An empty `pnpm-version` installs the pnpm the repository pins, or 10 (§3.1). |
 
-Seven input values are validated up front rather than at the point of use: `format`, `cli` and
-`comment`, because each of them has a wrong value that otherwise runs green and does nothing
-(`comment: yes` is the sharp one: every non-`true` value reads as false, silently), and
+Eight input values are validated up front rather than at the point of use: `format`, `cli`,
+`comment` and `source-links`, because each of them has a wrong value that otherwise runs green and
+does nothing (`comment: yes` is the sharp one: every non-`true` value reads as false, silently), and
 `max-bytes` (a non-negative integer, or empty), `pr-number` (a positive integer, or empty),
 `output-dir` (not empty, and holding no line break, since the action names its reports in
 `$GITHUB_OUTPUT` lines) and `pnpm-version` under `cli: dlx`, the only mode that reads it (no line
@@ -415,6 +416,31 @@ Four details are deliberate:
   and no reason to spend a probe: the script reads `format` and passes no flag. The CLI says the
   same thing from its end, with a warning rather than an error, so a caller that passes
   `--max-bytes` without consulting `format` is not failed for it.
+
+### 5.3 Links to the source
+
+Every `file:line` in the report is a link to that line on the repository's GitHub, so a reviewer
+lands on it rather than searching the pull request's file list for it. The action passes
+`--source-url <server>/<owner>/<repo>/blob/{commit}/{path}#L{line}`
+([`cli-spec.md`](./cli-spec.md) §6.9), the server and repository being the workflow's own
+(`github.server_url`, `github.repository`). The CLI fills in each side's commit, which it resolved
+from the two SHAs the action named (§2.1): a removed Symbol, and every location the report marks
+as the base's, links into the base commit, and the rest into the head. The head of a plain
+`actions/checkout` of a pull request is its merge commit, which GitHub serves under the
+repository's own URL like any commit of `refs/pull/*`; a fork's head commit is served there too.
+`{path}` is the path the IR holds, from the workspace root, which is the checkout's top level
+whatever `working-directory` says, so it is the path the repository serves the file under.
+
+A link costs about 130 bytes, so a report near the comment's budget (§5.2) is rendered without
+them before any section is shortened, and the note says so
+([`markdown-projection.md`](./markdown-projection.md) §6.6). `diff.full.md` keeps the links.
+
+`source-links: false` passes no flag, and the report keeps plain locations. The decision lives in
+[`scripts/resolve-source-url.mjs`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/scripts/resolve-source-url.mjs),
+for the reason §5.2 gives, and it probes for the flag as §5.2 does, with one difference: a CLI
+without `--source-url`, or a probe that could not run, passes no flag and says nothing. Plain
+locations are what that CLI wrote anyway, and a warning on every run of a pinned older CLI would
+be noise. `format: json` writes no `diff.md` and spends no probe.
 
 Both ends of the upsert still measure before they write — `scripts/upsert-comment.mjs` with exit 2
 and a one-line annotation, `upsertPullRequestComment` by throwing. Neither can re-render a finished

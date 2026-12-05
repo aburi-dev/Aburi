@@ -64,7 +64,7 @@ describe("projectDiff — the changes of test files", () => {
       "- `mock` *(function)* — `src/mock.test.ts:1`",
       "",
       "**1 removed**",
-      "- `stale` *(function)* — `src/stale.test.ts:1`",
+      "- `stale` *(function)* — `src/stale.test.ts:1` (base)",
       "",
       "**1 moved + changed**",
       "- `helper` *(function)* — `test/helper.ts:1` (from `src/helper.test.ts`)",
@@ -88,7 +88,7 @@ describe("projectDiff — the changes of test files", () => {
       "an unknown entry",
       { status: "unknown", symbol: fixture("lost"), absentFrom: "head", reason: "over-size" },
       "**1 unknown**",
-      "- `lost` *(function)* — `src/lost.test.ts:1` (skipped at head: over-size)",
+      "- `lost` *(function)* — `src/lost.test.ts:1` (base) (skipped at head: over-size)",
     ],
     [
       "a dropped-toggled entry",

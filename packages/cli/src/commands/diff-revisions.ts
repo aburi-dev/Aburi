@@ -43,6 +43,8 @@ export interface ScannedRevisions {
   headIR: IR
   gitRenames: GitRenameMap | null
   scans: ScanPair
+  /** The commit each side's ref names; a head read from the working tree is the one checked out. */
+  commits: Record<DiffSide, string>
 }
 
 export interface RevisionScanContext {
@@ -70,7 +72,7 @@ export async function scanRevisions(
 ): Promise<ScannedRevisions> {
   const { cwd, warn } = context
   const git = context.git ?? defaultGitRunner
-  await assertRefResolvable(git, cwd, spec.base, "base")
+  const baseCommit = await assertRefResolvable(git, cwd, spec.base, "base")
   const headCommit = await assertRefResolvable(git, cwd, spec.head, "head")
   await assertNotShallow(git, cwd)
   await assertNotSparse(git, cwd)
@@ -183,7 +185,7 @@ export async function scanRevisions(
           warn,
         })
       : await scanInTurn(base, head, context.log)
-    return { ...scanned, gitRenames }
+    return { ...scanned, gitRenames, commits: { base: baseCommit, head: headCommit } }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
     for (const checkout of added) {
@@ -243,7 +245,7 @@ interface SideReport {
   scanned: () => void
 }
 
-type ScannedSides = Omit<ScannedRevisions, "gitRenames">
+type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits">
 
 function reportOf(
   side: DiffSide,

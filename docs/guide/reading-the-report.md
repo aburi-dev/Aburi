@@ -58,7 +58,7 @@ Generated files, last, is a single line.
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
-| 🔀 Moved + Changed | Relocated and modified. | Read it like a Logic change. |
+| 🔀 Moved + Changed | Relocated and modified. A move whose API or logic changed is written under API or Logic changes, with where it moved from, and named here. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
@@ -106,7 +106,7 @@ a pull request comment leaves the table out.
 - returns    Promise<Order>
 + returns    Promise<OrderWithReceipt>
 + throws     PaymentDeclined
-- guard      !cart.items.length  L21
+- guard      !cart.items.length  base L21
 + guard      cart.items.length === 0 || cart.locked  L21
 + effect     db.write prisma.receipt.create  L40 [effects-prisma]
 - calls      legacyCharge  # unresolved
@@ -128,6 +128,12 @@ effect or decorator that was edited shows its old line above its new one. When
 several elements of one kind were edited at once, such as two guards, and
 Aburi cannot tell which old one became which new one, the new one is shown
 alone and marked `# changed`.
+
+Line numbers are the head's, unless they say otherwise. A `-` line's is the base
+revision's, so it reads `base L21`, and a removed symbol's file reads
+`` `src/lib/legacy.ts:9` (base) ``: open the head at that line and you would be
+looking at whatever replaced it. In the GitHub Action's comment each `file:line`
+is a link to that line, in the revision it names.
 
 A call line says what this change did to the function it calls: `# new
 function`, `# logic and syntax changed`, `# removed function`. That is the call to

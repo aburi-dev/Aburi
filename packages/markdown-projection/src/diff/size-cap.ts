@@ -89,11 +89,17 @@ function byteLength(lines: readonly string[]): number {
   return Buffer.byteLength(lines.join("\n"), "utf8")
 }
 
+export interface Cap {
+  readonly maxBytes: number | undefined
+  readonly fullReportLocation: string | undefined
+  /** The locations were written without their links to fit `maxBytes`, which the note says. */
+  readonly linksLeftOut: boolean
+}
+
 export function assemble(
   heading: readonly string[],
   sections: readonly Section[],
-  maxBytes: number | undefined,
-  fullReportLocation: string | undefined,
+  { maxBytes, fullReportLocation, linksLeftOut }: Cap,
 ): string {
   if (maxBytes === undefined) {
     return renderDocument([...heading, ...sections.flatMap((section) => [...section.lines])])
@@ -102,7 +108,7 @@ export function assemble(
   const render = (arrangement: Arrangement, unachievable: boolean): string =>
     renderDocument([
       ...heading,
-      ...omissionNote(arrangement, maxBytes, unachievable, fullReportLocation),
+      ...omissionNote(arrangement, { maxBytes, fullReportLocation, linksLeftOut }, unachievable),
       ...arrangement.flatMap(({ section, shown }) => linesIn(section, shown)),
     ])
   const size = (arrangement: Arrangement): number =>
@@ -287,9 +293,8 @@ function linesIn(section: Section, shown: Shown): readonly string[] {
 
 function omissionNote(
   arrangement: Arrangement,
-  maxBytes: number,
+  { maxBytes, fullReportLocation, linksLeftOut }: Cap & { readonly maxBytes: number },
   unachievable: boolean,
-  fullReportLocation: string | undefined,
 ): string[] {
   const titlesShown = (kind: Shown["kind"]) =>
     arrangement.filter(({ shown }) => shown.kind === kind).map(({ section }) => section.title)
@@ -298,7 +303,7 @@ function omissionNote(
     { label: "Cut short", titles: titlesShown("cut"), claim: "cut short", passive: true },
     { label: "Omitted", titles: titlesShown("omitted"), claim: "omitted", passive: true },
   ].filter(({ titles }) => titles.length > 0)
-  if (groups.length === 0) {
+  if (groups.length === 0 && !linksLeftOut) {
     return unachievable
       ? [`> ⚠ This report could not be brought within ${maxBytes} bytes.`, ""]
       : []
@@ -313,12 +318,15 @@ function omissionNote(
   const claimOf = ({ claim, passive, titles }: (typeof groups)[number]): string =>
     `**${countSections(titles.length, passive)} ${claim}**`
   const [only] = groups
-  if (only !== undefined && groups.length === 1) {
+  if (only !== undefined && groups.length === 1 && !linksLeftOut) {
     return [`> ⚠ ${claimOf(only)} ${budget}: ${only.titles.join(", ")}. ${pointer}`, ""]
   }
-  const claims = joinWithAnd(groups.map(claimOf))
-  const lists = groups.map(({ label, titles }) => `${label}: ${titles.join(", ")}.`).join(" ")
-  return [`> ⚠ ${claims} ${budget}. ${lists} ${pointer}`, ""]
+  const claims = joinWithAnd([
+    ...(linksLeftOut ? ["**Locations are not linked**"] : []),
+    ...groups.map(claimOf),
+  ])
+  const lists = groups.map(({ label, titles }) => ` ${label}: ${titles.join(", ")}.`).join("")
+  return [`> ⚠ ${claims} ${budget}.${lists} ${pointer}`, ""]
 }
 
 function countSections(count: number, passive = false): string {

@@ -26,8 +26,7 @@ const NAMES_ONLY_LINE =
 
 /**
  * Each cut is one byte short of the last document, the smallest the size cap can be asked for. A
- * section above Moved + Changed that shares its pairs takes two: the first shortens Moved + Changed,
- * whose entries for the same pairs are longer.
+ * section above Moved + Changed that shares its pairs takes two: the first shortens Moved + Changed.
  */
 function firstNamesOnly(changes: readonly SymbolChange[], heading: string): string {
   let md = projectChanges(changes)
@@ -104,7 +103,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
         symbol: symbolWithBody(`Removed${pad(i)}`),
         duplicateOf: symbolId("ts:src/fixtures.ts#emptyIR"),
       })),
-      "- `Removed0000` *(function)* — `src/Removed0000.ts:1` (duplicate of `ts:src/fixtures.ts#emptyIR`)",
+      "- `Removed0000` *(function)* — `src/Removed0000.ts:1` (base) (duplicate of `ts:src/fixtures.ts#emptyIR`)",
     ],
     [
       "an unknown Symbol, with why it is listed",
@@ -115,7 +114,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
         absentFrom: "head",
         reason: "parse-timeout",
       })),
-      "- `gone00` *(function)* — `src/gone00.ts:1` (skipped at head: parse-timeout)",
+      "- `gone00` *(function)* — `src/gone00.ts:1` (base) (skipped at head: parse-timeout)",
     ],
     [
       "a Symbol moved between files, with the path it came from",
@@ -133,7 +132,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       "a Symbol moved within its file, with the name and line it had",
       "## 🔀 Moved + Changed",
       Array.from({ length: 40 }, (_, i) => inFile(i)),
-      "- `inFile0000Renamed` *(function)* — `src/inFile0000.ts:40` (from `inFile0000` at L1)",
+      "- `inFile0000Renamed` *(function)* — `src/inFile0000.ts:40` (from `inFile0000` at base L1)",
     ],
     [
       "an API change whose name changed, with the name and path it had",
@@ -145,7 +144,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       "a logic change whose name changed, with the name and line it had",
       "## 🔧 Logic changes",
       Array.from({ length: 40 }, (_, i) => reowned(i, { logicChanged: true })),
-      "- `UserRepo0000.save` *(function)* — `src/repo0000.ts:30` (from `Repo0000.save` at L1)",
+      "- `UserRepo0000.save` *(function)* — `src/repo0000.ts:30` (from `Repo0000.save` at base L1)",
     ],
     [
       "a confidence change whose name changed, with the name it had before both values",
@@ -153,7 +152,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       Array.from({ length: 40 }, (_, i) =>
         reowned(i, { confidenceChanged: true }, { confidence: "medium" }),
       ),
-      "- `UserRepo0000.save` *(function)* ⚠ medium — `src/repo0000.ts:30` (from `Repo0000.save` at L1) (was `high`, now `medium`)",
+      "- `UserRepo0000.save` *(function)* ⚠ medium — `src/repo0000.ts:30` (from `Repo0000.save` at base L1) (was `high`, now `medium`)",
     ],
   ])("for %s", (_, heading, changes, row) => {
     expect(sectionOf(firstNamesOnly(changes, heading), heading)).toContain(row)

@@ -28,6 +28,7 @@ const DEFAULT_INPUTS = {
   OUTPUT_DIR: ".aburi",
   PNPM_VERSION: "",
   PR_NUMBER: "",
+  SOURCE_LINKS: "true",
 }
 
 /** An action directory whose resolver is a stand-in with `source` as its whole program. */
@@ -90,6 +91,7 @@ describe.skipIf(process.platform === "win32")("the action's step bodies", () => 
     ["pr-number 12", { PR_NUMBER: "12" }],
     ["max-bytes 0", { MAX_BYTES: "0" }],
     ["format json under comment: false", { FORMAT: "json", COMMENT: "false" }],
+    ["source-links false", { SOURCE_LINKS: "false" }],
     [
       "a pnpm-version with a line break under cli: workspace, which never reads it",
       { CLI: "workspace", PNPM_VERSION: "10\nx" },
@@ -128,6 +130,7 @@ describe.skipIf(process.platform === "win32")("the action's step bodies", () => 
       "comment=true requires format to include markdown",
     ],
     ["comment yes", { COMMENT: "yes" }, "comment must be true or false"],
+    ["source-links yes", { SOURCE_LINKS: "yes" }, "source-links must be true or false"],
     ["cli npx", { CLI: "npx" }, "cli must be one of: dlx | workspace"],
     ["an empty output-dir", { OUTPUT_DIR: "" }, "output-dir must not be empty."],
     [

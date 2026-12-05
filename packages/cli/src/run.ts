@@ -27,6 +27,7 @@ import { FailOnParseError, type FailOnScope, formatTriggered } from "./fail-on"
 import { readGeneratorInfo } from "./generator-info"
 import type { LogWrite } from "./logger"
 import { showDiffProgress, showScanProgress } from "./progress"
+import { parseSourceUrl } from "./source-url"
 import {
   createTerminal,
   type Terminal,
@@ -314,6 +315,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "cap diff.md at n UTF-8 bytes, shortening sections to names and then dropping them least-important-first (GitHub rejects a comment body over 65536)",
       parseMaxBytes,
     )
+    .option(
+      "--source-url <template>",
+      "link each file:line in diff.md to this URL, {commit}, {path} and {line} filled in for the location's side (e.g. https://github.com/<owner>/<repo>/blob/{commit}/{path}#L{line})",
+      parseSourceUrl,
+    )
     .option("--parallel-scans", "scan the base and the head at once, even on a single CPU")
     .option(
       "--no-parallel-scans",
@@ -338,6 +344,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           compact?: boolean
           quiet?: boolean
           maxBytes?: number
+          sourceUrl?: string
           filter?: string
           parallelScans?: boolean
           concurrency?: number
@@ -360,6 +367,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               failOnScope: cmdOptions.failOnScope,
               compact: cmdOptions.compact,
               maxBytes: cmdOptions.maxBytes,
+              sourceUrl: cmdOptions.sourceUrl,
               filter: cmdOptions.filter,
               parallelScans: cmdOptions.parallelScans,
               concurrency: cmdOptions.concurrency,

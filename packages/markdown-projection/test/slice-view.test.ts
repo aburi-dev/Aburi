@@ -70,6 +70,28 @@ describe("projectDiff — the Slice View", () => {
     ])
   })
 
+  it("names a member by its file too where its name does not tell it apart", () => {
+    const saveA = symbolAt("src/a/save.ts", "save", 3)
+    const saveB = symbolAt("src/b/save.ts", "save", 7)
+    const cli = withCallsTo(symbolAt("src/cli.ts", "<module>", 1), [saveA, 2])
+    const setup = withCallsTo(symbolAt("test/init.test.ts", "<module>", 1), [saveB, 4])
+    expect(
+      sliceView([cli, setup, saveA, saveB].map(logicChange), [sliceOf(cli, setup, saveA, saveB)]),
+    ).toEqual([
+      HEADING,
+      "",
+      "### From `cli.ts <module>`, `init.test.ts <module>` (4 symbols)",
+      "",
+      "Files: `src/a/save.ts`, `src/b/save.ts`, `src/cli.ts`, `test/init.test.ts`",
+      "",
+      "- `cli.ts <module>` — logic changed · `cli.ts:1`",
+      "  - `a/save.ts save` — logic changed · `a/save.ts:3`",
+      "- `init.test.ts <module>` — logic changed · `init.test.ts:1`",
+      "  - `b/save.ts save` — logic changed · `b/save.ts:7`",
+      "",
+    ])
+  })
+
   it("puts a caller's callees in the order it calls them and writes out a member once", () => {
     const lines = sliceView(
       [
@@ -311,7 +333,7 @@ describe("projectDiff — the Slice View", () => {
       [sliceOf(ctl, svc)],
     )
     expect(treeRows(lines)).toEqual([
-      "- `Ctl.route` — removed function · `ctl.ts:42`",
+      "- `Ctl.route` — removed function · `ctl.ts:42` (base)",
       "  - `Svc.op` — logic changed · `svc.ts:88`",
     ])
   })
@@ -338,7 +360,6 @@ describe("projectDiff — the Slice View", () => {
   })
 
   it.each<[string, SymbolChange, string]>([
-    ["a removed Symbol by its kind", { status: "removed", symbol: repo }, "removed function"],
     [
       "an added Symbol by its kind and the effects it has",
       {

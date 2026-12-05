@@ -5,6 +5,7 @@ import {
   SYMBOL_CHANGE_STATUSES,
   type SymbolChange,
   type SymbolChangeStatus,
+  type SymbolMovedChanged,
 } from "@aburi/types"
 import { counted, inlineCode } from "../format"
 import { renderComponentChanges } from "./component-changes"
@@ -15,7 +16,6 @@ import {
   renderChangedList,
   renderDroppedToggled,
   renderMoved,
-  renderMovedChanged,
   renderNotCompared,
   renderRemoved,
   renderSyntaxOnly,
@@ -24,17 +24,21 @@ import {
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type CallGraph, impactIndex } from "./impact"
+import { makeLocator, type SourceUrl } from "./locations"
 import {
+  confidenceRow,
   indexChanged,
   indexConfidence,
   indexMoved,
   indexRemoved,
   indexSymbols,
   indexUnknown,
+  movedRow,
+  writtenElsewhere,
 } from "./names-only"
 import { byOrigin } from "./origin"
 import { renderOverview } from "./overview"
-import { partition } from "./partition"
+import { type Buckets, type ChangedEntry, partition } from "./partition"
 import { assemble, foldedSection, plainSection, type Section, yieldingSection } from "./size-cap"
 import { renderSliceView } from "./slice-view"
 import { renderTestFiles } from "./test-files"
@@ -46,10 +50,12 @@ export interface ProjectDiffOptions {
   readonly fullReportLocation?: string
   /** The statuses whose Symbol changes the report lists; absent, every one. */
   readonly statuses?: readonly SymbolChangeStatus[]
+  /** Where a location links to; absent, locations are plain text. */
+  readonly sourceUrl?: SourceUrl
 }
 
 export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}): string {
-  const { maxBytes, fullReportLocation } = options
+  const { maxBytes, fullReportLocation, sourceUrl } = options
   if (maxBytes !== undefined && (!Number.isInteger(maxBytes) || maxBytes <= 0)) {
     throw new RangeError(
       `projectDiff: maxBytes must be a positive integer (got ${String(maxBytes)}).`,
@@ -60,6 +66,23 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
       "projectDiff: fullReportLocation must not contain a line break; it is set inside a one-line note.",
     )
   }
+  if (sourceUrl === undefined || maxBytes === undefined) {
+    return renderDiff(diff, options, { maxBytes, sourceUrl, linksLeftOut: false })
+  }
+  // A link says nothing its text does not, so the links go before anything a reader would miss.
+  const linked = renderDiff(diff, options, { maxBytes: undefined, sourceUrl, linksLeftOut: false })
+  if (Buffer.byteLength(linked, "utf8") <= maxBytes) return linked
+  return renderDiff(diff, options, { maxBytes, sourceUrl: undefined, linksLeftOut: true })
+}
+
+/** What one rendering is held to: its size cap, its links, and whether links gave way to the cap. */
+interface Rendering {
+  readonly maxBytes: number | undefined
+  readonly sourceUrl: SourceUrl | undefined
+  readonly linksLeftOut: boolean
+}
+
+function renderDiff(diff: DiffResult, options: ProjectDiffOptions, rendering: Rendering): string {
   const listed = listedChanges(diff.symbols, options.statuses)
   const every = byOrigin(diff.symbols)
   const shown = byOrigin(listed)
@@ -78,7 +101,9 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
   const buckets = partition(shown.authored)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
-  const context = { notes: calleeNotesOf(diff.symbols), impactOf }
+  const locate = makeLocator(rendering.sourceUrl ?? null)
+  const context = { notes: calleeNotesOf(diff.symbols), impactOf, locate }
+  const moves = movedChangedPlacement(buckets)
   const listedAuthored = new Set(shown.authored)
   const hiddenIds = new Set(
     diff.symbols
@@ -90,34 +115,47 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     ({ members }) => members.length === 0 || members.some((id) => !hiddenIds.has(id)),
   )
   const sections = [
-    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf)),
+    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf, locate)),
     plainSection(
-      "## ⚠ API changes",
+      API_CHANGES,
       renderChangedList(buckets.apiChanged, context),
-      indexChanged(buckets.apiChanged),
+      indexChanged(buckets.apiChanged, locate),
     ),
     plainSection(
-      "## 🔧 Logic changes",
+      LOGIC_CHANGES,
       renderChangedList(buckets.logicOnly, context),
-      indexChanged(buckets.logicOnly),
+      indexChanged(buckets.logicOnly, locate),
     ),
-    plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols)),
-    plainSection("## ➕ Added", renderAdded(buckets.added, context), indexSymbols(buckets.added)),
+    plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols, locate)),
+    plainSection(
+      "## ➕ Added",
+      renderAdded(buckets.added, context),
+      indexSymbols(buckets.added, locate),
+    ),
     plainSection(
       "## ➖ Removed",
       renderRemoved(buckets.removed, context),
-      indexRemoved(buckets.removed),
+      indexRemoved(buckets.removed, locate),
     ),
-    plainSection("## ❔ Unknown", renderUnknown(buckets.unknown), indexUnknown(buckets.unknown)),
+    plainSection(
+      "## ❔ Unknown",
+      renderUnknown(buckets.unknown, locate),
+      indexUnknown(buckets.unknown, locate),
+    ),
     plainSection("## 🚫 Not compared", renderNotCompared(diff.notCompared ?? [])),
     plainSection(
-      "## 🔀 Moved + Changed",
-      renderMovedChanged(buckets.movedChanged, context),
-      indexMoved(buckets.movedChanged),
+      MOVED_CHANGED,
+      [
+        ...renderChangedList(moves.inFull, context),
+        ...writtenElsewhere(
+          moves.elsewhere.map(({ entry, section }) => ({ row: movedRow(entry, locate), section })),
+        ),
+      ],
+      indexMoved(buckets.movedChanged, locate),
     ),
     foldedSection(
       "## 🔀 Moved",
-      renderMoved(buckets.moved),
+      renderMoved(buckets.moved, locate),
       `${buckets.moved.length} moved (no semantic change)`,
     ),
     plainSection("## 🧱 Component changes", renderComponentChanges(diff)),
@@ -129,17 +167,30 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     ),
     plainSection(
       "## 🎚 Confidence changes",
-      renderChangedList(buckets.confidenceOnly, context),
-      indexConfidence(buckets.confidenceOnly),
+      [
+        ...renderChangedList(
+          buckets.confidenceOnly.filter((entry) => entry.status === "changed"),
+          context,
+        ),
+        ...writtenElsewhere(
+          buckets.confidenceOnly
+            .filter((entry) => entry.status === "moved+changed")
+            .map((entry) => ({
+              row: confidenceRow(entry, locate),
+              section: headingName(MOVED_CHANGED),
+            })),
+        ),
+      ],
+      indexConfidence(buckets.confidenceOnly, locate),
     ),
     foldedSection(
       "## 🎨 Syntax-only changes",
-      renderSyntaxOnly(buckets.syntaxOnly),
+      renderSyntaxOnly(buckets.syntaxOnly, locate),
       `${counted(buckets.syntaxOnly.length, "symbol", "symbols")} (edited outside the API, rules, effects and middleware)`,
     ),
     foldedSection(
       "## 🧪 Test files",
-      renderTestFiles(shown.test, fromTests.folded),
+      renderTestFiles(shown.test, fromTests.folded, locate),
       counted(shown.test.length, "symbol in a test file", "symbols in test files"),
     ),
     plainSection(
@@ -148,7 +199,41 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     ),
   ].filter((entry): entry is Section => entry !== null)
 
-  return assemble(heading, sections, maxBytes, fullReportLocation)
+  return assemble(heading, sections, {
+    maxBytes: rendering.maxBytes,
+    fullReportLocation: options.fullReportLocation,
+    linksLeftOut: rendering.linksLeftOut,
+  })
+}
+
+const API_CHANGES = "## ⚠ API changes"
+const LOGIC_CHANGES = "## 🔧 Logic changes"
+const MOVED_CHANGED = "## 🔀 Moved + Changed"
+
+function headingName(heading: string): string {
+  return heading.replace(/^#+ /u, "")
+}
+
+/**
+ * A moved pair whose API or logic changed is written in full in that section, which the size cap
+ * keeps longer; Moved + Changed writes the rest in full, and names these.
+ */
+function movedChangedPlacement(buckets: Buckets): {
+  readonly inFull: readonly SymbolMovedChanged[]
+  readonly elsewhere: readonly { readonly entry: SymbolMovedChanged; readonly section: string }[]
+} {
+  const sectionOf = new Map<ChangedEntry, string>([
+    ...buckets.apiChanged.map((entry) => [entry, headingName(API_CHANGES)] as const),
+    ...buckets.logicOnly.map((entry) => [entry, headingName(LOGIC_CHANGES)] as const),
+  ])
+  const inFull: SymbolMovedChanged[] = []
+  const elsewhere: { entry: SymbolMovedChanged; section: string }[] = []
+  for (const entry of buckets.movedChanged) {
+    const section = sectionOf.get(entry)
+    if (section === undefined) inFull.push(entry)
+    else elsewhere.push({ entry, section })
+  }
+  return { inFull, elsewhere }
 }
 
 function headIdsOf(changes: readonly SymbolChange[]): Set<string> {
