@@ -59,9 +59,10 @@ worker's `run`.
 - **A NestJS processor is not marked.** The `process` method of a
   `@Processor("emails")` class that extends `WorkerHost` holds no call that
   takes a job: `@nestjs/bullmq` builds the worker that runs it.
-- **A queue a function of your own gives back** (`queueFor("emails").add(…)`) is
-  not placed: BullMQ makes its classes with `new`, so the result of any other
-  call is none of them.
+- **A queue a function of your own gives back is not placed,** even one declared
+  to return it: `this.getQueue(name).add(…)` beside
+  `private getQueue(name: string): Queue` stays in `calls[]`. The plugin is
+  handed the call that made the receiver, not the type its declaration names.
 - **Bull**, BullMQ's predecessor (`bull`, `@nestjs/bull`), is not read.
 
 ## Install

@@ -72,7 +72,8 @@ function effectOf(
 
 // What the source says the receiver is decides alone: the type it is declared with, or the class
 // a workspace class of that type inherits the member from, and then what an imported name holds.
-// BullMQ makes each of its classes with `new` alone, so a receiver that is a call's result is none.
+// BullMQ exports no function that gives back a queue or a worker, so a receiver a call gives back
+// is a workspace function's, whose declared return type the call does not carry.
 function receiverRoleOf(
   call: CallCandidate,
   segments: NonEmptySegments,

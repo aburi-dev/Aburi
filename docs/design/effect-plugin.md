@@ -393,7 +393,7 @@ A builder is told by its chain, the calls written after `createQueryBuilder` up 
 | a class `bullmq` or `@taskforcesh/bullmq-pro` exports — `Queue`, `QueuePro`, `FlowProducer`, `Worker`, `WorkerPro` — or a workspace class that inherits the member called from one: `this.emails.add(…)` beside `@InjectQueue("emails") private emails: Queue`, `audit.addBulk(…)` beside `const audit = new Queue("audit")` | `receiverType`, through the import that binds it, then `inheritedFrom` (§4.3) |
 | what an imported name holds: `reports.add(…)` beside `import { reports } from "./queues"`, where `./queues` writes `export const reports = new Queue("reports")` | `ImportEdge.values` (§4.3) |
 
-BullMQ makes each of these with `new`, so a receiver that is another call's result (`queueFor("emails").add(…)`) is none of them.
+BullMQ exports no function that gives back one of these, so a receiver that is another call's result is a workspace function's, and the plugin is handed that call's target and line alone (`receiverCall`), not the return type its declaration names: `this.getQueue(name).add(…)` beside `private getQueue(name: string): Queue` stays in `calls[]`.
 
 | receiver | call | effect | names in `derivedBy` |
 |---|---|---|---|
