@@ -1,4 +1,4 @@
-import type { Component, ComponentId, Dependency, Symbol as IRSymbol } from "@aburi/types"
+import type { Component, ComponentId, Dependency, IR, Symbol as IRSymbol } from "@aburi/types"
 import {
   appendAll,
   callTargetsInline,
@@ -10,6 +10,7 @@ import {
   fingerprintLine,
   groupedCallRows,
   inlineCode,
+  isSymbolEdge,
   isSymbolIdEndpoint,
   joinCode,
   orderEffects,
@@ -29,6 +30,51 @@ export interface ProjectComponentInput {
   component: Component
   symbols: readonly IRSymbol[]
   dependencies: readonly Dependency[]
+}
+
+/**
+ * Each Component's page input, in the IR's Component order: its Symbols and the dependencies its
+ * page lists, gathered in one pass over the IR where filtering it for each Component would cost
+ * the IR's size once per Component.
+ */
+export function componentPageInputs(
+  ir: Pick<IR, "components" | "symbols" | "dependencies">,
+): ProjectComponentInput[] {
+  const symbolsOf = new Map<string, IRSymbol[]>()
+  const dependenciesOf = new Map<string, Dependency[]>()
+  for (const { id } of ir.components) {
+    symbolsOf.set(id, [])
+    dependenciesOf.set(id, [])
+  }
+  const keptIn = new Map<string, ComponentId>()
+  for (const symbol of ir.symbols) {
+    if (symbol.component == null) continue
+    symbolsOf.get(symbol.component)?.push(symbol)
+    if (!symbol.dropped) keptIn.set(symbol.id, symbol.component)
+  }
+  for (const dependency of ir.dependencies) {
+    for (const id of pagesListing(dependency, keptIn)) dependenciesOf.get(id)?.push(dependency)
+  }
+  return ir.components.map((component) => ({
+    component,
+    symbols: symbolsOf.get(component.id) ?? [],
+    dependencies: dependenciesOf.get(component.id) ?? [],
+  }))
+}
+
+/**
+ * The Components whose page lists a dependency: an edge between Components on both of theirs, an
+ * edge with a Symbol at either end on the page of each end's kept Symbol.
+ */
+function pagesListing(dependency: Dependency, keptIn: ReadonlyMap<string, ComponentId>): string[] {
+  const { from, to } = dependency
+  if (!isSymbolEdge(dependency)) return from === to ? [from] : [from, to]
+  const pages = new Set<string>()
+  for (const end of [from, to]) {
+    const component = isSymbolIdEndpoint(end) ? keptIn.get(end) : undefined
+    if (component !== undefined) pages.add(component)
+  }
+  return [...pages]
 }
 
 export function projectComponent(input: ProjectComponentInput): string {
@@ -55,18 +101,10 @@ export function projectComponent(input: ProjectComponentInput): string {
     lines.push("")
   }
 
-  const componentLevelDeps = dependencies.filter(
-    (d) =>
-      (d.from === component.id || d.to === component.id) &&
-      !isSymbolIdEndpoint(d.from) &&
-      !isSymbolIdEndpoint(d.to),
-  )
-  const symbolIdsInComponent = new Set<string>(keptSymbols.map((s) => s.id))
-  const symbolLevelDeps = dependencies.filter(
-    (d) =>
-      (isSymbolIdEndpoint(d.from) && symbolIdsInComponent.has(d.from)) ||
-      (isSymbolIdEndpoint(d.to) && symbolIdsInComponent.has(d.to)),
-  )
+  const keptIn = new Map(keptSymbols.map((s) => [s.id, component.id]))
+  const listed = dependencies.filter((d) => pagesListing(d, keptIn).includes(component.id))
+  const componentLevelDeps = listed.filter((d) => !isSymbolEdge(d))
+  const symbolLevelDeps = listed.filter(isSymbolEdge)
   if (componentLevelDeps.length > 0 || symbolLevelDeps.length > 0) {
     lines.push("## Dependencies")
     lines.push("")
