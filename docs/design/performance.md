@@ -67,7 +67,7 @@ Rule PF-11 (§7.1) is measured on both halves. Three consecutive `aburi scan --n
 | Node `worker_threads` pool | ✔︎ | — |
 | `child_process` fork pool |  | IPC uses stdout/stderr streams; serializing 1,200 files' worth of `SymbolCandidate[]` back through pipes adds measurable overhead vs. `postMessage` structured clone. Also loses the ability to share `ArrayBuffer` transferable regions if a future optimization needs it. |
 | Single-threaded `Promise.all` |  | Tree-sitter parsing is CPU-bound synchronous work inside a single WASM instance. `Promise.all` yields no parallelism — all promises resolve on the same event loop. |
-| Native `libuv` thread-pool via a native binding |  | Requires a native binding per platform; conflicts with the "npm install works everywhere" property. Reserved for the future via `capabilities.preferNative` (lang-plugin §8.1). |
+| Native `libuv` thread-pool via a native binding |  | Requires a native binding per platform; conflicts with the "npm install works everywhere" property. Measured, the binding parses no faster than WASM and reads every node more slowly (§12). |
 
 Rule PF-1: the pool is Node `worker_threads`. Each worker loads every plugin the scan loaded — from the same config, with the command line's overrides, the same workspace root and the same root plugin references resolve against — and extracts the files it is handed one at a time, in the order it was handed them, until the scan's extraction ends. A plugin is loaded anew on each worker, since a loaded module cannot cross threads.
 
@@ -186,7 +186,7 @@ Rule PF-9 (worker follows plugin lifecycle): each worker invokes the plugin's `p
 
 Rule PF-9a (each worker brackets its own plugins): a worker initializes the plugins it loaded, in the order and with the context of [lang-plugin.md](./lang-plugin.md) §3, before it extracts its first file, and cleans them up, newest first, when the pool closes or retires it, once the file it is extracting is done; it begins no other. The pool closes at the end of the scan's extraction, whether it finished or a fault ended it, and waits for every worker it started, a replaced one among them, to have cleaned up and exited. A worker retired because an answer of its could not be read cleans up as it goes; one that exited cannot. What a worker's plugins log as they initialize or clean up crosses with `ready`, `failed` and `closed`, and the main thread says each distinct line once, however many workers log it, so the log is the single thread's (Rule PF-11). The plugin objects the scan itself loaded make no call while a pool extracts, and are not initialized.
 
-Rule PF-10 (no parser crosses into a plugin): the worker runtime hands a plugin files, never a parser, and the per-file lifecycle above is the only supported shape. A `capabilities.parserInjection` opt-in, through which a worker would supply one long-lived parser, is not part of the contract: what it could save is the construction Rule PF-9 measures, a quarter of a percent of the parse. The time is the grammar's own work, which only a faster parser changes (§12).
+Rule PF-10 (no parser crosses into a plugin): the worker runtime hands a plugin files, never a parser, and the per-file lifecycle above is the only supported shape. A `capabilities.parserInjection` opt-in, through which a worker would supply one long-lived parser, is not part of the contract: what it could save is the construction Rule PF-9 measures, a quarter of a percent of the parse. The time is the grammar's own work, and the one other parser of the same grammar, the native binding, measured no faster (§12).
 
 ## 7. Determinism / canonical merge
 
@@ -281,16 +281,23 @@ Rule PF-18: `--concurrency 1`, and a default that sizes the pool to one (Rule PF
 
 Rule PF-19: a worker runs the extractor the main thread runs — the same function, given the same job, holding plugins loaded the same way — and the main thread folds its answers with the fold it uses for its own. The envelope adds the structured clone of each answer (Rule PF-7), the worker ends of §8 and the keys of §7.2.1, and nothing else.
 
-## 12. Native binding fallback
+## 12. Native binding — not adopted
 
-Reserved for the future via `capabilities.preferNative` in the language plugin manifest ([lang-plugin.md](./lang-plugin.md) §8.1). When a plugin declares native support and the runtime detects a compatible platform, that plugin's workers MAY use a native tree-sitter binding instead of the WASM one. The choice is per-plugin per-run; it does not change the worker pool's shape, serialization boundary, or determinism rules — only the parser instance behind each worker.
+A language plugin parses on WASM only. The Node `tree-sitter` binding, the one other way to run the same grammar, was measured against it: `tree-sitter` 0.25.1 with the npm `tree-sitter-typescript` 0.23.2, on their prebuilt linux-x64 binaries, against `web-tree-sitter` 0.27.2 with the grammars `@vscode/tree-sitter-wasm` 0.3.1 builds from that same `tree-sitter-typescript` release, on Node 24, one thread.
 
-It is the one lever on parse time left (Rule PF-10), and it is held to two conditions:
+| Measured on cal-com (5,025 `.ts`/`.tsx` files) and nest (1,828) | Native | WASM |
+| --- | --- | --- |
+| Tree of every file, compared as its S-expression | identical on all 6,853 | — |
+| Parse cal-com, native and WASM taking turns file by file, four rounds | 3.7–6.6 s | 4.3–5.1 s |
+| Visit every node of nest's trees (1.1 million) through `children`, reading `type` and `startIndex`, three rounds | 3.9–5.1 s | 0.9–1.1 s |
+| The same visit through a `TreeCursor` | 0.74–0.88 s | 0.48–0.49 s |
 
-1. **Optional.** No published package depends on a native binding, so `npm install` never builds one and works everywhere. A plugin uses one only where the user installed it, and falls back to WASM where it is missing, fails to load, or fails the second condition.
-2. **The same IR.** A scan on the native binding writes the bytes it writes on WASM, as Rule PF-11 holds for `--concurrency`. A grammar built from another revision reads some files into other trees, so the plugin takes the native grammar only when it is the revision its WASM grammar was built from.
+The grammar is the same, so a scan on the binding could write the IR it writes on WASM. The speed is not there. The parse runs within the noise of the WASM one, a few percent faster in some rounds and slower in others, and every read of a node crosses N-API, which costs more than the WASM boundary `web-tree-sitter` crosses: 1.5 to 1.8 times as much through a cursor, four to five times as much through a node's children. Parsing is about a third of extraction (5.0 s of the 14.9 s a one-thread profile of cal-com spends extracting), and the rest is reading the tree and working on what it reads, so a scan on the binding would be slower. It would also bring an optional dependency of platform binaries and a second implementation of every node read behind one interface. No `capabilities.preferNative` is reserved, and `capabilities.wasmHeapPerWorkerMB` is the memory rule for every language plugin (Rule PF-2).
 
-Rule PF-20: when a native binding is in use, `capabilities.wasmHeapPerWorkerMB` still bounds pool sizing (the memory rule, Rule PF-2), because pool sizing needs a conservative upper bound regardless of which parser variant is active.
+A later binding that changes either number would be held to two conditions:
+
+1. **Optional.** No published package depends on it, so `npm install` never builds one and works everywhere. A plugin uses it only where the user installed it, and falls back to WASM where it is missing, fails to load, or fails the second condition.
+2. **The same IR.** A scan on it writes the bytes it writes on WASM, as Rule PF-11 holds for `--concurrency`. A grammar built from another revision reads some files into other trees, so the plugin takes the native grammar only when it is the revision its WASM grammar was built from.
 
 ## 13. Verifiable Properties
 
@@ -334,7 +341,7 @@ Component sizes skew heavily in real monorepos. A component-level shard leaves N
 
 ### 14.3 Why parser reuse is not adopted
 
-An earlier draft of this document adopted parser reuse across files inside one worker (parser constructed once at worker startup, `parser.delete()` at shutdown), and a later one reserved a `capabilities.parserInjection` opt-in for it, on an estimate of 5–15 ms of construction a file. Measured, construction is three to four orders of magnitude cheaper. `web-tree-sitter` loads its runtime and each grammar once per thread, in the plugin's `init` (Rule PF-9a), and what is left per file is allocating a parser and pointing it at a grammar already loaded: 8 ms across cal-com's 5,063 files, where parsing them took about 3.3 s. Parsing the same files on one parser, `reset()` between them, took 3.2 to 3.7 s against 3.3 to 3.9 s on a parser each, the two ranges overlapping run to run. An API between the worker runtime and every language plugin, and a parser whose state outlives a file, buy nothing at that price, so neither is adopted and the per-file lifecycle of [lang-plugin.md](./lang-plugin.md) §8.1 stands without a pending refinement. Parse time is the grammar's work over the file, which a native binding is the one way to shorten (§12).
+An earlier draft of this document adopted parser reuse across files inside one worker (parser constructed once at worker startup, `parser.delete()` at shutdown), and a later one reserved a `capabilities.parserInjection` opt-in for it, on an estimate of 5–15 ms of construction a file. Measured, construction is three to four orders of magnitude cheaper. `web-tree-sitter` loads its runtime and each grammar once per thread, in the plugin's `init` (Rule PF-9a), and what is left per file is allocating a parser and pointing it at a grammar already loaded: 8 ms across cal-com's 5,063 files, where parsing them took about 3.3 s. Parsing the same files on one parser, `reset()` between them, took 3.2 to 3.7 s against 3.3 to 3.9 s on a parser each, the two ranges overlapping run to run. An API between the worker runtime and every language plugin, and a parser whose state outlives a file, buy nothing at that price, so neither is adopted and the per-file lifecycle of [lang-plugin.md](./lang-plugin.md) §8.1 stands without a pending refinement. Parse time is the grammar's work over the file, and the native binding, the one other parser of the same grammar, does not shorten it (§12).
 
 ### 14.4 Why single-thread mode remains the reference implementation
 
