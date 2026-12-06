@@ -1,9 +1,18 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process"
-import { accessSync, constants, readFileSync, statSync } from "node:fs"
-import { createRequire } from "node:module"
-import { dirname, resolve, sep } from "node:path"
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs"
+import { createRequire, findPackageJSON } from "node:module"
+import { dirname, join, resolve, sep } from "node:path"
 import type { Readable } from "node:stream"
-import { isMissing, messageOf } from "./errors"
+import { pathToFileURL } from "node:url"
+import { codeOf, isMissing, messageOf } from "./errors"
 
 export interface AburiRun {
   /** The CLI's bin the run started: the workspace's own, or the one this package was installed with. */
@@ -92,8 +101,12 @@ export function directoryFault(path: string): string | null {
     accessSync(path, constants.R_OK | constants.X_OK)
     return null
   } catch (error) {
-    return isMissing(error) ? "does not exist" : `cannot be read: ${messageOf(error)}`
+    return faultOf(error)
   }
+}
+
+function faultOf(error: unknown): string {
+  return isMissing(error) ? "does not exist" : `cannot be read: ${messageOf(error)}`
 }
 
 /**
@@ -101,26 +114,108 @@ export function directoryFault(path: string): string | null {
  * would; else the CLI this package was installed with.
  */
 function aburiBin(cwd: string): string {
-  const manifestPath =
-    resolveFrom(`${resolve(cwd)}${sep}`) ?? createRequire(import.meta.url).resolve(MANIFEST)
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-    bin?: { aburi?: unknown }
+  const workspace = workspaceManifest(cwd)
+  const manifestPath = workspace ?? createRequire(import.meta.url).resolve(MANIFEST)
+  const fault = (said: string, cause: unknown): Error =>
+    workspace === null ? new Error(`${said}.`, { cause }) : workspaceCliError(said, cause)
+  let text: string
+  try {
+    text = readFileSync(manifestPath, "utf8")
+  } catch (error) {
+    throw fault(`${manifestPath} ${faultOf(error)}`, error)
+  }
+  let manifest: { bin?: { aburi?: unknown } }
+  try {
+    manifest = JSON.parse(text) as typeof manifest
+  } catch (error) {
+    throw fault(`${manifestPath} does not parse: ${messageOf(error)}`, error)
   }
   const bin = manifest.bin?.aburi
   if (typeof bin !== "string") {
-    throw new Error(`${manifestPath} declares no "aburi" command in its "bin" field.`)
+    throw fault(`${manifestPath} declares no "aburi" command in its "bin" field`, undefined)
   }
   return resolve(dirname(manifestPath), bin)
 }
 
-const MANIFEST = "@aburi/cli/package.json"
+const PACKAGE = "@aburi/cli"
+const MANIFEST = `${PACKAGE}/package.json`
 
-function resolveFrom(directory: string): string | null {
+function workspaceCliError(said: string, cause: unknown): Error {
+  return new Error(`The workspace's ${PACKAGE} cannot be run: ${said}.`, { cause })
+}
+
+/** The `package.json` of the `@aburi/cli` that `cwd` resolves; `null` when it resolves none. */
+function workspaceManifest(cwd: string): string | null {
+  const directory = resolve(cwd)
+  const pnp = pnpApiFor(directory)
+  if (pnp !== null) return pnpResolved(pnp, directory)
+  let found: string | undefined
   try {
-    return createRequire(directory).resolve(MANIFEST)
+    found = findPackageJSON(PACKAGE, pathToFileURL(`${directory}${sep}`))
+  } catch (error) {
+    if (codeOf(error) !== "ERR_MODULE_NOT_FOUND") throw workspaceCliError(messageOf(error), error)
+  }
+  if (found === undefined) {
+    brokenInstallAbove(directory)
+    return null
+  }
+  try {
+    // Names the store directory behind pnpm's link, as a run's bin always has.
+    return realpathSync.native(found)
+  } catch (error) {
+    throw workspaceCliError(`${found} ${faultOf(error)}`, error)
+  }
+}
+
+/**
+ * Throws for the first `node_modules/@aburi/cli` above `directory` that is there but is no directory
+ * a run could start from: Node's resolver passes over it as if it were absent.
+ */
+function brokenInstallAbove(directory: string): void {
+  for (let at = directory; ; at = dirname(at)) {
+    const entry = join(at, "node_modules", PACKAGE)
+    let link: boolean
+    try {
+      link = lstatSync(entry).isSymbolicLink()
+    } catch (error) {
+      if (!isMissing(error)) throw workspaceCliError(`${entry} ${faultOf(error)}`, error)
+      if (dirname(at) === at) return
+      continue
+    }
+    const fault = directoryFault(entry)
+    if (fault === null) return
+    const said = link
+      ? `${entry} links to ${readlinkSync(entry)}, which ${fault}`
+      : `${entry} ${fault}`
+    throw workspaceCliError(said, undefined)
+  }
+}
+
+/** The parts of Yarn PnP's runtime API a run reads. */
+interface PnpApi {
+  resolveToUnqualified(request: string, issuer: string): string | null
+}
+
+/** Yarn PnP's API for the project holding `directory`; `null` outside PnP or any PnP project. */
+function pnpApiFor(directory: string): PnpApi | null {
+  // PnP's runtime adds `findPnpApi` to the builtin, which `import` would not see.
+  const { findPnpApi } = process.getBuiltinModule("node:module") as typeof import("node:module") & {
+    findPnpApi?: (lookupSource: string) => PnpApi | null
+  }
+  return findPnpApi?.(directory) ?? null
+}
+
+// A PnP project has no node_modules for `findPackageJSON` to walk; its runtime resolves from its
+// own map, which it rereads once an install rewrites it.
+function pnpResolved(pnp: PnpApi, directory: string): string | null {
+  let packageDirectory: string | null
+  try {
+    // The package's directory, not a file in it: like `findPackageJSON`, it applies no `exports`.
+    packageDirectory = pnp.resolveToUnqualified(PACKAGE, `${directory}${sep}`)
   } catch (error) {
     // A workspace CLI that is there but does not load must not be answered for by another CLI.
-    if (error instanceof Error && "code" in error && error.code === "MODULE_NOT_FOUND") return null
-    throw error
+    if (codeOf(error) === "MODULE_NOT_FOUND") return null
+    throw workspaceCliError(messageOf(error), error)
   }
+  return packageDirectory === null ? null : join(packageDirectory, "package.json")
 }
