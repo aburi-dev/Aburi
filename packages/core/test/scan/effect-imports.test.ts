@@ -809,6 +809,33 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
       ],
     ],
     [
+      "the type alone, where the declaration names one beside the call it holds",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http", "Client")],
+          values: [{ name: "api", type: "Client", call: "http.create" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          { api: { type: { written: "Client", source: "@vendor/http", imported: "Client" } } },
+        ],
+      ],
+    ],
+    [
+      "nothing where the type the declaration names is the module's own, whatever call it holds",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http")],
+          values: [{ name: "api", type: "Api", call: "http.create" }],
+        },
+      },
+      [["./api.stub", null]],
+    ],
+    [
       "nothing for a call the module makes of its own function, or of another workspace module's",
       {
         [CONSUMER]: {
@@ -859,4 +886,15 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
     )
     expect(valuesOf(seen.imports.get(CONSUMER))).toEqual([["./api.stub", null]])
   })
+})
+
+describe("scan — what a language plugin writes of an edge", () => {
+  it.each(["origins", "originNames", "upstream", "values"] as const)(
+    "drops %s, which the scan alone sets",
+    async (field) => {
+      const written = { ...named("@vendor/orm", "Client"), [field]: new Map<string, never>() }
+      const seen = await scanModules({ [CONSUMER]: consumerOf(written) })
+      expect(seen.imports.get(CONSUMER)?.[0]).not.toHaveProperty(field)
+    },
+  )
 })

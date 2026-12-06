@@ -211,33 +211,55 @@ function stringValueOf(node: Node): string | null {
 
 function argumentReadings(
   args: readonly Node[],
-): Pick<CallCandidate, "templateArgs" | "objectArgs"> {
+): Pick<CallCandidate, "templateArgs" | "objectArgs" | "objectTemplateArgs"> {
   const templates = args.map((arg) => readTemplatePieces(unwrapValue(arg)))
   const objects = args.map((arg) => objectMembersOf(unwrapValue(arg)))
+  const memberTemplates = objects.map((object) => object?.templates ?? null)
   return {
     ...(templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}),
-    ...(objects.some((members) => members !== null) ? { objectArgs: objects } : {}),
+    ...(objects.some((object) => object !== null)
+      ? { objectArgs: objects.map((object) => object?.values ?? null) }
+      : {}),
+    ...(memberTemplates.some((members) => members !== null)
+      ? { objectTemplateArgs: memberTemplates }
+      : {}),
   }
 }
 
-function objectMembersOf(node: Node): Record<string, string | null> | null {
+interface ObjectMembers {
+  readonly values: Record<string, string | null>
+  readonly templates: Record<string, readonly string[]> | null
+}
+
+function objectMembersOf(node: Node): ObjectMembers | null {
   if (node.type !== "object") return null
-  const members = new Map<string, string | null>()
+  const members = new Map<string, Node | null>()
   for (const member of node.namedChildren) {
     if (member === null || member.type === "comment") continue
     const reading = readMember(member)
     if (reading === "any-member") return null
     if (reading !== "no-member") members.set(reading[0], reading[1])
   }
-  return Object.fromEntries(members)
+  const values = new Map<string, string | null>()
+  const templates = new Map<string, readonly string[]>()
+  for (const [name, value] of members) {
+    values.set(name, value === null ? null : stringValueOf(value))
+    const pieces = value === null ? null : readTemplatePieces(value)
+    if (pieces !== null) templates.set(name, pieces)
+  }
+  return {
+    values: Object.fromEntries(values),
+    templates: templates.size === 0 ? null : Object.fromEntries(templates),
+  }
 }
 
 /**
- * A member's name and string value; `no-member` for `__proto__: null`, which leaves the object
- * no prototype; and `any-member` for a spread, a computed key or any other `__proto__: value`,
+ * A member's name and its value, read through the wrappers that keep it, or `null` for a method
+ * or a shorthand property; `no-member` for `__proto__: null`, which leaves the object no
+ * prototype; and `any-member` for a spread, a computed key or any other `__proto__: value`,
  * whose members a property lookup reads through.
  */
-type MemberReading = readonly [name: string, value: string | null] | "no-member" | "any-member"
+type MemberReading = readonly [name: string, value: Node | null] | "no-member" | "any-member"
 
 function readMember(member: Node): MemberReading {
   switch (member.type) {
@@ -249,7 +271,7 @@ function readMember(member: Node): MemberReading {
       const value = member.childForFieldName("value")
       const unwrapped = value === null ? null : unwrapValue(value)
       if (name === PROTOTYPE_KEY) return unwrapped?.type === "null" ? "no-member" : "any-member"
-      return [name, unwrapped === null ? null : stringValueOf(unwrapped)]
+      return [name, unwrapped]
     }
     case "method_definition": {
       const name = memberName(member.childForFieldName("name"))

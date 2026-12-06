@@ -73,6 +73,12 @@ describe("a variable names the call its value is the result of", () => {
       "ts:src/a.ts#N.api",
       { target: "create", line: 2 },
     ],
+    [
+      "a module's default export",
+      'import axios from "axios"\nexport default axios.create()',
+      "ts:src/a.ts#<default>",
+      { target: "axios.create", line: 2 },
+    ],
   ])("for %s", async (_label, source, id, valueCall) => {
     expect((await symbolOf(source, id)).valueCall).toEqual(valueCall)
   })

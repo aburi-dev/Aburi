@@ -1,6 +1,6 @@
+export { isTypeormModule, TYPEORM_MODULES_LIST } from "@aburi/plugin-registry/plugin-input"
 export { classifyTypeormCall } from "./classify"
 export { EFFECTS_TYPEORM_DERIVED_BY_PREFIX, EFFECTS_TYPEORM_PLUGIN_NAME } from "./constants"
-export { isTypeormModule, TYPEORM_MODULES_LIST } from "./imports"
 export { effectsTypeormManifest } from "./manifest"
 export {
   DATA_SOURCE_METHODS,
@@ -16,9 +16,10 @@ export {
 export { TypeormEffectsPlugin, typeormEffectsPlugin } from "./plugin"
 export {
   builderRoleOf,
+  continuedBuilderRole,
+  exportedChainRole,
   exportedRole,
   memberRole,
-  namedRole,
   producedRole,
   type QueryBuilderRole,
   type TypeormRole,

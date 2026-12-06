@@ -383,6 +383,25 @@ export function spelledArgument(
   return pieces === null ? null : capSpelling(spelledTemplate(pieces))
 }
 
+/**
+ * A member of an object literal argument as the source spells it, read as `spelledArgument` reads
+ * an argument. `null` where the argument is no such object, the object has no such member, or the
+ * member holds another value.
+ */
+export function spelledMember(
+  call: Pick<CallCandidate, "objectArgs" | "objectTemplateArgs">,
+  index: number,
+  name: string,
+): string | null {
+  const members = call.objectArgs?.[index] ?? null
+  if (members === null || !Object.hasOwn(members, name)) return null
+  const literal = members[name] ?? null
+  if (literal !== null) return capSpelling(literal)
+  const templates = call.objectTemplateArgs?.[index] ?? null
+  const pieces = templates !== null && Object.hasOwn(templates, name) ? templates[name] : undefined
+  return pieces === undefined ? null : capSpelling(spelledTemplate(pieces))
+}
+
 function spelledTemplate([first = "", ...rest]: readonly string[]): string {
   let text = first
   let previous = first
@@ -446,6 +465,95 @@ export function typedReceiverConfidence(
 ): Confidence {
   if (call.dynamicReceiver === true) return "medium"
   return call.argumentCount > maxArguments ? "medium" : "high"
+}
+
+// The ORM plugins read overlapping shapes, `<client>.<verb>` and `<client>.<model>.<verb>`. Each one
+// that steps aside for another reads that one's vocabulary from here, so the two cannot drift apart.
+
+const PRISMA_CLIENT_WORDS_LIST = ["prisma", "db", "database", "orm", "tx", "trx"] as const
+
+export type PrismaClientWord = (typeof PRISMA_CLIENT_WORDS_LIST)[number]
+
+/** The words a Prisma client is bound to: `prisma`, `db`, and `tx` for a transaction's. */
+export const PRISMA_CLIENT_WORDS: ReadonlySet<PrismaClientWord> = new Set(PRISMA_CLIENT_WORDS_LIST)
+
+export function namesPrismaClient(segment: string): boolean {
+  return identifierMentions(segment, PRISMA_CLIENT_WORDS as ReadonlySet<string>)
+}
+
+/** `typeorm`, and `@nestjs/typeorm`, which injects TypeORM's repositories and data sources. */
+export const TYPEORM_MODULES_LIST: readonly string[] = ["typeorm", "@nestjs/typeorm"]
+
+export const isTypeormModule: (source: string) => boolean = matchesModuleOrSubpath(
+  ...TYPEORM_MODULES_LIST,
+)
+
+/** The receivers TypeORM's and NestJS's documentation name, by what each is. */
+export type TypeormNamedRole = "repository" | "manager" | "dataSource" | "queryRunner" | "query"
+
+/**
+ * What a name says a receiver is to TypeORM: `usersRepository` and `repo`, `manager`,
+ * `entityManager`, `mongoManager` and `em`, `dataSource` and `AppDataSource`, `queryRunner`, and
+ * `queryBuilder` and `qb`, a builder of any query. `tx` and `trx` are Prisma's and Drizzle's names
+ * for their own.
+ */
+export function typeormRoleNamed(segment: string): TypeormNamedRole | null {
+  if (segment === "em") return "manager"
+  if (segment === "qb") return "query"
+  const words = identifierWords(segment)
+  const last = words.at(-1)
+  const before = words.at(-2)
+  if (last === "repository" || last === "repo") return "repository"
+  if (last === "manager" && (before === undefined || before === "entity" || before === "mongo")) {
+    return "manager"
+  }
+  if (last === "source" && before === "data") return "dataSource"
+  if (last === "runner" && before === "query") return "queryRunner"
+  if (last === "builder" && before === "query") return "query"
+  return null
+}
+
+/**
+ * What the name of a call's receiver says it is to TypeORM, read as `typeormRoleNamed` reads it,
+ * unless a Prisma client stands behind it: `prisma.manager.update(…)` writes to a `Manager` model.
+ */
+export function typeormReceiverNamed(segments: NonEmptySegments): TypeormNamedRole | null {
+  const receiver = segments.at(-2)
+  const role = receiver === undefined ? null : typeormRoleNamed(receiver)
+  if (role === null) return null
+  const behind = segments.at(-3)
+  return behind !== undefined && namesPrismaClient(behind) ? null : role
+}
+
+/**
+ * Whether TypeORM places a call's receiver by its name: no type is declared for the receiver,
+ * `typeormReceiverNamed` places it, and the import binding the leading name, or the file's imports,
+ * reach TypeORM (`importGate`). Another ORM plugin leaves such a call to `effects-typeorm`.
+ */
+export function namedForTypeorm(
+  imports: readonly ImportEdge[],
+  call: Pick<CallCandidate, "receiverType">,
+  segments: NonEmptySegments,
+  origin: PluginInputOrigin,
+): boolean {
+  if (call.receiverType !== undefined || typeormReceiverNamed(segments) === null) return false
+  return importGate(imports, segments[0], origin, isTypeormModule) !== null
+}
+
+/**
+ * Whether a call's receiver is declared with a class TypeORM exports, or with a workspace class
+ * that inherits the member called from one (`CallCandidate.inheritedFrom`): `this.users.update(…)`
+ * beside `users: Repository<User>`.
+ */
+export function declaredByTypeorm(
+  imports: readonly ImportEdge[],
+  call: Pick<CallCandidate, "receiverType" | "inheritedFrom">,
+  origin: PluginInputOrigin,
+): boolean {
+  if (receiverTypeFromMatchingModule(imports, call.receiverType, origin, isTypeormModule)) {
+    return true
+  }
+  return call.inheritedFrom !== undefined && isTypeormModule(call.inheritedFrom.source)
 }
 
 export interface EffectsPluginManifest<Name extends string, DerivedByPrefix extends string> {

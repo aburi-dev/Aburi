@@ -107,10 +107,9 @@ export interface ReceiverClasses {
 }
 
 /** What a variable is declared to hold: the type its declaration names, or the call it holds the result of. */
-export interface DeclaredValue {
-  readonly type?: string
-  readonly call?: string
-}
+export type DeclaredValue =
+  | { readonly type: string; readonly call?: never }
+  | { readonly call: string; readonly type?: never }
 
 /**
  * What a module's own top-level declarations are: its classes, what its variables hold, and the
@@ -276,10 +275,12 @@ export class ImportOrigins {
     )
     if (declared === null) return null
     const { module, found } = declared
-    const type = found.type === undefined ? null : await this.#packageReference(module, found.type)
-    const call = found.call === undefined ? null : await this.#packageReference(module, found.call)
-    if (type === null && call === null) return null
-    return { ...(type === null ? {} : { type }), ...(call === null ? {} : { call }) }
+    if (found.type !== undefined) {
+      const type = await this.#packageReference(module, found.type)
+      return type === null ? null : { type }
+    }
+    const call = await this.#packageReference(module, found.call)
+    return call === null ? null : { call }
   }
 
   // What a name the module writes is, read through the module's import of its leading name.
@@ -878,16 +879,15 @@ export function moduleDeclarations(
   return { classes, values, exports }
 }
 
-// A plugin outside the tree may write anything here.
+// A plugin outside the tree may write anything here. A type the declaration names says what the
+// variable holds over any call it is initialised with.
 function declaredValueOf(candidate: SymbolCandidate<OpaqueAstNode>): DeclaredValue | null {
   const type: unknown = candidate.valueType
+  if (typeof type === "string" && type.length > 0) return { type }
   const site: unknown = candidate.valueCall
   const call =
     typeof site === "object" && site !== null && "target" in site ? site.target : undefined
-  const value: { type?: string; call?: string } = {}
-  if (typeof type === "string" && type.length > 0) value.type = type
-  if (typeof call === "string" && call.length > 0) value.call = call
-  return value.type === undefined && value.call === undefined ? null : value
+  return typeof call === "string" && call.length > 0 ? { call } : null
 }
 
 // A plugin outside the tree may write anything in `derivedBy`.

@@ -9,12 +9,24 @@ const workspace = useScratchWorkspace("axios-effects")
 const scanWorkspace = () =>
   scanWith(workspace.root, { languages: [langTypescriptPlugin], effects: [axiosEffectsPlugin] })
 
-async function effectsAndCalls(id: string): Promise<{ effects: string[]; calls: string[] }> {
-  const symbol = symbolById(await scanWorkspace(), id)
+interface EffectsAndCalls {
+  readonly effects: string[]
+  readonly calls: string[]
+}
+
+function effectsAndCallsIn(
+  scanned: Awaited<ReturnType<typeof scanWorkspace>>,
+  id: string,
+): EffectsAndCalls {
+  const symbol = symbolById(scanned, id)
   return {
     effects: symbol.effects.map((effect) => `${effect.target} ${effect.derivedBy}`),
     calls: symbol.calls.map((call) => call.target),
   }
+}
+
+async function effectsAndCalls(id: string): Promise<EffectsAndCalls> {
+  return effectsAndCallsIn(await scanWorkspace(), id)
 }
 
 describe("scan — axios", () => {
@@ -69,6 +81,72 @@ describe("scan — axios", () => {
       ],
       calls: ["cache.get"],
     })
+  })
+
+  it("records an instance or the default one, however a workspace module hands it on", async () => {
+    await workspace.writeSources({
+      "src/http.ts": ['import axios from "axios"', "", "export default axios.create()"],
+      "src/clients.ts": [
+        'import axios from "axios"',
+        "",
+        "const api = axios.create()",
+        "const inner = axios.create()",
+        "export default api",
+        "export { inner as admin }",
+      ],
+      "src/vendor.ts": ['export { default as http } from "axios"'],
+      "src/sync.ts": [
+        'import api from "./http"',
+        'import client, { admin } from "./clients"',
+        'import { http } from "./vendor"',
+        "",
+        "export async function sync() {",
+        '  await api.get("/a")',
+        '  await client.post("/b")',
+        '  await admin.delete("/c")',
+        '  await http.put("/d")',
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/sync.ts#sync")).toEqual({
+      effects: [
+        "api.get effects-plugin:axios:GET:/a",
+        "client.post effects-plugin:axios:POST:/b",
+        "admin.delete effects-plugin:axios:DELETE:/c",
+        "http.put effects-plugin:axios:PUT:/d",
+      ],
+      calls: [],
+    })
+  })
+
+  it("records axios a const requires, and a config's URL template, and leaves a parameter named axios alone", async () => {
+    await workspace.writeSources({
+      "src/legacy.ts": [
+        'const axios = require("axios")',
+        "",
+        "export async function load(id: string) {",
+        '  await axios.get("/x")',
+        `  await axios({ url: \`/orders/\${id}\` })`,
+        "}",
+        "",
+        "export async function relay(axios: (config: object) => Promise<unknown>) {",
+        '  await axios({ url: "/y" })',
+        "}",
+      ],
+    })
+    const scanned = await scanWorkspace()
+    expect(
+      ["load", "relay"].map((name) => effectsAndCallsIn(scanned, `ts:src/legacy.ts#${name}`)),
+    ).toEqual([
+      {
+        effects: [
+          "axios.get effects-plugin:axios:GET:/x",
+          "axios effects-plugin:axios:GET:/orders/*",
+        ],
+        calls: [],
+      },
+      { effects: [], calls: ["axios"] },
+    ])
   })
 
   it("records NestJS's HttpService, whatever the field is called", async () => {
