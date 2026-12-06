@@ -122,6 +122,12 @@ file that includes the functions assigned to `module.exports` or
 `exports.handler`: an assignment declares nothing, so their calls are
 reported under `<module>` rather than under a name of their own.
 
+A test, a suite or a benchmark is named by its title and the suites around it.
+Each run of characters a name cannot hold becomes one `_`, and a run at either
+end is dropped: `describe("parse", () => { it("reads a number", …) })` is
+`describe__parse.test__reads_a_number`. A second test of the same name in one
+suite ends in `__2`.
+
 The body is a diff of what Aburi extracted, not of the source: `-` is what
 the base revision had, `+` what the head has, red and green on GitHub. A rule,
 effect or decorator that was edited shows its old line above its new one. When

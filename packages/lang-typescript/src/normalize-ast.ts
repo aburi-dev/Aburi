@@ -17,10 +17,12 @@ import {
   stringValueOf,
   unquotedKey,
 } from "./spelling"
+import { testsSplitFrom } from "./test-symbols"
 import { arrowBodyTop } from "./typed-tag"
 
 export function normalizeAst(symbol: SymbolCandidate<Node>): string {
-  if (symbol.kind === "call") return serialize(symbol.fullNode)
+  // A suite is described without the tests it declares, which describe themselves.
+  if (symbol.kind === "call") return serialize(symbol.fullNode, testsSplitFrom(symbol))
   const described: { node: Node; fullNode: Node }[] = []
   for (const declaration of [symbol, ...(symbol.mergedDeclarations ?? [])]) {
     const node = describedNode(declaration)
@@ -147,27 +149,36 @@ function describedNode(declaration: Pick<MergedDeclaration<Node>, "bodyNode" | "
   return own ? bodyNode : fullNode
 }
 
-function serialize(node: Node): string {
+/** `omitted` names, by id, nodes under `node` that the string leaves out, with all they hold. */
+function serialize(node: Node, omitted: ReadonlySet<number> = NOTHING_OMITTED): string {
   const cursor = node.walk()
   try {
-    return serializeAt(cursor, node.type, grammarOf(node.tree.language))
+    return serializeAt(cursor, node.type, { grammar: grammarOf(node.tree.language), omitted })
   } finally {
     cursor.delete()
   }
 }
 
+const NOTHING_OMITTED: ReadonlySet<number> = new Set()
+
+interface Reading {
+  readonly grammar: Grammar
+  readonly omitted: ReadonlySet<number>
+}
+
 // A cursor reads a child's type and flags without allocating a `Node` for it, which `children` does
 // for every anonymous token. The cursor has no `isExtra`, so only the types that can be extras are
 // materialised to ask.
-function serializeAt(cursor: TreeCursor, type: string, grammar: Grammar): string {
+function serializeAt(cursor: TreeCursor, type: string, reading: Reading): string {
+  const { grammar, omitted } = reading
   if (SKIPPED_NODE_TYPES.has(type)) return ""
   if (hasLeadingOperator(type)) {
     const operand = reducibleOperand(cursor.currentNode)
-    if (operand !== null) return serialize(operand)
+    if (operand !== null) return serialize(operand, omitted)
   }
   if (type === "parenthesized_expression" || type === "parenthesized_type") {
     const held = redundantlyParenthesized(cursor.currentNode)
-    if (held !== null) return serialize(held)
+    if (held !== null) return serialize(held, omitted)
   }
 
   if (type === "string") {
@@ -187,6 +198,7 @@ function serializeAt(cursor: TreeCursor, type: string, grammar: Grammar): string
     const parameterField = type === "arrow_function" ? grammar.parameterField : null
     do {
       if (cursor.nodeIsMissing) continue
+      if (omitted.size > 0 && omitted.has(cursor.nodeId)) continue
       const typeId = cursor.nodeTypeId
       const childType = grammar.typeName(typeId)
       if (grammar.mayBeExtra.has(childType) && cursor.currentNode.isExtra) continue
@@ -200,7 +212,7 @@ function serializeAt(cursor: TreeCursor, type: string, grammar: Grammar): string
           childType === "string" && holdsKeys(type) ? unquotedKey(cursor.currentNode) : null
         const rendered =
           key === null
-            ? serializeAt(cursor, childType, grammar)
+            ? serializeAt(cursor, childType, reading)
             : `(property_identifier ${JSON.stringify(key)})`
         if (lone) children.push(wrapLoneParameter(rendered))
         else if (rendered.length > 0) children.push(rendered)

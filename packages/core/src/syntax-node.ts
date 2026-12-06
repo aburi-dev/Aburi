@@ -29,10 +29,10 @@ export function asSyntaxNode(value: unknown): SyntaxNode | null {
 }
 
 /** A node's named children as written, comments left out. */
-export function writtenChildren(node: SyntaxNode | null): SyntaxNode[] {
+export function writtenChildren<N extends ValueNode<N>>(node: N | null): N[] {
   if (node === null) return []
   return node.namedChildren.filter(
-    (child): child is SyntaxNode => child !== null && child.type !== "comment",
+    (child): child is N => child !== null && child.type !== "comment",
   )
 }
 

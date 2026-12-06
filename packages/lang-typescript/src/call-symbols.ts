@@ -249,7 +249,7 @@ function invokedBody(call: Node): Node | null {
 }
 
 // A body of no width is the parser's stand-in for one that was not written.
-function writtenBody(fn: Node): Node | null {
+export function writtenBody(fn: Node): Node | null {
   const body = functionBodyOf(fn)
   return body === null || body.text.length === 0 ? null : body
 }
