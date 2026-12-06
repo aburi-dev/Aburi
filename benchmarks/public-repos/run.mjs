@@ -21,6 +21,7 @@ import {
   authoredCalls,
   comparedFields,
   growthOverBaseline,
+  overRssBudget,
   parseArgs,
   readSweep,
   renderReport,
@@ -29,6 +30,7 @@ import {
   summariseScans,
   testFileCalls,
 } from "./report.mjs"
+import { physicalCores } from "./topology.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -288,6 +290,7 @@ async function main() {
       warmup: options.warmup,
       diff: options.diff,
       ...(options.failOnGrowth === null ? {} : { failOnGrowth: options.failOnGrowth }),
+      ...(options.failOverRss === null ? {} : { failOverRss: options.failOverRss }),
     },
     generator: await aburiVersion(),
     ...(await aburiCommit()),
@@ -296,6 +299,7 @@ async function main() {
       platform: `${process.platform}-${process.arch}`,
       cpus: cpus().length,
       cpuModel: cpus()[0]?.model ?? "unknown",
+      cores: physicalCores(),
       totalMemGiB: Math.round(totalmem() / 1024 ** 3),
     },
     ...(previous === null
@@ -336,8 +340,12 @@ async function main() {
   }
 
   process.stderr.write(`\n→ ${relative(REPO_ROOT, jsonPath)}\n→ ${relative(REPO_ROOT, mdPath)}\n`)
-  if (options.failOnGrowth === null) return
-  const faults = growthOverBaseline(report.results, options.failOnGrowth)
+  const faults = [
+    ...(options.failOverRss === null ? [] : overRssBudget(report.results, options.failOverRss)),
+    ...(options.failOnGrowth === null
+      ? []
+      : growthOverBaseline(report.results, options.failOnGrowth)),
+  ]
   for (const fault of faults) process.stderr.write(`✗ ${fault.replaceAll("`", "")}\n`)
   if (faults.length > 0) process.exitCode = 1
 }
