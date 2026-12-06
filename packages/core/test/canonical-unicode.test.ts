@@ -5,6 +5,7 @@ import { makeSymbol } from "./fixtures/ir"
 
 const NFD_E_ACUTE = "e\u0301"
 const NFC_E_ACUTE = "\u00e9"
+const KELVIN_SIGN = "\u212a"
 
 function compact(value: unknown): string {
   return serializeCanonical(value, { format: "compact" })
@@ -19,14 +20,22 @@ describe("serializeCanonical — Unicode", () => {
     expect(compact({ k: `caf${NFD_E_ACUTE}` })).toBe(compact({ k: `caf${NFC_E_ACUTE}` }))
   })
 
-  it("refuses two keys that collide once normalized, naming both by code point", () => {
-    const colliding = { items: [{ [NFD_E_ACUTE]: 1, [NFC_E_ACUTE]: 2 }] }
+  it.each([
+    [
+      "a decomposed key and its composed form",
+      NFD_E_ACUTE,
+      NFC_E_ACUTE,
+      /U\+0065 U\+0301.*U\+00E9/,
+    ],
+    ["an ASCII key and a sign that composes to it", "K", KELVIN_SIGN, /U\+004B.*U\+212A/],
+  ])("refuses %s, naming both by code point", (_, first, second, named) => {
+    const colliding = { items: [{ [first]: 1, [second]: 2 }] }
     expect(() => serializeCanonical(colliding)).toThrow(CoreError)
     expect(() => serializeCanonical(colliding)).toThrowError(
       expect.objectContaining({
         code: "canonical-key-collision",
         value: "$.items[0]",
-        message: expect.stringMatching(/U\+0065 U\+0301.*U\+00E9/),
+        message: expect.stringMatching(named),
       }),
     )
   })
