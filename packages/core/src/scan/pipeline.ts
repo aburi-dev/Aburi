@@ -34,7 +34,7 @@ import {
 } from "../call-site"
 import { reexportsAny } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
-import { type ClassifyCallsInput, classifyCalls } from "./classify-calls"
+import { type ClassifyCallsInput, type ClassifyFailure, classifyCalls } from "./classify-calls"
 import {
   decideDropReason,
   frameworksFor,
@@ -63,6 +63,7 @@ export interface ExtractedFile extends FileOutcomeCommon {
   symbols: IRSymbol[]
   imports: readonly ImportEdge[]
   timeoutEvents: readonly ClassifyTimeoutEvent[]
+  classifyFailures: readonly ClassifyFailure[]
   dynamicCallSites: readonly string[]
   declinedCalls: readonly DeclinedCall[]
   thisBindings: readonly CallSiteBinding[]
@@ -160,6 +161,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
   const parseResult = await language.parseFile(file)
   const parseErrors = parseResult.errors
   const timeoutEvents: ClassifyTimeoutEvent[] = []
+  const classifyFailures: ClassifyFailure[] = []
 
   try {
     const writtenImports = parseResult.imports.map(normalizeImportEdge)
@@ -183,6 +185,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         symbols: [],
         imports: writtenImports,
         timeoutEvents,
+        classifyFailures,
         dynamicCallSites: [],
         declinedCalls: [],
         thisBindings: [],
@@ -303,6 +306,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         memberCalls,
         dropCFilter,
         timeoutEvents,
+        classifyFailures,
         vocab,
       }
       if (config.classifyTimeoutMs !== undefined)
@@ -369,6 +373,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       symbols,
       imports,
       timeoutEvents,
+      classifyFailures,
       dynamicCallSites,
       declinedCalls,
       thisBindings,

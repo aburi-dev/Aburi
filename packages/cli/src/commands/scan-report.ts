@@ -1,4 +1,5 @@
 import type {
+  ClassifyFailure,
   IgnoredPublicApi,
   SkippedFile,
   TreeReleaseFailure,
@@ -67,6 +68,8 @@ export interface ScanReport {
   skipped: readonly { path: string; reason: SkippedFile["reason"]; detail?: string }[]
   extractionFailures: readonly { file: string; message: string; code?: string }[]
   treeReleaseFailures: readonly TreeReleaseFailure[]
+  /** Calls left unclassified because an effect plugin threw deciding them, in file order. */
+  classifyFailures: readonly ClassifyFailure[]
   lspEnrichment: LspEnrichmentStats | undefined
   lspWarnings: readonly string[]
   unreadLanguages: readonly UnreadLanguage[]

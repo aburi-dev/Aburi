@@ -29,6 +29,7 @@ import {
 } from "../call-site"
 import { CoreError } from "../errors"
 import type { DropCFilter } from "./drop-c"
+import { describeThrown, isPluginInputFault, isPluginSetFault } from "./faults"
 import { normalizeCallStrings } from "./normalize"
 import {
   type ClassifyTimeoutEvent,
@@ -51,8 +52,20 @@ export interface ClassifyCallsInput {
   memberCalls?: ReadonlySet<CallCandidate>
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
+  classifyFailures: ClassifyFailure[]
   vocab: VocabCheck
   classifyTimeoutMs?: number
+}
+
+/** A call an effect plugin threw on while classifying it, which the scan reads as its `null`. */
+export interface ClassifyFailure {
+  plugin: string
+  file: string
+  symbolId: string
+  target: string
+  line: number
+  /** What the plugin threw, described. */
+  message: string
 }
 
 function ownerDecorator(decorator: Decorator): OwnerDecorator {
@@ -118,13 +131,29 @@ export function classifyCalls(input: ClassifyCallsInput): {
         },
       }
       if (input.classifyTimeoutMs !== undefined) timeoutOptions.timeoutMs = input.classifyTimeoutMs
-      const result = classifyWithTimeout(
-        effect,
-        call,
-        ctx,
-        { symbolId: input.candidate.id, file: input.file.path },
-        timeoutOptions,
-      )
+      let result: EffectClassification | EffectDecline | null
+      try {
+        result = classifyWithTimeout(
+          effect,
+          call,
+          ctx,
+          { symbolId: input.candidate.id, file: input.file.path },
+          timeoutOptions,
+        )
+      } catch (error) {
+        // A bug in one plugin's decision costs that call its classification, not the file; a
+        // malformed input or an unusable plugin set would only fail again on the next call.
+        if (isPluginSetFault(error) || isPluginInputFault(error)) throw error
+        input.classifyFailures.push({
+          plugin: effect.manifest.name,
+          file: input.file.path,
+          symbolId: input.candidate.id,
+          target: call.target,
+          line: call.line,
+          message: describeThrown(error),
+        })
+        continue
+      }
       if (result === null) continue
       if (isDecline(result, effect)) {
         declines.push({

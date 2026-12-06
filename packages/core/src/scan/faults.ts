@@ -1,3 +1,5 @@
+import { PLUGIN_INPUT_ERROR_CODES } from "@aburi/types"
+
 export function errorCode(error: unknown): string | null {
   if (typeof error !== "object" || error === null) return null
   const code = (error as { code?: unknown }).code
@@ -15,6 +17,14 @@ const PLUGIN_SET_FAULT_CODES: ReadonlySet<string> = new Set([
 export function isPluginSetFault(error: unknown): boolean {
   const code = errorCode(error)
   return code !== null && PLUGIN_SET_FAULT_CODES.has(code)
+}
+
+const PLUGIN_INPUT_CODES: ReadonlySet<string> = new Set(PLUGIN_INPUT_ERROR_CODES)
+
+/** A guard's refusal of what a language plugin produced, which a classifier passes on. */
+export function isPluginInputFault(error: unknown): boolean {
+  const code = errorCode(error)
+  return code !== null && PLUGIN_INPUT_CODES.has(code)
 }
 
 export function isVanishedFile(error: unknown): boolean {

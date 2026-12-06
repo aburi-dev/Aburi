@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises"
 import { commitAll, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { DIFF_JSON_FILENAME, EXIT, IR_JSON_FILENAME } from "../src"
 import { pathExists } from "../src/fs-probe"
@@ -15,7 +17,12 @@ const REFUSED = 'Effect id "x-foo:write" is not declared by any registered plugi
 
 /** A TypeScript workspace making one call, which an effects plugin running `classify` sees. */
 async function writeWorkspace(classify: string, init = "async () => {}"): Promise<void> {
-  await writeConfig(workspace.root, { ...TYPESCRIPT, effects: ["./effects-foo.mjs"] })
+  // The plugin's module sits in the workspace, but is none of its sources.
+  await writeConfig(workspace.root, {
+    ...TYPESCRIPT,
+    effects: ["./effects-foo.mjs"],
+    ignore: ["effects-foo.mjs"],
+  })
   await workspace.writeSource("src/a.ts", "function g() {}\nexport function f() {\n  g()\n}\n")
   await workspace.writeSource(
     "effects-foo.mjs",
@@ -72,6 +79,31 @@ describe("aburi scan — a fault in the plugin set raised while classifying", ()
 
     expect(code, stderr).toBe(EXIT.SUCCESS)
     expect(await pathExists(defaultOutput(workspace.root, IR_JSON_FILENAME))).toBe(true)
+  })
+})
+
+describe("aburi scan — a bug in an effects plugin's classify", () => {
+  it("exits 0 with the call left in calls[], and says which call the plugin threw on", async () => {
+    await writeWorkspace(`throw new TypeError("cannot read 'segments'")`)
+
+    const { code, stderr } = await runCliIn(workspace.root, ["scan", "--format", "json"])
+    const ir = JSON.parse(
+      await readFile(defaultOutput(workspace.root, IR_JSON_FILENAME), "utf8"),
+    ) as IR
+
+    expect(code, stderr).toBe(EXIT.SUCCESS)
+    expect(ir.symbols.find((symbol) => symbol.id === "ts:src/a.ts#f")).toMatchObject({
+      calls: [{ target: "g", line: 3 }],
+      effects: [],
+    })
+    expect(stderr).toBe(
+      [
+        "warn: Plugin effects-foo threw classifying g at src/a.ts:3: cannot read 'segments'. The call is left unclassified, as if the plugin had returned null.",
+        "⚠ 1 call(s) were left unclassified because an effect plugin threw classifying them. Each stays in its Symbol's calls[], as if the plugin had returned null.",
+        "    effects-foo (1) — src/a.ts:3 g: cannot read 'segments'",
+        "",
+      ].join("\n"),
+    )
   })
 })
 

@@ -22,6 +22,7 @@ import { countBy } from "../collections"
 import { CoreError, REPORT_BUG } from "../errors"
 import { symbolIdFile } from "../id"
 import type { ReadFile } from "../lsp"
+import type { ClassifyFailure } from "./classify-calls"
 import type { DiscoveredFile, SkippedFile } from "./discover"
 import type { FileExtraction, FileOutcome } from "./extract-file"
 import { type ExtractionEvent, edgesReadOnce } from "./extraction-events"
@@ -48,6 +49,7 @@ export interface ExtractedFiles {
   parseTimeouts: ParseTimeoutEvent[]
   extractionFailures: ExtractionFailure[]
   treeReleaseFailures: TreeReleaseFailure[]
+  classifyFailures: ClassifyFailure[]
   undeclaredVocab: UndeclaredVocabOccurrence[]
   importsByFile: Map<string, readonly ImportEdge[]>
   fileContents: Map<string, ReadFile>
@@ -92,6 +94,7 @@ export class ExtractionCollator {
     parseTimeouts: [],
     extractionFailures: [],
     treeReleaseFailures: [],
+    classifyFailures: [],
     undeclaredVocab: [],
     importsByFile: new Map(),
     fileContents: new Map(),
@@ -112,6 +115,7 @@ export class ExtractionCollator {
   readonly #resolverLinesSaid = new Set<string>()
   readonly #resolverFaults: string[] = []
   readonly #releaseWarned = new Set<string>()
+  readonly #classifyWarned = new Set<string>()
   #next = 0
 
   constructor(files: readonly DiscoveredFile[], logger: Logger) {
@@ -137,6 +141,11 @@ export class ExtractionCollator {
     for (const [plugin, count] of countBy(this.#out.treeReleaseFailures, (f) => f.plugin)) {
       if (count > 1) {
         this.#logger.warn(`Plugin ${plugin} failed to release ${count} parse trees over this run.`)
+      }
+    }
+    for (const [plugin, count] of countBy(this.#out.classifyFailures, (f) => f.plugin)) {
+      if (count > 1) {
+        this.#logger.warn(`Plugin ${plugin} threw classifying ${count} calls over this run.`)
       }
     }
     for (const [plugin, count] of countBy(this.#resolverFaults, (name) => name)) {
@@ -251,6 +260,18 @@ export class ExtractionCollator {
     }
   }
 
+  #classifyFailed(failures: readonly ClassifyFailure[]): void {
+    for (const failure of failures) {
+      this.#out.classifyFailures.push(failure)
+      if (this.#classifyWarned.has(failure.plugin)) continue
+      this.#classifyWarned.add(failure.plugin)
+      this.#logger.warn(
+        `Plugin ${failure.plugin} threw classifying ${failure.target} at ${failure.file}:${failure.line}: ${failure.message}. ` +
+          "The call is left unclassified, as if the plugin had returned null.",
+      )
+    }
+  }
+
   #ran(file: DiscoveredFile, { result, content, undeclaredVocab }: Ran): void {
     const out = this.#out
     // One thread remembers a file's edges once it has extracted it, so what a later read says
@@ -294,6 +315,7 @@ export class ExtractionCollator {
         out.undeclaredVocab.push(...undeclaredVocab)
         out.fileContents.set(file.path, { content, fsPath: file.fsPath })
         out.timeoutEvents.push(...result.timeoutEvents)
+        this.#classifyFailed(result.classifyFailures)
         out.symbols.push(...result.symbols)
         out.importsByFile.set(result.path, result.imports)
         for (const key of result.dynamicCallSites) out.dynamicCallSites.add(key)
