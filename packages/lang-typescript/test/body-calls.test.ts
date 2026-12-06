@@ -128,9 +128,25 @@ describe("a call's template and object arguments", () => {
     expect(call?.objectArgs).toEqual(objectArgs)
   })
 
-  it("leaves both readings out of a call with neither", async () => {
+  it("reads a member's template, its text around each substitution, beside the members", async () => {
+    const [call] = await callsIn(
+      `request(url, { url: \`/orders/\${id}\`, plain: \`/p\`, method: "GET" }, { path: (\`\${a}\`) as string })`,
+    )
+    expect(call).toMatchObject({
+      objectArgs: [null, { url: null, plain: "/p", method: "GET" }, { path: null }],
+      objectTemplateArgs: [null, { url: ["/orders/", ""] }, { path: ["", ""] }],
+    })
+  })
+
+  it("leaves the members' templates out of a call whose objects have none", async () => {
+    const [call] = await callsIn(`fetch(\`/a/\${id}\`, { method: "POST", cache: \`no-store\` })`)
+    expect(call).not.toHaveProperty("objectTemplateArgs")
+  })
+
+  it("leaves every reading out of a call with neither", async () => {
     const [call] = await callsIn("doThing('users', `plain`, x)")
     expect(call).not.toHaveProperty("templateArgs")
     expect(call).not.toHaveProperty("objectArgs")
+    expect(call).not.toHaveProperty("objectTemplateArgs")
   })
 })

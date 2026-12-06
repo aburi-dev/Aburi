@@ -1,5 +1,5 @@
 import { classifyInputsAround } from "@aburi/test-harness"
-import { makeCall, makeCtx } from "@aburi/test-support"
+import { importEdge, makeCall, makeCtx } from "@aburi/test-support"
 import type { CallCandidate } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyDrizzleCall } from "../src/index"
@@ -218,17 +218,30 @@ describe("classifyDrizzleCall — calls that are not Drizzle's", () => {
     },
   )
 
+  const reachingTypeorm = makeCtx({
+    imports: [makeDrizzleImport(), importEdge({ source: "typeorm", symbols: ["Repository"] })],
+  })
+
   it.each([
     "this.usersRepository.delete",
     "userRepo.update",
+    "this.dbRepository.delete",
     "manager.update",
     "this.entityManager.insert",
+    "this.mongoManager.delete",
     "em.delete",
     "this.dataSource.transaction",
     "queryRunner.manager.update",
-  ])("returns null for %s, a receiver TypeORM names, whose verbs are its own", (target) => {
-    expect(classify(target, { argumentCount: 1 })).toBeNull()
+  ])("returns null for %s in a file that reaches TypeORM, a receiver TypeORM names", (target) => {
+    expect(classifyDrizzleCall(makeCall({ target, argumentCount: 1 }), reachingTypeorm)).toBeNull()
   })
+
+  it.each(["this.usersRepository.delete", "em.insert", "manager.update"])(
+    "still classifies %s in a file that reaches no TypeORM",
+    (target) => {
+      expect(classify(target, { argumentCount: 1 })).toMatchObject({ effectId: "db.write" })
+    },
+  )
 
   it.each([
     ["a TypeORM type", { receiverType: "Repository" }],
@@ -240,18 +253,34 @@ describe("classifyDrizzleCall — calls that are not Drizzle's", () => {
       },
     ],
   ])("returns null for a receiver declared with %s", (_label, overrides) => {
-    const imports = [
-      makeDrizzleImport(),
-      { source: "typeorm", symbols: ["Repository"], line: 1, dynamic: false },
-    ]
     const call = makeCall({ target: "this.users.delete", argumentCount: 1, ...overrides })
-    expect(classifyDrizzleCall(call, makeCtx({ imports }))).toBeNull()
+    expect(classifyDrizzleCall(call, reachingTypeorm)).toBeNull()
   })
 
-  it.each(["this.dbManager.delete", "this.db.transaction"])(
-    "still classifies %s, whose client segment names a Drizzle client",
+  it("still classifies a receiver declared as a Drizzle database, whatever TypeORM names it", () => {
+    const imports = [
+      importEdge({ source: "drizzle-orm/node-postgres", symbols: ["NodePgDatabase"] }),
+      importEdge({ source: "typeorm", symbols: ["Repository"] }),
+    ]
+    const call = makeCall({
+      target: "this.usersRepository.delete",
+      argumentCount: 1,
+      receiverType: "NodePgDatabase",
+    })
+    expect(classifyDrizzleCall(call, makeCtx({ imports }))).toMatchObject({
+      effectId: "db.write",
+      confidence: "high",
+    })
+  })
+
+  it.each(["this.dbManager.delete", "this.repositories.delete"])(
+    "still classifies %s in a file that reaches TypeORM, a name TypeORM gives no receiver",
     (target) => {
-      expect(classify(target, { argumentCount: 1 })).toMatchObject({ confidence: "high" })
+      expect(
+        classifyDrizzleCall(makeCall({ target, argumentCount: 1 }), reachingTypeorm),
+      ).toMatchObject({
+        effectId: "db.write",
+      })
     },
   )
 

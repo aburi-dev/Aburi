@@ -222,4 +222,65 @@ describe("scan — TypeORM", () => {
       "AddNickname1700000000000.down": { effects: [], calls: ["queryRunner.query"] },
     })
   })
+
+  it("records a builder 0.2's exported functions start, and one a const holds and a chain continues", async () => {
+    await workspace.writeSources({
+      "src/user.entity.ts": USER_ENTITY,
+      "src/legacy.ts": [
+        'import { getConnection, getManager, getRepository } from "typeorm"',
+        'import { User } from "./user.entity"',
+        "",
+        "export async function purge(id: number) {",
+        "  await getConnection().createQueryBuilder().delete().from(User).where({ id }).execute()",
+        '  const found = await getRepository(User).createQueryBuilder("u").where({ id }).getOne()',
+        '  await getManager().createQueryBuilder().update(User).set({ name: "" }).execute()',
+        "  await getConnection().createQueryRunner().startTransaction()",
+        "  return found",
+        "}",
+        "",
+        "export async function rename(id: number, name: string) {",
+        '  const qb = getRepository(User).createQueryBuilder("u")',
+        "  await qb.update().set({ name }).where({ id }).execute()",
+        '  return qb.orderBy("u.id").getMany()',
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls(["ts:src/legacy.ts#purge", "ts:src/legacy.ts#rename"])).toEqual({
+      purge: {
+        effects: [
+          "db.write getConnection.createQueryBuilder.delete.from.where.execute",
+          "db.read getRepository.createQueryBuilder.where.getOne",
+          "db.write getManager.createQueryBuilder.update.set.execute",
+          "db.transaction getConnection.createQueryRunner.startTransaction",
+        ],
+        calls: [
+          "getConnection.createQueryBuilder.delete.from.where",
+          "getConnection.createQueryBuilder.delete.from",
+          "getConnection.createQueryBuilder.delete",
+          "getConnection.createQueryBuilder",
+          "getConnection",
+          "getRepository.createQueryBuilder.where",
+          "getRepository.createQueryBuilder",
+          "getRepository",
+          "getManager.createQueryBuilder.update.set",
+          "getManager.createQueryBuilder.update",
+          "getManager.createQueryBuilder",
+          "getManager",
+          "getConnection.createQueryRunner",
+          "getConnection",
+        ],
+      },
+      rename: {
+        effects: ["db.write qb.update.set.where.execute", "db.read qb.orderBy.getMany"],
+        calls: [
+          "getRepository.createQueryBuilder",
+          "getRepository",
+          "qb.update.set.where",
+          "qb.update.set",
+          "qb.update",
+          "qb.orderBy",
+        ],
+      },
+    })
+  })
 })
