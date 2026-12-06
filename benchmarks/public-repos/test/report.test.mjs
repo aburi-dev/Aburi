@@ -51,6 +51,7 @@ function measured(id, overrides = {}) {
     scan: {
       wallMsMedian: 2390,
       peakRssKb: 120_000,
+      peakRssKbMedian: 120_000,
       exitCode: 0,
       irHashes: ["x", "x"],
       warnings: "",
@@ -77,6 +78,15 @@ function sweep(extra, ...results) {
     ...extra,
     results,
   }
+}
+
+/** The report's lines from the section `heading` names to its end, given the gate in `options`. */
+function gateSection(heading, options, report) {
+  const text = renderReport({ ...report, options: { ...report.options, ...options } })
+  return text
+    .slice(text.indexOf(`## ${heading}`))
+    .trimEnd()
+    .split("\n")
 }
 
 describe("summariseScans", () => {
@@ -492,11 +502,14 @@ describe("growthOverBaseline", () => {
     [
       "a scan whose median peak RSS grew by more than the limit",
       grown({ peakRssKbMedian: 307_200 }, { peakRssKbMedian: 204_800 }),
-      ["`zod`: scan peak RSS 200 MiB → 300 MiB (+50%, over 20%)"],
+      ["`zod`: scan median peak RSS 200 MiB → 300 MiB (+50%, over 20%)"],
     ],
     [
       "nothing for one run's peak RSS over the limit, the median within it",
-      grown({ peakRssKb: 307_200, peakRssKbMedian: 215_040 }, { peakRssKbMedian: 204_800 }),
+      grown(
+        { peakRssKb: 307_200, peakRssKbMedian: 215_040 },
+        { peakRssKb: 204_800, peakRssKbMedian: 204_800 },
+      ),
       [],
     ],
     [
@@ -530,22 +543,34 @@ describe("overRssBudget", () => {
       ["`cal-com`: scan peak RSS 2100 MiB, over 2048 MiB"],
     ],
     [
-      "a diff over the budget, even one that did not finish",
-      measured("cal-com", { diff: { wallMs: null, peakRssKb: 2_150_400, exitCode: 134 } }),
+      "a diff over the budget, even one that failed",
+      measured("cal-com", { diff: { wallMs: 2000, peakRssKb: 2_150_400, exitCode: 1 } }),
       ["`cal-com`: diff peak RSS 2100 MiB, over 2048 MiB"],
     ],
-    ["nothing for a repository this build could not scan", { id: "zod", failed: "scan" }, []],
+    [
+      "a diff with no measurement",
+      measured("cal-com", { diff: { wallMs: null, peakRssKb: null, exitCode: 134 } }),
+      ["`cal-com`: diff not held to the budget, no measurement (exit 134)"],
+    ],
+    [
+      "a diff a signal ended",
+      measured("cal-com", { diff: { wallMs: null, peakRssKb: null, exitCode: null } }),
+      ["`cal-com`: diff not held to the budget, no measurement (ended by a signal)"],
+    ],
+    [
+      "a repository this build could not scan",
+      { id: "cal-com", failed: "scan", fault: "run 2 of 3: no measurement line" },
+      ["`cal-com`: not held to the budget, this build ✗ scan (run 2 of 3: no measurement line)"],
+    ],
+    ["nothing for a sweep that ran no diff", measured("zod", { diff: undefined }), []],
   ])("fails %s", (_, result, faults) => {
     expect(overRssBudget([result], 2048)).toEqual(faults)
   })
 })
 
 describe("renderReport — the peak RSS budget", () => {
-  function budget(...results) {
-    const report = sweep({}, ...results)
-    const text = renderReport({ ...report, options: { ...report.options, failOverRss: 2048 } })
-    return text.slice(text.indexOf("## Peak RSS budget")).trimEnd().split("\n")
-  }
+  const budget = (...results) =>
+    gateSection("Peak RSS budget", { failOverRss: 2048 }, sweep({}, ...results))
 
   it("says nothing peaked over the budget", () => {
     expect(budget(measured("zod"))).toEqual([
@@ -576,13 +601,16 @@ describe("renderReport — the peak RSS budget", () => {
 describe("renderReport — the runner", () => {
   it.each([
     [{}, "4× CPU-B ·"],
-    [{ threadsPerCore: 2 }, "4× CPU-B (2 threads per core) ·"],
-    [{ threadsPerCore: 1 }, "4× CPU-B (1 thread per core) ·"],
-  ])("names its processors, and how many share a core where it was read (%o)", (topology, says) => {
-    const report = sweep({}, measured("zod"))
-    const text = renderReport({ ...report, environment: { ...report.environment, ...topology } })
-    expect(text.split("\n")[2]).toContain(says)
-  })
+    [{ cores: 2 }, "4× CPU-B (2 cores) ·"],
+    [{ cores: 1 }, "4× CPU-B (1 core) ·"],
+  ])(
+    "names its processors, and the cores they sit on where those were read (%o)",
+    (topology, says) => {
+      const report = sweep({}, measured("zod"))
+      const text = renderReport({ ...report, environment: { ...report.environment, ...topology } })
+      expect(text.split("\n")[2]).toContain(says)
+    },
+  )
 })
 
 describe("renderReport — the Call resolution table", () => {
@@ -791,11 +819,8 @@ describe("renderReport — against the previous run", () => {
 })
 
 describe("renderReport — the growth limit", () => {
-  function growth(...results) {
-    const report = sweep({ baseline: BASELINE }, ...results)
-    const text = renderReport({ ...report, options: { ...report.options, failOnGrowth: 20 } })
-    return text.slice(text.indexOf("## Growth limit")).trimEnd().split("\n")
-  }
+  const growth = (...results) =>
+    gateSection("Growth limit", { failOnGrowth: 20 }, sweep({ baseline: BASELINE }, ...results))
 
   const baseline = (wallMsMedian) => ({
     scan: { wallMsMedian, peakRssKbMedian: 120_000 },

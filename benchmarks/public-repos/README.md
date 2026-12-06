@@ -42,7 +42,7 @@ node benchmarks/public-repos/run.mjs        # every repo, 1 warmup + 3 measured 
 | `--baseline <aburi checkout>` | Another built Aburi checkout, measured beside this one on this machine (see below) |
 | `--baseline-failed <commit>` | The commit a `--baseline` checkout could not be built at; the report says the same-runner comparison was not measured |
 | `--fail-on-growth <percent>` | Exit 1 when a scan's median wall time or median peak RSS is more than this much above the `--baseline` build's, or a repository could not be compared (needs `--baseline`) |
-| `--fail-over-rss <MiB>` | Exit 1 when any measured scan run or the diff of this build peaks over this many MiB, whatever the baseline did |
+| `--fail-over-rss <MiB>` | Exit 1 when any measured scan run or the diff of this build peaks over this many MiB, whatever the baseline did, or could not be measured |
 
 Every flag value is checked before the build and the clones are paid for, a
 `--previous` file's shape included, and an `--only` id `repos.json` does not carry
@@ -203,11 +203,15 @@ or diff of this build that peaks over the 2 GiB budget in
 [`performance.md`](../../docs/design/performance.md) fails the workflow, and the
 report's **Peak RSS budget** section names it. The budget reads the highest run, not
 the median: it bounds what any one run may take, and one run over it is the breach.
+A repository this build could not scan, and a diff that printed no measurement, fail
+it too: a process V8 ends for want of memory prints none, so the worst breach arrives
+as a failure rather than as a peak.
 
-The report's run line and its across-runners comparison give each runner's threads
-per core beside its processor count, where the platform says (`thread_siblings_list`
-on Linux, `sysctl` on macOS): four processors that are two cores' hyperthreads do not
-give a pool four cores' worth of workers.
+The report's run line and its across-runners comparison give each runner's physical
+cores beside its processor count, where the platform says (the distinct
+`thread_siblings_list` of the online processors on Linux, `sysctl hw.physicalcpu` on
+macOS): four processors that are two cores' hyperthreads do not give a pool four
+cores' worth of workers.
 
 A pull request that touches `packages/`, this harness, the lockfile or the workflow
 runs the same checks on `express` alone: it builds the pull request's base in a

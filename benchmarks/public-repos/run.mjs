@@ -29,7 +29,7 @@ import {
   summariseScans,
   testFileCalls,
 } from "./report.mjs"
-import { threadsPerCore } from "./topology.mjs"
+import { physicalCores } from "./topology.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CHILD = resolve(HERE, "bench-child.mjs")
@@ -313,7 +313,7 @@ async function main() {
       platform: `${process.platform}-${process.arch}`,
       cpus: cpus().length,
       cpuModel: cpus()[0]?.model ?? "unknown",
-      threadsPerCore: threadsPerCore(),
+      cores: physicalCores(),
       totalMemGiB: Math.round(totalmem() / 1024 ** 3),
     },
     ...(previous === null
