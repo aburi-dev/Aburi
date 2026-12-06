@@ -39,6 +39,12 @@ describe("a call's arguments", () => {
     ["a comment between two", "doThing(a, /* and */ b)", 2, [null, null]],
     ["nothing but a comment", "doThing(/* nothing */)", 0, []],
     ["a trailing comma", 'save(x, "draft",)', 2, [null, "draft"]],
+    [
+      "a literal through the wrappers that keep its value",
+      'fetch("/a" as string, (`/b`) as const, ("c")!, 1 satisfies number)',
+      4,
+      ["/a", "/b", "c", "1"],
+    ],
   ])("reads %s", async (_label, body, argumentCount, literalArgs) => {
     expect(await callsIn(body)).toMatchObject([{ argumentCount, literalArgs }])
   })
@@ -74,17 +80,41 @@ describe("a call's template and object arguments", () => {
 
   it.each([
     [
-      "each member's literal value, or null for another value",
-      'fetch(url, { method: "POST", "cache": `no-store`, 0x1_0: true, body, headers: h, sign() {} })',
+      "each member's string value, or null for another value",
+      'fetch(url, { method: "POST", "cache": `no-store`, 0x1_0: true, body, headers: h, sign() {}, redirect: undefined, priority: null })',
       [
         null,
-        { method: "POST", cache: "no-store", 16: "true", body: null, headers: null, sign: null },
+        {
+          method: "POST",
+          cache: "no-store",
+          16: null,
+          body: null,
+          headers: null,
+          sign: null,
+          redirect: null,
+          priority: null,
+        },
       ],
     ],
     [
-      "the last member of a name, and no member for the prototype",
-      'fetch(url, { method: "GET", __proto__: base, method: "PUT" })',
+      "the last member of a name, and no member for a null prototype",
+      'fetch(url, { method: "GET", __proto__: null, "__proto__": (null), method: "PUT" })',
       [null, { method: "PUT" }],
+    ],
+    [
+      "nothing for an object whose prototype may hold any member",
+      'fetch(url, { method: "GET", __proto__: base })',
+      undefined,
+    ],
+    [
+      "a member named __proto__ that sets no prototype",
+      "fetch(url, { __proto__, ['__proto__']: x })",
+      undefined,
+    ],
+    [
+      "a shorthand member named __proto__",
+      "fetch(url, { __proto__ })",
+      [null, Object.fromEntries([["__proto__", null]])],
     ],
     ["a wrapped object", 'fetch(url, { method: "POST" } as const)', [null, { method: "POST" }]],
     [

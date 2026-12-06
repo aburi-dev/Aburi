@@ -58,6 +58,56 @@ describe("scan — fetch", () => {
     ])
   })
 
+  it("records a client bound whole by require, and undici's members off its default export", async () => {
+    await workspace.writeSources({
+      "src/legacy.ts": [
+        'const fetch = require("node-fetch")',
+        'import crossFetch = require("cross-fetch")',
+        'import undici from "undici"',
+        "",
+        "export async function poll() {",
+        '  await fetch("/a" as string)',
+        '  await crossFetch("/b", { method: "DELETE" })',
+        '  await undici.request("/c", { body: "x" })',
+        "}",
+      ],
+    })
+    expect(await effectsOf("ts:src/legacy.ts#poll")).toEqual([
+      ["network.http", "fetch", "effects-plugin:fetch:GET:/a", false],
+      ["network.http", "crossFetch", "effects-plugin:fetch:DELETE:/b", false],
+      ["network.http", "undici.request", "effects-plugin:fetch:PUT:/c", false],
+    ])
+  })
+
+  it("follows a workspace barrel's re-exports to the function the package exports", async () => {
+    await workspace.writeSources({
+      "src/http.ts": [
+        'export { fetch } from "undici"',
+        'export { request as send } from "undici"',
+        'export { default as nodeFetch } from "node-fetch"',
+        'export * as client from "undici"',
+      ],
+      "src/load.ts": [
+        'import { client, fetch, nodeFetch, send } from "./http"',
+        'import * as http from "./http"',
+        "",
+        "export async function load() {",
+        '  await fetch("/a")',
+        '  await send("/b", { body: "x" })',
+        '  await nodeFetch("/c")',
+        '  await client.request("/d")',
+        '  await http.fetch("/e")',
+        "}",
+      ],
+    })
+    expect(await effectsOf("ts:src/load.ts#load")).toEqual([
+      ["network.http", "fetch", "effects-plugin:fetch:GET:/a", false],
+      ["network.http", "send", "effects-plugin:fetch:PUT:/b", false],
+      ["network.http", "nodeFetch", "effects-plugin:fetch:GET:/c", false],
+      ["network.http", "client.request", "effects-plugin:fetch:GET:/d", false],
+    ])
+  })
+
   it("carries a wrapper's request to the callers the call graph resolves to it", async () => {
     await workspace.writeSources({
       "src/lib/http.ts": [

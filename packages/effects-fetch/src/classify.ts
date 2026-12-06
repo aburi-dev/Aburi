@@ -8,6 +8,9 @@ import { FETCH_CLIENT_EXPORTS, type FetchFunction, GLOBAL_OBJECT_NAMES } from ".
 import { EFFECTS_FETCH_DERIVED_BY_PREFIX, EFFECTS_FETCH_PLUGIN_NAME } from "./constants"
 import { describeRequest } from "./request"
 
+const NAMESPACE = "*"
+const DEFAULT_EXPORT = "default"
+
 export function classifyFetchCall(
   call: CallCandidate,
   ctx: ClassifyContext,
@@ -26,22 +29,35 @@ export function classifyFetchCall(
 }
 
 function fetchFunctionOf(
-  call: Pick<CallCandidate, "unboundHead">,
+  call: Pick<CallCandidate, "unboundHead" | "localHead">,
   [head, ...members]: readonly [string, ...string[]],
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): FetchFunction | null {
   if (call.unboundHead === true) return isGlobalFetch(head, members) ? "fetch" : null
+  // A scope inside the module that declares the name hides the import.
+  if (call.localHead === true) return null
   const bound = importBindingOf(imports, head, origin)
   if (bound === null) return null
-  const namespace = bound.imported === "*"
-  const exported = namespace ? members[0] : bound.imported
-  if (exported === undefined || members.length !== (namespace ? 1 : 0)) return null
-  // A name a workspace barrel passes on keeps the package it ends at.
-  const module = namespace
-    ? bound.edge.source
-    : (bound.edge.origins?.get(exported) ?? bound.edge.source)
-  return FETCH_CLIENT_EXPORTS.get(module)?.get(exported) ?? null
+  // A name a workspace barrel passes on is read as the package exports it.
+  const { origins, originNames } = bound.edge
+  const module = origins?.get(bound.imported) ?? bound.edge.source
+  const imported = originNames?.get(bound.imported) ?? bound.imported
+  const exported = exportCalled(imported, members)
+  return exported === null ? null : (FETCH_CLIENT_EXPORTS.get(module)?.get(exported) ?? null)
+}
+
+/**
+ * The export a call reaches from the name it imports. A CommonJS module's `module.exports` is both
+ * what `require` binds whole and what a default import binds, so calling a namespace calls the
+ * default export, and a default export's member is the module's export of that name.
+ */
+function exportCalled(imported: string, members: readonly string[]): string | null {
+  const path = imported === NAMESPACE ? members : [imported, ...members]
+  const [first = DEFAULT_EXPORT, second, ...rest] = path
+  if (rest.length > 0) return null
+  if (second === undefined) return first
+  return first === DEFAULT_EXPORT ? second : null
 }
 
 function isGlobalFetch(head: string, members: readonly string[]): boolean {
