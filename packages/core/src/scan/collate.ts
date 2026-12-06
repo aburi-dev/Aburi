@@ -152,12 +152,11 @@ export class ExtractionCollator {
   #replay(events: readonly ExtractionEvent[]): TreeReleaseFailure[] {
     const fresh = events.filter((event) => {
       const once = onceOf(event)
-      return once === undefined || !this.#onceSeen.has(once)
+      if (once === undefined) return true
+      if (this.#onceSeen.has(once)) return false
+      this.#onceSeen.add(once)
+      return true
     })
-    for (const event of events) {
-      const once = onceOf(event)
-      if (once !== undefined) this.#onceSeen.add(once)
-    }
 
     const released: TreeReleaseFailure[] = []
     for (const event of fresh) {

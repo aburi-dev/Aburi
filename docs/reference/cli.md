@@ -116,7 +116,7 @@ aburi scan [--output-dir <dir>] [--format json|md|both] [--no-md|--no-json]
            [--ignore <glob>]... [--respect-gitignore | --no-respect-gitignore]
            [--strict | --no-strict | --discover] [--lsp | --no-lsp]
            [--compact] [--quiet] [--no-timestamp] [--concurrency <n>]
-           [--config <path>]
+           [--no-cache] [--config <path>]
 ```
 
 Analyses the workspace and writes `aburi.ir.json`, `workspace.md`, and
@@ -141,6 +141,7 @@ file removed.
 | `--compact` | JSON without indentation. |
 | `--quiet` | Print the two census lines alone on stdout, not the path of each file written. stderr is unchanged. |
 | `--concurrency <n>` | How many worker threads extract the files. By default one fewer than the processors, fewer when free memory or a small workspace calls for it; `1` extracts every file on the main thread. The output is the same at any value. |
+| `--no-cache` | Neither read nor write the extraction cache (below). The output is the same either way. |
 | `--no-timestamp` | Omit `discoveredAt` from `aburi-vocab-discovered.json`. Implicit when `CI` is set. `aburi.ir.json` carries no timestamp either way. |
 | `--config <path>` | Use a different config file. |
 
@@ -150,6 +151,22 @@ aburi scan --format json --compact --output-dir dist/aburi
 aburi scan --ignore 'src/generated/**'
 aburi scan --quiet
 ```
+
+### The extraction cache
+
+Every scan keeps what it extracted from each file in `cache/extraction/` under the output
+directory, and the next scan takes a file from there instead of parsing it again when the file,
+your config, the installed Aburi and plugins, and whatever the file's extraction read from other
+files — a barrel it imports through, where a path alias leads, the file a relative import finds —
+are all as they were. The output is the same with the cache or without it; only the time changes.
+`aburi diff` keeps one cache for both of its scans, so the base it checks out takes what the head
+wrote for the files they share. At `--log-level debug` each scan says how many files it took from
+the cache.
+
+The directory ignores itself in git, and entries no scan has used for seven days are removed.
+Deleting it is always safe. A cache that cannot be written makes the scan warn once and carry on.
+To keep it between CI runs, see
+[Keeping the extraction cache between runs](../guide/ci-integration.md#keeping-the-extraction-cache-between-runs).
 
 ### Files that produce nothing
 
@@ -257,6 +274,7 @@ whose two scans load your working tree's plugins.
 | `--source-url <template>` | Link each `file:line` in `diff.md` to your repository host. See below. |
 | `--parallel-scans` / `--no-parallel-scans` | Whether the two scans run at once. By default they do on a machine with two or more CPUs, and run in turn on one. The output is the same either way; `--no-parallel-scans`, one at a time, uses less memory. |
 | `--concurrency <n>` | How many worker threads each scan extracts its files on, as for `aburi scan`. Two scans running at once each have half the free memory, and by default half the processors. |
+| `--no-cache` | Neither scan reads or writes the extraction cache, which they otherwise share under the output directory. |
 | `--config <path>` | Use a different config file. |
 
 In ref mode, a scan that did not finish cleanly exits `3` even with no
@@ -443,7 +461,7 @@ A module that exports through `module.exports` marks nothing exported that Aburi
 
 ```
 aburi explain <target> [--ir <path>] [--output <path>] [--no-rescan] [--debug-resolution]
-              [--concurrency <n>] [--config <path>]
+              [--concurrency <n>] [--no-cache] [--config <path>]
 ```
 
 Prints the full detail for one symbol. The target can be:
@@ -460,6 +478,7 @@ Prints the full detail for one symbol. The target can be:
 | `--output <path>` | Write to a file instead of stdout. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
 | `--no-rescan` | Fail rather than scanning when no analysis file is found. |
 | `--concurrency <n>` | How many worker threads the scan extracts its files on, as for `aburi scan`. No effect when an analysis file is read. |
+| `--no-cache` | The scan neither reads nor writes the extraction cache. No effect when an analysis file is read. |
 | `--debug-resolution` | Append a `## Call resolution` table: each call site, what it resolved to, and for an unresolved one the reason and the candidates. The analysis file does not keep the reasons, so it always scans, and with `--ir` or `--no-rescan` it exits `2`. |
 | `--config <path>` | Use a different config file. |
 

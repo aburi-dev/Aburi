@@ -379,6 +379,8 @@ export function serveParseRequests(): void {
       .then(
         async (set) => {
           await Promise.allSettled(running)
+          const refused = await set?.extractor.settle()
+          if (refused != null) log.warn(refused)
           await set?.cleanUp()
         },
         // Whatever it had initialized was cleaned up as its `init` failed.

@@ -8,7 +8,6 @@ import type {
   SourceFile,
   SymbolCandidate,
 } from "@aburi/types"
-import { AsyncMemo } from "../async-memo"
 import {
   DEFAULT_EXTENSIONS,
   dirname,
@@ -19,6 +18,7 @@ import {
 import { toNfc } from "../codepoints"
 import { packageName, type WorkspacePackage } from "../component-manifest"
 import { exportNames } from "../export-names"
+import { sha256Hex } from "../fingerprint/hash"
 import {
   DEFAULT_EXPORT_NAME,
   decoratorReference,
@@ -37,6 +37,7 @@ import {
   targetResolvedOnce,
 } from "./extraction-events"
 import { describeJsonType, describeThrown } from "./faults"
+import { type CacheFact, Learned, Learning, LearningMemo, type ResolverAnswer } from "./learned"
 import { normalizeCandidates, normalizeImportEdge } from "./normalize"
 import { builtOutputGuesses, packageEntryPaths } from "./package-entry"
 import { releaseParsedTree, type TreeReleaseFailure } from "./pipeline"
@@ -119,26 +120,43 @@ const NAMESPACE = "*"
 
 const NO_PACKAGE_MAPPING: Required<MappedSpecifier> = { paths: [], guessed: [] }
 
+export interface Revalidated {
+  readonly holds: boolean
+  readonly events: readonly ExtractionEvent[]
+}
+
+/** A language's import resolver, and what creating it said as a fact a cached extraction checks. */
+interface CreatedResolver {
+  readonly resolver: ImportResolver | "none" | "fault"
+  readonly created: string
+  readonly learned: Learned
+}
+
 // A module another file leads to is parsed once per thread, so an effect plugin's gate, a call's
 // class and a decorator's origin cost one parse of each module the workspace imports from. Its
 // declarations are read in that parse only where they are asked for, which is costlier than its
 // edges, and a module asked for them only after its edges were read is parsed again.
+// Each remembered answer keeps what computing it learned and said, and hands it to every file that
+// reads the answer, so what a file's extraction learns and says does not depend on which files the
+// thread extracted before it.
 export class ImportOrigins {
   readonly #input: ImportOriginsInput
   readonly #files: ReadonlyMap<string, DiscoveredFile>
   readonly #knownFiles: ReadonlySet<string>
   /** By name; null for a name several manifests share, which leaves no way to tell them apart. */
   readonly #workspacePackages: ReadonlyMap<string, WorkspacePackage | null>
-  readonly #resolvers = new Map<Language, ImportResolver | "none" | "fault">()
-  readonly #edges = new AsyncMemo<string, readonly ImportEdge[]>()
-  readonly #targets = new AsyncMemo<string, Target>()
-  readonly #mapped = new AsyncMemo<string, readonly string[] | "fault">()
-  readonly #packageMappings = new AsyncMemo<string, Required<MappedSpecifier>>()
-  readonly #builtSources = new AsyncMemo<string, readonly string[]>()
+  readonly #learning: Learning
+  readonly #resolvers = new Map<Language, CreatedResolver>()
+  readonly #edges: LearningMemo<string, readonly ImportEdge[]>
+  readonly #targets: LearningMemo<string, Target>
+  readonly #mapped: LearningMemo<string, ResolverAnswer>
+  readonly #packageMappings: LearningMemo<string, Required<MappedSpecifier>>
+  readonly #builtSources: LearningMemo<string, ResolverAnswer>
   readonly #sources = new Map<string, readonly string[]>()
-  readonly #upstreamTargets = new AsyncMemo<string, Target>()
-  readonly #declarations = new AsyncMemo<string, ModuleDeclarations>()
-  readonly #reads = new AsyncMemo<string, ModuleRead>()
+  readonly #upstreamTargets: LearningMemo<string, Target>
+  readonly #declarations: LearningMemo<string, ModuleDeclarations>
+  readonly #reads: LearningMemo<string, ModuleRead>
+  readonly #digests = new Map<string, Promise<string | null>>()
   readonly #unreadable = new Set<string>()
 
   constructor(input: ImportOriginsInput) {
@@ -146,14 +164,108 @@ export class ImportOrigins {
     this.#files = new Map(input.files.map((file) => [file.path, file]))
     this.#knownFiles = new Set(this.#files.keys())
     this.#workspacePackages = packagesByName(input.workspacePackages)
+    this.#learning = new Learning({ learn: () => {}, record: (event) => input.record(event) })
+    this.#edges = new LearningMemo(this.#learning)
+    this.#targets = new LearningMemo(this.#learning)
+    this.#mapped = new LearningMemo(this.#learning)
+    this.#packageMappings = new LearningMemo(this.#learning)
+    this.#builtSources = new LearningMemo(this.#learning)
+    this.#upstreamTargets = new LearningMemo(this.#learning)
+    this.#declarations = new LearningMemo(this.#learning)
+    this.#reads = new LearningMemo(this.#learning)
   }
 
-  remember(path: string, edges: readonly ImportEdge[]): void {
-    this.#edges.prime(path, edges)
+  /** Runs one file's extraction, saying what it reads as it goes, and gives what it learned. */
+  async learnWhile<T>(
+    extract: () => Promise<T>,
+  ): Promise<{ readonly value: T; readonly facts: readonly CacheFact[] }> {
+    const learned = new Learned((event) => this.#input.record(event))
+    const value = await this.#learning.within(learned, extract)
+    return { value, facts: learned.facts }
   }
 
-  rememberDeclarations(path: string, declarations: ModuleDeclarations): void {
-    this.#declarations.prime(path, declarations)
+  /**
+   * Whether each fact an earlier extraction learned is still so in this workspace, and what asking
+   * said: a language's import resolver says a line only the first time it needs it, which in this
+   * run may be now.
+   */
+  async revalidate(facts: readonly CacheFact[]): Promise<Revalidated> {
+    const learned = new Learned()
+    const holds = await this.#learning.within(learned, async () => {
+      for (const fact of facts) {
+        if (!(await this.#holds(fact))) return false
+      }
+      return true
+    })
+    return { holds, events: learned.events }
+  }
+
+  remember(file: SourceFile, edges: readonly ImportEdge[]): void {
+    this.#edges.prime(file.path, edges, this.#readFrom(file))
+  }
+
+  rememberDeclarations(file: SourceFile, declarations: ModuleDeclarations): void {
+    this.#declarations.prime(file.path, declarations, this.#readFrom(file))
+  }
+
+  /** What an answer read off a file the scan extracts depends on: the file's content alone. */
+  #readFrom(file: SourceFile): Learned {
+    const digest = sha256Hex(file.content)
+    if (!this.#digests.has(file.path)) this.#digests.set(file.path, Promise.resolve(digest))
+    const learned = new Learned()
+    learned.learn({ kind: "source", path: file.path, digest })
+    return learned
+  }
+
+  async #holds(fact: CacheFact): Promise<boolean> {
+    switch (fact.kind) {
+      case "source":
+        return (await this.#digestOf(fact.path)) === fact.digest
+      case "probe":
+        return this.#probe(fact.from, fact.specifier) === fact.found
+      case "resolver": {
+        const language = this.#languageNamed(fact.plugin)
+        return language !== null && this.#createdResolver(language).created === fact.created
+      }
+      case "resolve":
+        return sameAnswer(await this.#mappedAnswer(fact.from, fact.specifier), fact.answer)
+      case "sources": {
+        const language = this.#languageNamed(fact.plugin)
+        if (language === null) return false
+        return sameAnswer(await this.#builtSourcesAnswer(language, fact.output), fact.answer)
+      }
+    }
+  }
+
+  #languageNamed(plugin: string): Language | null {
+    return (
+      this.#input.router.languages.find((language) => language.manifest.name === plugin) ?? null
+    )
+  }
+
+  /** The digest a read of the module would learn, without parsing it. */
+  #digestOf(path: string): Promise<string | null> {
+    let digest = this.#digests.get(path)
+    if (digest === undefined) {
+      const discovered = this.#files.get(path)
+      digest =
+        discovered === undefined || this.#input.router.route(path) === null
+          ? Promise.resolve(null)
+          : this.#input.loadSource(discovered).then(
+              (file) => sha256Hex(file.content),
+              () => null,
+            )
+      this.#digests.set(path, digest)
+    }
+    return digest
+  }
+
+  #learn(fact: CacheFact): void {
+    this.#learning.sink.learn(fact)
+  }
+
+  #record(event: ExtractionEvent): void {
+    this.#learning.sink.record(event)
   }
 
   async attach(
@@ -318,10 +430,16 @@ export class ImportOrigins {
   async #readModule(path: string, withDeclarations: boolean): Promise<ModuleRead> {
     const discovered = this.#files.get(path)
     const language = this.#input.router.route(path)
-    if (discovered === undefined || language === null) return this.#unread(path)
+    if (discovered === undefined || language === null) {
+      this.#learn({ kind: "source", path, digest: null })
+      return this.#unread(path)
+    }
     const once = edgesReadOnce(path)
+    let digest: string | null = null
     try {
       const file = await this.#input.loadSource(discovered)
+      digest = sha256Hex(file.content)
+      if (!this.#digests.has(path)) this.#digests.set(path, Promise.resolve(digest))
       const parsed = await language.parseFile(file)
       const edges = parsed.imports.map(normalizeImportEdge)
       if (parsed.tree === null) return { edges, declarations: NO_DECLARATIONS }
@@ -336,18 +454,20 @@ export class ImportOrigins {
         const failures: TreeReleaseFailure[] = []
         releaseParsedTree(language, parsed.tree, file, failures)
         for (const failure of failures) {
-          this.#input.record({ kind: "tree-release-failure", failure, once })
+          this.#record({ kind: "tree-release-failure", failure, once })
         }
       }
     } catch (error) {
       // The file's own turn in the scan reports the fault; here it only ends the chain.
-      this.#input.record({
+      this.#record({
         kind: "log",
         level: "debug",
         message: `scan/import-origins: ${path} gave no import edges: ${describeThrown(error)}`,
         once,
       })
       return this.#unread(path)
+    } finally {
+      this.#learn({ kind: "source", path, digest })
     }
   }
 
@@ -529,29 +649,42 @@ export class ImportOrigins {
     })
   }
 
-  #builtSourcesOf(language: Language | null, output: string): Promise<readonly string[]> {
-    if (language === null) return Promise.resolve([])
+  async #builtSourcesOf(language: Language | null, output: string): Promise<readonly string[]> {
+    if (language === null) return []
+    const answer = await this.#builtSourcesAnswer(language, output)
+    return "fault" in answer ? [] : answer
+  }
+
+  #builtSourcesAnswer(language: Language, output: string): Promise<ResolverAnswer> {
     const plugin = language.manifest.name
     return this.#builtSources.get(`${plugin}\0${output}`, async () => {
-      const resolver = this.#resolverFor(language)
-      if (resolver === "none" || resolver === "fault") return []
-      if (typeof resolver.sourcesOf !== "function") return []
-      try {
-        const paths: unknown = await resolver.sourcesOf(output)
-        if (!Array.isArray(paths)) {
-          throw new TypeError(`expected a list of paths, got ${describeJsonType(paths)}`)
-        }
-        return paths.filter((path): path is string => typeof path === "string").map(toNfc)
-      } catch (error) {
-        this.#fault(
+      const answer = await this.#askForSources(language, output)
+      this.#learn({ kind: "sources", plugin, output, answer })
+      return answer
+    })
+  }
+
+  async #askForSources(language: Language, output: string): Promise<ResolverAnswer> {
+    const plugin = language.manifest.name
+    const resolver = this.#resolverFor(language)
+    if (resolver === "none" || resolver === "fault") return []
+    if (typeof resolver.sourcesOf !== "function") return []
+    try {
+      const paths: unknown = await resolver.sourcesOf(output)
+      if (!Array.isArray(paths)) {
+        throw new TypeError(`expected a list of paths, got ${describeJsonType(paths)}`)
+      }
+      return paths.filter((path): path is string => typeof path === "string").map(toNfc)
+    } catch (error) {
+      return {
+        fault: this.#fault(
           language,
           `its import resolver threw on the sources of ${output}`,
           error,
           sourcesReadOnce(plugin, output),
-        )
-        return []
+        ),
       }
-    })
+    }
   }
 
   // An origin names a package outside the workspace, so a workspace package's name ends the chain.
@@ -572,29 +705,42 @@ export class ImportOrigins {
     return "outside"
   }
 
-  #mappedPaths(fromFile: string, specifier: string): Promise<readonly string[] | "fault"> {
+  async #mappedPaths(fromFile: string, specifier: string): Promise<readonly string[] | "fault"> {
+    const answer = await this.#mappedAnswer(fromFile, specifier)
+    return "fault" in answer ? "fault" : answer
+  }
+
+  #mappedAnswer(fromFile: string, specifier: string): Promise<ResolverAnswer> {
     return this.#mapped.get(`${fromFile}\0${specifier}`, async () => {
-      const language = this.#input.router.route(fromFile)
-      if (language === null) return []
-      const resolver = this.#resolverFor(language)
-      if (resolver === "none") return []
-      if (resolver === "fault") return "fault"
-      try {
-        const paths: unknown = await resolver.resolve(specifier, fromFile)
-        if (!Array.isArray(paths)) {
-          throw new TypeError(`expected a list of paths, got ${describeJsonType(paths)}`)
-        }
-        return paths.filter((path): path is string => typeof path === "string").map(toNfc)
-      } catch (error) {
-        this.#fault(
+      const answer = await this.#askToResolve(fromFile, specifier)
+      this.#learn({ kind: "resolve", from: fromFile, specifier, answer })
+      return answer
+    })
+  }
+
+  async #askToResolve(fromFile: string, specifier: string): Promise<ResolverAnswer> {
+    const language = this.#input.router.route(fromFile)
+    if (language === null) return []
+    const resolver = this.#resolverFor(language)
+    if (resolver === "none") return []
+    // Creating the resolver said why, once for the run; this file's answer is that it has none.
+    if (resolver === "fault") return { fault: "" }
+    try {
+      const paths: unknown = await resolver.resolve(specifier, fromFile)
+      if (!Array.isArray(paths)) {
+        throw new TypeError(`expected a list of paths, got ${describeJsonType(paths)}`)
+      }
+      return paths.filter((path): path is string => typeof path === "string").map(toNfc)
+    } catch (error) {
+      return {
+        fault: this.#fault(
           language,
           `its import resolver threw on "${specifier}" in ${fromFile}`,
           error,
           targetResolvedOnce(fromFile, specifier),
-        )
-        return "fault"
+        ),
       }
-    })
+    }
   }
 
   #fileOrOutside(fromDirectory: string, specifier: string): Target {
@@ -603,12 +749,26 @@ export class ImportOrigins {
   }
 
   #resolverFor(language: Language): ImportResolver | "none" | "fault" {
-    let resolver = this.#resolvers.get(language)
-    if (resolver === undefined) {
-      resolver = this.#createResolver(language)
-      this.#resolvers.set(language, resolver)
+    const created = this.#createdResolver(language)
+    created.learned.passOn(this.#learning.sink)
+    return created.resolver
+  }
+
+  #createdResolver(language: Language): CreatedResolver {
+    let created = this.#resolvers.get(language)
+    if (created === undefined) {
+      const learned = new Learned()
+      const resolver = this.#learning.within(learned, () => this.#createResolver(language))
+      const outcome = typeof resolver === "string" ? resolver : "created"
+      created = {
+        resolver,
+        created: JSON.stringify([outcome, learned.events]),
+        learned,
+      }
+      learned.learn({ kind: "resolver", plugin: language.manifest.name, created: created.created })
+      this.#resolvers.set(language, created)
     }
-    return resolver
+    return created
   }
 
   #createResolver(language: Language): ImportResolver | "none" | "fault" {
@@ -623,7 +783,7 @@ export class ImportOrigins {
           ? {}
           : { installedRoot: this.#input.installedRoot }),
         log: eventLogger((level, message, meta) =>
-          this.#input.record({
+          this.#record({
             kind: "resolver-log",
             plugin,
             level,
@@ -647,23 +807,31 @@ export class ImportOrigins {
   }
 
   #probe(fromDirectory: string, specifier: string): string | null {
-    return resolveRelativeSpecifier({
+    const found = resolveRelativeSpecifier({
       fromDirectory,
       specifier,
       extensions: DEFAULT_EXTENSIONS,
       knownFiles: this.#knownFiles,
     })
+    this.#learn({ kind: "probe", from: fromDirectory, specifier, found })
+    return found
   }
 
   async #readEdges(path: string): Promise<readonly ImportEdge[]> {
     return (await this.#read(path, false)).edges ?? []
   }
 
-  #fault(language: Language, what: string, error: unknown, once: string): void {
+  /** Says the fault, and gives what it said. */
+  #fault(language: Language, what: string, error: unknown, once: string): string {
     const plugin = language.manifest.name
     const message = `Plugin ${plugin}: ${what}: ${describeThrown(error)}.`
-    this.#input.record({ kind: "resolver-fault", plugin, message, once })
+    this.#record({ kind: "resolver-fault", plugin, message, once })
+    return message
   }
+}
+
+function sameAnswer(a: ResolverAnswer, b: ResolverAnswer): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 function isImportResolver(value: unknown): value is ImportResolver {

@@ -37,25 +37,45 @@ export async function extractFiles(input: ExtractFilesInput): Promise<ExtractedF
     components: input.components,
     workspacePackages: input.workspacePackages,
     packages: input.packages,
+    ...(input.cache === undefined ? {} : { cache: input.cache }),
   }
   const collator = new ExtractionCollator(input.files, input.logger)
   const total = input.files.length
   let done = 0
+  let fromCache = 0
+  const add = (extraction: FileExtraction): void => {
+    collator.add(extraction)
+    if (extraction.fromCache === true) fromCache += 1
+  }
+  const finish = (): ExtractedFiles => {
+    const extracted = collator.finish()
+    if (input.cache !== undefined) {
+      input.logger.debug(
+        `scan: ${fromCache} of ${total} files came from the extraction cache at ${input.cache.directory}`,
+      )
+    }
+    return extracted
+  }
   input.progress?.(done, total)
   const pool = input.parsePool?.(job) ?? null
   if (pool === null) {
     const cleanUp = await initializePlugins(input, job, input.logger)
     try {
       const extractor = createFileExtractor(job, input)
-      for (const [fileId] of input.files.entries()) {
-        input.signal?.throwIfAborted()
-        collator.add(await extractor.extract(fileId))
-        input.progress?.(++done, total)
+      try {
+        for (const [fileId] of input.files.entries()) {
+          input.signal?.throwIfAborted()
+          add(await extractor.extract(fileId))
+          input.progress?.(++done, total)
+        }
+      } finally {
+        const refused = await extractor.settle()
+        if (refused !== null) input.logger.warn(refused)
       }
     } finally {
       await cleanUp()
     }
-    return collator.finish()
+    return finish()
   }
   let folding = true
   try {
@@ -72,11 +92,11 @@ export async function extractFiles(input: ExtractFilesInput): Promise<ExtractedF
     }
     for (const extraction of extractions) {
       input.signal?.throwIfAborted()
-      collator.add(await extraction)
+      add(await extraction)
     }
   } finally {
     folding = false
     await pool.close()
   }
-  return collator.finish()
+  return finish()
 }

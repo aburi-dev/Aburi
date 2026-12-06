@@ -42,6 +42,7 @@ import {
   type ParseErrorRecord,
   type ParsePoolFactory,
 } from "./extract-files"
+import type { ExtractionCacheSettings } from "./extraction-cache"
 import { markGeneratedFiles, withGeneratedCallCensus } from "./generated-files"
 import { readFilePackages } from "./packages"
 import type { TreeReleaseFailure } from "./pipeline"
@@ -97,6 +98,8 @@ export interface ScanInput {
   lspServerFactory?: ServerFactory
   /** Without one, or when it answers `null`, the scan extracts one file at a time on its own thread. */
   parsePool?: ParsePoolFactory
+  /** Left out, every file is extracted and none is kept for a later scan. */
+  cache?: ExtractionCacheSettings
   onProgress?: (progress: ScanProgress) => void
   /**
    * Checked before each file the scan extracts or enriches through LSP, and before each phase up
@@ -161,6 +164,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     registry: input.registry,
     logger,
     ...(input.parsePool === undefined ? {} : { parsePool: input.parsePool }),
+    ...(input.cache === undefined ? {} : { cache: input.cache }),
     progress: (done, total) => progress({ phase: "extracting", done, total }),
     ...(signal === undefined ? {} : { signal }),
   })

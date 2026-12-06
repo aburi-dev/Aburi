@@ -3,6 +3,7 @@ import { dirname, posix, relative, resolve, sep } from "node:path"
 import { recordingLogger } from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL, type IR } from "@aburi/types"
 import {
+  CACHE_DIRNAME,
   DEFAULT_OUTPUT_DIRNAME,
   DIFF_FULL_MD_FILENAME,
   DIFF_JSON_FILENAME,
@@ -131,6 +132,22 @@ export async function listTree(root: string): Promise<string[]> {
   return (await readdir(root, { recursive: true }))
     .map((entry) => entry.replaceAll(sep, "/"))
     .sort()
+}
+
+/** Every file and directory a command wrote into `outputDir` but its extraction cache, as `listTree` lists them. */
+export async function listArtefacts(outputDir: string): Promise<string[]> {
+  return (await listTree(outputDir)).filter((path) => !isCache(path))
+}
+
+/** Every file a command wrote into `outputDir` but its extraction cache, as `filesUnder` reads them. */
+export async function artefactsIn(outputDir: string): Promise<Record<string, string>> {
+  return Object.fromEntries(
+    Object.entries(await filesUnder(outputDir)).filter(([path]) => !isCache(path)),
+  )
+}
+
+function isCache(path: string): boolean {
+  return path === CACHE_DIRNAME || path.startsWith(`${CACHE_DIRNAME}/`)
 }
 
 /** Every file under `root`, by `/`-separated path relative to it, with its contents. */

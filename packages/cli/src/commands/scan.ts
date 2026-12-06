@@ -5,6 +5,7 @@ import {
   isComponentId,
   isPluginSetFault,
   isStrict,
+  pruneExtractionCache,
   type ScanProgress,
   type ScanResult,
   scan,
@@ -28,10 +29,12 @@ import type {
 } from "@aburi/types"
 import {
   COMPONENTS_DIRNAME,
+  extractionCacheDir,
   IR_JSON_FILENAME,
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "../artifact-paths"
+import { codeIdentity } from "../code-identity"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault } from "../errors"
@@ -87,6 +90,11 @@ export interface ScanOptions {
   lsp?: boolean
   /** How many parser workers extract the files; undefined sizes the pool to the machine. */
   concurrency?: number
+  /**
+   * Where the extraction cache is kept: `null` keeps none, and undefined keeps it in
+   * `cache/extraction` under the output directory.
+   */
+  cacheDirectory?: string | null
   /** The scans running at once, which share the machine's memory, and its processors by default. */
   scansAtOnce?: number
   logLevel?: LogLevel
@@ -139,6 +147,8 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
     ...(options.log === undefined ? {} : { write: options.log }),
   })
+  const cacheDirectory =
+    options.cacheDirectory === undefined ? extractionCacheDir(outputDir) : options.cacheDirectory
   let scanResult: ScanResult
   try {
     scanResult = await scan({
@@ -164,6 +174,14 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
         setup: { config, workspaceRoot, pluginRefRoot },
         logger,
       }),
+      ...(cacheDirectory === null
+        ? {}
+        : {
+            cache: {
+              directory: cacheDirectory,
+              identity: await codeIdentity(plugins.modules.values()),
+            },
+          }),
       ...(options.progress === undefined ? {} : { onProgress: options.progress }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
@@ -173,6 +191,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     }
     throw error
   }
+  if (cacheDirectory !== null) await pruneCache(cacheDirectory, logger)
 
   const format = options.format ?? "both"
   const irPath = format === "md" ? null : await writeIR(command, outputDir, scanResult.ir, options)
@@ -267,6 +286,18 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   }
   reportIncidents(report, options.incidents)
   return report
+}
+
+// Pruning only bounds the cache's size, so a failure is no reason to fail the scan.
+async function pruneCache(directory: string, logger: Logger): Promise<void> {
+  try {
+    const removed = await pruneExtractionCache(directory)
+    if (removed > 0) logger.debug(`scan: removed ${removed} unused entries from ${directory}`)
+  } catch (error) {
+    logger.debug(
+      `scan: could not prune the extraction cache at ${directory}: ${errorMessage(error)}`,
+    )
+  }
 }
 
 function reportIncidents(report: ScanReport, incidents: ScanOptions["incidents"]): void {

@@ -6,6 +6,7 @@ export const DIFF_FULL_MD_FILENAME = "diff.full.md"
 export const IR_JSON_FILENAME = "aburi.ir.json"
 export const WORKSPACE_MD_FILENAME = "workspace.md"
 export const COMPONENTS_DIRNAME = "components"
+export const CACHE_DIRNAME = "cache"
 
 export const DEFAULT_OUTPUT_DIRNAME = ".aburi"
 
@@ -14,6 +15,11 @@ export const OUTPUT_DIR_GITIGNORE =
   "# Written by aburi: everything in this directory is generated.\n*\n"
 
 export const OUTPUT_DIR_SOURCES = "--output-dir (or output.dir in the config)"
+
+/** Where a command that writes into `outputDir` keeps its scans' extraction cache. */
+export function extractionCacheDir(outputDir: string): string {
+  return resolve(outputDir, CACHE_DIRNAME, "extraction")
+}
 
 export function resolveOutputDir(
   cwd: string,

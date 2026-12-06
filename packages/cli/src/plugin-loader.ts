@@ -9,7 +9,7 @@ import type {
   LanguagePlugin,
   PluginManifest,
 } from "@aburi/types"
-import { moduleResolve } from "import-meta-resolve"
+import { moduleResolve, resolve as resolveModule } from "import-meta-resolve"
 import { assertNever, CliError, errorMessage } from "./errors"
 import { pluginForDetectorId } from "./plugin-catalog"
 
@@ -28,6 +28,11 @@ export interface LoadedPlugins {
   registry: VocabRegistry
   /** By manifest name. A plugin listed twice keeps its first entry, as the registry keeps it once. */
   listedIn: ReadonlyMap<string, PluginListing>
+  /**
+   * The file each plugin's module was loaded from, by manifest name; empty where the caller
+   * imported the modules itself.
+   */
+  modules: ReadonlyMap<string, string>
 }
 
 /** The config entry a plugin was loaded from: a plugin ref, or a `frameworkHints` entry's name. */
@@ -47,7 +52,15 @@ export interface LoadPluginsOptions {
 export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPlugins> {
   const registry = new VocabRegistry()
   const listedIn = new Map<string, PluginListing>()
-  const loaded: LoadedPlugins = { languages: [], frameworks: [], effects: [], registry, listedIn }
+  const modules = new Map<string, string>()
+  const loaded: LoadedPlugins = {
+    languages: [],
+    frameworks: [],
+    effects: [],
+    registry,
+    listedIn,
+    modules,
+  }
   const list = (name: string, listing: PluginListing) => {
     if (!listedIn.has(name)) listedIn.set(name, listing)
   }
@@ -75,6 +88,10 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
       continue
     }
     loadedFrom.set(plugin.manifest.name, { plugin, ref })
+    if (options.importModule === undefined) {
+      const file = moduleFile(specifier, pluginRefRoot)
+      if (file !== null) modules.set(plugin.manifest.name, file)
+    }
     routePlugin(plugin, field, loaded)
     list(plugin.manifest.name, { field, ref })
   }
@@ -273,6 +290,19 @@ async function defaultImport(specifier: string, pluginRefRoot: string): Promise<
       `Cannot find package '${specifier}' in ${pluginRefRoot} or a directory above it, nor where the CLI runs from (${cli})`,
       { cause: error },
     )
+  }
+}
+
+/** The file `defaultImport` loads for `specifier`, or `null` where it is not a file. */
+function moduleFile(specifier: string, pluginRefRoot: string): string | null {
+  try {
+    const url = URL.canParse(specifier)
+      ? specifier
+      : (workspacePackageUrl(specifier, pluginRefRoot) ?? resolveModule(specifier, import.meta.url))
+    return url.startsWith("file:") ? fileURLToPath(url) : null
+  } catch {
+    // The import itself said what was wrong; a module without a file names no code to digest.
+    return null
   }
 }
 

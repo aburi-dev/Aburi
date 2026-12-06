@@ -47,6 +47,30 @@ action can find that base from the commit checked out. `cli: workspace` runs the
 package; the default, `cli: dlx`, fetches the CLI and loads those plugins only once the
 workspace is installed ([Choosing `cli`](#choosing-cli)).
 
+### Keeping the extraction cache between runs
+
+`aburi diff` keeps what it extracted from each file under `<output-dir>/cache/`, and takes a file
+from there on the next run when nothing it depends on changed. Restore it before the action and
+save it after; the action leaves both to the workflow:
+
+```yaml
+- uses: actions/cache/restore@v5
+  with:
+    path: .aburi/cache
+    key: aburi-${{ runner.os }}-${{ github.sha }}
+    restore-keys: aburi-${{ runner.os }}-
+- uses: aburi-dev/Aburi/packages/github-action@v0
+  with:
+    cli: workspace
+    fail-on: "removed"
+# Saved however the gate ended, since a run that trips it is the one most likely to run again.
+- uses: actions/cache/save@v5
+  if: always()
+  with:
+    path: .aburi/cache
+    key: aburi-${{ runner.os }}-${{ github.sha }}
+```
+
 ## Pinning
 
 `uses:` takes `{owner}/{repo}[/path]@{ref}`. The runner splits that value on `@` and

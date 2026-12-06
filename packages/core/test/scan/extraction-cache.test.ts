@@ -1,0 +1,402 @@
+import { readdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import {
+  component,
+  decorator,
+  makeCall,
+  noopRegistry,
+  recordingLogger,
+  reexportEdge,
+  useScratchWorkspace,
+} from "@aburi/test-support"
+import type {
+  Config,
+  ExtKind,
+  FrameworkPlugin,
+  ImportResolver,
+  ImportResolverContext,
+} from "@aburi/types"
+import { describe, expect, it } from "vitest"
+import { type ExtractionCacheSettings, pruneExtractionCache, serializeCanonical } from "../../src"
+import { extractorPool, scanStubs, stubFrameworkPlugin } from "../fixtures/plugins"
+import {
+  type Aliases,
+  CONSUMER,
+  type ModuleLanguage,
+  moduleLanguage,
+  named,
+  newRecorder,
+  type StubModules,
+  writeModules,
+} from "../fixtures/stub-modules"
+
+const workspace = useScratchWorkspace("extraction-cache")
+const store = useScratchWorkspace("extraction-cache-store")
+const cacheDirectory = (): string => join(store.root, "cache")
+
+const BARREL = "libs/common/index.stub"
+const OTHER_BARREL = "libs/other/index.stub"
+const UNRELATED = "src/unrelated.stub"
+const ALIASES: Aliases = { "@app/common": [BARREL] }
+const COMPONENTS = [
+  component({ id: "app", name: "app", roots: ["src"] }),
+  component({ id: "shared", name: "shared", roots: ["shared"] }),
+  component({ id: "api", name: "api", roots: ["api"] }),
+]
+/** Imported by its name, its manifest naming built output the scan does not read. */
+const BUILT = { name: "@acme/built", root: "built", entry: { main: "dist/index.js" } }
+const BUILT_OUTPUT = "built/dist/index.js"
+
+const MODULES: StubModules = {
+  [CONSUMER]: {
+    imports: [named("@app/common", "Decorate")],
+    decorators: [decorator({ name: "Decorate" })],
+  },
+  [BARREL]: { imports: [reexportEdge("@vendor/kit", "Decorate")] },
+  [OTHER_BARREL]: { imports: [reexportEdge("@vendor/other", "Decorate")] },
+  [UNRELATED]: {},
+  "shared/index.stub": { exports: ["make"] },
+  "api/index.stub": { exports: ["make"] },
+}
+
+/** Gives a Symbol an extKind named after the package its file's first decorator import comes from. */
+const originFramework = (): FrameworkPlugin =>
+  stubFrameworkPlugin("framework-stub", {
+    classifySymbol: (_symbol, ctx) => {
+      const origin = ctx.imports.flatMap((edge) => [...(edge.origins?.values() ?? [])])[0]
+      if (origin === undefined) return null
+      const kind = `framework:stub:${origin.replace(/[^a-z]/g, "")}` as ExtKind
+      return { extKind: kind, derivedBy: "framework-stub:origin" }
+    },
+  })
+
+interface ScanOptions {
+  readonly aliases?: Aliases
+  /** What the import resolver gives as the sources of each built output. */
+  readonly sources?: Aliases
+  readonly language?: Omit<ModuleLanguage, "aliases" | "recorder" | "resolve">
+  readonly config?: Config
+  /** `null` scans without the cache. */
+  readonly cache?: Partial<ExtractionCacheSettings> | null
+  readonly pool?: boolean
+}
+
+/** What a workspace holds before it changes, what changes in it, and how each scan is run. */
+interface Change {
+  readonly before?: StubModules
+  readonly edits?: StubModules
+  readonly was?: ScanOptions
+  readonly now?: ScanOptions
+}
+
+interface Scanned {
+  readonly ir: string
+  readonly warnings: readonly string[]
+  readonly parsed: readonly string[]
+  readonly fromCache: string | undefined
+}
+
+async function scanned(options: ScanOptions = {}): Promise<Scanned> {
+  const recorder = newRecorder()
+  const logger = recordingLogger()
+  const aliases = options.aliases ?? ALIASES
+  const sources = options.sources ?? {}
+  const plugins = () => ({
+    languages: [
+      moduleLanguage({
+        recorder,
+        createResolver: () => ({
+          resolve: async (specifier) => aliases[specifier] ?? [],
+          sourcesOf: async (output) => sources[output] ?? [],
+        }),
+        ...options.language,
+      }),
+    ],
+    frameworks: [originFramework()],
+    effects: [],
+    registry: noopRegistry,
+  })
+  const result = await scanStubs(workspace.root, {
+    ...plugins(),
+    logger,
+    components: COMPONENTS,
+    workspacePackages: [BUILT],
+    ...(options.config === undefined ? {} : { config: options.config }),
+    ...(options.cache === null
+      ? {}
+      : { cache: { directory: cacheDirectory(), identity: "one", ...options.cache } }),
+    ...(options.pool === true ? { parsePool: extractorPool(2, plugins, (fileId) => fileId) } : {}),
+  })
+  return {
+    ir: serializeCanonical(result.ir),
+    warnings: logger.warnings,
+    parsed: recorder.parsed,
+    fromCache: logger.debugs
+      .map((logged) => logged.message)
+      .find((message) => message.includes("extraction cache")),
+  }
+}
+
+async function entries(): Promise<string[]> {
+  const found: string[] = []
+  for (const shard of await readdir(cacheDirectory(), { withFileTypes: true })) {
+    if (!shard.isDirectory()) continue
+    for (const name of await readdir(join(cacheDirectory(), shard.name))) {
+      found.push(join(cacheDirectory(), shard.name, name))
+    }
+  }
+  return found
+}
+
+async function age(paths: readonly string[], ms: number): Promise<void> {
+  const then = new Date(Date.now() - ms)
+  for (const path of paths) await utimes(path, then, then)
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+describe("scan — the extraction cache", () => {
+  it("takes every file a later scan finds as it was from the cache, and writes what a scan without it writes", async () => {
+    await writeModules(workspace, MODULES)
+    const cold = await scanned({ cache: null })
+    const first = await scanned()
+    const second = await scanned()
+
+    expect(first.ir).toBe(cold.ir)
+    expect(second.ir).toBe(cold.ir)
+    expect(second.warnings).toEqual(cold.warnings)
+    expect(second.parsed).toEqual([])
+    expect(second.fromCache).toBe(
+      `scan: 6 of 6 files came from the extraction cache at ${cacheDirectory()}`,
+    )
+  })
+
+  it.each<[string, Change]>([
+    ["its own text", { edits: { [CONSUMER]: { ...MODULES[CONSUMER], exports: ["added"] } } }],
+    [
+      "the barrel it reads a decorator's origin through",
+      { edits: { [BARREL]: { imports: [reexportEdge("@vendor/other", "Decorate")] } } },
+    ],
+    [
+      "where the import resolver maps its specifier",
+      { now: { aliases: { "@app/common": [OTHER_BARREL] } } },
+    ],
+    [
+      "whether the language could create its import resolver",
+      {
+        was: {
+          language: {
+            createResolver: () => {
+              throw new Error("its config is unreadable")
+            },
+          },
+        },
+      },
+    ],
+    [
+      "the sources the import resolver gives for a package's built output",
+      {
+        before: {
+          [CONSUMER]: {
+            ...MODULES[CONSUMER],
+            imports: [...(MODULES[CONSUMER]?.imports ?? []), named("@acme/built", "make")],
+            calls: [makeCall({ target: "make" })],
+          },
+        },
+        now: { sources: { [BUILT_OUTPUT]: ["api/index.stub"] } },
+      },
+    ],
+    [
+      "which file a relative specifier it writes finds",
+      {
+        before: {
+          [CONSUMER]: { ...MODULES[CONSUMER], imports: [named("./local.stub", "Decorate")] },
+        },
+        edits: { "src/local.stub": { imports: [reexportEdge("@vendor/other", "Decorate")] } },
+      },
+    ],
+  ])(
+    "extracts a file again where %s changed, and writes what a scan without the cache writes",
+    async (_case, change) => {
+      await writeModules(workspace, { ...MODULES, ...change.before })
+      const earlier = await scanned(change.was)
+      await writeModules(workspace, change.edits ?? {})
+
+      const warm = await scanned(change.now)
+      const cold = await scanned({ ...change.now, cache: null })
+
+      expect(warm.ir).toBe(cold.ir)
+      expect(warm.ir).not.toBe(earlier.ir)
+      expect(warm.parsed).toContain(CONSUMER)
+      expect(warm.parsed).not.toContain(UNRELATED)
+    },
+  )
+
+  it("says on a later scan what extracting each file said, the import resolver's lines with it", async () => {
+    await writeModules(workspace, {
+      ...MODULES,
+      "src/broken.stub": {
+        imports: [named("@app/broken", "Decorate")],
+        decorators: [decorator({ name: "Decorate" })],
+      },
+    })
+    const createResolver = (ctx: ImportResolverContext): ImportResolver => {
+      let opened = false
+      return {
+        resolve: async (specifier) => {
+          if (!opened) ctx.log.warn("the resolver's config names a file that is not there")
+          opened = true
+          if (specifier === "@app/broken") throw new Error("no mapping")
+          return ALIASES[specifier] ?? []
+        },
+      }
+    }
+    const cold = await scanned({ cache: null, language: { createResolver } })
+    await scanned({ language: { createResolver } })
+    const warm = await scanned({ language: { createResolver } })
+
+    expect(cold.warnings).toHaveLength(2)
+    expect(warm.warnings).toEqual(cold.warnings)
+    expect(warm.parsed).toEqual([])
+  })
+
+  it("says what creating the import resolver says in this scan, not what it said when the entries were kept", async () => {
+    await writeModules(workspace, MODULES)
+    const failing = (message: string): ScanOptions => ({
+      language: {
+        createResolver: () => {
+          throw new Error(message)
+        },
+      },
+    })
+    await scanned(failing("its config is unreadable"))
+
+    const warm = await scanned(failing("its config names a file that is not there"))
+    const cold = await scanned({
+      ...failing("its config names a file that is not there"),
+      cache: null,
+    })
+
+    expect(warm.ir).toBe(cold.ir)
+    expect(warm.warnings).toEqual(cold.warnings)
+    expect(warm.warnings).toEqual([
+      expect.stringContaining("its config names a file that is not there"),
+    ])
+  })
+
+  it("takes on a parse pool the files it takes on one thread, and writes the same IR", async () => {
+    await writeModules(workspace, MODULES)
+    const cold = await scanned({ cache: null })
+    await scanned({ pool: true })
+    await writeModules(workspace, {
+      [BARREL]: { imports: [reexportEdge("@vendor/other", "Decorate")] },
+    })
+    const coldEdited = await scanned({ cache: null })
+
+    const pooled = await scanned({ pool: true })
+    const single = await scanned()
+
+    expect(cold.ir).not.toBe(coldEdited.ir)
+    expect(pooled.ir).toBe(coldEdited.ir)
+    expect(single.ir).toBe(coldEdited.ir)
+    expect(single.parsed).toEqual([])
+    expect(pooled.warnings).toEqual(coldEdited.warnings)
+  })
+
+  it.each<[string, ScanOptions]>([
+    ["a tree the language could not release", { language: { unreleasable: [CONSUMER] } }],
+    ["a parse that threw", { language: { unparsable: CONSUMER } }],
+    [
+      "a parse that ran past its budget",
+      { language: { slow: { path: CONSUMER, ms: 250 } }, config: { parseTimeoutMs: 100 } },
+    ],
+  ])(
+    "keeps nothing of a file whose outcome hangs on more than its text: %s",
+    async (_case, options) => {
+      await writeModules(workspace, MODULES)
+      await scanned(options)
+      const again = await scanned(options)
+
+      expect(again.parsed).toContain(CONSUMER)
+      expect(again.parsed).not.toContain(UNRELATED)
+    },
+  )
+
+  it("reads no entry that other code wrote", async () => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+    const other = await scanned({ cache: { identity: "two" } })
+
+    expect([...new Set(other.parsed)].sort()).toEqual(Object.keys(MODULES).sort())
+  })
+
+  it("extracts again a file whose entry does not read as one, and keeps it again", async () => {
+    await writeModules(workspace, MODULES)
+    const cold = await scanned({ cache: null })
+    await scanned()
+    for (const entry of await entries()) await writeFile(entry, "{")
+
+    const torn = await scanned()
+    const mended = await scanned()
+
+    expect(torn.ir).toBe(cold.ir)
+    expect(torn.parsed).toContain(UNRELATED)
+    expect(mended.parsed).toEqual([])
+  })
+
+  it("warns once and scans on where the cache cannot be written", async () => {
+    await writeModules(workspace, MODULES)
+    await writeFile(cacheDirectory(), "")
+    const cold = await scanned({ cache: null })
+    const blocked = await scanned()
+
+    expect(blocked.ir).toBe(cold.ir)
+    expect(blocked.warnings).toEqual([
+      expect.stringContaining(`The extraction cache at ${cacheDirectory()} could not be written`),
+    ])
+  })
+
+  it("leaves itself out of git", async () => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+
+    expect(await readFile(join(cacheDirectory(), ".gitignore"), "utf8")).toBe("*\n")
+  })
+})
+
+describe("pruneExtractionCache", () => {
+  it("removes the entries no scan wrote or took for longer than it keeps them", async () => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+    const [old, ...recent] = await entries()
+    if (old === undefined) throw new Error("the scan kept no entry")
+    await age([old], 8 * DAY_MS)
+
+    expect(await pruneExtractionCache(cacheDirectory())).toBe(1)
+    expect((await entries()).sort()).toEqual(recent.sort())
+  })
+
+  it("keeps an entry a scan took", async () => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+    await age(await entries(), 8 * DAY_MS)
+    await scanned()
+
+    expect(await pruneExtractionCache(cacheDirectory())).toBe(0)
+  })
+
+  it("prunes once in the interval it is given", async () => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+    expect(await pruneExtractionCache(cacheDirectory())).toBe(0)
+    await age(await entries(), 8 * DAY_MS)
+
+    expect(await pruneExtractionCache(cacheDirectory())).toBe(0)
+    expect(await pruneExtractionCache(cacheDirectory(), { now: Date.now() + 2 * DAY_MS })).toBe(6)
+  })
+
+  it("prunes nothing where there is no cache", async () => {
+    expect(await pruneExtractionCache(cacheDirectory())).toBe(0)
+    await expect(stat(cacheDirectory())).rejects.toThrow()
+  })
+})

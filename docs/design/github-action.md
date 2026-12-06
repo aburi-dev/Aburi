@@ -457,3 +457,37 @@ and a one-line annotation, `upsertPullRequestComment` by throwing. Neither can r
 document, and cutting the string would post half a `<details>` block; what they can do is say which
 file is how large, and which flag makes a smaller one, instead of relaying a 422 that never
 mentions size.
+
+## 6. The extraction cache across runs
+
+`aburi diff` keeps the extraction cache under its output directory
+([`cli-spec.md`](./cli-spec.md) §14.3), which a fresh runner starts without. The action does not
+restore or save it itself: where a run's cache is kept, and for how long, is the workflow's to
+decide, and a step the action ran on the caller's behalf would spend their cache storage without
+their say. The caller restores it before the action and saves it after, under a key per commit with
+the restore key as its prefix, so a run takes the latest cache its branch, or the branch the pull
+request targets, saved:
+
+```yaml
+- uses: actions/cache/restore@v5
+  with:
+    path: .aburi/cache
+    key: aburi-${{ runner.os }}-${{ github.sha }}
+    restore-keys: aburi-${{ runner.os }}-
+- uses: aburi-dev/Aburi/packages/github-action@v0
+  with:
+    cli: workspace
+    fail-on: "removed"
+# Saved however the gate ended, since a run that trips it is the one most likely to run again.
+- uses: actions/cache/save@v5
+  if: always()
+  with:
+    path: .aburi/cache
+    key: aburi-${{ runner.os }}-${{ github.sha }}
+```
+
+The path is `<working-directory>/<output-dir>/cache`. The save step runs whatever the gate
+decided, since `actions/cache`'s own post step saves only from a job that succeeded. Nothing the
+action reports depends on it: a cache restored from another branch, from older code, or not at all
+changes only how long the run takes ([`performance.md`](./performance.md) Rule PF-21).
+

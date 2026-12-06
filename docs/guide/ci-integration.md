@@ -92,6 +92,36 @@ give it one. Without the full history the run stops early rather than handing
 you a wrong diff.
 :::
 
+### Keeping the extraction cache between runs
+
+Each scan keeps what it extracted from every file under `.aburi/cache/`, and a later scan takes a
+file from there when nothing it depends on has changed. A fresh runner starts without it, so
+restore it before the action and save it after:
+
+```yaml
+      - uses: actions/cache/restore@v5
+        with:
+          path: .aburi/cache
+          key: aburi-${{ runner.os }}-${{ github.sha }}
+          restore-keys: aburi-${{ runner.os }}-
+      - uses: aburi-dev/Aburi/packages/github-action@v0
+        with:
+          cli: workspace
+          fail-on: "removed"
+      # Saved however the gate ended, since a run that trips it is the one most likely to run again.
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: .aburi/cache
+          key: aburi-${{ runner.os }}-${{ github.sha }}
+```
+
+The key is per commit and the restore key its prefix, so a run starts from the latest cache its
+branch saved, or the branch the pull request targets. The save step runs even when the gate fails
+the job. With another `output-dir` or `working-directory`, the path is
+`<working-directory>/<output-dir>/cache`. The report is the same with or without the cache; only
+the time changes.
+
 ### Pinning the action
 
 `@v0` above moves to the newest `0.x` release of the action, so a breaking input

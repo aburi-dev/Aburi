@@ -1,6 +1,6 @@
 # Parallel Parsing Architecture
 
-**Status: implemented.** `aburi scan` — and the scans `aburi diff` and `aburi explain` run — extracts files on a pool of worker threads sized to the machine and to the source, and on its own thread under `--concurrency 1` or when the source is too small to repay a worker (Rule PF-2). This document specifies that pool: how it is sized, what crosses between a worker and the main thread, how the main thread folds the workers' answers so the scan writes and says exactly what one thread would, and what happens when a worker ends under a file. It refines, but does not replace, the concurrency interface in [cli-spec.md](./cli-spec.md) §14.2 and the WASM lifecycle rules in [lang-plugin.md](./lang-plugin.md) §8.1. No IR schema change and no config field; the one flag is `--concurrency`.
+**Status: implemented.** `aburi scan` — and the scans `aburi diff` and `aburi explain` run — extracts files on a pool of worker threads sized to the machine and to the source, and on its own thread under `--concurrency 1` or when the source is too small to repay a worker (Rule PF-2). This document specifies that pool: how it is sized, what crosses between a worker and the main thread, how the main thread folds the workers' answers so the scan writes and says exactly what one thread would, and what happens when a worker ends under a file. It refines, but does not replace, the concurrency interface in [cli-spec.md](./cli-spec.md) §14.2 and the WASM lifecycle rules in [lang-plugin.md](./lang-plugin.md) §8.1. It also specifies the extraction cache (§12a), which lets a scan take a file's extraction from an earlier scan's instead of running it again. No IR schema change and no config field; the flags are `--concurrency` and `--no-cache`.
 
 ## References:
 
@@ -287,6 +287,43 @@ Reserved for the future via `capabilities.preferNative` in the language plugin m
 
 Rule PF-20: when a native binding is in use, `capabilities.wasmHeapPerWorkerMB` still bounds pool sizing (the memory rule, Rule PF-2), because pool sizing needs a conservative upper bound regardless of which parser variant is active.
 
+## 12a. Extraction cache
+
+A scan of a pull request's head and of its base reads mostly the same files, and so does each scan of a branch as it grows. The extraction cache keeps what extracting each file gave, so that a later scan takes it for a file it finds as it was instead of parsing and classifying the file again. The rest of the scan — the fold, LSP enrichment, call resolution, effect propagation, fingerprints and serialization — runs as it does without it.
+
+Rule PF-21 (the cache changes no output): a scan that takes any number of files from the cache writes, prints and exits with exactly what the same scan without it does, at any `--concurrency` — the bytes of Rule PF-11 — but for one debug line, `scan: <n> of <m> files came from the extraction cache at <directory>`, and the warning of Rule PF-27.
+
+Rule PF-22 (where it is kept): the CLI keeps the cache in `cache/extraction/` under the command's output directory ([cli-spec.md](./cli-spec.md) §5.2), so the two scans of `aburi diff`, which write into directories of their own, share the one under the command's, and a base scanned in a fresh worktree takes the entries its head wrote. `--no-cache` on `aburi scan`, `aburi diff` and `aburi explain` neither reads nor writes it. The directory holds a `.gitignore` of `*`, written when the first entry is, so it never shows in `git status`, and under `respectGitignore` discovery passes over it; it holds no file a language claims either way. A scan run through the core's API keeps no cache unless it is handed a directory and an identity.
+
+Rule PF-23 (what an entry is keyed by): an entry is found by a digest of
+
+1. the format of the entries, raised whenever what an entry holds changes;
+2. the identity of the code that extracts: the CLI's version, and for the CLI's own package, `@aburi/core`, `@aburi/types`, `@aburi/plugin-registry`, `@aburi/config` and each plugin, its `package.json` and every file under the directory holding the module it was loaded from (the module alone when that directory is the package's own root). A build of any of them, a plugin edited in place and a version installed over another all read none of the entries another wrote;
+3. what every file's extraction reads beside the plugins: the config, the Components, the workspace packages, the `package.json` files the scan walked and the plugins' manifests, a language's `grammarRevision` among them;
+4. the file's workspace path and its content, line endings normalised as extraction reads it.
+
+Neither the workspace root nor the list of files discovered is in the key: a base checked out elsewhere has another root, and a file added beside one does not change it. What they decide is checked instead (Rule PF-24).
+
+Rule PF-24 (what an entry is checked against): a file's extraction reads other files — a barrel a decorator's origin is followed through, the declarations of a class a call is made on, the file a specifier leads to — and asks the language's import resolver where a specifier leads. What it learned that way is kept in the entry as facts, and the entry is taken only while every fact still holds in this scan:
+
+- a module it read: the module's content digest, or that no discovered file the scan routes is at that path;
+- a specifier it probed against the discovered files from a directory: the file it found, or that it found none;
+- the language's import resolver: whether it could be created, and what creating it said;
+- a specifier written in a file: the paths the resolver gives for it, or that it threw, and the message;
+- a package's built output: the sources the resolver gives for it, or that it threw, and the message.
+
+Each fact is asked again of this scan as extraction would ask it, through the answers the thread already holds, so checking an entry costs reads and resolver calls, not parses. A file that changed, a barrel it reads through that changed, a tsconfig path that leads elsewhere, or a file that appeared where a relative specifier now finds one, each extract the file again.
+
+Rule PF-25 (what is said is said again): an entry keeps what extracting the file said, and a scan that takes it says it in the file's place in the fold (§7.2), the events of §7.2.1 with their keys, so that the fold says once what it would have. An answer one file's extraction computed and another reused says what computing it said to every file that reads it, so what a file's extraction says does not depend on which files its thread extracted before it, and an entry holds the same events whichever file was first. An import resolver that says a line the first time it needs to read its configuration says it while an entry is checked, if no extraction in this run made it say it before; the fold says each such line once (§7.2.1).
+
+Rule PF-26 (what is not kept): only an extraction that ran to its outcome is kept. A file that could not be read, was not routed, threw, ended its worker, or ran past `parseTimeoutMs`; one whose classification ran past `classifyTimeoutMs`; one whose extraction, or a module read for it, left a tree the language could not release; and one whose outcome does not read back as the same value from the entry's JSON, is extracted again by every scan. A timeout depends on the machine and its load, and a tree left unreleased on the plugin's state, not on the file.
+
+Rule PF-27 (a cache that fails costs only time): an entry that cannot be read, does not decompress or parse, or does not hold an extraction is a miss, and the file is extracted and its entry written again. An entry is written beside the next file's extraction, not before it; a write the file system refuses is said once, at the end of the extraction, `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.`, and the scan goes on. Two scans that write one entry at once write the same bytes; a scan that reads an entry while another writes it reads a torn stream, which is a miss.
+
+Rule PF-28 (pruning): an entry a scan takes is marked as used. After a scan, entries neither written nor taken for seven days are removed, at most once a day, so a cache restored in CI from an earlier run keeps what the branch still reads and loses what it no longer does.
+
+Entries are JSON compressed with gzip. Measured on Aburi's own repository (1051 files, about 6 MB of entries) on four processors: a scan that takes every file from the cache runs in 4.5 s, against 11.2 s on one thread and 6.9 s on three workers without it — the rest is discovery, call resolution and writing the IR, which the cache does not cover — and a scan that writes every entry takes between a tenth and a fifth longer than one without the cache.
+
 ## 13. Verifiable Properties
 
 Rows are prefixed `PT` (performance test) to avoid collision with the rules above (`Rule PF-<n>`), so a citation of either names one property. A row that tests a numbered rule names it in the Expected column.
@@ -316,6 +353,11 @@ Rows are prefixed `PT` (performance test) to avoid collision with the rules abov
 | PT14 | A pool on which a file finishes ahead of the files before it; a pool on which a file finishes after the scan has stopped | The progress count takes the file as it finishes, and takes none after the scan has stopped (§9) |
 | PT15 | The core's extraction on a pool whose extraction rejects | The scan rejects with that error, and the pool is closed |
 | PT15a | A worker asked for a file its extractor rejects, between two it extracts | That file rejects with the extractor's own error, and the worker extracts the next (§5.2) |
+| PT16 | A scan with the cache, then the same scan again; each on one thread and on a pool | The second takes every file from the cache and parses none; both write the IR and say the warnings of a scan without the cache (Rules PF-21, PF-25) |
+| PT17 | A file whose own text changed; whose barrel changed; whose specifier the resolver maps elsewhere; whose language could, or could not, create its resolver; whose package's built output has other sources; and a file added where a relative specifier it writes now finds one | That file extracted again, every unrelated file taken from the cache, and the IR the scan without the cache writes (Rule PF-24) |
+| PT18 | An import resolver that warns as it first reads its configuration, and throws on one specifier; one that cannot be created, with another message than the run that kept the entries | A scan that takes every file says each warning once, and the message of this run (Rules PF-24, PF-25) |
+| PT19 | A tree the language could not release; a parse that threw; a parse past its budget; another identity; entries that do not decompress; a cache directory that is a file | The file extracted again by the next scan; nothing taken under another identity; a torn entry extracted and written again; one warning that the cache could not be written, and the IR of a scan without it (Rules PF-23, PF-26, PF-27) |
+| PT20 | An entry untouched for eight days, one a scan took since, and a second prune within a day | The first removed, the second kept, nothing removed by the second prune (Rule PF-28) |
 
 ## 14. Design Decisions
 
@@ -350,3 +392,8 @@ An earlier draft assigned each file to `stable_hash(path) mod pool_size`, for de
 ### 14.8 Why the default counts source bytes
 
 A worker is not free. Starting one loads every plugin again, grammars included — about 300 ms measured — and a file costs about 1.4× on a worker what it costs inline, the difference being the round trip and the clone of its answer. Measured on Aburi's own repository (878 files) on four processors: 6.0 s on one thread, 4.4 s on two workers, 3.9 s on three and 3.8 s on four; on `packages/core` alone (184 files, 875 KiB): 2.2 s on one thread, 1.8 s on two and 1.9 s on three. Below about 256 KiB of source for each worker, a worker costs more than the extraction it takes off the others, and the default starts none for it. An explicit `--concurrency` is honoured however little the source, since it is the caller's own measurement of their machine.
+
+### 14.9 Why facts, not a dependency graph
+
+A cache keyed by the file alone would hand back a stale classification whenever a barrel or a path alias changed under an unchanged file, and a cache keyed by every file the workspace holds would miss on every edit. The facts of Rule PF-24 are what extraction asked, recorded as it asked them, so an entry is invalidated by exactly the changes that would have changed its answer, and nothing else: an edit to one file re-extracts that file and the files that read it. They are checked by asking again rather than by comparing timestamps, so a fresh checkout of the base, whose files are all new to the file system, takes every entry its head wrote for the files the two share.
+
