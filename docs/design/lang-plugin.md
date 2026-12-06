@@ -1019,6 +1019,7 @@ Each plugin must follow these conventions:
    - When multiple lang plugins coexist in the same run, the **maximum** of each plugin's declared value is used (sized for the hungriest lang)
 3. **Reservation for a native-binding fallback**
    - In a future release, switching to native bindings (e.g. the `tree-sitter` Node bindings) may be added via flags such as `capabilities.preferNative` (see the [roadmap](../roadmap.md))
+   - Such a binding stays optional, never a dependency `npm install` has to build, and a scan on it writes the IR the WASM grammar gives, so the native grammar has to be the revision the WASM one was built from ([`performance.md`](./performance.md) §12)
    - Currently only WASM is implemented; no native fallback is provided
 
 ### 8.2 Cost convention for WASM node access
