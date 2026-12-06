@@ -1,6 +1,5 @@
 import type {
   BodyExtraction,
-  CallCandidate,
   Config,
   DeclinedCall,
   EffectPlugin,
@@ -47,6 +46,7 @@ import {
   type ImportOrigins,
   type ModuleDeclarations,
   moduleDeclarations,
+  type ReceiverClasses,
   type SpecifierPaths,
 } from "./import-origins"
 import { normalizeCandidates, normalizeImportEdge } from "./normalize"
@@ -240,6 +240,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     // follows none.
     let effectImports: readonly ImportEdge[] | null =
       origins === undefined || effects.length === 0 ? imports : null
+    const readsValues = effects.some((plugin) => plugin.readsImportedValues === true)
     // Another file's calls may be made on a class this one declares, or on a name it exports.
     const declarations: ModuleDeclarations | null =
       origins === undefined || effects.length === 0 ? null : moduleDeclarations(candidates)
@@ -282,13 +283,18 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const walkCtx: WalkContext<OpaqueAstNode> = { ...extractCtx, symbol: candidate }
       const body: BodyExtraction = language.walkBody(candidate, walkCtx)
-      let memberCalls: ReadonlySet<CallCandidate> = NO_CALLS
+      let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
+      let classifyImports = effectImports ?? imports
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         // First, so a module a receiver's class is read from is parsed once for both.
-        memberCalls = await deadline.excluding(() =>
-          origins.callsOnWorkspaceMembers(file.path, imports, declarations.classes, body.calls),
+        receiverClasses = await deadline.excluding(() =>
+          origins.receiverClasses(file.path, imports, declarations.classes, body.calls),
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, imports))
+        const upstream = effectImports
+        classifyImports = readsValues
+          ? await deadline.excluding(() => origins.attachValues(file.path, upstream, body.calls))
+          : upstream
       }
 
       const classifyCallsInput: ClassifyCallsInput = {
@@ -300,8 +306,9 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         candidate,
         file,
         language: language.manifest.languageId,
-        imports: effectImports ?? imports,
-        memberCalls,
+        imports: classifyImports,
+        memberCalls: receiverClasses.members,
+        inherited: receiverClasses.inherited,
         dropCFilter,
         timeoutEvents,
         vocab,
@@ -447,7 +454,7 @@ function isName(value: unknown): value is string {
   return typeof value === "string" && value.length > 0
 }
 
-const NO_CALLS: ReadonlySet<CallCandidate> = new Set()
+const NO_RECEIVER_CLASSES: ReceiverClasses = { members: new Set(), inherited: new Map() }
 
 export function releaseParsedTree(
   language: LanguagePlugin,

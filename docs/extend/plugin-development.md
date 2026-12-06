@@ -635,6 +635,26 @@ Contracts:
   `maxArguments` arguments, `high` when `namesClient(clientSegment)` holds, and
   `medium` otherwise.
 
+  For a receiver an import places rather than names, `packagePathOf(imports,
+  written, origin)` reads a name the file writes back to the package export it
+  reaches through the import of its leading name, a workspace barrel's
+  re-exports followed, renamed or not: `{ source: "axios", path: ["default",
+  "create"] }` for `axios.create` after `import axios from "axios"`.
+  `importedReceiverOf(imports, segments, origin)` reads what a name imported
+  from a workspace module holds there (`ImportEdge.values`), and
+  `packagePathOfReference` puts that in the shape `packagePathOf` gives. The
+  scan sets `values` only where a loaded plugin sets `readsImportedValues: true`
+  on its `EffectPlugin`, since reading them parses each module a receiver is
+  imported from. For a request's arguments, `spelledArgument(call, index)` and
+  `spelledMember(call, index, name)` spell an argument, or a member of an object
+  literal argument, as the source writes it, each run of a template's
+  substitutions one `UNSPELLED` (`*`), cut by `capSpelling` to 120 code points.
+  A plugin whose shapes overlap an ORM's reads that ORM's vocabulary from the
+  same module rather than copying it, so the two cannot drift apart:
+  `namesPrismaClient` for Prisma's client names, and for TypeORM
+  `declaredByTypeorm` (a receiver its classes declare), `namedForTypeorm` (one
+  `effects-typeorm` places by name) and `typeormRoleNamed`.
+
   Import the dedicated `/plugin-input` subpath rather than the package root,
   which would pull the manifest validator and its schema compilation into your
   classifier's startup path.

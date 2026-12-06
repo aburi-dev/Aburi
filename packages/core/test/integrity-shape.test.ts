@@ -107,6 +107,25 @@ describe("checkIRIntegrity — documents that are not shaped like a Document", (
     expect(violations.map((v) => v.subject)).toContain("components[0].roots[0]")
   })
 
+  it("names each later field and record from its own path after a string array's bad entries", () => {
+    const first = { ...component({ id: "a", name: "a" }), roots: [7, 8], languages: [9] }
+    const { id: _id, ...second } = component({ id: "b", name: "b" })
+    const violations = shapeViolations(withField("components", [first, second]))
+    expect(violations.map((v) => v.subject)).toEqual([
+      "components[0].roots[0]",
+      "components[0].roots[1]",
+      "components[0].languages[0]",
+      "components[1]",
+    ])
+  })
+
+  it("names the entry, and nothing after it, when a record array holds a non-object", () => {
+    const violations = shapeViolations(withField("symbols", [7, makeSymbol("ts:src/a.ts#foo")]))
+    expect(violations.map((v) => [v.subject, v.message])).toEqual([
+      ["symbols[0]", "entry is a number, not an object"],
+    ])
+  })
+
   it("checks a parameter's optional and rest markers when they are present", () => {
     const symbol = makeSymbol("ts:src/a.ts#foo", {
       signature: sig({

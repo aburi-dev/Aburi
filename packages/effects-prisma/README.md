@@ -78,7 +78,12 @@ Four further checks decide what is recorded:
   `<client>.<verb>` with `this` in front, and is not classified at all, which
   leaves it to `effects-drizzle` in a file that imports both, while
   `prisma.tx.create(…)` is a `Tx` model. The match is exact, so a `txLog` or
-  `ormMapping` model still counts.
+  `ormMapping` model still counts. A model segment named as TypeORM names its
+  receivers (`usersRepository`, `userRepo`, `manager`, `entityManager`, `em`,
+  `dataSource`, `queryRunner`) is TypeORM's for the same reason, so
+  `this.usersRepository.update(id, dto)` and `this.dataSource.manager.delete(…)`
+  are left to `effects-typeorm`, while `prisma.manager.update(…)` is a
+  `Manager` model.
 - **Argument count.** A delegate takes at most one argument, `$transaction`
   two. More than that is evidence against — but only evidence: `argumentCount`
   is a syntactic count, and a drop would erase a real write without logging
@@ -87,6 +92,10 @@ Four further checks decide what is recorded:
 A call that passes the literal-argument and model-name checks, whose receiver
 names a client and whose arguments fit, gets `confidence: "high"`; anything
 short of that still records the effect, at `confidence: "medium"`.
+
+A receiver declared with a class `typeorm` exports (`users: Repository<User>`),
+or with a workspace class that inherits the member called from one, is never
+Prisma's, whatever it is called.
 
 The `medium` tier is deliberate. Without the AST — which effect plugins never
 see — a client bound under a house naming convention and an unrelated object of

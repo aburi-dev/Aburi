@@ -66,9 +66,13 @@ export function heldTypeOf(declarator: Node): string | null {
 export function initializingCall(name: Node): Node | null {
   const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
   if (declaration?.type !== "variable_declarator" || others.length > 0) return null
-  if (declaration.childForFieldName("name")?.type !== "identifier") return null
-  if (declaration.childForFieldName("type") !== null || !isConst(declaration)) return null
-  const value = declaration.childForFieldName("value")
+  return heldCall(declaration)
+}
+
+export function heldCall(declarator: Node): Node | null {
+  if (declarator.childForFieldName("name")?.type !== "identifier") return null
+  if (declarator.childForFieldName("type") !== null || !isConst(declarator)) return null
+  const value = declarator.childForFieldName("value")
   return value === null ? null : callOf(value)
 }
 
