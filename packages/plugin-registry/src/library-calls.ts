@@ -119,16 +119,9 @@ function heldByImport<Role extends string>(
   const imported = importedReceiverOf(imports, chain, origin)
   if (imported === null) return undefined
   const { value, members } = imported
-  if (value.type === undefined && value.call === undefined) return undefined
-  const held = heldByReference(value.type, model) ?? heldByReference(value.call, model)
+  const reference = value.type === undefined ? value.call : value.type
+  const held = reachedByPath(packagePathOfReference(reference), model)
   return held === null ? null : follow(held, members, model)
-}
-
-function heldByReference<Role extends string>(
-  reference: PackageReference | undefined,
-  model: LibraryModel<Role>,
-): Reached<Role> | null {
-  return reference === undefined ? null : reachedByPath(packagePathOfReference(reference), model)
 }
 
 /** The library's object a path from one of its modules leads to, or `null` where it leaves the library. */
