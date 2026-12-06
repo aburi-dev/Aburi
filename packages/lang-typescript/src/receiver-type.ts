@@ -143,6 +143,29 @@ export function superclassOf(classNode: Node): string | null {
   return moduleClassName(clause?.childForFieldName("value") ?? null)
 }
 
+// A type the clause writes as anything but a name, or one a scope between the declaration and the
+// module declares, is not the module's to bind.
+export function interfacesOf(declaration: Node): string[] {
+  const names: string[] = []
+  for (const clause of heritageTypeClauses(declaration)) {
+    for (const type of clause.namedChildren) {
+      if (type === null || type.type === "comment") continue
+      const name = typeName(type)
+      if (name === null || names.includes(name) || isShadowed(declaration, headOf(name))) continue
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function heritageTypeClauses(declaration: Node): Node[] {
+  if (declaration.type === "interface_declaration") {
+    return declaration.namedChildren.filter((child) => child?.type === "extends_type_clause")
+  }
+  const heritage = declaration.namedChildren.find((child) => child?.type === "class_heritage")
+  return (heritage?.namedChildren ?? []).filter((child) => child?.type === "implements_clause")
+}
+
 // `new` and `extends` read a value, so the class is the one the module binds under that name only
 // when no scope between the expression and the module binds the name to something else.
 function moduleClassName(expression: Node | null): string | null {

@@ -10,6 +10,7 @@ import type {
 import type {
   ClassHeritage,
   ClassHeritages,
+  DeclaredInterfaces,
   DeclaredReceiverTypes,
   ReceiverCalls,
   ReturnSource,
@@ -59,6 +60,7 @@ export interface ExtractedFiles {
   unboundHeads: Set<string>
   localHeads: Set<string>
   classHeritages: ClassHeritages
+  declaredInterfaces: DeclaredInterfaces
   valueTypes: ValueTypes
   returnSources: ReturnSources
   receiverCalls: ReceiverCalls
@@ -81,6 +83,7 @@ export class ExtractionCollator {
   }
   readonly #declaredReceiverTypes = new Map<string, string>()
   readonly #classHeritages = new Map<SymbolId, ClassHeritage>()
+  readonly #declaredInterfaces = new Map<SymbolId, readonly string[]>()
   readonly #valueTypes = new Map<SymbolId, string>()
   readonly #returnSources = new Map<SymbolId, ReturnSource>()
   readonly #receiverCalls = new Map<string, string>()
@@ -103,6 +106,7 @@ export class ExtractionCollator {
     unboundHeads: new Set(),
     localHeads: new Set(),
     classHeritages: this.#classHeritages,
+    declaredInterfaces: this.#declaredInterfaces,
     valueTypes: this.#valueTypes,
     returnSources: this.#returnSources,
     receiverCalls: this.#receiverCalls,
@@ -307,6 +311,7 @@ export class ExtractionCollator {
         for (const key of result.unboundHeads) out.unboundHeads.add(key)
         for (const key of result.localHeads) out.localHeads.add(key)
         for (const [id, heritage] of result.classHeritages) this.#classHeritages.set(id, heritage)
+        for (const [id, names] of result.declaredInterfaces) this.#declaredInterfaces.set(id, names)
         for (const [id, type] of result.valueTypes) this.#valueTypes.set(id, type)
         for (const [id, returns] of result.returnSources) this.#returnSources.set(id, returns)
         for (const [key, site] of result.receiverCalls) this.#receiverCalls.set(key, site)

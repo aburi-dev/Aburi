@@ -9,10 +9,10 @@ import {
   receiverHead,
 } from "./call-site"
 import {
-  boundClass,
-  boundClassWhere,
+  boundType,
+  boundTypeWhere,
   collectParameterNames,
-  importedValueClassOf,
+  importedValueTypeOf,
   newTrace,
   type ResolutionHit,
   type ResolutionRun,
@@ -65,8 +65,8 @@ export class CallResolver {
   readonly #outcomes = new Map<string, CallOutcome>()
   readonly #pending = new Set<string>()
   readonly #parameterNames = new Map<SymbolId, ReadonlySet<string>>()
-  readonly #receiverClasses = new Map<string, IRSymbol | null>()
-  readonly #returnedClasses = new Map<SymbolId, IRSymbol | null>()
+  readonly #receiverTypes = new Map<string, IRSymbol | null>()
+  readonly #returnedTypes = new Map<SymbolId, IRSymbol | null>()
   #sites: ReadonlyMap<string, WrittenCall | null> | null = null
 
   constructor(input: CallResolverInput) {
@@ -77,7 +77,7 @@ export class CallResolver {
     const key = makeSymbolCallKey(symbol.id, call.line, call.target)
     const known = this.#outcomes.get(key)
     if (known !== undefined) return known
-    // A receiver that comes round to the call itself has no class to end at.
+    // A receiver that comes round to the call itself has no type to end at.
     if (this.#pending.has(key)) return { hit: null, trace: newTrace(), hinted: null }
     this.#pending.add(key)
     const outcome = this.#resolve(symbol, call, key)
@@ -95,7 +95,7 @@ export class CallResolver {
       if (type !== undefined) return resolveThroughDeclaredType(ctx, type)
       if (importedReceivers.has(key)) return resolveThroughImportedValue(ctx)
       const site = receiverCalls.get(key)
-      return site === undefined ? null : resolveThroughValueOf(ctx, this.#classReturnedAt(site))
+      return site === undefined ? null : resolveThroughValueOf(ctx, this.#typeReturnedAt(site))
     }
     // A type the source declares, a receiver's, `super`'s, an imported variable's or a call's
     // result's, is the untyped tier's, so a language server only lifts what it leaves. For
@@ -125,24 +125,24 @@ export class CallResolver {
     }
   }
 
-  // The class of the value the receiver holds, where the source says: a type it is declared with,
-  // an imported variable's, or what the call it is the result of gives back.
-  #receiverClassOf(symbol: IRSymbol, call: Call): IRSymbol | null {
+  // The class, interface or type alias of the value the receiver holds, where the source says: a
+  // type it is declared with, an imported variable's, or what the call it is the result of gives back.
+  #receiverTypeOf(symbol: IRSymbol, call: Call): IRSymbol | null {
     const key = makeSymbolCallKey(symbol.id, call.line, call.target)
-    const known = this.#receiverClasses.get(key)
+    const known = this.#receiverTypes.get(key)
     if (known !== undefined) return known
     // Calls resolved before the resolver ran can name each other as receivers with nothing between.
-    this.#receiverClasses.set(key, null)
+    this.#receiverTypes.set(key, null)
     const { declaredReceiverTypes, importedReceivers, receiverCalls } = this.#input
     const ctx = this.#contextOf(symbol, call)
     const type = declaredReceiverTypes.get(key)
     const site = receiverCalls.get(key)
-    let owner: IRSymbol | null = null
-    if (type !== undefined) owner = isThroughSuper(call.target) ? null : boundClass(ctx, type)
-    else if (importedReceivers.has(key)) owner = importedValueClassOf(ctx)
-    else if (site !== undefined) owner = this.#classReturnedAt(site)
-    this.#receiverClasses.set(key, owner)
-    return owner
+    let receiverType: IRSymbol | null = null
+    if (type !== undefined) receiverType = isThroughSuper(call.target) ? null : boundType(ctx, type)
+    else if (importedReceivers.has(key)) receiverType = importedValueTypeOf(ctx)
+    else if (site !== undefined) receiverType = this.#typeReturnedAt(site)
+    this.#receiverTypes.set(key, receiverType)
+    return receiverType
   }
 
   #parametersOf(symbol: IRSymbol): ReadonlySet<string> {
@@ -153,16 +153,16 @@ export class CallResolver {
     return names
   }
 
-  // A method that gives back `this` gives back its receiver, whose class the call was made through.
-  #classReturnedAt(site: string): IRSymbol | null {
+  // A method that gives back `this` gives back its receiver, whose type the call was made through.
+  #typeReturnedAt(site: string): IRSymbol | null {
     const written = this.#sitesByKey().get(site)
     if (written == null) return null
     const { symbol, call } = written
     const callee = this.#calleeOf(symbol, call)
     if (callee === null) return null
     const source = this.#input.returnSources.get(callee)
-    if (source !== undefined && "self" in source) return this.#receiverClassOf(symbol, call)
-    return this.#classReturnedBy(callee)
+    if (source !== undefined && "self" in source) return this.#receiverTypeOf(symbol, call)
+    return this.#typeReturnedBy(callee)
   }
 
   // A low-confidence callee is a namesake by spelling, whose return says nothing of the call's.
@@ -172,27 +172,27 @@ export class CallResolver {
     return hit === null || hit.confidence === "low" ? null : hit.id
   }
 
-  // Each function names one source, so a chain that comes round again has no class to end at.
-  #classReturnedBy(id: SymbolId): IRSymbol | null {
-    const known = this.#returnedClasses.get(id)
+  // Each function names one source, so a chain that comes round again has no type to end at.
+  #typeReturnedBy(id: SymbolId): IRSymbol | null {
+    const known = this.#returnedTypes.get(id)
     if (known !== undefined) return known
-    this.#returnedClasses.set(id, null)
+    this.#returnedTypes.set(id, null)
     const callee = this.#input.run.table.allById.get(id)
     const source = this.#input.returnSources.get(id)
-    const owner =
-      callee === undefined || source === undefined ? null : this.#classOfSource(callee, source)
-    this.#returnedClasses.set(id, owner)
-    return owner
+    const returned =
+      callee === undefined || source === undefined ? null : this.#typeOfSource(callee, source)
+    this.#returnedTypes.set(id, returned)
+    return returned
   }
 
   // Reached by name rather than through a call, a method that gives back `this` has no receiver.
-  #classOfSource(callee: IRSymbol, source: ReturnSource): IRSymbol | null {
+  #typeOfSource(callee: IRSymbol, source: ReturnSource): IRSymbol | null {
     const { run } = this.#input
-    if ("type" in source) return boundClassWhere(run, callee, source.type)
-    if ("callSite" in source) return this.#classReturnedAt(source.callSite)
+    if ("type" in source) return boundTypeWhere(run, callee, source.type)
+    if ("callSite" in source) return this.#typeReturnedAt(source.callSite)
     if ("self" in source) return null
     const hit = resolveReference(run, callee, source.reference)
-    return hit === null || hit.confidence === "low" ? null : this.#classReturnedBy(hit.id)
+    return hit === null || hit.confidence === "low" ? null : this.#typeReturnedBy(hit.id)
   }
 
   // Two calls written alike on one line cannot be told apart, so neither is a receiver's.

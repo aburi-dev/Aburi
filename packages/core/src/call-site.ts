@@ -42,6 +42,17 @@ export type ClassHeritages = ReadonlyMap<SymbolId, ClassHeritage>
 
 export type ClassHeritageEntry = readonly [classId: SymbolId, heritage: ClassHeritage]
 
+/**
+ * By class or interface Symbol id: the names a class's `implements` or an interface's `extends`
+ * writes, bound where the declaration is written. Each of its values is a value of each of them.
+ */
+export type DeclaredInterfaces = ReadonlyMap<SymbolId, readonly string[]>
+
+export type DeclaredInterfacesEntry = readonly [
+  declarationId: SymbolId,
+  interfaces: readonly string[],
+]
+
 /** By variable Symbol id: the named type its module declares its value with. */
 export type ValueTypes = ReadonlyMap<SymbolId, string>
 
