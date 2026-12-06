@@ -6,6 +6,7 @@ import {
   assertNamespaceBinding,
   assertNonEmptySegments,
   capSpelling,
+  declaredByTypeorm,
   defineEffectsManifest,
   hasLiteralFirstArgument,
   hasMatchingImport,
@@ -16,6 +17,8 @@ import {
   importedReceiverOf,
   importGate,
   matchesModuleOrSubpath,
+  namedForTypeorm,
+  namesPrismaClient,
   PluginInputError,
   type PluginInputOrigin,
   packagePathOf,
@@ -25,6 +28,8 @@ import {
   spelledArgument,
   spelledMember,
   typedReceiverConfidence,
+  typeormReceiverNamed,
+  typeormRoleNamed,
 } from "../src/plugin-input"
 
 const ORIGIN: PluginInputOrigin = { plugin: "effects-example", filePath: "src/service.ts" }
@@ -707,5 +712,108 @@ describe("defineEffectsManifest", () => {
     // @ts-expect-error a first-party effects plugin claims no capabilities.
     const capabilities = manifest.capabilities
     expect([xPrefix, capabilities]).toEqual([undefined, undefined])
+  })
+})
+
+describe("namesPrismaClient", () => {
+  it.each([
+    ["prisma", true],
+    ["prismaService", true],
+    ["readReplicaDb", true],
+    ["tx", true],
+    ["feedback", false],
+    ["client", false],
+  ])("reads %s as %s", (segment, expected) => {
+    expect(namesPrismaClient(segment)).toBe(expected)
+  })
+})
+
+describe("typeormRoleNamed", () => {
+  it.each([
+    ["usersRepository", "repository"],
+    ["repo", "repository"],
+    ["manager", "manager"],
+    ["entityManager", "manager"],
+    ["mongoManager", "manager"],
+    ["em", "manager"],
+    ["dataSource", "dataSource"],
+    ["AppDataSource", "dataSource"],
+    ["queryRunner", "queryRunner"],
+    ["queryBuilder", "query"],
+    ["qb", "query"],
+    ["cacheManager", null],
+    ["dbManager", null],
+    ["repoCache", null],
+    ["tx", null],
+  ])("reads %s as %s", (segment, expected) => {
+    expect(typeormRoleNamed(segment)).toBe(expected)
+  })
+})
+
+describe("typeormReceiverNamed", () => {
+  it.each<[string, readonly [string, ...string[]], string | null]>([
+    ["the receiver's name", ["this", "usersRepository", "find"], "repository"],
+    ["nothing for a model behind a Prisma client", ["prisma", "manager", "update"], null],
+    ["nothing behind a client a Prisma word names", ["this", "db", "manager", "delete"], null],
+    ["nothing for a call of a bare name", ["find"], null],
+  ])("reads %s", (_case, segments, expected) => {
+    expect(typeormReceiverNamed(segments)).toBe(expected)
+  })
+})
+
+describe("namedForTypeorm", () => {
+  const usersRepository = ["this", "usersRepository", "find"] as const
+
+  it.each<[string, ImportEdge[], object, boolean]>([
+    ["a file that imports typeorm", [importEdge({ source: "typeorm", symbols: ["In"] })], {}, true],
+    [
+      "a file that imports only @nestjs/typeorm",
+      [importEdge({ source: "@nestjs/typeorm", symbols: ["InjectRepository"] })],
+      {},
+      true,
+    ],
+    [
+      "nothing in a file that reaches no TypeORM",
+      [importEdge({ source: "@prisma/client", symbols: ["PrismaClient"] })],
+      {},
+      false,
+    ],
+    [
+      "nothing for a receiver a type is declared for",
+      [importEdge({ source: "typeorm", symbols: ["In"] })],
+      { receiverType: "Map" },
+      false,
+    ],
+  ])("places by name in %s", (_case, imports, overrides, expected) => {
+    const call = makeCall({ target: usersRepository.join("."), ...overrides })
+    expect(namedForTypeorm(imports, call, usersRepository, ORIGIN)).toBe(expected)
+  })
+})
+
+describe("declaredByTypeorm", () => {
+  const imports = [importEdge({ source: "typeorm", symbols: ["Repository"] })]
+
+  it.each<[string, object, boolean]>([
+    ["a TypeORM class", { receiverType: "Repository" }, true],
+    [
+      "a workspace class that inherits the member from a TypeORM class",
+      {
+        receiverType: "UsersRepository",
+        inheritedFrom: { written: "Repository", source: "typeorm", imported: "Repository" },
+      },
+      true,
+    ],
+    [
+      "nothing for one that inherits it from another package's class",
+      {
+        receiverType: "UsersRepository",
+        inheritedFrom: { written: "Base", source: "@acme/orm", imported: "Base" },
+      },
+      false,
+    ],
+    ["nothing for another type", { receiverType: "Map" }, false],
+  ])("reads a receiver declared with %s", (_case, overrides, expected) => {
+    const call = makeCall({ target: "this.users.update", ...overrides })
+    expect(declaredByTypeorm(imports, call, ORIGIN)).toBe(expected)
   })
 })

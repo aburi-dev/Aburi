@@ -17,6 +17,10 @@ const TYPES = importEdge({
   ],
 })
 const NAMESPACE = importEdge({ source: "typeorm", symbols: "*", namespaceBinding: "typeorm" })
+const GLOBALS_02 = importEdge({
+  source: "typeorm",
+  symbols: ["getConnection", "getManager", "getRepository"],
+})
 const GLOBALS = importEdge({ source: "typeorm", symbols: ["getRepository", "createQueryBuilder"] })
 /** A file that reaches TypeORM only through an entity it imports. */
 const ENTITY = importEdge({
@@ -303,6 +307,84 @@ describe("classifyTypeormCall — which calls reach the database, and how", () =
       [ENTITY],
       "db.read",
     ],
+    [
+      "a builder its name places, continued to a write",
+      makeCall({
+        target: "qb.update.set.where.execute",
+        localHead: true,
+        receiverCall: { target: "qb.update.set.where", line: 1 },
+      }),
+      [ENTITY],
+      "db.write",
+    ],
+    [
+      "a builder its name places, continued to a select's read",
+      makeCall({
+        target: "qb.orderBy.getMany",
+        localHead: true,
+        receiverCall: { target: "qb.orderBy", line: 1 },
+      }),
+      [ENTITY],
+      "db.read",
+    ],
+    [
+      "a relation a builder its name places loads",
+      makeCall({ target: "qb.relation.of.loadMany", localHead: true }),
+      [ENTITY],
+      "db.read",
+    ],
+    [
+      "the call a receiver is the result of, over what its name says",
+      makeCall({
+        target: "repo.startTransaction",
+        localHead: true,
+        receiverCall: { target: "this.dataSource.createQueryRunner", line: 1 },
+      }),
+      [ENTITY],
+      "db.transaction",
+    ],
+    [
+      "a name in a file that imports only @nestjs/typeorm",
+      makeCall({ target: "this.usersRepository.find" }),
+      [importEdge({ source: "@nestjs/typeorm", symbols: ["InjectRepository"] })],
+      "db.read",
+    ],
+    ...(
+      [
+        [
+          "getConnection().createQueryBuilder().delete()",
+          "getConnection.createQueryBuilder.delete.from.where.execute",
+          "db.write",
+        ],
+        [
+          "getRepository(User).createQueryBuilder()",
+          "getRepository.createQueryBuilder.where.getOne",
+          "db.read",
+        ],
+        [
+          "getManager().createQueryBuilder().update()",
+          "getManager.createQueryBuilder.update.set.execute",
+          "db.write",
+        ],
+        [
+          "getConnection().createQueryRunner()",
+          "getConnection.createQueryRunner.startTransaction",
+          "db.transaction",
+        ],
+        ["getRepository(User).extend(…)", "getRepository.extend.findBy", "db.read"],
+      ] as const
+    ).map(([label, target, effectId]): [string, CallCandidate, ImportEdge[], string] => [
+      `a chain that ${label}, through the functions 0.2 exports`,
+      through(target, target.slice(0, target.lastIndexOf("."))),
+      [GLOBALS_02],
+      effectId,
+    ]),
+    [
+      "a builder another module holds, made through an exported function",
+      makeCall({ target: "db.getMany", importedReceiver: true }),
+      [importedDb({ call: typeorm("getRepository", "getRepository.createQueryBuilder") })],
+      "db.read",
+    ],
   ])("classifies %s", (_, call, imports, effectId) => {
     expect(classify(call, imports)).toMatchObject({ effectId, confidence: "high" })
   })
@@ -318,6 +400,11 @@ describe("classifyTypeormCall — which calls reach the database, and how", () =
 
   it.each<[string, CallCandidate, readonly ImportEdge[]]>([
     ["a builder its name places", makeCall({ target: "qb.execute", localHead: true }), [ENTITY]],
+    [
+      "a builder its name places, continued by calls that build no write",
+      makeCall({ target: "qb.where.orderBy.execute", localHead: true }),
+      [ENTITY],
+    ],
     ["a builder of any query", typed("qb.execute", "QueryBuilder"), [TYPES]],
   ])("declines execute on %s, which runs whatever it built", (_, call, imports) => {
     expect(classify(call, imports)).toEqual({ declined: "effects-plugin:typeorm:query-builder" })

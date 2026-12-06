@@ -1,5 +1,6 @@
 import { drizzleEffectsPlugin } from "@aburi/effects-drizzle"
 import { prismaEffectsPlugin } from "@aburi/effects-prisma"
+import { typeormEffectsPlugin } from "@aburi/effects-typeorm"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
 import { symbolNamed, useScratchWorkspace } from "@aburi/test-support"
@@ -44,6 +45,69 @@ describe("scan — a file that moves rows from Prisma to Drizzle", () => {
       ["db.insert", "effects-drizzle", "high"],
       ["prisma.user.update", "effects-prisma", "high"],
       ["prisma.user.delete", "effects-prisma", "high"],
+    ])
+  })
+})
+
+describe("scan — a service that reaches Prisma, Drizzle and TypeORM", () => {
+  beforeEach(async () => {
+    await workspace.writeSource(
+      "src/sync.service.ts",
+      [
+        `import { PrismaClient } from "@prisma/client"`,
+        `import { drizzle } from "drizzle-orm/node-postgres"`,
+        `import { integer, pgTable } from "drizzle-orm/pg-core"`,
+        `import { DataSource } from "typeorm"`,
+        ``,
+        `const audit = pgTable("audit", { id: integer("id") })`,
+        `const prisma = new PrismaClient()`,
+        `const db = drizzle(process.env.DATABASE_URL ?? "")`,
+        `const source = new DataSource({ type: "postgres" })`,
+        ``,
+        `export class SyncService {`,
+        `  private usersRepository = source.getRepository("User")`,
+        `  private dbRepository = source.getRepository("Audit")`,
+        `  private mongoManager = source.mongoManager`,
+        ``,
+        `  async sync(id: number) {`,
+        `    await prisma.manager.update({ where: { id }, data: { synced: true } })`,
+        `    await db.insert(audit).values({ id })`,
+        `    await this.usersRepository.update(id, { active: true })`,
+        `    await this.dbRepository.delete(id)`,
+        `    await this.mongoManager.delete("User", id)`,
+        `  }`,
+        `}`,
+        ``,
+      ].join("\n"),
+    )
+  })
+
+  const prisma = prismaEffectsPlugin
+  const drizzle = drizzleEffectsPlugin
+  const typeorm = typeormEffectsPlugin
+
+  it.each([
+    ["Prisma, Drizzle, TypeORM", [prisma, drizzle, typeorm]],
+    ["Prisma, TypeORM, Drizzle", [prisma, typeorm, drizzle]],
+    ["Drizzle, Prisma, TypeORM", [drizzle, prisma, typeorm]],
+    ["Drizzle, TypeORM, Prisma", [drizzle, typeorm, prisma]],
+    ["TypeORM, Prisma, Drizzle", [typeorm, prisma, drizzle]],
+    ["TypeORM, Drizzle, Prisma", [typeorm, drizzle, prisma]],
+  ])("gives each call to its own ORM at high, with the plugins asked as %s", async (_, effects) => {
+    const result = await scanWith(workspace.root, { languages: [langTypescriptPlugin], effects })
+
+    expect(
+      symbolNamed(result, "SyncService.sync").effects.map((e) => [
+        e.target,
+        e.plugin,
+        e.confidence,
+      ]),
+    ).toEqual([
+      ["prisma.manager.update", "effects-prisma", "high"],
+      ["db.insert", "effects-drizzle", "high"],
+      ["this.usersRepository.update", "effects-typeorm", "high"],
+      ["this.dbRepository.delete", "effects-typeorm", "high"],
+      ["this.mongoManager.delete", "effects-typeorm", "high"],
     ])
   })
 })
