@@ -1201,8 +1201,33 @@ K is usually < 100 (most symbols are settled in stage 1). Effectively O(N), i.e.
 
 ### 8.2 Memory
 
-Both base and head Symbols are held in memory. Under 100MB for a medium monorepo (10k Symbols).
-Large repositories (>100k) would require streaming, which is not yet supported.
+Both base and head Documents are held in memory, parsed, while they are compared: about 2.5 KB a
+Symbol each, 245 MiB for a Document of 100,000 Symbols. The comparison adds little to them. Reading
+two indented IR files of 100,000 Symbols each, building the diff and rendering `diff.md` peaked at
+1.0 GiB RSS, most of it the second Document's text while it was parsed, and the diff and its report
+raised the live heap by under 2 MiB.
+
+What grows with the workspace in `aburi diff <base>..<head>` is the scans ([`cli-spec.md`](./cli-spec.md)
+§14.1), which hold their workspaces until each has written its IR. Neither writes a Document's text
+whole, and the IRs they write for the comparison are unindented ([`performance.md`](./performance.md)
+§6.5). Measured on generated workspaces of NestJS controllers and services, React components and
+plain modules, about eight Symbols a file, with 2% of the files edited between the two commits, on
+4 processors and 16 GiB, both scans at once:
+
+| Symbols a side | Peak RSS | Wall time |
+| --- | --- | --- |
+| 25,000 | 0.89 GiB | 28 s |
+| 50,000 | 1.56 GiB | 53 s |
+| 100,000 | 2.47 GiB | 100 s |
+| 150,000 | 3.89 GiB | 143 s |
+
+That is about 25 KiB a Symbol. At 25,000, 50,000 and 100,000 Symbols, `diff.json` and `diff.md`
+were byte for byte what the run wrote when it still held each Document's text whole, and peaked at
+1.26, 1.99 and 3.91 GiB. Running the scans one after the other (`--no-parallel-scans`) took the
+150,000-Symbol peak only to 3.62 GiB, at 184 s, because the peak is one scan's own working set
+rather than two scans side by side. Comparing file by file as the base is read, holding only what
+stages 1 and 2 leave unpaired, would save at most the second Document's 2.5 KB a Symbol, which is
+not where the peak is, so it is not done.
 
 Stage 4 additionally holds one record per candidate pairing (§3.8) — every (base, head) pair in a bucket that clears the head's threshold. That is O(1) in the ordinary case, where a threshold of 0.85 or above admits few pairs, and O(base × head) for a bucket whose members are near-identically named. The per-head loop it replaced held one record; the trade buys the guarantee that the best available pairing is never skipped, and §3.4.0's bucket pre-filter is what keeps the bound to a bucket rather than to the Document.
 

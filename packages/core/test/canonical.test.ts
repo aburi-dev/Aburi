@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { CoreError, serializeCanonical } from "../src/index"
+import { CoreError, serializeCanonical, writeCanonical } from "../src/index"
 
 function compact(value: unknown): string {
   return serializeCanonical(value, { format: "compact" })
@@ -82,5 +82,33 @@ describe("serializeCanonical", () => {
     expect(() => compact(value)).toThrowError(
       expect.objectContaining({ code: "non-plain-json", value: path }),
     )
+  })
+})
+
+describe("writeCanonical", () => {
+  const many = {
+    items: Array.from({ length: 3000 }, (_, i) => ({ id: i, tags: [`t${i}`, null, true] })),
+  }
+
+  it.each(["pretty", "compact"] as const)(
+    "hands over in several chunks, front to back, the %s text serializeCanonical returns",
+    (format) => {
+      const chunks: string[] = []
+
+      writeCanonical(many, (chunk) => chunks.push(chunk), { format })
+
+      expect(chunks.length).toBeGreaterThan(1)
+      expect(chunks.join("")).toBe(serializeCanonical(many, { format }))
+    },
+  )
+
+  it("hands over what comes before a value it refuses, then throws naming where it sits", () => {
+    const chunks: string[] = []
+
+    expect(() =>
+      writeCanonical({ ...many, z: Number.NaN }, (chunk) => chunks.push(chunk)),
+    ).toThrowError(expect.objectContaining({ code: "non-plain-json", value: "$.z" }))
+    expect(serializeCanonical(many).startsWith(chunks.join(""))).toBe(true)
+    expect(chunks.length).toBeGreaterThan(0)
   })
 })

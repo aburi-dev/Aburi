@@ -1,3 +1,4 @@
+import { writeSync } from "node:fs"
 import { mkdir, open, readdir, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { OUTPUT_DIR_GITIGNORE, OUTPUT_DIR_SOURCES, resolveOutputDir } from "./artifact-paths"
@@ -25,6 +26,45 @@ export async function writeOutputFile(output: OutputArtefact, contents: string):
   try {
     await mkdir(dirname(output.path), { recursive: true })
     await writeFile(output.path, contents, "utf8")
+  } catch (error) {
+    throw cannot("write", output, error)
+  }
+}
+
+/**
+ * Writes the chunks `produce` hands over as it makes them, so a document is never held whole. What
+ * `produce` throws is rethrown as it is, after the part already written is removed; a failure to
+ * write is the output's, worded as `writeOutputFile` words it.
+ */
+export async function writeOutputFileInChunks(
+  output: OutputArtefact,
+  produce: (write: (chunk: string) => void) => void,
+): Promise<void> {
+  let handle: Awaited<ReturnType<typeof open>>
+  try {
+    await mkdir(dirname(output.path), { recursive: true })
+    handle = await open(output.path, "w")
+  } catch (error) {
+    throw cannot("write", output, error)
+  }
+  const failedWrites: unknown[] = []
+  try {
+    produce((chunk) => {
+      try {
+        writeSync(handle.fd, chunk)
+      } catch (error) {
+        failedWrites.push(error)
+        throw error
+      }
+    })
+  } catch (error) {
+    await handle.close().catch(() => undefined)
+    if (failedWrites.length > 0) throw cannot("write", output, failedWrites[0])
+    await rm(output.path, { force: true }).catch(() => undefined)
+    throw error
+  }
+  try {
+    await handle.close()
   } catch (error) {
     throw cannot("write", output, error)
   }

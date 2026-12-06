@@ -21,9 +21,24 @@ const COMPACT: Layout = { indent: "", newline: "", colon: ":" }
 const PIECES_PER_CHUNK = 4096
 
 export function serializeCanonical(value: unknown, options: SerializeOptions = {}): string {
-  const writer = new Writer(options.format === "compact" ? COMPACT : PRETTY)
+  const chunks: string[] = []
+  writeCanonical(value, (chunk) => chunks.push(chunk), options)
+  return chunks.join("")
+}
+
+/**
+ * The text `serializeCanonical` returns, handed to `write` front to back in chunks, so a caller that
+ * sends each on can write a document it never holds whole. A value JSON cannot represent throws
+ * after the chunks before it were handed over.
+ */
+export function writeCanonical(
+  value: unknown,
+  write: (chunk: string) => void,
+  options: SerializeOptions = {},
+): void {
+  const writer = new Writer(options.format === "compact" ? COMPACT : PRETTY, write)
   writer.write(value, 0)
-  return writer.text()
+  writer.flush()
 }
 
 /**
@@ -32,20 +47,22 @@ export function serializeCanonical(value: unknown, options: SerializeOptions = {
  */
 class Writer {
   private readonly layout: Layout
-  private readonly chunks: string[] = []
+  private readonly send: (chunk: string) => void
   private pieces: string[] = []
   private readonly indents: string[] = [""]
   /** The keys and indices down to the value being written, spelled only for an error. */
   private readonly path: (string | number)[] = []
 
-  constructor(layout: Layout) {
+  constructor(layout: Layout, send: (chunk: string) => void) {
     this.layout = layout
+    this.send = send
   }
 
-  text(): string {
-    this.chunks.push(this.pieces.join(""))
+  flush(): void {
+    if (this.pieces.length === 0) return
+    const chunk = this.pieces.join("")
     this.pieces = []
-    return this.chunks.join("")
+    this.send(chunk)
   }
 
   write(value: unknown, depth: number): void {
@@ -121,9 +138,7 @@ class Writer {
 
   private push(piece: string): void {
     this.pieces.push(piece)
-    if (this.pieces.length < PIECES_PER_CHUNK) return
-    this.chunks.push(this.pieces.join(""))
-    this.pieces = []
+    if (this.pieces.length >= PIECES_PER_CHUNK) this.flush()
   }
 
   private number(value: number): string {

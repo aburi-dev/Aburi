@@ -194,6 +194,8 @@ Rule PF-10 (parser-reuse is a future optimization): a future refinement of `lang
 
 The IR is written on the main thread once the pool has closed, front to back. A writer that returns each value's text to its parent copies it once per level above it, so the top of the tree would hold the document several times over at the scan's peak. The path to a value, which an error names, is spelled only when one is thrown.
 
+Nor is the text held whole on its way to the file. The writer hands it over a few thousand pieces at a time, and each chunk is written to the file as it is made, so the scan holds the IR's objects at its peak and not their text beside them, nor the buffer the text is encoded into. A value the writer refuses ends the write: what was written is removed, and the scan fails as it did when the whole text was made first. `aburi diff` writes `diff.json` the same way. On a generated workspace of 100,000 Symbols this took the scan's peak RSS from 2.14 GiB to 1.75 GiB, and the IR's bytes did not change.
+
 ## 7. Determinism / canonical merge
 
 The byte-identical output invariant is the strongest correctness property this document specifies. It is what lets users trust the pool and what lets CI compare `aburi scan --concurrency 1` output to `--concurrency 4` output without a special diff mode.

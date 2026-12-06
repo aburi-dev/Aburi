@@ -8,8 +8,8 @@ import {
   type ScanProgress,
   type ScanResult,
   scan,
-  serializeCanonical,
   type UndeclaredVocabOccurrence,
+  writeCanonical,
 } from "@aburi/core"
 import {
   componentHeading,
@@ -46,6 +46,7 @@ import {
   removeOutputFile,
   removeOutputFileOpeningWith,
   writeOutputFile,
+  writeOutputFileInChunks,
 } from "../output-file"
 import { parsePoolFor, requireWorkerCount } from "../parser-concurrency"
 import { type LoadedPlugins, loadPlugins } from "../plugin-loader"
@@ -396,17 +397,17 @@ async function writeIR(
   options: ScanOptions,
 ): Promise<string> {
   const output = irOutput(command, outputDir)
-  let serialized: string
+  const format = options.compact ? "compact" : "pretty"
   try {
-    serialized = serializeCanonical(ir, { format: options.compact ? "compact" : "pretty" })
+    await writeOutputFileInChunks(output, (write) => writeCanonical(ir, write, { format }))
   } catch (error) {
+    if (error instanceof CliError) throw error
     throw new CliError(
       `Failed to serialize the IR for ${output.path}: ${errorMessage(error)}`,
       "config-error",
       { cause: error },
     )
   }
-  await writeOutputFile(output, serialized)
   return output.path
 }
 
