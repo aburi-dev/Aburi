@@ -63,6 +63,7 @@
     "@aburi/effects-fetch": "workspace:*",
     "@aburi/effects-nest": "workspace:*",
     "@aburi/effects-prisma": "workspace:*",
+    "@aburi/effects-redis": "workspace:*",
     "@aburi/effects-trpc": "workspace:*",
     "@aburi/effects-typeorm": "workspace:*",
     "@aburi/framework-express": "workspace:*",

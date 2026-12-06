@@ -19,6 +19,7 @@ const BUNDLED_EFFECTS = [
   "effects-fetch",
   "effects-nest",
   "effects-prisma",
+  "effects-redis",
   "effects-trpc",
   "effects-typeorm",
 ]
