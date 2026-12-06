@@ -4,6 +4,7 @@ import {
   type Effect,
   lastSegment,
   type MiddlewareDelta,
+  type ShapeDelta,
   type Signature,
   type SignatureDelta,
 } from "@aburi/types"
@@ -25,12 +26,13 @@ import {
 } from "./diff-block"
 import type { ChangedEntry } from "./partition"
 
-type FingerprintAxis = "api" | "logic" | "syntax"
+type FingerprintAxis = "api" | "logic" | "syntax" | "shape"
 
 const AXIS_NAMES: Readonly<Record<FingerprintAxis, string>> = {
   api: "API",
   logic: "logic",
   syntax: "syntax",
+  shape: "shape",
 }
 
 /** Appends lines, and counts the axes given as explained when it appended any. */
@@ -43,6 +45,7 @@ const API: readonly FingerprintAxis[] = ["api"]
 const API_AND_SYNTAX: readonly FingerprintAxis[] = ["api", "syntax"]
 const LOGIC_AND_SYNTAX: readonly FingerprintAxis[] = ["logic", "syntax"]
 const SYNTAX: readonly FingerprintAxis[] = ["syntax"]
+const SHAPE: readonly FingerprintAxis[] = ["shape"]
 const NO_AXIS: readonly FingerprintAxis[] = []
 
 export function renderDeltaBody(change: ChangedEntry, notes: CalleeNotes): string[] {
@@ -92,6 +95,7 @@ function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
         lines.push(line("+", "export", name))
     }
   })
+  explaining(SHAPE, () => appendShapeDelta(lines, delta.shape))
   explaining(LOGIC_AND_SYNTAX, () => {
     appendMiddlewareDelta(lines, delta.middleware, [
       before.middleware ?? [],
@@ -119,11 +123,12 @@ function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
     if (delta.visibilityChanged) pair("visibility", before.visibility, after.visibility)
   })
   if (delta.confidenceChanged === true) pair("confidence", before.confidence, after.confidence)
-  for (const axis of ["api", "logic", "syntax"] as const) {
+  for (const axis of ["api", "logic", "syntax", "shape"] as const) {
     const flagged = {
       api: delta.apiChanged,
       logic: delta.logicChanged,
       syntax: delta.syntaxChanged,
+      shape: delta.shapeChanged === true,
     }
     if (flagged[axis] && !explained.has(axis)) {
       lines.push(
@@ -132,6 +137,16 @@ function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
     }
   }
   return lines
+}
+
+function appendShapeDelta(lines: DiffLine[], shape: ShapeDelta | undefined): void {
+  if (shape === undefined) return
+  for (const member of shape.removed) lines.push(line("-", "member", member.text))
+  for (const member of shape.modified) {
+    lines.push(line("-", "member", member.before))
+    lines.push(line("+", "member", member.after))
+  }
+  for (const member of shape.added) lines.push(line("+", "member", member.text))
 }
 
 // The name line already says it, and it alone decides whether a name change explains the API flag.

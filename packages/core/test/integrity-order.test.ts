@@ -104,6 +104,19 @@ describe("checkIRIntegrity — ordering", () => {
       `symbols[id=${FOO}].effects[]/propagated(id,target)`,
     ],
     [
+      "a data model's members by (name, text)",
+      () =>
+        withSymbol({
+          dropped: true,
+          dropReason: "type alias",
+          shape: [
+            { name: "a", text: "| b" },
+            { name: "a", text: "| a" },
+          ],
+        }),
+      `symbols[id=${FOO}].shape[]`,
+    ],
+    [
       "stats.declinedCalls[] by (symbolId, line, target, plugin)",
       () => {
         const ir = withSymbol({

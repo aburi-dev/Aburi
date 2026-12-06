@@ -274,6 +274,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
             language.manifest.languageId,
             component,
             confidence,
+            language.describeShape?.(candidate, extractCtx) ?? null,
           ),
         )
         continue

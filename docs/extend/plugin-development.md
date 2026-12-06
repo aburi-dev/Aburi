@@ -99,6 +99,7 @@ import {
   type ParsedTree,
   type ParseResult,
   PLUGIN_SCHEMA_URL,
+  type ShapeMember,
   type SourceFile,
   type SymbolCandidate,
   type WalkContext,
@@ -162,6 +163,12 @@ class MyLangPlugin implements LanguagePlugin {
     // cannot judge (e.g. `{}` empty body detection).
     return null
   }
+
+  describeShape(symbol: SymbolCandidate, ctx: ExtractionContext): ShapeMember[] | null {
+    // Optional: the members of a dropped data model (an interface, a type
+    // alias, a class of fields), so the diff can report a field made optional.
+    return null
+  }
 }
 ```
 
@@ -204,6 +211,17 @@ Contracts to know:
   its `dropReason`, its body is not walked, and it carries no rules, effects or
   calls. The core does not read `category`, so `"C"` drops exactly as `"B"`
   does; write `"B"`, and use the hint for genuine boilerplate.
+- **Describe a dropped data model by its members.** The scan asks `describeShape`
+  about each Symbol it dropped. Return one `{ name, text }` per member of an
+  interface, a type alias or a class of fields, and `null` for anything else.
+  `name` pairs a member with itself in the other revision (a property's name, or a
+  mark such as `[]` for an index signature or `extends` for a supertype); `text` is
+  the member as written, without comments or layout, which the report prints.
+  The core normalizes and sorts them, and fingerprints them, so a member made
+  optional is a type change. A plugin without the method leaves every dropped
+  Symbol undescribed, and the diff sees no change to one. The
+  [`ShapeMember` contract](../design/lang-plugin.md#_4-6a-shapemember) has the
+  rules, and links the ones the TypeScript plugin follows.
 - A syntax error is not a reason to give up: return the tree you built and add a
   `recoverable: true` error. The file is extracted as usual.
 - Refuse a file by adding an error with `recoverable: false`, or by returning

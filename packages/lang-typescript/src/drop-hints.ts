@@ -30,7 +30,7 @@ export function classifySymbolDropHint(
   }
 }
 
-function classifyClassBody(symbol: SymbolCandidate<Node>): DropHint | null {
+export function classifyClassBody(symbol: SymbolCandidate<Node>): DropHint | null {
   const bodies = bodyNodesOf(symbol).filter((body) => body.type === "class_body")
   if (bodies.length === 0) return null
 

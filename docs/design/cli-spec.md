@@ -961,7 +961,7 @@ aburi diff main..HEAD --fail-on changed,removed
 | Kind | Values |
 |---|---|
 | Status granularity | `added` / `removed` / `changed` / `moved` / `moved+changed` / `dropped-toggled` / `unknown` |
-| Delta granularity | `api-changed` / `logic-changed` / `syntax-changed` / `confidence-changed` |
+| Delta granularity | `api-changed` / `logic-changed` / `syntax-changed` / `shape-changed` / `confidence-changed` |
 | Subtype granularity | `dropped-toggled:to-dropped` / `dropped-toggled:to-kept` / `removed:duplicate` |
 | Count threshold | `<value>:><N>` (e.g. `dropped-toggled:>10` fires when the count exceeds 10) |
 
@@ -1022,7 +1022,8 @@ In cases where a drop-rule change legitimately fires `dropped-toggled` in bulk (
 
 - Status granularity (`changed`, etc.): fires if even one Symbol has the given status; `removed` leaves out a removed duplicate of a head Symbol, which `removed:duplicate` counts
 - Every clause counts `symbols[]` entries, never the `summary` counters, so the count and the Symbols it names are one list
-- Delta granularity (`api-changed`, etc.): fires if even one Symbol has status `changed` or `moved+changed` with the corresponding `delta.<axis>Changed: true`. A diff written before `delta.confidenceChanged` existed carries no key, and `confidence-changed` counts nothing in it
+- Delta granularity (`api-changed`, etc.): fires if even one Symbol has status `changed` or `moved+changed` with the corresponding `delta.<axis>Changed: true`. A diff written before `delta.confidenceChanged` or `delta.shapeChanged` existed carries no key, and `confidence-changed` or `shape-changed` counts nothing in it
+- `shape-changed` counts the dropped data models — interfaces, type aliases, classes of fields — whose members changed ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). They count under `changed` and `moved+changed` as well, so a gate on `changed` trips on a field made optional; one meant for code alone writes `api-changed,logic-changed`
 
 Examples:
 
@@ -1901,6 +1902,7 @@ a command's option, not a global one (§3).
 | CL90 | `aburi init --with-suggestions` writing `aburi.json`, then `--output aburi.jsonc` | The first file parses as JSON, the command on stdout alone; the second opens with `// Suggested install: <command>` and loads as the config |
 | CL91 | `aburi init --with-suggestions` with `node_modules/@aburi/lang-typescript` a package the workspace can import, the same in a directory above the workspace root, one whose `exports` has no `.` entry, one whose `main` is not there; then an empty directory | Exit 0, the config written and no suggestion for it in each of the first four; one in the last |
 | CL92 | `aburi diff HEAD~1..HEAD --source-url 'https://example.test/blob/{commit}/{path}#L{line}'` over a file whose first function was removed and whose second, now on line 1, changed, run at the repository's top and from `src/`; `aburi diff --base <ir> --head <ir>` with that template, and with `{commit}` written as `main`, over a Symbol in `src/total.ts`, `src/a?b%.ts` and `src/my file (1).ts`, and under `--format json`; a template naming `{sha}`; one ending `#L{line`; one naming `{{path}}`; one naming no `{path}` | From either directory, the changed entry's **File** links `blob/<head commit>/src/a.ts#L1`, the removed one's `blob/<base commit>/src/a.ts#L1` and reads `(base)` after it; exit 2 naming `{commit}` and nothing written; the IR files' locations linked at `blob/main/src/total.ts#L3`, `blob/main/src/a%3Fb%25.ts#L3` and `blob/main/src/my%20file%20%281%29.ts#L3`; under `--format json`, `⚠ --source-url has no effect under --format json: …`; exit 2 naming `{sha}`; exit 2 on each stray brace; exit 2 asking for `{path}` |
+| CL93 | `aburi diff … --fail-on shape-changed` over a dropped interface whose member was made optional, and over a function whose logic changed alone; `--fail-on api-changed,logic-changed` over the first; `--fail-on changed` over it | exit 3 naming the interface, then exit 0; exit 0; exit 3 |
 
 ## 18. Design Decisions
 

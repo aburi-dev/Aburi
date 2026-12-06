@@ -8,6 +8,7 @@ import type {
   LanguagePlugin,
   ParseResult,
   PluginContext,
+  ShapeMember,
   SourceFile,
   SymbolCandidate,
   WalkContext,
@@ -19,6 +20,7 @@ import { extractSymbols } from "./extract-symbols"
 import { langTypescriptManifest } from "./manifest"
 import { normalizeAst } from "./normalize-ast"
 import { loadGrammars, parseTypescriptFile, TYPESCRIPT_FILE_EXTENSIONS } from "./parser"
+import { describeShape } from "./shape"
 import { createTsconfigResolver } from "./tsconfig-paths"
 import { walkBody } from "./walk-body"
 
@@ -68,6 +70,10 @@ class LangTypescriptPlugin implements LanguagePlugin<Tree, Node> {
 
   symbolDropHint(symbol: SymbolCandidate<Node>, ctx: ExtractionContext): DropHint | null {
     return classifySymbolDropHint(symbol, ctx)
+  }
+
+  describeShape(symbol: SymbolCandidate<Node>, ctx: ExtractionContext): ShapeMember[] | null {
+    return describeShape(symbol, ctx)
   }
 
   createImportResolver(ctx: ImportResolverContext): ImportResolver {

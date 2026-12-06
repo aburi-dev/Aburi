@@ -21,6 +21,7 @@ The JSON Schema at `schema/aburi.ir.v1.json` is the single source of truth; this
   - `publicApi[]` within a Component: ascending by value, each value once
   - `stats.skippedFiles[]`: ascending by `path`
   - `stats.declinedCalls[]`: by (`symbolId`, `line`, `target`, `plugin`), with `line` compared as a number
+  - `shape[]` within a Symbol: lexicographic by (`name`, `text`) (§5.10)
   - `decorators[]` / `rules[]` / `effects[]` / `calls[]` within a Symbol: ascending by `line` (source order within the same line). Propagated effects are one exception and sit in their own segment, ordered by (`id`, `target`) - see section 9.4. The calls a framework plugin adds are the other: on a line the Symbol's own calls share, they come after them, since a call records no column to place them by (section 10)
 
 Every string ordering above is by **UTF-16 code unit**, not by locale and not "alphabetical". Within the Basic Multilingual Plane that coincides with codepoint order; astral-plane strings differ, but the serializer, the integrity checker and every consumer using the default `<` / `>` operators or `Array.prototype.sort` all agree on it, which is what matters.
@@ -67,6 +68,8 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Symbol.inTestFile` | no | B | present iff `true`: the Symbol's file matched the config's `testFiles` (schema-enforced by `const: true`, §5.7) |
 | `Symbol.inGeneratedFile` | no | B | present iff `true`: the Symbol's file opens with a comment that says it is generated (schema-enforced by `const: true`, §5.9) |
 | `Symbol.middleware` | no | B | omitted when the Symbol names no middleware; never `[]` (§5.8) |
+| `Symbol.shape` | no | B | present iff the Symbol is dropped and its language plugin described its declaration as a data shape; `[]` for a declaration of no members, which is a shape the plugin read (§5.10) |
+| `Fingerprint.shape` | no | B | present iff `Symbol.shape` is (§13) |
 | `Decorator.qualifier` | no | B | omitted when the decorator was written as a bare name; never `""` (§6) |
 | `Signature.inferredThrows` | no | B | omitted when nothing was inferred; never `[]` (§7) |
 | `Signature.inputs[].optional` | no | B | present iff `true`: a caller may omit the argument (schema-enforced by `const: true`, which refuses `false`, §7) |
@@ -96,7 +99,7 @@ Most of the table is convention that the schema cannot express, and the rows mar
 
 The rule is load-bearing rather than tidy, for two reasons.
 
-**Ordering.** Seven of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, and the propagated segment of `effects[]` by (`id`, `target`) per §9.4. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
+**Ordering.** Eight of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, the propagated segment of `effects[]` by (`id`, `target`) per §9.4, and `shape[]` by (`name`, `text`) per §5.10. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
 
 **Identity.** Two spellings of one value are two entries: two Symbol ids for one construct, two effect targets for one table, a rename degraded into a delete plus an add. Which spelling a string arrives in is decided by how the text was created — an archive, an HFS+ volume, a `git` checkout of a name someone typed on a Mac — and it survives copying to any platform, so one source tree can hand back both.
 
@@ -109,7 +112,7 @@ Normalization therefore happens **where a string enters the process**, not where
 | `toRelativePosix` (workspace detection) | the separator conversion and NFC of a found package directory, before `toDocumentPath` mints it as a `components[].roots` / `workspace.managers[].roots` entry |
 | `resolveComponents` (CLI config load) | `components[].roots` when they come from `aburi.json` rather than from detection |
 | `normalizePackagePath` (component detection) | `components[].publicApi` |
-| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target` or `stats.declinedCalls[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]` |
+| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target` or `stats.declinedCalls[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]`, and the `name` and `text` of each member a language plugin describes as `symbols[].shape[]` |
 | `buildDropCFilter` | the `suppress` / `keep` / `dropCallees` prefixes those call targets are matched against |
 
 Normalization is all these entry points do to a path. None of them converts a native path into a POSIX one, because the conversion is not decidable from the string: `\` is a separator on Windows and an ordinary filename character on POSIX, so a rewrite applied to every path silently renames any file whose name holds one. A caller that knows it holds a native path converts it — `toRelativePosix` does, on the platform separator, which is a separator exactly where a filename cannot hold one — and everything else hands over a path that is already POSIX and is validated as it stands.
@@ -324,6 +327,7 @@ The core entity of the review unit.
   "derivedBy": ["framework:nestjs:controller", "branch-condition"],  // required
   "dropped": false,                           // required
   "dropReason": null,                         // required, non-null when dropped=true
+  "shape": [ /* ShapeMember[] */ ],           // Class B (§1.1) — present only on a dropped data model, §5.10
   "inTestFile": true                          // Class B (§1.1) — present only on a Symbol of test code, §5.7
 }
 ```
@@ -395,7 +399,7 @@ A Symbol's `derivedBy` entry that names something the source wrote — the call 
 - `false` (default): included in the IR output
 - `true`: judged to be decoration, but kept for transparency about what was dropped
 
-Symbols with `dropped: true` have `rules`/`effects`/`calls`/`fingerprint` set to their prescribed values (empty arrays / all fingerprints = "0"*12), and carry no `middleware`. The Markdown projection aggregates them in a collapsed `## Dropped` section (see [markdown-projection.md](./markdown-projection.md) §3.6). `aburi explain` outputs the full details. `dropReason` is a short human-readable phrase (e.g. `"pure DTO"`, `"logger boilerplate"`, `"generated file"`).
+Symbols with `dropped: true` have `rules`/`effects`/`calls`/`fingerprint` set to their prescribed values (empty arrays / `api`, `logic` and `syntax` = "0"*12), and carry no `middleware`. A dropped data model also carries its members as `shape` and their hash as `fingerprint.shape` (§5.10). The Markdown projection aggregates them in a collapsed `## Dropped` section (see [markdown-projection.md](./markdown-projection.md) §3.6). `aburi explain` outputs the full details. `dropReason` is a short human-readable phrase (e.g. `"pure DTO"`, `"logger boilerplate"`, `"generated file"`).
 
 ### 5.7 `inTestFile`
 
@@ -426,6 +430,24 @@ The opening comments are those before anything else in the file: after a byte-or
 where a generated word is `generated`, `autogenerated`, `auto-generated`, `auto generated` or `automatically generated`, and everything but the tag is matched without regard to case. These are the conventions generators write, and the opening comments are where they write them: the same words further down describe some other code, or sit in a string. A mark costs a file's changes their entries in the diff report, so the rules are drawn narrow. The second names the file itself as the subject, so a generator script's `The file is generated from the components folder` is not about the script. The third holds both halves to one comment, and its word to the place a header puts it, so the first declaration's doc comment — `Returns an auto-generated id`, or `Do not edit the returned map; its ids are generated lazily` below a licence header — says nothing about the file and matches none of them. A file is marked because its own text says it is generated: a hand-written file that says so is corrected by its comment, not by configuration. `.gitattributes` is not read: its `linguist-generated` is another rule language, and the header is what the reported generators write. A file whose name already says it is generated (`*.generated.*`, `*.gen.*`) is not scanned at all ([`drop-list.md`](./drop-list.md) §3.1).
 
 The mark says the code was written by a program, and, as `inTestFile` (§5.7), nothing about how it was analysed: the Symbols of a generated file keep their rules, effects, calls and edges, so a call into a generated client still resolves and its effects still propagate. No fingerprint reads it, so a file that gains or loses its marker moves no Symbol in `aburi diff`. Its readers are downstream: `stats.callResolution.generated` (§2) counts their calls apart, so a build script's output does not set the resolution rate a workspace reports for its authored code, and the Markdown projection reports their changes on one line ([`markdown-projection.md`](./markdown-projection.md) §6.2). A diff entry with both a base and a head Symbol is judged by the head's mark, as for `inTestFile`.
+
+### 5.10 `shape`
+
+The members of a dropped data model — an interface, a type alias, a class of fields — as its language plugin describes them ([`drop-list.md`](./drop-list.md) §4.5, [`lang-plugin.md`](./lang-plugin.md) §4.6a):
+
+```jsonc
+"shape": [
+  { "name": "amount", "text": "amount?: number" },
+  { "name": "extends", "text": "extends Base" },
+  { "name": "id", "text": "readonly id: string" }
+]
+```
+
+`name` pairs a member with its counterpart in the other revision; `text` is the member as the declaration writes it, in the plugin's canonical spelling. Both are non-empty, hold no run of whitespace and no whitespace at either end, and are in NFC; the entries are sorted by (`name`, `text`) by UTF-16 code unit (§1), so the order the source lists them in is not recorded. Two members may share a name — a getter and its setter, an overloaded method signature — and two may be identical, as in `"a" | "a"`.
+
+The drop exists because a data model has no logic for a reviewer to read, and the shape is what it has instead: a field made optional or a union that gained a member is a contract change. `fingerprint.shape` hashes it ([`fingerprint.md`](./fingerprint.md) §6.1), the diff compares that hash, and the report lists the members that changed ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). The other three axes stay zero, so a shape never decides how the Symbol is matched.
+
+It is **Class B** per §1.1: present iff the Symbol is dropped and its plugin described its declaration, and `[]` for an `interface I {}`, which is a shape with no members. A Symbol the plugin did not describe — a re-export, an empty function, every kept Symbol — carries neither `shape` nor `fingerprint.shape` (§14 #24). A Document written before the field existed carries none on any Symbol.
 
 ## 6. Decorator
 
@@ -683,11 +705,12 @@ They are **Class A** per §1.1. A writer MUST emit both keys on every `SourceRan
 {
   "api": "9ee77913af43",                      // required, 12 hex
   "logic": "7ecf8c1cebe7",                    // required, 12 hex
-  "syntax": "a3f2e1d0c9b8"                    // required, 12 hex
+  "syntax": "a3f2e1d0c9b8",                   // required, 12 hex
+  "shape": "51c0e7a29d14"                     // Class B (§1.1), 12 hex — present iff Symbol.shape is (§5.10)
 }
 ```
 
-See the separate document `fingerprint.md` for the exact computation. This document only stipulates that "there are three 12-hex strings" and that "the fingerprint computation includes no noise other than `generatedAt` / `stats` / array order".
+See the separate document `fingerprint.md` for the exact computation. This document only stipulates that "there are three 12-hex strings", a fourth on a dropped data model, and that "the fingerprint computation includes no noise other than `generatedAt` / `stats` / array order".
 
 Roles of the three axes:
 
@@ -696,8 +719,9 @@ Roles of the three axes:
 | `api` | kind / extKind / short name / signature / visibility / decorator (boundary or not) / export-name changes | body implementation changes |
 | `logic` | changes to the rules, effects or middleware, or to the order of rules, local effects or middleware | local variable renames / method reordering / comments / added decoration calls / the order of propagated effects |
 | `syntax` | any AST structural change | formatting-only changes |
+| `shape` | a member of a dropped data model added, removed or written otherwise (§5.10) | the order its members are written in, formatting, comments |
 
-For symbols with `dropped: true`, all fingerprints are fixed to the 12-hex string `"000000000000"`.
+For symbols with `dropped: true`, `api`, `logic` and `syntax` are fixed to the 12-hex string `"000000000000"`, and `shape` is present only beside `Symbol.shape`.
 
 ## 14. Invariants
 
@@ -726,6 +750,7 @@ Guaranteed by Aburi internals. Item 20 restates the schema's own structural requ
 21. `stats.parsedFiles` never exceeds `stats.totalFiles`, and when `stats.skippedFiles` is present, its length is exactly `stats.totalFiles - stats.parsedFiles` and no path appears twice. A **read-side** check: inside Aburi's own scan both sides reduce to the same sum of the same two counts, so the census clause cannot fire on a document it wrote. What it guards is a document arriving from disk or from another generator, which `aburi diff` is about to read to decide that an absent Symbol is a loss rather than a deletion — a list short by one entry sends it back to reporting a deletion nobody made. It does not, and cannot, cover a file that parsed successfully and yielded no Symbols: that file is counted in `parsedFiles`, appears in no array, and satisfies the check. The census clause is conditional on presence, because a document written before the field existed has no way to satisfy it and its absence is itself the answer — the enumeration is unavailable. The ordering clause is unconditional, and has to be: for such a document the subtraction is the only trace of a loss there is, so a reader that reaches for it needs it to mean what it says. `parsedFiles > totalFiles` otherwise satisfies every invariant here, and a reader taking the difference for a count reads a negative one as "nothing was lost"
 22. Every `stats.declinedCalls[]` entry names a kept Symbol in `symbols[]` whose `calls[]` holds a call with the entry's `target` and `line`. A decline is recorded only for a call no plugin classified, so the call is still in `calls[]`. An entry naming an `effects[]` entry, a dropped Symbol or no Symbol at all describes a call the Document does not contain
 23. The Symbols that share a `source.file` agree on `inTestFile` (§5.7), and on `inGeneratedFile` (§5.9): either every one of them carries the mark or none does. Both marks describe the file, and a reader files each Symbol's changes by them, so a file half marked would be reported in two places at once and counted in neither correctly
+24. A Symbol carries `shape` exactly when its `fingerprint` carries `shape`, and only when it is dropped (§5.10). A hash without the members it was taken over gives the diff a change it cannot name, members without their hash a change it cannot see, and a kept Symbol's members would be read as a second contract beside its signature. The members' order is #11's, their spelling #19's
 
 An invariant violation is a **fatal error**, not a warning.
 

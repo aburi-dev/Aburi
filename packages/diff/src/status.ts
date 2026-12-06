@@ -9,11 +9,17 @@ export function classifyStatus(base: IRSymbol, head: IRSymbol): SymbolStatus {
     base.fingerprint.api !== head.fingerprint.api ||
     base.fingerprint.logic !== head.fingerprint.logic ||
     base.fingerprint.syntax !== head.fingerprint.syntax ||
+    shapeChanged(base, head) ||
     (!head.dropped && base.confidence !== head.confidence)
   if (pathChanged && contentChanged) return "moved+changed"
   if (pathChanged) return "moved"
   if (contentChanged) return "changed"
   return "unchanged"
+}
+
+/** Only a dropped data model carries a `shape` fingerprint, so only such a pair can set this. */
+export function shapeChanged(base: IRSymbol, head: IRSymbol): boolean {
+  return (base.fingerprint.shape ?? null) !== (head.fingerprint.shape ?? null)
 }
 
 export type DropDirection = "to-dropped" | "to-kept"

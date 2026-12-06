@@ -7,11 +7,14 @@ import {
   fp,
   makeSymbol,
   sig,
+  zeroFp,
 } from "@aburi/test-support"
 import type {
   Decorator,
   Effect,
   Symbol as IRSymbol,
+  ShapeDelta,
+  ShapeMember,
   Signature,
   SignatureDelta,
   SymbolDelta,
@@ -416,6 +419,85 @@ describe("middleware", () => {
     expect(computeSymbolDelta(symbolWith({}, "a"), symbolWith({}, "b"))).not.toHaveProperty(
       "middleware",
     )
+  })
+})
+
+describe("shape", () => {
+  const m = (name: string, text: string = name): ShapeMember => ({ name, text })
+  const shaped = (members: ShapeMember[] | undefined, hash: string): IRSymbol =>
+    symbolWith(
+      members === undefined
+        ? { dropped: true, dropReason: "interface (data model)", fingerprint: zeroFp() }
+        : {
+            dropped: true,
+            dropReason: "interface (data model)",
+            fingerprint: { ...zeroFp(), shape: hash },
+            shape: members,
+          },
+      "a",
+    )
+  const shapeDelta = (base: ShapeMember[] | undefined, head: ShapeMember[] | undefined) =>
+    computeSymbolDelta(shaped(base, "aaaaaaaaaaaa"), shaped(head, "bbbbbbbbbbbb"))
+
+  it.each<[string, ShapeMember[] | undefined, ShapeMember[] | undefined, ShapeDelta]>([
+    [
+      "a member made optional and one added",
+      [m("amount", "amount: number"), m("id", "id: string")],
+      [m("amount", "amount?: number"), m("currency", "currency: string"), m("id", "id: string")],
+      {
+        added: [m("currency", "currency: string")],
+        removed: [],
+        modified: [{ name: "amount", before: "amount: number", after: "amount?: number" }],
+      },
+    ],
+    [
+      "a union constituent edited, which is a removal and an addition",
+      [m('"draft"', '| "draft"'), m('"paid"', '| "paid"')],
+      [m('"drafted"', '| "drafted"'), m('"paid"', '| "paid"')],
+      {
+        added: [m('"drafted"', '| "drafted"')],
+        removed: [m('"draft"', '| "draft"')],
+        modified: [],
+      },
+    ],
+    [
+      "one of two members of a name edited, the other paired exactly",
+      [m("g", "get g(): number"), m("g", "set g(v: number)")],
+      [m("g", "get g(): string"), m("g", "set g(v: number)")],
+      {
+        added: [],
+        removed: [],
+        modified: [{ name: "g", before: "get g(): number", after: "get g(): string" }],
+      },
+    ],
+    [
+      "a duplicate member gained",
+      [m('"a"', '| "a"')],
+      [m('"a"', '| "a"'), m('"a"', '| "a"')],
+      { added: [m('"a"', '| "a"')], removed: [], modified: [] },
+    ],
+    [
+      "a side the plugin did not describe",
+      undefined,
+      [m("a", "a: string"), m("b", "b: number")],
+      { added: [m("a", "a: string"), m("b", "b: number")], removed: [], modified: [] },
+    ],
+  ])("reports %s", (_what, base, head, expected) => {
+    const delta = shapeDelta(base, head)
+
+    expect(delta.shapeChanged).toBe(true)
+    expect(delta.shape).toEqual(expected)
+  })
+
+  it("is set without a member where an empty data model meets one the plugin did not describe", () => {
+    expect(shapeDelta(undefined, [])).toMatchObject({ shapeChanged: true, shape: NOTHING })
+  })
+
+  it("is left out, and unset, when neither side is a data model", () => {
+    const delta = computeSymbolDelta(symbolWith({}, "a"), symbolWith({}, "b"))
+
+    expect(delta.shapeChanged).toBe(false)
+    expect(delta).not.toHaveProperty("shape")
   })
 })
 

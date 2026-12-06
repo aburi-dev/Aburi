@@ -19,11 +19,12 @@ import {
   renderNotCompared,
   renderRemoved,
   renderSyntaxOnly,
+  renderTypeChangeList,
   renderUnknown,
 } from "./entries"
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
-import { type CallGraph, impactIndex } from "./impact"
+import { type CallGraph, impactIndex, typeImpactIndex } from "./impact"
 import { splitListedCalls } from "./listed-calls"
 import { makeLocator, type SourceUrl } from "./locations"
 import {
@@ -123,20 +124,23 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const calls = splitListedCalls(fromTests.kept, buckets)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
+  const typeImpactOf = options.head === undefined ? null : typeImpactIndex(options.head)
   const locate = makeLocator(rendering.sourceUrl ?? null)
-  const context = { notes: calleeNotesOf(diff.symbols), impactOf, locate }
+  const context = { notes: calleeNotesOf(diff.symbols), impactOf, typeImpactOf, locate }
   const moves = movedChangedPlacement(buckets)
   const listedAuthored = new Set(shown.authored)
-  const hiddenIds = new Set(
+  // A data model makes no call and no call resolves to one, and Type changes lists it already.
+  const typeChanges = new Set<SymbolChange>(buckets.shapeOnly)
+  const unsliced = new Set(
     diff.symbols
-      .filter((change) => !listedAuthored.has(change))
+      .filter((change) => !listedAuthored.has(change) || typeChanges.has(change))
       .map((change) => representativeSymbol(change).id),
   )
   // A Slice with no members, or with one no change names, is left for the Slice View to refuse.
   const slices = diff.slices.filter(
-    ({ members }) => members.length === 0 || members.some((id) => !hiddenIds.has(id)),
+    ({ members }) => members.length === 0 || members.some((id) => !unsliced.has(id)),
   )
-  // The sections whose entries write the calls Dependency changes leaves out.
+  // The sections whose entries write the calls Dependency changes leaves out; a data model has none.
   const entries = {
     api: plainSection(
       API_CHANGES,
@@ -191,6 +195,12 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf, locate)),
     entries.api,
     entries.logic,
+    foldedSection(
+      TYPE_CHANGES,
+      renderTypeChangeList(buckets.shapeOnly, context),
+      `${counted(buckets.shapeOnly.length, "type", "types")} (members added, removed or edited)`,
+      indexChanged(buckets.shapeOnly, locate),
+    ),
     plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols, locate)),
     entries.added,
     entries.removed,
@@ -244,6 +254,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
 
 const API_CHANGES = "## ⚠ API changes"
 const LOGIC_CHANGES = "## 🔧 Logic changes"
+const TYPE_CHANGES = "## 🧬 Type changes"
 const MOVED_CHANGED = "## 🔀 Moved + Changed"
 
 function headingName(heading: string): string {
@@ -251,8 +262,8 @@ function headingName(heading: string): string {
 }
 
 /**
- * A moved pair whose API or logic changed is written in full in that section, which the size cap
- * keeps longer; Moved + Changed writes the rest in full, and names these.
+ * A moved pair whose API, logic or members changed is written in full in that section, which the
+ * size cap keeps longer; Moved + Changed writes the rest in full, and names these.
  */
 function movedChangedPlacement(buckets: Buckets): {
   readonly inFull: readonly SymbolMovedChanged[]
@@ -261,6 +272,7 @@ function movedChangedPlacement(buckets: Buckets): {
   const sectionOf = new Map<ChangedEntry, string>([
     ...buckets.apiChanged.map((entry) => [entry, headingName(API_CHANGES)] as const),
     ...buckets.logicOnly.map((entry) => [entry, headingName(LOGIC_CHANGES)] as const),
+    ...buckets.shapeOnly.map((entry) => [entry, headingName(TYPE_CHANGES)] as const),
   ])
   const inFull: SymbolMovedChanged[] = []
   const elsewhere: { entry: SymbolMovedChanged; section: string }[] = []

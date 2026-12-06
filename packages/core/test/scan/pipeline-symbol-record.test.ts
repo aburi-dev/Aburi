@@ -1,7 +1,7 @@
 import { errorFrom, makeCall, rule, symbolId } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { CoreError, ZERO_FINGERPRINT } from "../../src"
+import { CoreError, shapeFingerprint, ZERO_FINGERPRINT } from "../../src"
 import {
   extractOneSymbol,
   type OneSymbolFile,
@@ -173,6 +173,51 @@ describe("runFilePipeline — the Symbol record", () => {
       calls: [],
       fingerprint: { api: ZERO_FINGERPRINT, logic: ZERO_FINGERPRINT, syntax: ZERO_FINGERPRINT },
     })
+  })
+
+  it("records a dropped data model's members normalized, sorted and hashed", async () => {
+    const { symbols } = await extractOneSymbol({
+      candidate: stubCandidate("Shape", { kind: "interface" }),
+      language: {
+        describeShape: () => [
+          { name: "total", text: "total:   number" },
+          { name: "caf\u0065\u0301", text: " cafe\u0301:\n string " },
+          { name: "blank", text: "   " },
+          { name: "id", text: "id: string" },
+        ],
+      },
+    })
+    const shape = [
+      { name: "caf\u00e9", text: "caf\u00e9: string" },
+      { name: "id", text: "id: string" },
+      { name: "total", text: "total: number" },
+    ]
+    expect(symbols[0]?.shape).toEqual(shape)
+    expect(symbols[0]?.fingerprint).toEqual({
+      api: ZERO_FINGERPRINT,
+      logic: ZERO_FINGERPRINT,
+      syntax: ZERO_FINGERPRINT,
+      shape: shapeFingerprint(shape),
+    })
+  })
+
+  it.each<[string, OneSymbolFile]>([
+    [
+      "a dropped Symbol its plugin answers null for",
+      {
+        candidate: stubCandidate("Shape", { kind: "interface" }),
+        language: { describeShape: () => null },
+      },
+    ],
+    [
+      "a dropped Symbol of a plugin that describes none",
+      { candidate: stubCandidate("Shape", { kind: "interface" }) },
+    ],
+    ["a kept Symbol", { language: { describeShape: () => [{ name: "id", text: "id: string" }] } }],
+  ])("records no shape for %s", async (_, file) => {
+    const { symbols } = await extractOneSymbol(file)
+    expect(symbols[0]).not.toHaveProperty("shape")
+    expect(symbols[0]?.fingerprint).not.toHaveProperty("shape")
   })
 
   it("fingerprints a kept Symbol's syntax from the AST the language plugin normalized", async () => {

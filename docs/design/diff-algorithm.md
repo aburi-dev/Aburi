@@ -637,6 +637,8 @@ Instead, the dropped-only weak matcher of stage 4.5 (§3.4.5) runs:
 
 Dropped symbols are outside the IR's primary field of view, so the false-positive risk of stage 4.5 is accepted.
 
+A pair of dropped Symbols is compared on the members of its data model alone, the `shape` fingerprint ([`fingerprint.md`](./fingerprint.md) §6.1): a pair stage 1 made whose members changed is `changed`, and one stage 4.5 made `moved+changed` (§4). No stage reads `shape` to pair, so the members decide what a pair reports and never which pair is made.
+
 ### 3.7 Identity collisions (fail-fast)
 
 The diff keys three collections by identity. Stage 1 pairs Symbols by `id` (§3.1) and stages 2 to 4.5 track the base Symbols they have consumed by `id`; §6.1 maps Components by `id`; §6.2 maps Dependencies by the `(from, to, via)` triple. Repeat any of them and the diff still produces an answer — with an entry left out, an entry classified twice, or a change the two revisions do not contain — and nothing downstream can tell that answer from the real one. ir-schema §14 #1, #2 and #13 forbid all three for that reason, and this section is where that reason lives: the code and its tests refer here rather than restating it.
@@ -686,10 +688,11 @@ pathChanged    = base.source.file != head.source.file || base.id != head.id
 apiChanged     = base.fingerprint.api    != head.fingerprint.api
 logicChanged   = base.fingerprint.logic  != head.fingerprint.logic
 syntaxChanged  = base.fingerprint.syntax != head.fingerprint.syntax
+shapeChanged   = (base.fingerprint.shape ?? null) != (head.fingerprint.shape ?? null)
 
 confidenceChanged = !head.dropped && base.confidence != head.confidence
 
-contentChanged = apiChanged || logicChanged || syntaxChanged || confidenceChanged
+contentChanged = apiChanged || logicChanged || syntaxChanged || shapeChanged || confidenceChanged
 
 if droppedToggled:
   status = "dropped-toggled"                       // takes precedence over all others
@@ -707,7 +710,11 @@ unchanged is not included in the default output (only counted in the summary).
 
 `pathChanged` covers an in-file rename as well as a relocation: any id mismatch in a matched pair means the identifier moved, which DF9 ("method rename (same file, same logic) → moved") relies on. Stage 1 pairs by exact id, so only a pair a later stage matched can take the id branch; a changed id no stage pairs is a removal and an addition.
 
-`confidence` is compared on its own because no fingerprint reads it. The same code classified less surely — a framework role matched on the identifier alone where an import used to prove it — is something a reviewer has to see, and an `unchanged` pair is never reported, so a confidence change that moved no fingerprint would otherwise vanish. It counts like any other change of its status: toward `summary.changed` and `--fail-on changed` when the Symbol stayed put, toward `summary.movedChanged` and `--fail-on moved+changed` when it also moved. The blast radius can be wide. A plugin may decide confidence from a file-level signal (the Express plugin asks whether the file imports `express`), so deleting one import moves every Symbol that plugin classified in that file at once; and when the two IRs were read off disk rather than scanned in one run, they may come from different plugin versions, whose confidence rules differ for code nobody touched. `--fail-on confidence-changed` gates on this axis alone and takes a threshold (`confidence-changed:>20`); a gate that should ignore it writes the fingerprint axes (`api-changed,logic-changed`) instead of `changed` ([`cli-spec.md`](./cli-spec.md) §6.7). A pair dropped on both sides is exempt and stays `unchanged` (DF13): a dropped Symbol is outside what the diff asks a reviewer to read. `component` is the contrast: it comes from `Component.roots[]` rather than from the code, so a re-rooted package changes it under every Symbol without anyone editing them, and it is recorded on the delta only.
+`confidence` is compared on its own because no fingerprint reads it. The same code classified less surely — a framework role matched on the identifier alone where an import used to prove it — is something a reviewer has to see, and an `unchanged` pair is never reported, so a confidence change that moved no fingerprint would otherwise vanish. It counts like any other change of its status: toward `summary.changed` and `--fail-on changed` when the Symbol stayed put, toward `summary.movedChanged` and `--fail-on moved+changed` when it also moved. The blast radius can be wide. A plugin may decide confidence from a file-level signal (the Express plugin asks whether the file imports `express`), so deleting one import moves every Symbol that plugin classified in that file at once; and when the two IRs were read off disk rather than scanned in one run, they may come from different plugin versions, whose confidence rules differ for code nobody touched. `--fail-on confidence-changed` gates on this axis alone and takes a threshold (`confidence-changed:>20`); a gate that should ignore it writes the fingerprint axes (`api-changed,logic-changed`) instead of `changed` ([`cli-spec.md`](./cli-spec.md) §6.7). A pair dropped on both sides is exempt (DF18c): of a dropped Symbol, the diff asks a reviewer to read its members alone. `component` is the contrast: it comes from `Component.roots[]` rather than from the code, so a re-rooted package changes it under every Symbol without anyone editing them, and it is recorded on the delta only.
+
+`shapeChanged` can only be true for a pair dropped on both sides: a kept Symbol carries no `shape` ([`ir-schema.md`](./ir-schema.md) §5.10), and a pair dropped on one side is `dropped-toggled` first. A side without `fingerprint.shape` compares as `null`, so a data model on one side and a Symbol its plugin does not describe on the other is a change, as an interface written with members where the base held an empty function of its name is. It counts like any other change of its status, toward `summary.changed` or `summary.movedChanged`, `--fail-on changed` or `moved+changed`, and `--fail-on shape-changed` gates on this axis alone ([`cli-spec.md`](./cli-spec.md) §6.7). A gate that should leave type changes out writes the other axes (`api-changed,logic-changed`) instead of `changed`.
+
+A base IR written before `shape` existed carries none, so comparing it with a head that does reports every described data model as changed, each with members only added. That is a difference in what the two generators record, not in the code, as a difference in plugin configuration is (§9.4); a base scanned by the same release (`aburi diff <base>..<head>` scans both) has none.
 
 ### 4.1 Why the `dropped-toggled` status exists
 
@@ -746,6 +753,12 @@ delta.syntaxChanged = base.fp.syntax != head.fp.syntax
 ```
 
 If all three axes changed: "implementation, contract, and meaning all changed".
+
+```
+delta.shapeChanged  = (base.fp.shape ?? null) != (head.fp.shape ?? null)
+```
+
+`shapeChanged` is optional in the schema only so a diff written before it existed stays valid; a current writer always emits it, `false` included, as it does `confidenceChanged` (§10.1). The members that moved are §5.7.
 
 ### 5.2 Array diff (rules / effects / calls / decorators)
 
@@ -981,6 +994,25 @@ The lists are compared as multisets of names, not by position: removing the firs
 
 A changed middleware is a removal and an addition: `requireRole("admin")` → `requireRole("user")` removes one name and adds the other. A name is the whole of what the IR records about an entry, so there is nothing for a `modified` bucket to say that the two rows do not.
 
+### 5.7 shape delta
+
+```
+delta.shape = {
+  added:    [ { name, text }, ... ],              // members only the head holds
+  removed:  [ { name, text }, ... ],              // members only the base holds
+  modified: [ { name, before, after }, ... ]      // one name written otherwise
+}
+```
+
+Present when either side's Symbol carries `shape` ([`ir-schema.md`](./ir-schema.md) §5.10), the two lists being equal included, so a reader can tell "unchanged" from "neither side is a data model"; absent otherwise. A side without the key compares as an empty list, so a declaration that stops being described reports every member removed.
+
+The members pair in two passes, as the array deltas of §5.2 do, with the name as the key and no line to fuzz by:
+
+1. A member pairs with a member of the other side holding the same `name` and `text`. Where several hold one pair of strings, they pair in their order, and the extra ones on either side are left.
+2. The members still left pair by `name`, in their order: each such pair is `modified`, its base `text` as `before` and its head `text` as `after`.
+
+What remains is `added` from the head and `removed` from the base. `amount: number` becoming `amount?: number` is one `modified` member; a union constituent edited (`"draft"` to `"drafted"`) is a removal and an addition, since a constituent's name is its text. Each bucket is in the order the members are held, by (`name`, `text`), `modified` by `name` and then its `before`. The fingerprint hashes the lists, so a pair whose lists differ has `shapeChanged` set and an entry in some bucket. The one `shapeChanged` with every bucket empty is a data model of no members (`interface I {}`) on one side and a Symbol its plugin did not describe on the other, which the report writes as a note ([`markdown-projection.md`](./markdown-projection.md) §6.2).
+
 ## 6. Component / Dependency diff
 
 Not only Symbols but also Components / Dependencies are diffed, in separate arrays.
@@ -1171,18 +1203,19 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 
 1. API changes (warning)
 2. Logic changes
-3. Slice View
-4. Added (new)
-5. Removed (deleted)
-6. Unknown
-7. Not compared
-8. Moved+Changed (moved and changed)
-9. Moved (no semantic change — collapsed)
-10. Component changes
-11. Dependency changes
-12. Dropped changes (collapsed)
-13. Confidence changes
-14. Syntax-only changes (collapsed)
+3. Type changes (the members of a dropped data model — collapsed)
+4. Slice View
+5. Added (new)
+6. Removed (deleted)
+7. Unknown
+8. Not compared
+9. Moved+Changed (moved and changed)
+10. Moved (no semantic change — collapsed)
+11. Component changes
+12. Dependency changes
+13. Dropped changes (collapsed)
+14. Confidence changes
+15. Syntax-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1271,7 +1304,10 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF12b | DF12a without the call on the head side, neither endpoint's file skipped | the base edge, under the ids the base wrote, in dependencies.removed |
 | DF12c | DF12a and DF12b with the moved endpoint's old file skipped by the head | no dependency change when the head holds the call; otherwise the base edge, as the base wrote it, in dependencies.unknown (§6.2.1) |
 | DF12d | Two base edges that read as one key under the head ids (a stray endpoint spelling a translated id) | `DiffError` `ir-identity-collision` |
-| DF13 | Dropped Symbol paired (same ID) | Treated as unchanged |
+| DF13 | Dropped Symbol paired (same ID), its `shape` fingerprint the same on both sides or absent from both | Treated as unchanged |
+| DF13a | `interface Invoice { id: string; amount: number }` → `{ id: string; amount?: number; currency: string }`, `type Status = "draft" \| "paid"` → `"draft" \| "paid" \| "void"`, `class CreateInvoiceDto { amount!: number; note!: string }` → `{ amount!: number }`, in one file beside a function whose signature names them | changed: 3, unchanged: 1, each with `delta.shapeChanged` true and the other flags false; `delta.shape` is `{ added: [currency], removed: [], modified: [amount: number → amount?: number] }`, `{ added: ["void"], … }` and `{ removed: [note!: string], … }` (§5.7) |
+| DF13b | A dropped interface moved to another directory (same basename) with a member added | moved+changed: 1, rationale: "dropped-weak-match", `delta.shapeChanged` true |
+| DF13c | Two members of one name on each side (`get g(): number`, `set g(v: number)`), one of them edited; and one side without `shape` | the unedited one paired exactly, the edited one `modified`; every member of the described side `added` or `removed` |
 | DF14 | Dropped Symbol disappeared (basename also changed) | Counted in droppedRemoved |
 | DF14b | Dropped Symbol moved to another directory (same basename) | moved: 1, rationale: "dropped-weak-match" |
 | DF15 | Schema version mismatch | fatal error |
@@ -1359,6 +1395,8 @@ In CI environments, git history can be shallow (`shallow clone`), so git rename 
 ### 11.6 Purpose of collapsed Markdown sections
 
 Symbols that are "move only" or "syntax only" need not be seen by reviewers. Collapsing them keeps PR comments readable while preserving all information. GitHub's `<details>` element is collapsed by default.
+
+Type changes are collapsed for another reason: they are worth reading, but they are many where the logic is few. One field renamed in a request body edits the DTO, the interface the client declares and every type alias over them, and listing each one open would push the logic changes that use them down the comment. It still ranks above the Slice View, so the size cap keeps it as long as any section below the logic changes.
 
 ### 11.7 Why component / dependency diffs are separated from the Symbol diff
 

@@ -44,7 +44,7 @@ while `test/money.test.ts` keeps its own copy counts as a plain removal.
 ## The sections
 
 Sections appear in a fixed order, most important first. Aburi drops the empty
-ones and folds Moved, Dropped changes, Syntax-only changes and Test files behind a `<details>`,
+ones and folds Type changes, Moved, Dropped changes, Syntax-only changes and Test files behind a `<details>`,
 and the symbol-to-symbol calls inside Dependency changes too.
 Generated files, last, is a single line.
 
@@ -53,12 +53,13 @@ Generated files, last, is a single line.
 | 📋 Overview | Every API, logic or confidence change in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
 | ⚠ API changes | A public surface moved: signature, throws, decorators, or the names a declaration is exported under, such as a new `DELETE` route handler. | Check every caller. |
 | 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
+| 🧬 Type changes | An interface, a type alias or a class of fields gained, lost or rewrote a member: a request body's field made optional, a union that took one more value. | Check what each signature that names the type sends or accepts. |
 | 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. | Read a feature end to end. |
 | ➕ Added | New symbols, rendered in full. | Read the effects and rules. |
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
-| 🔀 Moved + Changed | Relocated and modified. A move whose API or logic changed is written under API or Logic changes, with where it moved from, and named here. | Read it like a Logic change. |
+| 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written under API, Logic or Type changes, with where it moved from, and named here. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
@@ -91,7 +92,7 @@ it, and the entry points those callers lead up to.
 Read it to decide where to start: a row with many callers or an entry point
 you care about is the change that reaches furthest. Added and removed symbols
 are not in it, as their sections are lists already, and neither are changes to
-syntax alone. A report cut down to fit
+syntax alone or to a type's members. A report cut down to fit
 a pull request comment leaves the table out.
 
 ## An entry
@@ -161,6 +162,15 @@ Hooks, components and providers are passed through, not stopped at, but
 rendering a component in JSX is not a call, so the walk from a hook ends at the
 outermost exported component. A name several symbols share, such as `POST`, is
 followed by its file: `` `POST` (`orders/route.ts`) ``.
+
+A type change lists the members that changed, each as written, a field made
+optional as `- member amount: number` above `+ member amount?: number`. Nothing
+calls a type, so in place of Callers its entry reads **Named by**: how many
+signatures name it, as a parameter's type, a return type, a thrown type or a
+type parameter, and in how many files. Aburi matches the last part of the
+type's name, so two types of one name share one count, and the line then says
+how many others share it. Its **Entry points** are those of the symbols that
+name it.
 
 For an added or removed symbol, Aburi shows the whole thing, every line
 marked `+` or `-`:

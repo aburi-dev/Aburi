@@ -184,6 +184,37 @@ describe("a pair dropped on both sides", () => {
     expect(diff.symbols).toEqual([])
     expect(diff.summary).toMatchObject({ unchanged: 1, droppedAdded: 0, droppedRemoved: 0 })
   })
+
+  const withShape = (symbol: IRSymbol, text: string): IRSymbol => ({
+    ...symbol,
+    shape: [{ name: "amount", text }],
+    fingerprint: {
+      ...zeroFp(),
+      shape: text === "amount: number" ? "aaaaaaaaaaaa" : "bbbbbbbbbbbb",
+    },
+  })
+
+  it("is changed when its members changed, with only the shape axis set", () => {
+    const base = withShape(dropped("src/a.ts", "Invoice", "interface"), "amount: number")
+    const diff = diffSymbols([base], [withShape(base, "amount?: number")])
+
+    expect(soleChange(diff.symbols, "changed").delta).toMatchObject({
+      apiChanged: false,
+      logicChanged: false,
+      syntaxChanged: false,
+      shapeChanged: true,
+    })
+    expect(diff.summary).toMatchObject({ changed: 1, unchanged: 0 })
+  })
+
+  it("is moved+changed when the weak matcher paired it and its members changed", () => {
+    const base = withShape(dropped("src/old/invoice.ts", "Invoice", "interface"), "amount: number")
+    const head = withShape(dropped("src/new/invoice.ts", "Invoice", "interface"), "amount?: number")
+    const change = soleChange(diffSymbols([base], [head]).symbols, "moved+changed")
+
+    expect(change.rationale).toBe("dropped-weak-match")
+    expect(change.delta.shapeChanged).toBe(true)
+  })
 })
 
 describe("a pair whose dropped flag flipped", () => {

@@ -471,6 +471,7 @@ describe("projectDiff — the Slice View", () => {
     ],
     ["two axes", changed(repo, { apiChanged: true, logicChanged: true }), "API and logic changed"],
     ["a syntax change alone", changed(repo, { syntaxChanged: true }), "syntax only"],
+    ["a data model's members alone", changed(repo, { shapeChanged: true }), "members changed"],
     [
       "a confidence change",
       changed(repo, { confidenceChanged: true }, { confidence: "medium" }),

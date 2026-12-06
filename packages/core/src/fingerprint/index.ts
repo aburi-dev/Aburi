@@ -3,11 +3,13 @@ import { CoreError } from "../errors"
 import { apiFingerprint } from "./api"
 import { ZERO_FINGERPRINT } from "./hash"
 import { logicFingerprint } from "./logic"
+import { shapeFingerprint } from "./shape"
 import { syntaxFingerprint } from "./syntax"
 
 export { apiFingerprint } from "./api"
 export { FP_HEX_LENGTH, hashCanonicalObject, hashRawString, ZERO_FINGERPRINT } from "./hash"
 export { logicFingerprint, logicNamesNothing, logicShapeFingerprint } from "./logic"
+export { normalizeShape, shapeFingerprint } from "./shape"
 export { lastQnameSegment } from "./short-name"
 export { normalizeFingerprintString } from "./string"
 export { syntaxFingerprint } from "./syntax"
@@ -18,18 +20,20 @@ export interface ComputeFingerprintInput {
 }
 
 export function computeSymbolFingerprint(input: ComputeFingerprintInput): Fingerprint {
-  if (input.symbol.dropped) {
-    return { api: ZERO_FINGERPRINT, logic: ZERO_FINGERPRINT, syntax: ZERO_FINGERPRINT }
+  const { symbol } = input
+  if (symbol.dropped) {
+    const zeros = { api: ZERO_FINGERPRINT, logic: ZERO_FINGERPRINT, syntax: ZERO_FINGERPRINT }
+    return symbol.shape === undefined ? zeros : { ...zeros, shape: shapeFingerprint(symbol.shape) }
   }
   if (input.normalizedAstString === undefined) {
     throw new CoreError(
-      `computeSymbolFingerprint requires normalizedAstString for the non-dropped Symbol "${input.symbol.id}"; a missing string would collapse the syntax axis to a shared hash across every AST-less Symbol`,
-      { code: "non-plain-json", value: input.symbol.id },
+      `computeSymbolFingerprint requires normalizedAstString for the non-dropped Symbol "${symbol.id}"; a missing string would collapse the syntax axis to a shared hash across every AST-less Symbol`,
+      { code: "non-plain-json", value: symbol.id },
     )
   }
   return {
-    api: apiFingerprint(input.symbol),
-    logic: logicFingerprint(input.symbol),
+    api: apiFingerprint(symbol),
+    logic: logicFingerprint(symbol),
     syntax: syntaxFingerprint(input.normalizedAstString),
   }
 }

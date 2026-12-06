@@ -8,10 +8,11 @@ import type {
   LanguageId,
   OpaqueAstNode,
   Rule,
+  ShapeMember,
   SymbolCandidate,
 } from "@aburi/types"
 import { CoreError } from "../errors"
-import { computeSymbolFingerprint, ZERO_FINGERPRINT } from "../fingerprint"
+import { computeSymbolFingerprint, normalizeShape, ZERO_FINGERPRINT } from "../fingerprint"
 import { makeLanguageId } from "../id"
 import { normalizeRuleStrings } from "../rule-text"
 
@@ -39,8 +40,9 @@ export function buildDroppedSymbol(
   language: LanguageId,
   component: ComponentId | null,
   frameworkConfidence: Confidence,
+  described: readonly ShapeMember[] | null,
 ): IRSymbol {
-  return {
+  const symbol: IRSymbol = {
     id: candidate.id,
     kind: candidate.kind,
     extKind: candidate.extKind,
@@ -60,6 +62,10 @@ export function buildDroppedSymbol(
     dropped: true,
     dropReason: reason,
   }
+  if (described === null) return symbol
+  symbol.shape = normalizeShape(described)
+  symbol.fingerprint = computeSymbolFingerprint({ symbol })
+  return symbol
 }
 
 export interface BuildKeptSymbolInput {

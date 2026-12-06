@@ -90,7 +90,9 @@ const SOURCE_RANGE: RecordSpec = {
   endColumn: optional(nullable(num)),
 }
 
-const FINGERPRINT: RecordSpec = { api: str, logic: str, syntax: str }
+const FINGERPRINT: RecordSpec = { api: str, logic: str, syntax: str, shape: optional(str) }
+
+const SHAPE_MEMBER: RecordSpec = { name: str, text: str }
 
 const SIGNATURE: RecordSpec = {
   inputs: recordArray({
@@ -130,6 +132,7 @@ const SYMBOL: RecordSpec = {
   derivedBy: strs,
   dropped: bool,
   dropReason: nullable(str),
+  shape: optional(recordArray(SHAPE_MEMBER)),
   inTestFile: optional(bool),
   inGeneratedFile: optional(bool),
 }

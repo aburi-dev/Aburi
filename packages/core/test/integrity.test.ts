@@ -1,5 +1,5 @@
 import irSchema from "@aburi/schema/aburi.ir.v1.json" with { type: "json" }
-import { component, dependency, effect, makeIR, relativePath } from "@aburi/test-support"
+import { component, dependency, effect, makeIR, relativePath, zeroFp } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { makeLanguageId } from "../src/id"
@@ -152,6 +152,27 @@ describe("checkIRIntegrity", () => {
         ir.symbols = [makeSymbol("ts:src/a.ts#foo", { extKind: "fponly" })]
       },
     ],
+    ...(
+      [
+        ["members without their hash", true, true, false],
+        ["a members hash without the members", true, false, true],
+        ["a kept Symbol with members", false, true, true],
+      ] as const
+    ).map(([what, dropped, withShape, withHash]): [string, number, (ir: IR) => void] => [
+      what,
+      24,
+      (ir) => {
+        ir.symbols = [
+          makeSymbol("ts:src/a.ts#Invoice", {
+            kind: "interface",
+            dropped,
+            dropReason: dropped ? "interface (data model)" : null,
+            ...(withShape ? { shape: [{ name: "id", text: "id: string" }] } : {}),
+            fingerprint: { ...zeroFp(), ...(withHash ? { shape: "0123456789ab" } : {}) },
+          }),
+        ]
+      },
+    ]),
     ...(["inTestFile", "inGeneratedFile"] as const).map(
       (mark): [string, number, (ir: IR) => void] => [
         `a file only some of whose Symbols carry ${mark}`,
@@ -429,6 +450,20 @@ describe("checkIRIntegrity — Unicode normalization", () => {
         ir.symbols = [
           makeSymbol("ts:src/a.ts#foo", {
             calls: [{ target: decomposed, line: 1, resolved: null }],
+          }),
+        ]
+      },
+    ],
+    [
+      "symbols[].shape[]",
+      (ir) => {
+        ir.symbols = [
+          makeSymbol("ts:src/a.ts#Shape", {
+            kind: "interface",
+            dropped: true,
+            dropReason: "interface (data model)",
+            shape: [{ name: decomposed, text: "id: string" }],
+            fingerprint: { ...zeroFp(), shape: "0123456789ab" },
           }),
         ]
       },
