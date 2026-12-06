@@ -1,4 +1,5 @@
 import {
+  ABSTRACT_DECLARATION_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   type Confidence,
   FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
@@ -6,9 +7,16 @@ import {
   type Symbol as IRSymbol,
   type SymbolId,
 } from "@aburi/types"
-import type { ClassHeritages, DeclaredInterfaces, ValueTypes } from "./call-site"
+import type {
+  ClassHeritages,
+  DeclaredInterfaces,
+  Injections,
+  Providers,
+  ValueTypes,
+} from "./call-site"
 import { IMPLEMENTED_KINDS, Implementers, soleImplementation } from "./callgraph-dispatch"
 import { componentKeyOf, type SymbolTable } from "./callgraph-index"
+import { ContainerRegistrations } from "./callgraph-injection"
 import {
   dirname,
   isRelativeSpecifier,
@@ -90,6 +98,12 @@ export interface ResolutionRun {
   isTestFile: (file: string) => boolean
   /** Built the first time a receiver's type is an interface or a type alias. */
   implementers: Implementers | null
+  /** By constructor Symbol id: each parameter property a framework's container fills. */
+  injections: Injections
+  /** By module Symbol id: each token it registers with a framework's container. */
+  providers: Providers
+  /** Built the first time a call goes through a member a container fills. */
+  registrations: ContainerRegistrations | null
 }
 
 export interface ResolveTargetContext {
@@ -163,6 +177,45 @@ export function importedValueTypeOf(ctx: ResolveTargetContext): IRSymbol | null 
   const type = id === undefined ? undefined : ctx.run.valueTypes.get(id)
   if (variable === undefined || type === undefined) return null
   return boundTypeWhere(ctx.run, variable, type)
+}
+
+// `this.<member>.<name>()` in an instance member of a class whose own constructor has the container
+// fill `<member>` reaches what every class the container constructs for the token reaches. The
+// container constructs that class and no subclass, and no class whose member is abstract.
+export function resolveThroughInjection(ctx: ResolveTargetContext): ResolutionHit | null {
+  const { run, caller } = ctx
+  if (run.injections.size === 0) return null
+  const segments = splitTargetSegments(ctx.target)
+  const [head, member, name] = segments
+  if (segments.length !== 3 || head !== "this" || member === undefined || name === undefined) {
+    return null
+  }
+  const dot = caller.name.lastIndexOf(".")
+  if (dot <= 0) return null
+  const constructorId = trySymbolId({
+    language: caller.language,
+    file: caller.source.file,
+    qualifiedName: `${caller.name.slice(0, dot)}.constructor`,
+  })
+  const injected = constructorId === null ? undefined : run.injections.get(constructorId)
+  const token = injected?.find((injection) => injection.member === member)?.token
+  if (token === undefined) return null
+  run.registrations ??= new ContainerRegistrations({
+    allById: run.table.allById,
+    providers: run.providers,
+    bindName: (declaration, written) => boundDeclarationWhere(run, declaration, written),
+    isTestFile: run.isTestFile,
+  })
+  const classes = run.registrations.classesFor(caller, token, run.isTestFile(caller.source.file))
+  let reached: SymbolId | null = null
+  for (const constructed of classes ?? []) {
+    const hit = instanceMemberOf(run, constructed, name)
+    if (hit === null || (reached !== null && hit.id !== reached)) return null
+    const declared = run.table.allById.get(hit.id)
+    if (declared?.derivedBy.includes(ABSTRACT_DECLARATION_DERIVED_BY) !== false) return null
+    reached = hit.id
+  }
+  return reached === null ? null : { id: reached, confidence: "medium" }
 }
 
 // A value of the class, or of a subclass whose override may run instead, reaches the member the
@@ -305,20 +358,42 @@ function isHeldByField(member: IRSymbol): boolean {
 // Not component or workspace scope: matching a type by its spelling could only find a namesake. A
 // drop rule keeps a declaration out of `resolved`, not out of what its name means or what it inherits.
 export function boundType(ctx: ResolveTargetContext, type: string): IRSymbol | null {
-  const [head, ...tail] = splitTargetSegments(type)
+  const declaration = boundDeclaration(ctx, type)
+  if (declaration === null) return null
+  return declaration.kind === "class" || IMPLEMENTED_KINDS.has(declaration.kind)
+    ? declaration
+    : null
+}
+
+// A container's token is a value, a `const` or a class, which a name binds as it binds a type.
+function boundDeclarationWhere(
+  run: ResolutionRun,
+  declaration: IRSymbol,
+  name: string,
+): IRSymbol | null {
+  return boundDeclaration(
+    {
+      run,
+      caller: declaration,
+      target: name,
+      imports: run.importsByFile.get(declaration.source.file) ?? [],
+      parameterNames: EMPTY_NAME_SET,
+    },
+    name,
+  )
+}
+
+function boundDeclaration(ctx: ResolveTargetContext, name: string): IRSymbol | null {
+  const [head, ...tail] = splitTargetSegments(name)
   if (head === undefined) return null
   const typeCtx = {
     ...ctx,
-    target: type,
+    target: name,
     reachable: ctx.run.table.allById,
     readsType: true as const,
   }
   const bound = resolveBoundHead(typeCtx, head, tail, newTrace())
-  const declaration = bound?.hit == null ? undefined : ctx.run.table.allById.get(bound.hit.id)
-  if (declaration === undefined) return null
-  return declaration.kind === "class" || IMPLEMENTED_KINDS.has(declaration.kind)
-    ? declaration
-    : null
+  return bound?.hit == null ? null : (ctx.run.table.allById.get(bound.hit.id) ?? null)
 }
 
 export function boundTypeWhere(

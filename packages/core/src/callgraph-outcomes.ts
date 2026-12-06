@@ -7,6 +7,8 @@ import {
   type ReturnSource,
   type ReturnSources,
   receiverHead,
+  type ThisBindingSites,
+  thisBindingOfSite,
 } from "./call-site"
 import {
   boundType,
@@ -22,6 +24,7 @@ import {
   resolveTarget,
   resolveThroughDeclaredType,
   resolveThroughImportedValue,
+  resolveThroughInjection,
   resolveThroughValueOf,
   splitTargetSegments,
 } from "./callgraph-scopes"
@@ -49,6 +52,7 @@ export interface CallResolverInput {
   readonly localHeads: ReadonlySet<string>
   readonly receiverCalls: ReceiverCalls
   readonly returnSources: ReturnSources
+  readonly thisBindings: ThisBindingSites
 }
 
 interface WrittenCall {
@@ -87,15 +91,24 @@ export class CallResolver {
   }
 
   #resolve(symbol: IRSymbol, call: Call, key: string): CallOutcome {
-    const { run, declaredReceiverTypes, importedReceivers, receiverCalls } = this.#input
+    const { run, declaredReceiverTypes, importedReceivers, receiverCalls, thisBindings } =
+      this.#input
     const trace = newTrace()
     const ctx = this.#contextOf(symbol, call)
+    const site = makeCallSiteKey(symbol.source.file, call.line, call.target)
     const declaredType = (): ResolutionHit | null => {
+      // What a framework's container constructs for a member says more than the type it is
+      // declared with, which several classes may implement.
+      const injected =
+        thisBindingOfSite(thisBindings, site) === "instance" ? resolveThroughInjection(ctx) : null
+      if (injected !== null) return injected
       const type = declaredReceiverTypes.get(key)
       if (type !== undefined) return resolveThroughDeclaredType(ctx, type)
       if (importedReceivers.has(key)) return resolveThroughImportedValue(ctx)
-      const site = receiverCalls.get(key)
-      return site === undefined ? null : resolveThroughValueOf(ctx, this.#typeReturnedAt(site))
+      const receiverSite = receiverCalls.get(key)
+      return receiverSite === undefined
+        ? null
+        : resolveThroughValueOf(ctx, this.#typeReturnedAt(receiverSite))
     }
     // A type the source declares, a receiver's, `super`'s, an imported variable's or a call's
     // result's, is the untyped tier's, so a language server only lifts what it leaves. For
@@ -106,7 +119,7 @@ export class CallResolver {
     if (hit !== null) return { hit, trace, hinted: null }
     const hinted = resolveViaLspHint(
       call.target,
-      this.#input.receiverHints.get(makeCallSiteKey(symbol.source.file, call.line, call.target)),
+      this.#input.receiverHints.get(site),
       run.table.keptSymbolIds,
     )
     if (hinted.outcome === "hit") return { hit: hinted.hit, trace, hinted }

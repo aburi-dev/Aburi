@@ -9,9 +9,12 @@ import type {
   FrameworkCall,
   FrameworkClassifyContext,
   FrameworkPlugin,
+  Injection,
+  InjectionToken,
   LanguagePlugin,
   OpaqueAstNode,
   PluginManifest,
+  ProviderRegistration,
   SymbolCandidate,
   SymbolClassification,
   VocabRegistry,
@@ -27,6 +30,8 @@ export interface FrameworkMergeResult {
   extKindBy: string | null
   middleware: string[]
   calls: Call[]
+  injections: Injection[]
+  providers: ProviderRegistration[]
 }
 
 /**
@@ -116,9 +121,55 @@ export function mergeFrameworkClassification(
         .map(normalizeFingerprintString)
         .filter((name) => name.length > 0),
       calls: (result.calls ?? []).flatMap(frameworkCall),
+      injections: (result.injections ?? []).flatMap(writtenInjection),
+      providers: (result.providers ?? []).flatMap(writtenProvider),
     }
   }
-  return { candidate, confidence: "high", extKindBy: extractedBy, middleware: [], calls: [] }
+  return {
+    candidate,
+    confidence: "high",
+    extKindBy: extractedBy,
+    middleware: [],
+    calls: [],
+    injections: [],
+    providers: [],
+  }
+}
+
+// What a plugin names is read where the language plugin's names are, so it is spelled in NFC as
+// they are. A name or a member left empty names nothing a binding could find.
+function writtenInjection({ member, token }: Injection): Injection[] {
+  const written = writtenToken(token)
+  const name = typeof member === "string" ? toNfc(member) : ""
+  return written === null || name.length === 0 ? [] : [{ member: name, token: written }]
+}
+
+function writtenProvider({ token, provides }: ProviderRegistration): ProviderRegistration[] {
+  const written = writtenToken(token)
+  return written === null ? [] : [{ token: written, provides: writtenProvided(provides) }]
+}
+
+// A registration whose class or token names nothing hands what no name says, as a value does.
+function writtenProvided(
+  provides: ProviderRegistration["provides"],
+): ProviderRegistration["provides"] {
+  if (provides === null || typeof provides !== "object") return null
+  if ("class" in provides) {
+    const name = typeof provides.class === "string" ? toNfc(provides.class) : ""
+    return name.length === 0 ? null : { class: name }
+  }
+  const token = writtenToken(provides.token)
+  return token === null ? null : { token }
+}
+
+function writtenToken(token: InjectionToken): InjectionToken | null {
+  if (typeof token !== "object" || token === null) return null
+  if ("literal" in token && typeof token.literal === "string")
+    return { literal: toNfc(token.literal) }
+  if ("name" in token && typeof token.name === "string" && token.name.length > 0) {
+    return { name: toNfc(token.name) }
+  }
+  return null
 }
 
 function frameworkCall({ target, line }: FrameworkCall): Call[] {

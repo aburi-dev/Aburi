@@ -12,10 +12,14 @@ import {
   type ClassHeritages,
   type DeclaredInterfaces,
   type DeclaredReceiverTypes,
+  type Injections,
   makeCallSiteKey,
   makeSymbolCallKey,
+  NO_THIS_BINDINGS,
+  type Providers,
   type ReceiverCalls,
   type ReturnSources,
+  type ThisBindingSites,
   type ValueTypes,
 } from "./call-site"
 import {
@@ -69,6 +73,12 @@ export interface ResolveCallGraphInput {
    * call outside the test files reaches. Left out, no file is.
    */
   isTestFile?: (file: string) => boolean
+  /** By constructor Symbol id: each parameter property a framework's container fills, by token. */
+  injections?: Injections
+  /** By module Symbol id: each token it registers with a framework's container. */
+  providers?: Providers
+  /** By `makeCallSiteKey`: what `this` is where each call through it is written. */
+  thisBindings?: ThisBindingSites
   /** By variable Symbol id: the named type its module declares its value with. */
   valueTypes?: ValueTypes
   /** By function or variable Symbol id: what a call of it gives back, as its declaration says. */
@@ -122,6 +132,9 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     valueTypes: input.valueTypes ?? new Map(),
     isTestFile: input.isTestFile ?? NO_TEST_FILE,
     implementers: null,
+    injections: input.injections ?? new Map(),
+    providers: input.providers ?? new Map(),
+    registrations: null,
     extensions: input.fileExtensions ?? DEFAULT_EXTENSIONS,
     relativeTargets: new Map(),
     specifierPaths: input.specifierPaths ?? new Map(),
@@ -156,6 +169,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     localHeads: input.localHeads ?? EMPTY_CALL_SITE_KEYS,
     receiverCalls: input.receiverCalls ?? EMPTY_RECEIVER_CALLS,
     returnSources: input.returnSources ?? EMPTY_RETURN_SOURCES,
+    thisBindings: input.thisBindings ?? NO_THIS_BINDINGS,
   })
 
   const nextSymbols: IRSymbol[] = []

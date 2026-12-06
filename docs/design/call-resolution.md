@@ -26,7 +26,7 @@ Aburi runs in two environments:
 
 | Tier | Availability | Refines |
 |---|---|---|
-| **Untyped (default)** | always | resolves by import binding + qualified-name matching over the Symbol table, and through the type the source declares a receiver with, an interface's implementers included (§4.7.1, §4.7.2) |
+| **Untyped (default)** | always | resolves by import binding + qualified-name matching over the Symbol table, and through the type the source declares a receiver with, an interface's implementers included, or the class a framework's container constructs for it (§4.7.1–§4.7.3) |
 | **LSP-enriched (optional)** | when a language server is running and available (spec: [`lsp-enrichment.md`](./lsp-enrichment.md)) | resolves `this` / `super` method dispatch through the actual receiver type; the implementers of an interface the source does not name at the receiver are planned (§5.3) |
 
 The two tiers share a **single output contract** (§7). Enabling LSP MUST NOT change the shape or ordering of `calls[]`; it only lifts more `resolved: null` entries to non-null and lifts `confidence`. This preserves time-series diff stability (`overview.md` §2 — "diff stability" is non-negotiable).
@@ -48,6 +48,7 @@ The resolver runs after all files have been parsed and `Symbol[]` is available. 
 | `receiverType` | `walkBody` `CallCandidate` | the named type a receiver is declared with, where the language plugin reads one off the source (`lang-plugin.md` LP20n, LP20n2, LP20n3, LP20n5). It reaches the resolver as `declaredReceiverTypes`, keyed by the calling Symbol, the line and the target, and §4.7.1 reads it |
 | `superclass`, `instanceMembers` | `extractSymbols` `SymbolCandidate` | for a class that extends another, the name its `extends` writes, as its module binds it, and every instance member it declares itself, a Symbol or not (`lang-plugin.md` LP20n4). They reach the resolver as `classHeritages`, keyed by the class's Symbol id, and §4.7.1 walks them |
 | `interfaces` | `extractSymbols` `SymbolCandidate` | for a class, the names its `implements` clause writes, and for an interface, the names its `extends` writes, as its module binds them (`lang-plugin.md` LP20n12). They reach the resolver as `declaredInterfaces`, keyed by the declaration's Symbol id, and §4.7.2 reads them to find an interface's implementers |
+| `injections`, `providers` | a framework plugin's `SymbolClassification` | for a constructor, the token a dependency-injection container fills each parameter property by, and for a module, what the container hands for each token it registers, each name as the Symbol's file binds it (`lang-plugin.md` §5.2.7). They reach the resolver keyed by the Symbol's id, dropped or kept, and §4.7.3 joins them |
 | `testFiles` | `@aburi/core` (`scan`) | the config's test-file patterns ([`config.md`](./config.md) §4.1), which §4.7.2 reads to leave a test's fake out of what a call outside the test files reaches |
 | `valueType` | `extractSymbols` `SymbolCandidate` | for a variable, the named type its value is declared with or the class a `const` is constructed from, as its module binds that name (`lang-plugin.md` LP20n6). It reaches the resolver as `valueTypes`, keyed by the variable's Symbol id, and §4.7.1 reads it for a call through a name an import binds |
 | `importedReceiver` | `walkBody` `CallCandidate` | set where one of the module's imports binds the receiver's leading name and no scope nearer the call declares it again (`lang-plugin.md` LP20n7). It reaches the resolver as `importedReceivers`, keyed as `declaredReceiverTypes` is, and §4.7.1 reads a `valueType` only for such a call |
@@ -259,13 +260,26 @@ The type is read per key: the calling Symbol, the line and the target. When ever
 2. A class a test file declares ([`config.md`](./config.md) §4.1) implements nothing for a call outside the test files: a test's fake is never the value of the code it stands in for. For a caller in a test file every class counts.
 3. Each class reaches the member the call's last segment names as rule 2 walks to it, from the class itself: the instance member it declares, or the nearest one up the classes it extends. A class whose walk ends unresolved, at a member a drop rule removed, one that has no Symbol or a superclass that binds no class, leaves the call unresolved, since an instance of it may be the value.
 4. An abstract member (`derivedBy` carrying `abstract-declaration`) is set aside where another class reaches a member that has a body: it runs only as a subclass's implementation, which is then that other member.
-5. `resolved` = the member, `confidence = medium`, when every class reaches that one member: one class implements the type, or every class that does reaches the member it inherits from one, as `class CachedRepository extends PgRepository {}` reaches `PgRepository.find`. Two members, or no class at all, leave the call unresolved, since which class the value is an instance of is then a fact the source does not say at the call (§7.4).
+5. `resolved` = the member, `confidence = medium`, when every class reaches that one member: one class implements the type, or every class that does reaches the member it inherits from one, as `class CachedRepository extends PgRepository {}` reaches `PgRepository.find`. Two members, or no class at all, leave the call unresolved, since which class the value is an instance of is then a fact the source does not say at the call, unless a framework's container says it (§4.7.3).
 
 `clock.now()` through `clock: Clock`, where `type Clock = { now(): number }` and `class SystemClock implements Clock`, resolves to `SystemClock.now` as well: a class may implement a type alias of an object type. Through `auditor: Auditor`, where `interface Auditor extends Reader`, `abstract class BaseAuditor implements Auditor` declares `abstract read()` and `class FileAuditor extends BaseAuditor` the `read()` that runs, `auditor.read()` resolves to `FileAuditor.read`.
 
 The rule counts the classes that name the type in `implements`, not every value TypeScript accepts as one: an object literal typed with it (`const repo: UserRepository = { find: () => … }`), a class that has its members without naming it, and a class of a package the scan did not read are not counted, so the one class counted may not be the only value there is. `medium` says as much, as it does of a class-typed receiver whose subclass may override the member (§4.7.1 rule 3).
 
 What it leaves unresolved keeps the bucket the call would have without it, as §4.7.1 says: the bucket steps 1–5 gave a call through a name, and `dynamic` for a call through `this` or `super`. Being untyped, it runs whether or not a language server does. The LSP tier's §5.3 is left the receivers whose type the source does not write, which only the server can name.
+
+#### 4.7.3 A receiver a framework's container injects
+
+`this.repo.save(dto)` in `UsersService`, whose constructor declares `@Inject(USER_REPO) private readonly repo: UserRepository`, calls whatever the container hands for `USER_REPO`, and a module that registers `{ provide: USER_REPO, useClass: PrismaUserRepository }` says what that is: an instance of `PrismaUserRepository`, which the container constructs. Where a framework plugin reports the member's token and the token's registrations ([`lang-plugin.md`](./lang-plugin.md) §5.2.7, §7.4), the call is resolved through the class the container constructs, ahead of §4.7.1 and §4.7.2:
+
+1. The target is `this.<member>.<name>`, where `this` is an instance (`lang-plugin.md` LP20n1) of the class whose instance member the caller is, its qualified name the caller's less the last segment. The class's own constructor, `<class>.constructor`, must report `<member>` among its `injections`: one a superclass's constructor reports is not read, since the container hands a subclass what the subclass's own constructor asks for.
+2. The token is read as it is written: a `literal` by its value, and a `name` bound from the constructor's file as §4.7.1 rule 1 binds a type, to a declaration of any kind, dropped or kept (`export const USER_REPO = Symbol("USER_REPO")`, a class). A name that binds nothing leaves the rule out.
+3. Every module's `providers` entry whose token reads the same, bound from the module's file, registers the token. One a test file writes counts only for a caller in a test file ([`config.md`](./config.md) §4.1), as §4.7.2 rule 2 counts a class. An entry that registers another token (`useExisting`) brings that token's registrations, a chain that comes round again ending there.
+4. When there is a registration and every one names a class, its name bound from the module's file to a class Symbol, and each of those classes reaches one member as §4.7.1 rule 2 walks from it, `resolved` = that member, `confidence = medium`. The class is the one the container constructs, so no subclass's override runs in its place, and one that reaches an abstract member (`derivedBy` carrying `abstract-declaration`) is no class a container constructs, which leaves the rule out.
+
+Otherwise the rule gives no answer, and §4.7.1 and §4.7.2 resolve the call as they would without it: where the token has no registration the scan read, where one registers a value or a factory (`useValue`, `useFactory`, `null`), where a class name binds no class, and where the classes reach different members or one reaches none.
+
+The rule reads no module graph: the registrations of a token are every module's, whichever module the caller's class is provided in, so two modules that register one token differently leave it to §4.7.2. Nor does it ask whether the container constructs the caller's class: one the code constructs itself, `new UserCore(userRepository)`, is read as the container would construct it, which holds where the code hands it what the container injected. Nor does it read a registration a module's decorator does not write, as `lang-plugin.md` §5.2.7 lists: a token registered so in one module and as a class in another resolves to the class, at `medium` as a type's implementer does.
 
 ## 5. LSP-Enriched Resolution Rules
 
@@ -298,7 +312,7 @@ A hint the resolver declines — one whose receiver kind is not the one its call
 For `repo.save(...)` where `repo`'s LSP type is `IRepository`:
 - Look up `implementers(IRepository)` — the set of implementing classes.
 - If it is a **single class**, `resolved` = that class's `.save` Symbol, `confidence = medium`.
-- If it is **multiple classes** and DI wiring is knowable via the framework plugin (`framework:nestjs:provider` binding), the framework plugin would supply the chosen implementer via a hook (§7.4, planned); until that hook exists the call stays `null`.
+- If it is **multiple classes**, the class a framework's container constructs for the receiver, where a framework plugin says (§4.7.3, §7.4); otherwise `null`.
 - If ambiguous, `resolved` stays `null` — do not silently pick one.
 
 ### 5.4 Untyped result preservation
@@ -364,7 +378,7 @@ The edge's `confidence` is the resolution confidence at the moment of resolution
 | §4.7.2 the one member every implementer of an interface or a type alias reaches | `medium` |
 | §5.2 LSP `this`/`super`, an inherited member included | `high`, whatever the hint names: it rates the type checker's binding, not run-time dispatch |
 | §5.3 LSP interface with single impl (planned) | `medium` |
-| §5.3 LSP interface with DI-resolved impl (planned, §7.4) | `medium` |
+| §4.7.3 the one member the classes a container constructs for a token reach | `medium` |
 
 Effect propagation must respect edge confidence when combining propagated effect confidence — see [`effect-propagation.md`](./effect-propagation.md) §5.3.
 
@@ -372,15 +386,13 @@ Effect propagation must respect edge confidence when combining propagated effect
 
 An edge whose `from` and `to` differ in the `<language>:` prefix is a **cross-language call**. The untyped tier of this document does not resolve cross-language calls; they are the concern of `multi-language-id.md` (Later phase). Until that design lands, the resolver emits `null` for any candidate whose only match crosses language boundaries.
 
-### 7.4 Framework-plugin hook (planned)
+### 7.4 What a framework's container constructs
 
-> **Status**: not implemented. No plugin interface in `@aburi/types` declares `resolveDispatch` and the core asks no plugin; an interface-typed call whose implementers reach more than one member stays `null` (§4.7.2). The design below is what the hook will be.
+A framework plugin turns a call through an injected member into an edge by saying what its container hands the member, not by answering for the call: its `injections` name the token each of a class's parameter properties is filled by, and its `providers` what a module registers under each token ([`lang-plugin.md`](./lang-plugin.md) §5.2.7). The core joins the two and resolves the call (§4.7.3).
 
-For §4.7.2 and §5.3, framework plugins may register a `resolveDispatch(interfaceName, callerComponent) → SymbolId | null` hook. When registered:
-- The core queries plugins in config order; first non-null wins (same convention as effect plugins per [`effect-plugin.md`](./effect-plugin.md) §5.1).
-- Absent any registration, §4.7.2's rule applies (one member every implementer reaches auto-resolves; more than one leaves `null`).
+A hook the core would ask at resolution time, `resolveDispatch(interfaceName, callerComponent)`, cannot answer there: a plugin classifies a file on the worker that reads it ([`performance.md`](./performance.md) PF-8), so on the main thread, where calls are resolved once every file is folded, it has seen none of the files whose registrations would answer. Nor does an interface's name select a registration: a container looks the value up by the token the parameter is injected with, which the parameter's type does not name (`@Inject(USER_REPO) repo: UserRepository`), and two modules may register one token differently. The facts travel with the file, as the language plugin's `superclass` and `interfaces` do, and the join reads them all.
 
-This hook is the seam through which NestJS provider wiring / React Context providers / Angular DI can turn interface-typed calls into concrete edges without hardcoding DI knowledge into the core.
+The plugins are asked in config order, and the classification that wins (`lang-plugin.md` §5.2.1) is the one whose `injections` and `providers` the core reads, as it reads its `calls`. NestJS's are `@aburi/framework-nestjs`'s; a React Context provider or an Angular injector would report through the same two fields.
 
 ## 8. Failure Modes and Reporting
 
@@ -542,7 +554,8 @@ Every implementation of the resolver must pass the following.
 | CR18 | `super.foo()` | `resolved` = parent's `foo` Symbol, confidence `high` |
 | CR19 | interface-typed receiver whose type the source does not write, with single implementer (planned, §5.3) | `resolved` = implementer's method, confidence `medium` |
 | CR20 | interface-typed receiver whose implementers reach more than one member, no framework hook (CR14j) | `resolved` = `null` |
-| CR21 | interface-typed receiver, framework plugin's `resolveDispatch` returns a Symbol id (planned, §7.4) | `resolved` = that id, confidence `medium` |
+| CR21 | `this.repo.save()` in a member of `UsersService`, whose constructor declares `@Inject(USER_REPO) private readonly repo: UserRepository`, where `UserRepository` has two implementers and a module registers `{ provide: USER_REPO, useClass: PrismaUserRepository }`, `USER_REPO` a `const` the constructor's file imports from the file the module imports it from; the same through `@Inject("USER_REPO")` and a module registering `"USER_REPO"`; through a token another module registers `{ provide: USER_REPO_ALIAS, useExisting: USER_REPO }` under; through `private readonly repo: UsersRepository` with no decorator, where a module registers `{ provide: UsersRepository, useClass: CachedUsersRepository }` and `CachedUsersRepository extends UsersRepository` declares its own `save`; through a module registering `{ provide: USER_REPO, useClass: CachedUserRepository }`, where `CachedUserRepository extends PrismaUserRepository` declares no `save`; and with a test file's module registering a fake under the token too | `resolved` = `PrismaUserRepository.save`, confidence `medium`, and `CachedUsersRepository.save` through the class token. A caller in a test file whose module registers the fake: `null`, unless §4.7.2 resolves it |
+| CR21a | the call of CR21 where two modules register the token to classes that declare `save` each, where a module registers it `useValue` or `useFactory`, where the registered name binds no class, where no module registers it, where the token is injected by a constructor of the class `UsersService` extends, and where the call is `this.repo.save()` inside a `function` | the rule gives no answer: the receiver's type resolves the call as §4.7.1 and §4.7.2 say, and nothing resolves it in the `function` |
 | CR22 | untyped tier already resolved → LSP tier leaves it alone | unchanged |
 
 ### 10.3 Determinism

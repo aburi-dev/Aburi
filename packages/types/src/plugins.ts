@@ -382,6 +382,31 @@ export interface SymbolClassification {
    * Category C drop and the effect plugins, and resolves them as it resolves the body's.
    */
   calls?: readonly FrameworkCall[]
+  /** On a constructor: each parameter property a dependency-injection container fills, by token. */
+  injections?: readonly Injection[]
+  /** On a module: each token it registers with the container, and what the container hands for it. */
+  providers?: readonly ProviderRegistration[]
+}
+
+/**
+ * What a dependency-injection container looks a value up by: a name, as the file that writes it
+ * binds it, or a string it compares by value.
+ */
+export type InjectionToken = { readonly name: string } | { readonly literal: string }
+
+export interface Injection {
+  /** The instance member the parameter declares. */
+  readonly member: string
+  readonly token: InjectionToken
+}
+
+export interface ProviderRegistration {
+  readonly token: InjectionToken
+  /**
+   * An instance of the class the container constructs, named as the file binds it; the value
+   * another token is registered to; or `null`, a value or a factory that names no class.
+   */
+  readonly provides: { readonly class: string } | { readonly token: InjectionToken } | null
 }
 
 /** A Symbol the framework runs by reference, recorded as a call written where the reference is. */

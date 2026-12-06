@@ -1,4 +1,10 @@
-import type { CallSiteRef, SymbolId, ThisBinding } from "@aburi/types"
+import type {
+  CallSiteRef,
+  Injection,
+  ProviderRegistration,
+  SymbolId,
+  ThisBinding,
+} from "@aburi/types"
 
 export const CALL_SITE_KEY_SEPARATOR = "\t"
 
@@ -51,6 +57,19 @@ export type DeclaredInterfaces = ReadonlyMap<SymbolId, readonly string[]>
 export type DeclaredInterfacesEntry = readonly [
   declarationId: SymbolId,
   interfaces: readonly string[],
+]
+
+/** By constructor Symbol id: each parameter property a dependency-injection container fills. */
+export type Injections = ReadonlyMap<SymbolId, readonly Injection[]>
+
+export type InjectionsEntry = readonly [constructorId: SymbolId, injections: readonly Injection[]]
+
+/** By module Symbol id: each token it registers with a container, and what the container hands. */
+export type Providers = ReadonlyMap<SymbolId, readonly ProviderRegistration[]>
+
+export type ProvidersEntry = readonly [
+  moduleId: SymbolId,
+  providers: readonly ProviderRegistration[],
 ]
 
 /** By variable Symbol id: the named type its module declares its value with. */
