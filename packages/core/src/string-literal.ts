@@ -73,3 +73,25 @@ export function readStaticString(node: SyntaxNode): string | null {
   }
   return decodeStringLiteralOrRaw(node)
 }
+
+/**
+ * A template literal's text around its substitutions, one more piece than it has substitutions, or
+ * null for a node that is not a template literal with a substitution.
+ */
+export function readTemplatePieces(node: SyntaxNode): string[] | null {
+  if (node.type !== "template_string") return null
+  const pieces: string[] = []
+  let piece = ""
+  for (const child of node.namedChildren) {
+    if (child === null) continue
+    if (child.type === "string_fragment") piece += child.text
+    else if (child.type === "escape_sequence") piece += decodeEscapeSequence(child.text)
+    else if (child.type === "template_substitution") {
+      pieces.push(piece)
+      piece = ""
+    }
+  }
+  if (pieces.length === 0) return null
+  pieces.push(piece)
+  return pieces
+}

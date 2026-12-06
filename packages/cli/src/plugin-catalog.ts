@@ -27,6 +27,13 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["@trpc/react-query", "effects-trpc"],
   ["@trpc/next", "effects-trpc"],
   ["@trpc/tanstack-react-query", "effects-trpc"],
+  ["undici", "effects-fetch"],
+  ["node-fetch", "effects-fetch"],
+  ["cross-fetch", "effects-fetch"],
+  ["axios", "effects-axios"],
+  ["@nestjs/axios", "effects-axios"],
+  ["typeorm", "effects-typeorm"],
+  ["@nestjs/typeorm", "effects-typeorm"],
 ])
 
 export function pluginForDetectorId(

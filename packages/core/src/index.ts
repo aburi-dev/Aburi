@@ -194,6 +194,7 @@ export {
   decodeStringLiteral,
   decodeStringLiteralOrRaw,
   readStaticString,
+  readTemplatePieces,
 } from "./string-literal"
 export {
   anyCallCalleeMatches,

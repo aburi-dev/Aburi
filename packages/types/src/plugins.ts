@@ -72,6 +72,14 @@ export interface ImportEdge {
    */
   origins?: ReadonlyMap<string, string>
   /**
+   * Set by the scan beside `origins`, keyed as it is, for a name a re-export on the way renames:
+   * the name the package `origins` names exports it under, `default` for a workspace module's
+   * `export { default as fetch } from "node-fetch"`, and `*` for one that re-exports the package
+   * whole (`export * as http from "undici"`). A name `origins` holds and this does not is the
+   * package's own name for it.
+   */
+  originNames?: ReadonlyMap<string, string>
+  /**
    * Set by the scan, never by the language plugin, and only on the edges an effect plugin is
    * handed, for an edge whose module is a workspace file. Keyed by each name the edge binds as the
    * edge's module exports it (`*` for a namespace import): the specifiers of the imports made by
@@ -81,10 +89,50 @@ export interface ImportEdge {
    * loop.
    */
   upstream?: ReadonlyMap<string, readonly string[]>
+  /**
+   * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
+   * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
+   * through a member of a name the edge binds (`CallCandidate.importedReceiver`), for an edge whose
+   * module is a workspace file. Keyed by that name as the edge's module exports it, or for a
+   * namespace import by the member the call reads off it (`api` for `lib.api.get()`): what the
+   * workspace module declaring the name, at the end of its re-exports, declares it to hold, where
+   * an import of a package names it. A name has no key where its declaration says neither.
+   */
+  values?: ReadonlyMap<string, ImportedValue>
 }
 
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
-export type WrittenImportEdge = Omit<ImportEdge, "origins" | "upstream">
+export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream" | "values">
+
+/**
+ * What a workspace module declares a name it exports to hold, read where it declares the name:
+ * `type`, the type its declaration names or the class a `const` is constructed from
+ * (`valueType`), or else `call`, the call an unannotated `const` holds the result of (`valueCall`).
+ */
+export type ImportedValue =
+  | { readonly type: PackageReference; readonly call?: never }
+  | { readonly call: PackageReference; readonly type?: never }
+
+/** A name a module writes whose leading name the module imports from a package. */
+export interface PackageReference {
+  /**
+   * As the module writes it: `axios.create`, `AxiosInstance`. Its leading name is bound in that
+   * module, not in the one handed the reference: `source` and `imported` say what it is, and only
+   * the members past it are read off this.
+   */
+  readonly written: string
+  /**
+   * The package: the import's specifier, or the one the re-exports of the workspace module it
+   * imports end at, as `ImportEdge.origins` names it.
+   */
+  readonly source: string
+  /**
+   * The name `source` exports the leading name under, as `ImportEdge.originNames` names it:
+   * `default` through `export { default as http } from "axios"`, an export's name, or `*` for
+   * the whole module.
+   */
+  readonly imported: string
+}
 
 /** An `ImportEdge.symbols` entry split into the name the module exports and the local it binds. */
 export interface ImportBinding {
@@ -103,7 +151,7 @@ export interface Reexport {
 export interface ParseResult<TTree = ParsedTree> {
   tree: TTree | null
   errors: ParseError[]
-  /** `origins` and `upstream` are the scan's to write; the scan drops any a plugin returns. */
+  /** The scan writes `origins`, `originNames`, `upstream` and `values`, and drops any a plugin returns. */
   imports: WrittenImportEdge[]
 }
 
@@ -152,6 +200,11 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    */
   valueType?: string
   /**
+   * For a `const` with no type of its own: the call its value is the result of, read as a
+   * `CallCandidate.receiverCall` reads the binding it names.
+   */
+  valueCall?: CallSiteRef
+  /**
    * For a function, a method or a variable naming one: what a call of it gives back, as its
    * declaration says.
    */
@@ -190,6 +243,25 @@ export interface CallCandidate {
   inNew: boolean
   /** Per-argument literal value, or null when the argument is not a literal. */
   literalArgs: (string | null)[]
+  /**
+   * Per argument, a template literal's text around its substitutions: `["/users/", "/posts"]` for
+   * `` `/users/${id}/posts` ``. Null for any other argument, a template with no substitution
+   * included, whose text `literalArgs` carries. Absent when no argument is such a template.
+   */
+  templateArgs?: (readonly string[] | null)[]
+  /**
+   * Per argument, an object literal's members by name: each member's literal value, as
+   * `literalArgs` spells one, or null where the value is not a literal. Null for any other argument,
+   * and for an object with a spread or a computed key, which can hold any member. Absent when no
+   * argument is such an object.
+   */
+  objectArgs?: (Readonly<Record<string, string | null>> | null)[]
+  /**
+   * Per argument `objectArgs` reads, its members whose value is a template with a substitution,
+   * each the template's text around its substitutions as `templateArgs` holds it. Null for any
+   * other argument. Absent when no argument has such a member.
+   */
+  objectTemplateArgs?: (Readonly<Record<string, readonly string[]>> | null)[]
   dynamicReceiver?: boolean
   /**
    * The named type the receiver is declared with, type arguments aside, e.g. `EventEmitter2`: for
@@ -219,6 +291,13 @@ export interface CallCandidate {
   localHead?: boolean
   /** For a call through `this` or `super`, what `this` is where the call is written. */
   thisBinding?: ThisBinding
+  /**
+   * Set by the scan, never by the language plugin, on the calls an effect plugin is handed: where
+   * `receiverType` names a class the workspace declares and neither it nor a workspace class it
+   * extends declares the member called, the package's class the last of them extends, as the
+   * module declaring that one writes and imports it.
+   */
+  inheritedFrom?: PackageReference
 }
 
 /** `class` in a static block or a static member, `instance` in an instance member. */
@@ -447,6 +526,12 @@ export interface EffectPlugin {
 
   /** Drop-list category C additions (logger-style plugins only). */
   dropCallees?: string[]
+
+  /**
+   * `true` for a plugin that reads `ImportEdge.values`. Reading them parses each workspace module a
+   * call's receiver is imported from, so the scan sets them only where a loaded plugin asks.
+   */
+  readsImportedValues?: boolean
 }
 
 export interface FrameworkPlugin<TNode = OpaqueAstNode> {

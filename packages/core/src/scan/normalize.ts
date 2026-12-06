@@ -46,6 +46,8 @@ function normalizeCandidateStrings(
   const writtenValueType = candidate.valueType
   const valueType =
     typeof writtenValueType === "string" ? toNfc(writtenValueType) : writtenValueType
+  const writtenValueCall = candidate.valueCall
+  const valueCall = normalizeCallSiteRef(writtenValueCall)
   const writtenReturns = candidate.returns
   const returns = normalizeReturnedValue(writtenReturns)
   const members = candidate.instanceMembers
@@ -68,6 +70,7 @@ function normalizeCandidateStrings(
     instanceMembers === members &&
     interfaces === writtenInterfaces &&
     valueType === writtenValueType &&
+    valueCall === writtenValueCall &&
     returns === writtenReturns
   ) {
     return candidate
@@ -84,6 +87,7 @@ function normalizeCandidateStrings(
   if (instanceMembers !== undefined) next.instanceMembers = instanceMembers
   if (interfaces !== undefined) next.interfaces = interfaces
   if (valueType !== undefined) next.valueType = valueType
+  if (valueCall !== undefined) next.valueCall = valueCall
   if (returns !== undefined) next.returns = returns
   return next
 }
@@ -165,7 +169,9 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
       : mapPreservingIdentity(written.reexports, normalizeReexport)
   if (
     !("origins" in written) &&
+    !("originNames" in written) &&
     !("upstream" in written) &&
+    !("values" in written) &&
     source === written.source &&
     namespaceBinding === binding &&
     symbols === written.symbols &&
