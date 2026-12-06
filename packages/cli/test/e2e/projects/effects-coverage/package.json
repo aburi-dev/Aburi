@@ -2,13 +2,14 @@
   "name": "effects-coverage",
   "version": "0.0.0",
   "private": true,
-  "description": "Fixture project for Aburi integration tests. A NestJS-shaped orders service that writes through Prisma and Drizzle, calls a payments service over tRPC and publishes through the Nest event emitter, so every shipped effects plugin attributes something in it. Not a runnable app; the TypeScript is scanned as source, no install ever happens.",
+  "description": "Fixture project for Aburi integration tests. A NestJS-shaped orders service that writes through Prisma and Drizzle, calls a payments service over tRPC, publishes through the Nest event emitter and notifies a webhook over fetch and undici, so every shipped effects plugin attributes something in it. Not a runnable app; the TypeScript is scanned as source, no install ever happens.",
   "type": "commonjs",
   "dependencies": {
     "@nestjs/common": "^12.5.0",
     "@nestjs/event-emitter": "^12.0.3",
     "@prisma/client": "^7.10.1",
     "@trpc/client": "^11.28.2",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "undici": "^8.14.1"
   }
 }

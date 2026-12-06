@@ -80,7 +80,7 @@ interface EffectPlugin {
 ### 4.2 `CallCandidate` (from the language plugin)
 
 Normatively defined in [`lang-plugin.md`](./lang-plugin.md) §4.4. This document only references the same type.
-Summary: the 6 fields `{ target, line, argumentCount, inAwait, inNew, literalArgs }`, and three optional ones, `dynamicReceiver`, `receiverType` and `thisBinding`. `literalArgs` covers cases such as wanting to inspect the contents of an SQL string (non-literals are `null`). `receiverType` is the named type the receiver is declared with, when the language plugin can read one (§5.4).
+Summary: the 6 fields `{ target, line, argumentCount, inAwait, inNew, literalArgs }`, and optional ones the language plugin sets where it can read them: what the receiver is (`dynamicReceiver`, `receiverType`, `importedReceiver`, `receiverCall`, `thisBinding`), what binds the callee's leading name (`unboundHead`, `localHead`), and what a template or an object literal argument spells (`templateArgs`, `objectArgs`). `literalArgs` covers cases such as wanting to inspect the contents of an SQL string (non-literals are `null`), and `templateArgs` and `objectArgs` a request's URL and its options (§8.1). `receiverType` is the named type the receiver is declared with, when the language plugin can read one (§5.4).
 
 `target` is contract-guaranteed non-empty with no empty segments, and an `ImportEdge`'s `source`, `symbols` entries and `namespaceBinding` are non-empty too (lang-plugin.md §4.4, "Normalized-callee contract"). Effect plugins enforce that contract instead of coding around it, through the guards in `@aburi/plugin-registry/plugin-input`. Each throws a `PluginInputError` under its own code:
 
@@ -305,14 +305,30 @@ Writing a drop-only plugin is also possible (`provides.effects: []` but declarin
 | `@aburi/effects-drizzle` | `db.select().from(...)` / `db.insert(...)` | `db.read` / `db.write` |
 | `@aburi/effects-trpc` | `trpc.*.{query,mutate,subscribe}`, the React Query hooks, and the TanStack integration's `queryOptions` / `infiniteQueryOptions` / `mutationOptions` / `subscriptionOptions` | `network.rpc` |
 | `@aburi/effects-axios` | `axios.{get,post,put,patch,delete}` | `network.http` |
-| `@aburi/effects-fetch` | `fetch(...)` (global) | `network.http` |
+| `@aburi/effects-fetch` | `fetch(...)`, the same through `globalThis`, `window`, `self` or `global`, `undici`'s `fetch` / `request`, and the `node-fetch` and `cross-fetch` default exports (§8.1) | `network.http` |
 | `@aburi/effects-bullmq` | `queue.add(...)` / worker | `queue.publish` / `queue.consume` |
 | `@aburi/effects-redis` | `client.{get,set,del}` | `x-redis:read` / `x-redis:write` (core `state.*` is in-process only, so Redis is expressed via plugin extension) |
 | `@aburi/effects-pino` | `pino.*` / `child.*` | dropCallees only (logger exclusion) |
 | `@aburi/effects-winston` | `winston.*` | same as above |
 | `@aburi/effects-otel` | `tracer.*` / `metrics.*` / `span.*` | same as above |
 
-Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle` and `effects-trpc` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
+Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle`, `effects-trpc` and `effects-fetch` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
+
+### 8.1 `effects-fetch`
+
+`effects-fetch` classifies a request made through the Fetch API, or a client that copies it, as `network.http` at `high`:
+
+- the global `fetch(…)`, and `globalThis.fetch(…)`, `window.fetch(…)`, `self.fetch(…)` or `global.fetch(…)`, where nothing around the call declares the leading name (`unboundHead`, lang-plugin.md LP20n10): a parameter, a local or an import named `fetch` is not the runtime's;
+- `undici`'s `fetch` and `request`, `node-fetch`'s default export and `cross-fetch`'s default and `fetch`, through a named, default or namespace import, under any local name, and through a workspace module that re-exports them (`ImportEdge.origins`, lang-plugin.md §4.8).
+
+`new Request(…)` builds a request without sending it, and a call through a name nothing above places (a `fetch` parameter, `http.get`) is someone else's API, so both are left in `calls[]`. A workspace function that wraps `fetch` is classified at the `fetch` it calls, and reaches its callers as any effect does, propagated along the calls the resolver links (`effect-propagation.md`), so a route that calls `lib/http.ts`'s `post` carries the `network.http` of the request it makes.
+
+`derivedBy` is `effects-plugin:fetch:<METHOD>:<url>`, so a reader sees what was asked of whom:
+
+- `<url>` is the first argument when it is a string literal, or a template's text with each substitution read as `*` (`` `/api/invoices/${id}` `` → `/api/invoices/*`), cut to 120 code points plus `...` as a rule's text is (ir-schema.md §8.2), and `*` for any other value.
+- `<METHOD>` is the init's `method` when it is a literal, upper-cased. Left unstated, it is `GET`, the method the Fetch API and `undici.request` default to, unless the first argument may be a `Request`, which carries a method of its own: it may for `fetch` when the URL is no literal. It is `*` where the source does not say it: a `method` that is not a literal, or an init that is not an object literal or holds a spread (lang-plugin.md §4.4).
+
+`Effect.target` stays the callee, `fetch` or `request` as the call spells it, because it is the string `calls[]` records for the call the effect replaces (ir-schema.md §10). The method and the URL therefore ride in `derivedBy`, which neither the `logic` fingerprint (fingerprint.md §4.1) nor the diff's effect delta (diff-algorithm.md §5.2) reads: an edit to the URL or the method alone moves `syntax` and reports as an edit outside what `logic` reads, as an edit to a Prisma call's `where` does, while a request added, removed or sent through another function is an effect added or removed. The IR and `aburi explain` carry them for a reader, and for the cross-language HTTP matching `multi-language-id.md` describes.
 
 ## 9. Pattern-Matching Implementation Examples
 

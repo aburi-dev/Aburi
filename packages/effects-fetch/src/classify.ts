@@ -1,0 +1,50 @@
+import {
+  assertNonEmptySegments,
+  importBindingOf,
+  type PluginInputOrigin,
+} from "@aburi/plugin-registry/plugin-input"
+import type { CallCandidate, ClassifyContext, EffectClassification, ImportEdge } from "@aburi/types"
+import { FETCH_CLIENT_EXPORTS, type FetchFunction, GLOBAL_OBJECT_NAMES } from "./clients"
+import { EFFECTS_FETCH_DERIVED_BY_PREFIX, EFFECTS_FETCH_PLUGIN_NAME } from "./constants"
+import { describeRequest } from "./request"
+
+export function classifyFetchCall(
+  call: CallCandidate,
+  ctx: ClassifyContext,
+): EffectClassification | null {
+  const origin: PluginInputOrigin = { plugin: EFFECTS_FETCH_PLUGIN_NAME, filePath: ctx.file.path }
+  const { segments } = assertNonEmptySegments(call.target, origin)
+  if (call.inNew) return null
+  const fetchFunction = fetchFunctionOf(call, segments, ctx.file.imports, origin)
+  if (fetchFunction === null) return null
+  const { method, url } = describeRequest(fetchFunction, call)
+  return {
+    effectId: "network.http",
+    confidence: "high",
+    derivedBy: `${EFFECTS_FETCH_DERIVED_BY_PREFIX}:${method}:${url}`,
+  }
+}
+
+function fetchFunctionOf(
+  call: Pick<CallCandidate, "unboundHead">,
+  [head, ...members]: readonly [string, ...string[]],
+  imports: readonly ImportEdge[],
+  origin: PluginInputOrigin,
+): FetchFunction | null {
+  if (call.unboundHead === true) return isGlobalFetch(head, members) ? "fetch" : null
+  const bound = importBindingOf(imports, head, origin)
+  if (bound === null) return null
+  const namespace = bound.imported === "*"
+  const exported = namespace ? members[0] : bound.imported
+  if (exported === undefined || members.length !== (namespace ? 1 : 0)) return null
+  // A name a workspace barrel passes on keeps the package it ends at.
+  const module = namespace
+    ? bound.edge.source
+    : (bound.edge.origins?.get(exported) ?? bound.edge.source)
+  return FETCH_CLIENT_EXPORTS.get(module)?.get(exported) ?? null
+}
+
+function isGlobalFetch(head: string, members: readonly string[]): boolean {
+  if (members.length === 0) return head === "fetch"
+  return members.length === 1 && members[0] === "fetch" && GLOBAL_OBJECT_NAMES.has(head)
+}

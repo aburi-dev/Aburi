@@ -184,6 +184,19 @@ export interface CallCandidate {
   inNew: boolean
   /** Per-argument literal value, or null when the argument is not a literal. */
   literalArgs: (string | null)[]
+  /**
+   * Per argument, a template literal's text around its substitutions: `["/users/", "/posts"]` for
+   * `` `/users/${id}/posts` ``. Null for any other argument, a template with no substitution
+   * included, whose text `literalArgs` carries. Absent when no argument is such a template.
+   */
+  templateArgs?: (readonly string[] | null)[]
+  /**
+   * Per argument, an object literal's members by name: each member's literal value, as
+   * `literalArgs` spells one, or null where the value is not a literal. Null for any other argument,
+   * and for an object with a spread or a computed key, which can hold any member. Absent when no
+   * argument is such an object.
+   */
+  objectArgs?: (Readonly<Record<string, string | null>> | null)[]
   dynamicReceiver?: boolean
   /**
    * The named type the receiver is declared with, type arguments aside, e.g. `EventEmitter2`: for

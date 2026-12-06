@@ -54,3 +54,53 @@ describe("a call's arguments", () => {
     ])
   })
 })
+
+describe("a call's template and object arguments", () => {
+  it.each([
+    [
+      "a template's text around each substitution",
+      `get(\`/users/\${id}/posts\`, x)`,
+      [["/users/", "/posts"], null],
+    ],
+    ["a substitution at either end", `get(\`\${base}/v1/\${path}\`)`, [["", "/v1/", ""]]],
+    [
+      "an escape in a template, as the character it names",
+      `get(\`a${BACKSLASH}t\${b}\`)`,
+      [["a\t", ""]],
+    ],
+  ])("reads %s", async (_label, body, templateArgs) => {
+    expect(await callsIn(body)).toMatchObject([{ templateArgs }])
+  })
+
+  it.each([
+    [
+      "each member's literal value, or null for another value",
+      'fetch(url, { method: "POST", "cache": `no-store`, 0x1_0: true, body, headers: h, sign() {} })',
+      [
+        null,
+        { method: "POST", cache: "no-store", 16: "true", body: null, headers: null, sign: null },
+      ],
+    ],
+    [
+      "the last member of a name, and no member for the prototype",
+      'fetch(url, { method: "GET", __proto__: base, method: "PUT" })',
+      [null, { method: "PUT" }],
+    ],
+    ["a wrapped object", 'fetch(url, { method: "POST" } as const)', [null, { method: "POST" }]],
+    [
+      "nothing for an object a spread can add to",
+      "fetch(url, { ...init, method: 'POST' })",
+      undefined,
+    ],
+    ["nothing for an object with a computed key", "fetch(url, { [key]: 'POST' })", undefined],
+  ])("reads %s", async (_label, body, objectArgs) => {
+    const [call] = await callsIn(body)
+    expect(call?.objectArgs).toEqual(objectArgs)
+  })
+
+  it("leaves both readings out of a call with neither", async () => {
+    const [call] = await callsIn("doThing('users', `plain`, x)")
+    expect(call).not.toHaveProperty("templateArgs")
+    expect(call).not.toHaveProperty("objectArgs")
+  })
+})
