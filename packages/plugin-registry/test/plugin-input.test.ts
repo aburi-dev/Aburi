@@ -294,6 +294,32 @@ describe("packagePathOf", () => {
       "Client",
       { source: "ky", path: ["Client"] },
     ],
+    [
+      "a re-export that renames, under the name the package exports",
+      [
+        importEdge({
+          source: "./http",
+          symbols: ["http"],
+          origins: new Map([["http", "axios"]]),
+          originNames: new Map([["http", "default"]]),
+        }),
+      ],
+      "http.create",
+      { source: "axios", path: ["default", "create"] },
+    ],
+    [
+      "a re-export of the package whole, from the member read off it",
+      [
+        importEdge({
+          source: "./http",
+          symbols: ["ax"],
+          origins: new Map([["ax", "axios"]]),
+          originNames: new Map([["ax", "*"]]),
+        }),
+      ],
+      "ax.create",
+      { source: "axios", path: ["create"] },
+    ],
     ["a name no import binds", [], "http.create", null],
   ])("reads %s", (_case, imports, written, expected) => {
     expect(packagePathOf(imports, written, ORIGIN)).toEqual(expected)
@@ -360,6 +386,11 @@ describe("spelledArgument", () => {
       "a run of substitutions with no text between them as one *",
       makeCall({ target: "f", literalArgs: [null], templateArgs: [["", "", "?ids=", ""]] }),
       "*?ids=*",
+    ],
+    [
+      "a template spread over lines, its whitespace one space",
+      makeCall({ target: "f", literalArgs: [null], templateArgs: [["/a/\r\n    ", "/b"]] }),
+      "/a/ */b",
     ],
     ["nothing for another argument", makeCall({ target: "f", literalArgs: [null] }), null],
   ])("reads %s", (_case, call, expected) => {

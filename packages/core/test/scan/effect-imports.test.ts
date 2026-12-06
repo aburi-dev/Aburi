@@ -1,6 +1,7 @@
 import {
   importEdge,
   makeCall,
+  namespaceReexportEdge,
   reexportEdge,
   starReexportEdge,
   useScratchWorkspace,
@@ -264,14 +265,54 @@ describe("scan — what the modules a file imports from import, as an effect plu
     expect(upstreamOf(seen.imports.get(CONSUMER)).map(([, upstream]) => upstream)).toEqual([null])
   })
 
-  it("keeps the origin a re-export chain ends at on the edge", async () => {
-    const seen = await scanModules({
-      [CONSUMER]: consumerOf(named("./index.stub", "Client")),
-      "src/index.stub": { imports: [reexportEdge("@vendor/orm", "Client")] },
-    })
-    const [edge] = seen.imports.get(CONSUMER) ?? []
-    expect(edge?.origins).toEqual(new Map([["Client", "@vendor/orm"]]))
-  })
+  it.each<[string, StubModules, [string, string][], [string, string][] | undefined]>([
+    [
+      "under its own name",
+      {
+        [CONSUMER]: consumerOf(named("./index.stub", "Client")),
+        "src/index.stub": { imports: [reexportEdge("@vendor/orm", "Client")] },
+      },
+      [["Client", "@vendor/orm"]],
+      undefined,
+    ],
+    [
+      "under the name a re-export renames, as the package exports it",
+      {
+        [CONSUMER]: consumerOf(named("./index.stub", "fetch as get")),
+        "src/index.stub": { imports: [reexportEdge("@vendor/fetch", "default as fetch")] },
+      },
+      [["fetch", "@vendor/fetch"]],
+      [["fetch", "default"]],
+    ],
+    [
+      "under the name a re-export further up the chain renames",
+      {
+        [CONSUMER]: consumerOf(named("./index.stub", "client")),
+        "src/index.stub": { imports: [reexportEdge("./db.stub", "client")] },
+        "src/db.stub": { imports: [reexportEdge("@vendor/orm", "Client as client")] },
+      },
+      [["client", "@vendor/orm"]],
+      [["client", "Client"]],
+    ],
+    [
+      "as `*` for a package re-exported whole",
+      {
+        [CONSUMER]: consumerOf(named("./index.stub", "http")),
+        "src/index.stub": { imports: [namespaceReexportEdge("@vendor/http", "http")] },
+      },
+      [["http", "@vendor/http"]],
+      [["http", "*"]],
+    ],
+  ])(
+    "keeps on the edge the package a re-export chain ends at, %s",
+    async (_case, modules, origins, originNames) => {
+      const [edge] = (await scanModules(modules)).imports.get(CONSUMER) ?? []
+      expect(edge?.origins).toEqual(new Map(origins))
+      expect(edge?.originNames).toEqual(
+        originNames === undefined ? undefined : new Map(originNames),
+      )
+    },
+  )
 
   it("hands a framework plugin the file's own edges", async () => {
     const seen = await scanModules({

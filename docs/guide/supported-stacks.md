@@ -61,8 +61,8 @@ to it.
 | `@aburi/effects-drizzle` | `db.select` / `insert` / `update` / `delete`, on a CTE (`db.with(sq).select()`) too, `query.<table>.findMany`, `transaction`, `batch` | `db.read`, `db.write`, `db.transaction` |
 | `@aburi/effects-typeorm` | a `Repository`'s and an `EntityManager`'s `find*` / `save` / `update` / `delete` …, `transaction` on a data source or a manager, a query builder's `getMany` / `execute`, a query runner's transaction and a migration's schema changes, and an Active Record entity's `save` | `db.read`, `db.write`, `db.transaction`, `db.migration` |
 | `@aburi/effects-trpc` | tRPC client calls, the React Query hook surface and the TanStack React Query options (`queryOptions`, `mutationOptions`) | `network.rpc` |
-| `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, with the request's method and URL as evidence | `network.http` |
-| `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, with the request's method and URL as evidence | `network.http` |
+| `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
+| `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
 
 Aburi detects an effect at the call site, then carries it up the calls it

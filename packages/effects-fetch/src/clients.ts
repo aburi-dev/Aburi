@@ -1,6 +1,6 @@
 /**
- * `fetch` takes a `Request` as its first argument, which carries a method of its own; undici's
- * `request` takes only a URL.
+ * `fetch` may take a `Request` as its first argument, which carries a method of its own; undici's
+ * `request` takes a URL and options, or the options alone.
  */
 export type FetchFunction = "fetch" | "request"
 
@@ -12,7 +12,7 @@ export const GLOBAL_OBJECT_NAMES: ReadonlySet<string> = new Set([
   "global",
 ])
 
-/** Each package's fetch-compatible functions, by the name the package exports them under. */
+/** Each package's request functions, by the name the package exports them under. */
 export const FETCH_CLIENT_EXPORTS: ReadonlyMap<
   string,
   ReadonlyMap<string, FetchFunction>
