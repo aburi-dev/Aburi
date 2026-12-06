@@ -318,7 +318,7 @@ setting in CI.
 | `parseTimeoutMs` | `5000` | Per-file budget for parse, extract, and walk. |
 | `classifyTimeoutMs` | `50` | Per-call budget for an effects plugin. A call over it keeps its result and is listed in `stats.effectClassifyTimeouts`. |
 | `minParsedFileRatio` | *(unset)* | Smallest share of discovered files a scan may parse and still pass. |
-| `lsp` | off | Opt-in enrichment from a language server you install: column ranges and `this.` / `super.` call resolution. Turn it on with `enabled` (or `aburi scan --lsp`); `servers` is keyed by language plugin id: `"lsp": { "enabled": true, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` for `lang-typescript`. |
+| `lsp` | off | Opt-in enrichment from a language server you install: column ranges and `this.` / `super.` call resolution. Turn it on with `enabled` (or `aburi scan --lsp`); `servers` is keyed by language plugin id: `"lsp": { "enabled": true, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` for `lang-typescript`. `aburi init` writes that server with `enabled: false`. |
 
 The [JSON Schema](https://aburi.dev/schema/aburi.config.v1.json) is the
 authoritative definition — that URL is the one the `$schema` line points at, and it

@@ -177,6 +177,90 @@ describe("aburi init — the config it writes", () => {
   })
 })
 
+/** An empty file in `directory` that runs as `command`, spelled as this platform finds one. */
+async function writeCommand(directory: string, command: string, mode = 0o755): Promise<void> {
+  const name = process.platform === "win32" ? `${command}.cmd` : command
+  await writeFileAt(directory, name, "")
+  await chmod(resolve(directory, name), mode)
+}
+
+const TS_SERVER = "typescript-language-server"
+const LSP_OFF = { enabled: false, servers: { ts: { command: TS_SERVER, args: ["--stdio"] } } }
+
+describe("aburi init — the lsp block", () => {
+  const bin = () => resolve(workspace.root, "tools/bin")
+
+  async function init(...flags: string[]) {
+    const run = await runCliIn(workspace.root, ["init", ...flags], { PATH: bin() })
+    expect(run.code, run.stderr).toBe(EXIT.SUCCESS)
+    return {
+      stdout: run.stdout,
+      config: await writtenConfig(resolve(workspace.root, "aburi.json")),
+    }
+  }
+
+  it.each([
+    ["on PATH", () => writeCommand(bin(), TS_SERVER)],
+    [
+      "among the workspace's installed commands",
+      () => writeCommand(resolve(workspace.root, "node_modules/.bin"), TS_SERVER),
+    ],
+  ])("writes the TypeScript server off when it is found %s", async (_, install) => {
+    await pnpmWorkspace()
+    await mkdir(bin(), { recursive: true })
+    await install()
+
+    const { stdout, config } = await init("--with-suggestions")
+
+    expect(config.lsp).toEqual(LSP_OFF)
+    expect(stdout).toContain(`  lsp: off (ts: ${TS_SERVER}, found)\n`)
+    expect(stdout).not.toContain("lsp install:")
+  })
+
+  it.each([
+    ["names the server and TypeScript", {}, `${TS_SERVER} typescript`],
+    [
+      "names the server alone beside the TypeScript the workspace holds",
+      { "node_modules/typescript/package.json": '{"name":"typescript"}' },
+      TS_SERVER,
+    ],
+  ])(
+    "writes it off all the same when it is not found, and %s under --with-suggestions",
+    async (_, files, packages) => {
+      await pnpmWorkspace()
+      await mkdir(bin(), { recursive: true })
+      for (const [path, content] of Object.entries(files))
+        await workspace.writeSource(path, content)
+
+      const plain = await init()
+      const suggested = await init("--force", "--with-suggestions")
+
+      expect(plain.config.lsp).toEqual(LSP_OFF)
+      expect(plain.stdout).toContain(`  lsp: off (ts: ${TS_SERVER}, not found)\n`)
+      expect(plain.stdout).not.toContain("lsp install:")
+      expect(suggested.stdout).toContain(`  lsp install: pnpm add -D -w ${packages}\n`)
+    },
+  )
+
+  onPosixAsAUser("does not count a file named for the server that it may not run", async () => {
+    await pnpmWorkspace()
+    await writeCommand(bin(), TS_SERVER, 0o644)
+
+    expect((await init()).stdout).toContain(`  lsp: off (ts: ${TS_SERVER}, not found)\n`)
+  })
+
+  it("leaves the lsp block of a config already there as it was", async () => {
+    await pnpmWorkspace()
+    const existing = `${JSON.stringify({ lsp: { ...LSP_OFF, enabled: true } })}\n`
+    await workspace.writeSource("aburi.json", existing)
+
+    const { code } = await runCliIn(workspace.root, ["init"], { PATH: bin() })
+
+    expect(code).toBe(EXIT.INPUT_ERROR)
+    expect(await readFile(resolve(workspace.root, "aburi.json"), "utf8")).toBe(existing)
+  })
+})
+
 describe("aburi init — a config already there", () => {
   it("refuses to overwrite it without --force", async () => {
     await pnpmWorkspace()

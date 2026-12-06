@@ -96,7 +96,7 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 |---|---|
 | `--output <path>` | Output destination (default: `./aburi.json`) |
 | `--force` | Overwrite an existing file |
-| `--with-suggestions` | Name the plugins written for the detected languages, frameworks and effect libraries that the workspace has not installed, with the command that installs them (§4.6) |
+| `--with-suggestions` | Name the plugins written for the detected languages, frameworks and effect libraries that the workspace has not installed, with the command that installs them; and the command that installs a language server the `lsp` block names that was not found (§4.6) |
 | `--respect-gitignore` / `--no-respect-gitignore` | Whether the language census and the nx detector's search for `project.json` honour `.gitignore` (default: honour), as `config.respectGitignore` decides for `aburi scan`: whether a git-ignored file counts, a git-ignored `project.json` is a project, and a git-ignored directory either search cannot list may go unread. No config exists yet to override, so this is also the only way past a `.gitignore` that cannot be read |
 
 ### 4.3 Behavior
@@ -132,11 +132,17 @@ aburi init [--output <path>] [--force] [--with-suggestions]
   frameworks: nestjs
   effects: effects-prisma
   components: 3
+  lsp: off (ts: typescript-language-server, not found)
   suggested: @aburi/framework-nestjs, @aburi/effects-prisma
   install: pnpm add -D -w @aburi/framework-nestjs @aburi/effects-prisma
+  lsp install: pnpm add -D -w typescript-language-server typescript
 ```
 
-The `suggested:` and `install:` lines appear under `--with-suggestions` when it names anything. Warnings go to
+The `lsp:` line names each server the config's `lsp` block names, and whether `init` found its
+command ([`lsp-enrichment.md`](./lsp-enrichment.md) §12.4); the block is written with
+`enabled: false` either way. The `suggested:` and `install:` lines appear under `--with-suggestions` when it names anything,
+and `lsp install:` when a server was not found: it installs the server, and `typescript` too
+unless the workspace holds it, with the package manager command of the table below. Warnings go to
 stderr: a `--force` that replaced a file (`⚠ Overwrote /repo/aburi.json; the config that was there
 is gone.`), and a detected language or framework no first-party plugin covers.
 
@@ -1900,6 +1906,7 @@ a command's option, not a global one (§3).
 | CL89 | `aburi init --with-suggestions` with nothing installed, at a root holding `pnpm-workspace.yaml`; `pnpm-lock.yaml`; a Yarn 1 `yarn.lock` with and without `workspaces` in `package.json`; a later Yarn's `yarn.lock` with `workspaces`; `bun.lock`; `bun.lockb`; `package-lock.json`; no lockfile | `install:` reads `pnpm add -D -w`, `pnpm add -D`, `yarn add -D -W`, `yarn add -D`, `yarn add -D`, `bun add -d`, `bun add -d`, `npm install -D`, `npm install -D`, then the packages |
 | CL90 | `aburi init --with-suggestions` writing `aburi.json`, then `--output aburi.jsonc` | The first file parses as JSON, the command on stdout alone; the second opens with `// Suggested install: <command>` and loads as the config |
 | CL91 | `aburi init --with-suggestions` with `node_modules/@aburi/lang-typescript` a package the workspace can import, the same in a directory above the workspace root, one whose `exports` has no `.` entry, one whose `main` is not there; then an empty directory | Exit 0, the config written and no suggestion for it in each of the first four; one in the last |
+| CL97 | `aburi init` with `typescript-language-server` on `PATH`; in the workspace root's `node_modules/.bin`; nowhere, with and without `--with-suggestions`, and with `node_modules/typescript` installed; a file of that name without the execute permission on `PATH`; and an `aburi.json` already there that turns LSP on | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in each of the first four; stdout says `lsp: off (ts: typescript-language-server, found)` for the first two and `… not found` for the rest, and `lsp install: pnpm add -D -w typescript-language-server typescript` under `--with-suggestions` alone, without `typescript` when the workspace holds it; the existing config is left as it was, exit 2 |
 | CL92 | `aburi diff HEAD~1..HEAD --source-url 'https://example.test/blob/{commit}/{path}#L{line}'` over a file whose first function was removed and whose second, now on line 1, changed, run at the repository's top and from `src/`; `aburi diff --base <ir> --head <ir>` with that template, and with `{commit}` written as `main`, over a Symbol in `src/total.ts`, `src/a?b%.ts` and `src/my file (1).ts`, and under `--format json`; a template naming `{sha}`; one ending `#L{line`; one naming `{{path}}`; one naming no `{path}` | From either directory, the changed entry's **File** links `blob/<head commit>/src/a.ts#L1`, the removed one's `blob/<base commit>/src/a.ts#L1` and reads `(base)` after it; exit 2 naming `{commit}` and nothing written; the IR files' locations linked at `blob/main/src/total.ts#L3`, `blob/main/src/a%3Fb%25.ts#L3` and `blob/main/src/my%20file%20%281%29.ts#L3`; under `--format json`, `⚠ --source-url has no effect under --format json: …`; exit 2 naming `{sha}`; exit 2 on each stray brace; exit 2 asking for `{path}` |
 
 ## 18. Design Decisions

@@ -9,6 +9,7 @@ import {
   type UnresolvedDeclaration,
 } from "@aburi/core"
 import { CONFIG_SCHEMA_URL, type Config } from "@aburi/types"
+import { type CommandSearch, commandSearchOf, findCommand } from "../command-search"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import { pathKind } from "../fs-probe"
@@ -17,6 +18,8 @@ import {
   DEPENDENCY_TO_EFFECTS_PLUGIN,
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
+  type LanguageServer,
+  PLUGIN_TO_LANGUAGE_SERVER,
 } from "../plugin-catalog"
 import { installedPackage } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
@@ -30,6 +33,15 @@ export interface InitOptions {
   output?: string
   force?: boolean
   withSuggestions?: boolean
+  /** Where a language server's command is looked for (default: this process's `PATH`). */
+  commandSearch?: CommandSearch
+}
+
+/** A server the config's `lsp.servers` names, and whether a scan run here would find it. */
+export interface DetectedLanguageServer {
+  language: string
+  command: string
+  found: boolean
 }
 
 export interface InitReport {
@@ -44,6 +56,13 @@ export interface InitReport {
   suggestedPlugins: readonly string[]
   /** The command that installs `suggestedPlugins` at the workspace root, or `null` when it names none. */
   installCommand: string | null
+  /** The servers written under `lsp.servers`, which stays off whatever was found. */
+  languageServers: readonly DetectedLanguageServer[]
+  /**
+   * Under `withSuggestions`, the command that installs the servers that were not found, or `null`
+   * when every one was.
+   */
+  languageServerInstallCommand: string | null
   unmappedLanguages: readonly string[]
   unresolvedDeclarations: readonly UnresolvedDeclaration[]
   unnameableRoots: readonly UnnameableRoot[]
@@ -90,19 +109,31 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   }
 
   const effects = pluginRefsFor(new Set(dependencyNames), DEPENDENCY_TO_EFFECTS_PLUGIN)
+  const languages = pluginRefsFor(languageSet, LANGUAGE_TO_PLUGIN)
+  const yarnWorkspace = managers.managers.some((manager) => manager.tool === "yarn")
   const suggestions = options.withSuggestions
     ? uninstalledPackages(workspaceRoot, suggestPluginsFor(languageSet, frameworkSet, effects))
     : []
   const command =
     suggestions.length === 0
       ? null
-      : await installCommand(
-          workspaceRoot,
-          suggestions,
-          managers.managers.some((manager) => manager.tool === "yarn"),
-        )
+      : await installCommand(workspaceRoot, suggestions, yarnWorkspace)
+  const servers = serversFor(languages)
+  const detectedServers = await detectServers(
+    servers,
+    workspaceRoot,
+    options.commandSearch ?? commandSearchOf(process.env),
+  )
+  const serverPackages = options.withSuggestions
+    ? uninstalledPackages(
+        workspaceRoot,
+        servers.flatMap((server, index) =>
+          detectedServers[index]?.found === true ? [] : server.packages,
+        ),
+      )
+    : []
   const contents = renderConfig({
-    languages: pluginRefsFor(languageSet, LANGUAGE_TO_PLUGIN),
+    languages,
     frameworks: pluginRefsFor(frameworkSet, FRAMEWORK_TO_PLUGIN),
     effects,
     components: components.map((component) => ({
@@ -112,6 +143,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
       languages: [...component.languages].sort(),
       frameworks: [...(component.frameworks ?? [])].sort(),
     })),
+    servers,
     // JSON has no comments, and a `.json` file is read by more than Aburi.
     banner: command !== null && extname(outputPath).toLowerCase() === ".jsonc" ? command : null,
   })
@@ -128,6 +160,11 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     componentCount: components.length,
     suggestedPlugins: suggestions,
     installCommand: command,
+    languageServers: detectedServers,
+    languageServerInstallCommand:
+      serverPackages.length === 0
+        ? null
+        : await installCommand(workspaceRoot, serverPackages, yarnWorkspace),
     unmappedLanguages: unmappedIds(languageSet, LANGUAGE_TO_PLUGIN),
     unmappedFrameworks: unmappedIds(frameworkSet, FRAMEWORK_TO_PLUGIN),
     unresolvedDeclarations: managers.unresolved,
@@ -148,6 +185,32 @@ function pluginRefsFor(
     if (ref !== undefined) out.add(ref)
   }
   return [...out].sort()
+}
+
+function serversFor(languagePlugins: readonly string[]): LanguageServer[] {
+  return languagePlugins.flatMap((plugin) => {
+    const server = PLUGIN_TO_LANGUAGE_SERVER.get(plugin)
+    return server === undefined ? [] : [server]
+  })
+}
+
+/**
+ * A scan run through the package manager, as a dev dependency's bin is, also finds the commands
+ * the workspace root installs.
+ */
+async function detectServers(
+  servers: readonly LanguageServer[],
+  workspaceRoot: string,
+  search: CommandSearch,
+): Promise<DetectedLanguageServer[]> {
+  const installed = join(workspaceRoot, "node_modules", ".bin")
+  return Promise.all(
+    servers.map(async ({ language, command }) => ({
+      language,
+      command,
+      found: (await findCommand(command, search, [installed])) !== null,
+    })),
+  )
 }
 
 function suggestPluginsFor(
@@ -227,6 +290,7 @@ interface RenderedConfigInput {
     languages: readonly string[]
     frameworks: readonly string[]
   }[]
+  servers: readonly LanguageServer[]
   banner: string | null
 }
 
@@ -243,10 +307,22 @@ function renderConfig(input: RenderedConfigInput): string {
       languages: [...component.languages],
       frameworks: [...component.frameworks],
     })),
+    ...(input.servers.length === 0 ? {} : { lsp: lspBlock(input.servers) }),
   }
   const json = JSON.stringify(config, null, 2)
   if (input.banner === null) return `${json}\n`
   return `${json.replace("{\n", `{\n  // Suggested install: ${input.banner}\n`)}\n`
+}
+
+// Off whatever is installed: a scan that talks to a server stops being comparable with one that
+// does not, so turning it on is the project's decision.
+function lspBlock(servers: readonly LanguageServer[]): NonNullable<Config["lsp"]> {
+  return {
+    enabled: false,
+    servers: Object.fromEntries(
+      servers.map(({ language, command, args }) => [language, { command, args: [...args] }]),
+    ),
+  }
 }
 
 function detectionFailure(error: unknown): CliError {

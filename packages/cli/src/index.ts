@@ -9,6 +9,7 @@ export {
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "./artifact-paths"
+export type { CommandSearch } from "./command-search"
 export {
   classifyDiffError,
   type DiffOptions,
@@ -23,6 +24,7 @@ export {
   runExplain,
 } from "./commands/explain"
 export {
+  type DetectedLanguageServer,
   type InitOptions,
   type InitReport,
   runInit,

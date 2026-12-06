@@ -5,6 +5,28 @@ export const LANGUAGE_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["jsx", "lang-typescript"],
 ])
 
+/** A language server `aburi init` writes under `lsp.servers`, for the language plugin it serves. */
+export interface LanguageServer {
+  /** The plugin's language id, which keys `lsp.servers`. */
+  readonly language: string
+  readonly command: string
+  readonly args: readonly string[]
+  /** What installs the command, the language's own compiler included where the server needs it. */
+  readonly packages: readonly string[]
+}
+
+export const PLUGIN_TO_LANGUAGE_SERVER: ReadonlyMap<string, LanguageServer> = new Map([
+  [
+    "lang-typescript",
+    {
+      language: "ts",
+      command: "typescript-language-server",
+      args: ["--stdio"],
+      packages: ["typescript-language-server", "typescript"],
+    },
+  ],
+])
+
 export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["nestjs", "framework-nestjs"],
   ["nextjs", "framework-next"],

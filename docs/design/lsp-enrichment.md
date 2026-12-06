@@ -443,9 +443,9 @@ The warnings of LE29 and LE30 are returned with the scan rather than logged, so 
 
 ### 12.4 Autodetect
 
-> **Status**: not implemented. `aburi init` emits no `lsp` block; `lsp.servers` is written by hand.
+`aburi init` writes an `lsp` block naming the server of each language plugin it writes that has a known one — for `lang-typescript`, `"ts": { "command": "typescript-language-server", "args": ["--stdio"] }` — and probes for its `command`: in each directory of `PATH`, then in the workspace root's `node_modules/.bin`, which a scan run through the package manager has on its `PATH`. A file counts when it can be run: on Windows, the command with one of `PATHEXT`'s endings; elsewhere, a file with the execute permission. Regardless of what it detects, the emitted config sets `lsp.enabled: false`, and the server is written whether or not it was found, so that turning LSP on is one switch away. Users MUST flip the master switch consciously.
 
-`aburi init` autodetects a candidate `command` per configured language plugin by probing `PATH` (for TypeScript: `typescript-language-server`). Regardless of what it detects, the emitted config sets `lsp.enabled: false`. Users MUST flip the master switch consciously.
+The probe decides what `init` says, not what it writes ([`cli-spec.md`](./cli-spec.md) §4.6): `lsp: off (ts: typescript-language-server, found)` or `… not found`, and under `--with-suggestions`, for a server not found, the command that installs it at the workspace root (`typescript-language-server`, and `typescript` unless the workspace already holds it, since the server runs the workspace's own compiler).
 
 ## 13. CI Stance
 

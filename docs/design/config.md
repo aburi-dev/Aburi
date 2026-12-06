@@ -567,9 +567,15 @@ classifies, to the first-party plugin for it (§13).
   "components": [
     { "id": "billing", "name": "Billing", "roots": ["apps/billing"], "languages": ["ts"], "frameworks": [] },
     { "id": "shared",  "name": "Shared",  "roots": ["packages/shared"], "languages": ["ts"], "frameworks": [] }
-  ]
+  ],
+  "lsp": {
+    "enabled": false,
+    "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } }
+  }
 }
 ```
+
+`lsp` names the server of each language plugin written that has a known one, and stays off whether or not `init` found it installed ([`lsp-enrichment.md`](./lsp-enrichment.md) §12.4): turning LSP on is the project's decision, made once for every environment whose scans are compared.
 
 `init` fills in the language and framework plugin refs it has a mapping for, and `effects` from the dependencies the manifests at the workspace root and at each Component's roots declare, in any of `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`:
 
