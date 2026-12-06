@@ -14,6 +14,7 @@ import type {
   OpaqueAstNode,
   OwnerDecorator,
   OwnerSummary,
+  PackageReference,
   SourceFile,
   SymbolCandidate,
   VocabRegistry,
@@ -50,6 +51,8 @@ export interface ClassifyCallsInput {
   imports: readonly ImportEdge[]
   /** Calls of a method the workspace declares on the receiver's class: no plugin is asked. */
   memberCalls?: ReadonlySet<CallCandidate>
+  /** Calls of a member a workspace class inherits from a package's class, with that class. */
+  inherited?: ReadonlyMap<CallCandidate, PackageReference>
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
   classifyFailures: ClassifyFailure[]
@@ -66,6 +69,17 @@ export interface ClassifyFailure {
   line: number
   /** What the plugin threw, described. */
   message: string
+}
+
+// The scan's to write, so a language plugin's own is dropped.
+function withInheritance(
+  call: CallCandidate,
+  inheritedFrom: PackageReference | undefined,
+): CallCandidate {
+  if (inheritedFrom !== undefined) return { ...call, inheritedFrom }
+  if (!("inheritedFrom" in call)) return call
+  const { inheritedFrom: _written, ...rest } = call
+  return rest
 }
 
 function ownerDecorator(decorator: Decorator): OwnerDecorator {
@@ -110,7 +124,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
   }
 
   for (const produced of input.calls) {
-    const call = normalizeCallStrings(produced)
+    const call = withInheritance(normalizeCallStrings(produced), input.inherited?.get(produced))
     if (input.dropCFilter.shouldDropCall(call)) continue
 
     const ctx = {

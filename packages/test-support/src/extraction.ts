@@ -96,6 +96,7 @@ export function makeCandidate(
       ? {}
       : { instanceMembers: overrides.instanceMembers }),
     ...(overrides.valueType === undefined ? {} : { valueType: overrides.valueType }),
+    ...(overrides.valueCall === undefined ? {} : { valueCall: overrides.valueCall }),
     ...(overrides.returns === undefined ? {} : { returns: overrides.returns }),
   }
 }

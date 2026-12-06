@@ -10,6 +10,7 @@ import type {
 import {
   CALL_SITE_KEY_SEPARATOR,
   type ClassHeritages,
+  type DeclaredInterfaces,
   type DeclaredReceiverTypes,
   makeCallSiteKey,
   makeSymbolCallKey,
@@ -62,6 +63,12 @@ export interface ResolveCallGraphInput {
   /** By `makeSymbolCallKey`: each call whose leading name a scope nearer it than the module declares. */
   localHeads?: ReadonlySet<string>
   classHeritages?: ClassHeritages
+  declaredInterfaces?: DeclaredInterfaces
+  /**
+   * Whether a workspace path is a test file's. A class a test file declares implements nothing a
+   * call outside the test files reaches. Left out, no file is.
+   */
+  isTestFile?: (file: string) => boolean
   /** By variable Symbol id: the named type its module declares its value with. */
   valueTypes?: ValueTypes
   /** By function or variable Symbol id: what a call of it gives back, as its declaration says. */
@@ -111,7 +118,10 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
   const run: ResolutionRun = {
     table: buildSymbolTable(input.symbols, input.moduleFiles),
     classHeritages: input.classHeritages ?? new Map(),
+    declaredInterfaces: input.declaredInterfaces ?? new Map(),
     valueTypes: input.valueTypes ?? new Map(),
+    isTestFile: input.isTestFile ?? NO_TEST_FILE,
+    implementers: null,
     extensions: input.fileExtensions ?? DEFAULT_EXTENSIONS,
     relativeTargets: new Map(),
     specifierPaths: input.specifierPaths ?? new Map(),
@@ -226,6 +236,7 @@ const EMPTY_RECEIVER_HINTS: ReadonlyMap<string, ReceiverHint> = new Map()
 const EMPTY_DECLARED_RECEIVER_TYPES: DeclaredReceiverTypes = new Map()
 const EMPTY_RECEIVER_CALLS: ReceiverCalls = new Map()
 const EMPTY_RETURN_SOURCES: ReturnSources = new Map()
+const NO_TEST_FILE = (_file: string): boolean => false
 
 function assertReceiverHintKeys(hints: ReadonlyMap<string, ReceiverHint>): void {
   for (const key of hints.keys()) {

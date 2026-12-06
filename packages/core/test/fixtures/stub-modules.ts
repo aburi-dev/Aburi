@@ -27,6 +27,13 @@ export interface StubClass {
   readonly exported?: StubExport
 }
 
+/** An exported `const` declared with a type, or holding a call's result, as the module writes each. */
+export interface StubValue {
+  readonly name: string
+  readonly type?: string
+  readonly call?: string
+}
+
 /**
  * What a `.stub` file holds, as JSON: its import edges, the decorators and calls of the Symbol
  * named after the file, and the classes and other names it declares.
@@ -38,6 +45,7 @@ export interface StubModule {
   readonly classes?: readonly StubClass[]
   /** Names it declares and exports under their own, besides its classes. */
   readonly exports?: readonly string[]
+  readonly values?: readonly StubValue[]
 }
 
 export type StubModules = Readonly<Record<string, StubModule>>
@@ -112,6 +120,15 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
         ...(module.classes ?? []).flatMap((declared) => classCandidates(file, declared)),
         ...(module.exports ?? []).map((name) =>
           stubCandidate(name, { file, kind: "const", derivedBy: exportTokens("keyword") }),
+        ),
+        ...(module.values ?? []).map((value) =>
+          stubCandidate(value.name, {
+            file,
+            kind: "const",
+            derivedBy: exportTokens("keyword"),
+            ...(value.type === undefined ? {} : { valueType: value.type }),
+            ...(value.call === undefined ? {} : { valueCall: { target: value.call, line: 1 } }),
+          }),
         ),
       ]
     },
