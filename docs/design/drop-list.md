@@ -174,12 +174,12 @@ These appear in neither effects nor calls.
 
 ### 5.2 Plugin additions
 
-An effect plugin may add loggers that it recognizes to Category C. Examples:
-- `effects-pino`: `pino.*`, `child.*` (return value of logger.child)
-- `effects-winston`: `winston.*`, `createLogger().*`
-- `effects-otel`: `tracer.startSpan`, `span.setAttribute`, `metrics.counter`
+An effect plugin may add the loggers it recognizes to Category C, by callee prefix (`dropCallees`) or call by call (`dropsCall`, [`effect-plugin.md`](./effect-plugin.md) §7). A prefix names a spelling; `dropsCall` reads what the receiver is, so it drops a logger by the type it is declared with, the call that made it or the module it is imported from, whatever it is called. The first-party ones:
+- `effects-pino`: `pino(…)`, the loggers it and `logger.child(…)` make, in the file or imported from another module, and `nestjs-pino`'s `PinoLogger`
+- `effects-winston`: `winston.createLogger(…)` and the loggers it makes, the default logger, formats and transports
+- `effects-otel`: `trace.getTracer(…)`, the spans a tracer starts (`span.setAttribute`, `span.end`), `metrics.getMeter(…)` and its instruments (`counter.add`), `context` and `propagation`
 
-If these plugins are enabled in the config, the corresponding callees are excluded from extraction.
+If these plugins are enabled in the config, the corresponding calls are excluded from extraction.
 If not enabled, they remain as ordinary calls (i.e. an in-house logger keeps appearing in `calls[]` unless something is done).
 
 ### 5.3 Dropping trivial returns
@@ -313,12 +313,12 @@ Precedence when multiple drop rules / keep rules conflict. **Higher entries win*
 ```
 1. config.keep                          (forced keep)
 2. config.suppress                       (forced drop, but loses to keep)
-3. plugin drop rules (including an effect plugin's dropCallees)  (added to Category C/B)
+3. plugin drop rules (including an effect plugin's dropCallees and dropsCall)  (added to Category C/B)
 4. core drop rules                       (Category A/B/C standard set)
 5. default                               (no drop)
 ```
 
-When an effect plugin such as `@aburi/effects-pino` declares `dropCallees: ["pino"]`, it is treated as a **level 3** plugin drop rule. Individual entries can be kept via `config.keep: ["pino.audit"]` (level 1).
+When an effect plugin declares `dropCallees: ["appLog"]`, or its `dropsCall` answers `true` for a call, as `@aburi/effects-pino` does for `logger.info(…)` beside `const logger = pino()`, it is treated as a **level 3** plugin drop rule. Individual entries can be kept via `config.keep: ["appLog.audit"]` or `["logger.audit"]` (level 1): a call `keep` names is not handed to `dropsCall` at all.
 
 Concrete examples:
 - `console.log` is a core drop target (level 4) and `config.keep: ["console.log"]` is present → keep wins; it is retained
@@ -399,6 +399,7 @@ Properties the extraction pipeline must satisfy.
 | D3 | The same callee in both `config.keep` and `config.suppress` | keep wins |
 | D4 | A class decorated `@AcmeInternal()` with the §6.3 hint | `dropped: true`, `dropReason: "frameworkHints \"acme-framework\": @AcmeInternal"` |
 | D5 | The same class also carrying a boundary decorator | `dropped: false` |
+| D6 | `logger.info(x)` and `logger.audit(x)` beside `const logger = pino()`, with `effects-pino` loaded and `config.keep: ["logger.audit"]` | `logger.info` is excluded from extraction; `logger.audit` remains in calls |
 
 ### 8.5 Unit tests for the triviality determination
 

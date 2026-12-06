@@ -181,6 +181,7 @@ export {
   classifyWithTimeout,
   DEFAULT_CLASSIFY_TIMEOUT_MS,
   DEFAULT_PARSE_TIMEOUT_MS,
+  dropsCallWithTimeout,
   PARSE_TIMEOUT_MIN_MS,
   type ParseDeadline,
   type ParseTimeoutEvent,

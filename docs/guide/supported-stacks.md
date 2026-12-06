@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, BullMQ, Redis."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -66,6 +66,14 @@ to it.
 | `@aburi/effects-bullmq` | a `Queue`'s `add` / `addBulk` / `upsertJobScheduler` and a `FlowProducer`'s `add`, the queue and job names kept in the IR's `derivedBy`, and a `Worker` built with a processor | `queue.publish`, `queue.consume` |
 | `@aburi/effects-redis` | ioredis, node-redis and Upstash Redis commands, read or write as Redis's own command table flags each, one at a time or through a `multi()` or `pipeline()`, the command and its key kept in the IR's `derivedBy`, and Redis Pub/Sub | `x-redis:read`, `x-redis:write`, `event.publish`, `event.subscribe` |
 | `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
+| `@aburi/effects-pino` | `pino(...)`, the loggers it and `child(...)` make, `pino-http`, and `nestjs-pino`'s `PinoLogger` and `Logger` | nothing: the calls are dropped |
+| `@aburi/effects-winston` | `winston.createLogger(...)`, the loggers it and `winston.loggers` make, the default logger, formats and transports, and `nest-winston`'s `WinstonLogger` | nothing: the calls are dropped |
+| `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, and the tracers, spans, meters and instruments they hand out | nothing: the calls are dropped |
+
+The last three report nothing. A log line, a span or a counter is not what a
+reviewer reads a diff for, so they take each call into the library, and each
+call on a logger, span or meter it hands out, out of the report: a change that
+only adds logging leaves the method's calls as they were.
 
 Aburi detects an effect at the call site, then carries it up the calls it
 resolved: a method that calls a repository method that writes to the database
@@ -79,7 +87,10 @@ A TypeORM repository is recognised by the type it is injected as
 (`Repository<User>`), and so is a repository class of your own that extends it,
 a BullMQ queue by the `Queue` it is injected as or the module that
 constructs it, and a Redis client by the type it is declared with, the call that
-makes it (`createClient()`, `Redis.fromEnv()`) or the module that makes it. A `fetch` wrapper in `lib/http.ts` needs no such recognition: the request
+makes it (`createClient()`, `Redis.fromEnv()`) or the module that makes it. A
+logger, a tracer or a meter is recognised the same ways, and by its name (`logger`,
+`span`, `requestCounter`) in a file that imports the library or the module that
+makes it. A `fetch` wrapper in `lib/http.ts` needs no such recognition: the request
 it makes is its own `network.http`, which reaches each of its callers as a
 propagated effect. A Prisma client generated to `generated/prisma` is recognised as
 `@prisma/client` is; one generated elsewhere is named in

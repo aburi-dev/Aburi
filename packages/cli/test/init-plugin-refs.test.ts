@@ -4,10 +4,13 @@ import { BULLMQ_MODULES_LIST } from "@aburi/effects-bullmq"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_EXPORTS } from "@aburi/effects-fetch"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
+import { OTEL_MODULES_LIST } from "@aburi/effects-otel"
+import { PINO_MODULES_LIST } from "@aburi/effects-pino"
 import { PRISMA_CLIENT_MODULES_LIST } from "@aburi/effects-prisma"
 import { REDIS_MODULES_LIST } from "@aburi/effects-redis"
 import { TRPC_CLIENT_MODULES_LIST } from "@aburi/effects-trpc"
 import { TYPEORM_MODULES_LIST } from "@aburi/effects-typeorm"
+import { WINSTON_MODULES_LIST } from "@aburi/effects-winston"
 import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { runInit } from "../src"
@@ -90,6 +93,16 @@ describe("aburi init — the plugins it writes", () => {
     ["redis", "effects-redis"],
     ["@redis/client", "effects-redis"],
     ["@upstash/redis", "effects-redis"],
+    ["pino", "effects-pino"],
+    ["pino-http", "effects-pino"],
+    ["nestjs-pino", "effects-pino"],
+    ["winston", "effects-winston"],
+    ["logform", "effects-winston"],
+    ["winston-transport", "effects-winston"],
+    ["winston-daily-rotate-file", "effects-winston"],
+    ["nest-winston", "effects-winston"],
+    ["@opentelemetry/api", "effects-otel"],
+    ["@opentelemetry/api-logs", "effects-otel"],
   ])("writes the effects plugin for a dependency on %s, %s", async (dependency, plugin) => {
     const { report, config } = await initWithDependencies({ [dependency]: "^1.0.0" })
 
@@ -197,6 +210,9 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-typeorm", TYPEORM_MODULES_LIST],
     ["effects-bullmq", BULLMQ_MODULES_LIST],
     ["effects-redis", REDIS_MODULES_LIST],
+    ["effects-pino", PINO_MODULES_LIST],
+    ["effects-winston", WINSTON_MODULES_LIST],
+    ["effects-otel", OTEL_MODULES_LIST],
   ])("hold every package %s's import gate opens on", (plugin, modules) => {
     expect(modules.map((name) => [name, DEPENDENCY_TO_EFFECTS_PLUGIN.get(name)])).toEqual(
       modules.map((name) => [name, plugin]),

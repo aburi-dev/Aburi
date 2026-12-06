@@ -39,9 +39,56 @@ export function classifyWithTimeout(
   location: ClassifyWithTimeoutContext,
   options: ClassifyWithTimeoutOptions = {},
 ): EffectClassification | EffectDecline | null {
+  return timed(
+    plugin,
+    "classify",
+    "an EffectClassification, an EffectDecline or null",
+    () => plugin.classify(call, ctx),
+    call,
+    location,
+    options,
+  )
+}
+
+/** `false` for a plugin with no `dropsCall`. */
+export function dropsCallWithTimeout(
+  plugin: EffectPlugin,
+  call: CallCandidate,
+  ctx: ClassifyContext,
+  location: ClassifyWithTimeoutContext,
+  options: ClassifyWithTimeoutOptions = {},
+): boolean {
+  if (plugin.dropsCall === undefined) return false
+  const answer: unknown = timed(
+    plugin,
+    "dropsCall",
+    "a boolean",
+    () => plugin.dropsCall?.(call, ctx),
+    call,
+    location,
+    options,
+  )
+  if (typeof answer !== "boolean") {
+    throw new CoreError(
+      `Effect plugin "${plugin.manifest.name}" returned ${answer === null ? "null" : typeof answer} from dropsCall(), which must return a boolean.`,
+      { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
+    )
+  }
+  return answer
+}
+
+function timed<T>(
+  plugin: EffectPlugin,
+  method: string,
+  answers: string,
+  ask: () => T,
+  call: CallCandidate,
+  location: ClassifyWithTimeoutContext,
+  options: ClassifyWithTimeoutOptions,
+): T {
   const budget = clampTimeout(options.timeoutMs ?? DEFAULT_CLASSIFY_TIMEOUT_MS)
   const start = performance.now()
-  const result = plugin.classify(call, ctx)
+  const result = ask()
   const elapsed = performance.now() - start
 
   if (typeof result === "object" && result !== null && "then" in result) {
@@ -51,7 +98,7 @@ export function classifyWithTimeout(
       () => undefined,
     )
     throw new CoreError(
-      `Effect plugin "${plugin.manifest.name}" returned a Promise from classify(), which breaks its sync contract: classify() must return an EffectClassification, an EffectDecline or null.`,
+      `Effect plugin "${plugin.manifest.name}" returned a Promise from ${method}(), which breaks its sync contract: ${method}() must return ${answers}.`,
       { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
     )
   }

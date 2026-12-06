@@ -72,8 +72,9 @@ interface EffectPlugin {
   // effect classification (ideally implemented as a pure function)
   classify(call: CallCandidate, ctx: ClassifyContext): EffectClassification | EffectDecline | null
 
-  // optional: additions to drop-list category C (implemented by logger-oriented plugins only)
-  dropCallees?: string[]                     // identifier path prefixes (e.g. "pino", "winston")
+  // optional: additions to drop-list category C (implemented by logger-oriented plugins only, §7)
+  dropCallees?: string[]                     // identifier path prefixes (e.g. "myLogger", "metrics")
+  dropsCall?(call: CallCandidate, ctx: ClassifyContext): boolean   // per call, for a receiver a prefix cannot name
 
   // optional: true to be handed ImportEdge.values (§4.3)
   readsImportedValues?: boolean
@@ -208,7 +209,7 @@ A decline does not end the dispatch. A plugin lower in the order that does class
 
 ### 5.1.1 Budget for classify()
 
-The core times each plugin's `classify(call, ctx)` invocation against a **per-call budget**. Default 50ms.
+The core times each plugin's `classify(call, ctx)` invocation against a **per-call budget**. Default 50ms. A plugin's `dropsCall(call, ctx)` (§7) is timed against the same budget, and an overrun of it is recorded as one of `classify`'s is, under the plugin's name.
 
 - Override: `config.classifyTimeoutMs` (default `50`, min `10`, max `5000`)
   - For plugins containing an SQL parser, raising it to 200-500ms is realistic
@@ -297,11 +298,31 @@ A call_expression belongs to a single owning Symbol (nested anonymous functions 
 
 ## 7. Drop Additions by Logger-Oriented Plugins
 
-Providing `dropCallees: string[]` on the plugin object (§4.1; the manifest has no such field) adds the given callee prefixes to the core's drop-list category C ([`drop-list.md`](./drop-list.md) §5.2).
+A plugin adds calls to the core's drop-list category C ([`drop-list.md`](./drop-list.md) §5.2) in two ways, each on the plugin object (§4.1; the manifest has no such field):
 
-Example: if the `effects-pino` plugin declares `["pino", "child"]`, then `pino.info(...)` / `child.info(...)` are excluded from effects/calls.
+- `dropCallees: string[]`: callee prefixes, matched as `config.suppress` matches its entries, so `["myLogger"]` drops `myLogger.info(...)` and `myLogger(...)`. A prefix names a spelling: it fits an object the workspace calls by one name everywhere, and none of the names an instance is given.
+- `dropsCall(call, ctx): boolean`: asked of each call, with the `ClassifyContext` `classify` is handed, for a receiver a prefix cannot name: `log.info(...)` beside `const log = pino()`, `this.logger.warn(...)` beside a `logger` declared with winston's `Logger`, `span.end()`. `true` drops the call.
 
-Writing a drop-only plugin is also possible (`provides.effects: []` but declaring `dropCallees` only).
+The core asks after the prefixes and before any plugin's `classify`: for each call no prefix drops and `config.keep` does not keep, it asks every plugin that has a `dropsCall`, in config order, until one answers `true`. A call one of them drops is in neither `effects[]` nor `calls[]`, and no plugin is asked to classify it, whichever plugin is listed first: a drop is category C, which comes before classification (drop-list.md §7, level 3). A call of the workspace's own method (§5.4) is not asked about, as it is not classified: it calls the workspace's wrapper around a logger, and the edge to the wrapper is the caller's, while the calls inside the wrapper are each asked about. `config.keep` wins over both kinds, so `keep: ["logger.audit"]` keeps `logger.audit(...)` whatever a plugin would answer, and `dropsCall` is not asked about it.
+
+`dropsCall` is held to `classify`'s rules: it is synchronous and pure (EP2), it is timed against the same budget (§5.1.1), and an answer that is not a boolean, a Promise included, fails the run with `scan-plugin-misconfigured`, naming the plugin (EP19b).
+
+A drop-only plugin declares no effects (`provides.effects: []`) and answers `null` from `classify`. `effects-pino`, `effects-winston` and `effects-otel` are three (§8.6).
+
+### 7.1 Reading a library's calls
+
+`isLibraryCall` in `@aburi/plugin-registry/library-calls` answers whether a call is a library's, given a model of the library: its modules, the roles its objects play and what each member of a role gives back, and the names its objects go by. A call is the library's where its receiver is one of the library's objects, or where it calls a function a library module exports (`pino()`, `createLogger(…)`, `isSpanContextValid(…)`). The receiver is read as §8.5 reads a Redis client, and the first source that says anything about it decides:
+
+| receiver | read from |
+|---|---|
+| a type a library module exports, or a workspace class that inherits the member called from a library class: `this.logger.info(…)` beside `logger: PinoLogger`, `this.info(…)` in `class AuditLogger extends PinoLogger` | `receiverType`, through the import that binds it, then `inheritedFrom` (§4.3) |
+| a library module, or what a call into one gives back, through the members that give back another of its objects: `pino.destination(…)`, `trace.getTracer("api").startSpan(…)`, `log.warn(…)` beside `const log = pino().child({ module })` | the import that binds the chain's leading name to a library module, the module's own name for it (`ImportEdge.origins` and `originNames`) included, and `receiverCall` (lang-plugin.md LP20n9) |
+| what an imported name holds: `logger.info(…)` beside `import { logger } from "./lib/logger"`, where `lib/logger.ts` writes `export const logger = pino()`, and the objects its members give back | `ImportEdge.values` (§4.3) |
+| a name that says it is one of the library's objects, beside a method that object has, where nothing above places it: `span.setAttribute(…)` in the callback `startActiveSpan` hands its span, `this.logger.info(…)` beside an untyped field | the receiver's chain, where the file reaches the library, if only through a workspace module it imports another name from (`import { tracer } from "./tracing"`): §4.3's gate for the chain's leading name is not `null` |
+
+A member of an object is followed only where the model says what it gives back, so a chain leads through `tracer.startSpan(…)` to a span and through `logger.child(…)` to a logger, while `tracer.startActiveSpan(name, fn)`, `context.with(ctx, fn)` and `context.active().getValue(key)` give back the caller's value: `order.save()` beside `const order = tracer.startActiveSpan("checkout", () => newOrder())` is not the library's, though the call that made `order` is. Anything a library module exports is the library's, so a call of it or on it is the library's whether or not the model names it; a chain leads past it only through what the model says.
+
+A drop leaves no trace: a call wrongly dropped is in neither `effects[]` nor `calls[]`, where one wrongly classified is still in the Document. So a name alone places a receiver only beside a method of the object it names (`span.end()`, never `span.add(…)`), never through a computed member (`dynamicReceiver`) or in a `new` expression, and never where a type, a call or an imported value says what the receiver is: `this.logger.info(…)` beside `logger: Logger` from `@nestjs/common` stays in `calls[]` in a file that imports pino, as `this.cache.add(key)` does in one that imports winston.
 
 ## 8. Official Effect Plugins
 
@@ -316,11 +337,11 @@ Writing a drop-only plugin is also possible (`provides.effects: []` but declarin
 | `@aburi/effects-fetch` | `fetch(...)`, the same through `globalThis`, `window`, `self` or `global`, `undici`'s `fetch` / `request`, and the `node-fetch` and `cross-fetch` default exports (§8.1) | `network.http` |
 | `@aburi/effects-bullmq` | a `Queue`'s `add` / `addBulk` / `upsertJobScheduler` and a `FlowProducer`'s `add` / `addBulk`, typed, constructed or injected (`@InjectQueue`), and `new Worker(name, processor)` (§8.4) | `queue.publish` / `queue.consume` |
 | `@aburi/effects-redis` | an ioredis, node-redis or Upstash client's commands, one at a time or through `multi()` / `pipeline()`, typed, constructed, made by `createClient()` or imported, and its Pub/Sub (§8.5) | `x-redis:read` / `x-redis:write` (core `state.*` is in-process only, so Redis is expressed via plugin extension), `event.publish` / `event.subscribe` |
-| `@aburi/effects-pino` | `pino.*` / `child.*` | dropCallees only (logger exclusion) |
-| `@aburi/effects-winston` | `winston.*` | same as above |
-| `@aburi/effects-otel` | `tracer.*` / `metrics.*` / `span.*` | same as above |
+| `@aburi/effects-pino` | `pino(…)`, a logger it makes and its `child(…)` loggers, in the file or imported from another module, and `nestjs-pino`'s `PinoLogger` (§8.6) | none: drops the calls (§7) |
+| `@aburi/effects-winston` | `winston.createLogger(…)`, the loggers it and `winston.loggers` make, the default logger, formats and transports, and `nest-winston`'s logger (§8.6) | none: drops the calls (§7) |
+| `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation`, `diag` and `logs`, and the tracers, spans, meters and instruments they hand out (§8.6) | none: drops the calls (§7) |
 
-Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle`, `effects-typeorm`, `effects-trpc`, `effects-fetch`, `effects-axios`, `effects-bullmq` and `effects-redis` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
+Implementation details of each plugin live in their respective READMEs. Every plugin in the table is implemented.
 
 ### 8.1 `effects-fetch`
 
@@ -433,6 +454,20 @@ Two calls are the library's yet say nothing of what they do, and are declined (�
 `derivedBy` is `effects-plugin:redis:<command>:<key>`: the command as Redis spells it, lower case, a subcommand after its container and a `|` (`xgroup|create`), and the key as §8.1 spells a URL, a literal's value or a template's text (`` `session:${id}` `` → `session:*`), `*` where the call spells none or passes several. A key is the argument Redis's key specification places, read where the command's first key is its first argument: the first argument of a command that takes one key, and the one argument of `DEL`, `EXISTS`, `MGET` and the commands each of whose arguments is a key, the first of `MSET`'s one pair, and the first of a blocking pop's one key before its timeout, so `del("a", "b")` and `rename(from, to)` are `*`. Pub/Sub spells its channel instead, `*` for several (`subscribe("a", "b")`). The key goes last because a Redis key is conventionally `:`-separated. `Effect.target` is the callee (`this.redis.hgetall`), as for every plugin (ir-schema.md §9).
 
 The Redis Stack modules' commands (`JSON.*`, `FT.*`, `TS.*`, …) and the custom commands ioredis's `defineCommand` adds are not in the table, so a call of one is `null`, through `call("JSON.SET", …)` too.
+
+### 8.6 `effects-pino`, `effects-winston` and `effects-otel`
+
+The three drop-only plugins (§7) drop every call into a logging or tracing library: a call of a function its modules export, and a call on an object it hands out, each read as §7.1 reads one. They classify nothing, so what a logger writes, and where, never reaches `effects[]`; they keep the calls out of `calls[]`, the explain view and the `external` bucket, where a reviewer would otherwise read past them.
+
+| plugin | modules | what a chain is followed through | names |
+|---|---|---|---|
+| `effects-pino` | `pino`, `pino-http`, `nestjs-pino` | pino's function, which is the module itself (`require("pino")`, its default, `pino.pino`), the logger it makes and the loggers `child(…)` makes, the destinations `destination`, `transport` and `multistream` make, `pino-http`'s middleware and its `logger`, and `nestjs-pino`'s `PinoLogger`, `Logger` and `NativeLogger`, with the pino logger `PinoLogger` holds (`logger`, `PinoLogger.root`) | a last word `logger` or `log` (`logger`, `auditLog`), with a level method (`trace` … `fatal`, `silent`), `child`, `isLevelEnabled`, `bindings` or `setBindings` |
+| `effects-winston` | `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston` | winston's module, which holds its default logger, the loggers `createLogger`, `child` and a `Container`'s `add` and `get` give back (`winston.loggers`, `new Container()`), the logger a level method, `log`, `add`, `remove`, `clear`, `close` and `profile` give back, a logger's `exceptions` and `rejections` handlers, the profiler `startTimer` gives back, the formats `format` and its functions make (`logform`'s module), the transports (`winston-transport`'s and `winston-daily-rotate-file`'s modules), and `nest-winston`'s `WinstonLogger`, the logger `WinstonModule.createLogger` makes, and the winston logger `getWinstonLogger` gives back | a last word `logger` or `log`, with a level method (npm's, cli's and syslog's), `log`, `child`, `profile`, `startTimer`, `isLevelEnabled` or an `is…Enabled` |
+| `effects-otel` | `@opentelemetry/api`, `@opentelemetry/api-logs` | the APIs the module holds (`trace`, `metrics`, `context`, `propagation`, `diag`, `logs`, and its default, which holds them), a tracer (`getTracer`, a provider's too), a span (`startSpan`, `getActiveSpan`, `getSpan`, `wrapSpanContext`, and each span setter, which gives the span back), a meter (`getMeter`) and the instruments it creates, a context (`active`, `setValue`, `deleteValue`, `extract`, `setSpan`, `setBaggage`), a baggage, a trace state, a component logger (`diag.createComponentLogger`) and a logs API logger (`getLogger`) | a last word `span`, `tracer`, `meter`, `counter`, `histogram` or `gauge` (`rootSpan`, `requestCounter`), with a method of what it names: a span's (`setAttribute`, `addEvent`, `setStatus`, `recordException`, `end`, …), a tracer's (`startSpan`, `startActiveSpan`), a meter's (`createCounter`, …), and an instrument's (`add`, `record`, `addCallback`, `removeCallback`) |
+
+`logger.info({ orderId }, "placed")` beside `import { logger } from "./lib/logger"`, where `lib/logger.ts` writes `export const logger = pino()`, is dropped, and so are `log.warn(…)` beside `const log = logger.child({ module: "billing" })`, `this.logger.error(…)` beside `constructor(private readonly logger: PinoLogger)`, `this.logger.info(…)` beside `@Inject(WINSTON_MODULE_PROVIDER) private readonly logger: Logger` with winston's `Logger`, and `span.setAttribute("order.id", id)` and `span.end()` in `tracer.startActiveSpan("checkout", async (span) => { … })`, along with `startActiveSpan` itself, in a file that imports only `tracer`, from `./tracing`. The calls inside that callback that are not the span's are the enclosing Symbol's as before (ir-schema.md §3.3).
+
+A logger a framework hands out is placed by its name alone, where the file reaches the library: Fastify's `request.log` and `app.log` and `pino-http`'s `req.log` stay in `calls[]` in a file that reaches no pino module, and NestJS's own `Logger` and `LoggerService`, including `nest-winston`'s `WINSTON_MODULE_NEST_PROVIDER` injected as a `LoggerService`, stay in it in every file, their type saying they are not the library's. A logger a workspace function gives back is not placed (`getLogger().info(…)`), since the plugin is handed that call's target and line, not the return type its declaration names, and neither is a function taken out of the library's object (`const { combine, timestamp } = format`), since it is handed the name the call is written with. A value a module makes from a constant of its own and exports is placed by its name alone: `export const placed = meter.createCounter("p")` beside `const meter = metrics.getMeter("orders")` hands a file that imports `placed` no value for it, so `placed.add(1)` stays in `calls[]` and `placedCounter.add(1)` does not. `config.suppress` drops those by their spelling (drop-list.md §6.1).
 
 ## 9. Pattern-Matching Implementation Examples
 
@@ -619,7 +654,7 @@ export const plugin: EffectPlugin = {
 | EP5 | classify returns null | the call stays in `Symbol.calls[]` |
 | EP6 | classify returns an EffectClassification | the call moves to `Symbol.effects[]` and does not stay in `Symbol.calls[]` |
 | EP7 | plugin declaring `dropCallees` | matching callees are excluded from effects/calls, same as drop-list §5.2 |
-| EP8 | logger-only plugin with `effects: []` and `dropCallees: ["pino"]` | classify keeps returning null, but pino.* is dropped |
+| EP8 | logger-only plugin with `effects: []` and `dropCallees: ["appLog"]` | classify keeps returning null, but appLog.* is dropped |
 | EP9 | returning any id under `effectPrefixes: ["x-stripe"]` | OK (no individual declaration needed) |
 | EP10 | classify returns `confidence: 'low'` | Symbol.effects[].confidence = "low" goes into the IR as-is |
 | EP11 | a call matching a plugin's shared-vocabulary shape on a receiver the plugin cannot identify (§5.4) | the effect is still recorded, at `confidence: "medium"` — not `high`, and not dropped |
@@ -639,6 +674,13 @@ export const plugin: EffectPlugin = {
 | EP16 | with `effects-fetch`: undici's `fetch` and `request` under an alias, through a namespace import and through a default import's member; `const fetch = require("node-fetch")` and `import f = require("cross-fetch")` called whole; a workspace module's `export { fetch } from "undici"`, `export { request as send } from "undici"`, `export { default as nodeFetch } from "node-fetch"` and `export * as client from "undici"`, imported by name; the same module imported whole and called as `http.fetch(u)` | each a `network.http` at `high`, `send` read as undici's `request`; the namespace call stays in `calls[]` |
 | EP17 | with `effects-fetch`: `fetch("/a")`, `` fetch(`/a/${x}${y}/b`) ``, `fetch("/a", { method: "post" })`, `fetch("/a", { method: "patch" })`, `fetch(req)`, `fetch(req, { body })`, `fetch("/a", init)`; undici's `request("/a")`, `request("/a", { body })`, `request("/a", { path: "/b" })`, `request({ origin: "https://x", path: "/a", method: "POST" })` and `request(options)` | `derivedBy` `effects-plugin:fetch:` followed by `GET:/a`, `GET:/a/*/b`, `POST:/a`, `patch:/a`, `*:*`, `*:*`, `*:/a`; then `GET:/a`, `PUT:/a`, `GET:*`, `POST:https://x/a` and `*:*` |
 | EP18 | with `effects-fetch`: an edit to a `fetch` statement's URL alone, or its method alone; the same call moved from `fetch` to `globalThis.fetch` | the Symbol is `changed` with `syntax` moved and `logic` not, and no effect added or removed; the second adds a `globalThis.fetch` effect and removes the `fetch` one |
+| EP19 | a plugin whose `dropsCall` answers `true` for `log.info(x)` and `false` for `orders.save(x)`, listed after a plugin that classifies both (§7) | `log.info` is in neither `effects[]` nor `calls[]`, and no plugin is asked to classify it; `orders.save` is classified. With `config.keep: ["log.info"]`, no `dropsCall` is asked about `log.info`, which is classified as any call is |
+| EP19a | `this.logger.info(x)` beside `logger: AppLogger`, where the workspace's `AppLogger` declares `info`; the same beside `class AppLogger extends PinoLogger {}` | no `dropsCall` is asked about the first, which stays in `calls[]`; the second is asked, its `inheritedFrom` naming `PinoLogger` |
+| EP19b | `dropsCall` returns a Promise, or a value that is not a boolean | the run fails with `scan-plugin-misconfigured`, naming the plugin |
+| EP19c | `dropsCall` returns after running past `classifyTimeoutMs` | its answer is used, and the overrun is one `stats.effectClassifyTimeouts` entry |
+| EP20 | with `effects-pino` (§8.6): `pino()`, `pino.destination(…)`, `logger.info(…)` and `logger.child({ m }).warn(…)` beside `const logger = pino()`; `logger.error(…)` beside `import { logger } from "./logger"`, where `./logger` writes `export const logger = pino()`; `this.logger.info(…)` beside `logger: PinoLogger` from `nestjs-pino`, and beside `logger: Logger` from `@nestjs/common`; `logger.audit(…)` beside the first under `keep: ["logger.audit"]` | every call is dropped but the `@nestjs/common` one and the kept one, which stay in `calls[]` |
+| EP21 | with `effects-winston` (§8.6): `winston.createLogger(…)`, `logger.info(…)` beside `const logger = winston.createLogger(…)`, `winston.loggers.get("audit").warn(…)`, `new winston.transports.Console()`, `format.combine(format.json())`, `timer.done(…)` beside `const timer = logger.startTimer()`; `this.cache.add(key)` in the same file | every call is dropped but `this.cache.add`, which no type, call or name places |
+| EP22 | with `effects-otel` (§8.6): `trace.getTracer("a").startSpan("x")`, `span.setAttribute(…)` and `span.end()` in the callback `tracer.startActiveSpan("x", (span) => …)` hands its span, `counter.add(1)` beside `const counter = meter.createCounter("c")`, `context.with(ctx, run)`; `order.save()` beside `const order = tracer.startActiveSpan("x", () => newOrder())`, and `span.add(x)` | every call is dropped but `order.save` and `span.add`, which stay in `calls[]` |
 
 ## 11. Design Decisions
 

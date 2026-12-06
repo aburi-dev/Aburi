@@ -126,6 +126,45 @@ this package still puts `ajv` and `jsonc-parser` in the dependency tree. That wa
 the accepted trade for not publishing a separate package for a module of guards
 and readers.
 
+## A library's calls (`@aburi/plugin-registry/library-calls`)
+
+`isLibraryCall` answers whether a call is a library's: a call of a function one
+of its modules exports, or a call on one of the objects it hands out. It reads
+the receiver from what the source says it is, the type a package declares it
+with, the call that made it or what an imported name holds, and falls back to
+its name only where none of them says anything, in a file that imports the
+library. A plugin hands it a model of the library: the role each module plays,
+what each member of a role holds or gives back, and the names a receiver goes
+by. A drop-only plugin's `dropsCall` is one call:
+
+```ts
+import { isLibraryCall, type LibraryModel } from "@aburi/plugin-registry/library-calls"
+
+type Role = "api" | "trace" | "tracer" | "span"
+
+const OTEL: LibraryModel<Role> = {
+  module: (source) => (source === "@opentelemetry/api" ? "api" : null),
+  members: {
+    api: { trace: "trace" },
+    trace: { getTracer: "tracer", getActiveSpan: "span" },
+    // `null`: a member whose call gives back the caller's value, not the library's.
+    tracer: { startSpan: "span", startActiveSpan: null },
+    span: { setAttribute: "span", end: null },
+  },
+  named: (name) => (name === "span" ? "span" : null),
+}
+
+dropsCall(call, ctx) {
+  return isLibraryCall(call, ctx.file.imports, { plugin: "effects-mytool", filePath: ctx.file.path }, OTEL)
+}
+```
+
+A member the model does not list leads nowhere, so a chain through it is not
+the library's; a name a module exports and the model does not list is still the
+library's, with nothing to follow. [`effect-plugin.md`
+§7.1](../../docs/design/effect-plugin.md) has the reading. Like
+`/plugin-input`, it is a separate chunk that does not compile the plugin schema.
+
 ## Key scan (`@aburi/plugin-registry/repeated-keys`)
 
 `jsonc-parser` keeps the last of two equal keys in one object and says nothing,

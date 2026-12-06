@@ -14,7 +14,7 @@ import type { WorkspacePackage } from "../component-manifest"
 import { CoreError, REPORT_BUG } from "../errors"
 import { buildComponentPlacement, buildPackagePlacement } from "./attribute"
 import type { DiscoveredFile } from "./discover"
-import { buildDropCFilter } from "./drop-c"
+import { scanDropCFilter } from "./drop-c"
 import { type ExtractionEvent, eventLogger } from "./extraction-events"
 import { describeThrown, errorCode, isPluginSetFault, isVanishedFile } from "./faults"
 import { ImportOrigins } from "./import-origins"
@@ -75,11 +75,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
   const router = buildLanguageRouter(plugins.languages)
   const place = buildComponentPlacement(job.components)
   const packageOf = buildPackagePlacement(job.packages)
-  const dropCFilter = buildDropCFilter({
-    pluginDropCallees: plugins.effects.flatMap((effect) => effect.dropCallees ?? []),
-    ...(job.config.suppress === undefined ? {} : { suppress: job.config.suppress }),
-    ...(job.config.keep === undefined ? {} : { keep: job.config.keep }),
-  })
+  const dropCFilter = scanDropCFilter(job.config, plugins.effects)
   const strictVocab = isStrict(job.config)
 
   let events: ExtractionEvent[] = []

@@ -35,6 +35,7 @@ import {
   type ClassifyTimeoutEvent,
   type ClassifyWithTimeoutOptions,
   classifyWithTimeout,
+  dropsCallWithTimeout,
 } from "./timeout"
 import type { VocabCheck } from "./vocab"
 
@@ -110,9 +111,18 @@ export function classifyCalls(input: ClassifyCallsInput): {
     component: input.component,
   }
 
+  const timeoutOptions: ClassifyWithTimeoutOptions = {
+    onTimeout: (event) => {
+      input.timeoutEvents.push(event)
+    },
+  }
+  if (input.classifyTimeoutMs !== undefined) timeoutOptions.timeoutMs = input.classifyTimeoutMs
+  const location = { symbolId: input.candidate.id, file: input.file.path }
+
   for (const produced of input.calls) {
     const call = withInheritance(normalizeCallStrings(produced), input.inherited?.get(produced))
-    if (input.dropCFilter.shouldDropCall(call)) continue
+    const kept = input.dropCFilter.keeps(call)
+    if (!kept && input.dropCFilter.prefixDrops(call)) continue
 
     const ctx = {
       owner,
@@ -122,23 +132,18 @@ export function classifyCalls(input: ClassifyCallsInput): {
       config: input.config,
     }
 
+    const asked = input.memberCalls?.has(produced) === true ? [] : input.effects
+    if (
+      !kept &&
+      asked.some((effect) => dropsCallWithTimeout(effect, call, ctx, location, timeoutOptions))
+    ) {
+      continue
+    }
+
     let classified = false
     const declines: DeclinedCall[] = []
-    const asked = input.memberCalls?.has(produced) === true ? [] : input.effects
     for (const effect of asked) {
-      const timeoutOptions: ClassifyWithTimeoutOptions = {
-        onTimeout: (event) => {
-          input.timeoutEvents.push(event)
-        },
-      }
-      if (input.classifyTimeoutMs !== undefined) timeoutOptions.timeoutMs = input.classifyTimeoutMs
-      const result = classifyWithTimeout(
-        effect,
-        call,
-        ctx,
-        { symbolId: input.candidate.id, file: input.file.path },
-        timeoutOptions,
-      )
+      const result = classifyWithTimeout(effect, call, ctx, location, timeoutOptions)
       if (result === null) continue
       if (isDecline(result, effect)) {
         declines.push({

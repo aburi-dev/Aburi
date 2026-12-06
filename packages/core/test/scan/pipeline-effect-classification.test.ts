@@ -5,6 +5,7 @@ import type {
   Decorator,
   EffectClassification,
   EffectDecline,
+  EffectPlugin,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { makeCallSiteKey, makeSymbolCallKey } from "../../src/call-site"
@@ -233,6 +234,99 @@ describe("runFilePipeline — effect classification", () => {
         expect(error.message).toContain("both `effectId` and `declined`")
       },
     )
+  })
+
+  describe("a call a plugin's dropsCall drops", () => {
+    const CLASSIFIED: EffectClassification = {
+      effectId: "db.write",
+      confidence: "high",
+      derivedBy: "effects-sure:write",
+    }
+
+    function dropping(name: string, dropped: (call: CallCandidate) => unknown): EffectPlugin {
+      return { ...stubEffectsPlugin(name, () => null), dropsCall: dropped as never }
+    }
+
+    it("is left out of effects and calls, and no plugin is asked to classify it, whatever the order", async () => {
+      const classified: string[] = []
+      const result = await extractOneSymbol({
+        effects: [
+          stubEffectsPlugin("effects-sure", (call) => {
+            classified.push(call.target)
+            return CLASSIFIED
+          }),
+          dropping("effects-logs", (call) => call.target === "log.info"),
+        ],
+        body: bodyCalling(
+          makeCall({ target: "log.info", line: 3 }),
+          makeCall({ target: "orders.save", line: 4 }),
+        ),
+      })
+
+      expect(result.symbols[0]?.effects.map((effect) => effect.target)).toEqual(["orders.save"])
+      expect(result.symbols[0]?.calls).toEqual([])
+      expect(classified).toEqual(["orders.save"])
+    })
+
+    it("is kept where config.keep names it, and no dropsCall is asked about it", async () => {
+      const askedToDrop: string[] = []
+      const result = await extractOneSymbol({
+        config: { keep: ["log.audit"] },
+        effects: [
+          dropping("effects-logs", (call) => {
+            askedToDrop.push(call.target)
+            return true
+          }),
+        ],
+        body: bodyCalling(
+          makeCall({ target: "log.audit", line: 3 }),
+          makeCall({ target: "log.info", line: 4 }),
+        ),
+      })
+
+      expect(result.symbols[0]?.calls.map((call) => call.target)).toEqual(["log.audit"])
+      expect(askedToDrop).toEqual(["log.info"])
+    })
+
+    it("is asked of a call no prefix drops, after each plugin's dropsCall before it says false", async () => {
+      const asked: string[] = []
+      await extractOneSymbol({
+        config: { suppress: ["metrics"] },
+        effects: [
+          dropping("effects-first", (call) => {
+            asked.push(`first ${call.target}`)
+            return call.target === "log.info"
+          }),
+          dropping("effects-second", (call) => {
+            asked.push(`second ${call.target}`)
+            return false
+          }),
+        ],
+        body: bodyCalling(
+          makeCall({ target: "console.log" }),
+          makeCall({ target: "metrics.count" }),
+          makeCall({ target: "log.info" }),
+          makeCall({ target: "orders.save" }),
+        ),
+      })
+
+      expect(asked).toEqual(["first log.info", "first orders.save", "second orders.save"])
+    })
+
+    it.each([
+      ["a Promise", () => Promise.resolve(true), "sync contract"],
+      ["a value that is not a boolean", () => "yes", "must return a boolean"],
+      ["nothing", () => undefined, "must return a boolean"],
+    ])("ends the run for %s, a fault in the plugin", async (_label, answer, message) => {
+      const error = await errorFrom(CoreError, () =>
+        extractOneSymbol({
+          effects: [dropping("effects-loose", answer)],
+          body: bodyCalling(makeCall({ target: "log.info" })),
+        }),
+      )
+      expect(error).toMatchObject({ code: "scan-plugin-misconfigured", value: "effects-loose" })
+      expect(error.message).toContain(message)
+    })
   })
 
   it("keys each call's this binding by its call site, once for each side one key is written on", async () => {
