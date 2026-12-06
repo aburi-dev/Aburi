@@ -30,6 +30,7 @@ export function summariseScans(runs, options = {}) {
     }
   }
   const wallMsSamples = runs.map((entry) => entry.measurement.wallMs)
+  const peakRssKbSamples = runs.map((entry) => entry.measurement.maxRssKb)
   const hashes = runs.map((entry) => entry.hash)
   const wallMsMedian = median(wallMsSamples)
   const exitCodes = runs.map((entry) => entry.measurement.exitCode)
@@ -41,7 +42,10 @@ export function summariseScans(runs, options = {}) {
     wallMsMedian,
     wallMsMin: Math.min(...wallMsSamples),
     wallMsMax: Math.max(...wallMsSamples),
-    peakRssKb: Math.max(...runs.map((entry) => entry.measurement.maxRssKb)),
+    peakRssKb: Math.max(...peakRssKbSamples),
+    peakRssKbSamples,
+    // A pooled scan's peak moves with how its workers' heaps overlap, run to run.
+    peakRssKbMedian: median(peakRssKbSamples),
     filesPerSecond: totalFiles == null ? null : totalFiles / (wallMsMedian / 1000),
     irHash: hashes[0],
     irHashes: hashes,
@@ -75,6 +79,7 @@ export function parseArgs(argv) {
     baselineFailed: null,
     previous: null,
     failOnGrowth: null,
+    failOverRss: null,
   }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -87,6 +92,8 @@ export function parseArgs(argv) {
     else if (arg === "--previous") options.previous = resolve(requireValue(argv, ++i, "--previous"))
     else if (arg === "--fail-on-growth") {
       options.failOnGrowth = requireCount(argv, ++i, "--fail-on-growth", 1)
+    } else if (arg === "--fail-over-rss") {
+      options.failOverRss = requireCount(argv, ++i, "--fail-over-rss", 1)
     } else if (arg === "--baseline-failed") {
       options.baselineFailed = requireValue(argv, ++i, "--baseline-failed")
     } else throw new Error(`Unknown flag: ${arg}`)
@@ -226,7 +233,13 @@ function formatFailure({ failed, fault }) {
 }
 
 function formatRun(environment) {
-  return `${environment.cpus}× ${environment.cpuModel} · Node ${environment.node}`
+  return `${formatCpus(environment)} · Node ${environment.node}`
+}
+
+/** `cores` is null where the platform does not say, and absent from older sweeps. */
+function formatCpus({ cpus, cpuModel, cores }) {
+  if (cores == null) return `${cpus}× ${cpuModel}`
+  return `${cpus}× ${cpuModel} (${cores === 1 ? "1 core" : `${cores} cores`})`
 }
 
 function percentOf(part, whole) {
@@ -276,12 +289,13 @@ export function testFileCalls(symbols) {
 
 const GROWTH_MEASURES = [
   ["scan wall time", (scan) => scan.wallMsMedian, (ms) => `${formatSeconds(ms)} s`],
-  ["scan peak RSS", (scan) => scan.peakRssKb, (kb) => `${formatMiB(kb)} MiB`],
+  ["scan median peak RSS", (scan) => scan.peakRssKbMedian, (kb) => `${formatMiB(kb)} MiB`],
 ]
 
 /**
- * Each way a sweep fails `--fail-on-growth`: a scan that took more time or memory than the same
- * runner's baseline by more than `limit` percent, and a repository that could not be compared.
+ * Each way a sweep fails `--fail-on-growth`: a scan whose median wall time or median peak RSS was
+ * over the same runner's baseline's by more than `limit` percent, and a repository that could not
+ * be compared.
  */
 export function growthOverBaseline(results, limit) {
   const faults = []
@@ -320,7 +334,7 @@ export function renderReport(report) {
   lines.push(
     `Run ${report.startedAt} · aburi ${report.generator ?? "workspace build"}` +
       `${report.commit ? ` at \`${report.commit.slice(0, 8)}\`${report.dirty ? " + uncommitted changes" : ""}` : ""} · ` +
-      `Node ${environment.node} · ${environment.cpus}× ${environment.cpuModel} · ` +
+      `Node ${environment.node} · ${formatCpus(environment)} · ` +
       `${environment.totalMemGiB} GiB RAM · ${report.options.runs} measured run(s) after ` +
       `${report.options.warmup} warmup.`,
   )
@@ -473,6 +487,7 @@ export function renderReport(report) {
     }
   }
   if (report.previous || report.baseline) lines.push(...renderComparison(report))
+  if (report.options.failOverRss != null) lines.push(...renderRssBudget(report))
   if (report.options.failOnGrowth != null) lines.push(...renderGrowth(report))
   lines.push("")
   return `${lines.join("\n")}\n`
@@ -536,17 +551,66 @@ function renderComparison(report) {
   return lines
 }
 
+/**
+ * Each way a sweep fails `--fail-over-rss`: a scan run or a diff of this build that peaked over
+ * `budgetMiB`, whatever the baseline did, since a relative limit cannot see a breach its baseline
+ * already carries, and a scan or a diff that could not be held to it. A process V8 ends for want
+ * of memory prints no measurement, so the worst breach is one of those.
+ */
+export function overRssBudget(results, budgetMiB) {
+  const budgetKb = budgetMiB * 1024
+  const faults = []
+  for (const result of results) {
+    if (result.failed) {
+      faults.push(`\`${result.id}\`: not held to the budget, this build ${formatFailure(result)}`)
+      continue
+    }
+    const peaks = [["scan", result.scan.peakRssKb, null]]
+    if (result.diff != null) peaks.push(["diff", result.diff.peakRssKb, result.diff.exitCode])
+    for (const [measure, peakKb, exitCode] of peaks) {
+      if (peakKb == null) {
+        faults.push(
+          `\`${result.id}\`: ${measure} not held to the budget, no measurement (${formatExit(exitCode)})`,
+        )
+      } else if (peakKb > budgetKb) {
+        faults.push(
+          `\`${result.id}\`: ${measure} peak RSS ${formatMiB(peakKb)} MiB, over ${budgetMiB} MiB`,
+        )
+      }
+    }
+  }
+  return faults
+}
+
+/** A process a signal ended has no exit code. */
+function formatExit(exitCode) {
+  return exitCode == null ? "ended by a signal" : `exit ${exitCode}`
+}
+
+function renderRssBudget({ options, results }) {
+  const budget = options.failOverRss
+  return renderGate(
+    `Peak RSS budget (${budget} MiB)`,
+    "--fail-over-rss",
+    overRssBudget(results, budget),
+    `No scan or diff peaked over ${budget} MiB.`,
+  )
+}
+
 function renderGrowth({ options, results }) {
   const limit = options.failOnGrowth
-  const faults = growthOverBaseline(results, limit)
-  const lines = ["", `## Growth limit (${limit}%)`, ""]
-  if (faults.length === 0) {
-    lines.push(
-      `No scan took more than ${limit}% more wall time or peak RSS than the baseline on this runner.`,
-    )
-    return lines
-  }
-  lines.push("The sweep fails `--fail-on-growth`:", "", ...faults.map((fault) => `- ${fault}`))
+  return renderGate(
+    `Growth limit (${limit}%)`,
+    "--fail-on-growth",
+    growthOverBaseline(results, limit),
+    `No scan's median wall time or median peak RSS was more than ${limit}% over the baseline's on this runner.`,
+  )
+}
+
+function renderGate(heading, flag, faults, passLine) {
+  const lines = ["", `## ${heading}`, ""]
+  if (faults.length === 0) lines.push(passLine)
+  else lines.push(`The sweep fails \`${flag}\`:`, "", ...faults.map((fault) => `- ${fault}`))
   return lines
 }
 
