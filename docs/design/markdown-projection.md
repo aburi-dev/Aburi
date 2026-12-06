@@ -1002,20 +1002,25 @@ reaches another, and the Unknown group, which asks for a re-scan, stay open.
 
 A call edge whose caller's entry writes the call is not listed again. That is every call of a
 Symbol under **Added** or **Removed**, which its block writes in full, and every call an entry
-under **API changes**, **Logic changes**, **Moved + Changed** or **Confidence changes** gains,
-loses or sees resolve elsewhere: an added edge whose `to` is what a `+ call` line or a modified
-call now resolves to, from the head's id, and a removed one whose `to` is what a `- call` line or
-a modified call's base resolved to, from the base's. The section then opens with how many it left
-out, ``_N call edges are left out: the entry of each caller above writes the call. `diff.json`
-holds every edge._``, and is not rendered when nothing else is left. What stays is what no entry
-says: the Component-level edges, every edge that is not a call, and a call edge whose caller's
-entry does not write it — a caller whose code did not change while its callee did (a call that
-now resolves to a Symbol this change added or removed), a **Syntax-only** change, which is listed
-by name, or a caller the status filter leaves out (§6.5). The section had grown to a sixth of
-the bytes of this repository's pull request reports, nearly all of it calls whose callers' entries
-wrote them already; over seven of those pull requests it came to 1.9 KB of the 10.4 KB it was,
-and the reports to 101.7 KB of 109.2 KB. Under the size cap a section cut to names only no longer shows
-the call lines that let an edge go; the full report has both (§6.4).
+under **API changes**, **Logic changes**, **Moved + Changed** or **Confidence changes** writes as
+gained or lost: an added edge whose `to` is what a `+ call` line resolves to, from the head's id,
+and a removed one whose `to` is what a `- call` line resolved to, from the base's. A `modified`
+call counts only where its entry sets its base line beside it (§6.2.1). Where the head line stands
+alone, marked `# now resolves to …`, both of its edges stay: the line does not say which Symbol the
+call left, and when the two read alike, as two functions of one name in two files do, only the
+edges say which file each is in. The section then opens with how many it left out,
+``_N call edges are left out: each caller's entry writes the call. `diff.json` holds every edge._``,
+and is not rendered when nothing else is left. What stays is what no entry says: the
+Component-level edges, every edge that is not a call, and a call edge whose caller's entry does not
+write it — a caller whose code did not change while its callee did (a call that now resolves to a
+Symbol this change added or removed), a **Syntax-only** change, which is listed by name, or a
+caller the status filter leaves out (§6.5). Most of this section's bytes were such calls, written
+once in their callers' entries and again here.
+
+A document the size cap changed may show one of those entries as a name alone, or not at all,
+while this section stays whole (§6.4). So where any of the six sections above is not shown whole,
+the note says where the call is written instead:
+``_N call edges are left out: each caller's entry writes the call, in the full report if the size cap shortened its section here. `diff.json` holds every edge._``
 
 The edges with a Component at one end follow the groups, in the diff's order. Each keeps a row of its own, its Symbol end written by name and
 file, the way a moved Symbol's route is, and its Component end by its id. A Symbol end is never
@@ -1178,7 +1183,9 @@ changes and Confidence changes too, ahead of the two values, so its old name sta
 its sections the cap keeps). The row
 above is 62 bytes, so a few hundred of them take 18–25 KB, where the full entries of one large
 section can take forty. The other sections are already lists, or are views (Slice View, Component
-and Dependency changes) with nothing shorter to say, and have only their full form. A section is
+and Dependency changes) with nothing shorter to say, and have only their full form; Dependency
+changes, which leaves to the entries the calls they write, says so in other words where one of
+those entries is not shown whole (§6.2). A section is
 offered its names-only form only where that form, with its line saying what it is, is smaller
 than the section: one or two thin entries can be longer as a list, and shortening them would grow
 the document. The third step, for a section with names that the passes below leave out, is to be
@@ -1489,7 +1496,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17e | diff with a `removed` entry whose `duplicateOf` names a head Symbol, and `summary.removedDuplicates` 1 | The entry carries ``**Duplicate of**: `<id>`, which holds the same body`` under its **File** line, and its names-only row ends `` (duplicate of `<id>`) ``; the Summary line reads `-1 removed (1 duplicate)`, `(2 duplicates)` for two, and the glyph line `-1`. A `duplicateOf` of `null`, an absent one, and a `removedDuplicates` of 0 or absent add nothing |
 | MP17f | diff with a `moved` or `moved+changed` entry carrying `throughMembers` | The route ends ``(`name-signature` through <N> members)``, `1 member` for one, on the **Moved** line and in the folded Moved list, where the owner has a row apart from the members that moved along its route; an entry without the field ends ``(`<rationale>`)`` |
 | MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | Each Symbol-level group under `<details>` with `<summary>N edges</summary>`, one group per file pair and `via`: the earlier file's row first, then ``within `<file>`:`` with ``  - `a` calls `b`, `c` `` and ``  - `d` calls `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, ``from `<file>` into `<other>`: `a` extends `e` ``; the Component edge last, `` `billing` imports `b` in `<file>` ``; no Symbol id and no arrow appears. The Test files fold writes its edges in the same rows under a count of edges |
-| MP18a | diff with an Added Symbol calling `helper` and importing `Order`, a Removed one calling `helper`, a logic change whose delta adds a call to `notify` and removes one to `charge`, an API change whose one call now resolves to another `price`, and the call edges each makes; and one call edge each from a caller the diff does not list, a Syntax-only change adding that call, an Added Symbol under `statuses: ["removed"]`, and a logic change whose delta adds another call | `## 🔗 Dependency changes` opens with ``_4 call edges are left out: the entry of each caller above writes the call. `diff.json` holds every edge._`` and lists the import alone; for the API change alone, both of whose edges its entry writes, the section is not rendered; each of the last four edges is listed, with no note |
+| MP18a | diff with an Added Symbol calling `helper` and importing it, a Removed one calling `helper`, an API change whose delta adds a call to `tax`, a logic change whose delta adds a call to `notify` and removes one to `charge`, a Moved + Changed pair under two ids whose delta adds a call to `track` and removes one to `post`, a Confidence change whose call to `rate` now resolves, and the call edges each makes; one with a single such edge; an API change whose call now resolves to a Symbol of another name; the same where it now resolves to another `price` of one name, and where two base calls of one target resolved apart; and one call edge each from a caller the diff does not list, a Syntax-only change adding that call, an Added Symbol under `statuses: ["removed"]`, and a logic change whose delta adds another call | `## 🔗 Dependency changes` opens with ``_8 call edges are left out: each caller's entry writes the call. `diff.json` holds every edge._`` and lists the import alone; ``_1 call edge is left out: …_``; the section is not rendered, both of the call's edges written by its entry; it lists both edges, as with no entry; each of the last four edges is listed, with no note. Projected with a size cap that leaves out the Overview alone, the note reads as it does uncapped; with one that also cuts a caller's section to names only, ``_N call edges are left out: each caller's entry writes the call, in the full report if the size cap shortened its section here. `diff.json` holds every edge._`` |
 | MP28 | diff with a changed Symbol whose delta adds `helper`, a function the diff added, `audit`, whose logic it changed, `log` on two lines and `Map`, all but the first two unresolved, and removes `legacy`; an added and a removed Symbol calling `find` on two lines | `- calls legacy  # unresolved`, `+ call helper  # new function`, `+ call audit  # logic and syntax changed`, `+ calls log ×2, Map  # unresolved`, with no line number; the added and removed entries' blocks end `+ calls find ×2  # unresolved` and `- calls find ×2  # unresolved`. Two `save` calls, one resolved to a changed Symbol and one not, give `+ call save  # <its change>` and `+ calls save  # unresolved`; a `get` resolving to two Symbols gets a `call` line for each. An unknown Symbol's entry keeps a `**Calls**:` line, each target once, and the component page lists each target with its lines |
 | MP29 | diff entry of a changed Symbol, with the head's call graph: two callers in two files, one in a test file, one walk up to a handler (a method with a boundary decorator) and one to a `public` Symbol nothing calls; the same with one caller changed; a handler with no caller; five entry points; no call graph; an added and a removed Symbol | `**Callers**: 2 in 2 files · 1 in tests` and `**Entry points**: <handler>, <public>` under the **File** line; `· 1 changed here` before the tests; `**Callers**: none resolved` and `**Entry points**: itself` for the handler; no Entry points line for a `public` Symbol no resolved call reaches; three named `and 2 more`; neither line without the graph, nor on the added or removed entry |
 | MP29a | callers and entry points over small head graphs: two callers in one file; a recursive Symbol; two internal Symbols calling each other under a boundary; a boundary with a `public` caller; an internal Symbol nothing calls; a deep handler and a shallow `public` root fed in reverse order; each changed: a Next.js route, page and server action, an Express route and middleware registration, a NestJS route, a tRPC procedure, a `@Cron` method, a React hook and component, a tRPC base procedure, an Express router, a NestJS provider class with a boundary decorator and a Framework hint's extKind; a hook, a base procedure and a service method between the target and a component, a procedure and a NestJS route; a Moved + Changed pair | `2 in 1 file`; the self-call is no caller and not `changed here`; the handler alone; the walk stops at the handler; no entry for the internal Symbol; handlers first, then by id; the first eight read `itself` and the rest do not; the walk passes the hook, the base procedure and the method up to the component, the procedure and the route; the pair's callers are its head's |

@@ -234,39 +234,59 @@ function appendElements<T>(
   for (const item of readAll(delta.added, elements)) lines.push(elements.line("+", item))
 }
 
-/**
- * The base element is set beside the head one only when every candidate the diff may have paired
- * it with reads alike; a line number the diff does not compare is kept only when they share it.
- */
 function appendModified<T>(
   lines: DiffLine[],
   delta: ArrayDelta | undefined,
   elements: DeltaElements<T>,
   sides: Sides,
 ): void {
-  if (delta === undefined || delta.modified.length === 0) return
-  const bases = modifiedBases(delta, elements, sides)
-  for (const item of readAll(delta.modified, elements)) {
-    const candidates = bases.filter(
-      (b) => elements.key(b) === elements.key(item) && !alike(elements, b, item),
-    )
-    const was = baseLine(candidates, elements)
-    const now = elements.line("+", item)
-    // A base that reads like the head says nothing a reader could see, as with a line break.
-    if (was === null || renderLine(was).slice(1) === renderLine(now).slice(1)) {
-      lines.push(elements.changedLine?.(item) ?? markedChanged(now))
-      continue
-    }
-    lines.push(was, now)
+  for (const { item, now, base } of modifiedLines(delta, elements, sides)) {
+    if (base === null) lines.push(elements.changedLine?.(item) ?? markedChanged(now))
+    else lines.push(base.line, now)
   }
 }
 
-function baseLine<T>(candidates: readonly T[], elements: DeltaElements<T>): ElementLine | null {
+interface ModifiedLines<T> {
+  readonly item: T
+  readonly now: ElementLine
+  /** The base element and its line, where the entry sets one beside `now`. */
+  readonly base: { readonly item: T; readonly line: ElementLine } | null
+}
+
+/**
+ * The base element is set beside the head one only when every candidate the diff may have paired
+ * it with reads alike; a line number the diff does not compare is kept only when they share it.
+ */
+function modifiedLines<T>(
+  delta: ArrayDelta | undefined,
+  elements: DeltaElements<T>,
+  sides: Sides,
+): ModifiedLines<T>[] {
+  if (delta === undefined || delta.modified.length === 0) return []
+  const bases = modifiedBases(delta, elements, sides)
+  return readAll(delta.modified, elements).map((item) => {
+    const now = elements.line("+", item)
+    const candidates = bases.filter(
+      (b) => elements.key(b) === elements.key(item) && !alike(elements, b, item),
+    )
+    const base = baseOf(candidates, elements)
+    // A base that reads like the head says nothing a reader could see, as with a line break.
+    if (base === null || renderLine(base.line).slice(1) === renderLine(now).slice(1)) {
+      return { item, now, base: null }
+    }
+    return { item, now, base }
+  })
+}
+
+function baseOf<T>(
+  candidates: readonly T[],
+  elements: DeltaElements<T>,
+): { readonly item: T; readonly line: ElementLine } | null {
   const [first, ...others] = candidates
   if (first === undefined || others.some((other) => !alike(elements, other, first))) return null
   const was = elements.line("-", first)
   const sameLine = others.every((other) => elements.line("-", other).where === was.where)
-  return sameLine ? was : { ...was, where: "" }
+  return { item: first, line: sameLine ? was : { ...was, where: "" } }
 }
 
 /**
@@ -483,25 +503,24 @@ const CALLS: DeltaElements<CallLike> = {
   changedLine: (c) => line("+", "call", c.target, { comment: `now ${resolution(c)}` }),
 }
 
-/** The Symbols the call lines of `change`'s entry say it now calls, and those it said it called. */
-export function listedCallees(change: ChangedEntry): {
-  readonly gained: readonly string[]
-  readonly lost: readonly string[]
+/**
+ * The calls `change`'s entry writes as gained and as lost. A modified call counts only where its
+ * base line is printed: otherwise the entry does not say which callee it left, or, when both read
+ * alike, which file either is in.
+ */
+export function writtenCalls(change: ChangedEntry): {
+  readonly gained: readonly { readonly resolved: string | null }[]
+  readonly lost: readonly { readonly resolved: string | null }[]
 } {
   const { delta, before, after } = change
   const calls = delta.calls
   if (calls === undefined) return { gained: [], lost: [] }
-  const modified = readAll(calls.modified, CALLS)
-  const modifiedTargets = new Set(modified.map(CALLS.key))
-  // A modified call's line says what it resolved to before only through its base.
-  const modifiedBasesOf = modifiedBases(calls, CALLS, [before.calls, after.calls]).filter((base) =>
-    modifiedTargets.has(CALLS.key(base)),
+  const paired = modifiedLines(calls, CALLS, [before.calls, after.calls]).flatMap(
+    ({ item, base }) => (base === null ? [] : [{ now: item, was: base.item }]),
   )
-  const resolvedOf = (items: readonly CallLike[]) =>
-    items.flatMap(({ resolved }) => (resolved === null ? [] : [resolved]))
   return {
-    gained: resolvedOf([...readAll(calls.added, CALLS), ...modified]),
-    lost: resolvedOf([...readAll(calls.removed, CALLS), ...modifiedBasesOf]),
+    gained: [...readAll(calls.added, CALLS), ...paired.map(({ now }) => now)],
+    lost: [...readAll(calls.removed, CALLS), ...paired.map(({ was }) => was)],
   }
 }
 

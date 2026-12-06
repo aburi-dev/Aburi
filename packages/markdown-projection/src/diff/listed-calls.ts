@@ -1,21 +1,20 @@
-import type { Call, Dependency, DiffResult } from "@aburi/types"
-import { listedCallees } from "./delta"
+import type { Dependency, DiffResult } from "@aburi/types"
+import { writtenCalls } from "./delta"
 import type { Buckets, ChangedEntry } from "./partition"
 
-/** A Symbol id, and the ids its entry's call lines name. */
+/** Each caller's id, and the ids its entry's calls resolve to. */
 type CallsById = ReadonlyMap<string, ReadonlySet<string>>
 
 export interface ListedCalls {
-  /** The call edges no entry's call line names, which the Dependency changes section lists. */
+  /** `dependencies` less the call edges an entry writes. */
   readonly unlisted: DiffResult["dependencies"]
-  /** How many call edges an entry's call line names. */
+  /** How many call edges an entry writes. */
   readonly listed: number
 }
 
 /**
- * The added and removed call edges whose caller's entry already writes the call: every call of an
- * Added or Removed Symbol, and the calls a changed entry's block gains or loses. A call edge that
- * comes or goes while its caller's code does not, because the callee changed, has no such line.
+ * An edge counts as written only when a call in its caller's entry names it: a call edge that comes
+ * or goes while its caller's code does not, because the callee changed, has no line there.
  */
 export function splitListedCalls(
   dependencies: DiffResult["dependencies"],
@@ -41,9 +40,9 @@ export function splitListedCalls(
     ...buckets.movedChanged,
   ])
   for (const change of changed) {
-    const callees = listedCallees(change)
-    note(gained, change.after.id, callees.gained)
-    note(lost, change.before.id, callees.lost)
+    const calls = writtenCalls(change)
+    note(gained, change.after.id, resolvedCalls(calls.gained))
+    note(lost, change.before.id, resolvedCalls(calls.lost))
   }
   const added = dependencies.added.filter((edge) => !namedBy(gained, edge))
   const removed = dependencies.removed.filter((edge) => !namedBy(lost, edge))
@@ -54,7 +53,7 @@ export function splitListedCalls(
   }
 }
 
-function resolvedCalls(calls: readonly Call[]): string[] {
+function resolvedCalls(calls: readonly { readonly resolved: string | null }[]): string[] {
   return calls.flatMap(({ resolved }) => (resolved === null ? [] : [resolved]))
 }
 
