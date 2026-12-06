@@ -24,6 +24,7 @@ import {
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type CallGraph, impactIndex } from "./impact"
+import { splitListedCalls } from "./listed-calls"
 import {
   indexChanged,
   indexConfidence,
@@ -35,7 +36,14 @@ import {
 import { byOrigin } from "./origin"
 import { renderOverview } from "./overview"
 import { partition } from "./partition"
-import { assemble, foldedSection, plainSection, type Section, yieldingSection } from "./size-cap"
+import {
+  assemble,
+  foldedSection,
+  plainSection,
+  relyingSection,
+  type Section,
+  yieldingSection,
+} from "./size-cap"
 import { renderSliceView } from "./slice-view"
 import { renderTestFiles } from "./test-files"
 
@@ -76,6 +84,7 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
     }),
   ]
   const buckets = partition(shown.authored)
+  const calls = splitListedCalls(fromTests.kept, buckets)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const context = { notes: calleeNotesOf(diff.symbols), impactOf }
@@ -89,49 +98,67 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
   const slices = diff.slices.filter(
     ({ members }) => members.length === 0 || members.some((id) => !hiddenIds.has(id)),
   )
-  const sections = [
-    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf)),
-    plainSection(
+  // The sections whose entries write the calls Dependency changes leaves out.
+  const entries = {
+    api: plainSection(
       "## ⚠ API changes",
       renderChangedList(buckets.apiChanged, context),
       indexChanged(buckets.apiChanged),
     ),
-    plainSection(
+    logic: plainSection(
       "## 🔧 Logic changes",
       renderChangedList(buckets.logicOnly, context),
       indexChanged(buckets.logicOnly),
     ),
-    plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols)),
-    plainSection("## ➕ Added", renderAdded(buckets.added, context), indexSymbols(buckets.added)),
-    plainSection(
+    added: plainSection(
+      "## ➕ Added",
+      renderAdded(buckets.added, context),
+      indexSymbols(buckets.added),
+    ),
+    removed: plainSection(
       "## ➖ Removed",
       renderRemoved(buckets.removed, context),
       indexRemoved(buckets.removed),
     ),
-    plainSection("## ❔ Unknown", renderUnknown(buckets.unknown), indexUnknown(buckets.unknown)),
-    plainSection("## 🚫 Not compared", renderNotCompared(diff.notCompared ?? [])),
-    plainSection(
+    movedChanged: plainSection(
       "## 🔀 Moved + Changed",
       renderMovedChanged(buckets.movedChanged, context),
       indexMoved(buckets.movedChanged),
     ),
+    confidence: plainSection(
+      "## 🎚 Confidence changes",
+      renderChangedList(buckets.confidenceOnly, context),
+      indexConfidence(buckets.confidenceOnly),
+    ),
+  }
+  const sections = [
+    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf)),
+    entries.api,
+    entries.logic,
+    plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols)),
+    entries.added,
+    entries.removed,
+    plainSection("## ❔ Unknown", renderUnknown(buckets.unknown), indexUnknown(buckets.unknown)),
+    plainSection("## 🚫 Not compared", renderNotCompared(diff.notCompared ?? [])),
+    entries.movedChanged,
     foldedSection(
       "## 🔀 Moved",
       renderMoved(buckets.moved),
       `${buckets.moved.length} moved (no semantic change)`,
     ),
     plainSection("## 🧱 Component changes", renderComponentChanges(diff)),
-    plainSection("## 🔗 Dependency changes", renderDependencyChanges(fromTests.kept)),
+    relyingSection(
+      "## 🔗 Dependency changes",
+      renderDependencyChanges(calls.unlisted, calls.listed),
+      Object.values(entries),
+      renderDependencyChanges(calls.unlisted, calls.listed, "shortened"),
+    ),
     foldedSection(
       "## 💧 Dropped changes",
       renderDroppedToggled(buckets.droppedToggled),
       counted(buckets.droppedToggled.length, "entry", "entries"),
     ),
-    plainSection(
-      "## 🎚 Confidence changes",
-      renderChangedList(buckets.confidenceOnly, context),
-      indexConfidence(buckets.confidenceOnly),
-    ),
+    entries.confidence,
     foldedSection(
       "## 🎨 Syntax-only changes",
       renderSyntaxOnly(buckets.syntaxOnly),

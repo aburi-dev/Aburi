@@ -58,6 +58,9 @@ describe("projectDiff — a status filter", () => {
       "## 🔗 Dependency changes",
       "## 🧪 Test files",
     ])
+    const dependencyChanges = sectionOf(report, "## 🔗 Dependency changes").join("\n")
+    expect(dependencyChanges).toContain("`total` calls `legacy`")
+    expect(dependencyChanges).not.toContain("`checkout` calls")
     expect(sectionOf(report, "## 🧵 Slice View").join("\n")).toContain("`total`")
     expect(sectionOf(report, "## 🧵 Slice View").join("\n")).not.toContain("`legacy`")
     expect(sectionOf(report, "## ➕ Added").filter((line) => line.startsWith("### "))).toEqual([

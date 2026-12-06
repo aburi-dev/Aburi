@@ -8,6 +8,11 @@ export interface Section {
   readonly names?: { readonly heading: string; readonly rows: readonly string[] }
   /** Left out, and named, in any report the size cap changes: it restates the sections below. */
   readonly yieldsFirst?: boolean
+  /**
+   * The sections whose entries this one leaves things to, and the lines it shows instead in a
+   * report where any of them is not shown whole.
+   */
+  readonly reliesOn?: { readonly sections: ReadonlySet<Section>; readonly lines: readonly string[] }
 }
 
 export type Shown =
@@ -44,6 +49,18 @@ export function plainSection(
 export function yieldingSection(heading: string, body: readonly string[]): Section | null {
   const section = plainSection(heading, body)
   return section === null ? null : { ...section, yieldsFirst: true }
+}
+
+export function relyingSection(
+  heading: string,
+  body: readonly string[],
+  reliedOn: readonly (Section | null)[],
+  bodyWithoutThem: readonly string[],
+): Section | null {
+  const section = plainSection(heading, body)
+  if (section === null) return null
+  const sections = new Set(reliedOn.filter((other): other is Section => other !== null))
+  return { ...section, reliesOn: { sections, lines: [heading, "", ...bodyWithoutThem, ""] } }
 }
 
 function cutLines(names: NonNullable<Section["names"]>, count: number): string[] {
@@ -103,7 +120,7 @@ export function assemble(
     renderDocument([
       ...heading,
       ...omissionNote(arrangement, maxBytes, unachievable, fullReportLocation),
-      ...arrangement.flatMap(({ section, shown }) => linesIn(section, shown)),
+      ...arrangement.flatMap(({ section, shown }) => linesIn(section, shown, arrangement)),
     ])
   const size = (arrangement: Arrangement): number =>
     Buffer.byteLength(render(arrangement, false), "utf8")
@@ -273,16 +290,25 @@ function firstOutOfOrder(
   return null
 }
 
-function linesIn(section: Section, shown: Shown): readonly string[] {
+function linesIn(section: Section, shown: Shown, arrangement: Arrangement): readonly string[] {
   switch (shown.kind) {
     case "full":
-      return section.lines
+      return fullLines(section, arrangement)
     case "short":
     case "cut":
       return shown.lines
     case "omitted":
       return []
   }
+}
+
+function fullLines(section: Section, arrangement: Arrangement): readonly string[] {
+  const { reliesOn } = section
+  if (reliesOn === undefined) return section.lines
+  const whole = arrangement.every(
+    ({ section: other, shown }) => !reliesOn.sections.has(other) || shown.kind === "full",
+  )
+  return whole ? section.lines : reliesOn.lines
 }
 
 function omissionNote(
