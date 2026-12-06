@@ -34,12 +34,13 @@ prefixing a marker, and never decides what is worth failing on — `--fail-on` i
 | `comment` | `true` | Whether to upsert the report as a comment. |
 | `pr-number` | *(empty)* | The pull request the comment goes on. Empty takes the event's own (`pull_request.number`, or `issue.number` for a comment); an event with neither posts nothing (§5). A positive integer or empty, else exit 2. |
 | `max-bytes` | *(empty)* | Forwarded to `--max-bytes`. Empty means 65507; `0` means no cap. §5.2. |
+| `source-links` | `true` | Whether `diff.md` links each location to this repository's file at its side's commit, through `--source-url`. §5.3. |
 | `token` | `github.token` | Token for the comment API. |
 | `node-version` / `pnpm-version` | `24` / *(empty)* | Toolchain for `cli: dlx` only. An empty `pnpm-version` installs the pnpm the repository pins, or 10 (§3.1). |
 
-Seven input values are validated up front rather than at the point of use: `format`, `cli` and
-`comment`, because each of them has a wrong value that otherwise runs green and does nothing
-(`comment: yes` is the sharp one: every non-`true` value reads as false, silently), and
+Eight input values are validated up front rather than at the point of use: `format`, `cli`,
+`comment` and `source-links`, because each of them has a wrong value that otherwise runs green and
+does nothing (`comment: yes` is the sharp one: every non-`true` value reads as false, silently), and
 `max-bytes` (a non-negative integer, or empty), `pr-number` (a positive integer, or empty),
 `output-dir` (not empty, and holding no line break, since the action names its reports in
 `$GITHUB_OUTPUT` lines) and `pnpm-version` under `cli: dlx`, the only mode that reads it (no line
@@ -381,16 +382,19 @@ Markdown beside it as `diff.full.md`, which the note names: an upload of the out
 `aburi.yml` does with its `aburi-diff` artifact, keeps everything the comment could not.
 
 The budget is `ABURI_COMMENT_BODY_MAX_BYTES` in `src/comment.ts`, and
-`scripts/resolve-max-bytes.mjs` copies the number as its `DEFAULT_BUDGET`, the value an empty
+`scripts/resolve-diff-flags.mjs` copies the number as its `DEFAULT_BUDGET`, the value an empty
 `max-bytes` (the manifest's default) stands for: a marker of a different length moves the budget,
 and a script still passing the old one is either 29 bytes short or 29 bytes over.
 
-The decision lives in [`scripts/resolve-max-bytes.mjs`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/scripts/resolve-max-bytes.mjs)
+The decision lives in [`scripts/resolve-diff-flags.mjs`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/scripts/resolve-diff-flags.mjs)
 rather than in a branch inside the step, for the reason the CLI resolver does (§3.2): a `run:`
 block is never executed by a test, so everything a test can say about one is spelling. Dropping a
 guard from it would leave CI green and break every run — and the failure here is the quiet kind,
-an oversized report and a comment that never posts. `test/resolve-max-bytes.test.ts` runs the
-script as a process, against CLIs that do and do not carry the flag and one that cannot start.
+an oversized report and a comment that never posts. The script decides `--source-url` (§5.3) as
+well, from the same `diff --help`, so the step starts the CLI once to ask rather than once a flag;
+it writes the arguments one to a line, and the step adds each to the command.
+`test/resolve-diff-flags.test.ts` runs the script as a process, against CLIs that do and do not
+carry each flag and one that cannot start.
 
 Four details are deliberate:
 
@@ -407,7 +411,7 @@ Four details are deliberate:
 - **A probe that could not run is not a missing flag.** A registry outage, a typo in `version`, an
   EACCES on the store and a CLI that crashes at startup all exit non-zero, and reporting them as
   "this CLI has no `--max-bytes`" would name a cause nothing established. They get their own
-  warning, carrying the first line the probe wrote. The output is captured rather than piped into
+  warning, carrying the first line the probe wrote and naming every flag the run goes without. The output is captured rather than piped into
   `grep`: `grep -q` closes the pipe at its first match, and an older `@aburi/cli` exits 1 on the
   `EPIPE` of its next write, which under `pipefail` turns a successful match into a failed
   pipeline once the help text outgrows the pipe buffer.
@@ -415,6 +419,38 @@ Four details are deliberate:
   and no reason to spend a probe: the script reads `format` and passes no flag. The CLI says the
   same thing from its end, with a warning rather than an error, so a caller that passes
   `--max-bytes` without consulting `format` is not failed for it.
+
+### 5.3 Links to the source
+
+Every `file:line` in the report, and each line of a move's route, is a link to that line on the
+repository's GitHub, so a reviewer lands on it rather than searching the pull request's file list
+for it. The lines inside a diff block, `base L<n>` included, are not: a code block holds no
+Markdown. Nor are an entry's rule, effect and call lines, which sit under its linked **File**
+line, nor any location of a report the comment's budget made drop its links (below). The action passes
+`--source-url <server>/<owner>/<repo>/blob/{commit}/{path}#L{line}`
+([`cli-spec.md`](./cli-spec.md) §6.9), the server and repository being the workflow's own
+(`github.server_url`, `github.repository`). The CLI fills in each side's commit, which it resolved
+from the two SHAs the action named (§2.1): a removed Symbol, and every location the report marks
+as the base's, links into the base commit, and the rest into the head. The head of a plain
+`actions/checkout` of a pull request is its merge commit, which GitHub serves under the
+repository's own URL like any commit of `refs/pull/*`; a fork's head commit is served there too.
+GitHub makes that commit again whenever the base branch moves, and keeps no promise to serve the
+old one, so the head links of a comment the action has not rewritten since can stop resolving:
+the next run rewrites the comment with the new merge commit's links.
+`{path}` is the path the IR holds, from the workspace root, which is the checkout's top level
+whatever `working-directory` says, so it is the path the repository serves the file under.
+
+A link costs about 130 bytes, so a report near the comment's budget (§5.2) is rendered without
+them before any section is shortened, and the note says so
+([`markdown-projection.md`](./markdown-projection.md) §6.6). `diff.full.md` keeps the links.
+
+`source-links: false` passes no flag, and the report keeps plain locations. The decision lives in
+`scripts/resolve-diff-flags.mjs` beside `--max-bytes`'s (§5.2), and probes for the flag in the
+same `diff --help`, with one difference: a CLI without `--source-url` passes no flag and says
+nothing. Plain locations are what that CLI wrote anyway, and a warning on every run of a pinned
+older CLI would be noise. A probe that could not run is not that CLI, and its warning names
+`--source-url` among the flags the run goes without, so a report that comes out unlinked when
+the run itself succeeds leaves a trace. `format: json` writes no `diff.md` and spends no probe.
 
 Both ends of the upsert still measure before they write — `scripts/upsert-comment.mjs` with exit 2
 and a one-line annotation, `upsertPullRequestComment` by throwing. Neither can re-render a finished

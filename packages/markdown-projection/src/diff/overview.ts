@@ -1,7 +1,7 @@
 import type { ArrayDelta, Symbol as IRSymbol } from "@aburi/types"
 import { counted, inlineCode, tableHeader, tableRow } from "../format"
-import { fileLine } from "./entries"
 import { entryPointsText, type Impact, type ImpactOf } from "./impact"
+import type { Locator } from "./locations"
 import type { Buckets, ChangedEntry } from "./partition"
 
 /** One or two rows say nothing the headings of their entries do not. */
@@ -19,7 +19,11 @@ interface OverviewRow {
  * Added Symbols have no row since their callers are as new as they are, and removed ones since the
  * head the callers are read from no longer has them; both sections are lists already.
  */
-export function renderOverview(buckets: Buckets, impactOf: ImpactOf | null): string[] {
+export function renderOverview(
+  buckets: Buckets,
+  impactOf: ImpactOf | null,
+  locate: Locator,
+): string[] {
   const rows: OverviewRow[] = [
     ...buckets.apiChanged.map((entry) => deltaRow("⚠", entry)),
     ...buckets.logicOnly.map((entry) => deltaRow("🔧", entry)),
@@ -39,7 +43,7 @@ export function renderOverview(buckets: Buckets, impactOf: ImpactOf | null): str
       const cells = [
         row.mark,
         inlineCode(row.symbol.name),
-        fileLine(row.symbol),
+        locate.place(row.symbol, "head"),
         row.rules,
         row.effects,
         row.calls,

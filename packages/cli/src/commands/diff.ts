@@ -32,6 +32,7 @@ import { readIR } from "../ir-io"
 import { createLogger, type LogWrite, writeToStderr } from "../logger"
 import { createOutputDir, removeOutputFile, writeOutputFile } from "../output-file"
 import { requireWorkerCount } from "../parser-concurrency"
+import { refuseCommitWithoutRefs, requireSourceUrl, sourceUrlFrom } from "../source-url"
 import { parseFilter, unlistedTripped } from "../status-filter"
 import type { WarnFn } from "../warn"
 import { chooseInputs, type DiffInputs } from "./diff-inputs"
@@ -72,6 +73,8 @@ export interface DiffOptions {
   maxBytes?: number
   /** The statuses whose changes `diff.md` lists: the `--filter` value, or a list of them. */
   filter?: string | readonly SymbolChangeStatus[]
+  /** What each location in `diff.md` links to, with `{commit}`, `{path}` and `{line}` filled in. */
+  sourceUrl?: string
   parallelScans?: boolean
   /** Parser workers for each of the two scans; undefined sizes them to the machine. */
   concurrency?: number
@@ -110,12 +113,16 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     )
   }
   requireWorkerCount(options.concurrency)
+  if (options.sourceUrl !== undefined) requireSourceUrl(options.sourceUrl)
   let pinned: PinnedConfig | null = null
   const pinConfigOnce = async (): Promise<PinnedConfig> => {
     pinned ??= await pinConfig(cwd, options.configPath)
     return pinned
   }
   const inputs = chooseInputs(options)
+  if (options.sourceUrl !== undefined && inputs.kind !== "refs") {
+    refuseCommitWithoutRefs(options.sourceUrl)
+  }
   const outputDir = resolveOutputDir(
     cwd,
     options.outputDir,
@@ -163,7 +170,13 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     diff,
     outputDir,
     options,
-    { ...filter, head: compared.headIR },
+    {
+      ...filter,
+      head: compared.headIR,
+      ...(options.sourceUrl === undefined
+        ? {}
+        : { sourceUrl: sourceUrlFrom(options.sourceUrl, compared.commits) }),
+    },
     warn,
   )
   const scope =
@@ -220,6 +233,7 @@ interface ComparedSides {
   headRef: string
   gitRenames: GitRenameMap | null
   scans: ScanPair | null
+  commits: Record<DiffSide, string> | null
 }
 
 async function readSides(inputs: DiffInputs, context: RevisionScanContext): Promise<ComparedSides> {
@@ -234,6 +248,7 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     headRef: inputs.head,
     gitRenames: null,
     scans: null,
+    commits: null,
   }
 }
 
@@ -243,7 +258,7 @@ async function writeReport(
   diff: BuiltDiff,
   outputDir: string,
   options: Pick<DiffOptions, "format" | "compact" | "maxBytes">,
-  projection: Pick<ProjectDiffOptions, "statuses" | "head">,
+  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl">,
   warn: WarnFn,
 ): Promise<WrittenReport> {
   const format = options.format ?? "both"
@@ -275,6 +290,11 @@ async function writeReport(
     if (projection.statuses !== undefined) {
       warn(
         `⚠ --filter has no effect under --format json: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
+      )
+    }
+    if (projection.sourceUrl !== undefined) {
+      warn(
+        `⚠ --source-url has no effect under --format json: it links the locations of ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
     return written

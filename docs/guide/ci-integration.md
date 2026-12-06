@@ -67,7 +67,9 @@ rewrites it in place instead of piling up a new one.
 
 [The action's README](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/README.md#inputs)
 lists the rest — `refspec`, `config`, `output-dir`, `format`, `working-directory`, `comment`,
-`pr-number`, `token`, `node-version`, `pnpm-version` — and the outputs. A `push`, `schedule` or
+`pr-number`, `source-links`, `token`, `node-version`, `pnpm-version` — and the outputs. Every
+`file:line` in the report links to that line in your repository, at the base commit for what the
+pull request removed and at the head for the rest; `source-links: false` keeps them plain. A `push`, `schedule` or
 `workflow_dispatch` run carries no pull request: set `refspec` to name both sides, and `pr-number`
 to post the report on a pull request. Without `pr-number` the comment step is skipped with a
 notice, and the job's result is the diff's. There is no input for the log level: set

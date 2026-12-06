@@ -96,6 +96,14 @@ inputs:
       `diff.json` is unabridged either way.
     required: false
     default: ""
+  source-links:
+    description: >-
+      Link each `file:line` in `diff.md` to that line on this repository's GitHub, at the commit
+      of its side: the base's for a removed Symbol and the other base locations the report marks,
+      the head's for the rest (`--source-url`). Set to `false` for plain locations. An
+      `@aburi/cli` without `--source-url` writes them plain either way.
+    required: false
+    default: "true"
   token:
     description: "GitHub token used to read PR comments and create/update the marker comment."
     required: false
@@ -149,6 +157,7 @@ runs:
         OUTPUT_DIR: ${{ inputs.output-dir }}
         PNPM_VERSION: ${{ inputs.pnpm-version }}
         PR_NUMBER: ${{ inputs.pr-number }}
+        SOURCE_LINKS: ${{ inputs.source-links }}
       run: bash "$GITHUB_ACTION_PATH/scripts/validate-inputs.sh"
 
     - name: "Setup Node.js"
@@ -202,6 +211,9 @@ runs:
         CONFIG: ${{ inputs.config }}
         CLI: ${{ inputs.cli }}
         MAX_BYTES: ${{ inputs.max-bytes }}
+        SOURCE_LINKS: ${{ inputs.source-links }}
+        SERVER_URL: ${{ github.server_url }}
+        REPOSITORY: ${{ github.repository }}
       run: |
         set -euo pipefail
         args=(diff "$REFSPEC" --format "$FORMAT" --output-dir "$OUTPUT_DIR")
@@ -228,16 +240,18 @@ runs:
         fi
 
         set +e
-        budget=$(node "$GITHUB_ACTION_PATH/scripts/resolve-max-bytes.mjs" "${runner[@]}")
-        budget_status=$?
+        flags=$(node "$GITHUB_ACTION_PATH/scripts/resolve-diff-flags.mjs" "${runner[@]}")
+        flags_status=$?
         set -e
-        if [ "$budget_status" != "0" ]; then
+        if [ "$flags_status" != "0" ]; then
           echo "diff-json-path=" >> "$GITHUB_OUTPUT"
           echo "diff-md-path=" >> "$GITHUB_OUTPUT"
           echo "cli-exit-code=2" >> "$GITHUB_OUTPUT"
           exit 2
         fi
-        if [ -n "$budget" ]; then args+=(--max-bytes "$budget"); fi
+        while IFS= read -r flag; do
+          if [ -n "$flag" ]; then args+=("$flag"); fi
+        done <<< "$flags"
 
         set +e
         "${runner[@]}" "${args[@]}"

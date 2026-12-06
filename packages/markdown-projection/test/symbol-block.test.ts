@@ -9,7 +9,7 @@ import {
   sig,
   zeroFp,
 } from "@aburi/test-support"
-import type { Decorator, Symbol as IRSymbol, SymbolChange } from "@aburi/types"
+import type { Decorator, Effect, Symbol as IRSymbol, SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { projectComponent, renderSymbolBlock } from "../src"
 import { LONG_CONDITION, projectChanges } from "./fixtures"
@@ -136,17 +136,18 @@ describe("renderSymbolBlock — what a Symbol block holds", () => {
     ])
   })
 
-  it("refuses a propagated effect with no direct source rather than write it sourceless", () => {
-    const sourceless = effect({
-      id: "db.write",
-      target: "prisma.x.create",
-      plugin: "effects-prisma",
-      propagated: true,
-      derivedFrom: [],
-    })
-    expect(() => renderSymbolBlock(handle({ effects: [sourceless] }))).toThrow(
+  const write = { id: "db.write", target: "prisma.x.create", plugin: "effects-prisma" } as const
+  const { line: _line, ...lineless } = effect(write)
+
+  it.each<[string, Effect, RegExp]>([
+    [
+      "a propagated effect with no direct source",
+      effect({ ...write, propagated: true, derivedFrom: [] }),
       /derivedFrom required on propagated Effect/,
-    )
+    ],
+    ["a local effect with no line", lineless, /line required on local Effect/],
+  ])("refuses %s rather than write it sourceless", (_, sourceless, error) => {
+    expect(() => renderSymbolBlock(handle({ effects: [sourceless] }))).toThrow(error)
   })
 })
 

@@ -53,16 +53,16 @@ describe("a move's route in diff.md", () => {
     reownedAcrossFiles,
   ])
 
-  it("names both sides and their lines, not the path twice, in Moved + Changed", () => {
+  it("names both sides and their lines, not the path twice, in a moved and changed entry", () => {
     expect(md).toContain(
-      "**Moved**: within `src/repo.ts` from `Repo.save` (L12) to `UserRepo.save` (L30) (`name-signature`)",
+      "**Moved**: within `src/repo.ts` from `Repo.save` (base L12) to `UserRepo.save` (L30) (`name-signature`)",
     )
     expect(md).not.toContain("from `src/repo.ts` to `src/repo.ts`")
   })
 
   it("names both sides and their lines in the folded Moved list, and the head name once", () => {
     expect(md).toContain(
-      "- within `src/output-file.ts` from `isADirectory` (L40) to `outputIsADirectory` (L60) " +
+      "- within `src/output-file.ts` from `isADirectory` (base L40) to `outputIsADirectory` (L60) " +
         "(`logic-fingerprint`)",
     )
   })
@@ -109,7 +109,7 @@ describe("an owner paired on its members, in diff.md", () => {
 
   it("counts the member pairs after the rationale, in Moved + Changed", () => {
     expect(md).toContain(
-      "**Moved**: within `src/repo.ts` from `UserRepo` (L1) to `UsersRepo` (L1) (`name-signature` through 3 members)",
+      "**Moved**: within `src/repo.ts` from `UserRepo` (base L1) to `UsersRepo` (L1) (`name-signature` through 3 members)",
     )
   })
 
@@ -144,7 +144,7 @@ describe("a move's route on a Slice member's row", () => {
   it("leads a moved+changed member with its route, then its axes", () => {
     const md = projectSlice(reownedInFile, acrossFiles, renamedAcrossFiles)
     expect(md).toContain(
-      "— moved within `src/repo.ts` from `Repo.save` (L12) to `UserRepo.save` (L30); logic changed",
+      "— moved within `src/repo.ts` from `Repo.save` (base L12) to `UserRepo.save` (L30); logic changed",
     )
     expect(md).toContain("— moved from `src/old.ts` to `src/new.ts`; logic changed")
     expect(md).toContain(
@@ -156,7 +156,7 @@ describe("a move's route on a Slice member's row", () => {
   it("renders a pure moved member the same way, though `@aburi/diff` never lists one", () => {
     const md = projectSlice(renamedInFile, relocated, reownedAcrossFiles)
     expect(md).toContain(
-      "— moved within `src/output-file.ts` from `isADirectory` (L40) to `outputIsADirectory` (L60)",
+      "— moved within `src/output-file.ts` from `isADirectory` (base L40) to `outputIsADirectory` (L60)",
     )
     expect(md).toContain("— moved from `src/util.ts` to `src/text/slug.ts`")
     expect(md).toContain(

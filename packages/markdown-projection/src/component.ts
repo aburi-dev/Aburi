@@ -16,6 +16,7 @@ import {
   orderFilesAscending,
   orderSymbolsWithinFile,
   propagatedFromSuffix,
+  type Revision,
   renderDocument,
   requireDropReason,
   ruleRow,
@@ -158,9 +159,12 @@ export interface SymbolBlockOptions {
   readonly fingerprint?: boolean
   /** `inline` writes the calls on the **Calls** line, each target once and without its lines. */
   readonly calls?: "rows" | "inline"
+  /** The revision the Symbol was read in, whose line numbers the block writes. */
+  readonly revision?: Revision
 }
 
 export function renderSymbolBlock(symbol: IRSymbol, options: SymbolBlockOptions = {}): string[] {
+  const { revision = "head" } = options
   const rows: string[] = []
   let afterList = false
   const push = (row: string) => {
@@ -182,18 +186,18 @@ export function renderSymbolBlock(symbol: IRSymbol, options: SymbolBlockOptions 
   if (symbol.rules.length > 0) {
     pushList(
       "**Rules**:",
-      [...symbol.rules].sort((a, b) => a.line - b.line).flatMap((r) => ruleRow(r)),
+      [...symbol.rules].sort((a, b) => a.line - b.line).flatMap((r) => ruleRow(r, revision)),
     )
   }
   if (symbol.effects.length > 0) {
     pushList(
       "**Effects**:",
-      orderEffects(symbol.effects).map((e) => effectRow(e)),
+      orderEffects(symbol.effects).map((e) => effectRow(e, revision)),
     )
   }
   if (symbol.calls.length > 0) {
     if (options.calls === "inline") push(`**Calls**: ${callTargetsInline(symbol.calls)}`)
-    else pushList("**Calls**:", groupedCallRows(symbol.calls))
+    else pushList("**Calls**:", groupedCallRows(symbol.calls, revision))
   }
   const fp = options.fingerprint === false ? null : fingerprintLine(symbol.fingerprint)
   if (fp !== null) push(fp)

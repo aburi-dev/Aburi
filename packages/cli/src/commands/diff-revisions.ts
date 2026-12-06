@@ -44,6 +44,8 @@ export interface ScannedRevisions {
   headIR: IR
   gitRenames: GitRenameMap | null
   scans: ScanPair
+  /** The commit each side's ref names; a head read from the working tree is the one checked out. */
+  commits: Record<DiffSide, string>
 }
 
 export interface RevisionScanContext {
@@ -213,7 +215,7 @@ export async function scanRevisions(
           warn,
         })
       : await scanInTurn(base, head, context.log)
-    return { ...scanned, gitRenames }
+    return { ...scanned, gitRenames, commits }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
     for (const checkout of added) {
@@ -275,7 +277,7 @@ interface SideReport {
   scanned: () => void
 }
 
-type ScannedSides = Omit<ScannedRevisions, "gitRenames">
+type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits">
 
 function reportOf(
   side: DiffSide,
