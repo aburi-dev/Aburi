@@ -23,6 +23,7 @@ import {
   receiverConfidence,
   receiverTypeFromMatchingModule,
   spelledArgument,
+  spelledMember,
   typedReceiverConfidence,
 } from "../src/plugin-input"
 
@@ -392,15 +393,78 @@ describe("spelledArgument", () => {
       makeCall({ target: "f", literalArgs: [null], templateArgs: [["/a/\r\n    ", "/b"]] }),
       "/a/ */b",
     ],
+    [
+      "a long template, cut once its pieces are joined",
+      makeCall({
+        target: "f",
+        literalArgs: [null],
+        templateArgs: [["a".repeat(118), "b".repeat(10)]],
+      }),
+      `${"a".repeat(118)}*b...`,
+    ],
     ["nothing for another argument", makeCall({ target: "f", literalArgs: [null] }), null],
   ])("reads %s", (_case, call, expected) => {
     expect(spelledArgument(call, 0)).toBe(expected)
   })
+})
 
-  it("cuts text past 120 code points, counting a surrogate pair as one", () => {
-    const text = `${"😀".repeat(120)}tail`
-    expect(capSpelling(text)).toBe(`${"😀".repeat(120)}...`)
-    expect(capSpelling("😀".repeat(120))).toBe("😀".repeat(120))
+describe("capSpelling", () => {
+  const astral = "😀"
+  const ascii = (length: number): string => "a".repeat(length)
+
+  it.each([
+    ["exactly 120 code points whole", ascii(120), ascii(120)],
+    ["121 code points cut after 120", ascii(121), `${ascii(120)}...`],
+    [
+      "an astral character straddling the cut whole",
+      `${ascii(119)}${astral}${astral}`,
+      `${ascii(119)}${astral}...`,
+    ],
+    ["120 astral characters whole", astral.repeat(120), astral.repeat(120)],
+    [
+      "more than 120 astral characters cut after 120",
+      `${astral.repeat(120)}tail`,
+      `${astral.repeat(120)}...`,
+    ],
+  ])("keeps %s", (_case, text, expected) => {
+    expect(capSpelling(text)).toBe(expected)
+  })
+})
+
+describe("spelledMember", () => {
+  it.each([
+    ["a literal", makeCall({ target: "f", objectArgs: [{ url: "/a" }] }), "url", "/a"],
+    [
+      "a template, each run of substitutions a *",
+      makeCall({
+        target: "f",
+        objectArgs: [{ url: null }],
+        objectTemplateArgs: [{ url: ["/a/", "", "/b"] }],
+      }),
+      "url",
+      "/a/*/b",
+    ],
+    [
+      "nothing for another value",
+      makeCall({ target: "f", objectArgs: [{ url: null }] }),
+      "url",
+      null,
+    ],
+    [
+      "nothing for a member the object lacks",
+      makeCall({ target: "f", objectArgs: [{}] }),
+      "url",
+      null,
+    ],
+    [
+      "nothing for a name only the prototype holds",
+      makeCall({ target: "f", objectArgs: [{}], objectTemplateArgs: [{}] }),
+      "toString",
+      null,
+    ],
+    ["nothing for an argument that is no object literal", makeCall({ target: "f" }), "url", null],
+  ])("reads %s", (_case, call, name, expected) => {
+    expect(spelledMember(call, 0, name)).toBe(expected)
   })
 })
 
