@@ -15,7 +15,9 @@ interface Layout {
 const PRETTY: Layout = { indent: "  ", newline: "\n", colon: ": " }
 const COMPACT: Layout = { indent: "", newline: "", colon: ":" }
 
-/** Pieces joined at a time: one string per this many keeps the array of chunks short. */
+/**
+ * Flattening every so many pieces keeps the list of small strings from growing with the document.
+ */
 const PIECES_PER_CHUNK = 4096
 
 export function serializeCanonical(value: unknown, options: SerializeOptions = {}): string {
@@ -25,9 +27,8 @@ export function serializeCanonical(value: unknown, options: SerializeOptions = {
 }
 
 /**
- * Writes the document front to back into one list of pieces, so no level of the tree holds its
- * subtree's text as well as its parent does: a nested value returned as a string is copied once
- * per level above it.
+ * Appends rather than returns: a nested value's text returned to its parent is copied once per
+ * level above it.
  */
 class Writer {
   private readonly layout: Layout
