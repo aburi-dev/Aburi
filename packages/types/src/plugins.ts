@@ -93,9 +93,10 @@ export interface ImportEdge {
    * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
    * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
    * through a member of a name the edge binds (`CallCandidate.importedReceiver`), for an edge whose
-   * module is a workspace file. Keyed as `upstream` is: what the workspace module
-   * declaring that name, at the end of its re-exports, declares it to hold, where an import of a
-   * package names it. A name has no key where its declaration says neither.
+   * module is a workspace file. Keyed by that name as the edge's module exports it, or for a
+   * namespace import by the member the call reads off it (`api` for `lib.api.get()`): what the
+   * workspace module declaring the name, at the end of its re-exports, declares it to hold, where
+   * an import of a package names it. A name has no key where its declaration says neither.
    */
   values?: ReadonlyMap<string, ImportedValue>
 }
@@ -103,24 +104,33 @@ export interface ImportEdge {
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
 export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream" | "values">
 
-/** What a workspace module declares a name it exports to hold, read where it declares the name. */
-export interface ImportedValue {
-  /** The type its declaration names, or the class a `const` is constructed from (`valueType`). */
-  readonly type?: PackageReference
-  /** The call an unannotated `const` holds the result of (`valueCall`). */
-  readonly call?: PackageReference
-}
+/**
+ * What a workspace module declares a name it exports to hold, read where it declares the name:
+ * `type`, the type its declaration names or the class a `const` is constructed from
+ * (`valueType`), or else `call`, the call an unannotated `const` holds the result of (`valueCall`).
+ */
+export type ImportedValue =
+  | { readonly type: PackageReference; readonly call?: never }
+  | { readonly call: PackageReference; readonly type?: never }
 
 /** A name a module writes whose leading name the module imports from a package. */
 export interface PackageReference {
-  /** As the module writes it: `axios.create`, `AxiosInstance`. */
+  /**
+   * As the module writes it: `axios.create`, `AxiosInstance`. Its leading name is bound in that
+   * module, not in the one handed the reference: `source` and `imported` say what it is, and only
+   * the members past it are read off this.
+   */
   readonly written: string
   /**
    * The package: the import's specifier, or the one the re-exports of the workspace module it
    * imports end at, as `ImportEdge.origins` names it.
    */
   readonly source: string
-  /** The name the import takes from its module: `default`, an export's name, or `*` for the whole. */
+  /**
+   * The name `source` exports the leading name under, as `ImportEdge.originNames` names it:
+   * `default` through `export { default as http } from "axios"`, an export's name, or `*` for
+   * the whole module.
+   */
   readonly imported: string
 }
 
@@ -240,6 +250,12 @@ export interface CallCandidate {
    * argument is such an object.
    */
   objectArgs?: (Readonly<Record<string, string | null>> | null)[]
+  /**
+   * Per argument `objectArgs` reads, its members whose value is a template with a substitution,
+   * each the template's text around its substitutions as `templateArgs` holds it. Null for any
+   * other argument. Absent when no argument has such a member.
+   */
+  objectTemplateArgs?: (Readonly<Record<string, readonly string[]>> | null)[]
   dynamicReceiver?: boolean
   /**
    * The named type the receiver is declared with, type arguments aside, e.g. `EventEmitter2`: for

@@ -379,6 +379,25 @@ export function spelledArgument(
   return pieces === null ? null : capSpelling(spelledTemplate(pieces))
 }
 
+/**
+ * A member of an object literal argument as the source spells it, read as `spelledArgument` reads
+ * an argument. `null` where the argument is no such object, the object has no such member, or the
+ * member holds another value.
+ */
+export function spelledMember(
+  call: Pick<CallCandidate, "objectArgs" | "objectTemplateArgs">,
+  index: number,
+  name: string,
+): string | null {
+  const members = call.objectArgs?.[index] ?? null
+  if (members === null || !Object.hasOwn(members, name)) return null
+  const literal = members[name] ?? null
+  if (literal !== null) return capSpelling(literal)
+  const templates = call.objectTemplateArgs?.[index] ?? null
+  const pieces = templates !== null && Object.hasOwn(templates, name) ? templates[name] : undefined
+  return pieces === undefined ? null : capSpelling(spelledTemplate(pieces))
+}
+
 function spelledTemplate([first = "", ...rest]: readonly string[]): string {
   let text = first
   let previous = first
