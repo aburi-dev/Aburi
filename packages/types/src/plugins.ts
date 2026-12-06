@@ -72,6 +72,14 @@ export interface ImportEdge {
    */
   origins?: ReadonlyMap<string, string>
   /**
+   * Set by the scan beside `origins`, keyed as it is, for a name a re-export on the way renames:
+   * the name the package `origins` names exports it under, `default` for a workspace module's
+   * `export { default as fetch } from "node-fetch"`, and `*` for one that re-exports the package
+   * whole (`export * as http from "undici"`). A name `origins` holds and this does not is the
+   * package's own name for it.
+   */
+  originNames?: ReadonlyMap<string, string>
+  /**
    * Set by the scan, never by the language plugin, and only on the edges an effect plugin is
    * handed, for an edge whose module is a workspace file. Keyed by each name the edge binds as the
    * edge's module exports it (`*` for a namespace import): the specifiers of the imports made by
@@ -84,7 +92,7 @@ export interface ImportEdge {
 }
 
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
-export type WrittenImportEdge = Omit<ImportEdge, "origins" | "upstream">
+export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream">
 
 /** An `ImportEdge.symbols` entry split into the name the module exports and the local it binds. */
 export interface ImportBinding {
@@ -103,7 +111,7 @@ export interface Reexport {
 export interface ParseResult<TTree = ParsedTree> {
   tree: TTree | null
   errors: ParseError[]
-  /** `origins` and `upstream` are the scan's to write; the scan drops any a plugin returns. */
+  /** The scan writes `origins`, `originNames` and `upstream`, and drops any a plugin returns. */
   imports: WrittenImportEdge[]
 }
 
@@ -184,6 +192,19 @@ export interface CallCandidate {
   inNew: boolean
   /** Per-argument literal value, or null when the argument is not a literal. */
   literalArgs: (string | null)[]
+  /**
+   * Per argument, a template literal's text around its substitutions: `["/users/", "/posts"]` for
+   * `` `/users/${id}/posts` ``. Null for any other argument, a template with no substitution
+   * included, whose text `literalArgs` carries. Absent when no argument is such a template.
+   */
+  templateArgs?: (readonly string[] | null)[]
+  /**
+   * Per argument, an object literal's members by name: each member's literal value, as
+   * `literalArgs` spells one, or null where the value is not a literal. Null for any other argument,
+   * and for an object with a spread or a computed key, which can hold any member. Absent when no
+   * argument is such an object.
+   */
+  objectArgs?: (Readonly<Record<string, string | null>> | null)[]
   dynamicReceiver?: boolean
   /**
    * The named type the receiver is declared with, type arguments aside, e.g. `EventEmitter2`: for

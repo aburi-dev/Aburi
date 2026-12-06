@@ -80,7 +80,7 @@ interface EffectPlugin {
 ### 4.2 `CallCandidate` (from the language plugin)
 
 Normatively defined in [`lang-plugin.md`](./lang-plugin.md) §4.4. This document only references the same type.
-Summary: the 6 fields `{ target, line, argumentCount, inAwait, inNew, literalArgs }`, and three optional ones, `dynamicReceiver`, `receiverType` and `thisBinding`. `literalArgs` covers cases such as wanting to inspect the contents of an SQL string (non-literals are `null`). `receiverType` is the named type the receiver is declared with, when the language plugin can read one (§5.4).
+Summary: the 6 fields `{ target, line, argumentCount, inAwait, inNew, literalArgs }`, and optional ones the language plugin sets where it can read them: what the receiver is (`dynamicReceiver`, `receiverType`, `importedReceiver`, `receiverCall`, `thisBinding`), what binds the callee's leading name (`unboundHead`, `localHead`), and what a template or an object literal argument spells (`templateArgs`, `objectArgs`). `literalArgs` covers cases such as wanting to inspect the contents of an SQL string (non-literals are `null`), and `templateArgs` and `objectArgs` a request's URL and its options (§8.1). `receiverType` is the named type the receiver is declared with, when the language plugin can read one (§5.4).
 
 `target` is contract-guaranteed non-empty with no empty segments, and an `ImportEdge`'s `source`, `symbols` entries and `namespaceBinding` are non-empty too (lang-plugin.md §4.4, "Normalized-callee contract"). Effect plugins enforce that contract instead of coding around it, through the guards in `@aburi/plugin-registry/plugin-input`. Each throws a `PluginInputError` under its own code:
 
@@ -296,7 +296,7 @@ Example: if the `effects-pino` plugin declares `["pino", "child"]`, then `pino.i
 
 Writing a drop-only plugin is also possible (`provides.effects: []` but declaring `dropCallees` only).
 
-## 8. Official Effect Plugins (planned)
+## 8. Official Effect Plugins
 
 | plugin | example recognized callees | main effect ids |
 |---|---|---|
@@ -305,14 +305,32 @@ Writing a drop-only plugin is also possible (`provides.effects: []` but declarin
 | `@aburi/effects-drizzle` | `db.select().from(...)` / `db.insert(...)` | `db.read` / `db.write` |
 | `@aburi/effects-trpc` | `trpc.*.{query,mutate,subscribe}`, the React Query hooks, and the TanStack integration's `queryOptions` / `infiniteQueryOptions` / `mutationOptions` / `subscriptionOptions` | `network.rpc` |
 | `@aburi/effects-axios` | `axios.{get,post,put,patch,delete}` | `network.http` |
-| `@aburi/effects-fetch` | `fetch(...)` (global) | `network.http` |
+| `@aburi/effects-fetch` | `fetch(...)`, the same through `globalThis`, `window`, `self` or `global`, `undici`'s `fetch` / `request`, and the `node-fetch` and `cross-fetch` default exports (§8.1) | `network.http` |
 | `@aburi/effects-bullmq` | `queue.add(...)` / worker | `queue.publish` / `queue.consume` |
 | `@aburi/effects-redis` | `client.{get,set,del}` | `x-redis:read` / `x-redis:write` (core `state.*` is in-process only, so Redis is expressed via plugin extension) |
 | `@aburi/effects-pino` | `pino.*` / `child.*` | dropCallees only (logger exclusion) |
 | `@aburi/effects-winston` | `winston.*` | same as above |
 | `@aburi/effects-otel` | `tracer.*` / `metrics.*` / `span.*` | same as above |
 
-Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle` and `effects-trpc` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
+Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle`, `effects-trpc` and `effects-fetch` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
+
+### 8.1 `effects-fetch`
+
+`effects-fetch` classifies a request made through the Fetch API, or through a client's request function, as `network.http` at `high`:
+
+- the global `fetch(…)`, and `globalThis.fetch(…)`, `window.fetch(…)`, `self.fetch(…)` or `global.fetch(…)`, where nothing around the call declares the leading name (`unboundHead`, lang-plugin.md LP20n10): a parameter, a local or an import named `fetch` is not the runtime's, and a name a scope inside the module declares (`localHead`, LP20n11) hides an import of the same name;
+- `undici`'s `fetch` and `request`, `node-fetch`'s default export and `cross-fetch`'s default and `fetch`, through a named, default or namespace import under any local name, and through a workspace module that re-exports them, renamed or whole (`ImportEdge.origins` and `originNames`, lang-plugin.md §4.8). A CommonJS module's `module.exports` is what `require` binds whole and what a default import binds, so a namespace called whole (`const fetch = require("node-fetch")`) calls the default export, and a default import's member (`import undici from "undici"; undici.request(…)`) is the module's export of that name.
+
+`new Request(…)` builds a request without sending it, and a call through a name nothing above places (a `fetch` parameter, `http.get`) is someone else's API, so both are left in `calls[]`, as is a call through a namespace import of a workspace module (`import * as http from "./http"; http.fetch(…)`) and a name a workspace module passes on through `export * from` a package, neither of which `origins` follows. A workspace function that wraps `fetch` is classified at the `fetch` it calls, and reaches its callers as any effect does, propagated along the calls the resolver links (`effect-propagation.md`), so a route that calls `lib/http.ts`'s `post` carries the `network.http` of the request it makes. Propagation merges a caller's effects by effect and target and keeps one `derivedBy`, so a caller sees one request per callee, and `derivedFrom` leads to the functions the rest come from.
+
+`derivedBy` is `effects-plugin:fetch:<METHOD>:<url>`, so a reader sees what was asked of whom:
+
+- `<url>` is the first argument when it is a string literal, or a template's text with each run of substitutions read as one `*` (`` `/api/invoices/${id}` `` → `/api/invoices/*`), its whitespace collapsed to one space and cut to 120 code points plus `...`, as a rule's text is (ir-schema.md §8.2), and `*` for any other value.
+- `<METHOD>` is the init's `method` when it is a string. `fetch` upper-cases the six methods the Fetch API normalizes (`DELETE`, `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`) and keeps any other as written, as the Fetch API sends it. Left unstated it is `GET`, unless the first argument may be a `Request`, which carries a method of its own: it may when it is neither a string literal nor a template.
+- undici's `request` takes its options second, or alone in place of the URL, and sends `PUT` for options with a `body` and no `method`, `GET` for options with neither. Its method is kept as written. A `path` option replaces the URL's path, so the URL is then `*`, and a lone options object's URL is its `origin` and `path` when both are strings.
+- The method is `*` where the source does not say it: a `method` that is not a string or is empty, and an init or options that are not an object literal or that a spread, a computed key or a `__proto__` can add members to (lang-plugin.md §4.4).
+
+`Effect.target` stays the callee, `fetch` or `request` as the call spells it, because it is the string `calls[]` records for the call the effect replaces (ir-schema.md §10). The method and the URL therefore ride in `derivedBy`, which neither the `logic` fingerprint (fingerprint.md §4.1) nor the diff's effect delta (diff-algorithm.md §5.2) reads: an edit to the URL or the method alone moves `syntax` alone where the call sits outside every rule, as an edit to a Prisma call's `where` does, and moves `logic` inside one, such as `return await fetch(…)`, whose text carries it. A request added, removed or sent through another function is an effect added or removed. The IR carries them in each Effect's `derivedBy` for a reader, and for the cross-language HTTP matching `multi-language-id.md` describes.
 
 ## 9. Pattern-Matching Implementation Examples
 
@@ -515,6 +533,10 @@ export const plugin: EffectPlugin = {
 | EP14a | a plugin declines a call and a later plugin classifies it | the later plugin's classification is used (EP6), and no `stats.declinedCalls[]` entry is written for that call |
 | EP14b | `declined` is empty, only whitespace, or not a string | the run fails with `scan-plugin-misconfigured`, naming the plugin, whether or not a later plugin classifies the call |
 | EP14c | classify returns an object carrying both `effectId` and `declined` | the run fails with `scan-plugin-misconfigured`, naming the plugin, whatever the two values are |
+| EP15 | with `effects-fetch` (§8.1): `fetch(u)`, `globalThis.fetch(u)`, `window.fetch(u)`, `self.fetch(u)` and `global.fetch(u)` that nothing around the call declares; the same beside a `fetch` parameter, a `fetch` the module declares, a local `const window`, and a parameter named like an import of undici's `fetch` | `network.http` at `high` for the first five; the rest stay in `calls[]` |
+| EP16 | with `effects-fetch`: undici's `fetch` and `request` under an alias, through a namespace import and through a default import's member; `const fetch = require("node-fetch")` and `import f = require("cross-fetch")` called whole; a workspace module's `export { fetch } from "undici"`, `export { request as send } from "undici"`, `export { default as nodeFetch } from "node-fetch"` and `export * as client from "undici"`, imported by name; the same module imported whole and called as `http.fetch(u)` | each a `network.http` at `high`, `send` read as undici's `request`; the namespace call stays in `calls[]` |
+| EP17 | with `effects-fetch`: `fetch("/a")`, `` fetch(`/a/${x}${y}/b`) ``, `fetch("/a", { method: "post" })`, `fetch("/a", { method: "patch" })`, `fetch(req)`, `fetch(req, { body })`, `fetch("/a", init)`; undici's `request("/a")`, `request("/a", { body })`, `request("/a", { path: "/b" })`, `request({ origin: "https://x", path: "/a", method: "POST" })` and `request(options)` | `derivedBy` `effects-plugin:fetch:` followed by `GET:/a`, `GET:/a/*/b`, `POST:/a`, `patch:/a`, `*:*`, `*:*`, `*:/a`; then `GET:/a`, `PUT:/a`, `GET:*`, `POST:https://x/a` and `*:*` |
+| EP18 | with `effects-fetch`: an edit to a `fetch` statement's URL alone, or its method alone; the same call moved from `fetch` to `globalThis.fetch` | the Symbol is `changed` with `syntax` moved and `logic` not, and no effect added or removed; the second adds a `globalThis.fetch` effect and removes the `fetch` one |
 
 ## 11. Design Decisions
 

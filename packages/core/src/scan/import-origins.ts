@@ -72,10 +72,13 @@ function packagesByName(
 /** Where a specifier leads: a workspace file, out of the workspace, or nowhere the resolver could say. */
 type Target = { readonly file: string } | "outside" | "fault"
 
-/** What a name an edge binds leads to: see `ImportEdge.upstream` and `ImportEdge.origins`. */
+/**
+ * What a name an edge binds leads to: see `ImportEdge.upstream`, and `ImportEdge.origins` and
+ * `originNames` for the package and the name it exports there.
+ */
 interface Upstream {
   readonly sources: readonly string[]
-  readonly origin: string | null
+  readonly origin: Hop | null
 }
 
 /**
@@ -161,20 +164,17 @@ export class ImportOrigins {
     imports: readonly ImportEdge[],
     candidates: readonly SymbolCandidate<OpaqueAstNode>[],
   ): Promise<readonly ImportEdge[]> {
-    const originsByEdge = new Map<ImportEdge, Map<string, string>>()
+    const originsByEdge = new Map<ImportEdge, PackageOrigins>()
     for (const [edge, names] of decoratorBindings(imports, candidates)) {
-      const origins = new Map<string, string>()
+      const origins = new PackageOrigins(edge)
       for (const name of names) {
         const origin = await this.#externalOrigin(file.path, edge.source, name)
         if (origin !== null) origins.set(name, origin)
       }
-      if (origins.size > 0) originsByEdge.set(edge, origins)
+      if (!origins.isEmpty) originsByEdge.set(edge, origins)
     }
     if (originsByEdge.size === 0) return imports
-    return imports.map((edge) => {
-      const origins = originsByEdge.get(edge)
-      return origins === undefined ? edge : { ...edge, origins }
-    })
+    return imports.map((edge) => originsByEdge.get(edge)?.onto(edge) ?? edge)
   }
 
   /**
@@ -189,18 +189,16 @@ export class ImportOrigins {
     let attached: ImportEdge[] | null = null
     for (const [index, edge] of imports.entries()) {
       const upstream = new Map<string, readonly string[]>()
-      let origins: Map<string, string> | null = null
+      const origins = new PackageOrigins(edge)
       for (const name of boundNames(edge)) {
         const followed = await this.#upstreamOf(fromFile, edge.source, name)
         if (followed === null) continue
         upstream.set(name, followed.sources)
-        if (followed.origin === null) continue
-        origins ??= new Map(edge.origins ?? [])
-        origins.set(name, followed.origin)
+        if (followed.origin !== null) origins.set(name, followed.origin)
       }
       if (upstream.size === 0) continue
       attached ??= [...imports]
-      attached[index] = origins === null ? { ...edge, upstream } : { ...edge, upstream, origins }
+      attached[index] = origins.onto({ ...edge, upstream })
     }
     return attached ?? imports
   }
@@ -400,7 +398,7 @@ export class ImportOrigins {
         const target = await this.#upstreamTarget(file, hop.source)
         if (target === "fault") return null
         if (target === "outside") {
-          return { sources: own, origin: this.#isForeign(hop.source) ? hop.source : null }
+          return { sources: own, origin: this.#isForeign(hop.source) ? hop : null }
         }
         if (hop.imported === NAMESPACE) return { sources: own, origin: null }
         return this.#declaringImports(target.file, hop.imported, true, visited)
@@ -481,7 +479,7 @@ export class ImportOrigins {
     return out
   }
 
-  async #externalOrigin(fromFile: string, specifier: string, name: string): Promise<string | null> {
+  async #externalOrigin(fromFile: string, specifier: string, name: string): Promise<Hop | null> {
     const visited = new Set<string>()
     let hop: Hop = { source: specifier, imported: name }
     let from = fromFile
@@ -490,7 +488,7 @@ export class ImportOrigins {
       const key = `${from}\0${source}`
       const target = await this.#targets.get(key, () => this.#resolveTarget(from, source))
       if (target === "fault") return null
-      if (target === "outside") return this.#isForeign(source) ? source : null
+      if (target === "outside") return this.#isForeign(source) ? hop : null
       // A namespace of a workspace module: which member the decorator reads is not carried here.
       if (hop.imported === NAMESPACE) return null
       const state = `${target.file}\0${hop.imported}`
@@ -761,8 +759,45 @@ function joinedUpstream(found: readonly Upstream[]): Upstream {
   const [first, ...others] = found
   if (first === undefined || others.length === 0) return first ?? { sources: [], origin: null }
   const sources = [...new Set(found.flatMap((upstream) => upstream.sources))].sort(compareCodeUnit)
-  const origin = others.every((upstream) => upstream.origin === first.origin) ? first.origin : null
+  const origin = others.every((upstream) => sameHop(upstream.origin, first.origin))
+    ? first.origin
+    : null
   return { sources, origin }
+}
+
+function sameHop(a: Hop | null, b: Hop | null): boolean {
+  return a === b || (a !== null && b !== null && a.source === b.source && a.imported === b.imported)
+}
+
+/** The `origins` and `originNames` an edge gains, over those it holds. */
+class PackageOrigins {
+  readonly #origins: Map<string, string>
+  readonly #names: Map<string, string>
+  #added = 0
+
+  constructor(edge: ImportEdge) {
+    this.#origins = new Map(edge.origins ?? [])
+    this.#names = new Map(edge.originNames ?? [])
+  }
+
+  get isEmpty(): boolean {
+    return this.#added === 0
+  }
+
+  set(name: string, origin: Hop): void {
+    this.#origins.set(name, origin.source)
+    if (origin.imported === name) this.#names.delete(name)
+    else this.#names.set(name, origin.imported)
+    this.#added++
+  }
+
+  onto(edge: ImportEdge): ImportEdge {
+    if (this.#added === 0) return edge
+    const { originNames: _replaced, ...rest } = edge
+    return this.#names.size === 0
+      ? { ...rest, origins: this.#origins }
+      : { ...rest, origins: this.#origins, originNames: this.#names }
+  }
 }
 
 // The import that binds `local`, or for `<namespace>.<name>` the namespace import, as a hop. A

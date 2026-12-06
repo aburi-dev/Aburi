@@ -58,6 +58,7 @@
   },
   "devDependencies": {
     "@aburi/effects-drizzle": "workspace:*",
+    "@aburi/effects-fetch": "workspace:*",
     "@aburi/effects-nest": "workspace:*",
     "@aburi/effects-prisma": "workspace:*",
     "@aburi/effects-trpc": "workspace:*",

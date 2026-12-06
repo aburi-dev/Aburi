@@ -1,4 +1,11 @@
-import { decodeStringLiteral, isQnameSegment, readStaticString, receiverHead } from "@aburi/core"
+import {
+  decodeStringLiteral,
+  isQnameSegment,
+  readStaticString,
+  readTemplatePieces,
+  receiverHead,
+  unwrapValue,
+} from "@aburi/core"
 import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
@@ -104,7 +111,8 @@ export function readCall(node: Node): CallCandidate | null {
     argumentCount: args.length,
     inAwait: parts.inAwait,
     inNew: parts.inNew,
-    literalArgs: args.map(literalOf),
+    literalArgs: args.map((arg) => literalOf(unwrapValue(arg))),
+    ...argumentReadings(args),
     ...(shape.dynamic ? { dynamicReceiver: true } : {}),
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
@@ -192,6 +200,78 @@ function literalOf(node: Node): string | null {
     case "string":
     case "template_string":
       return readStaticString(node)
+    default:
+      return null
+  }
+}
+
+function stringValueOf(node: Node): string | null {
+  return node.type === "string" || node.type === "template_string" ? readStaticString(node) : null
+}
+
+function argumentReadings(
+  args: readonly Node[],
+): Pick<CallCandidate, "templateArgs" | "objectArgs"> {
+  const templates = args.map((arg) => readTemplatePieces(unwrapValue(arg)))
+  const objects = args.map((arg) => objectMembersOf(unwrapValue(arg)))
+  return {
+    ...(templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}),
+    ...(objects.some((members) => members !== null) ? { objectArgs: objects } : {}),
+  }
+}
+
+function objectMembersOf(node: Node): Record<string, string | null> | null {
+  if (node.type !== "object") return null
+  const members = new Map<string, string | null>()
+  for (const member of node.namedChildren) {
+    if (member === null || member.type === "comment") continue
+    const reading = readMember(member)
+    if (reading === "any-member") return null
+    if (reading !== "no-member") members.set(reading[0], reading[1])
+  }
+  return Object.fromEntries(members)
+}
+
+/**
+ * A member's name and string value; `no-member` for `__proto__: null`, which leaves the object
+ * no prototype; and `any-member` for a spread, a computed key or any other `__proto__: value`,
+ * whose members a property lookup reads through.
+ */
+type MemberReading = readonly [name: string, value: string | null] | "no-member" | "any-member"
+
+function readMember(member: Node): MemberReading {
+  switch (member.type) {
+    case "shorthand_property_identifier":
+      return [member.text, null]
+    case "pair": {
+      const name = memberName(member.childForFieldName("key"))
+      if (name === null) return "any-member"
+      const value = member.childForFieldName("value")
+      const unwrapped = value === null ? null : unwrapValue(value)
+      if (name === PROTOTYPE_KEY) return unwrapped?.type === "null" ? "no-member" : "any-member"
+      return [name, unwrapped === null ? null : stringValueOf(unwrapped)]
+    }
+    case "method_definition": {
+      const name = memberName(member.childForFieldName("name"))
+      return name === null ? "any-member" : [name, null]
+    }
+    default:
+      return "any-member"
+  }
+}
+
+const PROTOTYPE_KEY = "__proto__"
+
+function memberName(key: Node | null): string | null {
+  switch (key?.type) {
+    case "property_identifier":
+      return key.text
+    case "number": {
+      const value = Number(key.text.replaceAll("_", ""))
+      return Number.isNaN(value) ? null : String(value)
+    }
+    case "string":
+      return readStaticString(key)
     default:
       return null
   }

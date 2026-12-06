@@ -1,0 +1,107 @@
+# @aburi/effects-fetch
+
+Fetch effect plugin for `@aburi/core`. Classifies a request made through the
+Fetch API, or through a client's request function, into the core `network.http`
+effect, so the IR shows that a handler calls a remote service rather than
+leaving `fetch` as an opaque string in `Symbol.calls[]`.
+
+Recognised shapes, each at `high`:
+
+| Source shape | Effect | `derivedBy` |
+|---|---|---|
+| `fetch(url, init)`, `globalThis.fetch(…)`, `window.fetch(…)`, `self.fetch(…)`, `global.fetch(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+| `fetch(…)` / `request(…)` imported from `undici` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+| the default export of `node-fetch`, the default export or `fetch` of `cross-fetch` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+
+The global forms count only where nothing around the call declares the leading
+name: a `fetch` parameter, a local `const window` or an import named `fetch`
+from another module is not the runtime's. A client import is followed under any
+local name, through a namespace import (`undici.request(…)`), through what
+`require` binds (`const fetch = require("node-fetch")`, whose module is the
+function), and through a workspace module that re-exports it, renamed or whole
+(`export { default as fetch } from "node-fetch"`,
+`export * as http from "undici"`).
+
+### Method and URL
+
+- `<url>` is the first argument when it is a string literal, or a template's
+  text with each run of substitutions read as one `*`:
+  `` fetch(`/api/invoices/${id}`) `` records `/api/invoices/*`. Its whitespace
+  is collapsed to one space and it is cut to 120 code points plus `...`, as a
+  rule's text is. It is `*` for any other value.
+- `<METHOD>` is the init's `method` when it is a string. `fetch` upper-cases the
+  six methods the Fetch API normalizes (`{ method: "post" }` records `POST`) and
+  keeps any other as written, so `{ method: "patch" }`, which the Fetch API
+  sends lowercase, records `patch`. Left unstated it is `GET`, except for a
+  `fetch` whose first argument is neither a string literal nor a template: that
+  may be a `Request`, which carries a method of its own, so the method is `*`.
+- undici's `request` takes its options second, or alone in place of the URL, and
+  sends `PUT` for options with a `body` and no `method`. Its method is kept as
+  written. A `path` option replaces the URL's path, so the URL is then `*`, and
+  a lone options object's URL is its `origin` and `path`.
+- The method is `*` wherever the source does not say it: a `method` that is not
+  a string, an init or options that are not an object literal, or one a spread,
+  a computed key or a `__proto__` can add members to.
+
+```ts
+await fetch(`https://api.example.com/v1/charges/${id}`, { method: "POST", body })
+// network.http `fetch`, effects-plugin:fetch:POST:https://api.example.com/v1/charges/*
+```
+
+### Wrappers
+
+A function that wraps `fetch` in `lib/http.ts` is classified at the `fetch` it
+calls, and its callers get the effect as any effect reaches them: propagated
+along the calls the resolver links. A route that calls `post("/orders", body)`
+carries `network.http` `[propagated from post]`, with the wrapper's own
+`derivedBy`, which reads `*` where the wrapper passes its parameters through.
+
+### Known limitations
+
+- **The method and the URL are evidence, not identity.** `Effect.target` is the
+  callee (`fetch`, `request`), the string the call would have in `calls[]`, so
+  the method and the URL ride in each Effect's `derivedBy` in the IR. Neither
+  the `logic` fingerprint nor the diff's effect delta reads `derivedBy`: an edit
+  to the URL or the method alone moves `syntax` alone where the call sits
+  outside every rule, as an edit to a Prisma call's `where` does; inside one,
+  such as `return await fetch(…)`, the rule's text carries it and `logic` moves.
+  A request added, removed or sent through another client is an effect added or
+  removed.
+- **A caller sees one request per callee.** Propagation merges a caller's
+  effects by effect and target, keeping one `derivedBy`, so a route that reaches
+  `GET /users` and `DELETE /users/*` through two wrappers carries one
+  `network.http fetch`, and a route that makes a `fetch` of its own carries no
+  propagated one. `derivedFrom` leads to the functions the rest come from.
+- **A namespace import of a workspace barrel is not followed.**
+  `import * as http from "./http"; http.fetch(…)` is left in `calls[]`, as is a
+  name a barrel passes on through `export * from "undici"`.
+- **`new Request(…)` is not a request.** It builds one without sending it, and
+  the `fetch(request)` that sends it records the method as `*`.
+- **Other HTTP clients** — `axios`, `ky`, `got`, `superagent` — have their own
+  surfaces and are not read here.
+
+## Install
+
+```bash
+pnpm add -D @aburi/effects-fetch
+```
+
+## Usage
+
+```ts
+import { fetchEffectsPlugin } from "@aburi/effects-fetch"
+```
+
+Or by name in `aburi.json`:
+
+```json
+{ "effects": ["effects-fetch"] }
+```
+
+`aburi init` lists it for a workspace that depends on `undici`, `node-fetch` or
+`cross-fetch`. The global `fetch` is the runtime's, which no manifest declares,
+so a workspace that calls only it adds the plugin itself.
+
+## See also
+
+- [`docs/design/effect-plugin.md`](../../docs/design/effect-plugin.md)
