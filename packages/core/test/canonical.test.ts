@@ -39,6 +39,14 @@ describe("serializeCanonical", () => {
     expect(compact(Object.assign(Object.create(null), { b: 1, a: 2 }))).toBe('{"a":2,"b":1}')
   })
 
+  it("writes a document too long to write in one piece as JSON.stringify writes it", () => {
+    const value = {
+      items: Array.from({ length: 3000 }, (_, i) => ({ id: i, tags: [`t${i}`, null, true] })),
+    }
+    expect(serializeCanonical(value)).toBe(JSON.stringify(value, null, 2))
+    expect(compact(value)).toBe(JSON.stringify(value))
+  })
+
   it("round-trips through JSON.parse to a structurally equal value", () => {
     const value = { z: 1, a: { y: [1, 2, { q: "x", p: null }], b: true } }
     expect(JSON.parse(serializeCanonical(value))).toEqual(value)
