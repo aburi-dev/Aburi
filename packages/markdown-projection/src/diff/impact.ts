@@ -177,7 +177,7 @@ interface CallWalker {
   readonly callersOf: (id: string) => readonly string[]
   readonly isTest: (id: string) => boolean
   readonly fileOf: (id: string) => string
-  /** The entry points above `from`, the callers outside test code a walk from `start` begins at. */
+  /** The entry points above `from`, the Symbols outside test code a walk from `start` begins at. */
   readonly walkUp: (start: string, from: readonly string[]) => Reach
 }
 
@@ -291,7 +291,7 @@ export function typeImpactLines(impact: TypeImpact): string[] {
       : ` · ${impact.sharingTheName === 1 ? "1 other type shares" : `${impact.sharingTheName} other types share`} the name`
   const named =
     impact.namedBy === 0
-      ? "no signature"
+      ? "none found in signatures"
       : `${counted(impact.namedBy, "signature", "signatures")} in ${counted(impact.files, "file", "files")}`
   const namedBy = `**Named by**: ${named}${tests}${shared}`
   const entries =

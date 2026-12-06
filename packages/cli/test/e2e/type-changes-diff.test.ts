@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises"
 import {
   commitAll,
   gitTestEnv,
+  headings,
   initRepository,
   sectionOf,
   useScratchWorkspace,
@@ -62,9 +63,7 @@ describe("aburi diff — data models whose members changed", () => {
     expect(run.stderr).toContain("ts:src/invoice.ts#Invoice")
 
     const report = await readFile(defaultOutput(workspace.root, "diff.md"), "utf8")
-    expect(report.split("\n").filter((line) => line.startsWith("## "))).toEqual([
-      "## 🧬 Type changes",
-    ])
+    expect(headings(report)).toEqual(["## 🧬 Type changes"])
     const section = sectionOf(report, "## 🧬 Type changes").join("\n")
     expect(section).toContain("<summary>3 types (members added, removed or edited)</summary>")
     expect(section).toContain(
@@ -82,7 +81,7 @@ describe("aburi diff — data models whose members changed", () => {
     )
     expect(section).toContain('+ member     | "void"')
     expect(section).toContain("- member     note!: string")
-    expect(section).toContain("**Named by**: no signature")
+    expect(section).toContain("**Named by**: none found in signatures")
   })
 
   it.each([

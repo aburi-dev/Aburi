@@ -405,13 +405,9 @@ function diffMiddleware(base: readonly string[], head: readonly string[]): Middl
   }
 }
 
-/**
- * Members equal on both sides pair first. The rest of one name pair in their order, as a member
- * written otherwise, and what is still left was added or removed.
- */
 function diffShape(base: readonly ShapeMember[], head: readonly ShapeMember[]): ShapeDelta {
-  const leftInBase = withoutCounterparts(base, head)
-  const leftInHead = withoutCounterparts(head, base)
+  const leftInBase = beyondCounts(base, head, memberKey)
+  const leftInHead = beyondCounts(head, base, memberKey)
   const headOfName = new Map<string, ShapeMember[]>()
   for (const member of leftInHead) {
     const sameName = headOfName.get(member.name) ?? []
@@ -439,23 +435,6 @@ function diffShape(base: readonly ShapeMember[], head: readonly ShapeMember[]): 
   }
 }
 
-/** The members of `side` that `other` holds no equal of, the earlier ones paired first. */
-function withoutCounterparts(
-  side: readonly ShapeMember[],
-  other: readonly ShapeMember[],
-): ShapeMember[] {
-  const budget = new Map<string, number>()
-  for (const member of other)
-    budget.set(memberKey(member), (budget.get(memberKey(member)) ?? 0) + 1)
-  const extra: ShapeMember[] = []
-  for (const member of side) {
-    const left = budget.get(memberKey(member)) ?? 0
-    if (left > 0) budget.set(memberKey(member), left - 1)
-    else extra.push(member)
-  }
-  return extra
-}
-
 function memberKey(member: ShapeMember): string {
   return JSON.stringify([member.name, member.text])
 }
@@ -466,14 +445,19 @@ function appearInAnotherOrder(base: readonly string[], head: readonly string[]):
 }
 
 /** The occurrences in `side` that `other` holds no counterpart for, the earlier ones paired first. */
-function beyondCounts(side: readonly string[], other: readonly string[]): string[] {
+function beyondCounts<T>(
+  side: readonly T[],
+  other: readonly T[],
+  keyOf: (item: T) => string = String,
+): T[] {
   const budget = new Map<string, number>()
-  for (const name of other) budget.set(name, (budget.get(name) ?? 0) + 1)
-  const extra: string[] = []
-  for (const name of side) {
-    const left = budget.get(name) ?? 0
-    if (left > 0) budget.set(name, left - 1)
-    else extra.push(name)
+  for (const item of other) budget.set(keyOf(item), (budget.get(keyOf(item)) ?? 0) + 1)
+  const extra: T[] = []
+  for (const item of side) {
+    const key = keyOf(item)
+    const left = budget.get(key) ?? 0
+    if (left > 0) budget.set(key, left - 1)
+    else extra.push(item)
   }
   return extra
 }

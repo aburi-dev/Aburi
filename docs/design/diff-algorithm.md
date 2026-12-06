@@ -712,9 +712,9 @@ unchanged is not included in the default output (only counted in the summary).
 
 `confidence` is compared on its own because no fingerprint reads it. The same code classified less surely — a framework role matched on the identifier alone where an import used to prove it — is something a reviewer has to see, and an `unchanged` pair is never reported, so a confidence change that moved no fingerprint would otherwise vanish. It counts like any other change of its status: toward `summary.changed` and `--fail-on changed` when the Symbol stayed put, toward `summary.movedChanged` and `--fail-on moved+changed` when it also moved. The blast radius can be wide. A plugin may decide confidence from a file-level signal (the Express plugin asks whether the file imports `express`), so deleting one import moves every Symbol that plugin classified in that file at once; and when the two IRs were read off disk rather than scanned in one run, they may come from different plugin versions, whose confidence rules differ for code nobody touched. `--fail-on confidence-changed` gates on this axis alone and takes a threshold (`confidence-changed:>20`); a gate that should ignore it writes the fingerprint axes (`api-changed,logic-changed`) instead of `changed` ([`cli-spec.md`](./cli-spec.md) §6.7). A pair dropped on both sides is exempt (DF18c): of a dropped Symbol, the diff asks a reviewer to read its members alone. `component` is the contrast: it comes from `Component.roots[]` rather than from the code, so a re-rooted package changes it under every Symbol without anyone editing them, and it is recorded on the delta only.
 
-`shapeChanged` can only be true for a pair dropped on both sides: a kept Symbol carries no `shape` ([`ir-schema.md`](./ir-schema.md) §5.10), and a pair dropped on one side is `dropped-toggled` first. A side without `fingerprint.shape` compares as `null`, so a data model on one side and a Symbol its plugin does not describe on the other is a change, as an interface written with members where the base held an empty function of its name is. It counts like any other change of its status, toward `summary.changed` or `summary.movedChanged`, `--fail-on changed` or `moved+changed`, and `--fail-on shape-changed` gates on this axis alone ([`cli-spec.md`](./cli-spec.md) §6.7). A gate that should leave type changes out writes the other axes (`api-changed,logic-changed`) instead of `changed`.
+`shapeChanged` is true for a pair dropped on both sides whose members changed, and for a kept pair an interface is merged into whose interface's members changed ([`ir-schema.md`](./ir-schema.md) §5.10); on a kept pair the edit moves `syntax` as well, whose string holds the interface's text. A pair dropped on one side is `dropped-toggled` first. A side without `fingerprint.shape` compares as `null`, so a data model on one side and a Symbol its plugin does not describe on the other is a change, as an interface written with members where the base held an empty function of its name is. It counts like any other change of its status, toward `summary.changed` or `summary.movedChanged`, `--fail-on changed` or `moved+changed`, and `--fail-on shape-changed` gates on this axis alone ([`cli-spec.md`](./cli-spec.md) §6.7). A gate that should leave type changes out writes the other axes (`api-changed,logic-changed`) instead of `changed`.
 
-A base IR written before `shape` existed carries none, so comparing it with a head that does reports every described data model as changed, each with members only added. That is a difference in what the two generators record, not in the code, as a difference in plugin configuration is (§9.4); a base scanned by the same release (`aburi diff <base>..<head>` scans both) has none.
+A base IR written before `shape` existed carries none, so comparing it with a head that does reports every Symbol that declares a data shape as changed, each with members only added, and the report says why beside them ([`markdown-projection.md`](./markdown-projection.md) §6.2). That is a difference in what the two generators record, not in the code, as a difference in plugin configuration is (§9.4); a base scanned by the same release (`aburi diff <base>..<head>` scans both) has none.
 
 ### 4.1 Why the `dropped-toggled` status exists
 
@@ -1004,7 +1004,7 @@ delta.shape = {
 }
 ```
 
-Present when either side's Symbol carries `shape` ([`ir-schema.md`](./ir-schema.md) §5.10), the two lists being equal included, so a reader can tell "unchanged" from "neither side is a data model"; absent otherwise. A side without the key compares as an empty list, so a declaration that stops being described reports every member removed.
+Present when either side's Symbol carries `shape` ([`ir-schema.md`](./ir-schema.md) §5.10), the two lists being equal included, so a reader can tell "unchanged" from "neither side declares a data shape"; absent otherwise. A side without the key compares as an empty list, so a declaration that stops being described reports every member removed.
 
 The members pair in two passes, as the array deltas of §5.2 do, with the name as the key and no line to fuzz by:
 
@@ -1203,7 +1203,7 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 
 1. API changes (warning)
 2. Logic changes
-3. Type changes (the members of a dropped data model — collapsed)
+3. Type changes (the members of a data model — collapsed)
 4. Slice View
 5. Added (new)
 6. Removed (deleted)
@@ -1308,6 +1308,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF13a | `interface Invoice { id: string; amount: number }` → `{ id: string; amount?: number; currency: string }`, `type Status = "draft" \| "paid"` → `"draft" \| "paid" \| "void"`, `class CreateInvoiceDto { amount!: number; note!: string }` → `{ amount!: number }`, in one file beside a function whose signature names them | changed: 3, unchanged: 1, each with `delta.shapeChanged` true and the other flags false; `delta.shape` is `{ added: [currency], removed: [], modified: [amount: number → amount?: number] }`, `{ added: ["void"], … }` and `{ removed: [note!: string], … }` (§5.7) |
 | DF13b | A dropped interface moved to another directory (same basename) with a member added | moved+changed: 1, rationale: "dropped-weak-match", `delta.shapeChanged` true |
 | DF13c | Two members of one name on each side (`get g(): number`, `set g(v: number)`), one of them edited; and one side without `shape` | the unedited one paired exactly, the edited one `modified`; every member of the described side `added` or `removed` |
+| DF13d | `interface Invoice { id: string }` beside `namespace Invoice { export function empty(): Invoice { … } }`, the interface's member becoming `id?: string` | changed: 1, the namespace, with `delta.shapeChanged` and `syntaxChanged` true and `apiChanged` and `logicChanged` false; `delta.shape.modified` holds `id: string` → `id?: string` |
 | DF14 | Dropped Symbol disappeared (basename also changed) | Counted in droppedRemoved |
 | DF14b | Dropped Symbol moved to another directory (same basename) | moved: 1, rationale: "dropped-weak-match" |
 | DF15 | Schema version mismatch | fatal error |

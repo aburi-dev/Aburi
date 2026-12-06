@@ -1,6 +1,6 @@
 # Fingerprint Computation
 
-Exact computation rules for the three axes — `api` / `logic` / `syntax` — of the `Symbol.fingerprint` emitted by Aburi, and for the `shape` axis a dropped data model carries in their place (§6.1).
+Exact computation rules for the three axes — `api` / `logic` / `syntax` — of the `Symbol.fingerprint` emitted by Aburi, and for the `shape` axis a Symbol declaring a data shape carries beside them (§6.1).
 Diff stability is guaranteed only by implementations that follow the conventions in this document.
 
 Reference implementation: [`packages/core/src/fingerprint/`](https://github.com/aburi-dev/Aburi/tree/main/packages/core/src/fingerprint) (`api.ts`, `logic.ts`, `syntax.ts`, `shape.ts`)
@@ -15,7 +15,7 @@ Invariance tests: [`packages/core/test/fingerprint/`](https://github.com/aburi-d
 | `api` | Kind, extKind, short name, signature (declared throws included), visibility, decorators or export names change (§3.5) | Body implementation changes |
 | `logic` | The rules, effects or middleware change, or the order of rules, local effects or middleware (§4.4) | Local variable renames, method reordering, comments, added decoration calls, the order of propagated effects |
 | `syntax` | AST structure changes | Formatting-only changes, comments |
-| `shape` | A member of a dropped data model is added, removed or written otherwise (§6.1) | The order its members are written in, formatting, comments |
+| `shape` | A member of a data shape the Symbol declares is added, removed or written otherwise (§6.1) | The order its members are written in, formatting, comments |
 
 Separating the three axes lets the Diff report distinguish "API change", "implementation logic change", and "an edit outside what `api` and `logic` read" (§4.6), which is not the same as "no change in behaviour".
 
@@ -390,9 +390,9 @@ Symbols with `Symbol.dropped == true` use a fixed value on all three fingerprint
 
 As a result, comparing dropped symbols against each other on these axes always yields "no change": no rule, effect or edit to a body of theirs reaches the Diff report.
 
-### 6.1 `shape`: the members of a dropped data model
+### 6.1 `shape`: the members of a data shape
 
-A dropped Symbol that carries `shape` ([`ir-schema.md`](./ir-schema.md) §5.10) — an interface, a type alias or a class of fields its language plugin described ([`drop-list.md`](./drop-list.md) §4.5) — carries a fourth axis beside the three zeros:
+A Symbol that carries `shape` ([`ir-schema.md`](./ir-schema.md) §5.10) carries a fourth axis: a dropped interface, type alias or class of fields its language plugin described ([`drop-list.md`](./drop-list.md) §4.5) beside the three zeros, and a kept Symbol an interface is merged into beside its own three:
 
 ```js
 shape_input = symbol.shape.map(member => ({
@@ -404,7 +404,7 @@ fingerprint.shape = hex(sha256(canonicalJson(shape_input))).slice(0, 12)
 
 `canonical` is §2.2, and the members are sorted after it, so the hash reads the members exactly as `Symbol.shape` holds them: the core writes the normalized, sorted list, and the hash is over that list. An empty list hashes like any other, so `interface I {}` has a `shape` fingerprint, and the member it gains is a change. A Symbol without `shape` has no `shape` axis.
 
-The axis is kept apart from the other three for the reason the drop exists ([`drop-list.md`](./drop-list.md) §4.3, §10.3): a data model has no logic, and reading its members into `api` or `logic` would put it back into matching stages 3 and 4, where a dozen DTOs with one field each would collide. Its only reader is the status and delta of a pair ([`diff-algorithm.md`](./diff-algorithm.md) §4, §5.7).
+The axis is kept apart from the other three for the reason the drop exists ([`drop-list.md`](./drop-list.md) §4.3, §10.3): a data model has no logic, and reading its members into `api` or `logic` would put it back into matching stages 3 and 4, where a dozen DTOs with one field each would collide. Its only reader is the status and delta of a pair ([`diff-algorithm.md`](./diff-algorithm.md) §4, §5.7). On a kept Symbol the interface's text already reaches `syntax`, whose string holds every declaration of the entity ([`lang-plugin.md`](./lang-plugin.md) §4.3.1), so an edit to a member moves both; `shape` is what names the member.
 
 Guaranteed invariance conditions:
 
@@ -578,12 +578,13 @@ Plugins that do not satisfy this cannot be registered in the official Aburi plug
 
 | ID | Input | Expected |
 |---|---|---|
-| D1 | Symbol with `dropped: true` | all fingerprints are `"000000000000"` |
+| D1 | Symbol with `dropped: true` | `api`, `logic` and `syntax` are `"000000000000"` |
 | D2 | Same AST treated differently under `dropped: true` / `false` | former is zero, latter is computed normally |
 | D3 | A dropped interface whose members are listed in another order, or split across two declarations of the merged interface | `shape` unchanged (§6.1) |
 | D4 | A dropped interface whose member `amount: number` becomes `amount?: number`, a type alias that gains a union constituent, a DTO class that loses a field | `shape` changed; `api`, `logic` and `syntax` stay zero |
 | D5 | `interface I {}` beside `interface I { a: string }` | both carry a `shape`, and they differ |
 | D6 | A dropped Symbol its language plugin does not describe (a re-export, an empty function) | no `shape` key in its fingerprint |
+| D7 | A kept namespace merged with `interface I { a: string }`, whose member becomes `a?: string` | `shape` and `syntax` changed; `api` and `logic` unchanged |
 
 ## 8. Cross-implementation compatibility
 

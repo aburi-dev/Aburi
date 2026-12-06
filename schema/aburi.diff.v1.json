@@ -262,7 +262,7 @@
         "confidenceChanged":  { "type": "boolean" },
         "shapeChanged": {
           "type": "boolean",
-          "description": "Whether the `shape` fingerprint of a pair dropped on both sides differs: a member of the data model was added, removed or written otherwise, and the pair is a type change. A side without the fingerprint compares as null. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
+          "description": "Whether the pair's `shape` fingerprint differs: a member of a data shape was added, removed or written otherwise, and the pair is a type change. A side without the fingerprint compares as null. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
         },
         "rules":      { "$ref": "#/$defs/ArrayDelta" },
         "effects":    { "$ref": "#/$defs/ArrayDelta" },
@@ -284,7 +284,7 @@
           "$ref": "#/$defs/MiddlewareDelta"
         },
         "shape": {
-          "description": "How the members of a dropped data model moved. Present when either side's Symbol carries `shape`, the lists being equal included, so a reader can tell \"unchanged\" from \"neither side is a data model\"; absent otherwise. A side without the key compares as an empty list.",
+          "description": "How the members of the pair's data shapes moved. Present when either side's Symbol carries `shape`, the lists being equal included, so a reader can tell \"unchanged\" from \"neither side is described\"; absent otherwise. A side without the key compares as an empty list.",
           "$ref": "#/$defs/ShapeDelta"
         }
       }

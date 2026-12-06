@@ -68,7 +68,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Symbol.inTestFile` | no | B | present iff `true`: the Symbol's file matched the config's `testFiles` (schema-enforced by `const: true`, §5.7) |
 | `Symbol.inGeneratedFile` | no | B | present iff `true`: the Symbol's file opens with a comment that says it is generated (schema-enforced by `const: true`, §5.9) |
 | `Symbol.middleware` | no | B | omitted when the Symbol names no middleware; never `[]` (§5.8) |
-| `Symbol.shape` | no | B | present iff the Symbol is dropped and its language plugin described its declaration as a data shape; `[]` for a declaration of no members, which is a shape the plugin read (§5.10) |
+| `Symbol.shape` | no | B | present iff its language plugin described a declaration of the Symbol as a data shape: a dropped data model, or a kept Symbol an interface is merged into; `[]` for a declaration of no members, which is a shape the plugin read (§5.10) |
 | `Fingerprint.shape` | no | B | present iff `Symbol.shape` is (§13) |
 | `Decorator.qualifier` | no | B | omitted when the decorator was written as a bare name; never `""` (§6) |
 | `Signature.inferredThrows` | no | B | omitted when nothing was inferred; never `[]` (§7) |
@@ -327,7 +327,7 @@ The core entity of the review unit.
   "derivedBy": ["framework:nestjs:controller", "branch-condition"],  // required
   "dropped": false,                           // required
   "dropReason": null,                         // required, non-null when dropped=true
-  "shape": [ /* ShapeMember[] */ ],           // Class B (§1.1) — present only on a dropped data model, §5.10
+  "shape": [ /* ShapeMember[] */ ],           // Class B (§1.1) — present where a declaration of the Symbol is a data shape, §5.10
   "inTestFile": true                          // Class B (§1.1) — present only on a Symbol of test code, §5.7
 }
 ```
@@ -399,7 +399,7 @@ A Symbol's `derivedBy` entry that names something the source wrote — the call 
 - `false` (default): included in the IR output
 - `true`: judged to be decoration, but kept for transparency about what was dropped
 
-Symbols with `dropped: true` have `rules`/`effects`/`calls`/`fingerprint` set to their prescribed values (empty arrays / `api`, `logic` and `syntax` = "0"*12), and carry no `middleware`. A dropped data model also carries its members as `shape` and their hash as `fingerprint.shape` (§5.10). The Markdown projection aggregates them in a collapsed `## Dropped` section (see [markdown-projection.md](./markdown-projection.md) §3.6). `aburi explain` outputs the full details. `dropReason` is a short human-readable phrase (e.g. `"pure DTO"`, `"logger boilerplate"`, `"generated file"`).
+Symbols with `dropped: true` have `rules`/`effects`/`calls`/`fingerprint` set to their prescribed values (empty arrays / `api`, `logic` and `syntax` = "0"*12), and carry no `middleware`. A dropped data model also carries its members as `shape` and their hash as `fingerprint.shape` (§5.10), as a kept Symbol an interface is merged into does. The Markdown projection aggregates them in a collapsed `## Dropped` section (see [markdown-projection.md](./markdown-projection.md) §3.6). `aburi explain` outputs the full details. `dropReason` is a short human-readable phrase (e.g. `"pure DTO"`, `"logger boilerplate"`, `"generated file"`).
 
 ### 5.7 `inTestFile`
 
@@ -433,7 +433,7 @@ The mark says the code was written by a program, and, as `inTestFile` (§5.7), n
 
 ### 5.10 `shape`
 
-The members of a dropped data model — an interface, a type alias, a class of fields — as its language plugin describes them ([`drop-list.md`](./drop-list.md) §4.5, [`lang-plugin.md`](./lang-plugin.md) §4.6a):
+The members of the declarations of a Symbol that are data shapes — an interface, a type alias, a class of fields — as its language plugin describes them ([`drop-list.md`](./drop-list.md) §4.5, [`lang-plugin.md`](./lang-plugin.md) §4.6a):
 
 ```jsonc
 "shape": [
@@ -445,9 +445,11 @@ The members of a dropped data model — an interface, a type alias, a class of f
 
 `name` pairs a member with its counterpart in the other revision; `text` is the member as the declaration writes it, in the plugin's canonical spelling. Both are non-empty, hold no run of whitespace and no whitespace at either end, and are in NFC; the entries are sorted by (`name`, `text`) by UTF-16 code unit (§1), so the order the source lists them in is not recorded. Two members may share a name — a getter and its setter, an overloaded method signature — and two may be identical, as in `"a" | "a"`.
 
-The drop exists because a data model has no logic for a reviewer to read, and the shape is what it has instead: a field made optional or a union that gained a member is a contract change. `fingerprint.shape` hashes it ([`fingerprint.md`](./fingerprint.md) §6.1), the diff compares that hash, and the report lists the members that changed ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). The other three axes stay zero, so a shape never decides how the Symbol is matched.
+The drop exists because a data model has no logic for a reviewer to read, and the shape is what it has instead: a field made optional or a union that gained a member is a contract change. `fingerprint.shape` hashes it ([`fingerprint.md`](./fingerprint.md) §6.1), the diff compares that hash, and the report lists the members that changed ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). On a dropped Symbol the other three axes stay zero, so a shape never decides how the Symbol is matched.
 
-It is **Class B** per §1.1: present iff the Symbol is dropped and its plugin described its declaration, and `[]` for an `interface I {}`, which is a shape with no members. A Symbol the plugin did not describe — a re-export, an empty function, every kept Symbol — carries neither `shape` nor `fingerprint.shape` (§14 #24). A Document written before the field existed carries none on any Symbol.
+An interface merged with a namespace or with a class of behaviour is one entity with it, and the entity is kept, led by the declaration that is not the interface ([`lang-plugin.md`](./lang-plugin.md) §4.3.1). Its members are still a contract — `interface Invoice` beside `namespace Invoice { export function empty(): Invoice … }` is how a companion object is written — so the kept Symbol carries them as its `shape` beside its other three fingerprints, which the interface's text reaches only through `syntax`. Matching reads the shape no more for a kept Symbol than for a dropped one.
+
+It is **Class B** per §1.1: present iff the plugin described a declaration of the Symbol, and `[]` for an `interface I {}`, which is a shape with no members. A Symbol the plugin did not describe — a re-export, an empty function, a function, a namespace or a class with no interface merged into it — carries neither `shape` nor `fingerprint.shape` (§14 #24). A Document written before the field existed carries none on any Symbol.
 
 ## 6. Decorator
 
@@ -710,7 +712,7 @@ They are **Class A** per §1.1. A writer MUST emit both keys on every `SourceRan
 }
 ```
 
-See the separate document `fingerprint.md` for the exact computation. This document only stipulates that "there are three 12-hex strings", a fourth on a dropped data model, and that "the fingerprint computation includes no noise other than `generatedAt` / `stats` / array order".
+See the separate document `fingerprint.md` for the exact computation. This document only stipulates that "there are three 12-hex strings", a fourth beside `Symbol.shape`, and that "the fingerprint computation includes no noise other than `generatedAt` / `stats` / array order".
 
 Roles of the three axes:
 
@@ -719,7 +721,7 @@ Roles of the three axes:
 | `api` | kind / extKind / short name / signature / visibility / decorator (boundary or not) / export-name changes | body implementation changes |
 | `logic` | changes to the rules, effects or middleware, or to the order of rules, local effects or middleware | local variable renames / method reordering / comments / added decoration calls / the order of propagated effects |
 | `syntax` | any AST structural change | formatting-only changes |
-| `shape` | a member of a dropped data model added, removed or written otherwise (§5.10) | the order its members are written in, formatting, comments |
+| `shape` | a member of a data shape the Symbol declares added, removed or written otherwise (§5.10) | the order its members are written in, formatting, comments |
 
 For symbols with `dropped: true`, `api`, `logic` and `syntax` are fixed to the 12-hex string `"000000000000"`, and `shape` is present only beside `Symbol.shape`.
 
@@ -750,7 +752,7 @@ Guaranteed by Aburi internals. Item 20 restates the schema's own structural requ
 21. `stats.parsedFiles` never exceeds `stats.totalFiles`, and when `stats.skippedFiles` is present, its length is exactly `stats.totalFiles - stats.parsedFiles` and no path appears twice. A **read-side** check: inside Aburi's own scan both sides reduce to the same sum of the same two counts, so the census clause cannot fire on a document it wrote. What it guards is a document arriving from disk or from another generator, which `aburi diff` is about to read to decide that an absent Symbol is a loss rather than a deletion — a list short by one entry sends it back to reporting a deletion nobody made. It does not, and cannot, cover a file that parsed successfully and yielded no Symbols: that file is counted in `parsedFiles`, appears in no array, and satisfies the check. The census clause is conditional on presence, because a document written before the field existed has no way to satisfy it and its absence is itself the answer — the enumeration is unavailable. The ordering clause is unconditional, and has to be: for such a document the subtraction is the only trace of a loss there is, so a reader that reaches for it needs it to mean what it says. `parsedFiles > totalFiles` otherwise satisfies every invariant here, and a reader taking the difference for a count reads a negative one as "nothing was lost"
 22. Every `stats.declinedCalls[]` entry names a kept Symbol in `symbols[]` whose `calls[]` holds a call with the entry's `target` and `line`. A decline is recorded only for a call no plugin classified, so the call is still in `calls[]`. An entry naming an `effects[]` entry, a dropped Symbol or no Symbol at all describes a call the Document does not contain
 23. The Symbols that share a `source.file` agree on `inTestFile` (§5.7), and on `inGeneratedFile` (§5.9): either every one of them carries the mark or none does. Both marks describe the file, and a reader files each Symbol's changes by them, so a file half marked would be reported in two places at once and counted in neither correctly
-24. A Symbol carries `shape` exactly when its `fingerprint` carries `shape`, and only when it is dropped (§5.10). A hash without the members it was taken over gives the diff a change it cannot name, members without their hash a change it cannot see, and a kept Symbol's members would be read as a second contract beside its signature. The members' order is #11's, their spelling #19's
+24. A Symbol carries `shape` exactly when its `fingerprint` carries `shape`, and `fingerprint.shape` is the hash of `shape` ([`fingerprint.md`](./fingerprint.md) §6.1). The diff tells whether the members changed from the hash and which did from the members (§5.10), so a hash without its members gives it a change it cannot name, members without their hash a change it cannot see, and a hash over other members a change it names wrongly or one it misses. Of the four fingerprints this is the one a reader can recompute from the Document alone. The members' order is #11's, their spelling #19's
 
 An invariant violation is a **fatal error**, not a warning.
 

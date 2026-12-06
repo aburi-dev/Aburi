@@ -14,6 +14,7 @@ import {
   type LanguageId,
   type RelativePath,
   type Rule,
+  type ShapeMember,
   type Signature,
   type SliceId,
   type SourceRange,
@@ -137,6 +138,32 @@ export function fp(seed: string): Fingerprint {
 
 export function zeroFp(): Fingerprint {
   return { api: "000000000000", logic: "000000000000", syntax: "000000000000" }
+}
+
+/**
+ * `symbol` described by `members`, or by none for `undefined`, with `fingerprint.shape` taken by
+ * `hash`. The default is a stand-in equal exactly where the members are, in any order; a Document
+ * the integrity check reads needs the core's `shapeFingerprint` instead.
+ */
+export function withShape(
+  symbol: IRSymbol,
+  members: readonly ShapeMember[] | undefined,
+  hash: (members: readonly ShapeMember[]) => string = standInShapeHash,
+): IRSymbol {
+  const { shape: _members, ...rest } = symbol
+  const { api, logic, syntax } = symbol.fingerprint
+  if (members === undefined) return { ...rest, fingerprint: { api, logic, syntax } }
+  return { ...rest, shape: [...members], fingerprint: { api, logic, syntax, shape: hash(members) } }
+}
+
+// FNV-1a over the members in sorted order, widened to the twelve hex digits a fingerprint has.
+function standInShapeHash(members: readonly ShapeMember[]): string {
+  const written = members.map(({ name, text }) => JSON.stringify([name, text])).sort()
+  let hash = 0x811c9dc5
+  for (const char of written.join("\n")) {
+    hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0
+  }
+  return hash.toString(16).padStart(12, "0")
 }
 
 export function sig(overrides: Partial<Signature> = {}): Signature {

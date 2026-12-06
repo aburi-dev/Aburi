@@ -1023,7 +1023,7 @@ In cases where a drop-rule change legitimately fires `dropped-toggled` in bulk (
 - Status granularity (`changed`, etc.): fires if even one Symbol has the given status; `removed` leaves out a removed duplicate of a head Symbol, which `removed:duplicate` counts
 - Every clause counts `symbols[]` entries, never the `summary` counters, so the count and the Symbols it names are one list
 - Delta granularity (`api-changed`, etc.): fires if even one Symbol has status `changed` or `moved+changed` with the corresponding `delta.<axis>Changed: true`. A diff written before `delta.confidenceChanged` or `delta.shapeChanged` existed carries no key, and `confidence-changed` or `shape-changed` counts nothing in it
-- `shape-changed` counts the dropped data models — interfaces, type aliases, classes of fields — whose members changed ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). They count under `changed` and `moved+changed` as well, so a gate on `changed` trips on a field made optional; one meant for code alone writes `api-changed,logic-changed`
+- `shape-changed` counts the data models whose members changed — dropped interfaces, type aliases and classes of fields, and a kept namespace or class an interface is merged into ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). They count under `changed` and `moved+changed` as well, so a gate on `changed` trips on a field made optional; one meant for code alone writes `api-changed,logic-changed`
 
 Examples:
 

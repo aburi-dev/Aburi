@@ -72,7 +72,10 @@ class LangTypescriptPlugin implements LanguagePlugin<Tree, Node> {
     return classifySymbolDropHint(symbol, ctx)
   }
 
-  describeShape(symbol: SymbolCandidate<Node>, ctx: ExtractionContext): ShapeMember[] | null {
+  describeShape(
+    symbol: SymbolCandidate<Node>,
+    ctx: ExtractionContext,
+  ): readonly ShapeMember[] | null {
     return describeShape(symbol, ctx)
   }
 

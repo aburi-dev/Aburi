@@ -78,6 +78,8 @@ export interface BuildKeptSymbolInput {
   middleware: readonly string[]
   normalizedAstString: string
   confidence: Confidence
+  /** What the language plugin described of the declarations that are data shapes. */
+  shape: readonly ShapeMember[] | null
 }
 
 export function buildKeptSymbol(input: BuildKeptSymbolInput): IRSymbol {
@@ -102,6 +104,7 @@ export function buildKeptSymbol(input: BuildKeptSymbolInput): IRSymbol {
     dropped: false,
     dropReason: null,
   }
+  if (input.shape !== null) base.shape = normalizeShape(input.shape)
   base.fingerprint = computeSymbolFingerprint({
     symbol: base,
     normalizedAstString: input.normalizedAstString,

@@ -91,9 +91,52 @@ describe("the shape of a dropped data model", () => {
       "export type T = (a: string) => void",
       [member("=", "= (a: string) => void")],
     ],
+    [
+      "parentheses around a type that needs them",
+      "export type T = Base & (A | B) | (() => void)",
+      [member("(() => void)", "| (() => void)"), member("Base & (A | B)", "| Base & (A | B)")],
+    ],
+    ["a parenthesized array of a union", "export type T = (A | B)[]", [member("=", "= (A | B)[]")]],
   ])("describes a type alias holding %s", async (_label, source, shape) => {
     expect(await shapeOf(source, "T")).toEqual(shape)
   })
+
+  it.each<[string, string[], ShapeMember[]]>([
+    [
+      "a union",
+      [
+        'export type T = "a" | "b" | "c"',
+        'export type T = ("a" | "b" | "c")',
+        'export type T = "a" | ("b" | "c")',
+        'export type T = ("a") | "b" | (("c"))',
+      ],
+      [member('"a"', '| "a"'), member('"b"', '| "b"'), member('"c"', '| "c"')],
+    ],
+    [
+      "a union holding an intersection",
+      ["export type T = A | B & C", "export type T = A | (B & C)"],
+      [member("A", "| A"), member("B & C", "| B & C")],
+    ],
+    [
+      "an intersection",
+      [
+        "export type T = Base & { y: U }",
+        "export type T = Base & ({ y: U })",
+        "export type T = (Base) & ({ y: U })",
+      ],
+      [member("&", "& Base"), member("y", "y: U")],
+    ],
+    [
+      "one name",
+      ["export type T = A", "export type T = (A)", "export type T = | A", "export type T = & A"],
+      [member("=", "= A")],
+    ],
+  ])(
+    "reads %s written with or without parentheses that group nothing as one shape",
+    async (_label, sources, shape) => {
+      for (const source of sources) expect(await shapeOf(source, "T")).toEqual(shape)
+    },
+  )
 
   it.each<[string, string, ShapeMember[]]>([
     [
@@ -134,12 +177,38 @@ describe("the shape of a dropped data model", () => {
     ["an empty function", "export function f() {}"],
     ["a kept function", "export function f() { return g() }"],
     ["a kept class", "export class f { run() { return 1 } }"],
+    ["a namespace alone", "export namespace f { export const x = 1 }"],
   ])("gives %s no shape", async (_label, source) => {
     const symbol = await scanned(source, "f")
 
     expect(symbol.shape).toBeUndefined()
     expect(symbol.fingerprint.shape).toBeUndefined()
   })
+
+  it.each([
+    [
+      "a namespace",
+      'export interface I { a: string }\nexport namespace I { export function create(): I { return { a: "" } } }',
+    ],
+    [
+      "a class of behaviour",
+      "export interface I { a: string }\nexport class I { run() { return 1 } }",
+    ],
+  ])(
+    "describes the interface %s merges, beside the fingerprints of the Symbol it keeps",
+    async (_label, source) => {
+      const symbol = await scanned(source, "I")
+
+      expect(symbol.dropped).toBe(false)
+      expect(symbol.shape).toEqual([member("a", "a: string")])
+      expect(symbol.fingerprint).toEqual({
+        api: expect.not.stringMatching(/^0+$/),
+        logic: expect.not.stringMatching(/^0+$/),
+        syntax: expect.not.stringMatching(/^0+$/),
+        shape: expect.stringMatching(/^[0-9a-f]{12}$/),
+      })
+    },
+  )
 
   it("does not describe a class of behaviour, whatever dropped it", async () => {
     const source = "export class C { total = 0; run() { return 1 } }"
@@ -203,6 +272,39 @@ describe("the diff of a data model's members", () => {
     expect(diff.summary).toMatchObject({ changed: 3, unchanged: 1 })
   })
 
+  it.each([
+    [
+      "an interface whose members are reordered, separated by commas and commented",
+      "export interface I { a: string; b?: number }",
+      "export interface I {\n  // the amount\n  b?: number,\n  a: string,\n}",
+    ],
+    [
+      "a union reordered, led by a `|`, and grouped by parentheses that group nothing",
+      'export type S = "a" | "b" | { k: "c" }',
+      'export type S =\n  | { k: "c" }\n  | ("b")\n  | "a"',
+    ],
+    [
+      "an intersection reordered, with an object type spread over lines",
+      "export type X<T> = Base & { y: T; z: string }",
+      "export type X<T> = {\n  z: string\n  y: T\n} & (Base)",
+    ],
+    [
+      "a DTO whose fields are reordered, unterminated and their decorators respaced",
+      "export class Dto { @IsInt() @Min(1) amount!: number; note?: string = '' }",
+      'export class Dto {\n  note?: string = ""\n  @IsInt()\n  @Min( 1 )\n  amount!: number\n}',
+    ],
+    [
+      "an interface a namespace merges, reformatted",
+      "export interface I { a: string; b?: number }\nexport namespace I { export const empty = 0 }",
+      "export interface I {\n  a: string,\n  // optional\n  b?: number,\n}\nexport namespace I {\n  export const empty = 0\n}",
+    ],
+  ])("leaves %s unchanged", async (_label, before, after) => {
+    const diff = await diffOfEdit(workspace, "src/a.ts", before, after)
+
+    expect(changedSymbols(diff)).toEqual([])
+    expect(diff.summary).toMatchObject({ added: 0, removed: 0, changed: 0 })
+  })
+
   it("pairs a moved data model by its name and reports its members", async () => {
     const diff = await diffOfMove(
       workspace,
@@ -217,6 +319,32 @@ describe("the diff of a data model's members", () => {
         shape: { added: [member("currency", "currency: string")], removed: [], modified: [] },
       },
     })
+  })
+
+  it("reports the interface a namespace merges as a type change of the namespace", async () => {
+    const companion =
+      'export namespace Invoice { export function empty(): Invoice { return { id: "" } } }'
+    const diff = await diffOfEdit(
+      workspace,
+      "src/invoice.ts",
+      ["export interface Invoice { id: string }", companion].join("\n"),
+      ["export interface Invoice { id?: string }", companion].join("\n"),
+    )
+
+    expect(changedSymbols(diff)).toEqual([
+      expect.objectContaining({
+        name: "Invoice",
+        apiChanged: false,
+        logicChanged: false,
+        syntaxChanged: true,
+        shapeChanged: true,
+        shape: {
+          added: [],
+          removed: [],
+          modified: [{ name: "id", before: "id: string", after: "id?: string" }],
+        },
+      }),
+    ])
   })
 
   it("pairs the members of one name that kept their text, and the edited one with its own", async () => {

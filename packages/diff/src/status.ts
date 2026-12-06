@@ -17,7 +17,6 @@ export function classifyStatus(base: IRSymbol, head: IRSymbol): SymbolStatus {
   return "unchanged"
 }
 
-/** Only a dropped data model carries a `shape` fingerprint, so only such a pair can set this. */
 export function shapeChanged(base: IRSymbol, head: IRSymbol): boolean {
   return (base.fingerprint.shape ?? null) !== (head.fingerprint.shape ?? null)
 }

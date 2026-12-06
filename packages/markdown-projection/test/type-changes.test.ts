@@ -2,12 +2,14 @@ import {
   changed,
   decorator,
   dependency,
+  headings,
   makeDiff,
   movedChanged,
   sectionOf,
   sig,
   sliceId,
   symbolAt,
+  withShape,
   zeroFp,
 } from "@aburi/test-support"
 import {
@@ -15,6 +17,7 @@ import {
   type Symbol as IRSymbol,
   representativeSymbol,
   type ShapeDelta,
+  type ShapeMember,
   type SymbolChange,
   type SymbolDelta,
   type SymbolKind,
@@ -31,13 +34,14 @@ function dataModel(
   file = FILE,
   overrides: Partial<IRSymbol> = {},
 ): IRSymbol {
-  return symbolAt(file, name, line, {
+  const symbol = symbolAt(file, name, line, {
     kind,
     dropped: true,
     dropReason: "interface (data model)",
     fingerprint: zeroFp(),
     ...overrides,
   })
+  return withShape(symbol, [])
 }
 
 const invoice = dataModel("Invoice", "interface", 3)
@@ -75,24 +79,38 @@ function members(shape: Partial<ShapeDelta>): Partial<SymbolDelta> {
   return { shapeChanged: true, shape: { added: [], removed: [], modified: [], ...shape } }
 }
 
+/** `model` holding `was` in the base and `now` in the head, the diff of the two being `shape`. */
+function reshaped(
+  model: IRSymbol,
+  [was, now]: readonly [ShapeMember[] | undefined, ShapeMember[] | undefined],
+  shape: Partial<ShapeDelta>,
+): SymbolChange {
+  return { ...changed(withShape(model, was), members(shape)), after: withShape(model, now) }
+}
+
+const note = { name: "note", text: "note!: string" }
+const currency = { name: "currency", text: "currency: string" }
+const unpaid = { name: '"open"', text: '| "open"' }
+const voided = { name: '"void"', text: '| "void"' }
+
 const TYPE_CHANGES: readonly SymbolChange[] = [
-  changed(dto, members({ removed: [{ name: "note", text: "note!: string" }] })),
-  changed(
+  reshaped(dto, [[note], []], { removed: [note] }),
+  reshaped(
     invoice,
-    members({
-      added: [{ name: "currency", text: "currency: string" }],
+    [
+      [{ name: "amount", text: "amount: number" }],
+      [{ name: "amount", text: "amount?: number" }, currency],
+    ],
+    {
+      added: [currency],
       modified: [{ name: "amount", before: "amount: number", after: "amount?: number" }],
-    }),
+    },
   ),
-  changed(status, members({ added: [{ name: '"void"', text: '| "void"' }] })),
+  reshaped(status, [[unpaid], [unpaid, voided]], { added: [voided] }),
 ]
 
 function project(changes: readonly SymbolChange[], head: CallGraph | null = HEAD): string {
   return projectDiff(makeDiff({ symbols: [...changes] }), head === null ? {} : { head })
-}
-
-function headings(md: string): string[] {
-  return md.split("\n").filter((line) => line.startsWith("## "))
 }
 
 /** The lines under the entry headed by `symbol`'s name that say what reaches it. */
@@ -138,7 +156,7 @@ describe("Type changes", () => {
       "",
       "### `Status` *(type)*",
       "**File**: `src/billing/invoice.ts:9`",
-      "**Named by**: no signature",
+      "**Named by**: none found in signatures",
       "",
       "```diff",
       '+ member     | "void"',
@@ -196,8 +214,8 @@ describe("Type changes", () => {
   it("writes a moved data model once, in Type changes, and names it in Moved + Changed", () => {
     const pair = movedChanged(
       invoice,
-      dataModel("Invoice", "interface", 3, "src/invoice.ts"),
-      members({ added: [{ name: "currency", text: "currency: string" }] }),
+      withShape(dataModel("Invoice", "interface", 3, "src/invoice.ts"), [currency]),
+      members({ added: [currency] }),
       "dropped-weak-match",
     )
     const md = project([pair], null)
@@ -216,10 +234,8 @@ describe("Type changes", () => {
 
   it("lists a test file's type change under Test files alone", () => {
     const model = dataModel("Fixture", "interface", 2, "test/fixture.ts", { inTestFile: true })
-    const md = project(
-      [changed(model, members({ added: [{ name: "id", text: "id: string" }] }))],
-      null,
-    )
+    const id = { name: "id", text: "id: string" }
+    const md = project([reshaped(model, [[], [id]], { added: [id] })], null)
     expect(headings(md)).toEqual(["## 🧪 Test files"])
     expect(sectionOf(md, "## 🧪 Test files")).toContain("**1 type change**")
   })
@@ -228,7 +244,7 @@ describe("Type changes", () => {
     const fields = Array.from({ length: 12 }, (_, i) => ({ name: `f${i}`, text: `f${i}: string` }))
     const changes = [
       ...TYPE_CHANGES.filter((change) => representativeSymbol(change).id !== invoice.id),
-      changed(invoice, members({ added: fields })),
+      reshaped(invoice, [[], fields], { added: fields }),
       changed(service, { logicChanged: true }),
     ]
     const full = project(changes, null)
@@ -255,9 +271,47 @@ describe("Type changes", () => {
   })
 
   it("notes a members flag that no member line explains", () => {
-    const md = project([changed(invoice, members({}))], null)
+    const md = project([reshaped(invoice, [[], undefined], {})], null)
     expect(sectionOf(md, "## 🧬 Type changes")).toContain(
-      "  shape fingerprint changed; no field-level detail was recorded",
+      "  members fingerprint changed; no field-level detail was recorded",
     )
   })
+
+  it.each<[string, SymbolChange, string[]]>([
+    [
+      "the base",
+      reshaped(invoice, [undefined, [currency]], { added: [currency] }),
+      ["+ member     currency: string", "  the base records no members, so each shows as added"],
+    ],
+    [
+      "the head",
+      reshaped(invoice, [[currency], undefined], { removed: [currency] }),
+      ["- member     currency: string", "  the head records no members, so each shows as removed"],
+    ],
+  ])("says why every member shows on one side where %s records none", (_, change, block) => {
+    expect(diffBlockOf(project([change], null))).toEqual(block)
+  })
+
+  it("explains the syntax flag of a kept Symbol with the members of the interface merged into it", () => {
+    const companion = symbolAt(FILE, "Invoice", 3, { kind: "namespace" })
+    const amount = { name: "amount", text: "amount: number" }
+    const optional = { name: "amount", text: "amount?: number" }
+    const change = {
+      ...changed(withShape(companion, [amount]), {
+        syntaxChanged: true,
+        ...members({ modified: [{ name: "amount", before: amount.text, after: optional.text }] }),
+      }),
+      after: withShape(companion, [optional]),
+    }
+    const md = project([change], null)
+    expect(headings(md)).toEqual(["## 🧬 Type changes"])
+    expect(diffBlockOf(md)).toEqual(["- member     amount: number", "+ member     amount?: number"])
+  })
 })
+
+/** The lines of the one diff block in Type changes. */
+function diffBlockOf(md: string): string[] {
+  const lines = sectionOf(md, "## 🧬 Type changes")
+  const start = lines.indexOf("```diff")
+  return lines.slice(start + 1, lines.indexOf("```", start + 1))
+}

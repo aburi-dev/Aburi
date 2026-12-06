@@ -2,32 +2,33 @@ import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/typ
 import type { Node } from "web-tree-sitter"
 import { canonicalPlacedText } from "./canonical-text"
 import { classifyClassBody } from "./drop-hints"
+import { isPrimaryType, typeInParentheses } from "./parentheses"
 import { stringValueOf } from "./spelling"
 
 /**
- * The members of an interface, a type alias or a class of fields, read from every declaration of
- * the entity; null for any other declaration, whose body is code or holds Symbols of its own.
+ * The members of the declarations of the entity that are data shapes: each interface, type alias
+ * and class of fields it declares, whichever declaration leads it. Null where it declares none: a
+ * function, a class that declares behaviour, a namespace alone, a re-export.
  */
 export function describeShape(
   symbol: SymbolCandidate<Node>,
   _ctx: ExtractionContext,
-): ShapeMember[] | null {
-  switch (symbol.kind) {
-    case "interface":
-    case "type":
-      break
-    case "class":
-      if (classifyClassBody(symbol) === null) return null
-      break
-    default:
-      return null
-  }
+): readonly ShapeMember[] | null {
+  const ofFields = symbol.kind === "class" && classifyClassBody(symbol) !== null
   const declarations = [
     symbol.fullNode,
     ...(symbol.mergedDeclarations ?? []).map((d) => d.fullNode),
   ]
-  const members = declarations.flatMap(declarationMembers)
-  if (symbol.kind === "class") {
+  let described = false
+  const members: ShapeMember[] = []
+  for (const declaration of declarations) {
+    const declared = declarationMembers(declaration, ofFields)
+    if (declared === null) continue
+    described = true
+    members.push(...declared)
+  }
+  if (!described) return null
+  if (ofFields) {
     for (const decorator of symbol.decorators) {
       members.push({ name: "@", text: `@${decorator.raw}` })
     }
@@ -35,7 +36,8 @@ export function describeShape(
   return members
 }
 
-function declarationMembers(node: Node): ShapeMember[] {
+// A namespace merged with an interface holds statements, which are Symbols of their own.
+function declarationMembers(node: Node, ofFields: boolean): ShapeMember[] | null {
   switch (node.type) {
     case "interface_declaration":
       return [
@@ -48,13 +50,14 @@ function declarationMembers(node: Node): ShapeMember[] {
     case "class_declaration":
     case "abstract_class_declaration":
     case "class":
+      if (!ofFields) return null
       return [
         ...typeParameterMembers(node),
         ...classHeritageMembers(node),
         ...bodyMembers(node.childForFieldName("body")),
       ]
     default:
-      return []
+      return null
   }
 }
 
@@ -114,32 +117,58 @@ function memberName(member: Node): string {
   }
 }
 
-function aliasValueMembers(value: Node | null): ShapeMember[] {
-  if (value === null) return []
+function aliasValueMembers(written: Node | null): ShapeMember[] {
+  if (written === null) return []
+  const value = ungrouped(written, null)
   switch (value.type) {
-    case "union_type":
-      return constituents(value).map((constituent) => {
+    case "union_type": {
+      const parts = constituents(value)
+      if (parts.length === 1) return aliasValueMembers(parts[0] ?? null)
+      return parts.map((constituent) => {
         const text = canonicalPlacedText(constituent)
         return { name: text, text: `| ${text}` }
       })
+    }
     case "object_type":
       return bodyMembers(value)
-    case "intersection_type":
-      return constituents(value).flatMap((constituent) =>
+    case "intersection_type": {
+      const parts = constituents(value)
+      if (parts.length === 1) return aliasValueMembers(parts[0] ?? null)
+      return parts.flatMap((constituent) =>
         constituent.type === "object_type"
           ? bodyMembers(constituent)
           : [{ name: "&", text: `& ${canonicalPlacedText(constituent)}` }],
       )
+    }
     default:
       return [{ name: "=", text: `= ${canonicalPlacedText(value)}` }]
   }
 }
 
-/** The grammar nests `A | B | C` as `(A | B) | C`, and a leading `|` as a union of one. */
+/**
+ * The grammar nests `A | B | C` as `(A | B) | C`, and a leading `|` as a union of one. Parentheses
+ * around a constituent group it apart only where they hold a looser operator.
+ */
 function constituents(composite: Node): Node[] {
-  return namedChildren(composite).flatMap((child) =>
-    child.type === composite.type ? constituents(child) : [child],
-  )
+  return namedChildren(composite).flatMap((written) => {
+    const child = ungrouped(written, composite.type)
+    return child.type === composite.type ? constituents(child) : [child]
+  })
+}
+
+// `("a" | "b")` as the whole value, `A | (B | C)`, `A | (B & C)` and `Base & ({ y: U })` read as the
+// parentheses were not there; `Base & (A | B)` does not.
+function ungrouped(node: Node, operator: string | null): Node {
+  let current = node
+  for (let held = typeInParentheses(current); held !== null; held = typeInParentheses(current)) {
+    if (operator !== null && held.type !== operator && !bindsTighter(held, operator)) break
+    current = held
+  }
+  return current
+}
+
+function bindsTighter(type: Node, operator: string): boolean {
+  return isPrimaryType(type) || (operator === "union_type" && type.type === "intersection_type")
 }
 
 function namedChildren(node: Node): Node[] {

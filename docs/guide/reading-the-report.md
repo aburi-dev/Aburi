@@ -164,13 +164,16 @@ outermost exported component. A name several symbols share, such as `POST`, is
 followed by its file: `` `POST` (`orders/route.ts`) ``.
 
 A type change lists the members that changed, each as written, a field made
-optional as `- member amount: number` above `+ member amount?: number`. Nothing
+optional as `- member amount: number` above `+ member amount?: number`. An
+interface written beside a namespace or a class of the same name is one symbol
+with it, so its members are listed under that namespace or class. Nothing
 calls a type, so in place of Callers its entry reads **Named by**: how many
 signatures name it, as a parameter's type, a return type, a thrown type or a
 type parameter, and in how many files. Aburi matches the last part of the
 type's name, so two types of one name share one count, and the line then says
-how many others share it. Its **Entry points** are those of the symbols that
-name it.
+how many others share it; a signature that names it through an import alias is
+missed, so `none found in signatures` is what Aburi found rather than proof.
+Its **Entry points** are those of the symbols that name it.
 
 For an added or removed symbol, Aburi shows the whole thing, every line
 marked `+` or `-`:

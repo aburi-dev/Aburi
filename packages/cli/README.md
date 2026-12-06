@@ -79,7 +79,7 @@ an empty clause (`added,`, `added,,removed`).
   names those it left out on stderr.
 - Delta axes: `api-changed`, `logic-changed`, `syntax-changed`, `shape-changed`, `confidence-changed`.
   `shape-changed` counts the interfaces, type aliases and classes of fields whose members changed,
-  which `changed` counts as well.
+  an interface merged into a namespace or a class included, which `changed` counts as well.
 
 Examples: `--fail-on removed`, `--fail-on changed:>5`, `--fail-on dropped-toggled:to-dropped:>10`.
 

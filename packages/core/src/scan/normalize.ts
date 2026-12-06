@@ -4,11 +4,13 @@ import type {
   OpaqueAstNode,
   Reexport,
   RelativePath,
+  ShapeMember,
   SymbolCandidate,
   WrittenImportEdge,
 } from "@aburi/types"
 import { toNfc } from "../codepoints"
 import { documentPathOrViolation, type GrammarViolation } from "../id"
+import { describeJsonType } from "./faults"
 
 /**
  * A refused `source.file` is a path the plugin built: `ctx.file.path` was minted at discovery. So
@@ -26,6 +28,45 @@ export function normalizeCandidates(
     candidates.push(normalizeCandidateStrings(candidate, file))
   }
   return candidates
+}
+
+export interface ShapeFault {
+  readonly code: "shape-malformed"
+  readonly message: string
+}
+
+/**
+ * What a language plugin's `describeShape` answered for the Symbol `id`: its members, null for no
+ * shape, or why the answer is neither, naming the plugin, as a refused path does.
+ */
+export function writtenShape(
+  answer: unknown,
+  plugin: string,
+  id: string,
+): readonly ShapeMember[] | null | ShapeFault {
+  if (answer === null || answer === undefined) return null
+  if (!Array.isArray(answer)) return shapeFault(describeJsonType(answer), plugin, id)
+  const members: unknown[] = answer
+  const malformed = members.findIndex((member) => !isShapeMember(member))
+  if (malformed < 0) return answer
+  return shapeFault(
+    `a list whose member ${malformed} is not a string name beside a string text`,
+    plugin,
+    id,
+  )
+}
+
+function shapeFault(answered: string, plugin: string, id: string): ShapeFault {
+  return {
+    code: "shape-malformed",
+    message: `${plugin}.describeShape answered ${answered} for ${id}, where a list of members, each a string name and a string text, or null belongs`,
+  }
+}
+
+function isShapeMember(member: unknown): member is ShapeMember {
+  if (typeof member !== "object" || member === null) return false
+  const { name, text } = member as { name?: unknown; text?: unknown }
+  return typeof name === "string" && typeof text === "string"
 }
 
 function normalizeCandidateStrings(

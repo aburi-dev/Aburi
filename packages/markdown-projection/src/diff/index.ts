@@ -129,7 +129,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const context = { notes: calleeNotesOf(diff.symbols), impactOf, typeImpactOf, locate }
   const moves = movedChangedPlacement(buckets)
   const listedAuthored = new Set(shown.authored)
-  // A data model makes no call and no call resolves to one, and Type changes lists it already.
+  // Type changes lists a pair whose only change is its members; a Slice of nothing else repeats it.
   const typeChanges = new Set<SymbolChange>(buckets.shapeOnly)
   const unsliced = new Set(
     diff.symbols
@@ -140,7 +140,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const slices = diff.slices.filter(
     ({ members }) => members.length === 0 || members.some((id) => !unsliced.has(id)),
   )
-  // The sections whose entries write the calls Dependency changes leaves out; a data model has none.
+  // The sections whose entries write the calls Dependency changes leaves out.
   const entries = {
     api: plainSection(
       API_CHANGES,

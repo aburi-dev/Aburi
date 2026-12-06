@@ -21,9 +21,9 @@ export interface ComputeFingerprintInput {
 
 export function computeSymbolFingerprint(input: ComputeFingerprintInput): Fingerprint {
   const { symbol } = input
+  const shape = symbol.shape === undefined ? {} : { shape: shapeFingerprint(symbol.shape) }
   if (symbol.dropped) {
-    const zeros = { api: ZERO_FINGERPRINT, logic: ZERO_FINGERPRINT, syntax: ZERO_FINGERPRINT }
-    return symbol.shape === undefined ? zeros : { ...zeros, shape: shapeFingerprint(symbol.shape) }
+    return { api: ZERO_FINGERPRINT, logic: ZERO_FINGERPRINT, syntax: ZERO_FINGERPRINT, ...shape }
   }
   if (input.normalizedAstString === undefined) {
     throw new CoreError(
@@ -35,5 +35,6 @@ export function computeSymbolFingerprint(input: ComputeFingerprintInput): Finger
     api: apiFingerprint(symbol),
     logic: logicFingerprint(symbol),
     syntax: syntaxFingerprint(input.normalizedAstString),
+    ...shape,
   }
 }

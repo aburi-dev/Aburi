@@ -7,6 +7,7 @@ import {
   fp,
   makeSymbol,
   sig,
+  withShape,
   zeroFp,
 } from "@aburi/test-support"
 import type {
@@ -424,20 +425,12 @@ describe("middleware", () => {
 
 describe("shape", () => {
   const m = (name: string, text: string = name): ShapeMember => ({ name, text })
-  const shaped = (members: ShapeMember[] | undefined, hash: string): IRSymbol =>
-    symbolWith(
-      members === undefined
-        ? { dropped: true, dropReason: "interface (data model)", fingerprint: zeroFp() }
-        : {
-            dropped: true,
-            dropReason: "interface (data model)",
-            fingerprint: { ...zeroFp(), shape: hash },
-            shape: members,
-          },
-      "a",
-    )
+  const model = symbolWith(
+    { dropped: true, dropReason: "interface (data model)", fingerprint: zeroFp() },
+    "a",
+  )
   const shapeDelta = (base: ShapeMember[] | undefined, head: ShapeMember[] | undefined) =>
-    computeSymbolDelta(shaped(base, "aaaaaaaaaaaa"), shaped(head, "bbbbbbbbbbbb"))
+    computeSymbolDelta(withShape(model, base), withShape(model, head))
 
   it.each<[string, ShapeMember[] | undefined, ShapeMember[] | undefined, ShapeDelta]>([
     [
@@ -477,16 +470,31 @@ describe("shape", () => {
       { added: [m('"a"', '| "a"')], removed: [], modified: [] },
     ],
     [
-      "a side the plugin did not describe",
+      "a base the plugin did not describe",
       undefined,
       [m("a", "a: string"), m("b", "b: number")],
       { added: [m("a", "a: string"), m("b", "b: number")], removed: [], modified: [] },
+    ],
+    [
+      "a head the plugin did not describe",
+      [m("a", "a: string"), m("b", "b: number")],
+      undefined,
+      { added: [], removed: [m("a", "a: string"), m("b", "b: number")], modified: [] },
     ],
   ])("reports %s", (_what, base, head, expected) => {
     const delta = shapeDelta(base, head)
 
     expect(delta.shapeChanged).toBe(true)
     expect(delta.shape).toEqual(expected)
+  })
+
+  it("is present with no member, and unset, where both sides list the same members", () => {
+    const members = [m("a", "a: string"), m("b", "b: number")]
+
+    expect(shapeDelta(members, [...members].reverse())).toMatchObject({
+      shapeChanged: false,
+      shape: NOTHING,
+    })
   })
 
   it("is set without a member where an empty data model meets one the plugin did not describe", () => {

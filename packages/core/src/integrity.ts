@@ -2,6 +2,7 @@ import { type IR, RESERVED_LANGUAGE_IDS } from "@aburi/types"
 import { describeCodePoints, toNfc } from "./codepoints"
 import { isCoreEffectId } from "./core-effects"
 import { CoreError, type IntegrityViolation } from "./errors"
+import { shapeFingerprint } from "./fingerprint"
 import {
   isComponentId,
   isLanguageId,
@@ -318,12 +319,15 @@ function checkShapeBesideItsHash(ir: IR, out: IntegrityViolation[]): void {
           ? "shape has no fingerprint.shape beside it; the diff could not tell its members changed"
           : "fingerprint.shape has no shape beside it; the diff could not name the members that changed",
       })
-    } else if (members && !symbol.dropped) {
+    } else if (
+      symbol.shape !== undefined &&
+      shapeFingerprint(symbol.shape) !== symbol.fingerprint.shape
+    ) {
       out.push({
         invariant: 24,
         subject: symbol.id,
         message:
-          "a kept Symbol carries shape; only a dropped data model is described by its members",
+          "fingerprint.shape is not the hash of shape; the diff would tell a change from the one and name it from the other",
       })
     }
   }
