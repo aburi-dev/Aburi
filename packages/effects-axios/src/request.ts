@@ -1,4 +1,4 @@
-import { capSpelling, spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
+import { spelledArgument, spelledMember, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
 import type { CallCandidate } from "@aburi/types"
 import type { RequestShape } from "./methods"
 
@@ -13,13 +13,14 @@ const DEFAULT_METHOD = "GET"
 
 export function describeRequest(
   shape: RequestShape,
-  call: Pick<CallCandidate, "argumentCount" | "literalArgs" | "templateArgs" | "objectArgs">,
+  call: Pick<
+    CallCandidate,
+    "argumentCount" | "literalArgs" | "templateArgs" | "objectArgs" | "objectTemplateArgs"
+  >,
 ): DescribedRequest {
-  const config = configOf(shape, call)
-  return {
-    method: shape.method ?? methodOf(config),
-    url: (shape.url === null ? urlOf(config) : spelledArgument(call, shape.url)) ?? UNSPELLED,
-  }
+  const url =
+    shape.url === null ? spelledMember(call, shape.config, "url") : spelledArgument(call, shape.url)
+  return { method: shape.method ?? methodOf(configOf(shape, call)), url: url ?? UNSPELLED }
 }
 
 type Config = Readonly<Record<string, string | null>> | "absent" | "unread"
@@ -32,15 +33,11 @@ function configOf(
   return call.objectArgs?.[shape.config] ?? "unread"
 }
 
+// axios reads an empty method as none, and sends any other upper-cased in full.
 function methodOf(config: Config): string {
   if (config === "absent") return DEFAULT_METHOD
   if (config === "unread") return UNSPELLED
-  if (!Object.hasOwn(config, "method")) return DEFAULT_METHOD
-  return config.method?.toUpperCase() ?? UNSPELLED
-}
-
-function urlOf(config: Config): string | null {
-  if (typeof config !== "object") return null
-  const url = config.url ?? null
-  return url === null ? null : capSpelling(url)
+  const method = Object.hasOwn(config, "method") ? (config.method ?? null) : ""
+  if (method === null) return UNSPELLED
+  return method.length === 0 ? DEFAULT_METHOD : method.toUpperCase()
 }

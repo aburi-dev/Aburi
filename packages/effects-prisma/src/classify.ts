@@ -1,7 +1,9 @@
 import {
   assertNonEmptySegments,
+  declaredByTypeorm,
   hasLiteralFirstArgument,
   importGate,
+  namedForTypeorm,
   type PluginInputOrigin,
   receiverTypeFromMatchingModule,
   typedReceiverConfidence,
@@ -24,10 +26,8 @@ import {
 import { clientModuleMatcherFor } from "./options"
 import {
   classificationConfidence,
-  declaredByTypeorm,
   isClientBindingWord,
   namesPrismaClient,
-  namesTypeormReceiver,
   PRISMA_DELEGATE_MAX_ARGUMENTS,
   PRISMA_TRANSACTION_MAX_ARGUMENTS,
 } from "./receivers"
@@ -85,9 +85,10 @@ export function classifyPrismaCall(
   // and `this.usersRepository.update(id, dto)` TypeORM's, unless a client stands in front of it:
   // `prisma.tx.create` writes to a `Tx` model and `prisma.manager.update` to a `Manager` one.
   if (
+    !typed &&
     modelSegment !== undefined &&
-    (isClientBindingWord(modelSegment) || namesTypeormReceiver(modelSegment)) &&
-    !(clientSegment !== undefined && namesPrismaClient(clientSegment))
+    !(clientSegment !== undefined && namesPrismaClient(clientSegment)) &&
+    (isClientBindingWord(modelSegment) || namedForTypeorm(ctx.file.imports, call, segments, origin))
   ) {
     return null
   }

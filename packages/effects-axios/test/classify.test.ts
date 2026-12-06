@@ -58,10 +58,29 @@ describe("classifyAxiosCall — which calls are axios requests", () => {
       [AXIOS_DEFAULT],
     ],
     [
-      "a receiver declared as an AxiosInstance",
-      makeCall({ target: "this.api.get", receiverType: "AxiosInstance" }),
-      [importEdge({ source: "axios", symbols: ["AxiosInstance"] })],
+      "a method of the module a const requires",
+      makeCall({ target: "axios.get", receiverCall: { target: "require", line: 1 } }),
+      [AXIOS_NAMESPACE],
     ],
+    [
+      "the default instance a workspace barrel renames",
+      makeCall({ target: "http.get" }),
+      [
+        importEdge({
+          source: "./http",
+          symbols: ["http"],
+          origins: new Map([["http", "axios"]]),
+          originNames: new Map([["http", "default"]]),
+        }),
+      ],
+    ],
+    ...["AxiosInstance", "AxiosStatic", "Axios"].map(
+      (type): [string, CallCandidate, ImportEdge[]] => [
+        `a receiver declared as ${type}`,
+        makeCall({ target: "this.api.get", receiverType: type }),
+        [importEdge({ source: "axios", symbols: [type] })],
+      ],
+    ),
     [
       "NestJS's HttpService",
       makeCall({ target: "this.http.get", receiverType: "HttpService" }),
@@ -104,6 +123,11 @@ describe("classifyAxiosCall — which calls are axios requests", () => {
       [AXIOS_DEFAULT],
     ],
     ["a global named axios", makeCall({ target: "axios.get", unboundHead: true }), []],
+    [
+      "a call of a name a scope declares over the import",
+      makeCall({ target: "axios", localHead: true, argumentCount: 1, objectArgs: [{ url: "/a" }] }),
+      [AXIOS_DEFAULT],
+    ],
     ["the call that makes an instance", makeCall({ target: "axios.create" }), [AXIOS_DEFAULT]],
     ["a helper of axios", makeCall({ target: "axios.isAxiosError" }), [AXIOS_DEFAULT]],
     ["a construction", makeCall({ target: "axios.get", inNew: true }), [AXIOS_DEFAULT]],
@@ -151,6 +175,11 @@ describe("classifyAxiosCall — which calls are axios requests", () => {
     [
       "a member of an imported instance",
       makeCall({ target: "api.defaults.get", importedReceiver: true }),
+      [importedApi(MADE_BY_CREATE)],
+    ],
+    [
+      "a call of an instance, which is no request",
+      makeCall({ target: "api" }),
       [importedApi(MADE_BY_CREATE)],
     ],
     [
@@ -216,6 +245,30 @@ describe("classifyAxiosCall — the request's method and URL", () => {
       "GET:/a",
     ],
     [
+      "GET for a request's config whose method is empty, which axios reads as none",
+      makeCall({
+        target: "axios.request",
+        argumentCount: 1,
+        objectArgs: [{ method: "", url: "/a" }],
+      }),
+      "GET:/a",
+    ],
+    [
+      "a config's URL template, each substitution a *",
+      makeCall({
+        target: "axios",
+        argumentCount: 1,
+        objectArgs: [{ url: null }],
+        objectTemplateArgs: [{ url: ["/orders/", "/items"] }],
+      }),
+      "GET:/orders/*/items",
+    ],
+    [
+      "a long config URL, cut",
+      makeCall({ target: "axios", argumentCount: 1, objectArgs: [{ url: "a".repeat(121) }] }),
+      `GET:${"a".repeat(120)}...`,
+    ],
+    [
       "no method for a config's method that is not a literal",
       makeCall({
         target: "axios.request",
@@ -254,16 +307,37 @@ describe("classifyAxiosCall — the request's method and URL", () => {
       makeCall({ target: "axios", argumentCount: 1, literalArgs: [null] }),
       "*:*",
     ],
+    [
+      "a URL the source does not spell beside a config, which only axios(url, config) takes",
+      makeCall({
+        target: "axios",
+        argumentCount: 2,
+        literalArgs: [null, null],
+        objectArgs: [null, { method: "post" }],
+      }),
+      "POST:*",
+    ],
   ])("reads %s", (_, call, request) => {
     expect(derivedBy(call)).toBe(`effects-plugin:axios:${request}`)
   })
 
-  it("gives a call with more arguments than the method takes medium", () => {
-    const call = makeCall({
-      target: "axios.get",
-      argumentCount: 3,
-      literalArgs: ["/a", null, null],
-    })
-    expect(classify(call, [AXIOS_DEFAULT])).toMatchObject({ confidence: "medium" })
+  it.each<[string, "high" | "medium", CallCandidate]>([
+    [
+      "a method handed more arguments than it takes",
+      "medium",
+      makeCall({ target: "axios.get", argumentCount: 3, literalArgs: ["/a", null, null] }),
+    ],
+    [
+      "a call of axios handed a config and another argument",
+      "medium",
+      makeCall({ target: "axios", argumentCount: 2, objectArgs: [{ url: "/a" }, null] }),
+    ],
+    [
+      "a call of axios handed a URL the source does not spell and a config",
+      "high",
+      makeCall({ target: "axios", argumentCount: 2, literalArgs: [null, null] }),
+    ],
+  ])("gives %s %s", (_, confidence, call) => {
+    expect(classify(call, [AXIOS_DEFAULT])).toMatchObject({ confidence })
   })
 })

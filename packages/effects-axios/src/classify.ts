@@ -49,11 +49,13 @@ function requestShapeOf(
 
 function firstArgumentOf(call: CallCandidate): "url" | "config" | "unread" {
   if (spelledArgument(call, 0) !== null) return "url"
-  return (call.objectArgs?.[0] ?? null) === null ? "unread" : "config"
+  if ((call.objectArgs?.[0] ?? null) !== null) return "config"
+  // A config is the only argument `axios(config)` takes.
+  return call.argumentCount > 1 ? "url" : "unread"
 }
 
-// What the source says the receiver is decides alone: a type, then the call it is the result of,
-// then, only where an import binds its leading name, what that import is.
+// A type the source declares the receiver with decides alone. Otherwise the import that binds the
+// leading name, which a `require` is too, or the call the receiver is the result of, places it.
 function isInstance(
   call: CallCandidate,
   segments: NonEmptySegments,
@@ -63,10 +65,18 @@ function isInstance(
   if (call.receiverType !== undefined) {
     return roleOf(imports, call.receiverType, origin) === "instance"
   }
-  if (call.receiverCall !== undefined) {
-    return roleOf(imports, call.receiverCall.target, origin) === "factory"
-  }
-  if (!importsName(call)) return false
+  if (importsName(call) && importedInstance(segments, imports, origin)) return true
+  return (
+    call.receiverCall !== undefined &&
+    roleOf(imports, call.receiverCall.target, origin) === "factory"
+  )
+}
+
+function importedInstance(
+  segments: NonEmptySegments,
+  imports: readonly ImportEdge[],
+  origin: PluginInputOrigin,
+): boolean {
   if (roleOf(imports, segments.slice(0, -1).join("."), origin) === "client") return true
   return madeByAxios(importedReceiverOf(imports, segments, origin))
 }
@@ -87,7 +97,8 @@ function roleOf(
 
 function madeByAxios(imported: ImportedReceiver | null): boolean {
   if (imported === null || imported.members.length !== 1) return false
-  const { call, type } = imported.value
-  if (call !== undefined && axiosRoleOf(packagePathOfReference(call)) === "factory") return true
-  return type !== undefined && axiosRoleOf(packagePathOfReference(type)) === "instance"
+  const { value } = imported
+  return value.type === undefined
+    ? axiosRoleOf(packagePathOfReference(value.call)) === "factory"
+    : axiosRoleOf(packagePathOfReference(value.type)) === "instance"
 }
