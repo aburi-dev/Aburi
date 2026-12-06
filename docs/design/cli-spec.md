@@ -880,6 +880,28 @@ is labelled `head (working tree)` when it is the working tree (§6.3), and never
 spec's head token, which may name the commit the working tree has moved on from; a head checked out
 apart is labelled by its ref, `head ref "<head>"`.
 
+A scan of a revision checked out in a worktree (§6.4 step 2) that fails ends the run with the exit
+code its error carries (§9), on its own thread or on the main one, and says that error under the
+side's label, as its warnings are, followed by the commit's abbreviated id as
+`git rev-parse --short` prints it:
+
+```
+base ref "HEAD~1" (1a2b3c4): Failed to resolve components: Failed to parse JSON at HEAD~1:packages/a/package.json: …
+```
+
+Every path into the worktree, which is removed before the message is read, is written as
+`<ref>:<path>` from the repository root, the spelling `git show` opens, in the message and in each
+cause `--log-level debug` traces; a directory on such a path may hold spaces and brackets. The id is
+left out when the ref is itself an abbreviation of the commit, four to forty hex digits in either
+case, that git does not read as a branch or tag. A failure of the base's thread rather than of its
+scan (§14.1) is said the same way. An error from a scan on the main thread keeps its class and
+fields for a `runDiff` caller; one from the base's thread is rebuilt from what the thread sent.
+
+Both scans read the working tree's config and load the plugins it lists from the working tree (§6.4
+step 3), so when a revision's scan fails the run loads them once more, on the main thread. A failure
+that repeats there is no revision's: it is said as `aburi scan` says it, with no side's label, as the
+working tree's own scan says its errors, its paths still there.
+
 A file lost on **both** sides therefore produces each scan's account of it and then the diff's:
 each scan saying what it failed to read, and the diff saying the comparison never happened. That
 is not duplication — neither scan is in a position to know the other lost the same file — and
@@ -1638,7 +1660,7 @@ Running together changes nothing the run says or decides:
   sequential run's.
 
 A failure of the base's thread rather than of its scan has no sequential counterpart, and ends the
-run with exit `1` (§9), naming the base ref and `--no-parallel-scans`. Like a failing base scan it
+run with exit `1` (§9), naming the base ref, its commit and `--no-parallel-scans`. Like a failing base scan it
 stops the head scan and waits for it, and the worktree and the temporary directory are removed as on
 any other failure:
 
@@ -1820,7 +1842,9 @@ a command's option, not a global one (§3).
 | CL58 | `aburi diff … --fail-on-scope tests`, `all,non-test`, `non-test,` | exit 2, `--fail-on-scope must be all, or one or both of non-test \| exported, comma-separated`, before either IR is read |
 | CL58a | `aburi diff … --fail-on removed --fail-on-scope exported` over the removal of an exported Symbol in a test file beside that of a Symbol whose `visibility` is `internal`; the same with `non-test,exported`; and that with the removal of an exported Symbol outside test files besides | exit 3 with `--fail-on removed tripped (observed: 1 removed among exported Symbols)` naming the first; exit 0; exit 3 with `(observed: 1 removed among exported Symbols outside test files)` naming the third alone. The removal of a member of an unexported class, or of a `private`, `protected` or `<module>` Symbol, counts under none of them, and a `changed` pair counts when either side exports it (§6.7) |
 | CL59 | `aburi diff main..HEAD --parallel-scans`, where both scans finish, where a scan leaves a file out, where the base scan stops, where the head scan stops, and where both stop | The two scans are in flight at the same time, and the exit code, stdout, stderr (the per-file log in its place among the rest) and the report are those of the same run under `--no-parallel-scans`, which has only one in flight at a time; `runDiff` rejects with the same error either way. A base that stops ends the run with the base's error, whatever the head did, once the head has stopped at its next file or phase boundary, and leaves no temporary directory (§14.1) |
-| CL60 | `aburi diff main..HEAD --parallel-scans` where a plugin on the base's thread calls `process.exit(7)`, or throws from a timer | exit 1, stderr naming the base ref, what ended the thread and `--no-parallel-scans`; no worktree but the main checkout and no temporary directory left (§14.1) |
+| CL60 | `aburi diff main..HEAD --parallel-scans` where a plugin on the base's thread calls `process.exit(7)`, or throws from a timer | exit 1, stderr naming the base ref and commit, what ended the thread and `--no-parallel-scans`; no worktree but the main checkout and no temporary directory left (§14.1) |
+| CL60a | `aburi diff main..HEAD`, with and without `--parallel-scans`, where only the base holds a workspace `package.json` that does not parse, a package directory no Component id can be derived from, a file whose presence makes a plugin's `init` throw naming it (with `--log-level debug`), or a file whose Symbol fails the IR's integrity check; `aburi diff main..v2` from `main`, both ways, where only `v2` holds the bad `package.json`; and the first with `main` spelled as its full id, as its id in capitals shorter than git abbreviates, or as a branch named for its first hex digit or its first four | exit 2, 2, 3 and 1, stderr one line: `base ref "main" (<short id>): ` and the scan's error, its paths into the worktree written `main:<path>`, and for the plugin a `caused by:` line saying the path the same way; the same as `head ref "v2" (<short id>): ` with `v2:packages/a/package.json`; and `base ref "<spelling>": ` with no id beside either spelling of the id, and with `(<short id>)` beside each branch (§6.6) |
+| CL60b | `aburi diff main..HEAD --output-dir <dir>`, with and without `--parallel-scans`, where only the working tree's `aburi.json` does not parse, a plugin it lists throws as it loads, or its workspace `package.json` does not parse | exit 2, 3 and 2, each error as `aburi scan` says it, with no side's label (§6.6) |
 | CL61 | `aburi diff --base <ir> --head <ir> --no-parallel-scans` | The exit code, stdout and stderr of the same run without it |
 | CL62 | `aburi diff --base <ir> --head <ir>` where only the base records `effects-prisma`, where only the head does, where both record `lang-typescript` at other versions or grammar revisions, and where both record the same plugins in another order | One stderr line, `⚠ The base and head IRs were made with different plugins: <differences>.`, naming each difference once in name order, and the exit code and `diff.json` of the same run over equal plugin lists; for the reordered lists, no such line. The line says, once, that every Symbol parsed by a plugin can read as a syntax-only change, naming each plugin whose grammar revision differs while it is a language on both sides: for a grammar that moved at the same version, beside another plugin's difference, and for two plugins at once; it says nothing of the kind for a plugin recorded as a language on one side only |
 | CL63 | `aburi scan` over a detected component whose `package.json` has `"main": "./"`, or `exports: {".": "./src/ok.js", "./": "./"}`; and over a `package.json` with `"main": "./lib/"` whose component `aburi.json` declares | exit 0, with one `⚠ Component "<id>": <manifest>#<field> is "<value>", <why>, so it gives no publicApi entry.` line on stderr for the detected component, naming `main` or `exports["./"]`; nothing on stderr for the declared one |
