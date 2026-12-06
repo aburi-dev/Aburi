@@ -107,6 +107,16 @@ describe("projectDiff — the changes of test files", () => {
       "**1 confidence change**",
       "- `unsure` *(function)* ⚠ low — `src/unsure.test.ts:1` (was `high`, now `low`)",
     ],
+    [
+      "a change whose logic a rename accounts for",
+      changed(fixture("renamed"), {
+        logicChanged: true,
+        syntaxChanged: true,
+        logicRenames: [{ kind: "parameter", from: "list", to: "items" }],
+      }),
+      "**1 rename-only change**",
+      "- `renamed` *(function)* — `src/renamed.test.ts:1`",
+    ],
     ...(["apiChanged", "confidenceChanged", "syntaxChanged"] as const).map(
       (flag): [string, SymbolChange, string, string] => [
         `a moved pair whose delta is ${flag} alone`,

@@ -249,14 +249,13 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 The report's Syntax-only section therefore says the edit landed outside the API, rules, effects and middleware, not that behaviour is unchanged.
 
-### 4.6.1 Known current limitations (before LSP enrichment)
+### 4.6.1 Names are hashed as written
 
 - `effects[].target` uses the string as-is. `this.storedCats.push` and `this.cats.push` are different fingerprints
   - When a field rename shows up in the targets of effects, `logic` changes
-  - Resolution comes with the planned call-resolution / LSP enrichment (see the [roadmap](../roadmap.md)), which introduces type-informed normalization
 - The same applies to identifiers inside `rules[].condition` (`if (storedCats.length > 0)` and `if (cats.length > 0)` are different fingerprints)
 
-These are explicitly declared as "not yet guaranteed". A field rename appearing as `logic changed` during review is, today, per spec.
+A fingerprint is computed from one document, and a rename relates two, so `logic` cannot leave one out. The diff can: where a renamed field, a Symbol it paired under another name or a renamed parameter alone accounts for a pair's logic change, it says so in `delta.logicRenames` ([`diff-algorithm.md`](./diff-algorithm.md) §5.7), the report files the change under Rename-only changes, and `--fail-on logic-changed` does not count it. `logicChanged` itself still says the hash moved. A rename the IR declares nothing for, such as a local variable's, remains a logic change.
 
 ### 4.7 Why the order of locally detected effects is preserved (= not sorted)
 

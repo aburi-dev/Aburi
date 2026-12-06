@@ -16,6 +16,7 @@ export type {
   DiffResult,
   Generator as DiffGenerator,
   IRRef,
+  LogicRename,
   MatchRationale,
   MiddlewareDelta,
   NotComparedFile,
@@ -142,6 +143,7 @@ export {
 } from "./schema-urls"
 export {
   isSymbolChangeStatus,
+  logicChangedOnlyByRenames,
   representativeSymbol,
   SYMBOL_CHANGE_STATUSES,
   type SymbolChangeStatus,

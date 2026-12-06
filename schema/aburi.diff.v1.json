@@ -278,6 +278,33 @@
         "middleware": {
           "description": "How the Symbol's middleware moved. Present when either side's Symbol carries `middleware`, the lists being equal included, so a reader can tell \"unchanged\" from \"neither side names any\"; absent otherwise. A side without the key compares as an empty list.",
           "$ref": "#/$defs/MiddlewareDelta"
+        },
+        "logicRenames": {
+          "description": "The renames that alone account for `logicChanged`: written each one's `to` where the base's rules, effect targets and middleware read its `from`, the base reads as the head does. Empty when `logicChanged` is false, and when no rename the diff knows of accounts for the change, which then stands as written. In ascending order of `from`, then `to`, then `kind`. Optional only so a diff written before it existed stays valid: a current writer always emits it, empty included, so absence means the writer did not look.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/LogicRename" }
+        }
+      }
+    },
+
+    "LogicRename": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "from", "to"],
+      "properties": {
+        "kind": {
+          "description": "What was renamed. `symbol`: a Symbol the diff paired under another last name segment, read as `this.<name>` by its class's members of the same `static`-ness when it is a class member, and by its bare name otherwise, in the files the pair sits in and wherever a call resolves to it on both sides. `field`: a class's data member, which is no Symbol, read as `this.<name>` by the class's members, where no Symbol of the class on either side is named for either name, no base member reads the new name and no head member the old, and every reading the two sides line up on maps the one name to the other. `parameter`: a parameter in one position of both sides' signatures, of one type and form, read by its bare name in that Symbol alone.",
+          "enum": ["symbol", "field", "parameter"]
+        },
+        "from": {
+          "description": "The base's name: a Symbol's or a field's qualified name, its owner's base name before it (`Shelter.storedCats`), or a parameter's name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "to": {
+          "description": "The head's name, in the form `from` takes.",
+          "type": "string",
+          "minLength": 1
         }
       }
     },

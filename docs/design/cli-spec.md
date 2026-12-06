@@ -962,7 +962,7 @@ aburi diff main..HEAD --fail-on changed,removed
 |---|---|
 | Status granularity | `added` / `removed` / `changed` / `moved` / `moved+changed` / `dropped-toggled` / `unknown` |
 | Delta granularity | `api-changed` / `logic-changed` / `syntax-changed` / `confidence-changed` |
-| Subtype granularity | `dropped-toggled:to-dropped` / `dropped-toggled:to-kept` / `removed:duplicate` |
+| Subtype granularity | `dropped-toggled:to-dropped` / `dropped-toggled:to-kept` / `removed:duplicate` / `logic-changed:renamed` |
 | Count threshold | `<value>:><N>` (e.g. `dropped-toggled:>10` fires when the count exceeds 10) |
 
 Multiple values may be given, comma-separated. Every segment must be a clause: an empty one (`added,`, `added,,removed`) exits 2, as a value with no clause at all does.
@@ -982,6 +982,18 @@ When the clauses hold `removed`, with or without a threshold, and no `removed:du
 ```
 
 A workflow that kept `--fail-on removed` across the release that narrowed it would otherwise pass a pull request it used to fail, with nothing in its log to say why.
+
+#### Logic changes a rename accounts for
+
+`logic-changed` counts the changes whose logic moved and whose `delta.logicRenames` is empty or absent, and `logic-changed:renamed` the ones a rename alone accounts for: a renamed field, a Symbol the diff paired under another name, or a renamed parameter, read where the body reads the name, and nothing else of the rules, effects and middleware changed ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). Renaming a field otherwise trips `logic-changed` once for every method that reads it, though none of them does anything new, and the report files those changes apart for the same reason ([`markdown-projection.md`](./markdown-projection.md) §6.2). `syntax-changed` and `changed` still count them: the code was edited.
+
+`--fail-on logic-changed,logic-changed:renamed` trips on every logic change, as a bare `logic-changed` did before renames were told apart, and a threshold narrows as `removed:>N` did (Removed duplicates, above). A diff written before `logicRenames` existed carries none, and `logic-changed` counts all of its logic changes.
+
+When the clauses hold `logic-changed`, with or without a threshold, and no `logic-changed:renamed`, a diff with such changes in it adds a line on stderr, whether the gate trips or not, as `removed` does for duplicates:
+
+```
+⚠ --fail-on logic-changed did not count 2 logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ts:src/shelter.ts#Shelter.adopt, ts:src/shelter.ts#Shelter.release.
+```
 
 #### Test code
 
@@ -1022,7 +1034,7 @@ In cases where a drop-rule change legitimately fires `dropped-toggled` in bulk (
 
 - Status granularity (`changed`, etc.): fires if even one Symbol has the given status; `removed` leaves out a removed duplicate of a head Symbol, which `removed:duplicate` counts
 - Every clause counts `symbols[]` entries, never the `summary` counters, so the count and the Symbols it names are one list
-- Delta granularity (`api-changed`, etc.): fires if even one Symbol has status `changed` or `moved+changed` with the corresponding `delta.<axis>Changed: true`. A diff written before `delta.confidenceChanged` existed carries no key, and `confidence-changed` counts nothing in it
+- Delta granularity (`api-changed`, etc.): fires if even one Symbol has status `changed` or `moved+changed` with the corresponding `delta.<axis>Changed: true`. A diff written before `delta.confidenceChanged` existed carries no key, and `confidence-changed` counts nothing in it. `logic-changed` leaves out a logic change renames alone account for, which `logic-changed:renamed` counts
 
 Examples:
 
@@ -1863,6 +1875,7 @@ a command's option, not a global one (§3).
 | CL54a | `aburi scan`, or `aburi diff HEAD~1..HEAD` with and without a `--fail-on` that trips, whose stdout or stderr is a descriptor that refuses writes (one opened read-only), or `aburi explain` listing the candidates for an ambiguous target to a stdout that is one | exit 1 once the run has finished, over `0`, `3` or `2`: the other stream as the run writes it plus `aburi: could not write to <stream>: EBADF: bad file descriptor, write`, the same artefacts, and no base worktree or temporary directory left behind; with both streams faulted, one refusing and the other refusing or unread, exit 1 all the same |
 | CL55 | `aburi diff main..HEAD` with a `pluginOptions` key that names no loaded plugin (`config.md` C10) | The warning once, with no side label, while the base scan's own lines keep theirs; the exit code is the one the run has without the key |
 | CL56 | `aburi diff … --fail-on removed` over a removed duplicate of a head Symbol, over a removal that duplicates nothing, and over eleven of the second kind | exit 0 for the duplicate, with the stderr line naming it as uncounted, and exit 3 under `--fail-on removed:duplicate`, which names it under its tripped line and adds no such line; exit 3 for the other, stderr naming it on an indented line under `--fail-on removed tripped (observed: 1 removed)`; for eleven, ten ids and `… and 1 more` (§6.7) |
+| CL56a | `aburi diff … --fail-on logic-changed` over a logic change a field's rename alone accounts for, and over one it does not | exit 0 for the first, with the stderr line naming it as uncounted, and exit 3 under `--fail-on logic-changed:renamed`, which names it under its tripped line and adds no such line; exit 3 for the second (§6.7) |
 | CL57 | `aburi diff … --fail-on removed --fail-on-scope non-test` over the removal of a Symbol that carries `inTestFile` alone; the same with `--fail-on-scope all`; and over that removal beside the removal of a Symbol that carries none | exit 0; exit 3 with `--fail-on removed tripped (observed: 1 removed)`; exit 3 with `--fail-on removed tripped (observed: 1 removed outside test files)` naming the second Symbol alone. A pair counts under `non-test` when its head Symbol carries no mark, whatever the base's (§6.7) |
 | CL58 | `aburi diff … --fail-on-scope tests`, `all,non-test`, `non-test,` | exit 2, `--fail-on-scope must be all, or one or both of non-test \| exported, comma-separated`, before either IR is read |
 | CL58a | `aburi diff … --fail-on removed --fail-on-scope exported` over the removal of an exported Symbol in a test file beside that of a Symbol whose `visibility` is `internal`; the same with `non-test,exported`; and that with the removal of an exported Symbol outside test files besides | exit 3 with `--fail-on removed tripped (observed: 1 removed among exported Symbols)` naming the first; exit 0; exit 3 with `(observed: 1 removed among exported Symbols outside test files)` naming the third alone. The removal of a member of an unexported class, or of a `private`, `protected` or `<module>` Symbol, counts under none of them, and a `changed` pair counts when either side exports it (§6.7) |

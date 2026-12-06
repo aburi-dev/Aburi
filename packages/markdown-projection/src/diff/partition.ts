@@ -1,12 +1,13 @@
-import type {
-  Symbol as IRSymbol,
-  SymbolChange,
-  SymbolChanged,
-  SymbolDroppedToggled,
-  SymbolMoved,
-  SymbolMovedChanged,
-  SymbolRemoved,
-  SymbolUnknown,
+import {
+  type Symbol as IRSymbol,
+  logicChangedOnlyByRenames,
+  type SymbolChange,
+  type SymbolChanged,
+  type SymbolDroppedToggled,
+  type SymbolMoved,
+  type SymbolMovedChanged,
+  type SymbolRemoved,
+  type SymbolUnknown,
 } from "@aburi/types"
 import { compareStrings } from "../format"
 
@@ -21,6 +22,7 @@ export interface Buckets {
   moved: SymbolMoved[]
   droppedToggled: SymbolDroppedToggled[]
   confidenceOnly: ChangedEntry[]
+  renamedOnly: ChangedEntry[]
   syntaxOnly: ChangedEntry[]
   unknown: SymbolUnknown[]
 }
@@ -36,6 +38,7 @@ export function partition(changes: readonly SymbolChange[]): Buckets {
     moved: [],
     droppedToggled: [],
     confidenceOnly: [],
+    renamedOnly: [],
     syntaxOnly: [],
     unknown: [],
   }
@@ -75,6 +78,7 @@ export function partition(changes: readonly SymbolChange[]): Buckets {
   out.moved.sort(byAfterId)
   out.droppedToggled.sort(byAfterId)
   out.confidenceOnly.sort(byAfterId)
+  out.renamedOnly.sort(byAfterId)
   out.syntaxOnly.sort(byAfterId)
   out.unknown.sort((a, b) => byId(a.symbol, b.symbol))
   return out
@@ -86,9 +90,11 @@ export function assertNeverChange(change: never): never {
 
 function routeChanged(change: ChangedEntry, out: Buckets): void {
   const { delta } = change
+  const renamedOnly = logicChangedOnlyByRenames(delta)
   if (delta.apiChanged) out.apiChanged.push(change)
-  else if (delta.logicChanged) out.logicOnly.push(change)
+  else if (delta.logicChanged && !renamedOnly) out.logicOnly.push(change)
   else if (delta.confidenceChanged === true) out.confidenceOnly.push(change)
+  else if (renamedOnly) out.renamedOnly.push(change)
   else if (delta.syntaxChanged) out.syntaxOnly.push(change)
 }
 

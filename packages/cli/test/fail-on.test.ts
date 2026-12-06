@@ -1,3 +1,4 @@
+import { logicFingerprint } from "@aburi/core"
 import {
   changed,
   emptySummary,
@@ -14,6 +15,7 @@ import type {
   DiffResult,
   IR,
   Symbol as IRSymbol,
+  LogicRename,
   SymbolChange,
   SymbolRemoved,
   SymbolUnknown,
@@ -33,7 +35,7 @@ import {
   parseFailOn,
 } from "../src"
 import { parseFailOnScope } from "../src/cli-options"
-import { uncountedDuplicates } from "../src/fail-on"
+import { uncountedDuplicates, uncountedRenames } from "../src/fail-on"
 import { documentWith, symbolFor } from "./ir-documents"
 import { runCliIn } from "./run-cli"
 import { filesUnder, writeEarlierReports, writeIRs } from "./workspace"
@@ -225,6 +227,40 @@ describe("evaluateClause — what a clause counts", () => {
     expect(uncountedDuplicates(parseFailOn("removed"), diff, NON_TEST)).toEqual([
       "ts:src/a.ts#duplicate",
     ])
+  })
+
+  it("leaves a logic change renames alone account for to logic-changed:renamed", () => {
+    const renamed = (name: string, logicRenames?: LogicRename[]) =>
+      changed(makeSymbol({ id: `ts:src/a.ts#${name}`, name }), {
+        logicChanged: true,
+        ...(logicRenames === undefined ? {} : { logicRenames }),
+      })
+    const diff = diffWith([
+      renamed("unexplained", []),
+      renamed("renamed", [{ kind: "field", from: "A.rows", to: "A.records" }]),
+      renamed("written-before-renames"),
+    ])
+    expect(evaluation("logic-changed", diff).symbols).toEqual([
+      "ts:src/a.ts#unexplained",
+      "ts:src/a.ts#written-before-renames",
+    ])
+    expect(evaluation("logic-changed:renamed", diff).symbols).toEqual(["ts:src/a.ts#renamed"])
+  })
+
+  it.each([
+    ["logic-changed", ["ts:src/a.ts#renamed"]],
+    ["logic-changed:>3", ["ts:src/a.ts#renamed"]],
+    ["logic-changed,logic-changed:renamed", []],
+    ["changed", []],
+  ])("under %s, leaves uncounted the renamed logic changes %j", (spec, ids) => {
+    const diff = diffWith([
+      changed(SYMBOL, { logicChanged: true, logicRenames: [] }),
+      changed(makeSymbol({ id: "ts:src/a.ts#renamed", name: "renamed" }), {
+        logicChanged: true,
+        logicRenames: [{ kind: "parameter", from: "list", to: "items" }],
+      }),
+    ])
+    expect(uncountedRenames(parseFailOn(spec), diff)).toEqual(ids)
   })
 
   it("counts the changes whose delta moved the axis, and only those", () => {
@@ -640,6 +676,50 @@ describe("aburi diff --fail-on", () => {
       )
     })
   })
+
+  const ROWS = { ...symbolFor("ts:src/a.ts#Rows"), kind: "class" as const }
+  const countReading = (field: string): IRSymbol => {
+    const member: IRSymbol = {
+      ...symbolFor("ts:src/a.ts#Rows.count"),
+      kind: "method",
+      rules: [rule({ type: "guard", condition: `this.${field}.length > 0`, line: 2 })],
+    }
+    return { ...member, fingerprint: { ...member.fingerprint, logic: logicFingerprint(member) } }
+  }
+
+  it.each<[string[], ExitCode, string[], string[]]>([
+    [
+      ["logic-changed"],
+      EXIT.SUCCESS,
+      [],
+      [
+        "⚠ --fail-on logic-changed did not count 1 logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ts:src/a.ts#Rows.count.",
+      ],
+    ],
+    [
+      ["logic-changed:renamed"],
+      EXIT.GATE,
+      [
+        "--fail-on logic-changed:renamed tripped (observed: 1 logic-changed:renamed)",
+        "  ts:src/a.ts#Rows.count",
+      ],
+      [],
+    ],
+  ])(
+    "reads a logic change a field's rename accounts for under --fail-on %j: exit %i",
+    async (gate, code, tripped, noted) => {
+      const run = await diffTo(
+        documentWith({ symbols: [ROWS, countReading("records")] }),
+        ["--fail-on", ...gate],
+        documentWith({ symbols: [ROWS, countReading("rows")] }),
+      )
+      expect({
+        code: run.code,
+        tripped: [...run.tripped, ...run.named],
+        noted: run.noted,
+      }).toEqual({ code, tripped, noted })
+    },
+  )
 
   const TWIN = {
     fingerprint: fp("twin"),

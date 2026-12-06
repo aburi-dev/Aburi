@@ -16,6 +16,7 @@ import {
   representativeSymbol,
   type Summary,
   type SymbolChange,
+  type SymbolDelta,
   type SymbolId,
   type SymbolRemoved,
   type SymbolUnknown,
@@ -42,6 +43,7 @@ import {
   type SymbolPair,
   survivorsOf,
 } from "./match"
+import { logicRenameExplainer } from "./renames/explain"
 import { computeSlices } from "./slice"
 import { classifyStatus, dropDirection, headIdsByBaseId } from "./status"
 
@@ -112,6 +114,12 @@ export function buildDiff(
   }
   let unknown = 0
 
+  const explainLogic = logicRenameExplainer(input.baseIR.symbols, input.headIR.symbols, pairs)
+  const deltaOf = (pair: SymbolPair): SymbolDelta => ({
+    ...computeSymbolDelta(pair.base, pair.head, input.delta ?? {}),
+    logicRenames: explainLogic(pair),
+  })
+
   const symbols: SymbolChange[] = []
   for (const pair of pairs) {
     const status = classifyStatus(pair.base, pair.head)
@@ -146,7 +154,7 @@ export function buildDiff(
         status: "changed",
         before: pair.base,
         after: pair.head,
-        delta: computeSymbolDelta(pair.base, pair.head, input.delta ?? {}),
+        delta: deltaOf(pair),
       })
       continue
     }
@@ -157,7 +165,7 @@ export function buildDiff(
       after: pair.head,
       rationale: pair.rationale,
       ...throughMembers(pair),
-      delta: computeSymbolDelta(pair.base, pair.head, input.delta ?? {}),
+      delta: deltaOf(pair),
     })
   }
 

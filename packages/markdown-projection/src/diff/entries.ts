@@ -1,5 +1,6 @@
 import type {
   Symbol as IRSymbol,
+  LogicRename,
   NotComparedFile,
   SymbolDroppedToggled,
   SymbolMoved,
@@ -216,4 +217,26 @@ export function renderSyntaxOnly(items: readonly ChangedEntry[], locate: Locator
   return items.map(
     (entry) => `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")})`,
   )
+}
+
+export function renderRenamedOnly(items: readonly ChangedEntry[], locate: Locator): string[] {
+  return items.map(
+    (entry) =>
+      `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")}): ${renamesText(entry.delta.logicRenames ?? [])}`,
+  )
+}
+
+const RENAMED_KIND_WORDS: Readonly<Record<LogicRename["kind"], string>> = {
+  symbol: "",
+  field: "field ",
+  parameter: "parameter ",
+}
+
+function renamesText(renames: readonly LogicRename[]): string {
+  return renames
+    .map(
+      (rename) =>
+        `${RENAMED_KIND_WORDS[rename.kind]}${inlineCode(rename.from)} → ${inlineCode(rename.to)}`,
+    )
+    .join(", ")
 }

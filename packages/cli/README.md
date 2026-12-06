@@ -78,6 +78,9 @@ an empty clause (`added,`, `added,,removed`).
   removed duplicates `removed` leaves out. A `removed` clause with no `removed:duplicate` beside it
   names those it left out on stderr.
 - Delta axes: `api-changed`, `logic-changed`, `syntax-changed`, `confidence-changed`.
+  `logic-changed` leaves out a logic change a rename alone accounts for (a class field, a Symbol
+  the diff paired under its new name, a parameter), which `logic-changed:renamed` counts. A
+  `logic-changed` clause with no `logic-changed:renamed` beside it names those on stderr.
 
 Examples: `--fail-on removed`, `--fail-on changed:>5`, `--fail-on dropped-toggled:to-dropped:>10`.
 

@@ -1,4 +1,9 @@
-import type { Symbol as IRSymbol, SymbolChange, SymbolDelta } from "@aburi/types"
+import {
+  type Symbol as IRSymbol,
+  logicChangedOnlyByRenames,
+  type SymbolChange,
+  type SymbolDelta,
+} from "@aburi/types"
 
 /** What a diff did to one Symbol, in a few words a diff block's comment can hold. */
 export function changeSummary(change: SymbolChange): string {
@@ -36,10 +41,20 @@ const AXES: ReadonlyArray<readonly [keyof SymbolDelta, string]> = [
 ]
 
 export function deltaAxisSummary(delta: SymbolDelta): string {
-  const axes = AXES.filter(([flag]) => delta[flag] === true).map(([, label]) => label)
+  const renamed = logicChangedOnlyByRenames(delta)
+  const axes = AXES.filter(
+    ([flag]) => delta[flag] === true && !(renamed && flag === "logicChanged"),
+  ).map(([, label]) => label)
+  const syntaxAtMost = axes.every((axis) => axis === "syntax")
+  if (renamed)
+    return syntaxAtMost ? "renames only" : `${listed(axes)} changed; logic only by renames`
   if (axes.length === 0) return "nothing flagged"
-  if (axes.length === 1 && axes[0] === "syntax") return "syntax only"
+  if (syntaxAtMost) return "syntax only"
+  return `${listed(axes)} changed`
+}
+
+function listed(axes: readonly string[]): string {
   const leading = axes.slice(0, -1)
-  const last = axes[axes.length - 1]
-  return `${leading.length === 0 ? last : `${leading.join(", ")} and ${last}`} changed`
+  const last = axes.at(-1) ?? ""
+  return leading.length === 0 ? last : `${leading.join(", ")} and ${last}`
 }

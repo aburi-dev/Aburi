@@ -981,6 +981,42 @@ The lists are compared as multisets of names, not by position: removing the firs
 
 A changed middleware is a removal and an addition: `requireRole("admin")` → `requireRole("user")` removes one name and adds the other. A name is the whole of what the IR records about an entry, so there is nothing for a `modified` bucket to say that the two rows do not.
 
+### 5.7 Logic changes a rename accounts for
+
+```
+delta.logicRenames = [{ kind, from, to }, ...]   // empty unless logicChanged
+```
+
+`logic` hashes the names a body is written with ([`fingerprint.md`](./fingerprint.md) §4.6.1), so renaming a field moves the `logic` of every method that reads it: `if (this.storedCats.length === 0)` and `if (this.cats.length === 0)` are two conditions. `logicRenames` lists the renames that alone account for a pair's logic change, which the report then files apart from the Logic changes ([`markdown-projection.md`](./markdown-projection.md) §6.2) and `--fail-on logic-changed` leaves to `logic-changed:renamed` ([`cli-spec.md`](./cli-spec.md) §6.7).
+
+**The renames the diff knows of.** A name counts as renamed only on evidence of a declaration, never because one body reads a new name where it read an old one: `if (isAdmin(user))` → `if (isOwner(user))` reads exactly that way and is a change of which function decides.
+
+| `kind` | Evidence | Read as | Where |
+|---|---|---|---|
+| `symbol` | A pair any stage made (§3) whose qualified names end in different segments, both identifiers | `this.<name>` for a class member; the bare name for a top-level Symbol | A member: the members of its class with its `static`-ness, the two classes paired. A top-level Symbol: the pairs whose base sits in its base file and whose head sits in its head file, and the pairs whose base calls resolve to its base id and whose head calls to its head id |
+| `field` | A class's data member, which is no Symbol, so no stage pairs it: across the members of the class with one `static`-ness, the class Symbol itself included, some base member reads `this.<from>` and no head member does; some head member reads `this.<to>` and no base member does; no member Symbol of the class is named either name on either side; and every rule, effect target and call target the two sides of a member hold in the same place, where they differ in names alone, lines `this.<from>` up with `this.<to>` and never with another name | `this.<name>` | The members of that class with that `static`-ness, the two classes paired |
+| `parameter` | An input at one position of both sides' signatures, of one `type`, `optional` and `rest`, neither destructured, under two names | The bare name | That pair alone |
+
+A name is read as written in a rule's condition, `what` and `expr`, an effect's target and a middleware entry, outside string and template text. `this.<name>` is a member read off `this` itself (`this.items`, `this?.items`, `this.#items`), not off a member of it or off anything else, so `shelter.storedCats` is not read: nothing in the IR says which object `shelter` is. A bare name is one no `.` comes before, outside an object's key. An object's shorthand property (`{ items }`) is a key as well as a name, so renaming it renames the key.
+
+**Accounting for a pair.** For a pair with `logicChanged`, the renames that apply where it sits and whose `from` its base reads are taken. A name renamed two ways there, or two names renamed into one, is taken in neither. Then:
+
+1. If the base already reads a rename's `to` in the way it is read, or reads its `from` or `to` as a shorthand property where the rename reads a bare name, `logicRenames` is empty: the rewrite would merge two names, or rename a key.
+2. The base's rules, effect targets and middleware are rewritten, each `from` read in its way written as its `to`, and compared with the head's as the `logic` fingerprint reads them (`fingerprint.md` §4.1): rules in order, each its type, loop kind and three texts; effects and middleware through the fingerprint itself.
+3. Equal, `logicRenames` lists the renames taken, ascending by `from`, then `to`, then `kind`. Otherwise it is empty, and the logic change stands as it is.
+
+A rule string cut at its limit (ir-schema.md §8.2) is compared as far as both sides show it, which is as far as `logic` reads it: a rename can move the cut, so the rewritten base and the head agree when one is the beginning of the other.
+
+**What it does not reach.** Each is a logic change no declaration in the IR accounts for, or one whose reading the IR cannot place:
+
+- a local variable: no Symbol or signature declares it, so a renamed one cannot be told from a body that reads another variable
+- a Symbol read through a namespace (`utils.countAll`), or a static member through its class (`Shelter.create`): the reading is a member of a name, which could be any object
+- a top-level Symbol read in another file with no resolved call to it, such as an imported constant
+- a rename the matcher did not pair: a function whose body changed too far for §3.3 and §3.4 comes out removed and added, and its callers' logic changes stand
+- a data field of an object literal, and of a class whose two sides the matcher did not pair
+
+A pair whose `logicChanged` is false always has an empty list. The key is emitted on every delta, empty included (§10.1).
+
 ## 6. Component / Dependency diff
 
 Not only Symbols but also Components / Dependencies are diffed, in separate arrays.
@@ -1182,7 +1218,8 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 11. Dependency changes
 12. Dropped changes (collapsed)
 13. Confidence changes
-14. Syntax-only changes (collapsed)
+14. Rename-only changes (collapsed)
+15. Syntax-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1287,6 +1324,8 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18d | Only the names a declaration is exported under changed: `export { handler as GET }` → `export { handler as GET, handler as DELETE }` | changed: 1, delta.apiChanged true, `delta.exportedAs.added: ["DELETE"]` (§5.5). Writing `export function f` as `function f` with `export { f }` is unchanged ([`fingerprint.md`](./fingerprint.md) A25) |
 | DF18e | `router.get("/users", requireAdmin, h)` → `router.get("/users", h)` | changed: 1, delta.logicChanged true, delta.middleware `{ added: [], removed: ["requireAdmin"], reordered: false }` → in Markdown: a Logic changes entry with `- middleware requireAdmin`; swapping two middleware gives `reordered: true`, and a route that names none on either side has no delta.middleware (§5.6) |
 | DF18f | `router.get("/a", requireAdmin, listA)` → `router.post("/b", requireAdmin, createB)`, in one file or with the two routes in different files, with or without a third route behind `requireAdmin` left as it was | added: 1, removed: 1 — middleware alone names nothing (§3.3), and neither route name passes the 0.85 bar |
+| DF18h | A class field renamed (`private storedCats` → `private cats`), every member reading `this.storedCats` now reading `this.cats` | each such member changed, delta.logicChanged true, `delta.logicRenames: [{ kind: "field", from: "Shelter.storedCats", to: "Shelter.cats" }]` (§5.7) → in Markdown: the Rename-only changes section. A member whose guard was also edited, or a class where another member still reads `this.storedCats`, already read `this.cats` or declares a member Symbol named either, has `logicRenames: []` and stays a logic change |
+| DF18i | A method renamed and paired (`release` → `free`), a function renamed and paired (`countAll` → `countCats`), and a parameter renamed in place (`adopt(name)` → `adopt(cat)`), each read in a rule | the readers' `logicRenames` name `Shelter.release` → `Shelter.free`, `countAll` → `countCats` (in its file, or wherever a call resolves to it on both sides), and the parameter `name` → `cat`. A parameter retyped too, one a shorthand property names (`{ list }` → `{ cats }`), and a function read in another file with no call resolved to it account for nothing |
 | DF18g | `await prisma.account.update(…)` above `await prisma.audit.create(…)` → the two swapped, on two lines or on one | changed: 1, delta.logicChanged true, delta.effects empty, delta.effectsReordered true (§5.2.4) → in Markdown: `- effects    db.write prisma.account.update, db.write prisma.audit.create  # order` and the head's `+` line, the base's order before the head's, and no "no field-level detail" note. Two propagated effects in another order set nothing |
 | DF19 | Two unrelated top-level `main(x: string)` in different files | added: 1, removed: 1 — §3.4.3 does not read a name of one word, and §3.3 applies the same rule where the logic names nothing |
 | DF19a | A name of one word in any script — `главная`, `مستخدم`, `initialize` | as DF19; the rule is about how much the name says, not which script says it |
@@ -1321,7 +1360,7 @@ In particular, because the CI gate (`aburi diff --fail-on`) depends on it:
 - Adding a `summary` field is non-breaking
 - Adding an optional `SymbolDelta` boolean is non-breaking, and the producer emits it unconditionally, `false` included, for the reason the next row gives
 - Adding an optional array is non-breaking on the same terms — to `componentDiff` / `dependencyDiff` or to the document itself — and carries one extra obligation: a reader must be able to tell "the writer had nothing to report" from "the writer predates the field". Where no arithmetic elsewhere in the document supplies that — which is everywhere in a diff — the producer emits the key unconditionally, empty included, and optionality in the schema covers only documents written before it existed. This is where the diff parts company with the IR, whose Class B fields (ir-schema.md §1.1) are omitted when empty: an IR reader can fall back on `totalFiles - parsedFiles`, and a diff reader has nothing to fall back on.
-- Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2).
+- Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.7).
 
 ## 11. Design decisions
 
@@ -1368,3 +1407,9 @@ Component / Dependency changes are architecture-level changes. Mixing them with 
 
 If base and head have different plugin sets, the same source yields different IRs. This is a difference in "observation", not "meaning".
 The diff works under the premise of "trusting the IR", so it does not discount a change it can trace to a plugin: it reports what the two documents say. That holds for a language plugin's grammar too: two IRs that record different `grammarRevision`s have their syntax fingerprints compared as written, and the warning names the grammar ([`fingerprint.md`](./fingerprint.md) §5.6). The CLI compares the `generator.plugins[]` each IR records and warns on stderr when they differ ([`cli-spec.md`](./cli-spec.md) §6.6), which needs no schema change and reaches the reviewer reading the run. A field in `diff.json` would be an additive change to `aburi.diff.v1`, and is left until a consumer of the artefact needs it.
+
+### 11.9 Why a rename is accounted for by the diff, not normalized away by the fingerprint
+
+A fingerprint is computed from one document, and a rename is a relation between two: no value `logic` could hash for `this.cats` says it was `this.storedCats` before. Hashing a field's position or its member id instead of its name would not help either, since the id holds the name, and a position moves whenever a field is added above it. The diff holds both documents and the pairs it made, so the evidence that a name was renamed, and where it is read, is there (§5.7).
+
+Leaving `logic` as it is also keeps it meaning one thing: the hash of the rules, effects and middleware as written. `logicChanged` still says that hash moved, and `logicRenames` says why, so a reader that gates on the fingerprints sees what it always saw, and one that reads the explanation can set the change aside. Accounting for a rename only where a declaration says it happened is what lets the report and `--fail-on logic-changed` do so: a body that starts reading a different binding under a new name is a logic change, and the diff cannot tell it from a rename without that declaration.

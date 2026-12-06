@@ -382,12 +382,15 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | `added` `removed` `changed` `moved` `moved+changed` `dropped-toggled` `unknown` | Symbols with that status. `removed` leaves out a removed duplicate. |
 | `removed:duplicate` | Removed duplicates: removals whose head revision holds a symbol of the same kind with the same body, as deduplicating two identical helpers into one leaves the other removed. A body with nothing to compare (only calls, or a literal returned) and a symbol a framework plugin classified (a route handler, a React component) are never duplicates. Neither is a removal from your own code whose body survives only in a test file or a generated file; a test helper or generated code still counts as a duplicate of a copy in your own code or in a file of its kind. `removed,removed:duplicate` trips on every removal; a threshold on `removed` counts only the removals that are not duplicates. |
 | `dropped-toggled:to-dropped` `dropped-toggled:to-kept` | One direction of a boilerplate toggle. |
-| `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. |
+| `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `logic-changed` leaves out a logic change a rename alone accounts for. |
+| `logic-changed:renamed` | Logic changes a rename alone accounts for: a class field, a symbol Aburi paired under its new name, or a parameter renamed, with nothing else in the rules, effects or middleware changed. A field's rename otherwise trips `logic-changed` for every method that reads it. `logic-changed,logic-changed:renamed` trips on every logic change. |
 
 Evaluation stops at the first clause that fires, which keeps CI logs short. The
 line it prints names the Symbols that tripped it, ten at most, one per indented
 line below it. A `removed` clause with no `removed:duplicate` beside it adds a
-line naming the removed duplicates it did not count, whether it fired or not.
+line naming the removed duplicates it did not count, whether it fired or not, and
+a `logic-changed` clause with no `logic-changed:renamed` beside it does the same
+for the logic changes a rename accounts for.
 
 ::: warning Quote the value
 `>` is a shell redirect. Write `--fail-on 'changed:>5'`, not
