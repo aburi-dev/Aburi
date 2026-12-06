@@ -22,7 +22,7 @@ import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
 import type { RefSpec } from "./diff-inputs"
 import { thrownByRevision } from "./revision-errors"
-import { runScan } from "./scan"
+import { loadScanSetup, runScan } from "./scan"
 import { reportScanIncidents } from "./scan-incidents"
 import type { ScanReport } from "./scan-report"
 import { type PortableScanOptions, scanInThread, type ThreadedScan } from "./scan-thread"
@@ -98,6 +98,10 @@ export async function scanRevisions(
     base: labelFor("base", spec.base),
     head: labelFor("head", headIsWorkingTree ? null : spec.head),
   }
+  const shownCommits: Record<DiffSide, string | null> = {
+    base: await commitBesideRef(git, cwd, spec.base, commits.base),
+    head: headIsWorkingTree ? null : await commitBesideRef(git, cwd, spec.head, commits.head),
+  }
   const planned = SIDES.flatMap((side) => checkouts[side] ?? [])
   const added: string[] = []
 
@@ -130,15 +134,25 @@ export async function scanRevisions(
       }
       return sayPlainFileLinks(side, await readIR(report.irPath))
     }
+  // Both scans read the working tree's config and load their plugins from it, so a failure that
+  // loading them here repeats is no revision's, and is said as `aburi scan` says it.
+  const failsWithoutRevision = async (): Promise<boolean> => {
+    try {
+      await loadScanSetup(pinnedConfig, {}, headWorkspaceRoot)
+      return false
+    } catch {
+      return true
+    }
+  }
   const failureOf =
     (side: DiffSide) =>
     async (error: unknown): Promise<unknown> => {
       const checkout = checkouts[side]
-      if (checkout === null) return error
+      if (checkout === null || (await failsWithoutRevision())) return error
       return thrownByRevision(error, {
         label: labels[side],
         ref: checkout.ref,
-        shortCommit: await abbreviated(git, cwd, commits[side]),
+        commit: shownCommits[side],
         worktree: checkout.dir,
       })
     }
@@ -286,7 +300,8 @@ async function scanHere(side: SideScan, log: LogWrite, signal?: AbortSignal): Pr
       ...(signal === undefined ? {} : { signal }),
     })
   } catch (error) {
-    throw await side.failed(error)
+    // A scan stopped for the other side's failure is discarded unread.
+    throw signal?.aborted === true ? error : await side.failed(error)
   } finally {
     side.report?.scanned()
   }
@@ -319,23 +334,29 @@ async function scanTogether(
     () => undefined,
     () => undefined,
   )
+  const stopped = async (): Promise<void> => {
+    stopHead.abort()
+    await headStopped
+  }
   let baseScan: ScanReport
-  let baseIR: IR
   try {
     try {
       baseScan = await scanInThread(base.options, {
         ...baseThread,
         ...(base.report === undefined ? {} : { progress: base.report.progress }),
       })
-    } catch (error) {
-      throw await base.failed(error)
     } finally {
       base.report?.scanned()
     }
+  } catch (error) {
+    await stopped()
+    throw await base.failed(error)
+  }
+  let baseIR: IR
+  try {
     baseIR = await base.read(baseScan)
   } catch (error) {
-    stopHead.abort()
-    await headStopped
+    await stopped()
     throw error
   }
   headLog.release()
@@ -394,12 +415,37 @@ function reportFromSignal(message: string): void {
   }
 }
 
-/** `commit` as `git rev-parse --short` abbreviates it, or nothing when git will not say. */
-async function abbreviated(git: GitRunner, cwd: string, commit: string): Promise<string> {
+/**
+ * The abbreviated id to say beside `ref`, as `git rev-parse --short` prints it; `null` when `ref` is
+ * itself an abbreviation of `commit`, which git takes from four hex digits up, in either case.
+ */
+async function commitBesideRef(
+  git: GitRunner,
+  cwd: string,
+  ref: string,
+  commit: string,
+): Promise<string | null> {
+  if (
+    /^[0-9a-f]{4,40}$/i.test(ref) &&
+    commit.startsWith(ref.toLowerCase()) &&
+    !(await namesARef(git, cwd, ref))
+  ) {
+    return null
+  }
   try {
     return (await git.run(["rev-parse", "--short", commit], { cwd })).stdout.trim()
   } catch {
-    return ""
+    return commit.slice(0, 7)
+  }
+}
+
+/** Whether git reads `ref` as a branch or tag, which it prefers to an id spelled the same. */
+async function namesARef(git: GitRunner, cwd: string, ref: string): Promise<boolean> {
+  try {
+    const { stdout } = await git.run(["rev-parse", "--symbolic-full-name", ref], { cwd })
+    return stdout.trim().length > 0
+  } catch {
+    return false
   }
 }
 

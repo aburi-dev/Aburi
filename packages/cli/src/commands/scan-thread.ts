@@ -49,8 +49,8 @@ const ON_THE_MAIN_THREAD =
   "Run with --no-parallel-scans (parallelScans: false) to scan it on the main thread."
 
 /**
- * `runScan` on a thread of its own; its log lines and progress reach `scan` in the order sent. A
- * failure, the thread's own included, is said of "the scan", which the caller names.
+ * `runScan` on a thread of its own; its log lines and progress reach `scan` in the order sent. Its
+ * errors leave the scan unnamed: the caller prefixes the side and its commit.
  */
 export function scanInThread(
   options: PortableScanOptions,
