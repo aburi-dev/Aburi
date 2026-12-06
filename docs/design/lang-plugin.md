@@ -290,6 +290,7 @@ interface CallCandidate {
   receiverCall?: CallSiteRef                   // optional; the call whose result the receiver is
   unboundHead?: boolean                        // optional; true when nothing around the call declares the leading name
   localHead?: boolean                          // optional; true when a scope inside the module declares the leading name
+  inheritedFrom?: PackageReference             // set by the scan, never by the plugin; a package class a workspace class inherits the member from
 }
 
 interface CallSiteRef { target: string; line: number }   // a call as its own CallCandidate writes it

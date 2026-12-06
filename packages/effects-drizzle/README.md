@@ -121,6 +121,14 @@ words in front are Drizzle's and `prisma`, matched word-wise. Drizzle's own
 `this.db.delete(table)` and `ctx.db.update(table)` have a client word in the
 client segment and are classified as before.
 
+TypeORM's receivers take the same verbs: `this.usersRepository.delete(id)`,
+`manager.update(User, id, dto)`, `this.dataSource.transaction(…)`. A client
+segment named as TypeORM names them (a name whose last word is `repository` or
+`repo`, `manager`, `entityManager`, `em`, `dataSource`, `queryRunner`) that no
+Drizzle client word names, and a receiver declared with a class `typeorm`
+exports or with a workspace class that inherits the member called from one, are
+left to `effects-typeorm` whichever plugin is listed first.
+
 A call of a method your own class declares is never Drizzle's:
 `this.repo.update(id, dto)` beside `constructor(private repo: UsersRepo)` stays
 in `calls[]`, resolved to `UsersRepo.update`, and the write that method makes

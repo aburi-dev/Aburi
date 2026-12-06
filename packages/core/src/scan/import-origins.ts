@@ -95,6 +95,14 @@ export interface DeclaredClass {
 /** The classes a module declares at its top level, by name. */
 export type DeclaredClasses = ReadonlyMap<string, DeclaredClass>
 
+/** What the classes a file's calls are made on say of the members called. */
+export interface ReceiverClasses {
+  /** The calls of a member a workspace class declares, itself or through a workspace class it extends. */
+  readonly members: ReadonlySet<CallCandidate>
+  /** The calls of a member a workspace class inherits from a package's class, with that class. */
+  readonly inherited: ReadonlyMap<CallCandidate, PackageReference>
+}
+
 /** What a variable is declared to hold: the type its declaration names, or the call it holds the result of. */
 export interface DeclaredValue {
   readonly type?: string
@@ -274,7 +282,7 @@ export class ImportOrigins {
 
   // What a name the module writes is, read through the module's import of its leading name.
   async #packageReference(
-    module: DeclaringModule,
+    module: Pick<DeclaringModule, "file" | "edges">,
     written: string,
   ): Promise<PackageReference | null> {
     const dot = written.indexOf(".")
@@ -285,48 +293,54 @@ export class ImportOrigins {
   }
 
   /**
-   * The calls whose receiver is declared with a class the workspace declares the called member on,
-   * itself or through the classes it extends there: the class's own method, which call resolution
-   * takes. A class the file declares is read from `classes`, one it imports from the module that
-   * declares it.
+   * For the calls whose receiver is declared with a class the workspace declares, where the member
+   * called comes from: the class itself or a workspace class it extends, whose own method call
+   * resolution takes, or a package's class that the last workspace class on the chain extends. A
+   * class the file declares is read from `classes`, one it imports from the module that declares it.
    */
-  async callsOnWorkspaceMembers(
+  async receiverClasses(
     fromFile: string,
     imports: readonly ImportEdge[],
     classes: DeclaredClasses,
     calls: readonly CallCandidate[],
-  ): Promise<ReadonlySet<CallCandidate>> {
-    const found = new Set<CallCandidate>()
+  ): Promise<ReceiverClasses> {
+    const members = new Set<CallCandidate>()
+    const inherited = new Map<CallCandidate, PackageReference>()
     for (const call of calls) {
       const type = call.receiverType
       if (typeof type !== "string" || type.length === 0) continue
       const member = call.target.slice(call.target.lastIndexOf(".") + 1)
-      const declares = await this.#declaresMember(
+      const owner = await this.#memberOwner(
         { file: fromFile, edges: imports, classes },
         toNfc(type),
         toNfc(member),
         new Set(),
       )
-      if (declares) found.add(call)
+      if (owner === WORKSPACE_MEMBER) members.add(call)
+      else if (owner !== null) inherited.set(call, owner)
     }
-    return found
+    return { members, inherited }
   }
 
-  async #declaresMember(
+  async #memberOwner(
     module: ClassModule,
     type: string,
     member: string,
     visited: Set<string>,
-  ): Promise<boolean> {
+  ): Promise<MemberOwner> {
     const state = `${module.file}\0${type}\0extends`
-    if (visited.has(state)) return false
+    if (visited.has(state)) return null
     visited.add(state)
     const declared = await this.#classNamed(module, type, visited)
-    if (declared === null) return false
-    if (declared.shape.members.has(member)) return true
+    if (declared === null) return null
+    if (declared.shape.members.has(member)) return WORKSPACE_MEMBER
     const superclass = declared.shape.superclass
-    if (superclass === undefined) return false
-    return this.#declaresMember(declared.module, superclass, member, visited)
+    if (superclass === undefined) return null
+    // A superclass no workspace module declares is read as the module extending it imports it.
+    return (
+      (await this.#memberOwner(declared.module, superclass, member, visited)) ??
+      (await this.#packageReference(declared.module, superclass))
+    )
   }
 
   // The class a name the module binds is: its own, or the one an import of it leads to.
@@ -805,6 +819,11 @@ function decoratorBindings(
   }
   return wanted
 }
+
+/** Where a member called comes from: a workspace class's own, or the package class it is inherited from. */
+type MemberOwner = typeof WORKSPACE_MEMBER | PackageReference | null
+
+const WORKSPACE_MEMBER = "workspace"
 
 interface ClassModule {
   readonly file: string

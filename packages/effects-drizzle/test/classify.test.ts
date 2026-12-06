@@ -219,6 +219,43 @@ describe("classifyDrizzleCall — calls that are not Drizzle's", () => {
   )
 
   it.each([
+    "this.usersRepository.delete",
+    "userRepo.update",
+    "manager.update",
+    "this.entityManager.insert",
+    "em.delete",
+    "this.dataSource.transaction",
+    "queryRunner.manager.update",
+  ])("returns null for %s, a receiver TypeORM names, whose verbs are its own", (target) => {
+    expect(classify(target, { argumentCount: 1 })).toBeNull()
+  })
+
+  it.each([
+    ["a TypeORM type", { receiverType: "Repository" }],
+    [
+      "a workspace class that inherits the member from a TypeORM class",
+      {
+        receiverType: "UsersRepository",
+        inheritedFrom: { written: "Repository", source: "typeorm", imported: "Repository" },
+      },
+    ],
+  ])("returns null for a receiver declared with %s", (_label, overrides) => {
+    const imports = [
+      makeDrizzleImport(),
+      { source: "typeorm", symbols: ["Repository"], line: 1, dynamic: false },
+    ]
+    const call = makeCall({ target: "this.users.delete", argumentCount: 1, ...overrides })
+    expect(classifyDrizzleCall(call, makeCtx({ imports }))).toBeNull()
+  })
+
+  it.each(["this.dbManager.delete", "this.db.transaction"])(
+    "still classifies %s, whose client segment names a Drizzle client",
+    (target) => {
+      expect(classify(target, { argumentCount: 1 })).toMatchObject({ confidence: "high" })
+    },
+  )
+
+  it.each([
     "db.execute",
     "this.db.execute",
     "tx.execute",

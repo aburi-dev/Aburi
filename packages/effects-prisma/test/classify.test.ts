@@ -185,6 +185,42 @@ describe("classifyPrismaCall — a model segment that is a client word", () => {
   })
 })
 
+describe("classifyPrismaCall — TypeORM's receivers, which have a delegate's shape", () => {
+  const typeorm = { source: "typeorm", symbols: ["Repository"], line: 1, dynamic: false }
+
+  it.each([
+    "this.usersRepository.update",
+    "this.userRepo.delete",
+    "this.dataSource.manager.update",
+    "queryRunner.manager.delete",
+    "this.entityManager.upsert",
+    "this.em.count",
+  ])("returns null for %s, whose model segment TypeORM names its receivers by", (target) => {
+    expect(classifyPrismaCall(makeCall({ target, argumentCount: 1 }), ctx)).toBeNull()
+  })
+
+  it.each([
+    ["a TypeORM type", makeCall({ target: "this.users.update", receiverType: "Repository" })],
+    [
+      "a workspace class that inherits the member from a TypeORM class",
+      makeCall({
+        target: "this.users.update",
+        receiverType: "UsersRepository",
+        inheritedFrom: { written: "Repository", source: "typeorm", imported: "Repository" },
+      }),
+    ],
+  ])("returns null for a receiver declared with %s", (_label, call) => {
+    expect(classifyPrismaCall(call, makeCtx({ imports: [makePrismaImport(), typeorm] }))).toBeNull()
+  })
+
+  it.each(["prisma.manager.update", "this.prisma.manager.delete", "tx.managerNote.create"])(
+    "still classifies %s, behind a Prisma client or with a model TypeORM names nothing by",
+    (target) => {
+      expect(classifyPrismaCall(makeCall({ target }), ctx)).toMatchObject({ confidence: "high" })
+    },
+  )
+})
+
 describe("classifyPrismaCall — calls that are not Prisma's", () => {
   it.each([
     ["no import at all", []],

@@ -261,6 +261,13 @@ export interface CallCandidate {
   localHead?: boolean
   /** For a call through `this` or `super`, what `this` is where the call is written. */
   thisBinding?: ThisBinding
+  /**
+   * Set by the scan, never by the language plugin, on the calls an effect plugin is handed: where
+   * `receiverType` names a class the workspace declares and neither it nor a workspace class it
+   * extends declares the member called, the package's class the last of them extends, as the
+   * module declaring that one writes and imports it.
+   */
+  inheritedFrom?: PackageReference
 }
 
 /** `class` in a static block or a static member, `instance` in an instance member. */

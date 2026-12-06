@@ -5,6 +5,7 @@ import { FETCH_CLIENT_EXPORTS } from "@aburi/effects-fetch"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
 import { PRISMA_CLIENT_MODULES_LIST } from "@aburi/effects-prisma"
 import { TRPC_CLIENT_MODULES_LIST } from "@aburi/effects-trpc"
+import { TYPEORM_MODULES_LIST } from "@aburi/effects-typeorm"
 import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { runInit } from "../src"
@@ -78,6 +79,8 @@ describe("aburi init — the plugins it writes", () => {
     ["cross-fetch", "effects-fetch"],
     ["axios", "effects-axios"],
     ["@nestjs/axios", "effects-axios"],
+    ["typeorm", "effects-typeorm"],
+    ["@nestjs/typeorm", "effects-typeorm"],
   ])("writes the effects plugin for a dependency on %s, %s", async (dependency, plugin) => {
     const { report, config } = await initWithDependencies({ [dependency]: "^1.0.0" })
 
@@ -182,6 +185,7 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-trpc", TRPC_CLIENT_MODULES_LIST],
     ["effects-fetch", [...FETCH_CLIENT_EXPORTS.keys()]],
     ["effects-axios", AXIOS_MODULES_LIST],
+    ["effects-typeorm", TYPEORM_MODULES_LIST],
   ])("hold every package %s's import gate opens on", (plugin, modules) => {
     expect(modules.map((name) => [name, DEPENDENCY_TO_EFFECTS_PLUGIN.get(name)])).toEqual(
       modules.map((name) => [name, plugin]),

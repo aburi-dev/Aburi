@@ -24,8 +24,10 @@ import {
 import { clientModuleMatcherFor } from "./options"
 import {
   classificationConfidence,
+  declaredByTypeorm,
   isClientBindingWord,
   namesPrismaClient,
+  namesTypeormReceiver,
   PRISMA_DELEGATE_MAX_ARGUMENTS,
   PRISMA_TRANSACTION_MAX_ARGUMENTS,
 } from "./receivers"
@@ -41,6 +43,7 @@ export function classifyPrismaCall(
   const matches = clientModuleMatcherFor(ctx.config)
   const gate = importGate(ctx.file.imports, segments[0], origin, matches)
   if (gate === null) return null
+  if (declaredByTypeorm(ctx.file.imports, call, origin)) return null
   // A receiver declared with the library's own type is its client whatever it is called.
   const typed = receiverTypeFromMatchingModule(ctx.file.imports, call.receiverType, origin, matches)
   // A module the file imports from using Prisma is a weaker sign than the file's own import, so
@@ -78,11 +81,12 @@ export function classifyPrismaCall(
   // The client sits immediately before the model, whatever precedes it.
   const clientSegment = segments.at(-3)
 
-  // A model is named after a table, so `this.db.delete(table)` is another ORM's `<client>.<verb>`,
-  // unless a client stands in front of it: `prisma.tx.create` writes to a `Tx` model.
+  // A model is named after a table, so `this.db.delete(table)` is another ORM's `<client>.<verb>`
+  // and `this.usersRepository.update(id, dto)` TypeORM's, unless a client stands in front of it:
+  // `prisma.tx.create` writes to a `Tx` model and `prisma.manager.update` to a `Manager` one.
   if (
     modelSegment !== undefined &&
-    isClientBindingWord(modelSegment) &&
+    (isClientBindingWord(modelSegment) || namesTypeormReceiver(modelSegment)) &&
     !(clientSegment !== undefined && namesPrismaClient(clientSegment))
   ) {
     return null

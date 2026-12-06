@@ -1,6 +1,5 @@
 import type {
   BodyExtraction,
-  CallCandidate,
   Config,
   DeclinedCall,
   EffectPlugin,
@@ -47,6 +46,7 @@ import {
   type ImportOrigins,
   type ModuleDeclarations,
   moduleDeclarations,
+  type ReceiverClasses,
   type SpecifierPaths,
 } from "./import-origins"
 import { normalizeCandidates, normalizeImportEdge } from "./normalize"
@@ -282,12 +282,12 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const walkCtx: WalkContext<OpaqueAstNode> = { ...extractCtx, symbol: candidate }
       const body: BodyExtraction = language.walkBody(candidate, walkCtx)
-      let memberCalls: ReadonlySet<CallCandidate> = NO_CALLS
+      let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
       let classifyImports = effectImports ?? imports
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         // First, so a module a receiver's class is read from is parsed once for both.
-        memberCalls = await deadline.excluding(() =>
-          origins.callsOnWorkspaceMembers(file.path, imports, declarations.classes, body.calls),
+        receiverClasses = await deadline.excluding(() =>
+          origins.receiverClasses(file.path, imports, declarations.classes, body.calls),
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, imports))
         const upstream = effectImports
@@ -306,7 +306,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         file,
         language: language.manifest.languageId,
         imports: classifyImports,
-        memberCalls,
+        memberCalls: receiverClasses.members,
+        inherited: receiverClasses.inherited,
         dropCFilter,
         timeoutEvents,
         vocab,
@@ -452,7 +453,7 @@ function isName(value: unknown): value is string {
   return typeof value === "string" && value.length > 0
 }
 
-const NO_CALLS: ReadonlySet<CallCandidate> = new Set()
+const NO_RECEIVER_CLASSES: ReceiverClasses = { members: new Set(), inherited: new Map() }
 
 export function releaseParsedTree(
   language: LanguagePlugin,

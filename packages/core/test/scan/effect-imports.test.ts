@@ -5,7 +5,7 @@ import {
   starReexportEdge,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { CallCandidate, ImportEdge, LanguagePlugin } from "@aburi/types"
+import type { CallCandidate, ImportEdge, LanguagePlugin, PackageReference } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { scanStubs, stubEffectsPlugin, stubFrameworkPlugin } from "../fixtures/plugins"
 import {
@@ -33,6 +33,8 @@ interface Seen {
   readonly asked: Map<string, string[]>
   /** The edges each file's framework classification was handed, by file. */
   readonly frameworkImports: Map<string, readonly ImportEdge[]>
+  /** The package class each call the effect plugin was asked about was handed, by file. */
+  readonly inherited: Map<string, (PackageReference | null)[]>
 }
 
 async function scanModules(
@@ -41,13 +43,21 @@ async function scanModules(
   readsImportedValues = true,
 ): Promise<Seen> {
   await writeModules(workspace, modules)
-  const seen: Seen = { imports: new Map(), asked: new Map(), frameworkImports: new Map() }
+  const seen: Seen = {
+    imports: new Map(),
+    asked: new Map(),
+    frameworkImports: new Map(),
+    inherited: new Map(),
+  }
   const effects = {
     ...stubEffectsPlugin("effects-stub", (call, ctx) => {
       seen.imports.set(ctx.file.path, ctx.file.imports)
       const asked = seen.asked.get(ctx.file.path) ?? []
       asked.push(call.target)
       seen.asked.set(ctx.file.path, asked)
+      const inherited = seen.inherited.get(ctx.file.path) ?? []
+      inherited.push(call.inheritedFrom ?? null)
+      seen.inherited.set(ctx.file.path, inherited)
       return null
     }),
     readsImportedValues,
@@ -446,6 +456,147 @@ describe("scan — a call of a method the workspace declares on the receiver's c
   ])("asks the effect plugins about %s", async (_case, modules) => {
     const seen = await scanModules(modules)
     expect(seen.asked.get(CONSUMER)).toEqual(["this.users.create"])
+  })
+})
+
+describe("scan — the package class a workspace class inherits the member called from", () => {
+  const find = (receiverType: string, written?: PackageReference): readonly CallCandidate[] => [
+    makeCall({
+      target: "this.users.find",
+      receiverType,
+      ...(written === undefined ? {} : { inheritedFrom: written }),
+    }),
+  ]
+  const extending = (superclass: string, ...imports: ImportEdge[]): StubModule => ({
+    imports,
+    classes: [{ name: "Users", superclass, members: ["save"] }],
+  })
+  const client = (written: string, imported = "Client"): PackageReference => ({
+    written,
+    source: "@vendor/orm",
+    imported,
+  })
+
+  it.each<[string, StubModules, PackageReference | null]>([
+    [
+      "a class the file imports",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending("Client", named("@vendor/orm", "Client")),
+      },
+      client("Client"),
+    ],
+    [
+      "a class the file declares, called through `this`",
+      {
+        [CONSUMER]: {
+          ...extending("Client", named("@vendor/orm", "Client")),
+          calls: [makeCall({ target: "this.find", receiverType: "Users" })],
+        },
+      },
+      client("Client"),
+    ],
+    [
+      "a package class imported under another name",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending("Base", named("@vendor/orm", "Client as Base")),
+      },
+      client("Base"),
+    ],
+    [
+      "a package's default export",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending("Client", named("@vendor/orm", "default as Client")),
+      },
+      client("Client", "default"),
+    ],
+    [
+      "a package class read off a namespace import",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending(
+          "orm.Client",
+          importEdge({ source: "@vendor/orm", symbols: "*", namespaceBinding: "orm" }),
+        ),
+      },
+      client("orm.Client", "*"),
+    ],
+    [
+      "a package class a workspace barrel re-exports",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending("Client", named("./orm.stub", "Client")),
+        "src/orm.stub": { imports: [reexportEdge("@vendor/orm", "Client")] },
+      },
+      client("Client"),
+    ],
+    [
+      "a package class a workspace class between them extends",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending("Base", named("./base.stub", "Base")),
+        "src/base.stub": {
+          imports: [named("@vendor/orm", "Client as Model")],
+          classes: [{ name: "Base", superclass: "Model", members: ["save"] }],
+        },
+      },
+      client("Model"),
+    ],
+    [
+      "a class that extends none",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": { classes: [{ name: "Users", members: ["save"] }] },
+      },
+      null,
+    ],
+    [
+      "a workspace class that extends none",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending("Base", named("./base.stub", "Base")),
+        "src/base.stub": { classes: [{ name: "Base", members: ["save"] }] },
+      },
+      null,
+    ],
+    [
+      "a superclass no import binds",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": extending("Client"),
+      },
+      null,
+    ],
+    [
+      "a type the workspace declares that is no class",
+      {
+        [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+        "src/users.stub": { imports: [named("@vendor/orm", "Client")] },
+      },
+      null,
+    ],
+    [
+      "a package's own class, which no workspace class stands in front of",
+      {
+        [CONSUMER]: { imports: [named("@vendor/orm", "Client")], calls: find("Client") },
+      },
+      null,
+    ],
+    [
+      "one a language plugin wrote itself",
+      {
+        [CONSUMER]: {
+          imports: [named("@vendor/orm", "Client")],
+          calls: find("Client", client("Client")),
+        },
+      },
+      null,
+    ],
+  ])("hands %s", async (_case, modules, inherited) => {
+    const seen = await scanModules(modules)
+    expect(seen.inherited.get(CONSUMER)).toEqual([inherited])
   })
 })
 
