@@ -10,10 +10,18 @@ interface Layout {
   indent: string
   newline: string
   colon: string
+  /**
+   * A key as a member opens with it: quoted, then the colon. Shared by every call, since hashing
+   * writes many small values with the same keys.
+   */
+  memberOpenings: Map<string, string>
 }
 
-const PRETTY: Layout = { indent: "  ", newline: "\n", colon: ": " }
-const COMPACT: Layout = { indent: "", newline: "", colon: ":" }
+const PRETTY: Layout = { indent: "  ", newline: "\n", colon: ": ", memberOpenings: new Map() }
+const COMPACT: Layout = { indent: "", newline: "", colon: ":", memberOpenings: new Map() }
+
+/** The schemas name a few hundred keys; a caller's own values may name any number. */
+const MEMBER_OPENINGS_LIMIT = 4096
 
 /**
  * Flattening every so many pieces keeps the list of small strings from growing with the document.
@@ -36,8 +44,6 @@ class Writer {
   private pieces: string[] = []
   /** A line break and the indent of the line it opens, by depth. */
   private readonly lineStarts: string[] = []
-  /** A key as a member opens with it: quoted, then the colon. */
-  private readonly memberOpenings = new Map<string, string>()
   /** The keys and indices down to the value being written, spelled only for an error. */
   private readonly path: (string | number)[] = []
 
@@ -113,10 +119,11 @@ class Writer {
   }
 
   private memberOpening(key: string): string {
-    let opening = this.memberOpenings.get(key)
+    const openings = this.layout.memberOpenings
+    let opening = openings.get(key)
     if (opening === undefined) {
       opening = `${JSON.stringify(key)}${this.layout.colon}`
-      this.memberOpenings.set(key, opening)
+      if (openings.size < MEMBER_OPENINGS_LIMIT) openings.set(key, opening)
     }
     return opening
   }

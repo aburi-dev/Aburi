@@ -184,21 +184,54 @@ describe("componentPageInputs", () => {
   const helper = makeSymbol({ id: "ts:apps/audit/h.ts#helper", name: "helper", component: "audit" })
   const outside = makeSymbol({ id: "ts:scripts/x.ts#x", name: "x", component: null })
   const between = dependency({ from: "billing", to: "audit" })
+  const selfImport = dependency({ from: "billing", to: "billing" })
   const call = dependency({ from: caller.id, to: helper.id, via: "call" })
   const within = dependency({ from: helper.id, to: helper.id, via: "call" })
-  const fromDropped = dependency({ from: dto.id, to: helper.id, via: "call" })
+  const fromDropped = dependency({ from: dto.id, to: helper.id, via: "implement" })
   const elsewhere = dependency({ from: "orders", to: "payments" })
   const fromOutside = dependency({ from: outside.id, to: caller.id, via: "call" })
   const ir = makeIR({
     components: [billing, audit],
     symbols: [caller, dto, helper, outside],
-    dependencies: [between, call, within, fromDropped, elsewhere, fromOutside],
+    dependencies: [between, selfImport, call, within, fromDropped, elsewhere, fromOutside],
   })
 
   it("gives each Component its Symbols and each dependency its page lists, once", () => {
     expect(componentPageInputs(ir)).toEqual([
-      { component: billing, symbols: [caller, dto], dependencies: [between, call, fromOutside] },
+      {
+        component: billing,
+        symbols: [caller, dto],
+        dependencies: [between, selfImport, call, fromOutside],
+      },
       { component: audit, symbols: [helper], dependencies: [between, call, within, fromDropped] },
+    ])
+  })
+
+  it("lists on each page the edges with the Component or one of its kept Symbols at an end", () => {
+    const [billingPage, auditPage] = componentPageInputs(ir).map((input) =>
+      sectionOf(projectComponent(input), "## Dependencies"),
+    )
+    expect(billingPage).toEqual([
+      "## Dependencies",
+      "",
+      "- `billing` → `audit` (via `import`)",
+      "- `billing` → `billing` (via `import`)",
+      "",
+      "### Symbol edges",
+      "- `ts:apps/billing/a.ts#caller` → `ts:apps/audit/h.ts#helper` (via `call`)",
+      "- `ts:scripts/x.ts#x` → `ts:apps/billing/a.ts#caller` (via `call`)",
+      "",
+    ])
+    expect(auditPage).toEqual([
+      "## Dependencies",
+      "",
+      "- `billing` → `audit` (via `import`)",
+      "",
+      "### Symbol edges",
+      "- `ts:apps/audit/h.ts#helper` → `ts:apps/audit/h.ts#helper` (via `call`)",
+      "- `ts:apps/billing/a.ts#caller` → `ts:apps/audit/h.ts#helper` (via `call`)",
+      "- `ts:apps/billing/dto.ts#Dto` → `ts:apps/audit/h.ts#helper` (via `implement`)",
+      "",
     ])
   })
 
