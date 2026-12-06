@@ -22,6 +22,9 @@ export const BACKSLASH: string = String.fromCharCode(92)
 
 const DEFAULT_PATH = "src/a.ts"
 
+/** The grammars a file is read with: `.ts` loads one, `.js` and `.tsx` the other. */
+export const GRAMMARS: readonly string[] = ["src/a.ts", "src/a.js", "src/a.tsx"]
+
 export { makeExtractionCtx }
 
 export function requireTree(tree: Tree | null): Tree {

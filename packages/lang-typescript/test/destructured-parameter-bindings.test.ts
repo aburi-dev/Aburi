@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { symbolOf, symbolsOf } from "./fixtures/ctx"
+import { GRAMMARS, symbolOf, symbolsOf } from "./fixtures/ctx"
 
 async function inputsOf(source: string, id = "ts:src/a.ts#f") {
   return (await symbolOf(source, id)).signature?.inputs
@@ -80,9 +80,6 @@ describe("a rest parameter whose binding destructures", () => {
     expect(inputs).toStrictEqual([{ name: "[x]", type: "T", rest: true, bindings: ["x"] }])
   })
 })
-
-/** The grammars a parameter list is read with: `.ts` loads one, `.js` and `.tsx` the other. */
-const GRAMMARS = ["src/a.ts", "src/a.js", "src/a.tsx"]
 
 async function survivingInputsOf(params: string, path: string) {
   const symbols = await symbolsOf(`function f(${params}) {}\nfunction g(c) {}`, path)

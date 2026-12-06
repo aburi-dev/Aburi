@@ -7,10 +7,11 @@ import {
 } from "@aburi/core"
 import type { ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { asFunctionValue, findChild, makeSourceRange } from "./ast-helpers"
+import { asFunctionValue, findChild, hasChildOfType, makeSourceRange } from "./ast-helpers"
 import { handedFunctions, layOutBodies, writtenBody } from "./call-symbols"
 import type { CandidateSink } from "./declaration-merge"
 import { makeTsSymbolId, nestedQname } from "./qname"
+import { isTrivialExpr } from "./rules"
 
 export const TEST_SUITE_DERIVED_BY = "test-suite"
 export const TEST_CASE_DERIVED_BY = "test-case"
@@ -32,7 +33,13 @@ const ROOT_ROLES: ReadonlyMap<string, Role> = new Map([
   ["xtest", "test"],
   ["xspecify", "test"],
   ["bench", "bench"],
+  ["Deno.test", "test"],
+  ["Deno.bench", "bench"],
 ])
+
+// Deno declares its tests and benchmarks on its own namespace, and takes a title as its options'
+// `name` too, or as the name of the function it runs.
+const DENO_ROOTS: ReadonlySet<string> = new Set(["Deno.test", "Deno.bench"])
 
 // Each says how or whether the runner runs what it declares, never what it is.
 const MODIFIERS: ReadonlySet<string> = new Set([
@@ -52,7 +59,14 @@ const MODIFIERS: ReadonlySet<string> = new Set([
 ])
 
 // Each is called with a table or a condition, and what it returns declares the test.
-const CALLED_MODIFIERS: ReadonlySet<string> = new Set(["each", "for", "skipIf", "runIf"])
+const CALLED_MODIFIERS: ReadonlySet<string> = new Set([
+  "each",
+  "for",
+  "skipIf",
+  "runIf",
+  "if",
+  "todoIf",
+])
 
 interface DeclaredTest {
   readonly role: Role
@@ -61,6 +75,8 @@ interface DeclaredTest {
   /** The node a suite's body lists it by: the statement, or a concise arrow's whole body. */
   readonly written: Node
   readonly stem: string
+  /** The argument that is its title and nothing else, which runs nothing. */
+  readonly title: Node | null
 }
 
 export interface TestScope {
@@ -104,7 +120,7 @@ function addTest(
   const path = [...scope.path, uniqueSegment(test.stem, scope)]
   const qname = nestedQname(path)
   const suite = test.role === "describe" ? suiteParts(test) : null
-  const bodies = [...tablesOf(test.call), ...(suite?.bodies ?? handedFunctions(test.call))]
+  const bodies = [...declaredWith(test), ...(suite?.bodies ?? handedFunctions(test.call))]
   out.add({
     id: makeTsSymbolId(ctx.file.path, qname),
     kind: "call",
@@ -121,12 +137,35 @@ function addTest(
   for (const child of suite?.nested ?? []) addTest(child, ctx, inner, out)
 }
 
-// A table or a condition is computed where the test is declared, so what it calls is the test's;
-// the runner's own calls, and a title or an option, run nothing of it.
-function tablesOf(call: Node): Node[] {
-  return chainCalls(call)
-    .slice(1)
-    .flatMap((step) => argumentsOf(step) ?? [])
+// What the call is handed beside its title and the functions it runs — options, a wrapped function,
+// the table or condition of a call on its spine — is computed where the test is declared, so what
+// it calls is the test's. The runner's own calls run nothing of it, and neither does a name.
+function declaredWith(test: DeclaredTest): Node[] {
+  const [own, ...spine] = chainCalls(test.call)
+  const handed = writtenChildren(own === undefined ? null : argumentsOf(own)).filter(
+    (argument) => argument.id !== test.title?.id && asFunctionValue(argument) === null,
+  )
+  const computed = spine.flatMap((step) => {
+    const args = argumentsOf(step)
+    // A tagged template's arguments are its template.
+    return args === null ? [] : args.type === "arguments" ? writtenChildren(args) : [args]
+  })
+  return [...handed, ...computed].flatMap(runningParts)
+}
+
+// An object read as a body is an object Symbol's, which leaves the functions it holds to Symbols of
+// their own; the runner calls an option's function, so each entry is walked as written instead.
+function runningParts(argument: Node): Node[] {
+  const value = unwrapValue(argument)
+  if (value.type !== "object") return isTrivialExpr(value) ? [] : [argument]
+  return writtenChildren(value).filter((entry) => {
+    const held = entry.type === "pair" ? entry.childForFieldName("value") : entry
+    return (
+      held !== null &&
+      !isTrivialExpr(unwrapValue(held)) &&
+      held.type !== "shorthand_property_identifier"
+    )
+  })
 }
 
 function bySource(a: Node, b: Node): number {
@@ -150,7 +189,7 @@ interface SuiteParts {
 
 function suiteParts(test: DeclaredTest): SuiteParts {
   const body = suiteFunctionBody(test.call)
-  const handed = handedFunctions(test.call).filter((fn) => fn.id !== body?.id)
+  const handed = handedFunctions(test.call).filter((other) => other.id !== body?.id)
   const own: Node[] = []
   const nested: DeclaredTest[] = []
   for (const written of body === null ? [] : statementsOf(body)) {
@@ -193,15 +232,25 @@ function onlyExpressionOf(statement: Node): Node | null {
 
 function testDeclaredByCall(call: Node, written: Node): DeclaredTest | null {
   const args = argumentsOf(call)
-  if (args?.type !== "arguments") return null
+  if (args?.type !== "arguments" || isOptionalCall(call)) return null
   const callee = call.childForFieldName("function")
   const declaring = callee === null ? null : declaringChain(callee)
   if (declaring === null) return null
-  const [first] = writtenChildren(args)
-  const title = first === undefined ? null : titleOf(first)
-  const slug = title === null ? "" : slugOf(title)
-  if (slug === "") return null
-  return { ...declaring, call, written, stem: `${declaring.role}__${slug}` }
+  const title = titleOf(writtenChildren(args), declaring.root)
+  const slug = title === null ? "" : slugOf(title.text)
+  if (title === null || slug === "") return null
+  return {
+    ...declaring,
+    call,
+    written,
+    stem: `${declaring.role}__${slug}`,
+    title: title.argument,
+  }
+}
+
+// The grammar writes a call's `?.` as a token of its own, and a member's as an `optional_chain`.
+function isOptionalCall(call: Node): boolean {
+  return hasChildOfType(call, "?.")
 }
 
 function argumentsOf(call: Node): Node | null {
@@ -218,13 +267,13 @@ function declaringChain(callee: Node): { role: Role; root: string } | null {
   const links = steps.toReversed()
   let name = root.text
   let role = ROOT_ROLES.get(name)
-  // Deno declares its tests on its own namespace, and Playwright its suites on its `test`.
   const head = links[0] === undefined ? null : memberName(links[0])
-  if (name === "Deno" && head === "test") {
-    name = "Deno.test"
-    role = "test"
+  if (head !== null && DENO_ROOTS.has(`${name}.${head}`)) {
+    name = `${name}.${head}`
+    role = ROOT_ROLES.get(name)
     links.shift()
   } else if (name === "test" && head === "describe") {
+    // Playwright declares its suites on its `test`.
     role = "describe"
     links.shift()
   }
@@ -232,7 +281,7 @@ function declaringChain(callee: Node): { role: Role; root: string } | null {
   let awaitingCall = false
   for (const link of links) {
     if (link.type === "call_expression") {
-      if (!awaitingCall) return null
+      if (!awaitingCall || isOptionalCall(link)) return null
       awaitingCall = false
       continue
     }
@@ -250,16 +299,62 @@ function memberName(link: Node): string | null {
   return property?.type === "property_identifier" ? property.text : null
 }
 
-// A runner prints a function or a class handed as a title by its name.
-function titleOf(argument: Node): string | null {
-  const value = unwrapValue(argument)
+interface Title {
+  readonly text: string
+  /** The argument that is the title and nothing else. */
+  readonly argument: Node | null
+}
+
+function titleOf(args: readonly Node[], root: string): Title | null {
+  const [first, ...rest] = args
+  if (first === undefined) return null
+  const value = unwrapValue(first)
+  const text = readStaticString(value)
+  if (text !== null) return { text, argument: first }
+  // A runner prints a function or a class handed as a title by its name. A name is read by its
+  // spelling, so one that only holds a value, as a condition does (`test.skip(isMobile, "…")`), is
+  // told apart by the function the test runs.
+  const name = nameOf(value)
+  if (name !== null) return rest.some(holdsFunction) ? { text: name, argument: first } : null
+  if (!DENO_ROOTS.has(root)) return null
+  const titled =
+    value.type === "object"
+      ? (nameOption(value) ?? rest.map(functionNameOf).find((n) => n !== null) ?? null)
+      : functionNameOf(value)
+  return titled === null ? null : { text: titled, argument: null }
+}
+
+function nameOf(value: Node): string | null {
   if (value.type === "identifier") return value.text
-  if (value.type === "member_expression" && memberName(value) === "name") {
-    const object = value.childForFieldName("object")
-    const named = object === null ? null : unwrapValue(object)
-    return named?.type === "identifier" ? named.text : null
+  if (value.type !== "member_expression" || memberName(value) !== "name") return null
+  const object = value.childForFieldName("object")
+  const named = object === null ? null : unwrapValue(object)
+  return named?.type === "identifier" ? named.text : null
+}
+
+// A wrapper such as `fakeAsync(() => …)` hands the runner a function made of the one it is given.
+function holdsFunction(argument: Node): boolean {
+  const value = unwrapValue(argument)
+  if (asFunctionValue(value) !== null) return true
+  return value.type === "call_expression" && writtenChildren(argumentsOf(value)).some(holdsFunction)
+}
+
+function nameOption(options: Node): string | null {
+  for (const entry of writtenChildren(options)) {
+    if (entry.type !== "pair") continue
+    const key = entry.childForFieldName("key")
+    const value = entry.childForFieldName("value")
+    if (key === null || value === null) continue
+    const spelled = key.type === "property_identifier" ? key.text : readStaticString(key)
+    if (spelled === "name") return readStaticString(unwrapValue(value))
   }
-  return readStaticString(value)
+  return null
+}
+
+function functionNameOf(argument: Node): string | null {
+  const fn = asFunctionValue(argument)
+  const name = fn?.childForFieldName("name") ?? null
+  return name?.type === "identifier" ? name.text : null
 }
 
 const SLUG_CHARACTER = /[$\p{ID_Continue}]/u

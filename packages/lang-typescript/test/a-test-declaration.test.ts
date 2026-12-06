@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { callsOf, idsOf, normalizedOf, symbolOf } from "./fixtures/ctx"
+import { callsOf, GRAMMARS, idsOf, normalizedOf, symbolOf } from "./fixtures/ctx"
 
 const FILE = "src/parse.test.ts"
 const MODULE = `ts:${FILE}#<module>`
 const idOf = (qname: string) => `ts:${FILE}#${qname}`
 const lines = (...statements: string[]) => `${statements.join("\n")}\n`
 
-describe("a statement that declares a test", () => {
+describe.each(GRAMMARS)("a statement in %s that declares a test", (file) => {
+  const idIn = (qname: string) => `ts:${file}#${qname}`
   const SUITE = lines(
     'import { describe, it, expect } from "vitest"',
     "",
@@ -19,13 +20,13 @@ describe("a statement that declares a test", () => {
   )
 
   it("is a call Symbol named by its title, under the suites it is declared in", async () => {
-    expect(await idsOf(SUITE, FILE)).toEqual([
-      idOf("describe__parse"),
-      idOf("describe__parse.describe__with_a_sign"),
-      idOf("describe__parse.describe__with_a_sign.test__reads_a_negative_number"),
-      idOf("describe__parse.test__reads_a_number"),
+    expect(await idsOf(SUITE, file)).toEqual([
+      idIn("describe__parse"),
+      idIn("describe__parse.describe__with_a_sign"),
+      idIn("describe__parse.describe__with_a_sign.test__reads_a_negative_number"),
+      idIn("describe__parse.test__reads_a_number"),
     ])
-    expect(await symbolOf(SUITE, idOf("describe__parse.test__reads_a_number"), FILE)).toMatchObject(
+    expect(await symbolOf(SUITE, idIn("describe__parse.test__reads_a_number"), file)).toMatchObject(
       {
         kind: "call",
         extKind: null,
@@ -33,16 +34,30 @@ describe("a statement that declares a test", () => {
         decorators: [],
         signature: null,
         derivedBy: ["test-case:it"],
-        source: { file: FILE, startLine: 4, endLine: 4 },
+        source: { file, startLine: 4, endLine: 4 },
       },
     )
-    expect(await symbolOf(SUITE, idOf("describe__parse"), FILE)).toMatchObject({
+    expect(await symbolOf(SUITE, idIn("describe__parse"), file)).toMatchObject({
       kind: "call",
       derivedBy: ["test-suite:describe"],
-      source: { file: FILE, startLine: 3, endLine: 8 },
+      source: { file, startLine: 3, endLine: 8 },
     })
   })
 
+  it("runs what its own statements and the function it is handed run", async () => {
+    const source = lines(
+      'describe("s", () => {',
+      "  beforeEach(() => { reset() })",
+      '  it("t", async () => { await run() })',
+      "})",
+    )
+
+    expect(await callsOf(source, idIn("describe__s"), file)).toEqual(["beforeEach", "reset"])
+    expect(await callsOf(source, idIn("describe__s.test__t"), file)).toEqual(["run"])
+  })
+})
+
+describe("a statement that declares a test", () => {
   it.each([
     ['it("t", () => {})', "test__t", "test-case:it"],
     ['test("t", () => {})', "test__t", "test-case:test"],
@@ -70,6 +85,17 @@ describe("a statement that declares a test", () => {
     ['(it as any)("t", () => {})', "test__t", "test-case:it"],
     ['Deno.test("t", () => {})', "test__t", "test-case:Deno.test"],
     ['Deno.test.ignore("t", () => {})', "test__t", "test-case:Deno.test"],
+    ['Deno.test({ name: "t", fn() {} })', "test__t", "test-case:Deno.test"],
+    ['Deno.test({ "name": "t", permissions: {} }, () => {})', "test__t", "test-case:Deno.test"],
+    ["Deno.test({ permissions: {} }, function t() {})", "test__t", "test-case:Deno.test"],
+    ["Deno.test(function t() {})", "test__t", "test-case:Deno.test"],
+    ['Deno.test("t", { permissions: {} }, () => {})', "test__t", "test-case:Deno.test"],
+    ['Deno.bench("t", () => {})', "bench__t", "test-case:Deno.bench"],
+    ['Deno.bench.only({ name: "t", fn: () => {} })', "bench__t", "test-case:Deno.bench"],
+    ['test.if(ci)("t", () => {})', "test__t", "test-case:test"],
+    ['test.todoIf(ci)("t", () => {})', "test__t", "test-case:test"],
+    ['test.skipIf(ci).failing("t", () => {})', "test__t", "test-case:test"],
+    ["it(UserService.name, waitForAsync(() => {}))", "test__UserService", "test-case:it"],
     ['bench("t", () => {})', "bench__t", "test-case:bench"],
     ['describe("t", () => {})', "describe__t", "test-suite:describe"],
     ['suite("t", () => {})', "describe__t", "test-suite:suite"],
@@ -80,6 +106,7 @@ describe("a statement that declares a test", () => {
     ['describe.skip("t", () => {})', "describe__t", "test-suite:describe"],
     ['describe.shuffle("t", () => {})', "describe__t", "test-suite:describe"],
     ['describe.each([1])("t", (n) => {})', "describe__t", "test-suite:describe"],
+    ['describe.if(ci)("t", () => {})', "describe__t", "test-suite:describe"],
     ['test.describe("t", () => {})', "describe__t", "test-suite:test"],
     ['test.describe.serial.only("t", () => {})', "describe__t", "test-suite:test"],
     ['test.describe.parallel("t", () => {})', "describe__t", "test-suite:test"],
@@ -115,6 +142,12 @@ describe("a statement that declares a test", () => {
     ["no title", "it(() => { run() })"],
     ["a callee through an index", 'it["skip"]("t", () => { run() })'],
     ["a callee through optional chaining", 'it?.skip("t", () => { run() })'],
+    ["a call through optional chaining", 'it?.("t", () => { run() })'],
+    ["a table call through optional chaining", 'it.each?.([1])("t", () => { run() })'],
+    ["a condition where a name title would be", 'test.skip(isMobile, "reason"); run()'],
+    ["a name handed nothing to run", "fit(model); run()"],
+    ["a title from options outside Deno", 'it({ name: "t" }, () => { run() })'],
+    ["a Deno test named by nothing", "Deno.test({ permissions: {} }, () => { run() })"],
     ["a member outside the list", 'test.step("t", () => { run() })'],
     ["a suite's configuration", 'test.describe.configure({ mode: "serial" }); run()'],
     ["a table without its test", "it.each([1, 2]); run()"],
@@ -223,6 +256,42 @@ describe("what a test, a suite and the module around them run", () => {
     expect(await callsOf(SUITE, idOf(qname), FILE)).toEqual(calls)
   })
 
+  it.each([
+    [
+      "a test, which runs the function a wrapper is handed",
+      'it("t", fakeAsync(() => { run() }))',
+      "test__t",
+      ["fakeAsync", "run"],
+    ],
+    [
+      "a test, which runs what computes its options",
+      'test("t", { skip: isWindows() }, () => { body() })',
+      "test__t",
+      ["isWindows", "body"],
+    ],
+    [
+      "a test handed what a call gives back, which runs that call",
+      'it("case a", runScenario("a"))',
+      "test__case_a",
+      ["runScenario"],
+    ],
+    [
+      "a suite handed a wrapped function, which runs it whole, the tests in it included",
+      'describe("s", withDb(() => { it("t", () => { run() }) }))',
+      "describe__s",
+      ["withDb", "it", "run"],
+    ],
+    [
+      "a Deno test, which runs the function of its options",
+      'Deno.test({ name: "t", fn() { run() } })',
+      "test__t",
+      ["run"],
+    ],
+  ])("are each what they hold: %s", async (_label, source, qname, calls) => {
+    expect(await idsOf(lines(source), FILE)).toEqual([idOf(qname)])
+    expect(await callsOf(lines(source), idOf(qname), FILE)).toEqual(calls)
+  })
+
   it("leave a suite that declares nothing but tests with no body", async () => {
     const symbol = await symbolOf(
       lines('describe("s", () => { it("t", () => { run() }) })'),
@@ -258,13 +327,53 @@ describe("a test's normalized string", () => {
   })
 
   it.each([
-    ["a skipped suite", suite('  it("t", () => {})').replace("describe(", "describe.skip("), SUITE],
-    ["an edited hook", suite('  it("t", () => {})').replace("reset()", "seed()"), SUITE],
-    ["a skipped test", suite('  it.skip("t", () => {})'), TEST],
-    ["a test of a table", suite('  it.each([1])("t", () => {})'), TEST],
-  ])("moves for %s", async (_label, edited, id) => {
-    const unedited = suite('  it("t", () => {})')
+    [
+      "a hook of a nested suite",
+      'describe("s", () => { describe("inner", () => { beforeEach(() => { a() }) }) })',
+      idOf("describe__s.describe__inner"),
+    ],
+    [
+      "a test that is a concise arrow suite's whole body",
+      'describe("s", () => it("t", () => { a() }))',
+      TEST,
+    ],
+    [
+      "an awaited test of an async suite",
+      'describe("s", async () => { await it("t", async () => { a() }) })',
+      TEST,
+    ],
+  ])("leaves the outer suite as it was for an edit to %s", async (_label, before, moved) => {
+    const after = before.replace("a()", "b()")
 
-    expect(await normalizedOf(edited, id, FILE)).not.toBe(await normalizedOf(unedited, id, FILE))
+    expect(await normalizedOf(lines(after), SUITE, FILE)).toBe(
+      await normalizedOf(lines(before), SUITE, FILE),
+    )
+    expect(await normalizedOf(lines(after), moved, FILE)).not.toBe(
+      await normalizedOf(lines(before), moved, FILE),
+    )
+  })
+
+  it.each([
+    [
+      "a skipped suite",
+      suite('  it("t", () => {})'),
+      suite('  it("t", () => {})').replace("describe(", "describe.skip("),
+      SUITE,
+    ],
+    [
+      "an edited hook",
+      suite('  it("t", () => {})'),
+      suite('  it("t", () => {})').replace("reset()", "seed()"),
+      SUITE,
+    ],
+    ["a skipped test", suite('  it("t", () => {})'), suite('  it.skip("t", () => {})'), TEST],
+    [
+      "a row added to a test's table",
+      suite('  it.each([1])("t", () => {})'),
+      suite('  it.each([1, 2])("t", () => {})'),
+      TEST,
+    ],
+  ])("moves for %s", async (_label, before, after, id) => {
+    expect(await normalizedOf(after, id, FILE)).not.toBe(await normalizedOf(before, id, FILE))
   })
 })
