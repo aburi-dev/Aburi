@@ -52,6 +52,12 @@ function normalizeCandidateStrings(
   const instanceMembers = Array.isArray(members)
     ? mapPreservingIdentity(members, (name) => (typeof name === "string" ? toNfc(name) : name))
     : members
+  const writtenInterfaces = candidate.interfaces
+  const interfaces = Array.isArray(writtenInterfaces)
+    ? mapPreservingIdentity(writtenInterfaces, (name) =>
+        typeof name === "string" ? toNfc(name) : name,
+      )
+    : writtenInterfaces
   if (
     file === candidate.source.file &&
     name === writtenName &&
@@ -60,6 +66,7 @@ function normalizeCandidateStrings(
     decorators === candidate.decorators &&
     superclass === written &&
     instanceMembers === members &&
+    interfaces === writtenInterfaces &&
     valueType === writtenValueType &&
     returns === writtenReturns
   ) {
@@ -75,6 +82,7 @@ function normalizeCandidateStrings(
   }
   if (superclass !== undefined) next.superclass = superclass
   if (instanceMembers !== undefined) next.instanceMembers = instanceMembers
+  if (interfaces !== undefined) next.interfaces = interfaces
   if (valueType !== undefined) next.valueType = valueType
   if (returns !== undefined) next.returns = returns
   return next
