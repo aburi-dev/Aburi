@@ -1,4 +1,5 @@
 import { resolve } from "node:path"
+import type { LoadedConfig } from "@aburi/config"
 import {
   describeThrown,
   isComponentId,
@@ -47,7 +48,7 @@ import {
   writeOutputFile,
 } from "../output-file"
 import { parsePoolFor, requireWorkerCount } from "../parser-concurrency"
-import { loadPlugins } from "../plugin-loader"
+import { type LoadedPlugins, loadPlugins } from "../plugin-loader"
 import {
   renderVocabDiscovered,
   summarizeUndeclaredVocab,
@@ -114,17 +115,8 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const workspaceRoot = await resolveWorkspaceRoot(cwd)
 
   const pinnedConfig = options.pinnedConfig ?? (await pinConfig(cwd, options.configPath))
-  const loaded = await loadPinnedConfig(pinnedConfig)
-  const config = mergeCliOverrides(loaded.config, options)
-
   const pluginRefRoot = options.pluginRefRoot ?? workspaceRoot
-  const plugins = await loadPlugins({
-    config,
-    workspaceRoot,
-    pluginRefRoot,
-    syntheticPlugins: loaded.syntheticPlugins,
-  })
-  requireLanguagePlugin(plugins.languages.length, loaded.source)
+  const { loaded, config, plugins } = await loadScanSetup(pinnedConfig, options, pluginRefRoot)
 
   const managers = await resolveManagers(config, workspaceRoot)
   const { components, ignoredPublicApi } = await resolveComponents(
@@ -327,6 +319,27 @@ function requireCallResolution(ir: IR): CallResolutionStats {
     )
   }
   return stats
+}
+
+/**
+ * The config `pinned` names, with the overrides in `options`, and the plugins it lists, loaded from
+ * `pluginRefRoot`: what a scan reads before it reads its workspace, and fails on as it fails.
+ */
+export async function loadScanSetup(
+  pinned: PinnedConfig,
+  options: ScanOptions,
+  pluginRefRoot: string,
+): Promise<{ loaded: LoadedConfig; config: Config; plugins: LoadedPlugins }> {
+  const loaded = await loadPinnedConfig(pinned)
+  const config = mergeCliOverrides(loaded.config, options)
+  const plugins = await loadPlugins({
+    config,
+    workspaceRoot: pluginRefRoot,
+    pluginRefRoot,
+    syntheticPlugins: loaded.syntheticPlugins,
+  })
+  requireLanguagePlugin(plugins.languages.length, loaded.source)
+  return { loaded, config, plugins }
 }
 
 function requireLanguagePlugin(count: number, configSource: string | null): void {

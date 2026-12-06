@@ -21,7 +21,8 @@ import { cleanUpOnFatalSignal } from "../signal-cleanup"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
 import type { RefSpec } from "./diff-inputs"
-import { runScan } from "./scan"
+import { thrownByRevision } from "./revision-errors"
+import { loadScanSetup, runScan } from "./scan"
 import { reportScanIncidents } from "./scan-incidents"
 import type { ScanReport } from "./scan-report"
 import { type PortableScanOptions, scanInThread, type ThreadedScan } from "./scan-thread"
@@ -72,12 +73,14 @@ export async function scanRevisions(
 ): Promise<ScannedRevisions> {
   const { cwd, warn } = context
   const git = context.git ?? defaultGitRunner
-  const baseCommit = await assertRefResolvable(git, cwd, spec.base, "base")
-  const headCommit = await assertRefResolvable(git, cwd, spec.head, "head")
+  const commits: Record<DiffSide, string> = {
+    base: await assertRefResolvable(git, cwd, spec.base, "base"),
+    head: await assertRefResolvable(git, cwd, spec.head, "head"),
+  }
   await assertNotShallow(git, cwd)
   await assertNotSparse(git, cwd)
 
-  const headIsWorkingTree = headCommit === (await checkedOutCommit(git, cwd))
+  const headIsWorkingTree = commits.head === (await checkedOutCommit(git, cwd))
   const pinnedConfig = await context.pinConfigOnce()
   const headWorkspaceRoot = await resolveWorkspaceRoot(cwd)
   // Read before either worktree exists, as every other check is, unless the head has an index
@@ -96,6 +99,10 @@ export async function scanRevisions(
   const labels: Record<DiffSide, string> = {
     base: labelFor("base", spec.base),
     head: labelFor("head", headIsWorkingTree ? null : spec.head),
+  }
+  const shownCommits: Record<DiffSide, string | null> = {
+    base: await commitBesideRef(git, cwd, spec.base, commits.base),
+    head: headIsWorkingTree ? null : await commitBesideRef(git, cwd, spec.head, commits.head),
   }
   const planned = SIDES.flatMap((side) => checkouts[side] ?? [])
   const added: string[] = []
@@ -128,6 +135,28 @@ export async function scanRevisions(
         throw new CliError(`Scan for ${label} produced no IR file.`, "runtime-error")
       }
       return sayPlainFileLinks(side, await readIR(report.irPath))
+    }
+  // Both scans read the working tree's config and load their plugins from it, so a failure that
+  // loading them here repeats is no revision's, and is said as `aburi scan` says it.
+  const failsWithoutRevision = async (): Promise<boolean> => {
+    try {
+      await loadScanSetup(pinnedConfig, {}, headWorkspaceRoot)
+      return false
+    } catch {
+      return true
+    }
+  }
+  const failureOf =
+    (side: DiffSide) =>
+    async (error: unknown): Promise<unknown> => {
+      const checkout = checkouts[side]
+      if (checkout === null || (await failsWithoutRevision())) return error
+      return thrownByRevision(error, {
+        label: labels[side],
+        ref: checkout.ref,
+        commit: shownCommits[side],
+        worktree: checkout.dir,
+      })
     }
 
   const releaseSignals = cleanUpOnFatalSignal(() => {
@@ -173,6 +202,7 @@ export async function scanRevisions(
           scansAtOnce: together ? 2 : 1,
         },
         read: readerOf(side),
+        failed: failureOf(side),
         ...reportOf(side, context.progress),
       }
     }
@@ -185,7 +215,7 @@ export async function scanRevisions(
           warn,
         })
       : await scanInTurn(base, head, context.log)
-    return { ...scanned, gitRenames, commits: { base: baseCommit, head: headCommit } }
+    return { ...scanned, gitRenames, commits }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
     for (const checkout of added) {
@@ -236,6 +266,8 @@ async function listHead(git: GitRunner, root: string, warn: WarnFn): Promise<Hea
 interface SideScan {
   options: PortableScanOptions
   read: (report: ScanReport) => Promise<IR>
+  /** What the side's scan, wherever it ran, fails with in place of what it threw. */
+  failed: (error: unknown) => Promise<unknown>
   report?: SideReport
 }
 
@@ -269,6 +301,9 @@ async function scanHere(side: SideScan, log: LogWrite, signal?: AbortSignal): Pr
       ...(side.report === undefined ? {} : { progress: side.report.progress }),
       ...(signal === undefined ? {} : { signal }),
     })
+  } catch (error) {
+    // A scan stopped for the other side's failure is discarded unread.
+    throw signal?.aborted === true ? error : await side.failed(error)
   } finally {
     side.report?.scanned()
   }
@@ -301,8 +336,11 @@ async function scanTogether(
     () => undefined,
     () => undefined,
   )
+  const stopped = async (): Promise<void> => {
+    stopHead.abort()
+    await headStopped
+  }
   let baseScan: ScanReport
-  let baseIR: IR
   try {
     try {
       baseScan = await scanInThread(base.options, {
@@ -312,10 +350,15 @@ async function scanTogether(
     } finally {
       base.report?.scanned()
     }
+  } catch (error) {
+    await stopped()
+    throw await base.failed(error)
+  }
+  let baseIR: IR
+  try {
     baseIR = await base.read(baseScan)
   } catch (error) {
-    stopHead.abort()
-    await headStopped
+    await stopped()
     throw error
   }
   headLog.release()
@@ -371,6 +414,40 @@ function reportFromSignal(message: string): void {
     writeSync(2, `${message}\n`)
   } catch {
     // stderr may have gone with the terminal (SIGHUP); a throw would skip the rest of the cleanup.
+  }
+}
+
+/**
+ * The abbreviated id to say beside `ref`, as `git rev-parse --short` prints it; `null` when `ref` is
+ * itself an abbreviation of `commit`, which git takes from four hex digits up, in either case.
+ */
+async function commitBesideRef(
+  git: GitRunner,
+  cwd: string,
+  ref: string,
+  commit: string,
+): Promise<string | null> {
+  if (
+    /^[0-9a-f]{4,40}$/i.test(ref) &&
+    commit.startsWith(ref.toLowerCase()) &&
+    !(await namesARef(git, cwd, ref))
+  ) {
+    return null
+  }
+  try {
+    return (await git.run(["rev-parse", "--short", commit], { cwd })).stdout.trim()
+  } catch {
+    return commit.slice(0, 7)
+  }
+}
+
+/** Whether git reads `ref` as a branch or tag, which it prefers to an id spelled the same. */
+async function namesARef(git: GitRunner, cwd: string, ref: string): Promise<boolean> {
+  try {
+    const { stdout } = await git.run(["rev-parse", "--symbolic-full-name", ref], { cwd })
+    return stdout.trim().length > 0
+  } catch {
+    return false
   }
 }
 

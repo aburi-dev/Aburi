@@ -216,12 +216,12 @@ describe("aburi diff — its two scans at once", () => {
     [
       "exits",
       "process.exit(7)",
-      'The scan of base ref "main" ended its worker thread with exit code 7 before it finished',
+      "The scan ended its worker thread with exit code 7 before it finished",
     ],
     [
       "throws from a timer",
       'setTimeout(() => { throw new Error("thrown later") }, 0)\n    await sleep(60000)',
-      'The scan of base ref "main" threw outside its own error handling, on its worker thread: Error: thrown later',
+      "The scan threw outside its own error handling, on its worker thread: Error: thrown later",
     ],
   ])(
     "ends the run when a plugin on the base's thread %s, and removes the base's checkout",
@@ -240,8 +240,9 @@ describe("aburi diff — its two scans at once", () => {
         "--parallel-scans",
       ])
 
+      const commit = (await git(["rev-parse", "--short", "main"], repository)).trim()
       expect(code).toBe(EXIT.RUNTIME)
-      expect(stderr).toContain(says)
+      expect(stderr).toContain(`base ref "main" (${commit}): ${says}`)
       expect(stderr).toContain("Run with --no-parallel-scans (parallelScans: false)")
       const worktrees = await git(["worktree", "list", "--porcelain"], repository)
       expect(worktrees.split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(1)

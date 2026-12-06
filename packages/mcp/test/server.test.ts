@@ -1,12 +1,12 @@
-import { access, readdir, readFile, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { DEFAULT_OUTPUT_DIRNAME } from "@aburi/cli"
-import { editFile, git, gitTestEnv, useScratchWorkspace } from "@aburi/test-support"
+import { editFile, git, gitTestEnv, linkDirectory, useScratchWorkspace } from "@aburi/test-support"
 import { Client } from "@modelcontextprotocol/client"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv"
 import { InMemoryTransport } from "@modelcontextprotocol/server"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished } from "vitest"
 import { type AburiServer, type AburiServerOptions, createAburiServer } from "../src"
 import {
   aburi,
@@ -16,6 +16,7 @@ import {
   installWorkspaceCli,
   outputOf,
   SERVICE_PATH,
+  writeCli,
   writeRepository,
 } from "./workspace"
 
@@ -117,6 +118,51 @@ async function pidOnceLoaded(): Promise<number> {
 }
 
 const ID = "ts:pkgs/api/src/invoice.service.ts#InvoiceService.create"
+
+/** What a package manager does to put the workspace's `@aburi/cli` at a directory, or none (`null`). */
+type Install = (directory: string | null) => Promise<void>
+
+async function linkedInstall(): Promise<Install> {
+  const linked = join(workspace.root, "node_modules/@aburi/cli")
+  await mkdir(dirname(linked), { recursive: true })
+  // pnpm links a package's store directory, and an update links another in its place.
+  return async (directory) => {
+    await rm(linked, { force: true, recursive: true })
+    if (directory !== null) await linkDirectory(directory, linked)
+  }
+}
+
+async function pnpInstall(): Promise<Install> {
+  let mapped: string | null = null
+  pnpRuntime(workspace.root, () => mapped)
+  return async (directory) => {
+    mapped = directory
+  }
+}
+
+/**
+ * Stands in for a Yarn PnP runtime whose project holds `root`, mapping `@aburi/cli` to what
+ * `mapped` gives when asked, and failing as PnP does for a package its map lacks.
+ */
+function pnpRuntime(root: string, mapped: () => string | null): void {
+  const builtin = process.getBuiltinModule("node:module") as typeof import("node:module") & {
+    findPnpApi?: (lookupSource: string) => unknown
+  }
+  const api = {
+    resolveToUnqualified(request: string): string {
+      const directory = request === "@aburi/cli" ? mapped() : null
+      if (directory !== null) return directory
+      throw Object.assign(new Error(`${request} is not in the map`), {
+        code: "MODULE_NOT_FOUND",
+        pnpCode: "UNDECLARED_DEPENDENCY",
+      })
+    },
+  }
+  builtin.findPnpApi = (lookupSource) => (lookupSource.startsWith(root) ? api : null)
+  onTestFinished(() => {
+    delete builtin.findPnpApi
+  })
+}
 
 // Answers every run with the arguments it was given, on stderr.
 const ECHOING_CLI = `process.stderr.write(JSON.stringify(process.argv.slice(2)) + "\\n")
@@ -546,16 +592,84 @@ process.stdout.write("1 kept · 0 dropped · 1 files\\ncalls 0\\n→ " + join(ou
     expect(scanned.structured.runs.map((run) => run.bin)).toEqual([bin])
   })
 
-  it("fails a call when the workspace's aburi is there but cannot be loaded", async () => {
+  it.each<[string, () => Promise<Install>]>([
+    ["linked into node_modules", linkedInstall],
+    ["mapped by a PnP runtime", pnpInstall],
+    [
+      "linked into node_modules, under the PnP runtime of another project",
+      () => {
+        pnpRuntime(cli.root, () => null)
+        return linkedInstall()
+      },
+    ],
+  ])(
+    "runs the workspace's aburi %s as it is at each call, and its own once that is gone",
+    async (_, layout) => {
+      await writeRepository(workspace)
+      const install = await layout()
+      const client = await connected()
+      const bins: string[] = []
+      for (const directory of [join(cli.root, "one"), join(cli.root, "two"), null]) {
+        if (directory !== null) await writeCli(directory, ECHOING_CLI)
+        await install(directory)
+        bins.push(...(await call(client, "scan")).structured.runs.map((run) => run.bin))
+      }
+
+      expect(bins).toEqual([
+        join(cli.root, "one", "bin.mjs"),
+        join(cli.root, "two", "bin.mjs"),
+        BUNDLED_BIN,
+      ])
+    },
+  )
+
+  it.each<[string, (installed: string) => Promise<unknown>, (installed: string) => string[]]>([
+    [
+      "has a package.json that does not parse",
+      (installed) => writeFile(join(installed, "package.json"), '{ "name": "@aburi/cli",'),
+      (installed) => [`${join(installed, "package.json")} does not parse: `],
+    ],
+    [
+      "is a directory with no package.json",
+      () => Promise.resolve(),
+      (installed) => [`${join(installed, "package.json")} does not exist.`],
+    ],
+    [
+      "has a package.json that is a directory",
+      (installed) => mkdir(join(installed, "package.json")),
+      (installed) => [`${join(installed, "package.json")} cannot be read: EISDIR`],
+    ],
+    [
+      "is a file",
+      async (installed) => {
+        await rm(installed, { recursive: true })
+        await writeFile(installed, "")
+      },
+      (installed) => [`${installed} is not a directory.`],
+    ],
+    [
+      "links to a directory since removed",
+      async (installed) => {
+        const store = join(cli.root, "pruned")
+        await mkdir(store)
+        await rm(installed, { recursive: true })
+        await linkDirectory(store, installed)
+        await rm(store, { recursive: true })
+      },
+      (installed) => [`${installed} links to `, ", which does not exist."],
+    ],
+  ])("fails a call whose workspace @aburi/cli %s, naming the path", async (_, breaks, named) => {
     await writeRepository(workspace)
-    await workspace.writeSource("node_modules/@aburi/cli/package.json", '{ "name": "@aburi/cli",')
+    const installed = join(workspace.root, "node_modules/@aburi/cli")
+    await mkdir(installed, { recursive: true })
+    await breaks(installed)
     const client = await connected()
     const scanned = await call(client, "scan")
 
     expect(scanned.isError).toBe(true)
-    expect(scanned.text).toContain("Invalid package config")
-    // Windows names the file behind its long-path prefix.
-    expect(scanned.text).toContain(join(workspace.root, "node_modules/@aburi/cli/package.json"))
+    expect(scanned.structured.runs).toEqual([])
+    expect(scanned.text).toContain("The workspace's @aburi/cli cannot be run: ")
+    for (const part of named(installed)) expect(scanned.text).toContain(part)
   })
 
   it.each<[string, Partial<AburiServerOptions>, string, Record<string, unknown>, string[]]>([

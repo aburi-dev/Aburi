@@ -30,7 +30,9 @@ For a client configured with JSON:
 Each run starts the `@aburi/cli` the workspace installed, the one Node resolves from the directory
 the server serves upward, so `npx -y @aburi/mcp` in a workspace with `@aburi/cli` installed answers
 as `aburi scan` there would. In a workspace with none, the server runs the CLI it was installed
-with, which still loads the plugins `aburi.json` names from the workspace's `node_modules`.
+with, which still loads the plugins `aburi.json` names from the workspace's `node_modules`. The CLI
+is resolved again for each run, so an install while the server runs is picked up, under Yarn PnP
+too. A workspace `@aburi/cli` that is there but cannot be run fails the call, naming its path.
 
 ```
 aburi-mcp [--cwd <path>] [--config <path>]
