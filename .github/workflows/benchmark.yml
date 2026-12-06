@@ -98,7 +98,7 @@ jobs:
           BASELINE_OUTCOME: ${{ steps.baseline.outcome }}
           BASELINE_COMMIT: ${{ steps.baseline.outputs.commit }}
         run: |
-          args=(--work-dir "$RUNNER_TEMP/aburi-bench-work" --runs "$RUNS")
+          args=(--work-dir "$RUNNER_TEMP/aburi-bench-work" --runs "$RUNS" --fail-over-rss 2048)
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
           if [ -n "$PREVIOUS" ]; then args+=(--previous "$PREVIOUS"); fi
           if [ -n "$BASELINE" ]; then
@@ -116,7 +116,7 @@ jobs:
           path: benchmarks/public-repos/results/
           if-no-files-found: ignore
 
-      # A sweep that grew past the limit still records its results for the pull request to read.
+      # A sweep that failed a gate still records its results for the pull request to read.
       - name: Open a pull request with the results
         if: ${{ !cancelled() && steps.sweep.outcome != 'skipped' }}
         env:
@@ -198,7 +198,7 @@ jobs:
         run: >-
           node benchmarks/public-repos/run.mjs --only express --no-diff --runs 5
           --work-dir "$RUNNER_TEMP/aburi-bench-work" --baseline "$RUNNER_TEMP/aburi-baseline"
-          --fail-on-growth 20
+          --fail-on-growth 20 --fail-over-rss 2048
 
       - name: Show the report
         if: ${{ !cancelled() }}

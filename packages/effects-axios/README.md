@@ -1,0 +1,97 @@
+# @aburi/effects-axios
+
+axios effect plugin for `@aburi/core`. Classifies a request made through
+[axios](https://axios-http.com) into the core `network.http` effect, so the IR
+shows that a handler calls a remote service rather than leaving `api.get` as an
+opaque string in `Symbol.calls[]`.
+
+Recognised receivers, each at `high`:
+
+| Receiver | Example |
+|---|---|
+| the default instance, under any import of it: a default, a namespace or a `require`, and through a workspace module's re-export, renamed or not | `axios.get(…)`, `axios(config)`, `http.post(…)` after `import http from "axios"` or `const http = require("axios")` |
+| an instance `axios.create(…)` makes in the same module | `api.get(…)` beside `const api = axios.create(…)`, `axios.create(…).get(…)` |
+| the same, made in another workspace module, through a barrel too | `api.get(…)` beside `import { api } from "./lib/api"`, where that module writes `export const api = axios.create(…)` or `export default axios.create(…)` |
+| a receiver declared as `AxiosInstance`, `AxiosStatic` or `Axios` | `client.get(…)` beside `constructor(private client: AxiosInstance)` |
+| `@nestjs/axios`'s `HttpService` | `this.http.post(…)` beside `constructor(private http: HttpService)` |
+
+The receiver is placed by what the source says it is, never by its name: a
+`cache.get(…)` beside `const cache = makeCache()` is left alone in a file that
+imports axios, and so is a call through a parameter or a local variable named
+`axios`.
+
+| Method | Arguments | `derivedBy` |
+|---|---|---|
+| `get`, `delete`, `head`, `options` | `(url, config)` | `effects-plugin:axios:<METHOD>:<url>`, the method its name says |
+| `post`, `put`, `patch`, `postForm`, `putForm`, `patchForm` | `(url, data, config)` | the same |
+| `request(config)`, a call of the default instance `axios(config)` | `(config)` | the config's `method` and `url` |
+| `axios(url, config)`: a first argument the source spells as a URL, or any first argument beside a second | `(url, config)` | the URL, and the config's `method` |
+
+`create`, `getUri`, `isAxiosError` and `all` send nothing and are left alone. A
+call with more arguments than its method takes is `medium`.
+
+## Method and URL
+
+- `<url>` is the argument when it is a string literal, or a template's text with
+  each run of substitutions read as one `*`: `` api.get(`/orders/${id}`) ``
+  records `/orders/*`. A config's `url` is read the same way:
+  `` axios({ url: `/orders/${id}` }) `` records `/orders/*` too. It is cut to
+  120 code points plus `...`, and is `*` for any other value.
+- `<METHOD>` is the one the method name sends, or the config's `method` when it
+  is a literal, upper-cased in full, as axios sends it:
+  `axios({ method: "post", url })` records `POST`. A config that names no
+  method, or an empty one, is `GET`, axios's default. It is `*` for a `method`
+  that is not a literal, and for a config that is not an object literal or that
+  spreads another object into itself.
+
+```ts
+const carrier = axios.create({ baseURL: process.env.CARRIER_URL })
+await carrier.get(`/shipments/${id}`)
+// network.http `carrier.get`, effects-plugin:axios:GET:/shipments/*
+```
+
+## Known limitations
+
+- **The method and the URL are evidence, not identity.** `Effect.target` is the
+  callee (`carrier.get`), the string the call would have in `calls[]`, so the
+  method and the URL ride in `derivedBy`. Neither the `logic` fingerprint nor
+  the diff's effect delta reads `derivedBy`: an edit to the URL alone is
+  reported as a `syntax` change. A request added or removed, or sent with
+  another method (`carrier.get` → `carrier.delete`), is an effect added or
+  removed.
+- **An instance's `baseURL` is not joined to the URL.** The call that made the
+  instance reaches the plugin as a name, not with its arguments, and a
+  `baseURL` is usually read from the environment. Two instances are told apart
+  by their targets, `billing.get` and `crm.get`.
+- **An instance the source neither types nor holds in a `const` is not placed.**
+  A class field initialised with `axios.create(…)` and no type annotation, a
+  `let`, and an instance returned from a function reach the plugin as a name
+  alone. Annotate it as `AxiosInstance`, or hold it in a `const`.
+- **A call of an instance is not a request.** Only the default instance is
+  read as callable; `api(config)` beside `const api = axios.create(…)` is left
+  alone, as is a request through `HttpService.axiosRef`.
+
+## Install
+
+```bash
+pnpm add -D @aburi/effects-axios
+```
+
+## Usage
+
+```ts
+import { axiosEffectsPlugin } from "@aburi/effects-axios"
+```
+
+Or by name in `aburi.json`:
+
+```json
+{ "effects": ["effects-axios"] }
+```
+
+`aburi init` lists it for a workspace that depends on `axios` or
+`@nestjs/axios`.
+
+## See also
+
+- [`docs/design/effect-plugin.md`](../../docs/design/effect-plugin.md)

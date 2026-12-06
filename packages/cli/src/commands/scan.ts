@@ -13,6 +13,7 @@ import {
 } from "@aburi/core"
 import {
   componentHeading,
+  componentPageInputs,
   formatCallResolutionLine,
   projectComponent,
   projectWorkspace,
@@ -430,15 +431,9 @@ async function writeComponentMds(
   ir: IR,
 ): Promise<string[]> {
   const written: string[] = []
-  for (const component of ir.components) {
-    const output = componentMdOutput(command, outputDir, component.id)
-    const md = renderPage(output.artefact, () =>
-      projectComponent({
-        component,
-        symbols: ir.symbols.filter((symbol) => symbol.component === component.id),
-        dependencies: ir.dependencies,
-      }),
-    )
+  for (const input of componentPageInputs(ir)) {
+    const output = componentMdOutput(command, outputDir, input.component.id)
+    const md = renderPage(output.artefact, () => projectComponent(input))
     await writeOutputFile(output, md)
     written.push(output.path)
   }

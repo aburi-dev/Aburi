@@ -57,10 +57,13 @@
     "import-meta-resolve": "^4.2.0"
   },
   "devDependencies": {
+    "@aburi/effects-axios": "workspace:*",
     "@aburi/effects-drizzle": "workspace:*",
+    "@aburi/effects-fetch": "workspace:*",
     "@aburi/effects-nest": "workspace:*",
     "@aburi/effects-prisma": "workspace:*",
     "@aburi/effects-trpc": "workspace:*",
+    "@aburi/effects-typeorm": "workspace:*",
     "@aburi/framework-express": "workspace:*",
     "@aburi/framework-nestjs": "workspace:*",
     "@aburi/framework-next": "workspace:*",

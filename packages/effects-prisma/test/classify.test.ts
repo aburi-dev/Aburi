@@ -1,6 +1,6 @@
 import { PluginInputError } from "@aburi/plugin-registry"
 import { classifyInputsAround } from "@aburi/test-harness"
-import { errorFrom, makeCall, makeCtx } from "@aburi/test-support"
+import { errorFrom, importEdge, makeCall, makeCtx } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { classifyPrismaCall } from "../src/index"
 import { makePrismaImport } from "./fixtures/context"
@@ -183,6 +183,75 @@ describe("classifyPrismaCall — a model segment that is a client word", () => {
       confidence: "high",
     })
   })
+})
+
+describe("classifyPrismaCall — TypeORM's receivers, which have a delegate's shape", () => {
+  const reachingTypeorm = makeCtx({
+    imports: [makePrismaImport(), importEdge({ source: "typeorm", symbols: ["Repository"] })],
+  })
+
+  it.each([
+    "this.usersRepository.update",
+    "this.userRepo.delete",
+    "this.dataSource.manager.update",
+    "this.client.manager.findMany",
+    "this.entityManager.upsert",
+    "this.mongoManager.delete",
+    "this.queryBuilder.delete",
+    "this.em.count",
+  ])(
+    "returns null for %s in a file that reaches TypeORM, whose model segment names a TypeORM receiver",
+    (target) => {
+      expect(classifyPrismaCall(makeCall({ target, argumentCount: 1 }), reachingTypeorm)).toBeNull()
+    },
+  )
+
+  it.each([
+    ["a TypeORM type", makeCall({ target: "this.users.update", receiverType: "Repository" })],
+    [
+      "a workspace class that inherits the member from a TypeORM class",
+      makeCall({
+        target: "this.users.update",
+        receiverType: "UsersRepository",
+        inheritedFrom: { written: "Repository", source: "typeorm", imported: "Repository" },
+      }),
+    ],
+  ])("returns null for a receiver declared with %s", (_label, call) => {
+    expect(classifyPrismaCall(call, reachingTypeorm)).toBeNull()
+  })
+
+  it.each(["this.usersRepository.findMany", "this.repo.create", "client.repository.create"])(
+    "still classifies %s in a file that reaches no TypeORM",
+    (target) => {
+      expect(classifyPrismaCall(makeCall({ target }), ctx)).toMatchObject({
+        derivedBy: expect.stringMatching(/^effects-plugin:prisma:/),
+      })
+    },
+  )
+
+  it("still classifies a receiver declared as a Prisma delegate, whatever TypeORM names it", () => {
+    const call = makeCall({
+      target: "this.usersRepository.findMany",
+      receiverType: "Prisma.UserDelegate",
+    })
+    const imports = [
+      importEdge({ source: "@prisma/client", symbols: ["Prisma"] }),
+      importEdge({ source: "typeorm", symbols: ["Repository"] }),
+    ]
+    expect(classifyPrismaCall(call, makeCtx({ imports }))).toMatchObject({
+      effectId: "db.read",
+      confidence: "high",
+    })
+  })
+
+  it.each(["prisma.manager.update", "this.prisma.manager.delete", "tx.managerNote.create"])(
+    "still classifies %s, behind a Prisma client or with a model TypeORM names nothing by",
+    (target) => {
+      expect(classifyPrismaCall(makeCall({ target }), reachingTypeorm)).toMatchObject({
+        derivedBy: expect.stringMatching(/^effects-plugin:prisma:/),
+      })
+    },
+  )
 })
 
 describe("classifyPrismaCall — calls that are not Prisma's", () => {
