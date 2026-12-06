@@ -17,7 +17,6 @@ import type {
   EffectClassification,
   ImportEdge,
   ImportedValue,
-  PackageReference,
 } from "@aburi/types"
 import { EFFECTS_MONGOOSE_DERIVED_BY_PREFIX, EFFECTS_MONGOOSE_PLUGIN_NAME } from "./constants"
 import { type DatabaseEffect, METHODS } from "./methods"
@@ -219,7 +218,8 @@ function entityRole(
 }
 
 // A model imported from the module that makes it, where the scan reads no value for the name:
-// `Post.find()` beside `import Post from "../models/post"`.
+// `Tag.find()` beside `import Tag from "../models/tag"`, whose module exports
+// `mongoose.models.Tag || model("Tag", schema)`.
 function boundModelRole(
   segment: string,
   imports: readonly ImportEdge[],
@@ -282,11 +282,7 @@ function roleOfPath(path: PackagePath | null): MongooseRole | null | undefined {
 // The type a declaration names says what the name holds; the call an unannotated `const` holds
 // the result of says it where there is none.
 function heldRole(value: ImportedValue, members: readonly string[]): MongooseRole | null {
-  const held = roleOfReference(value.type) ?? roleOfReference(value.call)
+  const reference = value.type === undefined ? value.call : value.type
+  const held = roleOfPath(packagePathOfReference(reference)) ?? null
   return held === null ? null : followedRole(held, members)
-}
-
-function roleOfReference(reference: PackageReference | undefined): MongooseRole | null {
-  if (reference === undefined) return null
-  return roleOfPath(packagePathOfReference(reference)) ?? null
 }

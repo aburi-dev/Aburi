@@ -135,8 +135,14 @@ describe("scan — Mongoose", () => {
         "",
         'export default model("Post", new Schema({ title: String }))',
       ],
+      "src/models/tag.ts": [
+        'import mongoose, { model, Schema } from "mongoose"',
+        "",
+        'export default mongoose.models.Tag || model("Tag", new Schema({ name: String }))',
+      ],
       "src/routes/users.ts": [
         'import Post from "../models/post"',
+        'import Tag from "../models/tag"',
         'import { User } from "../models/user"',
         "",
         "export async function register(input: { email: string }) {",
@@ -160,6 +166,10 @@ describe("scan — Mongoose", () => {
         "  return Post.find().sort({ _id: -1 }).limit(10)",
         "}",
         "",
+        "export function tags() {",
+        "  return Tag.find()",
+        "}",
+        "",
         "export function forget(posts: Map<string, string>, users: string[]) {",
         '  posts.delete("draft")',
         "  return users.find((user) => user.length > 0)",
@@ -168,7 +178,7 @@ describe("scan — Mongoose", () => {
     })
     expect(
       await effectsAndCalls(
-        ["register", "deactivate", "countActive", "latestPosts", "forget"].map(
+        ["register", "deactivate", "countActive", "latestPosts", "tags", "forget"].map(
           (name) => `ts:src/routes/users.ts#${name}`,
         ),
       ),
@@ -180,9 +190,10 @@ describe("scan — Mongoose", () => {
       },
       countActive: { effects: ["db.read User.countDocuments high"], calls: [] },
       latestPosts: {
-        effects: ["db.read Post.find medium"],
+        effects: ["db.read Post.find high"],
         calls: ["Post.find.sort.limit", "Post.find.sort"],
       },
+      tags: { effects: ["db.read Tag.find medium"], calls: [] },
       forget: { effects: [], calls: ["posts.delete", "users.find"] },
     })
   })
