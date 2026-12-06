@@ -161,6 +161,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
       : mapPreservingIdentity(written.reexports, normalizeReexport)
   if (
     !("origins" in written) &&
+    !("originNames" in written) &&
     !("upstream" in written) &&
     !("values" in written) &&
     source === written.source &&

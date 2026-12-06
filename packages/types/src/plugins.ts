@@ -72,6 +72,14 @@ export interface ImportEdge {
    */
   origins?: ReadonlyMap<string, string>
   /**
+   * Set by the scan beside `origins`, keyed as it is, for a name a re-export on the way renames:
+   * the name the package `origins` names exports it under, `default` for a workspace module's
+   * `export { default as fetch } from "node-fetch"`, and `*` for one that re-exports the package
+   * whole (`export * as http from "undici"`). A name `origins` holds and this does not is the
+   * package's own name for it.
+   */
+  originNames?: ReadonlyMap<string, string>
+  /**
    * Set by the scan, never by the language plugin, and only on the edges an effect plugin is
    * handed, for an edge whose module is a workspace file. Keyed by each name the edge binds as the
    * edge's module exports it (`*` for a namespace import): the specifiers of the imports made by
@@ -93,7 +101,7 @@ export interface ImportEdge {
 }
 
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
-export type WrittenImportEdge = Omit<ImportEdge, "origins" | "upstream" | "values">
+export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream" | "values">
 
 /** What a workspace module declares a name it exports to hold, read where it declares the name. */
 export interface ImportedValue {
@@ -133,7 +141,7 @@ export interface Reexport {
 export interface ParseResult<TTree = ParsedTree> {
   tree: TTree | null
   errors: ParseError[]
-  /** `origins`, `upstream` and `values` are the scan's to write; the scan drops any a plugin returns. */
+  /** The scan writes `origins`, `originNames`, `upstream` and `values`, and drops any a plugin returns. */
   imports: WrittenImportEdge[]
 }
 

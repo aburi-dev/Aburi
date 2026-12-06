@@ -111,7 +111,7 @@ export function readCall(node: Node): CallCandidate | null {
     argumentCount: args.length,
     inAwait: parts.inAwait,
     inNew: parts.inNew,
-    literalArgs: args.map(literalOf),
+    literalArgs: args.map((arg) => literalOf(unwrapValue(arg))),
     ...argumentReadings(args),
     ...(shape.dynamic ? { dynamicReceiver: true } : {}),
     ...(receiverType === null ? {} : { receiverType }),
@@ -205,6 +205,10 @@ function literalOf(node: Node): string | null {
   }
 }
 
+function stringValueOf(node: Node): string | null {
+  return node.type === "string" || node.type === "template_string" ? readStaticString(node) : null
+}
+
 function argumentReadings(
   args: readonly Node[],
 ): Pick<CallCandidate, "templateArgs" | "objectArgs"> {
@@ -229,8 +233,9 @@ function objectMembersOf(node: Node): Record<string, string | null> | null {
 }
 
 /**
- * A member's name and value; `no-member` for `__proto__: value`, which sets the prototype; and
- * `any-member` for a spread or a computed key, which can hold any member.
+ * A member's name and string value; `no-member` for `__proto__: null`, which leaves the object
+ * no prototype; and `any-member` for a spread, a computed key or any other `__proto__: value`,
+ * whose members a property lookup reads through.
  */
 type MemberReading = readonly [name: string, value: string | null] | "no-member" | "any-member"
 
@@ -241,9 +246,10 @@ function readMember(member: Node): MemberReading {
     case "pair": {
       const name = memberName(member.childForFieldName("key"))
       if (name === null) return "any-member"
-      if (name === PROTOTYPE_KEY) return "no-member"
       const value = member.childForFieldName("value")
-      return [name, value === null ? null : literalOf(unwrapValue(value))]
+      const unwrapped = value === null ? null : unwrapValue(value)
+      if (name === PROTOTYPE_KEY) return unwrapped?.type === "null" ? "no-member" : "any-member"
+      return [name, unwrapped === null ? null : stringValueOf(unwrapped)]
     }
     case "method_definition": {
       const name = memberName(member.childForFieldName("name"))

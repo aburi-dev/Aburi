@@ -304,7 +304,7 @@ export function receiverTypeFromMatchingModule(
 /**
  * A name the file writes, read through the import of its leading name: the package, as the import
  * or the re-exports it leads through name it (`ImportEdge.origins`), and the names that reach it
- * from there, the import's own first: `["default", "create"]` for `axios.create` after
+ * from there, the one the package exports first (`ImportEdge.originNames`): `["default", "create"]` for `axios.create` after
  * `import axios from "axios"`, `["create"]` after `import * as axios from "axios"`.
  */
 export interface PackagePath {
@@ -322,7 +322,8 @@ export function packagePathOf(
   const bound = importBindingOf(imports, head, origin)
   if (bound === null) return null
   const source = bound.edge.origins?.get(bound.imported) ?? bound.edge.source
-  return { source, path: bound.imported === "*" ? members : [bound.imported, ...members] }
+  const imported = bound.edge.originNames?.get(bound.imported) ?? bound.imported
+  return { source, path: imported === "*" ? members : [imported, ...members] }
 }
 
 /** What `packagePathOf` reads, for a name another module writes (`ImportEdge.values`). */
@@ -365,7 +366,8 @@ const SPELLING_MAX_CODE_POINTS = 120
 
 /**
  * An argument as the source spells it: a literal's value, or a template's text with each run of
- * substitutions read as one `*`, cut to 120 code points plus `...`. `null` for any other argument.
+ * substitutions read as one `*`, its whitespace collapsed and cut as `capSpelling` does. `null`
+ * for any other argument.
  */
 export function spelledArgument(
   call: Pick<CallCandidate, "literalArgs" | "templateArgs">,
@@ -388,12 +390,15 @@ function spelledTemplate([first = "", ...rest]: readonly string[]): string {
   return text
 }
 
-/** Text cut to 120 code points plus `...`, as `spelledArgument` cuts it. */
+/**
+ * Text with each run of whitespace one space, cut to 120 code points plus `...`, as a rule's text
+ * is, so a URL a template spreads over lines reads alike under LF and CRLF.
+ */
 export function capSpelling(text: string): string {
-  const points = Array.from(text)
+  const points = Array.from(text.replace(/\s+/gu, " "))
   return points.length > SPELLING_MAX_CODE_POINTS
     ? `${points.slice(0, SPELLING_MAX_CODE_POINTS).join("")}...`
-    : text
+    : points.join("")
 }
 
 export function identifierWords(name: string): string[] {
