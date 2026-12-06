@@ -32,7 +32,7 @@ import { readIR } from "../ir-io"
 import { createLogger, type LogWrite, writeToStderr } from "../logger"
 import { createOutputDir, removeOutputFile, writeOutputFile } from "../output-file"
 import { requireWorkerCount } from "../parser-concurrency"
-import { refuseCommitWithoutRefs, sourceUrlFrom, sourceUrlProblem } from "../source-url"
+import { refuseCommitWithoutRefs, requireSourceUrl, sourceUrlFrom } from "../source-url"
 import { parseFilter, unlistedTripped } from "../status-filter"
 import type { WarnFn } from "../warn"
 import { chooseInputs, type DiffInputs } from "./diff-inputs"
@@ -113,9 +113,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     )
   }
   requireWorkerCount(options.concurrency)
-  const sourceUrlFault =
-    options.sourceUrl === undefined ? null : sourceUrlProblem(options.sourceUrl)
-  if (sourceUrlFault !== null) throw new CliError(`${sourceUrlFault}.`, "input-error")
+  if (options.sourceUrl !== undefined) requireSourceUrl(options.sourceUrl)
   let pinned: PinnedConfig | null = null
   const pinConfigOnce = async (): Promise<PinnedConfig> => {
     pinned ??= await pinConfig(cwd, options.configPath)

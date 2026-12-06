@@ -8,11 +8,11 @@ import type {
   SymbolUnknown,
 } from "@aburi/types"
 import { renderSymbolBlock } from "../component"
-import { counted, inlineCode, requireDropReason, symbolTitle } from "../format"
+import { counted, inlineCode, type Revision, requireDropReason, symbolTitle } from "../format"
 import { renderDeltaBody } from "./delta"
 import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./diff-block"
 import { type ImpactOf, impactLines } from "./impact"
-import type { Locator, Revision } from "./locations"
+import type { Locator } from "./locations"
 import type { ChangedEntry } from "./partition"
 
 /**
@@ -97,13 +97,16 @@ function sidedEntry(
 
 export function renderUnknown(items: readonly SymbolUnknown[], locate: Locator): string[] {
   // One side's hashes explain nothing a reviewer could compare them with, so none are shown.
-  return items.flatMap((item) => [
-    `### ${symbolTitle(item.symbol)}`,
-    `**File**: ${locate.place(item.symbol, unknownRevision(item))}`,
-    `**Why**: ${unknownExplanation(item)}`,
-    ...renderSymbolBlock(item.symbol, { fingerprint: false, calls: "inline" }).slice(1),
-    "",
-  ])
+  return items.flatMap((item) => {
+    const revision = unknownRevision(item)
+    return [
+      `### ${symbolTitle(item.symbol)}`,
+      `**File**: ${locate.place(item.symbol, revision)}`,
+      `**Why**: ${unknownExplanation(item)}`,
+      ...renderSymbolBlock(item.symbol, { fingerprint: false, calls: "inline", revision }).slice(1),
+      "",
+    ]
+  })
 }
 
 function unknownExplanation(item: SymbolUnknown): string {

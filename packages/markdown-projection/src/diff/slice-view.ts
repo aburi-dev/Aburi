@@ -13,11 +13,12 @@ import {
   compareStrings,
   inlineCode,
   ProjectionInvariantError,
+  type Revision,
   shortFileLabels,
 } from "../format"
 import { deltaAxisSummary, surface } from "./change-summary"
 import { moveRoute, skippedFile, unknownRevision } from "./entries"
-import type { Locator, Revision } from "./locations"
+import type { Locator } from "./locations"
 import { assertNeverChange } from "./partition"
 
 /**

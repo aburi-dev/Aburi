@@ -240,19 +240,18 @@ runs:
         fi
 
         set +e
-        budget=$(node "$GITHUB_ACTION_PATH/scripts/resolve-max-bytes.mjs" "${runner[@]}")
-        budget_status=$?
+        flags=$(node "$GITHUB_ACTION_PATH/scripts/resolve-diff-flags.mjs" "${runner[@]}")
+        flags_status=$?
         set -e
-        if [ "$budget_status" != "0" ]; then
+        if [ "$flags_status" != "0" ]; then
           echo "diff-json-path=" >> "$GITHUB_OUTPUT"
           echo "diff-md-path=" >> "$GITHUB_OUTPUT"
           echo "cli-exit-code=2" >> "$GITHUB_OUTPUT"
           exit 2
         fi
-        if [ -n "$budget" ]; then args+=(--max-bytes "$budget"); fi
-
-        source_url=$(node "$GITHUB_ACTION_PATH/scripts/resolve-source-url.mjs" "${runner[@]}")
-        if [ -n "$source_url" ]; then args+=(--source-url "$source_url"); fi
+        while IFS= read -r flag; do
+          if [ -n "$flag" ]; then args+=("$flag"); fi
+        done <<< "$flags"
 
         set +e
         "${runner[@]}" "${args[@]}"

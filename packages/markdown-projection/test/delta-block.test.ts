@@ -1,5 +1,5 @@
 import { call, changed, effect, makeSymbol, rule, sectionOf, sig } from "@aburi/test-support"
-import type { SymbolChange, SymbolDelta } from "@aburi/types"
+import type { SymbolChange, SymbolDelta, SymbolUnknown } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { none, projectChanges, renderDelta, signature } from "./fixtures"
 import { diffBlockOf } from "./markdown"
@@ -203,4 +203,25 @@ describe("an unknown Symbol, which is no change to sign", () => {
     expect(section).toContain("**Calls**: `log` ×2, `save`")
     expect(section.join("\n")).not.toContain("```diff")
   })
+
+  it.each<[SymbolUnknown["absentFrom"], string]>([
+    ["head", "base "],
+    ["base", ""],
+  ])(
+    "writes the lines of one the %s scan skipped in the revision that read it",
+    (absentFrom, revision) => {
+      const symbol = makeSymbol({
+        id: "ts:src/a.ts#handle",
+        name: "handle",
+        rules: [rule({ type: "guard", condition: "!ok", line: 7 })],
+        effects: [effect({ id: "db.write", target: "orders", plugin: "effects-prisma", line: 9 })],
+      })
+      const section = sectionOf(
+        projectChanges([{ status: "unknown", symbol, absentFrom, reason: "parse-failed" }]),
+        "## ❔ Unknown",
+      )
+      expect(section).toContain(`- guard: \`!ok\` (${revision}L7)`)
+      expect(section).toContain(`- db.write: \`orders\` (${revision}L9) [effects-prisma]`)
+    },
+  )
 })

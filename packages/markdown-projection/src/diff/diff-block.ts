@@ -4,7 +4,9 @@ import {
   fencedBlock,
   formatInput,
   LINE_ENDING,
+  lineNumber,
   orderEffects,
+  type Revision,
   symbolIdParts,
   typeParametersText,
 } from "../format"
@@ -29,9 +31,12 @@ export interface ElementLine {
   readonly comment: string | null
 }
 
-interface LineParts {
-  readonly line?: number | null
-  readonly via?: string
+/** Where an element sits: its line, or the callees a propagated effect came through. */
+type Origin =
+  | { readonly line?: number | null; readonly via?: never }
+  | { readonly via?: string; readonly line?: never }
+
+type LineParts = Origin & {
   readonly marks?: string
   readonly comment?: string | null
 }
@@ -73,15 +78,14 @@ function plain(text: string): string {
 export function renderLine(diffLine: DiffLine): string {
   if (diffLine.kind === "note") return `  ${diffLine.text}`
   const { sign, label, text, marks, comment } = diffLine
-  const where = diffLine.line === null ? diffLine.via : `${linePrefix[sign]}L${diffLine.line}`
+  const where = diffLine.line === null ? diffLine.via : lineNumber(diffLine.line, revisionOf[sign])
   const body = text === "" ? label : `${label.padEnd(LABEL_WIDTH)} ${text}`
   return `${sign} ${body}${where === "" ? "" : `  ${where}`}${marks === "" ? "" : ` ${marks}`}${
     comment === null ? "" : `  # ${comment}`
   }`
 }
 
-// A base line written bare reads as the head's, which the entry's heading and `+` lines are.
-const linePrefix: Readonly<Record<Side, string>> = { "+": "", "-": "base " }
+const revisionOf: Readonly<Record<Side, Revision>> = { "+": "head", "-": "base" }
 
 /** GitHub colours a `diff` block's lines by their first character, so the sign is the change. */
 export function renderDiffBlock(lines: readonly DiffLine[]): string[] {

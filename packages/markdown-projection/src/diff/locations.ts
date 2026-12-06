@@ -1,8 +1,5 @@
 import type { Symbol as IRSymbol } from "@aburi/types"
-import { inlineCode } from "../format"
-
-/** The revision a location is read in. */
-export type Revision = "base" | "head"
+import { inlineCode, lineNumber, type Revision } from "../format"
 
 export interface SourceLocation {
   readonly revision: Revision
@@ -24,7 +21,7 @@ export interface Locator {
 }
 
 export function makeLocator(sourceUrl: SourceUrl | null): Locator {
-  // A base line written bare reads as the head's, which the entry's other lines are.
+  // A base location written bare reads as the head's, which the entry's other lines are.
   const marked = (text: string, revision: Revision) =>
     revision === "base" ? `${text} (base)` : text
   const linked = (text: string, symbol: IRSymbol, revision: Revision) => {
@@ -37,8 +34,7 @@ export function makeLocator(sourceUrl: SourceUrl | null): Locator {
       return marked(linked(span, symbol, revision), revision)
     },
     line(symbol, revision) {
-      const text = `${revision === "base" ? "base " : ""}L${symbol.source.startLine}`
-      return linked(text, symbol, revision)
+      return linked(lineNumber(symbol.source.startLine, revision), symbol, revision)
     },
   }
 }

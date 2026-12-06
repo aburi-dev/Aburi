@@ -1100,7 +1100,7 @@ placeholders, each filled in for the location it links:
 | Placeholder | Filled in with |
 |---|---|
 | `{commit}` | The commit of the side the location is read in, as §6.4.1 resolved the ref: the base's for a removed Symbol and the other locations the report marks as the base's, the head's for the rest. A head read from the working tree (§6.3) is the commit checked out, so a line its uncommitted changes moved is linked where the commit has it |
-| `{path}` | The file's path, as the IR holds it, each segment percent-encoded: a `#` or `?` in a file name would otherwise end the URL's path. The path is relative to the workspace root, which in a git repository is its top level (§6.4 step 4), so it is the path a repository host serves the file under |
+| `{path}` | The file's path, as the IR holds it, each segment percent-encoded: a `?` in a file name would otherwise start the URL's query, and a `%` an escape. The path is relative to the workspace root, which in a git repository is its top level (§6.4 step 4), so it is the path a repository host serves the file under |
 | `{line}` | The line, from 1 |
 
 ```bash
@@ -1108,8 +1108,9 @@ aburi diff main..HEAD --source-url 'https://github.com/acme/shop/blob/{commit}/{
 ```
 
 A template is refused (exit 2, nothing read or written) when it names a placeholder outside the
-three, which every link would carry as written (`{sha}`), or when it does not name `{path}`, which
-would link every location to one page. Two IR files compared with `--base` and `--head` name no
+three, or holds a brace that opens or closes none (`#L{line`, `{{path}}`), either of which every
+link would carry as written, or when it does not name `{path}`, which would link every location
+to one page. Two IR files compared with `--base` and `--head` name no
 commit, so a template that names `{commit}` is refused beside them, and one that writes the
 revision itself is not. The GitHub Action passes one for the repository it runs on
 ([`github-action.md`](./github-action.md) §5.3).
@@ -1899,7 +1900,7 @@ a command's option, not a global one (§3).
 | CL89 | `aburi init --with-suggestions` with nothing installed, at a root holding `pnpm-workspace.yaml`; `pnpm-lock.yaml`; a Yarn 1 `yarn.lock` with and without `workspaces` in `package.json`; a later Yarn's `yarn.lock` with `workspaces`; `bun.lock`; `bun.lockb`; `package-lock.json`; no lockfile | `install:` reads `pnpm add -D -w`, `pnpm add -D`, `yarn add -D -W`, `yarn add -D`, `yarn add -D`, `bun add -d`, `bun add -d`, `npm install -D`, `npm install -D`, then the packages |
 | CL90 | `aburi init --with-suggestions` writing `aburi.json`, then `--output aburi.jsonc` | The first file parses as JSON, the command on stdout alone; the second opens with `// Suggested install: <command>` and loads as the config |
 | CL91 | `aburi init --with-suggestions` with `node_modules/@aburi/lang-typescript` a package the workspace can import, the same in a directory above the workspace root, one whose `exports` has no `.` entry, one whose `main` is not there; then an empty directory | Exit 0, the config written and no suggestion for it in each of the first four; one in the last |
-| CL92 | `aburi diff HEAD~1..HEAD --source-url 'https://example.test/blob/{commit}/{path}#L{line}'` over a file whose first function was removed and whose second, now on line 1, changed; `aburi diff --base <ir> --head <ir>` with that template, and with `{commit}` written as `main`; a template naming `{sha}`; one naming no `{path}` | The changed entry's **File** links `blob/<head commit>/src/a.ts#L1`, the removed one's `blob/<base commit>/src/a.ts#L1` and reads `(base)` after it; exit 2 naming `{commit}` and nothing written; the IR files' locations linked at `blob/main/…`; exit 2 naming `{sha}`; exit 2 asking for `{path}` |
+| CL92 | `aburi diff HEAD~1..HEAD --source-url 'https://example.test/blob/{commit}/{path}#L{line}'` over a file whose first function was removed and whose second, now on line 1, changed, run at the repository's top and from `src/`; `aburi diff --base <ir> --head <ir>` with that template, and with `{commit}` written as `main`, over a Symbol in `src/total.ts`, `src/a?b%.ts` and `src/my file (1).ts`, and under `--format json`; a template naming `{sha}`; one ending `#L{line`; one naming `{{path}}`; one naming no `{path}` | From either directory, the changed entry's **File** links `blob/<head commit>/src/a.ts#L1`, the removed one's `blob/<base commit>/src/a.ts#L1` and reads `(base)` after it; exit 2 naming `{commit}` and nothing written; the IR files' locations linked at `blob/main/src/total.ts#L3`, `blob/main/src/a%3Fb%25.ts#L3` and `blob/main/src/my%20file%20%281%29.ts#L3`; under `--format json`, `⚠ --source-url has no effect under --format json: …`; exit 2 naming `{sha}`; exit 2 on each stray brace; exit 2 asking for `{path}` |
 
 ## 18. Design Decisions
 

@@ -11,7 +11,7 @@ import {
   symbolAt,
   withCallsTo,
 } from "@aburi/test-support"
-import type { Symbol as IRSymbol, SliceRecord, SymbolChange } from "@aburi/types"
+import type { Symbol as IRSymbol, SliceRecord, SymbolChange, SymbolUnknown } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { ProjectionInvariantError, projectDiff } from "../src"
 
@@ -89,6 +89,43 @@ describe("projectDiff — the Slice View", () => {
       "- `init.test.ts <module>` — logic changed · `init.test.ts:1`",
       "  - `b/save.ts save` — logic changed · `b/save.ts:7`",
       "",
+    ])
+  })
+
+  it.each(["<module>", "<default>"])("names a lone %s by its file too", (name) => {
+    const save = symbolAt("src/save.ts", "save", 3)
+    const entry = withCallsTo(symbolAt("src/cli.ts", name, 1), [save, 2])
+    expect(sliceView([entry, save].map(logicChange), [sliceOf(entry, save)])).toEqual([
+      HEADING,
+      "",
+      `### From \`cli.ts ${name}\` (2 symbols)`,
+      "",
+      "Files: `src/cli.ts`, `src/save.ts`",
+      "",
+      `- \`cli.ts ${name}\` — logic changed · \`cli.ts:1\``,
+      "  - `save` — logic changed · `save.ts:3`",
+      "",
+    ])
+  })
+
+  it("names a member by its file in its see-above and continued rows as well", () => {
+    const members = chain("c", 7)
+    const fifth = members[5]
+    const first = members[0]
+    if (fifth === undefined || first === undefined) throw new Error("unreachable: seven members")
+    const named = { ...fifth, name: "<default>" }
+    members[5] = named
+    members[0] = { ...first, calls: [...first.calls, ...withCallsTo(first, [named, 2]).calls] }
+    expect(treeRows(sliceView(members.map(logicChange), [sliceOf(...members)]))).toEqual([
+      "- `c0` — logic changed · `c.ts:1`",
+      "  - `c1` — logic changed · `c.ts:2`",
+      "    - `c2` — logic changed · `c.ts:3`",
+      "      - `c3` — logic changed · `c.ts:4`",
+      "        - `c4` — logic changed · `c.ts:5`",
+      "          - `c.ts <default>` — logic changed · `c.ts:6`",
+      "  - `c.ts <default>` *(see above)*",
+      "- `c.ts <default>` *(continued)*",
+      "  - `c6` — logic changed · `c.ts:7`",
     ])
   })
 
@@ -337,6 +374,27 @@ describe("projectDiff — the Slice View", () => {
       "  - `Svc.op` — logic changed · `svc.ts:88`",
     ])
   })
+
+  it.each<[SymbolUnknown["absentFrom"], string]>([
+    ["head", " (base)"],
+    ["base", ""],
+  ])(
+    "writes the location of an unknown member the %s scan skipped in the revision that read it",
+    (absentFrom, mark) => {
+      const gone = symbolAt("src/gone.ts", "purge", 9)
+      const lines = sliceView(
+        [
+          logicChange(withCallsTo(ctl, [gone, 3])),
+          { status: "unknown", symbol: gone, absentFrom, reason: "over-size" },
+        ],
+        [sliceOf(ctl, gone)],
+      )
+      expect(treeRows(lines)).toEqual([
+        "- `Ctl.route` — logic changed · `ctl.ts:42`",
+        `  - \`purge\` — unknown: the ${absentFrom} scan skipped this file (over-size) · \`gone.ts:9\`${mark}`,
+      ])
+    },
+  )
 
   it("orders a call both revisions make by its line in the head", () => {
     const lines = sliceView(

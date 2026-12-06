@@ -818,6 +818,13 @@ describe("a modified element's row beside the base element the diff paired it wi
       },
       '+ decorator  @Get({ path: "/x" })  # changed\n',
     ],
+    [
+      "a guard whose condition changed only in its line breaks, on the line it had",
+      { rules: [guard(3, "a &&\n  b")] },
+      { rules: [guard(3, "a && b")] },
+      { rules: { ...none(), modified: [guard(3, "a && b")] } },
+      "+ guard      a && b  L3  # changed\n",
+    ],
   ])("writes the head line alone, marked changed, for %s", (_, before, after, flags, row) => {
     expect(renderDelta(flags, before, after)).toContain(row)
   })

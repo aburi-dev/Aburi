@@ -6,9 +6,9 @@ import type {
   SymbolRemoved,
   SymbolUnknown,
 } from "@aburi/types"
-import { inlineCode, symbolTitle } from "../format"
+import { inlineCode, type Revision, symbolTitle } from "../format"
 import { movedFrom, unknownRevision } from "./entries"
-import type { Locator, Revision } from "./locations"
+import type { Locator } from "./locations"
 import type { ChangedEntry } from "./partition"
 
 export function indexSymbols(symbols: readonly IRSymbol[], locate: Locator): string[] {

@@ -14,6 +14,14 @@ import type {
 /** A code fragment longer than this is a fenced block, so PR comments stay compact. */
 export const INLINE_CODE_MAX_LENGTH = 80
 
+/** The revision a location is read in. */
+export type Revision = "base" | "head"
+
+/** `L<n>`, or `base L<n>`: a base line written bare reads as the head's, which a diff's lines are. */
+export function lineNumber(line: number, revision: Revision = "head"): string {
+  return revision === "base" ? `base L${line}` : `L${line}`
+}
+
 export function confidenceBadge(value: Confidence): string {
   if (value === "high") return ""
   return ` ⚠ ${value}`
@@ -220,29 +228,30 @@ export function typeParametersText(typeParameters: readonly string[]): string {
   return `<${typeParameters.join(",")}>`
 }
 
-export function ruleRow(rule: Rule): string[] {
-  const { type, line } = rule
+export function ruleRow(rule: Rule, revision: Revision = "head"): string[] {
+  const { type } = rule
+  const at = lineNumber(rule.line, revision)
   switch (type) {
     case "guard":
     case "branch":
     case "switch":
     case "case":
     case "match":
-      return payloadRow(type, requireNonNull(rule, "condition"), line)
+      return payloadRow(type, requireNonNull(rule, "condition"), at)
     case "throw":
-      return payloadRow(type, requireNonNull(rule, "what"), line)
+      return payloadRow(type, requireNonNull(rule, "what"), at)
     case "return":
     case "value":
-      return payloadRow(type, requireNonNull(rule, "expr"), line)
+      return payloadRow(type, requireNonNull(rule, "expr"), at)
     case "loop": {
       const loopKind = inlineCode(requireNonNull(rule, "loopKind"))
       if (rule.condition === null) {
-        return [`- ${ruleRowText({ type, payload: null, loopKind, line })}`]
+        return [`- ${ruleRowText({ type, payload: null, loopKind, at })}`]
       }
-      return payloadRow(type, rule.condition, line, loopKind)
+      return payloadRow(type, rule.condition, at, loopKind)
     }
     case "try":
-      return [`- ${ruleRowText({ type, payload: null, loopKind: null, line })}`]
+      return [`- ${ruleRowText({ type, payload: null, loopKind: null, at })}`]
     default:
       return assertNeverRule(rule)
   }
@@ -252,26 +261,27 @@ interface RuleRowParts {
   readonly type: string
   readonly payload: string | null
   readonly loopKind: string | null
-  readonly line: number
+  /** The rule's line, as `lineNumber` writes it. */
+  readonly at: string
 }
 
 function ruleRowText(parts: RuleRowParts): string {
   const payload = parts.payload === null ? "" : `: ${parts.payload}`
   const loopKind = parts.loopKind === null ? "" : ` (${parts.loopKind})`
-  return `${parts.type}${payload}${loopKind} (L${parts.line})`
+  return `${parts.type}${payload}${loopKind} (${parts.at})`
 }
 
 function payloadRow(
   type: string,
   value: string,
-  line: number,
+  at: string,
   loopKind: string | null = null,
 ): string[] {
   if (fitsInline(value)) {
-    return [`- ${ruleRowText({ type, payload: inlineCode(value), loopKind, line })}`]
+    return [`- ${ruleRowText({ type, payload: inlineCode(value), loopKind, at })}`]
   }
   const kind = loopKind === null ? "" : ` (${loopKind})`
-  return [`- ${type}${kind} (L${line}):`, ...fencedBlock(value, LIST_ITEM_INDENT).split("\n")]
+  return [`- ${type}${kind} (${at}):`, ...fencedBlock(value, LIST_ITEM_INDENT).split("\n")]
 }
 
 export class ProjectionInvariantError extends Error {
@@ -300,11 +310,11 @@ function assertNeverRule(rule: Rule): never {
   throw new ProjectionInvariantError("type", `Rule(type=${JSON.stringify(exhaustive)})`)
 }
 
-export function effectRow(eff: Effect): string {
+export function effectRow(eff: Effect, revision: Revision = "head"): string {
   return `- ${effectRowText({
     id: eff.id,
     target: inlineCode(eff.target),
-    origin: effectOrigin(eff),
+    origin: effectOrigin(eff, revision),
     plugin: eff.plugin,
     badge: confidenceBadge(eff.confidence),
   })}`
@@ -342,13 +352,17 @@ function effectRowText(parts: EffectRowParts): string {
   return `${parts.id}: ${parts.target} ${parts.origin}${plugin}${parts.badge}`
 }
 
-function effectOrigin(eff: {
-  readonly line?: number | undefined
-  readonly propagated?: boolean | undefined
-  readonly derivedFrom?: readonly string[] | undefined
-}): string {
+function effectOrigin(
+  eff: {
+    readonly line?: number | undefined
+    readonly propagated?: boolean | undefined
+    readonly derivedFrom?: readonly string[] | undefined
+  },
+  revision: Revision,
+): string {
   if (eff.propagated === true) return propagatedFromSuffix(eff.derivedFrom ?? [])
-  return `(L${eff.line})`
+  if (eff.line === undefined) throw new ProjectionInvariantError("line", "local Effect")
+  return `(${lineNumber(eff.line, revision)})`
 }
 
 export function callRow(call: Call): string {
@@ -356,7 +370,7 @@ export function callRow(call: Call): string {
 }
 
 export function callRowText(call: { readonly target: string; readonly line: number }): string {
-  return `${inlineCode(call.target)} (L${call.line})`
+  return `${inlineCode(call.target)} (${lineNumber(call.line)})`
 }
 
 type CallSite = { readonly target: string; readonly line: number }
@@ -373,10 +387,10 @@ function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
 }
 
 /** A body that logs ten times would otherwise list `log` ten times, a line apart. */
-export function groupedCallRows(calls: readonly Call[]): string[] {
+export function groupedCallRows(calls: readonly Call[], revision: Revision = "head"): string[] {
   return [...linesByTarget(calls)].map(
     ([target, lines]) =>
-      `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => `L${line}`).join(", ")})`,
+      `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => lineNumber(line, revision)).join(", ")})`,
   )
 }
 

@@ -131,9 +131,12 @@ alone and marked `# changed`.
 
 Line numbers are the head's, unless they say otherwise. A `-` line's is the base
 revision's, so it reads `base L21`, and a removed symbol's file reads
-`` `src/lib/legacy.ts:9` (base) ``: open the head at that line and you would be
+`` `src/lib/legacy.ts:9` (base) ``, as does that of a symbol the head could not
+analyse, whose lines read `(base L9)`: open the head at that line and you would be
 looking at whatever replaced it. In the GitHub Action's comment each `file:line`
-is a link to that line, in the revision it names.
+is a link to that line, in the revision it names. The lines inside a diff block
+are not, as a code block holds no links, and a report too large for a comment
+is posted without any, which the note at its top says.
 
 A call line says what this change did to the function it calls: `# new
 function`, `# logic and syntax changed`, `# removed function`. That is the call to

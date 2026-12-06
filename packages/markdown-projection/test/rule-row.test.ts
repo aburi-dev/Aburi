@@ -91,6 +91,13 @@ describe("ruleRow", () => {
     expect(error).toMatchObject({ field, subject: `Rule(type=${type}, line=5)` })
   })
 
+  it.each<[string, Rule, string]>([
+    ["inline", rule({ type: "guard", line: 5, condition: "x > 0" }), "- guard: `x > 0` (base L5)"],
+    ["fenced", rule({ type: "guard", line: 5, condition: "x".repeat(81) }), "- guard (base L5):"],
+  ])("marks the line of a base rule written %s", (_, input, row) => {
+    expect(ruleRow(input, "base")[0]).toBe(row)
+  })
+
   it("fences a loop header too long to sit inline, keeping the kind on the item", () => {
     const header = `let i = 0; ${"i < limit && ".repeat(8)}ok; i++`
 

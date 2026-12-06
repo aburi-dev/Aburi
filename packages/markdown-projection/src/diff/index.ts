@@ -80,7 +80,17 @@ export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}):
   // A link says nothing its text does not, so the links go before anything a reader would miss.
   const linked = renderDiff(diff, options, { maxBytes: undefined, sourceUrl, linksLeftOut: false })
   if (Buffer.byteLength(linked, "utf8") <= maxBytes) return linked
-  return renderDiff(diff, options, { maxBytes, sourceUrl: undefined, linksLeftOut: true })
+  // A `sourceUrl` that answers null for every location leaves no link for the note to account for.
+  const plain = renderDiff(diff, options, {
+    maxBytes: undefined,
+    sourceUrl: undefined,
+    linksLeftOut: false,
+  })
+  return renderDiff(diff, options, {
+    maxBytes,
+    sourceUrl: undefined,
+    linksLeftOut: plain !== linked,
+  })
 }
 
 /** What one rendering is held to: its size cap, its links, and whether links gave way to the cap. */
@@ -90,7 +100,10 @@ interface Rendering {
   readonly linksLeftOut: boolean
 }
 
-function renderDiff(diff: DiffResult, options: ProjectDiffOptions, rendering: Rendering): string {
+/** The size cap and the links are the rendering's, which can differ from what the caller asked. */
+type RenderOptions = Omit<ProjectDiffOptions, "maxBytes" | "sourceUrl">
+
+function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Rendering): string {
   const listed = listedChanges(diff.symbols, options.statuses)
   const every = byOrigin(diff.symbols)
   const shown = byOrigin(listed)
