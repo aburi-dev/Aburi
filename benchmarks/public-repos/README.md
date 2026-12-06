@@ -3,9 +3,10 @@
 Runs `aburi scan` and `aburi diff` against pinned commits of ten public
 repositories and records both what it cost and what it produced.
 
-The synthetic corpus in [`docs/design/performance.md`](../../docs/design/performance.md)
-measures one shape deliberately: 1,200 similar small files, which is the shape
-the planned worker pool exists for. Public repositories measure the shapes nobody
+The [reference corpus](../perf-1k/README.md) of
+[`docs/design/performance.md`](../../docs/design/performance.md) measures one
+shape deliberately: 1,200 similar small files, which is the shape the worker
+pool exists for, held to absolute thresholds. Public repositories measure the shapes nobody
 designs for — a generated file thousands of lines long, a workspace Aburi splits
 into 113 components, a wall of `.tsx`, decorators on every class — and they are
 the only way to find out whether Aburi extracts anything sensible from code it

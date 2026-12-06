@@ -1,0 +1,113 @@
+import { detectComponents } from "@aburi/core"
+import { nestjsFrameworkPlugin } from "@aburi/framework-nestjs"
+import { reactFrameworkPlugin } from "@aburi/framework-react"
+import { langTypescriptPlugin, parseTypescriptFile } from "@aburi/lang-typescript"
+import { scanWith } from "@aburi/test-harness"
+import { useScratchWorkspace } from "@aburi/test-support"
+import { describe, expect, it } from "vitest"
+import { componentSizes, DEFAULT_FILES, generateCorpus, writeCorpus } from "../corpus.mjs"
+
+const corpus = generateCorpus()
+const sources = corpus.files.filter((file) => /\.tsx?$/.test(file.path))
+
+function roleOf(path) {
+  if (path.endsWith(".controller.ts")) return "controller"
+  if (path.endsWith(".tsx")) return "react"
+  return "plain"
+}
+
+function leaves(node) {
+  if (node.childCount === 0) return 1
+  let total = 0
+  for (const child of node.children) total += leaves(child)
+  return total
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length / 2
+  return (sorted[Math.floor(mid - 0.5)] + sorted[Math.ceil(mid - 0.5)]) / 2
+}
+
+describe("the reference corpus", () => {
+  it("is the same bytes for the same seed, and other bytes for another", () => {
+    expect(generateCorpus()).toEqual(corpus)
+    expect(generateCorpus({ seed: 2 }).files).not.toEqual(corpus.files)
+  })
+
+  it("holds 1,200 TypeScript sources in eight Components, the largest three times the median", () => {
+    expect(sources).toHaveLength(DEFAULT_FILES)
+    const sizes = corpus.components.map((component) => component.files)
+    expect(sizes).toHaveLength(8)
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(DEFAULT_FILES)
+    expect(Math.max(...sizes) / median(sizes)).toBeCloseTo(3, 0)
+    for (const { root, files } of corpus.components) {
+      expect(sources.filter((file) => file.path.startsWith(`${root}/`))).toHaveLength(files)
+    }
+  })
+
+  it("splits each Component into controllers, React components and plain modules, 3:3:4", () => {
+    for (const { root, files } of corpus.components) {
+      const roles = { controller: 0, react: 0, plain: 0 }
+      for (const file of sources) if (file.path.startsWith(`${root}/`)) roles[roleOf(file.path)]++
+      expect(roles).toEqual({ controller: files * 0.3, react: files * 0.3, plain: files * 0.4 })
+    }
+  })
+
+  it.each([80, 85, 1205])(
+    "sizes %i files in whole tens a Component, the rest in the largest",
+    (total) => {
+      const sizes = componentSizes(total)
+      expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(total)
+      expect(sizes.slice(1).every((size) => size >= 10 && size % 10 === 0)).toBe(true)
+      expect(sizes[0]).toBe(Math.max(...sizes))
+    },
+  )
+
+  it("refuses fewer files than eight Components of ten", () => {
+    expect(() => generateCorpus({ files: 79 })).toThrow(/at least 80/)
+  })
+
+  it("parses clean, at about 800 tokens a file", async () => {
+    let tokens = 0
+    for (const file of sources) {
+      const { tree, errors } = await parseTypescriptFile(file)
+      expect(errors, file.path).toEqual([])
+      tokens += leaves(tree.rootNode)
+      tree.delete()
+    }
+    expect(Math.abs(tokens / sources.length - 800)).toBeLessThan(40)
+  })
+})
+
+describe("a scan of the corpus", () => {
+  const workspace = useScratchWorkspace("perf-1k")
+
+  it("finds every Component, with NestJS and React in each, and classifies both", async () => {
+    const small = generateCorpus({ files: 80 })
+    await writeCorpus(workspace.root, small.files, small.config)
+    const { components } = await detectComponents({ workspaceRoot: workspace.root })
+    const { ir } = await scanWith(
+      workspace.root,
+      {
+        languages: [langTypescriptPlugin],
+        frameworks: [nestjsFrameworkPlugin, reactFrameworkPlugin],
+      },
+      {},
+      { components },
+    )
+
+    expect(ir.stats.parsedFiles).toBe(80)
+    expect(ir.components.map(({ id, frameworks }) => ({ id, frameworks }))).toEqual(
+      small.components
+        .map(({ id }) => ({ id, frameworks: ["nestjs", "react"] }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    )
+    const classified = (extKind) =>
+      ir.symbols.filter((symbol) => symbol.extKind === extKind).map((symbol) => symbol.component)
+    for (const { id } of small.components) {
+      expect(classified("framework:nestjs:controller")).toContain(id)
+      expect(classified("framework:react:component")).toContain(id)
+    }
+  })
+})

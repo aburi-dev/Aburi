@@ -10,11 +10,12 @@ import {
   aburiCommit,
   aburiVersion,
   assertRunnable,
+  bench,
+  CAPTURED_OUTPUT_BYTES,
   cliEntry,
   git,
   pluginRef,
   REPO_ROOT,
-  run,
 } from "./checkout.mjs"
 import {
   authoredCalls,
@@ -30,10 +31,6 @@ import {
 } from "./report.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const CHILD = resolve(HERE, "bench-child.mjs")
-
-/** Enough of a failing run's output to read, taken from the head, where the first error is. */
-const CAPTURED_OUTPUT_BYTES = 4000
 
 async function ensureClone(repo, workDir) {
   const dir = resolve(workDir, repo.id)
@@ -46,17 +43,6 @@ async function ensureClone(repo, workDir) {
   await git(["checkout", "--force", "--detach", repo.head], dir)
   await git(["clean", "-xfd", "--exclude=.aburi", "--exclude=aburi.json"], dir)
   return dir
-}
-
-function bench(cli, dir, args, timeoutMs) {
-  return run(process.execPath, [CHILD, cli, ...args], { cwd: dir, timeoutMs }).then((result) => {
-    const marker = result.stdout.lastIndexOf("##BENCH##")
-    const measurement =
-      marker === -1
-        ? { wallMs: null, maxRssKb: null, exitCode: result.code, failure: "no measurement line" }
-        : JSON.parse(result.stdout.slice(marker + "##BENCH##".length).trim())
-    return { ...measurement, stdout: result.stdout, stderr: result.stderr, signal: result.signal }
-  })
 }
 
 async function hashFile(path) {

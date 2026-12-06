@@ -6,7 +6,11 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { containsPath } from "./args.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
+const CHILD = resolve(HERE, "bench-child.mjs")
 export const REPO_ROOT = resolve(HERE, "../..")
+
+/** Enough of a failing run's output to read, taken from the head, where the first error is. */
+export const CAPTURED_OUTPUT_BYTES = 4000
 
 export function cliEntry(root = REPO_ROOT) {
   return resolve(root, "packages/cli/dist/index.mjs")
@@ -37,6 +41,18 @@ export function run(command, args, options = {}) {
       if (timer) clearTimeout(timer)
       resolvePromise({ code, signal, stdout, stderr })
     })
+  })
+}
+
+/** Runs one CLI command in a child process of its own, so its peak RSS is the command's alone. */
+export function bench(cli, dir, args, timeoutMs) {
+  return run(process.execPath, [CHILD, cli, ...args], { cwd: dir, timeoutMs }).then((result) => {
+    const marker = result.stdout.lastIndexOf("##BENCH##")
+    const measurement =
+      marker === -1
+        ? { wallMs: null, maxRssKb: null, exitCode: result.code, failure: "no measurement line" }
+        : JSON.parse(result.stdout.slice(marker + "##BENCH##".length).trim())
+    return { ...measurement, stdout: result.stdout, stderr: result.stderr, signal: result.signal }
   })
 }
 
@@ -77,7 +93,7 @@ export function assertRunnable(workDir, baseline = null) {
   }
   if (containsPath(REPO_ROOT, workDir)) {
     throw new Error(
-      `--work-dir must sit outside ${REPO_ROOT}; a clone below it is absorbed into this ` +
+      `--work-dir must sit outside ${REPO_ROOT}; a tree below it is absorbed into this ` +
         "workspace and the scan measures the wrong tree.",
     )
   }
