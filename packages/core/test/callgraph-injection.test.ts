@@ -25,6 +25,10 @@ const FAKE = "ts:src/users.test.ts#FakeUserRepository"
 const BASE_SERVICE = "ts:src/base.service.ts#BaseService"
 const USERS_REPOSITORY = "ts:src/users.repository.ts#UsersRepository"
 const CACHED = "ts:src/users.repository.ts#CachedUsersRepository"
+const REPLICA = "ts:src/users.repository.ts#ReplicaUsersRepository"
+const ADMIN_SERVICE = `ts:${SERVICE_FILE}#AdminUsersService`
+const OWNER_SERVICE = `ts:${SERVICE_FILE}#OwnerUsersService`
+const FAKE_SERVICE = "ts:src/users.test.ts#FakeUsersService"
 const APP_MODULE = "ts:src/app.module.ts#AppModule"
 const LEGACY_MODULE = "ts:src/legacy.module.ts#LegacyModule"
 const TEST_MODULE = "ts:src/users.test.ts#TestModule"
@@ -76,11 +80,13 @@ const IMPORTS: Readonly<Record<string, readonly ImportClause[]>> = {
     { source: "./tokens", symbols: ["USER_REPO", "USER_REPO_ALIAS"] },
     { source: "./memory", symbols: ["MemoryUserRepository"] },
     { source: "./prisma", symbols: ["PrismaUserRepository"] },
+    { source: "./users.repository", symbols: ["ReplicaUsersRepository"] },
   ],
   "src/users.repository.ts": [{ source: "./prisma", symbols: ["PrismaUserRepository"] }],
   "src/users.test.ts": [
-    { source: "./tokens", symbols: ["USER_REPO"] },
+    { source: "./tokens", symbols: ["USER_REPO", "USER_REPO_ALIAS"] },
     { source: "./repo", symbols: ["UserRepository"] },
+    { source: "./users.service", symbols: ["UsersService"] },
   ],
 }
 
@@ -89,6 +95,13 @@ const useClass = (token: string, name: string): ProviderRegistration => ({
   token: byName(token),
   provides: { class: name },
 })
+const useExisting = (token: string, existing: string): ProviderRegistration => ({
+  token: byName(token),
+  provides: { token: byName(existing) },
+})
+const PRISMA_REGISTERED = { [APP_MODULE]: [useClass("REPOSITORY", "PrismaUserRepository")] }
+const constructorOf = (owner: string) =>
+  makeSymbol(`${owner}.constructor`, { kind: "constructor", ...DROPPED })
 
 interface Case {
   /** The constructor's injections; by default `repo` filled by `USER_REPO`. */
@@ -223,6 +236,49 @@ describe("a call through a member a framework's container fills", () => {
       },
       `${PRISMA}.save`,
     ],
+    [
+      "the two classes two modules register, which inherit it from one class",
+      {
+        providers: {
+          [APP_MODULE]: [useClass("REPOSITORY", "CachedUsersRepository")],
+          [LEGACY_MODULE]: [useClass("USER_REPO", "ReplicaUsersRepository")],
+        },
+        symbols: [exported(CACHED), exported(REPLICA)],
+        heritages: { [CACHED]: "PrismaUserRepository", [REPLICA]: "PrismaUserRepository" },
+      },
+      `${PRISMA}.save`,
+    ],
+    [
+      "the class a module registers, beside a token registered to the token back through another",
+      {
+        providers: {
+          ...PRISMA_REGISTERED,
+          [LEGACY_MODULE]: [
+            useExisting("USER_REPO", "USER_REPO_ALIAS"),
+            useExisting("USER_REPO_ALIAS", "USER_REPO"),
+          ],
+        },
+      },
+      `${PRISMA}.save`,
+    ],
+    [
+      "the class a module registers, the caller's class extended by one with no constructor of its own",
+      {
+        providers: PRISMA_REGISTERED,
+        symbols: [exported(ADMIN_SERVICE)],
+        heritages: { [ADMIN_SERVICE]: "UsersService" },
+      },
+      `${PRISMA}.save`,
+    ],
+    [
+      "the class a module registers, past a test file's subclass with a constructor of its own",
+      {
+        providers: PRISMA_REGISTERED,
+        symbols: [exported(FAKE_SERVICE), constructorOf(FAKE_SERVICE)],
+        heritages: { [FAKE_SERVICE]: "UsersService" },
+      },
+      `${PRISMA}.save`,
+    ],
   ])("resolves to the member of %s, at medium confidence", (_case, setup, member) => {
     const result = resolveInjected(setup)
     expect(edgesOf(result)).toEqual([[CALLER, member, "medium"]])
@@ -335,6 +391,50 @@ describe("a call through a member a framework's container fills", () => {
           [APP_MODULE]: [useClass("REPOSITORY", "PrismaUserRepository")],
           [TEST_MODULE]: [useClass("USER_REPO", "FakeUserRepository")],
         },
+        callerInTests: true,
+      },
+    ],
+    [
+      "a class and a token no module registers, the token registered to it as well",
+      {
+        providers: {
+          ...PRISMA_REGISTERED,
+          [LEGACY_MODULE]: [useExisting("USER_REPO", "USER_REPO_ALIAS")],
+        },
+      },
+    ],
+    [
+      "a class and a token only a test file registers, the token registered to it as well",
+      {
+        providers: {
+          ...PRISMA_REGISTERED,
+          [LEGACY_MODULE]: [useExisting("USER_REPO", "USER_REPO_ALIAS")],
+          [TEST_MODULE]: [useClass("USER_REPO_ALIAS", "FakeUserRepository")],
+        },
+      },
+    ],
+    [
+      "a subclass of the caller's class that declares a constructor of its own",
+      {
+        providers: PRISMA_REGISTERED,
+        symbols: [exported(ADMIN_SERVICE), constructorOf(ADMIN_SERVICE)],
+        heritages: { [ADMIN_SERVICE]: "UsersService" },
+      },
+    ],
+    [
+      "a class that extends the caller's class through another and declares a constructor of its own",
+      {
+        providers: PRISMA_REGISTERED,
+        symbols: [exported(ADMIN_SERVICE), exported(OWNER_SERVICE), constructorOf(OWNER_SERVICE)],
+        heritages: { [ADMIN_SERVICE]: "UsersService", [OWNER_SERVICE]: "AdminUsersService" },
+      },
+    ],
+    [
+      "a test file's subclass with a constructor of its own, from a caller in a test file",
+      {
+        providers: PRISMA_REGISTERED,
+        symbols: [exported(FAKE_SERVICE), constructorOf(FAKE_SERVICE)],
+        heritages: { [FAKE_SERVICE]: "UsersService" },
         callerInTests: true,
       },
     ],

@@ -96,7 +96,10 @@ export interface ResolutionRun {
   declaredInterfaces: DeclaredInterfaces
   valueTypes: ValueTypes
   isTestFile: (file: string) => boolean
-  /** Built the first time a receiver's type is an interface or a type alias. */
+  /**
+   * Built the first time a receiver's type is an interface or a type alias, or a call goes through
+   * a member a container fills.
+   */
   implementers: Implementers | null
   /** By constructor Symbol id: each parameter property a framework's container fills. */
   injections: Injections
@@ -191,22 +194,28 @@ export function resolveThroughInjection(ctx: ResolveTargetContext): ResolutionHi
     return null
   }
   const dot = caller.name.lastIndexOf(".")
-  if (dot <= 0) return null
-  const constructorId = trySymbolId({
-    language: caller.language,
-    file: caller.source.file,
-    qualifiedName: `${caller.name.slice(0, dot)}.constructor`,
-  })
+  const classId =
+    dot <= 0
+      ? null
+      : trySymbolId({
+          language: caller.language,
+          file: caller.source.file,
+          qualifiedName: caller.name.slice(0, dot),
+        })
+  const owner = classId === null ? undefined : run.table.allById.get(classId)
+  const constructorId = owner === undefined ? null : instanceMemberId(owner, "constructor")
   const injected = constructorId === null ? undefined : run.injections.get(constructorId)
   const token = injected?.find((injection) => injection.member === member)?.token
-  if (token === undefined) return null
+  if (owner === undefined || token === undefined) return null
+  const inTests = run.isTestFile(caller.source.file)
+  if (subclassConstructsItself(run, owner, inTests)) return null
   run.registrations ??= new ContainerRegistrations({
     allById: run.table.allById,
     providers: run.providers,
     bindName: (declaration, written) => boundDeclarationWhere(run, declaration, written),
     isTestFile: run.isTestFile,
   })
-  const classes = run.registrations.classesFor(caller, token, run.isTestFile(caller.source.file))
+  const classes = run.registrations.classesFor(caller, token, inTests)
   let reached: SymbolId | null = null
   for (const constructed of classes ?? []) {
     const hit = instanceMemberOf(run, constructed, name)
@@ -216,6 +225,18 @@ export function resolveThroughInjection(ctx: ResolveTargetContext): ResolutionHi
     reached = hit.id
   }
   return reached === null ? null : { id: reached, confidence: "medium" }
+}
+
+// A subclass's own constructor asks the container for what it hands `super`, which may be another
+// value than the class's constructor asks for. One a test file declares is constructed in tests alone.
+function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: boolean): boolean {
+  return implementers(run)
+    .subclassesOf(owner)
+    .some((subclass) => {
+      if (!inTests && run.isTestFile(subclass.source.file)) return false
+      const constructorId = instanceMemberId(subclass, "constructor")
+      return constructorId !== null && run.table.allById.has(constructorId)
+    })
 }
 
 // A value of the class, or of a subclass whose override may run instead, reaches the member the
@@ -273,7 +294,7 @@ function implementedMemberOf(
 ): ResolutionHit | null {
   const outsideTests = !run.isTestFile(caller.source.file)
   const reached = new Map<SymbolId, IRSymbol>()
-  for (const implementer of implementersOf(run, type)) {
+  for (const implementer of implementers(run).of(type)) {
     if (outsideTests && run.isTestFile(implementer.source.file)) continue
     const hit = instanceMemberOf(run, implementer, member)
     const implemented = hit === null ? undefined : run.table.allById.get(hit.id)
@@ -284,7 +305,7 @@ function implementedMemberOf(
   return sole === null ? null : { id: sole.id, confidence: "medium" }
 }
 
-function implementersOf(run: ResolutionRun, type: IRSymbol): readonly IRSymbol[] {
+function implementers(run: ResolutionRun): Implementers {
   run.implementers ??= new Implementers({
     allById: run.table.allById,
     declaredInterfaces: run.declaredInterfaces,
@@ -292,7 +313,7 @@ function implementersOf(run: ResolutionRun, type: IRSymbol): readonly IRSymbol[]
     bindType: (declaration, name) => boundTypeWhere(run, declaration, name),
     superclassOf: (owner) => superclassOf(run, owner),
   })
-  return run.implementers.of(type)
+  return run.implementers
 }
 
 // `super` names the class the caller's class extends, which no subclass replaces: `super(…)`

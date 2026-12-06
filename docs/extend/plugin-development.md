@@ -439,9 +439,12 @@ Contracts:
   (`{ class }`, `{ token }`, or `null` for a value or a factory). A token is
   `{ name }`, as the file binds it, or `{ literal }`, a string compared by
   value. The core binds each name from the Symbol's file and joins the two
-  across the workspace; the IR does not carry them. A classification that only
-  carries them can return `derivedBy: ""`, which adds no rationale to the
-  Symbol. `framework-nestjs` reads them from `@Inject` and a `@Module`'s
+  across the workspace; the IR does not carry them. They are read off the
+  classification that wins, so returning them on a constructor or a module
+  wins that Symbol, and a plugin listed earlier that classifies it keeps
+  yours from being read. A classification that only carries them can return
+  `derivedBy: ""`: the pipeline drops an empty reason, so it adds no rationale
+  to the Symbol. `framework-nestjs` reads them from `@Inject` and a `@Module`'s
   `providers`, as [the contract](../design/lang-plugin.md#527-naming-what-a-container-injects)
   says.
 - `asSyntaxNode` returns `null` for a node without a numeric `startPosition.row`,

@@ -54,17 +54,20 @@ export class ContainerRegistrations {
     return answer
   }
 
-  // A token registered to another brings that one's registrations; a chain of them that comes
-  // round again adds nothing where it would.
+  // A token registered to another brings that one's registrations, and to one no module registers,
+  // a registration the scan did not read; a chain of them that comes round again adds nothing
+  // where it would.
   #gather(key: string, inTests: boolean, seen: Set<string>): Map<SymbolId, IRSymbol> | null {
     const classes = new Map<SymbolId, IRSymbol>()
     if (seen.has(key)) return classes
     seen.add(key)
+    let registered = false
     for (const { module, provides } of this.#index().get(key) ?? []) {
       // A test's fake is registered for the tests alone.
       if (!inTests && this.#sources.isTestFile(module.source.file)) continue
+      registered = true
       if (provides === null) return null
-      if ("class" in provides) {
+      if (provides.class !== undefined) {
         const bound = this.#sources.bindName(module, provides.class)
         if (bound?.kind !== "class") return null
         classes.set(bound.id, bound)
@@ -75,7 +78,7 @@ export class ContainerRegistrations {
       if (reached === null) return null
       for (const [id, owner] of reached) classes.set(id, owner)
     }
-    return classes
+    return registered ? classes : null
   }
 
   #index(): ReadonlyMap<string, readonly Registration[]> {
@@ -99,7 +102,7 @@ export class ContainerRegistrations {
   // A string is compared by its value, and a name by the declaration it binds to, so two files
   // that import one constant under different names register and inject the same token.
   #keyOf(declaration: IRSymbol, token: InjectionToken): string | null {
-    if ("literal" in token) return `literal\0${token.literal}`
+    if (token.literal !== undefined) return `literal\0${token.literal}`
     const bound = this.#sources.bindName(declaration, token.name)
     return bound === null ? null : `symbol\0${bound.id}`
   }

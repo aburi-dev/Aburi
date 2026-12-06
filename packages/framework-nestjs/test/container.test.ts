@@ -67,6 +67,7 @@ describe("what NestJS injects into a constructor", () => {
       "handed a template that substitutes a value",
       `@Inject(\`\${PREFIX}_REPO\`) private readonly repo: Repo`,
     ],
+    ["typed with a string literal", `private readonly mode: "fast"`],
   ])("names no token for a parameter %s", async (_case, parameter) => {
     const injections = await injectionsOf(
       [
@@ -157,8 +158,57 @@ describe("what a NestJS module registers", () => {
       { token: { name: "CONFIG" }, provides: null },
       { token: { name: "CLOCK" }, provides: null },
       { token: { name: "CACHE" }, provides: null },
-      { token: { name: "MAILER" }, provides: null },
+      { token: { name: "MAILER" }, provides: { class: "SmtpMailer" } },
+      { token: { name: "MAILER" }, provides: { class: "FakeMailer" } },
       { token: { name: "QUEUE" }, provides: null },
+    ])
+  })
+
+  it("reads an entry past `as`, `satisfies` and `!`, and each branch of a conditional", async () => {
+    const providers = await providersOf(
+      [
+        `import { Module, type Provider } from "@nestjs/common"`,
+        ``,
+        `@Module({`,
+        `  providers: [`,
+        `    { provide: USER_REPO, useClass: PrismaUserRepository } as Provider,`,
+        `    { provide: CACHE, useExisting: REDIS } satisfies Provider<Cache>,`,
+        `    AuditLog!,`,
+        `    ...(production ? [SmtpMailer] : []),`,
+        `    production ? Clock : { provide: Clock, useClass: FrozenClock },`,
+        `    { provide: production ? PRIMARY : REPLICA, useExisting: USER_REPO },`,
+        `  ] as Provider[],`,
+        `})`,
+        `export class AppModule {}`,
+      ].join("\n"),
+    )
+    expect(providers).toEqual([
+      { token: { name: "USER_REPO" }, provides: { class: "PrismaUserRepository" } },
+      { token: { name: "CACHE" }, provides: { token: { name: "REDIS" } } },
+      { token: { name: "AuditLog" }, provides: { class: "AuditLog" } },
+      { token: { name: "SmtpMailer" }, provides: { class: "SmtpMailer" } },
+      { token: { name: "Clock" }, provides: { class: "Clock" } },
+      { token: { name: "Clock" }, provides: { class: "FrozenClock" } },
+      { token: { name: "PRIMARY" }, provides: { token: { name: "USER_REPO" } } },
+      { token: { name: "REPLICA" }, provides: { token: { name: "USER_REPO" } } },
+    ])
+  })
+
+  it.each([
+    ["a conditional", "production ? [SmtpMailer] : [FakeMailer]"],
+    ["an array asserted with `as`", "[SmtpMailer, FakeMailer] as Provider[]"],
+  ])("reads a providers array written as %s", async (_case, written) => {
+    const providers = await providersOf(
+      [
+        `import { Module } from "@nestjs/common"`,
+        ``,
+        `@Module({ providers: ${written} })`,
+        `export class AppModule {}`,
+      ].join("\n"),
+    )
+    expect(providers).toEqual([
+      { token: { name: "SmtpMailer" }, provides: { class: "SmtpMailer" } },
+      { token: { name: "FakeMailer" }, provides: { class: "FakeMailer" } },
     ])
   })
 
@@ -187,11 +237,39 @@ describe("what a NestJS module registers", () => {
     ])
   })
 
+  it("reads the provider a const of its file holds where it names one", async () => {
+    const providers = await providersOf(
+      [
+        `import { Module } from "@nestjs/common"`,
+        ``,
+        `const memoryProvider = {`,
+        `  provide: USER_REPO,`,
+        `  useClass: MemoryUserRepository,`,
+        `}`,
+        `const Repository = PrismaUserRepository`,
+        `const fromFactory = makeProvider()`,
+        `const grouped = [MailService]`,
+        ``,
+        `@Module({ providers: [memoryProvider, Repository, fromFactory, grouped, UsersService] })`,
+        `export class AppModule {}`,
+      ].join("\n"),
+    )
+    expect(providers).toEqual([
+      { token: { name: "USER_REPO" }, provides: { class: "MemoryUserRepository" } },
+      { token: { name: "PrismaUserRepository" }, provides: { class: "PrismaUserRepository" } },
+      { token: { name: "UsersService" }, provides: { class: "UsersService" } },
+    ])
+  })
+
   it.each([
     ["names its providers by a variable its file does not declare", "@Module({ providers })"],
     [
       "spreads, calls and writes objects without a provide or a value",
       "@Module({ providers: [...shared, makeProvider(), { useClass: A }, { provide: B }] })",
+    ],
+    [
+      "writes a provide no name or string says",
+      "@Module({ providers: [{ provide: tokenFor(User), useClass: A }] })",
     ],
     ["writes no argument", "@Module()"],
   ])("registers nothing where the module %s", async (_case, decorator) => {

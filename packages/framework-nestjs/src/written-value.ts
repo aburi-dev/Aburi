@@ -3,8 +3,8 @@ import { decodeEscapeSequence } from "@aburi/core"
 /**
  * An expression as the language plugin records it on one line (a decorator's argument, a
  * parameter's decorator or type) or as its source writes it, read as far as a container's
- * configuration needs: names, strings, calls of a name, arrows, objects and arrays. Anything else
- * is `other`.
+ * configuration needs: names, strings, calls of a name, arrows, objects, arrays and conditionals,
+ * each read past an `as`, a `satisfies` or a `!` written after it. Anything else is `other`.
  */
 export type WrittenValue =
   | { readonly kind: "name"; readonly path: string }
@@ -14,6 +14,11 @@ export type WrittenValue =
   | { readonly kind: "object"; readonly entries: readonly WrittenEntry[] }
   | { readonly kind: "array"; readonly elements: readonly WrittenValue[] }
   | { readonly kind: "spread"; readonly argument: WrittenValue }
+  | {
+      readonly kind: "conditional"
+      readonly consequence: WrittenValue
+      readonly alternative: WrittenValue
+    }
   | { readonly kind: "other" }
 
 /** A property by its key, or `key: null` for a spread, a method or a computed key. */
@@ -22,9 +27,7 @@ export type WrittenEntry =
   | { readonly key: null }
 
 export function readWrittenValue(text: string): WrittenValue {
-  const reader = new Reader(tokenize(text))
-  const value = reader.value()
-  return reader.done() ? value : OTHER
+  return new Reader(tokenize(text)).whole()
 }
 
 /** Each property's value by its key, the last one written winning as it does in JavaScript. */
@@ -52,7 +55,7 @@ const CLOSERS: ReadonlySet<string> = new Set(OPENERS.values())
 const NAME_START = /[\p{ID_Start}$_]/u
 const NAME_PART = /[\p{ID_Continue}$‌‍]/u
 const ESCAPE = /^\\(?:u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/
-const PUNCTUATORS = ["...", "=>", "?."]
+const PUNCTUATORS = ["...", "=>", "?.", "??"]
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = []
@@ -172,11 +175,83 @@ class Reader {
     return this.#at >= this.#tokens.length
   }
 
+  whole(): WrittenValue {
+    const value = this.value()
+    return this.done() ? value : OTHER
+  }
+
   value(): WrittenValue {
+    const question = this.#conditionalAt()
+    if (question !== null) return this.#conditional(question)
     const read = this.#primary()
+    this.#skipAssertions()
     if (this.#atEnd()) return read
     this.#skipToEnd()
     return OTHER
+  }
+
+  // The `?` of a conditional the value is, ahead of the end of the value and of an arrow's `=>`,
+  // whose body the conditional would be.
+  #conditionalAt(): number | null {
+    for (let at = this.#at; !this.#endsAt(at); at += 1) {
+      const token = this.#tokens[at]
+      if (token?.kind !== "punct") continue
+      if (token.text === "?") return at
+      if (token.text === "=>") return null
+      if (OPENERS.has(token.text)) at = this.#matching(at)
+    }
+    return null
+  }
+
+  // Which branch runs is not written, so the condition is not read.
+  #conditional(question: number): WrittenValue {
+    const colon = this.#colonOf(question)
+    if (colon === null) return this.#skipped()
+    const consequence = new Reader(this.#tokens.slice(question + 1, colon)).whole()
+    this.#at = colon + 1
+    return { kind: "conditional", consequence, alternative: this.value() }
+  }
+
+  // The `:` that ends the branch after the `?` at `question`, past the conditionals the branch nests.
+  #colonOf(question: number): number | null {
+    let nested = 0
+    for (let at = question + 1; !this.#endsAt(at); at += 1) {
+      const token = this.#tokens[at]
+      if (token?.kind !== "punct") continue
+      if (OPENERS.has(token.text)) at = this.#matching(at)
+      else if (token.text === "?") nested += 1
+      else if (token.text === ":") {
+        if (nested === 0) return at
+        nested -= 1
+      }
+    }
+    return null
+  }
+
+  // `as`, `satisfies` and `!` say what type a value has, not which value it is.
+  #skipAssertions(): void {
+    for (;;) {
+      if (this.#isPunct(this.#at, "!") && !this.#isPunct(this.#at + 1, "=")) this.#at += 1
+      else if (this.#isName(this.#at, "as", "satisfies")) {
+        this.#at += 1
+        this.#skipType()
+      } else return
+    }
+  }
+
+  // A type argument list may hold a `,` that does not end the value.
+  #skipType(): void {
+    let angles = 0
+    while (!this.done() && (angles > 0 || !this.#atEnd())) {
+      const token = this.#tokens[this.#at]
+      if (token?.kind === "punct" && OPENERS.has(token.text)) {
+        this.#at = this.#matching(this.#at) + 1
+        continue
+      }
+      if (this.#isPunct(this.#at, "<")) angles += 1
+      else if (this.#isPunct(this.#at, ">") && angles > 0) angles -= 1
+      this.#at += 1
+    }
   }
 
   #primary(): WrittenValue {
@@ -322,7 +397,11 @@ class Reader {
   }
 
   #atEnd(): boolean {
-    const token = this.#tokens[this.#at]
+    return this.#endsAt(this.#at)
+  }
+
+  #endsAt(at: number): boolean {
+    const token = this.#tokens[at]
     return (
       token === undefined ||
       (token.kind === "punct" && (token.text === "," || CLOSERS.has(token.text)))
@@ -347,5 +426,10 @@ class Reader {
   #isPunct(at: number, ...texts: readonly string[]): boolean {
     const token = this.#tokens[at]
     return token?.kind === "punct" && texts.includes(token.text)
+  }
+
+  #isName(at: number, ...texts: readonly string[]): boolean {
+    const token = this.#tokens[at]
+    return token?.kind === "name" && texts.includes(token.text)
   }
 }

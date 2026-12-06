@@ -50,7 +50,8 @@ function tokenOfParameter(parameter: Parameter, bindings: ImportedBindings): Inj
     injected = decorator
   }
   if (injected?.kind !== "call" || injected.args.length === 0) {
-    return tokenOfValue(readWrittenValue(parameter.type))
+    const type = readWrittenValue(parameter.type)
+    return type.kind === "name" ? { name: type.path } : null
   }
   const [argument] = injected.args
   if (argument?.kind === "call" && decoratorNamed(argument.callee).name === FORWARD_REF) {
@@ -93,22 +94,57 @@ export function providersOf(
   return entriesOf(providers, constants, new Set()).flatMap(registrationOf)
 }
 
-// A name spread twice, or an array that spreads itself, is read once.
+// A name spread twice, or an array that spreads itself, is read once. The container registers what
+// either branch of a conditional holds, whichever one runs.
 function entriesOf(
   value: WrittenValue,
   constants: FileConstants,
   read: Set<string>,
 ): WrittenValue[] {
-  if (value.kind === "name") {
-    if (read.has(value.path)) return []
-    read.add(value.path)
-    const held = constants(value.path)
-    return held === null ? [] : entriesOf(held, constants, read)
+  switch (value.kind) {
+    case "name": {
+      if (read.has(value.path)) return []
+      read.add(value.path)
+      const held = constants(value.path)
+      return held === null ? [] : entriesOf(held, constants, read)
+    }
+    case "conditional":
+      return [
+        ...entriesOf(value.consequence, constants, read),
+        ...entriesOf(value.alternative, constants, read),
+      ]
+    case "array":
+      return value.elements.flatMap((element) =>
+        element.kind === "spread"
+          ? entriesOf(element.argument, constants, read)
+          : providedBy(element, constants, new Set()),
+      )
+    default:
+      return []
   }
-  if (value.kind !== "array") return []
-  return value.elements.flatMap((element) =>
-    element.kind === "spread" ? entriesOf(element.argument, constants, read) : [element],
-  )
+}
+
+// A name no `const` of the file declares is the class it names. One that a `const` declares is
+// what the `const` holds, which NestJS reads as a provider only where it is an object or a class.
+function providedBy(
+  element: WrittenValue,
+  constants: FileConstants,
+  aliases: Set<string>,
+): WrittenValue[] {
+  if (element.kind === "conditional") {
+    return [
+      ...providedBy(element.consequence, constants, aliases),
+      ...providedBy(element.alternative, constants, aliases),
+    ]
+  }
+  if (element.kind !== "name") return [element]
+  if (aliases.has(element.path)) return []
+  aliases.add(element.path)
+  const held = constants(element.path)
+  if (held === null) return [element]
+  return held.kind === "name" || held.kind === "object" || held.kind === "conditional"
+    ? providedBy(held, constants, aliases)
+    : []
 }
 
 /** Reads the `const` declarations of the file `node` is written in, once a name is asked for. */
@@ -157,19 +193,40 @@ function registrationOf(entry: WrittenValue): ProviderRegistration[] {
   if (entry.kind !== "object") return []
   const properties = propertiesOf(entry.entries)
   const provide = properties.get("provide")
-  const token = provide === undefined ? null : tokenOfValue(provide)
-  if (token === null) return []
+  const tokens = provide === undefined ? [] : branchesOf(provide).flatMap(tokenOrNothing)
+  return providedFor(entry).flatMap((provides) => tokens.map((token) => ({ token, provides })))
+}
+
+function providedFor(
+  entry: Extract<WrittenValue, { kind: "object" }>,
+): ProviderRegistration["provides"][] {
   // A spread, a method or a computed key may write any of the keys, so what the entry registers
   // is not written here.
-  if (entry.entries.some((property) => property.key === null)) return [{ token, provides: null }]
+  if (entry.entries.some((property) => property.key === null)) return [null]
+  const properties = propertiesOf(entry.entries)
   // NestJS reads the keys in this order, whichever else the entry writes.
   const useClass = properties.get("useClass")
   if (useClass !== undefined) {
-    return [{ token, provides: useClass.kind === "name" ? { class: useClass.path } : null }]
+    return branchesOf(useClass).map((branch) =>
+      branch.kind === "name" ? { class: branch.path } : null,
+    )
   }
-  if (properties.has("useValue") || properties.has("useFactory")) return [{ token, provides: null }]
+  if (properties.has("useValue") || properties.has("useFactory")) return [null]
   const useExisting = properties.get("useExisting")
   if (useExisting === undefined) return []
-  const existing = tokenOfValue(useExisting)
-  return [{ token, provides: existing === null ? null : { token: existing } }]
+  return branchesOf(useExisting).map((branch) => {
+    const existing = tokenOfValue(branch)
+    return existing === null ? null : { token: existing }
+  })
+}
+
+function branchesOf(value: WrittenValue): WrittenValue[] {
+  return value.kind === "conditional"
+    ? [...branchesOf(value.consequence), ...branchesOf(value.alternative)]
+    : [value]
+}
+
+function tokenOrNothing(value: WrittenValue): InjectionToken[] {
+  const token = tokenOfValue(value)
+  return token === null ? [] : [token]
 }

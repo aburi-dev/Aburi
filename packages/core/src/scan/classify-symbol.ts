@@ -154,11 +154,11 @@ function writtenProvided(
   provides: ProviderRegistration["provides"],
 ): ProviderRegistration["provides"] {
   if (provides === null || typeof provides !== "object") return null
-  if ("class" in provides) {
+  if (provides.class !== undefined) {
     const name = typeof provides.class === "string" ? toNfc(provides.class) : ""
     return name.length === 0 ? null : { class: name }
   }
-  const token = writtenToken(provides.token)
+  const token = provides.token === undefined ? null : writtenToken(provides.token)
   return token === null ? null : { token }
 }
 
