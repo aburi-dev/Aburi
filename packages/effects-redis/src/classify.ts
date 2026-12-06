@@ -240,21 +240,20 @@ function madeRole(path: PackagePath): RedisRole | null {
 
 /**
  * What an imported name holds, read off the type or the call its declaration names, then through
- * the members a chain calls off it. `undefined` where the declaration names neither, so that
- * nothing the source says places it.
+ * the members a chain calls off it.
  */
-function heldRole(value: ImportedValue, members: readonly string[]): RedisRole | null | undefined {
-  if (value.type === undefined && value.call === undefined) return undefined
+function heldRole(value: ImportedValue, members: readonly string[]): RedisRole | null {
   const held =
-    roleOfReference(value.type, declaredRedisRole) ?? roleOfReference(value.call, madeRole)
+    value.type === undefined
+      ? roleOfReference(value.call, madeRole)
+      : roleOfReference(value.type, declaredRedisRole)
   return held === null ? null : memberRole(held, members)
 }
 
 function roleOfReference(
-  reference: PackageReference | undefined,
+  reference: PackageReference,
   role: (path: PackagePath) => RedisRole | null,
 ): RedisRole | null {
-  if (reference === undefined) return null
   const path = packagePathOfReference(reference)
   return isRedisModule(path.source) ? role(path) : null
 }

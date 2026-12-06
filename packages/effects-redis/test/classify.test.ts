@@ -290,7 +290,6 @@ describe("classifyRedisCall — the receivers it places", () => {
         importEdge({
           source: "./redis",
           symbols: ["redis"],
-          values: new Map([["redis", {}]]),
           upstream: new Map([["redis", ["redis"]]]),
         }),
       ],
