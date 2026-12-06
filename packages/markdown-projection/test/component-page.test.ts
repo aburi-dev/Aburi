@@ -1,6 +1,19 @@
-import { component, dependency, makeSymbol, sectionOf, symbolAt, zeroFp } from "@aburi/test-support"
+import {
+  component,
+  dependency,
+  makeIR,
+  makeSymbol,
+  sectionOf,
+  symbolAt,
+  zeroFp,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { droppedFoldout, ProjectionInvariantError } from "../src"
+import {
+  componentPageInputs,
+  droppedFoldout,
+  ProjectionInvariantError,
+  projectComponent,
+} from "../src"
 import { componentPage, droppedSymbol } from "./fixtures"
 
 describe("projectComponent — header", () => {
@@ -150,5 +163,55 @@ describe("projectComponent — Dependencies", () => {
       "- `ts:src/billing/caller.ts#caller` → `ts:src/util.ts#helper` (via `call`)",
       "",
     ])
+  })
+})
+
+describe("componentPageInputs", () => {
+  const billing = component({ id: "billing", name: "Billing" })
+  const audit = component({ id: "audit", name: "Audit" })
+  const caller = makeSymbol({
+    id: "ts:apps/billing/a.ts#caller",
+    name: "caller",
+    component: "billing",
+  })
+  const dto = makeSymbol({
+    id: "ts:apps/billing/dto.ts#Dto",
+    name: "Dto",
+    component: "billing",
+    dropped: true,
+    dropReason: "DTO shape",
+  })
+  const helper = makeSymbol({ id: "ts:apps/audit/h.ts#helper", name: "helper", component: "audit" })
+  const outside = makeSymbol({ id: "ts:scripts/x.ts#x", name: "x", component: null })
+  const between = dependency({ from: "billing", to: "audit" })
+  const call = dependency({ from: caller.id, to: helper.id, via: "call" })
+  const within = dependency({ from: helper.id, to: helper.id, via: "call" })
+  const fromDropped = dependency({ from: dto.id, to: helper.id, via: "call" })
+  const elsewhere = dependency({ from: "orders", to: "payments" })
+  const fromOutside = dependency({ from: outside.id, to: caller.id, via: "call" })
+  const ir = makeIR({
+    components: [billing, audit],
+    symbols: [caller, dto, helper, outside],
+    dependencies: [between, call, within, fromDropped, elsewhere, fromOutside],
+  })
+
+  it("gives each Component its Symbols and each dependency its page lists, once", () => {
+    expect(componentPageInputs(ir)).toEqual([
+      { component: billing, symbols: [caller, dto], dependencies: [between, call, fromOutside] },
+      { component: audit, symbols: [helper], dependencies: [between, call, within, fromDropped] },
+    ])
+  })
+
+  it("renders the pages projectComponent renders from the whole IR", () => {
+    const pages = componentPageInputs(ir).map((input) => projectComponent(input))
+    expect(pages).toEqual(
+      ir.components.map((of) =>
+        projectComponent({
+          component: of,
+          symbols: ir.symbols.filter((symbol) => symbol.component === of.id),
+          dependencies: ir.dependencies,
+        }),
+      ),
+    )
   })
 })

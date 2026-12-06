@@ -33,7 +33,10 @@ class Writer {
   private readonly layout: Layout
   private readonly chunks: string[] = []
   private pieces: string[] = []
-  private readonly indents: string[] = [""]
+  /** A line break and the indent of the line it opens, by depth. */
+  private readonly lineStarts: string[] = []
+  /** A key as a member opens with it: quoted, then the colon. */
+  private readonly memberOpenings = new Map<string, string>()
   /** The keys and indices down to the value being written, spelled only for an error. */
   private readonly path: (string | number)[] = []
 
@@ -62,7 +65,7 @@ class Writer {
       this.push("[]")
       return
     }
-    this.open("[")
+    this.push("[")
     for (let index = 0; index < items.length; index++) {
       this.item(index, depth)
       this.path.push(index)
@@ -74,17 +77,16 @@ class Writer {
 
   private object(value: object, depth: number): void {
     assertPlainObject(value, this.spelledPath)
-    const entries = normalizedEntries(value as Record<string, unknown>, this.spelledPath)
+    const entries = sortedEntries(value as Record<string, unknown>, this.spelledPath)
     if (entries.length === 0) {
       this.push("{}")
       return
     }
-    entries.sort(([a], [b]) => compareCodeUnit(a, b))
-    this.open("{")
-    for (const [index, [key, entry]] of entries.entries()) {
-      this.item(index, depth)
-      this.push(JSON.stringify(key))
-      this.push(this.layout.colon)
+    this.push("{")
+    let index = 0
+    for (const [key, entry] of entries) {
+      this.item(index++, depth)
+      this.push(this.memberOpening(key))
       this.path.push(key)
       this.write(entry, depth + 1)
       this.path.pop()
@@ -92,30 +94,30 @@ class Writer {
     this.close("}", depth)
   }
 
-  private open(bracket: string): void {
-    this.push(bracket)
-    this.push(this.layout.newline)
-  }
-
   private item(index: number, depth: number): void {
-    if (index > 0) {
-      this.push(",")
-      this.push(this.layout.newline)
-    }
-    this.push(this.indent(depth + 1))
+    if (index > 0) this.push(",")
+    this.push(this.lineStart(depth + 1))
   }
 
   private close(bracket: string, depth: number): void {
-    this.push(this.layout.newline)
-    this.push(this.indent(depth))
+    this.push(this.lineStart(depth))
     this.push(bracket)
   }
 
-  private indent(depth: number): string {
-    for (let level = this.indents.length; level <= depth; level++) {
-      this.indents.push(this.layout.indent.repeat(level))
+  private lineStart(depth: number): string {
+    for (let level = this.lineStarts.length; level <= depth; level++) {
+      this.lineStarts.push(`${this.layout.newline}${this.layout.indent.repeat(level)}`)
     }
-    return this.indents[depth] ?? ""
+    return this.lineStarts[depth] ?? ""
+  }
+
+  private memberOpening(key: string): string {
+    let opening = this.memberOpenings.get(key)
+    if (opening === undefined) {
+      opening = `${JSON.stringify(key)}${this.layout.colon}`
+      this.memberOpenings.set(key, opening)
+    }
+    return opening
   }
 
   private push(piece: string): void {
@@ -158,14 +160,29 @@ function rejectNonJson(type: string, path: string): CoreError {
   )
 }
 
-function normalizedEntries(
+/** The members whose value is defined, by key in NFC, in code-unit order of that key. */
+function sortedEntries(
   value: Record<string, unknown>,
   spelledPath: () => string,
 ): [string, unknown][] {
-  const out: [string, unknown][] = []
-  const seen = new Map<string, string>()
-  for (const [rawKey, entry] of Object.entries(value)) {
+  const entries: [string, unknown][] = []
+  let recomposed = false
+  for (const rawKey of Object.keys(value)) {
+    const entry = value[rawKey]
     if (entry === undefined) continue
+    const key = toNfc(rawKey)
+    recomposed ||= key !== rawKey
+    entries.push([key, entry])
+  }
+  // Keys NFC leaves as they are stay as distinct as an object's own keys are.
+  if (recomposed) refuseCollidingKeys(value, spelledPath)
+  return entries.sort(([a], [b]) => compareCodeUnit(a, b))
+}
+
+function refuseCollidingKeys(value: Record<string, unknown>, spelledPath: () => string): void {
+  const seen = new Map<string, string>()
+  for (const rawKey of Object.keys(value)) {
+    if (value[rawKey] === undefined) continue
     const key = toNfc(rawKey)
     const prior = seen.get(key)
     if (prior !== undefined) {
@@ -176,7 +193,5 @@ function normalizedEntries(
       )
     }
     seen.set(key, rawKey)
-    out.push([key, entry])
   }
-  return out
 }

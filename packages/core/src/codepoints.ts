@@ -5,9 +5,12 @@ export function describeCodePoints(value: string): string {
   return `${JSON.stringify(value)} (${points})`
 }
 
+// No code unit below U+0080 decomposes or composes, and most of a Document's strings have no other.
+const BEYOND_ASCII = /[\u0080-\uffff]/
+
 /** Unicode NFC, the one form every string in a Document is held in. */
 export function toNfc(value: string): string {
-  return value.normalize("NFC")
+  return BEYOND_ASCII.test(value) ? value.normalize("NFC") : value
 }
 
 const UTF8_BOM = "\uFEFF"
