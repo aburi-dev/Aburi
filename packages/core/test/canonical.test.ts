@@ -31,12 +31,26 @@ describe("serializeCanonical", () => {
     expect(serializeCanonical([])).toBe("[]")
   })
 
+  it("writes nested empty objects and arrays as JSON.stringify writes them", () => {
+    const value = { a: {}, b: [], c: [[]], d: [{}], e: { f: { g: [] } } }
+    expect(serializeCanonical(value)).toBe(JSON.stringify(value, null, 2))
+    expect(compact(value)).toBe(JSON.stringify(value))
+  })
+
   it("drops an entry whose value is undefined, as JSON.stringify does", () => {
     expect(compact({ a: 1, b: undefined, c: 2 })).toBe('{"a":1,"c":2}')
   })
 
   it("accepts an object with a null prototype", () => {
     expect(compact(Object.assign(Object.create(null), { b: 1, a: 2 }))).toBe('{"a":2,"b":1}')
+  })
+
+  it("writes a document of many thousands of values as JSON.stringify writes it", () => {
+    const value = {
+      items: Array.from({ length: 3000 }, (_, i) => ({ id: i, tags: [`t${i}`, null, true] })),
+    }
+    expect(serializeCanonical(value)).toBe(JSON.stringify(value, null, 2))
+    expect(compact(value)).toBe(JSON.stringify(value))
   })
 
   it("round-trips through JSON.parse to a structurally equal value", () => {
@@ -48,6 +62,13 @@ describe("serializeCanonical", () => {
     readonly value = 1
   }
 
+  /** `[1, , 3]`: the linter refuses a sparse literal. */
+  function withHole(): unknown[] {
+    const items: unknown[] = [1]
+    items[2] = 3
+    return items
+  }
+
   it.each<[string, unknown, string]>([
     ["a bigint", { x: 1n }, "$.x"],
     ["a function", { x: () => 0 }, "$.x"],
@@ -55,6 +76,9 @@ describe("serializeCanonical", () => {
     ["NaN", { x: Number.NaN }, "$.x"],
     ["Infinity", { x: Number.POSITIVE_INFINITY }, "$.x"],
     ["undefined inside an array", { x: [undefined] }, "$.x[0]"],
+    ["a hole in an array", { x: withHole() }, "$.x[1]"],
+    ["NaN after an object's member", { a: [1], b: Number.NaN }, "$.b"],
+    ["NaN after an array's item", { x: [{ y: 1 }, Number.NaN] }, "$.x[1]"],
     ["a Map", { x: new Map() }, "$.x"],
     ["a Set", { x: new Set() }, "$.x"],
     ["a Date", { x: new Date(0) }, "$.x"],

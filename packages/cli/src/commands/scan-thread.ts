@@ -6,7 +6,7 @@ import { CliError, errorMessage, internalFault } from "../errors"
 import type { LogWrite } from "../logger"
 import { describedForThread, rebuiltFromThread, type ThreadThrown } from "../thread-errors"
 import type { WarnFn } from "../warn"
-import { WORKER_STACK_MB } from "../worker-stack"
+import { WORKER_RESOURCE_LIMITS } from "../worker-limits"
 import { runScan, type ScanOptions } from "./scan"
 import type { ScanReport } from "./scan-report"
 
@@ -58,10 +58,11 @@ export function scanInThread(
 ): Promise<ScanReport> {
   return new Promise((resolve, reject) => {
     const data: ThreadData = { options, progress: scan.progress !== undefined }
-    // Sized as a parser worker is, so the base nests no deeper than a scan on the main thread.
+    // Limited as a parser worker is, so the base nests no deeper than a scan on the main thread
+    // and holds no more young generation than its head's workers.
     const worker = new Worker(scanWorkerPath(), {
       workerData: data,
-      resourceLimits: { stackSizeMb: WORKER_STACK_MB },
+      resourceLimits: WORKER_RESOURCE_LIMITS,
     })
     let settled = false
     const settle = (finish: () => void): void => {

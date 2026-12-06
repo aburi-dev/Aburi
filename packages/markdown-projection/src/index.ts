@@ -1,6 +1,7 @@
 export { formatCallResolutionLine } from "./call-resolution"
 export {
   componentHeading,
+  componentPageInputs,
   type ProjectComponentInput,
   projectComponent,
   renderSymbolBlock,

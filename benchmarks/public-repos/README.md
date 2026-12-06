@@ -41,7 +41,8 @@ node benchmarks/public-repos/run.mjs        # every repo, 1 warmup + 3 measured 
 | `--previous <results.json>` | A previous sweep's results file, whose medians the report compares with across runners |
 | `--baseline <aburi checkout>` | Another built Aburi checkout, measured beside this one on this machine (see below) |
 | `--baseline-failed <commit>` | The commit a `--baseline` checkout could not be built at; the report says the same-runner comparison was not measured |
-| `--fail-on-growth <percent>` | Exit 1 when a scan's median wall time or peak RSS is more than this much above the `--baseline` build's, or a repository could not be compared (needs `--baseline`) |
+| `--fail-on-growth <percent>` | Exit 1 when a scan's median wall time or median peak RSS is more than this much above the `--baseline` build's, or a repository could not be compared (needs `--baseline`) |
+| `--fail-over-rss <MiB>` | Exit 1 when any measured scan run or the diff of this build peaks over this many MiB, whatever the baseline did, or could not be measured |
 
 Every flag value is checked before the build and the clones are paid for, a
 `--previous` file's shape included, and an `--only` id `repos.json` does not carry
@@ -189,15 +190,35 @@ warning and the report says the same-runner comparison was not measured
 
 When the sweep has a baseline it runs with `--fail-on-growth 20`: after the pull
 request with its results is opened, the workflow fails if any repository's scan took
-more than 20% more wall time or peak RSS than the previous commit's on the same
-runner, and the report's **Growth limit** section names each one. The limit reads
-the same-runner numbers alone, since the across-runner ones move with the CPU.
+more than 20% more median wall time or median peak RSS than the previous commit's on
+the same runner, and the report's **Growth limit** section names each one. The limit
+reads the same-runner numbers alone, since the across-runner ones move with the CPU.
+Peak RSS is compared on the median of the measured runs because a pooled scan's peak
+moves with how its workers' heaps happen to overlap, by more than the limit from one
+run to the next on the same code.
+
+A relative limit cannot see a cost its baseline already carries, so every sweep, with
+a baseline or without, also runs with `--fail-over-rss 2048`: any measured scan run
+or diff of this build that peaks over the 2 GiB budget in
+[`performance.md`](../../docs/design/performance.md) fails the workflow, and the
+report's **Peak RSS budget** section names it. The budget reads the highest run, not
+the median: it bounds what any one run may take, and one run over it is the breach.
+A repository this build could not scan, and a diff that printed no measurement, fail
+it too: a process V8 ends for want of memory prints none, so the worst breach arrives
+as a failure rather than as a peak.
+
+The report's run line and its across-runners comparison give each runner's physical
+cores beside its processor count, where the platform says (the distinct
+`thread_siblings_list` of the online processors on Linux, `sysctl hw.physicalcpu` on
+macOS): four processors that are two cores' hyperthreads do not give a pool four
+cores' worth of workers.
 
 A pull request that touches `packages/`, this harness, the lockfile or the workflow
-runs the same check on `express` alone: it builds the pull request's base in a
+runs the same checks on `express` alone: it builds the pull request's base in a
 worktree, scans `express` five times on each build after a warmup, interleaved, and
-fails over 20%. `express` scans in under two seconds, so the check costs a few
-minutes rather than the sweep's forty, and the rendered report is the job's summary.
+fails over 20% or over 2 GiB. `express` scans in under two seconds, so the check costs
+a few minutes rather than the sweep's forty, and the rendered report is the job's
+summary.
 
 The pull request is where the reading happens. The counters are what carry across
 runners, and the same-runner column is what separates the code from the hardware;
