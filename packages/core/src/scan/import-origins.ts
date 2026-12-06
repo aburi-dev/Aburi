@@ -227,9 +227,9 @@ export class ImportOrigins {
 
   /**
    * The edges with `values` set on each that binds the leading name of a call through a member of
-   * an import (`importedReceiver`): what the workspace module declaring the name holds in it, where
-   * an import of a package names that. A namespace import is keyed by the member the call reads
-   * off it.
+   * an import (`importedReceiver`), or of the type a call's receiver is declared with
+   * (`receiverType`): what the workspace module declaring the name holds in it, where an import of
+   * a package names that. A namespace import is keyed by the member the call reads off it.
    */
   async attachValues(
     fromFile: string,
@@ -238,12 +238,16 @@ export class ImportOrigins {
   ): Promise<readonly ImportEdge[]> {
     const wanted = new Map<ImportEdge, Set<string>>()
     for (const call of calls) {
-      if (call.importedReceiver !== true) continue
-      const reached = exportReadBy(imports, toNfc(call.target))
-      if (reached === null) continue
-      const names = wanted.get(reached.edge) ?? new Set<string>()
-      names.add(reached.imported)
-      wanted.set(reached.edge, names)
+      const reached = [
+        call.importedReceiver === true ? exportReadBy(imports, toNfc(call.target)) : null,
+        call.receiverType === undefined ? null : exportNamedBy(imports, toNfc(call.receiverType)),
+      ]
+      for (const read of reached) {
+        if (read === null) continue
+        const names = wanted.get(read.edge) ?? new Set<string>()
+        names.add(read.imported)
+        wanted.set(read.edge, names)
+      }
     }
     if (wanted.size === 0) return imports
     const valuesByEdge = new Map<ImportEdge, Map<string, ImportedValue>>()
@@ -999,6 +1003,17 @@ function exportReadBy(
   const bound = importOfHead(edges, head)
   if (bound === null || bound.imported !== NAMESPACE) return bound
   return member === undefined || rest.length === 0 ? null : { edge: bound.edge, imported: member }
+}
+
+// A type is the export itself, where a call's target reads a member off it.
+function exportNamedBy(
+  edges: readonly ImportEdge[],
+  written: string,
+): { readonly edge: ImportEdge; readonly imported: string } | null {
+  const [head = written, member] = written.split(".")
+  const bound = importOfHead(edges, head)
+  if (bound === null || bound.imported !== NAMESPACE) return bound
+  return member === undefined ? null : { edge: bound.edge, imported: member }
 }
 
 /** The names an edge binds in the importing module, as the edge's module exports them. */

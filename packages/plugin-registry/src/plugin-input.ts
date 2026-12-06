@@ -164,7 +164,7 @@ function edgeBinding(
     return edge.namespaceBinding === local ? { edge, imported: "*" } : null
   }
   let bound: BoundImport | null = null
-  for (const binding of bindingsOf(edge, origin)) {
+  for (const binding of importBindingsOf(edge, origin)) {
     if (binding.local === local) bound = { edge, imported: binding.imported }
   }
   return bound
@@ -173,7 +173,11 @@ function edgeBinding(
 // Every call of a file looks its leading name up again in the same edges.
 const edgeBindings = new WeakMap<ImportEdge, readonly ImportBindingHalves[]>()
 
-function bindingsOf(edge: ImportEdge, origin: PluginInputOrigin): readonly ImportBindingHalves[] {
+/** The names a named or default import binds, each beside the name its module exports. */
+export function importBindingsOf(
+  edge: ImportEdge,
+  origin: PluginInputOrigin,
+): readonly ImportBindingHalves[] {
   let bindings = edgeBindings.get(edge)
   if (bindings === undefined) {
     const written = edge.symbols === "*" ? [] : edge.symbols

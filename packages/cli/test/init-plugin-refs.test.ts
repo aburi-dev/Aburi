@@ -3,6 +3,7 @@ import { AXIOS_MODULES_LIST } from "@aburi/effects-axios"
 import { BULLMQ_MODULES_LIST } from "@aburi/effects-bullmq"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_EXPORTS } from "@aburi/effects-fetch"
+import { MONGOOSE_MODULES_LIST } from "@aburi/effects-mongoose"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
 import { OTEL_MODULES_LIST } from "@aburi/effects-otel"
 import { PINO_MODULES_LIST } from "@aburi/effects-pino"
@@ -86,6 +87,8 @@ describe("aburi init — the plugins it writes", () => {
     ["@nestjs/axios", "effects-axios"],
     ["typeorm", "effects-typeorm"],
     ["@nestjs/typeorm", "effects-typeorm"],
+    ["mongoose", "effects-mongoose"],
+    ["@nestjs/mongoose", "effects-mongoose"],
     ["bullmq", "effects-bullmq"],
     ["@taskforcesh/bullmq-pro", "effects-bullmq"],
     ["ioredis", "effects-redis"],
@@ -208,6 +211,7 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-fetch", [...FETCH_CLIENT_EXPORTS.keys()]],
     ["effects-axios", AXIOS_MODULES_LIST],
     ["effects-typeorm", TYPEORM_MODULES_LIST],
+    ["effects-mongoose", MONGOOSE_MODULES_LIST],
     ["effects-bullmq", BULLMQ_MODULES_LIST],
     ["effects-redis", REDIS_MODULES_LIST],
     ["effects-pino", PINO_MODULES_LIST],

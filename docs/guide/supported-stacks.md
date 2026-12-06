@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -60,6 +60,7 @@ to it.
 | `@aburi/effects-prisma` | `prisma.<model>.<verb>`, `$transaction` | `db.read`, `db.write`, `db.transaction` |
 | `@aburi/effects-drizzle` | `db.select` / `insert` / `update` / `delete`, on a CTE (`db.with(sq).select()`) too, `query.<table>.findMany`, `transaction`, `batch` | `db.read`, `db.write`, `db.transaction` |
 | `@aburi/effects-typeorm` | a `Repository`'s and an `EntityManager`'s `find*` / `save` / `update` / `delete` …, `transaction` on a data source or a manager, a query builder's `getMany` / `execute`, a query runner's transaction and a migration's schema changes, and an Active Record entity's `save` | `db.read`, `db.write`, `db.transaction`, `db.migration` |
+| `@aburi/effects-mongoose` | a model's `find*` / `create` / `update*` / `delete*` …, a query changed to another operation along its chain, a document's `save` / `deleteOne` / `updateOne`, `transaction` on a connection and `withTransaction` on a session, and index syncs | `db.read`, `db.write`, `db.transaction`, `db.migration` |
 | `@aburi/effects-trpc` | tRPC client calls, the React Query hook surface and the TanStack React Query options (`queryOptions`, `mutationOptions`) | `network.rpc` |
 | `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
@@ -85,6 +86,9 @@ client wrapped in `utils/trpc.ts` are recognised from the files that import
 them, and so is an axios instance that `lib/api.ts` makes with `axios.create`.
 A TypeORM repository is recognised by the type it is injected as
 (`Repository<User>`), and so is a repository class of your own that extends it,
+a Mongoose model by the `Model` it is injected as, the module that makes it with
+`mongoose.model(...)` or its name (`catModel`), and a document by its type, the
+model it is constructed from or its name (`createdCat` beside an import of `Cat`),
 a BullMQ queue by the `Queue` it is injected as or the module that
 constructs it, and a Redis client by the type it is declared with, the call that
 makes it (`createClient()`, `Redis.fromEnv()`) or the module that makes it. A

@@ -13,6 +13,7 @@ import {
   identifierMentions,
   identifierWords,
   importBindingOf,
+  importBindingsOf,
   importedReceiverOf,
   importGate,
   matchesModuleOrSubpath,
@@ -141,6 +142,27 @@ describe("importBindingOf", () => {
     const last = importEdge({ source: "./second", symbols: ["db"], line: 2 })
     const imports = [importEdge({ source: "./first", symbols: ["db"] }), last]
     expect(importBindingOf(imports, "db", ORIGIN)?.edge).toBe(last)
+  })
+})
+
+describe("importBindingsOf", () => {
+  it.each<[string, ImportEdge, object[]]>([
+    [
+      "each name a named import binds, beside the name its module exports",
+      importEdge({ source: "./db", symbols: ["db", "client as pool", "default as Db"] }),
+      [
+        { imported: "db", local: "db" },
+        { imported: "client", local: "pool" },
+        { imported: "default", local: "Db" },
+      ],
+    ],
+    [
+      "nothing for a namespace import",
+      importEdge({ source: "./db", symbols: "*", namespaceBinding: "db" }),
+      [],
+    ],
+  ])("reads %s", (_case, edge, expected) => {
+    expect(importBindingsOf(edge, ORIGIN)).toEqual(expected)
   })
 })
 

@@ -92,7 +92,8 @@ export interface ImportEdge {
   /**
    * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
    * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
-   * through a member of a name the edge binds (`CallCandidate.importedReceiver`), for an edge whose
+   * through a member of a name the edge binds (`CallCandidate.importedReceiver`), or with a call
+   * whose receiver is declared with such a name (`CallCandidate.receiverType`), for an edge whose
    * module is a workspace file. Keyed as `upstream` is: what the workspace module
    * declaring that name, at the end of its re-exports, declares it to hold, where an import of a
    * package names it. A name has no key where its declaration says neither.

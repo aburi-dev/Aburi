@@ -776,6 +776,39 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
       ],
     ],
     [
+      "the name a receiver's type is written as, a named import's or a member of a namespace import",
+      {
+        [CONSUMER]: {
+          imports: [
+            named("./user.stub", "User"),
+            importEdge({ source: "./post.stub", symbols: "*", namespaceBinding: "posts" }),
+          ],
+          calls: [
+            makeCall({ target: "user.save", receiverType: "User" }),
+            makeCall({ target: "post.save", receiverType: "posts.Post" }),
+          ],
+        },
+        "src/user.stub": {
+          imports: [named("@vendor/odm", "default as odm")],
+          values: [{ name: "User", call: "odm.model" }],
+        },
+        "src/post.stub": {
+          imports: [named("@vendor/odm", "Model")],
+          values: [{ name: "Post", type: "Model" }],
+        },
+      },
+      [
+        [
+          "./user.stub",
+          { User: { call: { written: "odm.model", source: "@vendor/odm", imported: "default" } } },
+        ],
+        [
+          "./post.stub",
+          { Post: { type: { written: "Model", source: "@vendor/odm", imported: "Model" } } },
+        ],
+      ],
+    ],
+    [
       "nothing for a call the module makes of its own function, or of another workspace module's",
       {
         [CONSUMER]: {
