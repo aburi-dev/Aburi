@@ -1,10 +1,11 @@
-import { errorFrom, importEdge } from "@aburi/test-support"
+import { errorFrom, importEdge, makeCall } from "@aburi/test-support"
 import { type EffectsManifest, type ImportEdge, PLUGIN_SCHEMA_URL } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   assertImportBinding,
   assertNamespaceBinding,
   assertNonEmptySegments,
+  capSpelling,
   defineEffectsManifest,
   hasLiteralFirstArgument,
   hasMatchingImport,
@@ -12,12 +13,17 @@ import {
   identifierMentions,
   identifierWords,
   importBindingOf,
+  importedReceiverOf,
   importGate,
   matchesModuleOrSubpath,
   PluginInputError,
   type PluginInputOrigin,
+  packagePathOf,
+  packagePathOfReference,
   receiverConfidence,
   receiverTypeFromMatchingModule,
+  spelledArgument,
+  spelledMember,
   typedReceiverConfidence,
 } from "../src/plugin-input"
 
@@ -266,6 +272,199 @@ describe("receiverTypeFromMatchingModule", () => {
     ],
   ])("answers for %s", (_case, imports, receiverType, expected) => {
     expect(receiverTypeFromMatchingModule(imports, receiverType, ORIGIN, isOrm)).toBe(expected)
+  })
+})
+
+describe("packagePathOf", () => {
+  it.each<[string, ImportEdge[], string, object | null]>([
+    [
+      "a default import, its export first",
+      [importEdge({ source: "axios", symbols: ["default as http"] })],
+      "http.create",
+      { source: "axios", path: ["default", "create"] },
+    ],
+    [
+      "a namespace import, from the member read off it",
+      [importEdge({ source: "axios", symbols: "*", namespaceBinding: "ax" })],
+      "ax.create",
+      { source: "axios", path: ["create"] },
+    ],
+    [
+      "a workspace module's re-export, at the package it ends at",
+      [importEdge({ source: "./http", symbols: ["Client"], origins: new Map([["Client", "ky"]]) })],
+      "Client",
+      { source: "ky", path: ["Client"] },
+    ],
+    [
+      "a re-export that renames, under the name the package exports",
+      [
+        importEdge({
+          source: "./http",
+          symbols: ["http"],
+          origins: new Map([["http", "axios"]]),
+          originNames: new Map([["http", "default"]]),
+        }),
+      ],
+      "http.create",
+      { source: "axios", path: ["default", "create"] },
+    ],
+    [
+      "a re-export of the package whole, from the member read off it",
+      [
+        importEdge({
+          source: "./http",
+          symbols: ["ax"],
+          origins: new Map([["ax", "axios"]]),
+          originNames: new Map([["ax", "*"]]),
+        }),
+      ],
+      "ax.create",
+      { source: "axios", path: ["create"] },
+    ],
+    ["a name no import binds", [], "http.create", null],
+  ])("reads %s", (_case, imports, written, expected) => {
+    expect(packagePathOf(imports, written, ORIGIN)).toEqual(expected)
+  })
+
+  it.each([
+    [
+      "a default import",
+      { written: "http.create", source: "axios", imported: "default" },
+      ["default", "create"],
+    ],
+    ["a namespace import", { written: "ax.create", source: "axios", imported: "*" }, ["create"]],
+  ])(
+    "reads another module's name through %s as it reads the file's own",
+    (_case, reference, path) => {
+      expect(packagePathOfReference(reference)).toEqual({ source: "axios", path })
+    },
+  )
+})
+
+describe("importedReceiverOf", () => {
+  const value = { call: { written: "axios.create", source: "axios", imported: "default" } }
+  const values = new Map([["api", value]])
+
+  it.each<[string, ImportEdge, readonly [string, ...string[]], object | null]>([
+    [
+      "the name a named import takes",
+      importEdge({ source: "./api", symbols: ["api as client"], values }),
+      ["client", "get"],
+      { value, members: ["get"] },
+    ],
+    [
+      "the member read off a namespace import",
+      importEdge({ source: "./api", symbols: "*", namespaceBinding: "lib", values }),
+      ["lib", "api", "defaults", "get"],
+      { value, members: ["defaults", "get"] },
+    ],
+    [
+      "nothing for a namespace import's own call",
+      importEdge({ source: "./api", symbols: "*", namespaceBinding: "lib", values }),
+      ["lib"],
+      null,
+    ],
+    [
+      "nothing for a name the scan handed no value for",
+      importEdge({ source: "./api", symbols: ["cache"], values }),
+      ["cache", "get"],
+      null,
+    ],
+  ])("reads %s", (_case, edge, segments, expected) => {
+    expect(importedReceiverOf([edge], segments, ORIGIN)).toEqual(expected)
+  })
+})
+
+describe("spelledArgument", () => {
+  it.each([
+    ["a literal", makeCall({ target: "f", literalArgs: ["/a"] }), "/a"],
+    [
+      "a template, each substitution a *",
+      makeCall({ target: "f", literalArgs: [null], templateArgs: [["/a/", "/b"]] }),
+      "/a/*/b",
+    ],
+    [
+      "a run of substitutions with no text between them as one *",
+      makeCall({ target: "f", literalArgs: [null], templateArgs: [["", "", "?ids=", ""]] }),
+      "*?ids=*",
+    ],
+    [
+      "a template spread over lines, its whitespace one space",
+      makeCall({ target: "f", literalArgs: [null], templateArgs: [["/a/\r\n    ", "/b"]] }),
+      "/a/ */b",
+    ],
+    [
+      "a long template, cut once its pieces are joined",
+      makeCall({
+        target: "f",
+        literalArgs: [null],
+        templateArgs: [["a".repeat(118), "b".repeat(10)]],
+      }),
+      `${"a".repeat(118)}*b...`,
+    ],
+    ["nothing for another argument", makeCall({ target: "f", literalArgs: [null] }), null],
+  ])("reads %s", (_case, call, expected) => {
+    expect(spelledArgument(call, 0)).toBe(expected)
+  })
+})
+
+describe("capSpelling", () => {
+  const astral = "😀"
+  const ascii = (length: number): string => "a".repeat(length)
+
+  it.each([
+    ["exactly 120 code points whole", ascii(120), ascii(120)],
+    ["121 code points cut after 120", ascii(121), `${ascii(120)}...`],
+    [
+      "an astral character straddling the cut whole",
+      `${ascii(119)}${astral}${astral}`,
+      `${ascii(119)}${astral}...`,
+    ],
+    ["120 astral characters whole", astral.repeat(120), astral.repeat(120)],
+    [
+      "more than 120 astral characters cut after 120",
+      `${astral.repeat(120)}tail`,
+      `${astral.repeat(120)}...`,
+    ],
+  ])("keeps %s", (_case, text, expected) => {
+    expect(capSpelling(text)).toBe(expected)
+  })
+})
+
+describe("spelledMember", () => {
+  it.each([
+    ["a literal", makeCall({ target: "f", objectArgs: [{ url: "/a" }] }), "url", "/a"],
+    [
+      "a template, each run of substitutions a *",
+      makeCall({
+        target: "f",
+        objectArgs: [{ url: null }],
+        objectTemplateArgs: [{ url: ["/a/", "", "/b"] }],
+      }),
+      "url",
+      "/a/*/b",
+    ],
+    [
+      "nothing for another value",
+      makeCall({ target: "f", objectArgs: [{ url: null }] }),
+      "url",
+      null,
+    ],
+    [
+      "nothing for a member the object lacks",
+      makeCall({ target: "f", objectArgs: [{}] }),
+      "url",
+      null,
+    ],
+    [
+      "nothing for a name only the prototype holds",
+      makeCall({ target: "f", objectArgs: [{}], objectTemplateArgs: [{}] }),
+      "toString",
+      null,
+    ],
+    ["nothing for an argument that is no object literal", makeCall({ target: "f" }), "url", null],
+  ])("reads %s", (_case, call, name, expected) => {
+    expect(spelledMember(call, 0, name)).toBe(expected)
   })
 })
 

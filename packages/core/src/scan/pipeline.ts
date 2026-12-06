@@ -240,6 +240,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     // follows none.
     let effectImports: readonly ImportEdge[] | null =
       origins === undefined || effects.length === 0 ? imports : null
+    const readsValues = effects.some((plugin) => plugin.readsImportedValues === true)
     // Another file's calls may be made on a class this one declares, or on a name it exports.
     const declarations: ModuleDeclarations | null =
       origins === undefined || effects.length === 0 ? null : moduleDeclarations(candidates)
@@ -282,12 +283,17 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const walkCtx: WalkContext<OpaqueAstNode> = { ...extractCtx, symbol: candidate }
       const body: BodyExtraction = language.walkBody(candidate, walkCtx)
       let memberCalls: ReadonlySet<CallCandidate> = NO_CALLS
+      let classifyImports = effectImports ?? imports
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         // First, so a module a receiver's class is read from is parsed once for both.
         memberCalls = await deadline.excluding(() =>
           origins.callsOnWorkspaceMembers(file.path, imports, declarations.classes, body.calls),
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, imports))
+        const upstream = effectImports
+        classifyImports = readsValues
+          ? await deadline.excluding(() => origins.attachValues(file.path, upstream, body.calls))
+          : upstream
       }
 
       const classifyCallsInput: ClassifyCallsInput = {
@@ -299,7 +305,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         candidate,
         file,
         language: language.manifest.languageId,
-        imports: effectImports ?? imports,
+        imports: classifyImports,
         memberCalls,
         dropCFilter,
         timeoutEvents,

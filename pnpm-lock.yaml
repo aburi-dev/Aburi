@@ -202,6 +202,9 @@ importers:
         specifier: ^4.2.0
         version: 4.2.0
     devDependencies:
+      '@aburi/effects-axios':
+        specifier: workspace:*
+        version: link:../effects-axios
       '@aburi/effects-drizzle':
         specifier: workspace:*
         version: link:../effects-drizzle
@@ -361,6 +364,37 @@ importers:
       ajv:
         specifier: 'catalog:'
         version: 8.20.0
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@types/node@26.6.6)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/effects-axios:
+    dependencies:
+      '@aburi/plugin-registry':
+        specifier: workspace:*
+        version: link:../plugin-registry
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
       tsdown:
         specifier: 'catalog:'
         version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)

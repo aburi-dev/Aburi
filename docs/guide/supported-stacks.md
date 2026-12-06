@@ -61,6 +61,7 @@ to it.
 | `@aburi/effects-drizzle` | `db.select` / `insert` / `update` / `delete`, on a CTE (`db.with(sq).select()`) too, `query.<table>.findMany`, `transaction`, `batch` | `db.read`, `db.write`, `db.transaction` |
 | `@aburi/effects-trpc` | tRPC client calls, the React Query hook surface and the TanStack React Query options (`queryOptions`, `mutationOptions`) | `network.rpc` |
 | `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
+| `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
 
 Aburi detects an effect at the call site, then carries it up the calls it
@@ -70,7 +71,7 @@ gets `db.write` too, marked `[propagated from …]` with the symbol it came from
 The client does not need to be built in the file that calls it. A Prisma or
 Drizzle client exported from `lib/db.ts`, a NestJS `PrismaService`, and a tRPC
 client wrapped in `utils/trpc.ts` are recognised from the files that import
-them. A `fetch` wrapper in `lib/http.ts` needs no such recognition: the request
+them, and so is an axios instance that `lib/api.ts` makes with `axios.create`. A `fetch` wrapper in `lib/http.ts` needs no such recognition: the request
 it makes is its own `network.http`, which reaches each of its callers as a
 propagated effect. A Prisma client generated to `generated/prisma` is recognised as
 `@prisma/client` is; one generated elsewhere is named in

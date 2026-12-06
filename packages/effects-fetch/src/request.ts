@@ -1,3 +1,4 @@
+import { capSpelling, spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
 import type { CallCandidate } from "@aburi/types"
 import type { FetchFunction } from "./clients"
 
@@ -6,14 +7,6 @@ export interface DescribedRequest {
   readonly method: string
   readonly url: string
 }
-
-const UNKNOWN = "*"
-
-/**
- * A data URL can be megabytes long. Matches `RULE_TEXT_LIMIT` in core, which an effects plugin does
- * not depend on.
- */
-const URL_MAX_CODE_POINTS = 120
 
 /** The methods the Fetch API upper-cases; it sends any other as written, `patch` included. */
 const NORMALIZED_METHODS: ReadonlySet<string> = new Set([
@@ -39,11 +32,11 @@ export function describeRequest(fetchFunction: FetchFunction, call: RequestCall)
 function describeFetch(call: RequestCall): DescribedRequest {
   const url = spelledArgument(call, 0)
   // A first argument that is not text may be a `Request`, which carries a method of its own.
-  const unstated = url === null ? UNKNOWN : "GET"
+  const unstated = url === null ? UNSPELLED : "GET"
   const method = call.argumentCount < 2 ? unstated : stated(optionsAt(call, 1), unstated)
   return {
     method: NORMALIZED_METHODS.has(method.toUpperCase()) ? method.toUpperCase() : method,
-    url: url ?? UNKNOWN,
+    url: url ?? UNSPELLED,
   }
 }
 
@@ -54,7 +47,7 @@ function describeUndiciRequest(call: RequestCall): DescribedRequest {
     call.argumentCount >= 2
       ? optionsAt(call, 1)
       : (optionsAt(call, 0) ?? (written === null ? null : NO_OPTIONS))
-  if (options === null) return { method: UNKNOWN, url: written ?? UNKNOWN }
+  if (options === null) return { method: UNSPELLED, url: written ?? UNSPELLED }
   const method = stated(options, Object.hasOwn(options, "body") ? "PUT" : "GET")
   return { method, url: urlWithOptions(written, options, call.argumentCount < 2) }
 }
@@ -62,12 +55,12 @@ function describeUndiciRequest(call: RequestCall): DescribedRequest {
 const NO_OPTIONS: Options = {}
 
 function urlWithOptions(written: string | null, options: Options, lone: boolean): string {
-  if (!lone) return Object.hasOwn(options, "path") ? UNKNOWN : (written ?? UNKNOWN)
+  if (!lone) return Object.hasOwn(options, "path") ? UNSPELLED : (written ?? UNSPELLED)
   if (written !== null) return written
   const origin = options.origin ?? null
   const path = options.path ?? null
-  if (origin === null || path === null) return UNKNOWN
-  return cut(`${origin}${path.startsWith("/") ? "" : "/"}${path}`)
+  if (origin === null || path === null) return UNSPELLED
+  return capSpelling(`${origin}${path.startsWith("/") ? "" : "/"}${path}`)
 }
 
 function optionsAt(call: RequestCall, index: number): Options | null {
@@ -76,35 +69,8 @@ function optionsAt(call: RequestCall, index: number): Options | null {
 
 /** The method options state, `unstated` where they name none, `*` where it is not text. */
 function stated(options: Options | null, unstated: string): string {
-  if (options === null) return UNKNOWN
+  if (options === null) return UNSPELLED
   if (!Object.hasOwn(options, "method")) return unstated
   const method = options.method ?? null
-  return method === null || method.length === 0 ? UNKNOWN : method
-}
-
-/** A literal's value, or a template's text with each run of substitutions read as one `*`. */
-function spelledArgument(call: RequestCall, index: number): string | null {
-  const literal = call.literalArgs[index] ?? null
-  if (literal !== null) return cut(literal)
-  const pieces = call.templateArgs?.[index] ?? null
-  return pieces === null ? null : cut(spelledTemplate(pieces))
-}
-
-function spelledTemplate([first = "", ...rest]: readonly string[]): string {
-  let text = first
-  let previous = first
-  for (const piece of rest) {
-    if (text.length === 0 || previous.length > 0) text += UNKNOWN
-    text += piece
-    previous = piece
-  }
-  return text
-}
-
-/** Whitespace collapsed and the text cut, as a rule's text is. */
-function cut(text: string): string {
-  const points = Array.from(text.replace(/\s+/gu, " "))
-  return points.length > URL_MAX_CODE_POINTS
-    ? `${points.slice(0, URL_MAX_CODE_POINTS).join("")}...`
-    : points.join("")
+  return method === null || method.length === 0 ? UNSPELLED : method
 }

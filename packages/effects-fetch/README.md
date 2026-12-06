@@ -77,8 +77,8 @@ carries `network.http` `[propagated from post]`, with the wrapper's own
   name a barrel passes on through `export * from "undici"`.
 - **`new Request(…)` is not a request.** It builds one without sending it, and
   the `fetch(request)` that sends it records the method as `*`.
-- **Other HTTP clients** — `axios`, `ky`, `got`, `superagent` — have their own
-  surfaces and are not read here.
+- **Other HTTP clients** have their own surfaces: `axios` is read by
+  `@aburi/effects-axios`, and `ky`, `got` and `superagent` are not read.
 
 ## Install
 

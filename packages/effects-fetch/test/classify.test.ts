@@ -287,30 +287,12 @@ describe("classifyFetchCall — the request's method and URL", () => {
     expect(derivedBy(call, [renamed])).toBe("effects-plugin:fetch:PUT:/feed")
   })
 
-  const astral = "😀"
-  const ascii = (length: number): string => "a".repeat(length)
-
-  it.each<[string, Partial<CallCandidate>, string]>([
-    ["exactly 120 code points, whole", { literalArgs: [ascii(120)] }, ascii(120)],
-    ["121 code points, cut after 120", { literalArgs: [ascii(121)] }, `${ascii(120)}...`],
-    [
-      "an astral character straddling the cut, kept whole",
-      { literalArgs: [`${ascii(119)}${astral}${astral}`] },
-      `${ascii(119)}${astral}...`,
-    ],
-    [
-      "a long template, cut once its pieces are joined",
-      { literalArgs: [null], templateArgs: [[ascii(118), ascii(10)]] },
-      `${ascii(118)}*${ascii(1)}...`,
-    ],
-    [
-      "a URL spread over lines, its whitespace one space",
-      { literalArgs: [null], templateArgs: [["/api/\r\n    ", "/items"]] },
-      "/api/ */items",
-    ],
-  ])("cuts %s", (_, overrides, url) => {
-    expect(derivedBy(globalCall({ argumentCount: 1, ...overrides }))).toBe(
-      `effects-plugin:fetch:GET:${url}`,
-    )
+  it("cuts a long URL once a template's pieces are joined", () => {
+    const call = globalCall({
+      argumentCount: 1,
+      literalArgs: [null],
+      templateArgs: [["a".repeat(118), "b".repeat(10)]],
+    })
+    expect(derivedBy(call)).toBe(`effects-plugin:fetch:GET:${"a".repeat(118)}*b...`)
   })
 })
