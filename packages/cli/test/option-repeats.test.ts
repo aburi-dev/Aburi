@@ -64,6 +64,17 @@ describe("an option that takes one value, given twice", () => {
       repeated("--filter", "added", "removed"),
     ],
     [
+      [
+        "diff",
+        "main..HEAD",
+        "--source-url",
+        "https://a/{path}",
+        "--source-url",
+        "https://b/{path}",
+      ],
+      repeated("--source-url", "https://a/{path}", "https://b/{path}"),
+    ],
+    [
       ["diff", "main..HEAD", "--config", "a.json", "--config", "b.json"],
       repeated("--config", "a.json", "b.json"),
     ],

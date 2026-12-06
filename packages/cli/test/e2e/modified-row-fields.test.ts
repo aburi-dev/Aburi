@@ -93,21 +93,21 @@ describe("e2e diff to Markdown — modified elements beside the base elements th
     const md = projectDiff(diffIRs(base.ir, head.ir))
 
     expect(md).toContain(
-      "### `drain` *(function)*\n**File**: `src/queue.ts:1`\n\n```diff\n- loop       const item of queue (for)  L3\n+ loop       queue.length > 0 (while)  L3\n",
+      "### `drain` *(function)*\n**File**: `src/queue.ts:1`\n\n```diff\n- loop       const item of queue (for)  base L3\n+ loop       queue.length > 0 (while)  L3\n",
     )
     expect(md).toContain(
       [
-        "- guard      !data.name  L4",
+        "- guard      !data.name  base L4",
         "+ guard      !data.name || data.name.length > 64  L4",
-        "- effect     db.write prisma.user.create  L5 [effects-prisma]",
+        "- effect     db.write prisma.user.create  base L5 [effects-prisma]",
         "+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium",
       ].join("\n"),
     )
-    expect(md).toContain("- guard      a < 0  L2\n+ guard      a <= 0  L2\n")
+    expect(md).toContain("- guard      a < 0  base L2\n+ guard      a <= 0  L2\n")
     expect(md).toContain(
       [
-        "- loop       n > 100 (do)  L4",
-        "- loop       const item of items (for)  L3",
+        "- loop       n > 100 (do)  base L4",
+        "- loop       const item of items (for)  base L3",
         "+ loop       items.length > 0 (while)  L3",
       ].join("\n"),
     )

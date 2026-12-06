@@ -13,10 +13,12 @@ import {
   compareStrings,
   inlineCode,
   ProjectionInvariantError,
+  type Revision,
   shortFileLabels,
 } from "../format"
 import { deltaAxisSummary, surface } from "./change-summary"
-import { fileLine, moveRoute, skippedFile } from "./entries"
+import { moveRoute, skippedFile, unknownRevision } from "./entries"
+import type { Locator } from "./locations"
 import { assertNeverChange } from "./partition"
 
 /**
@@ -46,6 +48,7 @@ const MIN_WORD_LENGTH = 3
 export function renderSliceView(
   slices: readonly SliceRecord[],
   symbols: readonly SymbolChange[],
+  locate: Locator,
 ): string[] {
   if (slices.length === 0) return []
 
@@ -58,7 +61,7 @@ export function renderSliceView(
   const rows: string[] = []
   rows.push(...renderUnresolvedCallNote(crossings))
   for (const slice of nonSingleton) {
-    appendAll(rows, renderSliceSection(slice, changeById, callSites, crossings))
+    appendAll(rows, renderSliceSection(slice, changeById, callSites, crossings, locate))
   }
 
   if (singleton.length > 0) {
@@ -77,7 +80,7 @@ export function renderSliceView(
       const change = requireChangeForMember(memberId, slice.id, changeById)
       const symbol = representativeSymbol(change)
       rows.push(
-        `- ${inlineCode(symbol.name)} — ${renderMemberFollowup(change)} · ${fileLine(symbol)}${unresolvedCallMarker(crossings.get(memberId))}`,
+        `- ${inlineCode(symbol.name)} — ${renderMemberFollowup(change, locate)} · ${locate.place(symbol, revisionOf(change))}${unresolvedCallMarker(crossings.get(memberId))}`,
       )
     }
     rows.push("")
@@ -95,6 +98,7 @@ function renderSliceSection(
   changeById: ReadonlyMap<SymbolId, SymbolChange>,
   callSites: CallSites,
   crossings: ReadonlyMap<SymbolId, readonly Call[]>,
+  locate: Locator,
 ): string[] {
   const symbolOf = new Map<SymbolId, IRSymbol>()
   for (const memberId of slice.members) {
@@ -130,21 +134,22 @@ function renderSliceSection(
   const starts = treeStarts(slice.members, (id) => callees(id).map((callee) => callee.id))
   const shown = new Set<SymbolId>()
   const labels = shortFileLabels([...symbolOf.values()].map((symbol) => symbol.source.file))
+  const nameOf = namesTellingFilesApart([...symbolOf.values()], labels)
   const tree: string[] = []
   const resumed: SymbolId[] = []
   const draw = (id: SymbolId, depth: number, removed: boolean) => {
     const indent = "  ".repeat(depth)
     const symbol = member(id)
-    const name = inlineCode(symbol.name)
+    const name = nameOf(symbol)
     if (shown.has(id)) {
       tree.push(`${indent}- ${name} *(${removed ? "call removed; " : ""}see above)*`)
       return
     }
     shown.add(id)
     const change = requireChangeForMember(id, slice.id, changeById)
-    const at = inlineCode(`${labels.get(symbol.source.file)}:${symbol.source.startLine}`)
+    const at = locate.place(symbol, revisionOf(change), labels.get(symbol.source.file))
     tree.push(
-      `${indent}- ${name}${removed ? " *(call removed)*" : ""} — ${renderMemberFollowup(change)} · ${at}${unresolvedCallMarker(crossings.get(id))}`,
+      `${indent}- ${name}${removed ? " *(call removed)*" : ""} — ${renderMemberFollowup(change, locate)} · ${at}${unresolvedCallMarker(crossings.get(id))}`,
     )
     const next = callees(id)
     if (depth === MAX_DEPTH && next.some((callee) => !shown.has(callee.id))) {
@@ -157,7 +162,7 @@ function renderSliceSection(
     draw(start, 0, false)
     // A resumed chain that is itself too deep is resumed again, further down this list.
     for (const from of resumed) {
-      tree.push(`- ${inlineCode(member(from).name)} *(continued)*`)
+      tree.push(`- ${nameOf(member(from))} *(continued)*`)
       for (const callee of callees(from)) draw(callee.id, 1, callee.removed)
     }
     resumed.length = 0
@@ -169,7 +174,7 @@ function renderSliceSection(
   const files = [...new Set([...symbolOf.values()].map((symbol) => symbol.source.file))].sort(
     compareStrings,
   )
-  const startNames = starts.map((id) => inlineCode(member(id).name))
+  const startNames = starts.map((id) => nameOf(member(id)))
   const named =
     startNames.length <= NAMED_STARTS
       ? startNames.join(", ")
@@ -448,16 +453,16 @@ function requireChangeForMember(
   return change
 }
 
-function renderMemberFollowup(change: SymbolChange): string {
+function renderMemberFollowup(change: SymbolChange, locate: Locator): string {
   switch (change.status) {
     case "added":
       return `new ${surface(change.symbol)}`
     case "removed":
       return `removed ${surface(change.symbol)}`
     case "moved":
-      return `moved ${moveRoute(change.before, change.after)}`
+      return `moved ${moveRoute(change.before, change.after, locate)}`
     case "moved+changed":
-      return `moved ${moveRoute(change.before, change.after)}; ${deltaAxisSummary(change.delta)}`
+      return `moved ${moveRoute(change.before, change.after, locate)}; ${deltaAxisSummary(change.delta)}`
     case "changed":
       return deltaAxisSummary(change.delta)
     case "dropped-toggled":
@@ -468,6 +473,33 @@ function renderMemberFollowup(change: SymbolChange): string {
     }
   }
 }
+
+/** The revision a change's representative Symbol is read in. */
+function revisionOf(change: SymbolChange): Revision {
+  if (change.status === "removed") return "base"
+  return change.status === "unknown" ? unknownRevision(change) : "head"
+}
+
+// Every file has a `<module>` and may have a `<default>`, and two members of one name in two files
+// read as one; their file's label tells them apart.
+function namesTellingFilesApart(
+  members: readonly IRSymbol[],
+  labels: ReadonlyMap<string, string>,
+): (symbol: IRSymbol) => string {
+  const files = new Map<string, Set<string>>()
+  for (const { name, source } of members) {
+    const seen = files.get(name) ?? new Set<string>()
+    seen.add(source.file)
+    files.set(name, seen)
+  }
+  return ({ name, source }) => {
+    const shared = (files.get(name)?.size ?? 0) > 1
+    if (!shared && !FILE_SCOPED_NAMES.has(name)) return inlineCode(name)
+    return inlineCode(`${labels.get(source.file) ?? source.file} ${name}`)
+  }
+}
+
+const FILE_SCOPED_NAMES: ReadonlySet<string> = new Set(["<module>", "<default>"])
 
 function indexChangesById(symbols: readonly SymbolChange[]): Map<SymbolId, SymbolChange> {
   const map = new Map<SymbolId, SymbolChange>()

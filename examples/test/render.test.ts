@@ -84,7 +84,7 @@ describe("renderExample", () => {
     const { page } = await renderExample(dir)
 
     expect(page).toContain("### Aburi diff: `HEAD~1`..`HEAD`")
-    expect(page).toContain("- guard      total < 0  L2")
+    expect(page).toContain("- guard      total < 0  base L2")
     expect(page).not.toMatch(/^# Aburi diff/m)
   })
 

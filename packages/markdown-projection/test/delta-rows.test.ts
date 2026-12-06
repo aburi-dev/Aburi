@@ -228,7 +228,7 @@ describe("a changed Symbol's rule, effect and call rows", () => {
     [
       "a rule with no payload by type and line",
       { rules: { ...none(), removed: [{ type: "try", line: 5 }] } },
-      "- try  L5\n",
+      "- try  base L5\n",
     ],
     [
       "an added loop by its kind",
@@ -292,7 +292,7 @@ describe("a changed Symbol's rule, effect and call rows", () => {
           ],
         },
       },
-      "- effect     event.publish bus.emit  L3 [effects-nest] ⚠ medium\n",
+      "- effect     event.publish bus.emit  base L3 [effects-nest] ⚠ medium\n",
     ],
     [
       "an effect whose confidence was downgraded, with no base to set beside it, by its badge",
@@ -368,14 +368,14 @@ describe("a modified element's row beside the base element the diff paired it wi
       { rules: [loop(3, "for")] },
       { rules: [loop(3, "while")] },
       { rules: { ...none(), modified: [loop(3, "while")] } },
-      "- loop       (for)  L3\n+ loop       (while)  L3\n",
+      "- loop       (for)  base L3\n+ loop       (while)  L3\n",
     ],
     [
       "the old kind of a loop that moved, each side at its own line",
       { rules: [loop(3, "for")] },
       { rules: [loop(4, "while")] },
       { rules: { ...none(), modified: [loop(4, "while")] } },
-      "- loop       (for)  L3\n+ loop       (while)  L4\n",
+      "- loop       (for)  base L3\n+ loop       (while)  L4\n",
     ],
     [
       "a loop's header beside a base loop an earlier version wrote with none",
@@ -387,21 +387,21 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [rule({ type: "loop", line: 3, loopKind: "while", condition: "q.size > 0" })],
         },
       },
-      "- loop       (while)  L3\n+ loop       q.size > 0 (while)  L3\n",
+      "- loop       (while)  base L3\n+ loop       q.size > 0 (while)  L3\n",
     ],
     [
       "a guard's old condition before its new one",
       { rules: [guard(4, "!data.name")] },
       { rules: [guard(4, "!data.name || data.name.length > 64")] },
       { rules: { ...none(), modified: [guard(4, "!data.name || data.name.length > 64")] } },
-      "- guard      !data.name  L4\n+ guard      !data.name || data.name.length > 64  L4\n",
+      "- guard      !data.name  base L4\n+ guard      !data.name || data.name.length > 64  L4\n",
     ],
     [
       "what a throw threw before",
       { rules: [rule({ type: "throw", line: 5, what: "new NotFound()" })] },
       { rules: [rule({ type: "throw", line: 5, what: "new Gone()" })] },
       { rules: { ...none(), modified: [rule({ type: "throw", line: 5, what: "new Gone()" })] } },
-      "- throw      new NotFound()  L5\n+ throw      new Gone()  L5\n",
+      "- throw      new NotFound()  base L5\n+ throw      new Gone()  L5\n",
     ],
     [
       "what a return returned before",
@@ -413,42 +413,42 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [rule({ type: "return", line: 7, expr: "{ ...user, id }" })],
         },
       },
-      "- return     user  L7\n+ return     { ...user, id }  L7\n",
+      "- return     user  base L7\n+ return     { ...user, id }  L7\n",
     ],
     [
       "the value a return no longer returns",
       { rules: [rule({ type: "return", line: 7, expr: "user" })] },
       { rules: [rule({ type: "return", line: 7 })] },
       { rules: { ...none(), modified: [rule({ type: "return", line: 7 })] } },
-      "- return     user  L7\n+ return  L7\n",
+      "- return     user  base L7\n+ return  L7\n",
     ],
     [
       "an effect's old confidence after its new badge",
       { effects: [userCreate({ line: 5 })] },
       { effects: [userCreate({ line: 5, confidence: "medium" })] },
       { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
+      "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "the badge an effect lost when its confidence rose",
       { effects: [userCreate({ line: 5, confidence: "medium" })] },
       { effects: [userCreate({ line: 5 })] },
       { effects: { ...none(), modified: [userCreate({ line: 5 })] } },
-      "- effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
+      "- effect     db.write prisma.user.create  base L5 [effects-prisma] ⚠ medium\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
     ],
     [
       "an effect's old plugin before its new one",
       { effects: [userCreate({ line: 5, plugin: "effects-drizzle" })] },
       { effects: [userCreate({ line: 5 })] },
       { effects: { ...none(), modified: [userCreate({ line: 5 })] } },
-      "- effect     db.write prisma.user.create  L5 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
+      "- effect     db.write prisma.user.create  base L5 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
     ],
     [
       "the plugin a head effect without one had",
       { effects: [userCreate({ line: 5 })] },
       { effects: [lacking(userCreate({ line: 5 }), "plugin")] },
       { effects: { ...none(), modified: [lacking(userCreate({ line: 5 }), "plugin")] } },
-      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5\n",
+      "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5\n",
     ],
     [
       "a propagated effect's old sources before its new ones",
@@ -478,7 +478,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] })],
         },
       },
-      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  via a [effects-prisma]\n",
+      "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  via a [effects-prisma]\n",
     ],
     [
       "a call's old resolution before its new one",
@@ -587,7 +587,7 @@ describe("a modified element's row beside the base element the diff paired it wi
       { rules: [loop(3, "for"), loop(7, "do")] },
       { rules: [loop(5, "while")] },
       { rules: { added: [], removed: [loop(7, "do")], modified: [loop(5, "while")] } },
-      "- loop       (for)  L3\n+ loop       (while)  L5\n",
+      "- loop       (for)  base L3\n+ loop       (while)  L5\n",
     ],
     [
       "the effect it replaced, beside a removed effect",
@@ -605,7 +605,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ line: 5, confidence: "medium" })],
         },
       },
-      "- effect     db.write prisma.user.create  L3 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
+      "- effect     db.write prisma.user.create  base L3 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "an effect's old confidence, beside an unchanged effect of another plugin",
@@ -622,7 +622,7 @@ describe("a modified element's row beside the base element the diff paired it wi
         ],
       },
       { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effect     db.write prisma.user.create  L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
+      "- effect     db.write prisma.user.create  base L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "a guard's old condition, beside an unchanged guard that had the same one",
@@ -653,7 +653,7 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ line: 1, plugin: "effects-drizzle" }), userCreate({ line: 3 })],
         },
       },
-      "+ effect     db.write prisma.user.create  L1 [effects-drizzle]  # changed\n- effect     db.write prisma.user.create  L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L3 [effects-prisma]\n",
+      "+ effect     db.write prisma.user.create  L1 [effects-drizzle]  # changed\n- effect     db.write prisma.user.create  base L3 [effects-prisma] ⚠ low\n+ effect     db.write prisma.user.create  L3 [effects-prisma]\n",
     ],
   ])("writes %s", (_, before, after, flags, row) => {
     expect(renderDelta(flags, before, after)).toContain(row)
@@ -670,14 +670,14 @@ describe("a modified element's row beside the base element the diff paired it wi
           modified: [userCreate({ line: 5, derivedBy: "convention:b", confidence: "medium" })],
         },
       },
-      "- effect     db.write prisma.user.create  L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
+      "- effect     db.write prisma.user.create  base L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "a base element equal to the head one, which an unchanged element was paired with",
       { rules: [loop(3, "for"), loop(8, "while")] },
       { rules: [loop(3, "while"), loop(8, "while")] },
       { rules: { ...none(), modified: [loop(3, "while")] } },
-      "- loop       (for)  L3\n+ loop       (while)  L3\n",
+      "- loop       (for)  base L3\n+ loop       (while)  L3\n",
     ],
     [
       "a base element under another key",
@@ -704,14 +704,14 @@ describe("a modified element's row beside the base element the diff paired it wi
         ],
       },
       { effects: { ...none(), modified: [userCreate({ line: 5, confidence: "medium" })] } },
-      "- effect     db.write prisma.user.create  L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
+      "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
     ],
     [
       "a base effect with no confidence, which no unchanged effect at high equals, as written",
       { effects: [userCreate({ line: 3 }), lacking(userCreate({ line: 9 }), "confidence")] },
       { effects: [userCreate({ line: 3 }), userCreate({ line: 9, confidence: "low" })] },
       { effects: { ...none(), modified: [userCreate({ line: 9, confidence: "low" })] } },
-      "- effect     db.write prisma.user.create  L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L9 [effects-prisma] ⚠ low\n",
+      "- effect     db.write prisma.user.create  base L9 [effects-prisma]\n+ effect     db.write prisma.user.create  L9 [effects-prisma] ⚠ low\n",
     ],
     [
       "a base Symbol holding an effect it cannot read, which either could have been paired with",
@@ -817,6 +817,13 @@ describe("a modified element's row beside the base element the diff paired it wi
         },
       },
       '+ decorator  @Get({ path: "/x" })  # changed\n',
+    ],
+    [
+      "a guard whose condition changed only in its line breaks, on the line it had",
+      { rules: [guard(3, "a &&\n  b")] },
+      { rules: [guard(3, "a && b")] },
+      { rules: { ...none(), modified: [guard(3, "a && b")] } },
+      "+ guard      a && b  L3  # changed\n",
     ],
   ])("writes the head line alone, marked changed, for %s", (_, before, after, flags, row) => {
     expect(renderDelta(flags, before, after)).toContain(row)
@@ -1028,7 +1035,7 @@ describe("the name lines of a pair whose name changed", () => {
     expect(md).toContain(`\`\`\`diff\n- name       ${from}\n+ name       ${to}\n`)
   })
 
-  it("come before the signature lines in both bodies, the API entry titled by its new name", () => {
+  it("come before the signature lines, in the API entry titled by its new name", () => {
     const md = projectChanges([
       renamedPair("parseAmount", "src/parse.ts", "readAmount", "src/amount.ts", {
         apiChanged: true,
@@ -1037,9 +1044,8 @@ describe("the name lines of a pair whose name changed", () => {
     ])
     const rows =
       "```diff\n- name       parseAmount\n+ name       readAmount\n- returns    string\n+ returns    number\n"
-    expect(md).toContain(rows)
     expect(sectionOf(md, "## ⚠ API changes").join("\n")).toContain(
-      `### \`readAmount\` *(function)*\n**File**: \`src/amount.ts:1\`\n\n${rows}`,
+      `### \`readAmount\` *(function)*\n**File**: \`src/amount.ts:1\`\n**Moved**: from \`parseAmount\` in \`src/parse.ts\` to \`readAmount\` in \`src/amount.ts\` (\`logic-fingerprint\`)\n\n${rows}`,
     )
   })
 })

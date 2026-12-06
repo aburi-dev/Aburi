@@ -4,7 +4,9 @@ import {
   fencedBlock,
   formatInput,
   LINE_ENDING,
+  lineNumber,
   orderEffects,
+  type Revision,
   symbolIdParts,
   typeParametersText,
 } from "../format"
@@ -20,15 +22,21 @@ export interface ElementLine {
   readonly sign: Side
   readonly label: string
   readonly text: string
-  /** Where the element sits: its line, or the callees a propagated effect came through. */
-  readonly where: string
+  /** The element's line in the revision its sign stands for, when the line is shown. */
+  readonly line: number | null
+  /** The callees a propagated effect came through. */
+  readonly via: string
   /** An effect's plugin and confidence badge. */
   readonly marks: string
   readonly comment: string | null
 }
 
-interface LineParts {
-  readonly where?: string
+/** Where an element sits: its line, or the callees a propagated effect came through. */
+type Origin =
+  | { readonly line?: number | null; readonly via?: never }
+  | { readonly via?: string; readonly line?: never }
+
+type LineParts = Origin & {
   readonly marks?: string
   readonly comment?: string | null
 }
@@ -40,13 +48,14 @@ export type CalleeNotes = (id: string) => string | null
 const LABEL_WIDTH = 10
 
 export function line(sign: Side, label: string, text: string, parts: LineParts = {}): ElementLine {
-  const { where = "", marks = "", comment = null } = parts
+  const { line: at = null, via = "", marks = "", comment = null } = parts
   return {
     kind: "element",
     sign,
     label,
     text: plain(text),
-    where: plain(where),
+    line: at,
+    via: plain(via),
     marks: plain(marks),
     comment: comment === null ? null : plain(comment),
   }
@@ -68,12 +77,15 @@ function plain(text: string): string {
 
 export function renderLine(diffLine: DiffLine): string {
   if (diffLine.kind === "note") return `  ${diffLine.text}`
-  const { sign, label, text, where, marks, comment } = diffLine
+  const { sign, label, text, marks, comment } = diffLine
+  const where = diffLine.line === null ? diffLine.via : lineNumber(diffLine.line, revisionOf[sign])
   const body = text === "" ? label : `${label.padEnd(LABEL_WIDTH)} ${text}`
   return `${sign} ${body}${where === "" ? "" : `  ${where}`}${marks === "" ? "" : ` ${marks}`}${
     comment === null ? "" : `  # ${comment}`
   }`
 }
+
+const revisionOf: Readonly<Record<Side, Revision>> = { "+": "head", "-": "base" }
 
 /** GitHub colours a `diff` block's lines by their first character, so the sign is the change. */
 export function renderDiffBlock(lines: readonly DiffLine[]): string[] {
@@ -103,7 +115,7 @@ export function ruleLine(sign: Side, rule: RuleParts): ElementLine {
   const payload = rule.condition ?? rule.what ?? rule.expr
   const loopKind =
     rule.loopKind === undefined || rule.loopKind === null ? "" : ` (${rule.loopKind})`
-  return line(sign, rule.type, `${payload ?? ""}${loopKind}`.trim(), { where: `L${rule.line}` })
+  return line(sign, rule.type, `${payload ?? ""}${loopKind}`.trim(), { line: rule.line })
 }
 
 export interface EffectParts {
@@ -119,12 +131,12 @@ export interface EffectParts {
 export function effectLine(sign: Side, effect: EffectParts): ElementLine {
   const origin =
     effect.propagated === true
-      ? `via ${(effect.derivedFrom ?? []).map(symbolName).join(", ")}`
-      : `L${effect.line}`
+      ? { via: `via ${(effect.derivedFrom ?? []).map(symbolName).join(", ")}` }
+      : { line: effect.line ?? null }
   const plugin = effect.plugin === undefined ? "" : `[${effect.plugin}]`
   const badge = effect.confidence === undefined ? "" : confidenceBadge(effect.confidence).trim()
   const marks = [plugin, badge].filter((mark) => mark !== "").join(" ")
-  return line(sign, "effect", `${effect.id} ${effect.target}`, { where: origin, marks })
+  return line(sign, "effect", `${effect.id} ${effect.target}`, { ...origin, marks })
 }
 
 export function symbolName(id: string): string {

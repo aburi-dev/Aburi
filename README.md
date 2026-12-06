@@ -39,7 +39,7 @@ Documentation: **[aburi.dev](https://aburi.dev)**
 **Entry points**: itself
 
 ```diff
-- guard      session.user.role !== 'admin'  L14
+- guard      session.user.role !== 'admin'  base L14
 + effect     db.write prisma.auditLog.create  L31 [effects-prisma]
 ```
 ````

@@ -10,6 +10,7 @@ import {
   movedChanged,
   sectionOf,
   sliceId,
+  symbolAt,
   symbolId,
 } from "@aburi/test-support"
 import type { SymbolChange, SymbolDelta, SymbolDroppedToggled, SymbolId } from "@aburi/types"
@@ -221,15 +222,51 @@ describe("projectDiff — folded sections", () => {
     expect(sectionOf(projectChanges([change]), heading)).toContain(`<summary>${summary}</summary>`)
   })
 
-  it("writes a moved and changed Symbol as a full entry outside any fold", () => {
-    const before = makeSymbol({ id: "ts:src/old.ts#Foo", name: "Foo" })
-    const after = makeSymbol({ id: "ts:src/new.ts#Foo", name: "Foo" })
-    const section = sectionOf(
-      projectChanges([movedChanged(before, after, { logicChanged: true })]),
-      "## 🔀 Moved + Changed",
-    )
-    expect(section).toContain("```diff")
-    expect(section).not.toContain("<details>")
+  it.each<[string, Partial<SymbolDelta>, string]>([
+    ["its API", { apiChanged: true }, "## ⚠ API changes"],
+    ["its logic", { logicChanged: true }, "## 🔧 Logic changes"],
+    ["only its syntax", { syntaxChanged: true }, "## 🔀 Moved + Changed"],
+  ])(
+    "writes a moved Symbol that changed %s as one full entry outside any fold",
+    (_, delta, heading) => {
+      const before = makeSymbol({ id: "ts:src/old.ts#Foo", name: "Foo" })
+      const after = makeSymbol({ id: "ts:src/new.ts#Foo", name: "Foo" })
+      const md = projectChanges([movedChanged(before, after, delta)])
+      expect(md.split("### `Foo`")).toHaveLength(2)
+      const section = sectionOf(md, heading)
+      expect(section).toContain("### `Foo` *(function)*")
+      expect(section).toContain("```diff")
+      expect(section).not.toContain("<details>")
+    },
+  )
+
+  it("names under Moved + Changed the moved Symbols another section writes in full, after its own", () => {
+    const md = projectChanges([
+      movedChanged(symbolAt("src/old.ts", "Foo", 5), symbolAt("src/new.ts", "Foo", 5), {
+        apiChanged: true,
+      }),
+      movedChanged(symbolAt("src/a.ts", "bar", 3), symbolAt("src/a.ts", "baz", 9), {
+        logicChanged: true,
+      }),
+      movedChanged(symbolAt("src/a.ts", "qux", 1), symbolAt("src/b.ts", "qux", 2), {
+        syntaxChanged: true,
+      }),
+    ])
+    expect(sectionOf(md, "## 🔀 Moved + Changed").slice(2)).toEqual([
+      "### `qux` *(function)*",
+      "**File**: `src/b.ts:2`",
+      "**Moved**: from `src/a.ts` to `src/b.ts` (`git-rename`)",
+      "",
+      "```diff",
+      "  syntax fingerprint changed; no field-level detail was recorded",
+      "```",
+      "",
+      "_Also moved, with the entry in the section named:_",
+      "",
+      "- `baz` *(function)* — `src/a.ts:9` (from `bar` at base L3) · 🔧 Logic changes",
+      "- `Foo` *(function)* — `src/new.ts:5` (from `src/old.ts`) · ⚠ API changes",
+      "",
+    ])
   })
 })
 
@@ -299,7 +336,7 @@ describe("projectDiff — a removed duplicate of a head Symbol", () => {
 
   it("names the head Symbol it duplicated, under its file", () => {
     const lines = removedSection(symbolId("ts:src/fixtures.ts#emptyIR"))
-    const file = lines.indexOf("**File**: `src/makeEmptyIR.ts:1`")
+    const file = lines.indexOf("**File**: `src/makeEmptyIR.ts:1` (base)")
     expect(lines[file + 1]).toBe(
       "**Duplicate of**: `ts:src/fixtures.ts#emptyIR`, which holds the same body",
     )

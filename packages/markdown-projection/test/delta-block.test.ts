@@ -1,5 +1,5 @@
 import { call, changed, effect, makeSymbol, rule, sectionOf, sig } from "@aburi/test-support"
-import type { SymbolChange, SymbolDelta } from "@aburi/types"
+import type { SymbolChange, SymbolDelta, SymbolUnknown } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { none, projectChanges, renderDelta, signature } from "./fixtures"
 import { diffBlockOf } from "./markdown"
@@ -83,7 +83,7 @@ describe("a changed Symbol's delta, as a diff block", () => {
       },
     })
     expect(diffBlockOf(md)).toEqual([
-      "- guard      roles.length === 0  L40",
+      "- guard      roles.length === 0  base L40",
       "+ loop       const x of xs (for)  L9",
     ])
   })
@@ -164,22 +164,25 @@ describe("an added or removed Symbol, as a diff block", () => {
     calls: [call({ target: "find", line: 2 }), call({ target: "find", line: 4 })],
   })
 
-  it.each<[string, SymbolChange, string, string]>([
-    ["an added", { status: "added", symbol }, "## ➕ Added", "+"],
-    ["a removed", { status: "removed", symbol }, "## ➖ Removed", "-"],
-  ])("writes every part of %s Symbol on lines of one sign", (_, change, heading, sign) => {
-    const md = projectChanges([change])
-    expect(sectionOf(md, heading).slice(2, 4)).toEqual([
-      "### `refund` *(function)*",
-      "**File**: `src/a.ts:1`",
-    ])
-    expect(diffBlockOf(md)).toEqual([
-      `${sign} signature  (id: string): Promise<void>`,
-      `${sign} guard      !order.canRefund  L3`,
-      `${sign} effect     db.write prisma.order.update  L5 [effects-prisma]`,
-      `${sign} calls      find ×2  # unresolved`,
-    ])
-  })
+  it.each<[string, SymbolChange, string, string, string]>([
+    ["an added", { status: "added", symbol }, "## ➕ Added", "+", ""],
+    ["a removed", { status: "removed", symbol }, "## ➖ Removed", "-", "base "],
+  ])(
+    "writes every part of %s Symbol on lines of one sign, in its revision",
+    (_, change, heading, sign, revision) => {
+      const md = projectChanges([change])
+      expect(sectionOf(md, heading).slice(2, 4)).toEqual([
+        "### `refund` *(function)*",
+        `**File**: \`src/a.ts:1\`${revision === "" ? "" : " (base)"}`,
+      ])
+      expect(diffBlockOf(md)).toEqual([
+        `${sign} signature  (id: string): Promise<void>`,
+        `${sign} guard      !order.canRefund  ${revision}L3`,
+        `${sign} effect     db.write prisma.order.update  ${revision}L5 [effects-prisma]`,
+        `${sign} calls      find ×2  # unresolved`,
+      ])
+    },
+  )
 })
 
 describe("an unknown Symbol, which is no change to sign", () => {
@@ -200,4 +203,25 @@ describe("an unknown Symbol, which is no change to sign", () => {
     expect(section).toContain("**Calls**: `log` ×2, `save`")
     expect(section.join("\n")).not.toContain("```diff")
   })
+
+  it.each<[SymbolUnknown["absentFrom"], string]>([
+    ["head", "base "],
+    ["base", ""],
+  ])(
+    "writes the lines of one the %s scan skipped in the revision that read it",
+    (absentFrom, revision) => {
+      const symbol = makeSymbol({
+        id: "ts:src/a.ts#handle",
+        name: "handle",
+        rules: [rule({ type: "guard", condition: "!ok", line: 7 })],
+        effects: [effect({ id: "db.write", target: "orders", plugin: "effects-prisma", line: 9 })],
+      })
+      const section = sectionOf(
+        projectChanges([{ status: "unknown", symbol, absentFrom, reason: "parse-failed" }]),
+        "## ❔ Unknown",
+      )
+      expect(section).toContain(`- guard: \`!ok\` (${revision}L7)`)
+      expect(section).toContain(`- db.write: \`orders\` (${revision}L9) [effects-prisma]`)
+    },
+  )
 })

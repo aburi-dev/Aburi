@@ -74,6 +74,14 @@ The ordering conventions match the JSON side (ir-schema §1). If the projection 
 - Always POSIX (forward slashes)
 - Relative to the workspace root
 - Wrapped in backticks: `` `apps/billing/src/InvoiceService.ts` ``
+- Where a `diff.md` row says where a Symbol is, the path is followed by its line, in the same span:
+  `` `apps/billing/src/InvoiceService.ts:42` ``. The line is the head's. A location read in the
+  base says so — a removed Symbol, an Unknown one only the base read and the lines of its rules,
+  effects and calls, a `-` line of a diff block (§6.2.1) and the base side of a move within a
+  file — as `` `src/a.ts:9` (base) ``, and as `base L12` where the row names the file already. Written bare, a base line sends a reader who
+  opens the head to whatever is on that line now: in one report a removed function's `src/a.ts:9`
+  was, in the head, the line of `main`.
+- With `sourceUrl` (§6.6), each such location is a link to its line in its own revision.
 
 ### 3.4 Code fragment display
 
@@ -712,8 +720,8 @@ the element's text, then where it sits and what it is worth knowing about it:
 
 | Line | Text | After the text |
 |---|---|---|
-| a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>` |
-| an effect | `effect`: its id and target | `L<line>`, or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
+| a rule | `guard`, `branch`, `throw`, `return`, `value`, `loop`, `try`, `switch`, `case`, `match`: its condition, `what` or `expr`, a loop's kind after it in parentheses | `L<line>`, `base L<line>` on a `-` line |
+| an effect | `effect`: its id and target | `L<line>` (`base L<line>` on a `-` line), or `via <callee>, …` for a propagated one, then `[<plugin>]` and the confidence badge (§3.5) |
 | a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | |
@@ -727,13 +735,13 @@ A `modified` element is one the diff paired with a base element of the same key 
 
 | Array (key) | Compared beside the key | Lines |
 |---|---|---|
-| rules (`type`) | `condition`, `what`, `expr`, `loopKind` | `- loop       const x of xs (for)  L3` / `+ loop       xs.length > 0 (while)  L3` |
-| effects (`id`, `target`) | origin (`propagated`, `derivedFrom`), `plugin`, `confidence` | `- effect     db.write prisma.user.create  L5 [effects-drizzle]` / `+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium` |
+| rules (`type`) | `condition`, `what`, `expr`, `loopKind` | `- loop       const x of xs (for)  base L3` / `+ loop       xs.length > 0 (while)  L3` |
+| effects (`id`, `target`) | origin (`propagated`, `derivedFrom`), `plugin`, `confidence` | `- effect     db.write prisma.user.create  base L5 [effects-drizzle]` / `+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium` |
 | calls (`target`) | `resolved` | `- call       useInvoices  # resolves to useInvoices` / `+ call       useInvoices  # unresolved` |
 | decorators (`name`) | `qualifier`, `arguments` | `- decorator  @UseGuards(AuthGuard)` / `+ decorator  @UseGuards(AuthGuard, RoleGuard)` |
 | signature.inputs (position and `name`; looked up by `name`) | `type`, `optional`, `rest`, `modifiers`, `decorators` | `- param      limit: number` / `+ param      limit?: number` |
 
-The diff leaves every base element in one of three places: in `removed`, paired with a head element it equals, or paired with a `modified` one. So of the base elements under the head element's key, those in `removed` are set aside, and so is one equal to each head element under that key that is in neither `added` nor `modified`, matched by value one for one. What is left was paired with the key's `modified` elements: with one modified element under the key, it is that element's base and any base element equal to it. The delta does not say which of two equal base elements on different lines an unchanged head element took, so while one of them is left, both are. The candidates are what is left that differs from the head element. When every candidate reads alike on every field the diff compares, the first is the base, written whole; the line it sits on, which the diff does not compare, is kept only when every candidate shares it. Otherwise the head element is written alone, marked `# changed` (a call, `# now unresolved` or `# now resolves to …`): two guards edited at once whose old conditions differ are each their new condition, marked. A base that reads exactly like the head, as a decorator whose arguments changed only in their line breaks, is no base a reader could see, and the head is written alone, marked, as well. A diff whose `before` holds nothing under the key, or holds an element of that array that cannot be read and is not in `removed`, gives no base. An element of a bucket that cannot be read writes no line.
+The diff leaves every base element in one of three places: in `removed`, paired with a head element it equals, or paired with a `modified` one. So of the base elements under the head element's key, those in `removed` are set aside, and so is one equal to each head element under that key that is in neither `added` nor `modified`, matched by value one for one. What is left was paired with the key's `modified` elements: with one modified element under the key, it is that element's base and any base element equal to it. The delta does not say which of two equal base elements on different lines an unchanged head element took, so while one of them is left, both are. The candidates are what is left that differs from the head element. When every candidate reads alike on every field the diff compares, the first is the base, written whole; the line it sits on, which the diff does not compare, is kept only when every candidate shares it. Otherwise the head element is written alone, marked `# changed` (a call, `# now unresolved` or `# now resolves to …`): two guards edited at once whose old conditions differ are each their new condition, marked. A base that reads exactly like the head, as a decorator whose arguments changed only in their line breaks, is no base a reader could see, and the head is written alone, marked, as well; its line is weighed as the head would write it, so a base on the head's line number reads alike though one says `base L3` and the other `L3`. A diff whose `before` holds nothing under the key, or holds an element of that array that cannot be read and is not in `removed`, gives no base. An element of a bucket that cannot be read writes no line.
 
 ##### 6.2.2 Callers and entry points
 
@@ -821,11 +829,14 @@ the fingerprint (§12.7):
 
 The lines are the signature, the decorators (`boundary` for a boundary decorator), the middleware on
 one line, the rules by line, the effects (§5.7's order) and the calls, resolved ones first, as in a
-delta block. A Symbol with none of these has its heading and **File** line alone.
+delta block. A Symbol with none of these has its heading and **File** line alone. A Removed entry
+is read in the base, so its **File** line ends `(base)` and its lines' positions read `base L<n>`
+(§3.3).
 
 An Unknown entry is not a change, so it has no sign to take: it renders its Symbol as §5.2 does, less
 the fingerprint, with its calls on one **Calls** line, each target once and `×N` after one called N
-times.
+times. Its lines are those of the revision that read it, so an entry the head skipped writes them
+`base L<n>`, ``- guard: `!order.canRefund` (base L7)``, as its **File** line ends `(base)`.
 
 A removed duplicate of a head Symbol (`duplicateOf`, [`diff-algorithm.md`](./diff-algorithm.md) §3.5.2) names the survivor under its **File** line, so the entry does not read as deleted behaviour:
 
@@ -843,13 +854,17 @@ Entries with `status: "unknown"` — a Symbol one document has and the other nev
 
 ```md
 ### `handleRequest` *(function)*
-**File**: `apps/web/src/route.ts:12`
+**File**: `apps/web/src/route.ts:12` (base)
 **Why**: the head scan skipped `apps/web/src/route.ts` (parse-failed), so this Symbol may still exist
 
 ### `Billing` *(class)*
-**File**: `src/big.ts:1`
+**File**: `src/big.ts:1` (base)
 **Why**: the head scan skipped this file under its head name, `src/billing.ts` (over-size), so this Symbol may still exist
 ```
+
+The Symbol is the one the other revision read, so the **File** line is in that revision: an entry
+the head skipped ends it `(base)` (§3.3), and one the base skipped is the head's, unmarked. The
+lines of its rules and effects below say the same, `(base L7)` beside `(L7)`.
 
 `absentFrom: "base"` reads `may not be new` instead. The `reason` is quoted because it decides the next move: `parse-timeout` usually clears on a re-run, the rest clear only when the file is fixed.
 
@@ -871,8 +886,14 @@ The section is omitted when the array is empty, and equally when the key is abse
 
 #### 🔀 Moved + Changed
 
+Entries with `status: "moved+changed"`. Each pair is written in full once: in API changes or Logic
+changes when it lands in either, and in this section otherwise, where a pair whose only change is
+its confidence, its syntax, or nothing the flags name is written. Wherever it is written, its
+entry is a changed one's with a **Moved** line under its **File** line, saying where it came from:
+
 ````md
 ### `formatMoney` *(function)*
+**File**: `packages/billing-domain/src/util.ts:3`
 **Moved**: from `apps/billing/src/util.ts` to `packages/billing-domain/src/util.ts` (`git-rename`)
 **Callers**: 4 in 2 files
 
@@ -881,23 +902,37 @@ The section is omitted when the array is empty, and equally when the key is abse
 ```
 ````
 
-A Symbol can move without leaving its file: the diff counts any change of id in a matched pair as a move ([`diff-algorithm.md`](./diff-algorithm.md) §4), so a rename or a new owner within one file is one too. Its two paths would read the same twice, so the line names the file once and gives the name it had and the name it has, each with its line:
+After its own entries, the section names the pairs API changes and Logic changes write, one row
+each, in the section's order, with the section that has the entry:
+
+```md
+_Also moved, with the entry in the section named:_
+
+- `formatMoney` *(function)* — `packages/billing-domain/src/util.ts:3` (from `apps/billing/src/util.ts`) · 🔧 Logic changes
+```
+
+Written in both, one pair read as two changes, and a long report printed many of them twice.
+Confidence changes does the same for a moved pair whose only change is its confidence, which is written here: its row there
+is its names-only row, the two values included, closed by `· 🔀 Moved + Changed`.
+
+A Symbol can move without leaving its file: the diff counts any change of id in a matched pair as a move ([`diff-algorithm.md`](./diff-algorithm.md) §4), so a rename or a new owner within one file is one too. Its two paths would read the same twice, so the line names the file once and gives the name it had and the name it has, each with its line, the base's marked (§3.3):
 
 ````md
 ### `UserRepo.save` *(method)*
-**Moved**: within `apps/billing/src/repo.ts` from `Repo.save` (L12) to `UserRepo.save` (L30) (`name-signature`)
+**File**: `apps/billing/src/repo.ts:30`
+**Moved**: within `apps/billing/src/repo.ts` from `Repo.save` (base L12) to `UserRepo.save` (L30) (`name-signature`)
 
 ```diff
 - name       Repo.save
 + name       UserRepo.save
-- effect     db.write prisma.user.upsert  L31 [effects-prisma]
+- effect     db.write prisma.user.upsert  base L31 [effects-prisma]
 + effect     db.write prisma.user.upsert  L33 [effects-prisma] ⚠ medium
 ```
 ````
 
-The folded list below reads the same way, less the head name it otherwise opens with, since the route already gives it. A Slice member's row opens its wording with the route, ``moved within `apps/billing/src/repo.ts` from `Repo.save` (L12) to `UserRepo.save` (L30); logic changed``, as a move between files that kept its name opens with its two paths. A names-only row ends ``(from `Repo.save` at L12)`` where a move between files that kept its name ends ``(from `<path>`)``.
+The folded list below reads the same way, less the head name it otherwise opens with, since the route already gives it. A Slice member's row opens its wording with the route, ``moved within `apps/billing/src/repo.ts` from `Repo.save` (base L12) to `UserRepo.save` (L30); logic changed``, as a move between files that kept its name opens with its two paths. A names-only row ends ``(from `Repo.save` at base L12)`` where a move between files that kept its name ends ``(from `<path>`)``.
 
-A move between files that changed the Symbol's name as well gives each path with its name, ``**Moved**: from `parseAmount` in `src/parse.ts` to `readAmount` in `src/amount.ts` ``, and so do the folded row (without the head name it would open with), the Slice member row, and the names-only row, ``(from `parseAmount` in `src/parse.ts`)``. The sections that render the pair again (API changes, Logic changes, Confidence changes) title it by its head name with no route, so wherever a pair whose name changed renders a delta block, the block opens with its two name lines, `- name <base name>` and `+ name <head name>`; in Moved + Changed they repeat the route, since the block is the same in every section. Their names-only rows carry the same ``(from …)`` as the Moved + Changed one (§6.4): the size cap can omit Moved + Changed and keep the other section, and the old name would then be on no line. The old name of an exported function is the name its callers use, which is the fact a reviewer needs.
+A move between files that changed the Symbol's name as well gives each path with its name, ``**Moved**: from `parseAmount` in `src/parse.ts` to `readAmount` in `src/amount.ts` ``, and so do the folded row (without the head name it would open with), the Slice member row, and the names-only row, ``(from `parseAmount` in `src/parse.ts`)``. An entry is titled by its head name, so wherever a pair whose name changed renders a delta block, the block opens with its two name lines, `- name <base name>` and `+ name <head name>`. The names-only rows of API changes, Logic changes and Confidence changes carry the same ``(from …)`` as the Moved + Changed one (§6.4): the size cap can omit Moved + Changed and keep the other section, and the old name would then be on no line. The old name of an exported function is the name its callers use, which is the fact a reviewer needs.
 
 An owner paired on its members ([`diff-algorithm.md`](./diff-algorithm.md) §3.4.8) adds their count after the rationale, ``**Moved**: from `src/old.ts` to `src/new.ts` (`name-signature` through 2 members)``, `1 member` for one, on its **Moved** line and on its folded row. The rationale is stage 4's, but the pair rests on member pairs rather than a name-and-signature score, and the count sends the reader to the member entries it rests on. Its folded row is its own: the count makes its route differ from the one its members moved along.
 
@@ -1047,7 +1082,7 @@ The Unknown group is not split by level the way the added and removed groups are
 
 #### 🎚 Confidence changes
 
-`delta.confidenceChanged: true` and `apiChanged: false` and `logicChanged: false`. The fingerprints do not read `confidence`, so the same code classified less surely has no other section to land in ([`diff-algorithm.md`](./diff-algorithm.md) §4). It ranks above Syntax-only, which also takes a change with `syntaxChanged` set, because that section is one folded line per entry and the before and after would not show. Unfolded, with the same entry shape as API changes:
+`delta.confidenceChanged: true` and `apiChanged: false` and `logicChanged: false`. The fingerprints do not read `confidence`, so the same code classified less surely has no other section to land in ([`diff-algorithm.md`](./diff-algorithm.md) §4). It ranks above Syntax-only, which also takes a change with `syntaxChanged` set, because that section is one folded line per entry and the before and after would not show. Unfolded, with the same entry shape as API changes, save for a moved pair, which Moved + Changed writes in full and this section names in a row after its entries (§6.2, Moved + Changed):
 
 ````md
 ### `XController` *(class)* ⚠ medium
@@ -1058,6 +1093,15 @@ The Unknown group is not split by level the way the added and removed groups are
 + confidence medium
 ```
 ````
+
+The rows of the moved pairs follow under the lead-in Moved + Changed gives its own, each row the
+pair's names-only row, the two values included, and the section that has its entry:
+
+```md
+_Also moved, with the entry in the section named:_
+
+- `XController` *(class)* ⚠ medium — `src/moved/x.controller.ts:12` (was `high`, now `medium`) · 🔀 Moved + Changed
+```
 
 #### 🎨 Syntax-only changes (folded)
 
@@ -1165,7 +1209,7 @@ hold everything, and `diff.json` always does.
 The cap is honoured **section by section**, never by cutting the string. A cut at 65536 bytes
 lands inside a `<details>` block or a code fence as often as not, and what GitHub then renders is
 an open fence swallowing the rest of the report. Sections give way in ascending order of
-importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last. The Overview is the exception: it goes before all of them, whole, as soon as anything must (below).
+importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
 Logic changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
@@ -1202,7 +1246,8 @@ _Names and locations of the first <k> of 1200 entries: the rest did not fit with
 - … and <1200 − k> more
 ```
 
-A document that fits whole is emitted as it is. Otherwise the Overview is left out first, before
+A document that fits whole is emitted as it is. One with links that does not is rendered without
+them (§6.6), and emitted so if that fits. Otherwise the Overview is left out next, before
 any other section shrinks, and the note names it as it names any section it omits: its rows are the
 entries of the sections below, so a reader who misses the table misses no change, but one looking
 for it learns where it went. A document that fits without it is emitted so.
@@ -1345,6 +1390,41 @@ files`, or `from test code and generated files`:
 A filter that leaves nothing out writes no note. The note counts against `maxBytes` (§6.4), which
 caps the filtered document.
 
+### 6.6 Source links (`sourceUrl`)
+
+`projectDiff(diff, { sourceUrl })` makes each location §3.3 describes a link. `sourceUrl` is
+called with the location's revision (`base` or `head`), its file as the IR holds it and its line,
+and answers the URL, or `null` to leave that one location as text:
+
+```md
+**File**: [`src/billing/invoice.ts:42`](https://github.com/acme/shop/blob/4f1c…/src/billing/invoice.ts#L42)
+**File**: [`src/billing/legacy.ts:9`](https://github.com/acme/shop/blob/9a0e…/src/billing/legacy.ts#L9) (base)
+**Moved**: within `src/repo.ts` from `Repo.save` ([base L12](https://github.com/acme/shop/blob/9a0e…/src/repo.ts#L12)) to `UserRepo.save` ([L30](https://github.com/acme/shop/blob/4f1c…/src/repo.ts#L30)) (`name-signature`)
+```
+
+The span stays inside the link, so a location reads the same with or without one, and `(base)`
+stays outside it. Every row and cell that writes one links it: entry headings' **File** and
+**Moved** lines, the Overview's File column, the Slice View's rows, the folded and names-only
+rows. A diff block's `base L<n>` is not linked, since a code block holds no Markdown. A space, an
+angle bracket, a parenthesis and a pipe in the URL are percent-encoded, as each would end the
+link's destination or a table cell early. Absent, every location is text, as it always was:
+`diff.json` holds no URL, and a report rendered without one is the report a file on disk keeps.
+`aburi diff --source-url` builds one from a template ([`cli-spec.md`](./cli-spec.md) §6.9).
+
+A link costs about 130 bytes, the URL repeating the path its text already has, so links can make a
+report half as large again. Under `maxBytes` (§6.4) the links are what gives way first, before the
+Overview: a link says nothing its text does not. A linked report over the budget is rendered
+without any link and capped as §6.4 says, and the note opens with what went:
+
+```md
+> ⚠ **Locations are not linked** and **1 section lists names only** to keep this report within 65507 bytes. Names only: ➕ Added. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
+```
+
+`> ⚠ **Locations are not linked** to keep this report within 65507 bytes.` when nothing else
+went. A report `sourceUrl` gave no URL for, which reads the same without links, claims none
+left out. The links go all at once rather than from the bottom up: a report whose links stop
+halfway down reads as one whose lower half has nowhere to go. The full report is the linked one.
+
 ## 7. `aburi explain <id>` — single Symbol
 
 Renders L2 standalone. Printed to `stdout`, or written to the path `--output` names.
@@ -1478,7 +1558,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP11b1 | diff entry flagged on every axis with no line; and entries each carrying one kind of line — a name whose last segment changed, one whose owner alone did, a kind, an extKind, a return type, a thrown type, an input, `async`, a generator, a type parameter, a decorator, an export name, a middleware, a rule, an effect detected in the body, one propagated from a callee, one propagated to a target the body's effects already name, an effect's confidence, an effect's id, the order of the body's effects, a call, what a call resolves to, a component, a visibility, a confidence — under one fingerprint flag at a time; and a renamed entry whose `kind` went from `function` to `class` and whose `extKind` went from `framework:react:component` to none, beside a return type | The first gets one note line per axis in the order API, logic, syntax. Each of the others writes its line, and the note for its flag unless the line explains that flag: API by the name whose last segment changed, kind, extKind, return type, thrown type, input, `async`, generator, type parameter, decorator, export and visibility lines; logic by the middleware, rule, body effect, propagated effect and effect order lines; syntax by the kind, input, middleware, rule, body effect, effect order and call lines; no flag by the others. The last writes `- kind function`, `+ kind class` and `- extKind framework:react:component` after the name lines and before `- returns …` |
 | MP11c | diff with several Symbols moved between the same two files under their own names, beside a rename and a move to a third file | The folded Moved list writes the first group on one row, `` `A`, `B`: from `<old>` to `<new>` ``, and the other two on a row each; its summary reads `4 moved (no semantic change)`, and one entry `1 moved (no semantic change)` |
 | MP12 | 0 components (empty IR) | workspace.md is emitted, but the Components table is empty |
-| MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line and the note alone exceed the budget — which is not achievable, and says so in the note instead. The Overview is omitted whenever the whole document does not fit, before any other section shrinks; any other section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no such omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
+| MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line and the note alone exceed the budget — which is not achievable, and says so in the note instead. The Overview is omitted whenever the whole document does not fit without links, before any other section shrinks; any other section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no such omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
 | MP13a | diff of a large refactor (+142 · −302 · ~326 · 25 moved · 44 moved+changed) projected with `maxBytes: 65507` | Fits, and every removed Symbol is named with its `file:line` |
 | MP13b | diff with one thin removed Symbol and eight syntax-only changes, a component added, projected with a budget that holds Removed whole but not as names | `➖ Removed` is kept whole rather than omitted, since its names-only form costs more in the note than it saves; with a budget that also holds Component changes, both are kept |
 | MP13c | diff with twelve API changes and one thin removed Symbol, projected with a budget that holds API changes only as names | `➖ Removed` is kept whole below the names-only API changes wherever that fits: not named only in a larger document, and not omitted |
@@ -1501,7 +1581,11 @@ All Markdown projection output is **English, with fixed wording**.
 | MP29 | diff entry of a changed Symbol, with the head's call graph: two callers in two files, one in a test file, one walk up to a handler (a method with a boundary decorator) and one to a `public` Symbol nothing calls; the same with one caller changed; a handler with no caller; five entry points; no call graph; an added and a removed Symbol | `**Callers**: 2 in 2 files · 1 in tests` and `**Entry points**: <handler>, <public>` under the **File** line; `· 1 changed here` before the tests; `**Callers**: none resolved` and `**Entry points**: itself` for the handler; no Entry points line for a `public` Symbol no resolved call reaches; three named `and 2 more`; neither line without the graph, nor on the added or removed entry |
 | MP29a | callers and entry points over small head graphs: two callers in one file; a recursive Symbol; two internal Symbols calling each other under a boundary; a boundary with a `public` caller; an internal Symbol nothing calls; a deep handler and a shallow `public` root fed in reverse order; each changed: a Next.js route, page and server action, an Express route and middleware registration, a NestJS route, a tRPC procedure, a `@Cron` method, a React hook and component, a tRPC base procedure, an Express router, a NestJS provider class with a boundary decorator and a Framework hint's extKind; a hook, a base procedure and a service method between the target and a component, a procedure and a NestJS route; a Moved + Changed pair | `2 in 1 file`; the self-call is no caller and not `changed here`; the handler alone; the walk stops at the handler; no entry for the internal Symbol; handlers first, then by id; the first eight read `itself` and the rest do not; the walk passes the hook, the base procedure and the method up to the component, the procedure and the route; the pair's callers are its head's |
 | MP29b | entry points named alike: two routes named `POST` in `app/api/orders/route.ts` and `app/api/users/route.ts`; a name one head Symbol alone carries; a walk past 10,000 Symbols that found one entry first, and one that found none; a head with no Symbol-level `call` edge | ``**Entry points**: `POST` (`orders/route.ts`), `POST` (`users/route.ts`)`` and the Overview cell `` `POST` (`orders/route.ts`) +1 ``; the lone name unqualified; ``**Entry points**: `<entry>` (the walk stopped at 10,000 Symbols)``, `**Entry points**: none found (the walk stopped at 10,000 Symbols)` and the Overview's `(partial)`; neither line on any entry and no Callers or Entry points column, as without the graph |
-| MP30 | diff of three changed Symbols, one API, one logic, one confidence, beside an added one, with and without the call graph; the same with two; projected with a budget just under its size | `## 📋 Overview` first, one row per API, logic or confidence change in section order with its glyph, rule, effect and call counts, callers `N (F files)` or `—`, and its first entry point `+N` or `itself`; the added Symbol has no row; the Callers and Entry points columns are left out without the graph; no table for two; under the budget the table is left out, ahead of any other section, and the note names it |
+| MP30 | diff of three changed Symbols, one API, one logic, one confidence, beside an added one, with and without the call graph; the same with two; projected with a budget just under its size | `## 📋 Overview` first, one row per API, logic or confidence change in section order with its glyph, rule, effect and call counts, callers `N (F files)` or `—`, and its first entry point `+N` or `itself`; the added Symbol has no row; the Callers and Entry points columns are left out without the graph; no table for two; under the budget the table is left out, ahead of any other section though after the links (MP33a), and the note names it |
+| MP31 | diff with a removed Symbol at `src/a.ts:9` whose head line 9 holds another, an Unknown Symbol the head skipped with a guard at line 7 and an effect at line 9, a pair moved within its file from line 12 to 30, and a changed Symbol whose loop moved from line 3 to 5 | `` `src/a.ts:9` (base) `` on the Removed entry, its names-only row and its Slice row, and on the Unknown entry, whose guard and effect read `(base L7)` and `(base L9)`; ``from `Repo.save` (base L12) to `UserRepo.save` (L30)`` in the route; `- loop … base L3` above `+ loop … L5`; no head location marked |
+| MP32 | diff with a moved+changed pair whose API changed, one whose logic changed, one whose syntax alone changed and one whose confidence alone changed | The first two in full under ⚠ API changes and 🔧 Logic changes, a **Moved** line under each **File** line, and as rows ending `· ⚠ API changes` and `· 🔧 Logic changes` after 🔀 Moved + Changed's own entries; the other two in full there, the last as a row under 🎚 Confidence changes ending ``(was `high`, now `medium`) · 🔀 Moved + Changed``; no Symbol's `###` heading written twice |
+| MP33 | diff projected with a `sourceUrl` answering `https://example.test/<revision>/<file>#L<line>`; with one answering `null`; a changed Symbol in `src/my file (1).ts` | Each **File** line, Overview File cell, route line and Slice row links its location in its own revision, `(base)` outside the link; with `null` the text alone; the destination reads `src/my%20file%20%281%29.ts#L1` |
+| MP33a | twelve added Symbols projected with that `sourceUrl` and a `maxBytes` of the linked report's size, of one byte less, and of one byte less than the report without links; the last with a `sourceUrl` answering `null` | The linked report as it is; the report without a link, its note ``> ⚠ **Locations are not linked** to keep this report within <n> bytes. …``; the same with ``**Locations are not linked** and **1 section lists names only** … Names only: ➕ Added.``; with `null`, the report capped as if no `sourceUrl` were given, its note claiming no link |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |

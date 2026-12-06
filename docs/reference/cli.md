@@ -254,6 +254,7 @@ whose two scans load your working tree's plugins.
 | `--filter <statuses>` | List only these statuses' changes in `diff.md`. See below. |
 | `--quiet` | Print the glyph line (`+5 -3 ~12 ↔2 ⤴1`) alone on stdout. stderr, the files written and the exit code are unchanged. |
 | `--max-bytes <n>` | Cap `diff.md` at n bytes. See below. |
+| `--source-url <template>` | Link each `file:line` in `diff.md` to your repository host. See below. |
 | `--parallel-scans` / `--no-parallel-scans` | Whether the two scans run at once. By default they do on a machine with two or more CPUs, and run in turn on one. The output is the same either way; `--no-parallel-scans`, one at a time, uses less memory. |
 | `--concurrency <n>` | How many worker threads each scan extracts its files on, as for `aburi scan`. Two scans running at once each have half the free memory, and by default half the processors. |
 | `--config <path>` | Use a different config file. |
@@ -338,6 +339,30 @@ because `diff.md` does not list the removal, stderr says so ahead of the gate's 
 An empty value, an empty segment (`added,`) and a word that is no status, `removed:duplicate`
 among them, exit `2`. Under `--format json` there is no `diff.md` to narrow, and `--filter`
 warns that it does nothing.
+
+### `--source-url`
+
+`--source-url` turns every `file:line` in `diff.md` into a link. Give it the URL of a line on your
+repository host, with `{commit}`, `{path}` and `{line}` where they go:
+
+```bash
+aburi diff main..HEAD --source-url 'https://github.com/acme/shop/blob/{commit}/{path}#L{line}'
+```
+
+Each link points into the side it is read in. A removed Symbol is linked at the base commit, as
+is any other location the report marks as the base's — `` `src/a.ts:9` (base) ``, or `base L12`
+in a move's route — and everything else at the head commit. A head read from your working tree is
+linked at the commit checked out. The lines in a diff block are not links, as a code block holds
+none, and neither are an entry's rule, effect and call lines, under its linked **File** line.
+
+A link is about 130 bytes. With `--max-bytes`, a linked report over the budget is written without
+links before any section is shortened, and the note at the top says so; `diff.full.md` keeps them.
+
+A template that names another placeholder, holds a brace outside one, or names no `{path}`,
+exits `2`. Two IR files compared with
+`--base`/`--head` carry no commit, so there `{commit}` exits `2` too: write the revision into the
+template instead. The [GitHub Action](../guide/ci-integration.md) passes a template for the
+repository it runs in.
 
 ### `--fail-on` grammar
 

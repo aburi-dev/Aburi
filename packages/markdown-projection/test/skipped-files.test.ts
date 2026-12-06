@@ -23,7 +23,7 @@ describe("projectDiff — the Unknown section", () => {
       "## ❔ Unknown",
       "",
       "### `handleRequest` *(function)*",
-      "**File**: `src/gone.ts:1`",
+      "**File**: `src/gone.ts:1` (base)",
       "**Why**: the head scan skipped `src/gone.ts` (parse-failed), so this Symbol may still exist",
     ])
   })

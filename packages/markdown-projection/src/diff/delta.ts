@@ -271,7 +271,7 @@ function modifiedLines<T>(
     )
     const base = baseOf(candidates, elements)
     // A base that reads like the head says nothing a reader could see, as with a line break.
-    if (base === null || renderLine(base.line).slice(1) === renderLine(now).slice(1)) {
+    if (base === null || renderLine({ ...base.line, sign: now.sign }) === renderLine(now)) {
       return { item, now, base: null }
     }
     return { item, now, base }
@@ -285,8 +285,8 @@ function baseOf<T>(
   const [first, ...others] = candidates
   if (first === undefined || others.some((other) => !alike(elements, other, first))) return null
   const was = elements.line("-", first)
-  const sameLine = others.every((other) => elements.line("-", other).where === was.where)
-  return { item: first, line: sameLine ? was : { ...was, where: "" } }
+  const sameLine = others.every((other) => elements.line("-", other).line === was.line)
+  return { item: first, line: sameLine ? was : { ...was, line: null } }
 }
 
 /**
