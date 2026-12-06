@@ -61,18 +61,20 @@ same IR that could drift from it.
 
 Rule MC-2: the CLI a run starts is **the workspace's own** `@aburi/cli`, the one Node resolves
 from the directory the server serves upward, at the time of the run. Only where none resolves does
-the server run the `@aburi/cli` it was installed with; one that is there but does not load, a
-`package.json` that does not parse for instance, fails the call instead. The resolution reads the
-disk for each run, as `import.meta.resolve` would (`module.findPackageJSON`), and follows a link
-to the directory behind it: a CLI removed since the last run gives way to the server's own, and
-one replaced is the replacement. A package directory left with no `package.json` fails the call,
-saying the workspace's CLI is gone. Under Yarn PnP only `require` reads the dependency map, once,
-when the server starts, so there the server resolves through `require` and sees the workspace's
-dependencies as they were then: restart it after an install. A run whose CLI PnP resolved is gone
-fails saying so. So a server fetched by
-`npx` answers about the workspace as the `aburi scan` the workspace pinned would. Either CLI
-imports a plugin `aburi.json` names by package from the workspace's `node_modules` first
-([`config.md`](./config.md) §5.2), so the CLI of the server's own loads the plugins the
+the server run the `@aburi/cli` it was installed with; one that is there but does not load fails
+the call instead, naming the path and what is wrong with it. The resolution walks `node_modules`
+upward from that directory on every run (`module.findPackageJSON`, which neither caches nor applies
+`exports`), and follows a link to the directory behind it: a CLI removed since the last run gives
+way to the server's own, and one relinked to another directory runs from that directory. The
+first `node_modules/@aburi/cli` on that walk is the workspace's CLI whatever it holds: a directory
+with no `package.json`, a `package.json` that does not parse or cannot be read, a file, a link to
+a directory that is gone, or an entry that cannot be read fails the call, where Node would pass
+over the last three. A Yarn PnP project has no `node_modules` to walk: where a PnP runtime covers
+the directory (`module.findPnpApi`), the server asks it for the package's directory on every run
+(`resolveToUnqualified`), and a package its map lacks is one that does not resolve. So a server
+fetched by `npx` answers about the workspace as the `aburi scan` the workspace pinned would.
+Either CLI imports a plugin `aburi.json` names by package from the workspace's `node_modules`
+first ([`config.md`](./config.md) §5.2), so the CLI of the server's own loads the plugins the
 workspace installed too.
 Each run in the structured result names the bin it started.
 
@@ -166,8 +168,9 @@ naming that Symbol alone.
 | MC12 | `aburi-mcp` over stdio, then stdin closed | The tools listed and a `scan` answered; the process exits and its directory is gone |
 | MC13 | `aburi-mcp --bogus`; `aburi-mcp --cwd` naming a path that does not exist, one under a file, a file, or a directory it may not enter | exit 2, the argument named on stderr; the directory named with what is wrong with it, and the usage. A path under a file is missing, as on Windows |
 | MC14 | A `scan` the client cancels while a plugin that holds `SIGTERM` is loading, then another call | The run's process has exited before the next call is answered, and the cancelled scan is given no id |
-| MC15 | A workspace whose `node_modules` holds an `@aburi/cli`, and one whose `@aburi/cli` has a `package.json` that does not parse | Every run starts that CLI, and each run names its bin; the second fails, naming the `package.json` |
-| MC15a | A workspace whose `@aburi/cli` is a link to a store directory, relinked to another, then removed, with a `scan` after each; one whose `@aburi/cli` directory holds no `package.json`; under Yarn PnP, one whose `@aburi/cli` is removed after a `scan` | The scans start the first CLI, the second, then the server's own; the second workspace's `scan` fails saying the workspace's CLI is gone; under PnP the second `scan` fails saying so and to restart the server |
+| MC15 | A workspace whose `node_modules` holds an `@aburi/cli` | Every run starts that CLI, and each run names its bin |
+| MC15a | A `scan` after each step: the workspace's `@aburi/cli` linked to a directory, linked to another, then removed; the same mapped by a PnP runtime, then dropped from its map; the same linked under a PnP runtime of another project | Each scan starts the first CLI, the second, then the server's own |
+| MC15b | A workspace whose `@aburi/cli` has a `package.json` that does not parse, has none, has one that is a directory, is a file, or links to a directory since removed | Each `scan` fails before any run, saying the workspace's `@aburi/cli` cannot be run, naming the path and what is wrong with it |
 | MC16 | `explain` with a `target` of `--output`, `--config` or `-x`; `diff` with a `refspec` of `--config=<path>` | Each read as the target or the refspec: no matches, and not a valid ref spec; nothing written in the workspace |
 | MC17 | `explain` naming a scan after the tree was edited | That scan's answer, from one run |
 | MC18 | A scan that exits `1` after writing its IR, one that writes an IR cut short, and one that writes no `workspace.md` | Each call fails saying what the run lacks; the first two are given no id |

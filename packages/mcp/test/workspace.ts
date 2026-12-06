@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import {
@@ -50,17 +51,20 @@ export function editService(root: string): Promise<void> {
   return editFile(join(root, SERVICE_PATH), "return { total }", "return { total, draft: false }")
 }
 
-/** Installs `source` as the `aburi` bin of an `@aburi/cli` in the workspace's node_modules. */
-export async function installWorkspaceCli(
-  workspace: ScratchWorkspace,
-  source: string,
-): Promise<string> {
-  await workspace.writeSource(
-    "node_modules/@aburi/cli/package.json",
+/** Writes an `@aburi/cli` into `directory` whose `aburi` bin is `source`; returns that bin. */
+export async function writeCli(directory: string, source: string): Promise<string> {
+  await mkdir(directory, { recursive: true })
+  await writeFile(
+    join(directory, "package.json"),
     JSON.stringify({ name: "@aburi/cli", bin: { aburi: "./bin.mjs" } }),
   )
-  await workspace.writeSource("node_modules/@aburi/cli/bin.mjs", source)
-  return join(workspace.root, "node_modules/@aburi/cli/bin.mjs")
+  await writeFile(join(directory, "bin.mjs"), source)
+  return join(directory, "bin.mjs")
+}
+
+/** Installs `source` as the `aburi` bin of an `@aburi/cli` in the workspace's node_modules. */
+export function installWorkspaceCli(workspace: ScratchWorkspace, source: string): Promise<string> {
+  return writeCli(join(workspace.root, "node_modules/@aburi/cli"), source)
 }
 
 /** The bin of the `@aburi/cli` this package depends on. */
