@@ -33,6 +33,13 @@ const BARREL = importEdge({
   origins: new Map([["Redis", "ioredis"]]),
 })
 
+/** `import { RedisService } from "./redis.service"`, a class of the workspace that holds a client. */
+const HOLDER = importEdge({
+  source: "./redis.service",
+  symbols: ["RedisService"],
+  upstream: new Map([["RedisService", ["ioredis"]]]),
+})
+
 /** `import { cache } from "./cache"`, where `./cache` declares `cache` as `value` says. */
 const imported = (value: ImportedValue, upstream: readonly string[] = ["ioredis"]): ImportEdge =>
   importEdge({
@@ -253,6 +260,12 @@ describe("classifyRedisCall — the receivers it places", () => {
       "x-redis:read medium effects-plugin:redis:get:k",
     ],
     [
+      "a client a service the file imports holds, by a name that says Redis",
+      makeCall({ target: "this.redisService.redis.get", ...getKey }),
+      [HOLDER],
+      "x-redis:read medium effects-plugin:redis:get:k",
+    ],
+    [
       "a type alias the module declares",
       typed("this.redis.get", "RedisClient", getKey),
       [NODE_REDIS],
@@ -331,6 +344,11 @@ describe("classifyRedisCall — the receivers it places", () => {
       "a client's name in a file that does not reach Redis",
       makeCall({ target: "client.get", ...getKey }),
       [],
+    ],
+    [
+      "a client's name in a file that reaches Redis only through a module it imports",
+      makeCall({ target: "this.client.get", ...getKey }),
+      [HOLDER],
     ],
     [
       "an imported name another package's call makes",

@@ -46,7 +46,7 @@ export function memberRole(role: RedisRole, members: readonly string[]): RedisRo
   return held
 }
 
-const CLIENT_NAMES: ReadonlySet<string> = new Set(["redis", "valkey"])
+const REDIS_NAMES: ReadonlySet<string> = new Set(["redis", "valkey"])
 
 /** node-redis's documentation names a client `client`, and one it subscribes on `subscriber`. */
 const CLIENT_ROLE_NAMES: ReadonlySet<string> = new Set(["client", "subscriber", "publisher"])
@@ -55,14 +55,16 @@ const CLIENT_ROLE_NAMES: ReadonlySet<string> = new Set(["client", "subscriber", 
 const CLIENT_QUALIFIERS: ReadonlySet<string> = new Set(["redis", "valkey", "pub", "sub"])
 
 /**
- * Whether a receiver's name says it is a Redis client: one whose last word is `redis` or `valkey`
- * (`redis`, `this.cacheRedis`), or `client`, `subscriber` or `publisher` alone or after those and
- * `pub` or `sub` (`redisClient`, `pubClient`). `httpClient` says nothing of Redis.
+ * What a receiver's name says of it: `redis` where its last word is `redis` or `valkey`
+ * (`redis`, `this.cacheRedis`), `client` where that word is `client`, `subscriber` or `publisher`,
+ * alone or after those and `pub` or `sub` (`client`, `redisClient`, `pubClient`), and `null` for
+ * any other name: `httpClient` and `redisService` say nothing of a Redis client.
  */
-export function namesRedisClient(segment: string): boolean {
+export function redisClientName(segment: string): "redis" | "client" | null {
   const words = identifierWords(segment)
   const last = words.at(-1)
-  if (last === undefined) return false
-  if (CLIENT_NAMES.has(last)) return true
-  return CLIENT_ROLE_NAMES.has(last) && words.slice(0, -1).every((w) => CLIENT_QUALIFIERS.has(w))
+  if (last === undefined) return null
+  if (REDIS_NAMES.has(last)) return "redis"
+  const qualified = words.slice(0, -1).every((word) => CLIENT_QUALIFIERS.has(word))
+  return CLIENT_ROLE_NAMES.has(last) && qualified ? "client" : null
 }

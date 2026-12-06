@@ -1,5 +1,6 @@
 import {
   assertNonEmptySegments,
+  type ImportGate,
   importedReceiverOf,
   importGate,
   type NonEmptySegments,
@@ -36,7 +37,7 @@ import {
   REDIS_READ,
   REDIS_WRITE,
 } from "./constants"
-import { memberRole, namesRedisClient, opensPipeline } from "./receivers"
+import { memberRole, opensPipeline, redisClientName } from "./receivers"
 
 const UNNAMED_COMMAND: EffectDecline = { declined: `${EFFECTS_REDIS_DERIVED_BY_PREFIX}:command` }
 
@@ -50,14 +51,31 @@ const SEND_COMMAND = "sendCommand"
 
 /**
  * How a receiver was placed. One a type, a call or an imported value places is Redis's on that
- * alone; one its name, or a pipeline method's, places is only where the file reaches Redis, and
- * only `medium`.
+ * alone; one a name, or a pipeline method, places is only where the file reaches Redis, and only
+ * `medium`.
  */
 interface Placement {
   readonly role: RedisRole
-  /** The name the receiver's chain starts from, whose import the file is gated on. */
-  readonly byName: string | null
+  readonly byName: NamedPlacement | null
 }
+
+interface NamedPlacement {
+  /** The name the receiver's chain starts from, whose import gates the file. */
+  readonly head: string
+  /** The gates under which the name places it. */
+  readonly gates: ReadonlySet<ImportGate>
+}
+
+const IMPORTED: ReadonlySet<ImportGate> = new Set<ImportGate>(["direct", "bound"])
+
+// A name that says `redis` places a receiver in a file that only reaches Redis through a module
+// it imports, such as `this.redisService.redis` beside a `RedisService` that holds the client.
+const REACHED: ReadonlySet<ImportGate> = new Set<ImportGate>(["direct", "bound", "reached"])
+
+const named = (head: string, name: "redis" | "client" | null): NamedPlacement => ({
+  head,
+  gates: name === "redis" ? REACHED : IMPORTED,
+})
 
 export function classifyRedisCall(
   call: CallCandidate,
@@ -70,9 +88,11 @@ export function classifyRedisCall(
   const placement = placementOf(call, segments, imports, origin)
   if (placement === null) return null
   const { byName } = placement
-  if (byName !== null) {
-    const gate = importGate(imports, byName, origin, isRedisModule)
-    if (gate !== "direct" && gate !== "bound") return null
+  if (
+    byName !== null &&
+    !byName.gates.has(importGate(imports, byName.head, origin, isRedisModule))
+  ) {
+    return null
   }
   const sent = sentCommand(call, method)
   // A decline says the call is Redis's, which a receiver placed by its name alone does not.
@@ -200,10 +220,11 @@ function typedPlacement(
     return null
   }
   const [head, ...rest] = assertNonEmptySegments(receiverType, origin).segments
-  if (!namesRedisClient(rest.at(-1) ?? head)) return null
+  const name = redisClientName(rest.at(-1) ?? head)
+  if (name === null) return null
   // Another package's type is that package's, whatever it is called.
   if (declared !== null && importGate(imports, head, origin, isRedisModule) !== "bound") return null
-  return { role: "client", byName: head }
+  return { role: "client", byName: named(head, name) }
 }
 
 function placed(role: RedisRole | null): Placement | null {
@@ -251,10 +272,9 @@ function namedPlacement(chain: NonEmptySegments, endsInCall: boolean): Placement
     const role = memberRole("client", methods)
     if (role === null) continue
     const receiver = chain[start - 1]
-    if (!methods.some(opensPipeline) && !(receiver !== undefined && namesRedisClient(receiver))) {
-      return null
-    }
-    return { role, byName: chain[0] }
+    const name = receiver === undefined ? null : redisClientName(receiver)
+    if (name === null && !methods.some(opensPipeline)) return null
+    return { role, byName: named(chain[0], name) }
   }
   return null
 }

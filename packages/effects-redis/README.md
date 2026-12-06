@@ -19,11 +19,13 @@ mean, so the plugin declares `x-redis:read` and `x-redis:write` itself.
 | the call that makes it | `client.get(…)` beside `const client = createClient().on("error", log)`; `Redis.fromEnv()` | `high` |
 | a pipeline such a client opens | `tx.set(…)` beside `const tx = client.multi()` | `high` |
 | what an imported name holds | `redis.get(…)` beside `import { redis } from "./redis"`, where `./redis` writes `export const redis = new Redis()` or `= createClient()` | `high` |
-| its name, or its type's where your workspace declares the type | `client.get(…)` beside `const client = await createClient().connect()`; `this.redis.get(…)`; `redisClient`, `pubClient`, `subscriber`; `type RedisClient = ReturnType<typeof createClient>` | `medium` |
+| its name, or its type's where your workspace declares the type | `client.get(…)` beside `const client = await createClient().connect()`; `this.redis.get(…)`; `this.redisService.redis.get(…)`; `redisClient`, `pubClient`, `subscriber`; `type RedisClient = ReturnType<typeof createClient>` | `medium` |
 | a pipeline opened on a receiver nothing else places | `this.redis.pipeline().hset(…).expire(…)` | `medium` |
 
 A name places a receiver only in a file that imports a client package, or that
-imports it from a module that does. A type a package declares, the call that
+imports the receiver from a module that does. A name whose last word is `redis`
+or `valkey` places it in a file that imports anything from such a module, as
+`this.redisService.redis` beside a `RedisService` that holds the client. A type a package declares, the call that
 made a receiver and what an imported name holds decide alone, so
 `this.cache.get(key)` beside `cache: Map<…>` and `client.get(…)` beside
 `const client = makeHttpClient()` are left alone. A call through a computed

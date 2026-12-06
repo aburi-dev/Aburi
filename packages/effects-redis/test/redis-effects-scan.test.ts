@@ -37,7 +37,7 @@ async function scan(ids: readonly string[]): Promise<Scanned> {
 }
 
 describe("scan — Redis", () => {
-  it("records what a NestJS service sends through the ioredis client injected into it, a command at a time and through a pipeline", async () => {
+  it("records what a NestJS service sends through the ioredis client injected into it, a command at a time and through a pipeline, and what another sends through the service's client", async () => {
     await workspace.writeSources({
       "src/sessions.service.ts": [
         'import { Injectable } from "@nestjs/common"',
@@ -48,7 +48,7 @@ describe("scan — Redis", () => {
         "export class SessionsService {",
         "  private readonly recent = new Map<string, string>()",
         "",
-        "  constructor(@InjectRedis() private readonly redis: Redis) {}",
+        "  constructor(@InjectRedis() readonly redis: Redis) {}",
         "",
         "  async find(id: string) {",
         "    const cached = this.recent.get(id)",
@@ -69,13 +69,27 @@ describe("scan — Redis", () => {
         "  }",
         "}",
       ],
+      "src/tokens.service.ts": [
+        'import { Injectable } from "@nestjs/common"',
+        'import { SessionsService } from "./sessions.service"',
+        "",
+        "@Injectable()",
+        "export class TokensService {",
+        "  constructor(private readonly sessions: SessionsService) {}",
+        "",
+        "  async revoke(token: string) {",
+        `    await this.sessions.redis.setex(\`revoked:\${token}\`, 3600, 1)`,
+        "  }",
+        "}",
+      ],
     })
     expect(
-      await scan(
-        ["find", "touch", "end"].map(
+      await scan([
+        ...["find", "touch", "end"].map(
           (method) => `ts:src/sessions.service.ts#SessionsService.${method}`,
         ),
-      ),
+        "ts:src/tokens.service.ts#TokensService.revoke",
+      ]),
     ).toEqual({
       symbols: {
         "SessionsService.find": {
@@ -94,6 +108,13 @@ describe("scan — Redis", () => {
           effects: [
             "x-redis:write this.redis.del high effects-plugin:redis:del:*",
             "event.publish this.redis.publish high effects-plugin:redis:publish:sessions",
+          ],
+          calls: [],
+        },
+        // The client another service holds is read off nothing but the name `redis`.
+        "TokensService.revoke": {
+          effects: [
+            "x-redis:write this.sessions.redis.setex medium effects-plugin:redis:setex:revoked:*",
           ],
           calls: [],
         },
