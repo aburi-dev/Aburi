@@ -27,7 +27,7 @@ import { readDecorators } from "./decorators"
 import { exportEvidence, exportVisibility, memberVisibility } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
 import { classMemberQname, makeTsSymbolId } from "./qname"
-import { superclassOf } from "./receiver-type"
+import { interfacesOf, superclassOf } from "./receiver-type"
 import { buildSignature } from "./signature"
 
 export function addClassAndMembers(
@@ -78,13 +78,16 @@ export function makeClassCandidate(
   }
 }
 
-/** What a class extends, and what of its own hides what it inherits. */
+/** What a class extends and implements, and what of its own hides what it inherits. */
 export function classHeritageOf(
   classNode: Node,
-): Pick<SymbolCandidate<Node>, "superclass" | "instanceMembers"> {
+): Pick<SymbolCandidate<Node>, "superclass" | "instanceMembers" | "interfaces"> {
   const superclass = superclassOf(classNode)
-  if (superclass === null) return {}
-  return { superclass, instanceMembers: instanceMemberNames(classNode) }
+  const interfaces = interfacesOf(classNode)
+  return {
+    ...(superclass === null ? {} : { superclass, instanceMembers: instanceMemberNames(classNode) }),
+    ...(interfaces.length === 0 ? {} : { interfaces }),
+  }
 }
 
 export function classMemberCandidates(

@@ -229,91 +229,106 @@ const DOCUMENT: RecordSpec = {
 }
 
 export function checkDocumentShape(document: unknown): IntegrityViolation[] {
-  const out: IntegrityViolation[] = []
   if (!isRecord(document)) {
-    out.push(violation(DOCUMENT_SUBJECT, `Document is ${describe(document)}, not an object`))
-    return out
+    return [violation(DOCUMENT_SUBJECT, `Document is ${describe(document)}, not an object`)]
   }
-  checkRecord(document, DOCUMENT_SUBJECT, DOCUMENT, out)
-  return out
+  const walk = new ShapeWalk()
+  walk.record(document, DOCUMENT)
+  return walk.out
 }
 
-function checkRecord(
-  value: Record<string, unknown>,
-  subject: string,
-  spec: RecordSpec,
-  out: IntegrityViolation[],
-): void {
-  for (const [field, fieldSpec] of Object.entries(spec)) {
-    checkField(value[field], subject, field, fieldSpec, out)
-  }
-}
+/**
+ * Walks a Document against its spec, keeping the fields and indices down to the record it is in
+ * and spelling them only for a violation: a Document has a record for every call of every Symbol.
+ */
+class ShapeWalk {
+  readonly out: IntegrityViolation[] = []
+  private readonly path: (string | number)[] = []
 
-function checkField(
-  value: unknown,
-  subject: string,
-  field: string,
-  spec: FieldSpec,
-  out: IntegrityViolation[],
-): void {
-  switch (spec.kind) {
-    case "optional":
-      if (value === undefined) return
-      checkField(value, subject, field, spec.inner, out)
-      return
-    case "nullable":
-      if (value === null) return
-      checkField(value, subject, field, spec.inner, out)
-      return
-    case "string":
-      if (typeof value !== "string") {
-        out.push(violation(subject, `"${field}" is ${describe(value)}, not a string`))
-      }
-      return
-    case "number":
-      if (typeof value !== "number" || !Number.isFinite(value)) {
-        out.push(violation(subject, `"${field}" is ${describe(value)}, not a finite number`))
-      }
-      return
-    case "boolean":
-      if (typeof value !== "boolean") {
-        out.push(violation(subject, `"${field}" is ${describe(value)}, not a boolean`))
-      }
-      return
-    case "stringArray":
-      if (!Array.isArray(value)) {
-        out.push(violation(subject, `"${field}" is ${describe(value)}, not an array`))
+  record(value: Record<string, unknown>, spec: RecordSpec): void {
+    for (const [field, fieldSpec] of fieldsOf(spec)) this.field(value[field], field, fieldSpec)
+  }
+
+  private field(value: unknown, field: string, spec: FieldSpec): void {
+    switch (spec.kind) {
+      case "optional":
+        if (value === undefined) return
+        this.field(value, field, spec.inner)
         return
-      }
-      for (const [index, entry] of value.entries()) {
-        if (typeof entry === "string") continue
-        out.push(
-          violation(`${subject}.${field}[${index}]`, `entry is ${describe(entry)}, not a string`),
-        )
-      }
-      return
-    case "record":
-      if (!isRecord(value)) {
-        out.push(violation(subject, `"${field}" is ${describe(value)}, not an object`))
+      case "nullable":
+        if (value === null) return
+        this.field(value, field, spec.inner)
         return
-      }
-      checkRecord(value, `${subject}.${field}`, spec.spec, out)
-      return
-    case "recordArray":
-      if (!Array.isArray(value)) {
-        out.push(violation(subject, `"${field}" is ${describe(value)}, not an array`))
+      case "string":
+        if (typeof value !== "string") this.refuse(`"${field}" is ${describe(value)}, not a string`)
         return
-      }
-      for (const [index, entry] of value.entries()) {
-        const entrySubject = `${subject}.${field}[${index}]`
-        if (!isRecord(entry)) {
-          out.push(violation(entrySubject, `entry is ${describe(entry)}, not an object`))
-          continue
+      case "number":
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+          this.refuse(`"${field}" is ${describe(value)}, not a finite number`)
         }
-        checkRecord(entry, entrySubject, spec.spec, out)
-      }
-      return
+        return
+      case "boolean":
+        if (typeof value !== "boolean")
+          this.refuse(`"${field}" is ${describe(value)}, not a boolean`)
+        return
+      case "stringArray":
+        if (!Array.isArray(value)) {
+          this.refuse(`"${field}" is ${describe(value)}, not an array`)
+          return
+        }
+        for (let index = 0; index < value.length; index++) {
+          const entry: unknown = value[index]
+          if (typeof entry === "string") continue
+          this.path.push(field, index)
+          this.refuse(`entry is ${describe(entry)}, not a string`)
+          this.path.length -= 2
+        }
+        return
+      case "record":
+        if (!isRecord(value)) {
+          this.refuse(`"${field}" is ${describe(value)}, not an object`)
+          return
+        }
+        this.path.push(field)
+        this.record(value, spec.spec)
+        this.path.pop()
+        return
+      case "recordArray":
+        if (!Array.isArray(value)) {
+          this.refuse(`"${field}" is ${describe(value)}, not an array`)
+          return
+        }
+        this.path.push(field)
+        for (let index = 0; index < value.length; index++) {
+          const entry: unknown = value[index]
+          this.path.push(index)
+          if (isRecord(entry)) this.record(entry, spec.spec)
+          else this.refuse(`entry is ${describe(entry)}, not an object`)
+          this.path.pop()
+        }
+        this.path.pop()
+        return
+    }
   }
+
+  private refuse(message: string): void {
+    const subject = this.path.reduce<string>(
+      (spelled, step) => (typeof step === "number" ? `${spelled}[${step}]` : `${spelled}.${step}`),
+      DOCUMENT_SUBJECT,
+    )
+    this.out.push(violation(subject, message))
+  }
+}
+
+const FIELDS = new WeakMap<RecordSpec, readonly (readonly [string, FieldSpec])[]>()
+
+function fieldsOf(spec: RecordSpec): readonly (readonly [string, FieldSpec])[] {
+  let fields = FIELDS.get(spec)
+  if (fields === undefined) {
+    fields = Object.entries(spec)
+    FIELDS.set(spec, fields)
+  }
+  return fields
 }
 
 export const DOCUMENT_SUBJECT = "document"

@@ -11,6 +11,7 @@ import {
 } from "@aburi/test-support"
 import type {
   Config,
+  EffectPlugin,
   ExtKind,
   FrameworkPlugin,
   ImportResolver,
@@ -18,7 +19,12 @@ import type {
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { type ExtractionCacheSettings, pruneExtractionCache, serializeCanonical } from "../../src"
-import { extractorPool, scanStubs, stubFrameworkPlugin } from "../fixtures/plugins"
+import {
+  extractorPool,
+  scanStubs,
+  stubEffectsPlugin,
+  stubFrameworkPlugin,
+} from "../fixtures/plugins"
 import {
   type Aliases,
   CONSUMER,
@@ -70,6 +76,17 @@ const originFramework = (): FrameworkPlugin =>
     },
   })
 
+/** Reads a call through an imported name as a read or a write by the package the name holds. */
+const valueEffects = (): EffectPlugin => ({
+  ...stubEffectsPlugin("effects-stub", (_call, ctx) => {
+    const value = ctx.file.imports.flatMap((edge) => [...(edge.values?.values() ?? [])])[0]
+    if (value === undefined) return null
+    const reads = (value.call ?? value.type).source === "@vendor/http"
+    return { effectId: reads ? "db.read" : "db.write", confidence: "high", derivedBy: "stub:value" }
+  }),
+  readsImportedValues: true,
+})
+
 interface ScanOptions {
   readonly aliases?: Aliases
   /** What the import resolver gives as the sources of each built output. */
@@ -113,7 +130,7 @@ async function scanned(options: ScanOptions = {}): Promise<Scanned> {
       }),
     ],
     frameworks: [originFramework()],
-    effects: [],
+    effects: [valueEffects()],
     registry: noopRegistry,
   })
   const result = await scanStubs(workspace.root, {
@@ -204,6 +221,27 @@ describe("scan — the extraction cache", () => {
           },
         },
         now: { sources: { [BUILT_OUTPUT]: ["api/index.stub"] } },
+      },
+    ],
+    [
+      "what the module declaring a name it calls through holds there",
+      {
+        before: {
+          [CONSUMER]: {
+            imports: [named("./api.stub", "api")],
+            calls: [makeCall({ target: "api.get", importedReceiver: true })],
+          },
+          "src/api.stub": {
+            imports: [named("@vendor/http", "default as http")],
+            values: [{ name: "api", call: "http.create" }],
+          },
+        },
+        edits: {
+          "src/api.stub": {
+            imports: [named("@vendor/fetch", "default as http")],
+            values: [{ name: "api", call: "http.create" }],
+          },
+        },
       },
     ],
     [

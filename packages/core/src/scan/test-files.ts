@@ -18,22 +18,28 @@ export const DEFAULT_TEST_FILES: readonly string[] = [
 
 const DEFAULT_TEST_FILES_ENTRY = "..."
 
+/** Whether the config's `testFiles` takes a workspace path for a test file's. */
+export function testFilePredicate(config: Pick<Config, "testFiles">): (file: string) => boolean {
+  const matches = testFileMatcher(testFilePatterns(config.testFiles))
+  if (matches === null) return () => false
+  const verdicts = new Map<string, boolean>()
+  return (file) => {
+    let verdict = verdicts.get(file)
+    if (verdict === undefined) {
+      verdict = matches(file)
+      verdicts.set(file, verdict)
+    }
+    return verdict
+  }
+}
+
 export function markTestFiles(
   symbols: readonly IRSymbol[],
-  config: Pick<Config, "testFiles">,
+  isTestFile: (file: string) => boolean,
 ): IRSymbol[] {
-  const isTestFile = testFileMatcher(testFilePatterns(config.testFiles))
-  if (isTestFile === null) return [...symbols]
-  const verdicts = new Map<string, boolean>()
-  return symbols.map((symbol) => {
-    const { file } = symbol.source
-    let inTestFile = verdicts.get(file)
-    if (inTestFile === undefined) {
-      inTestFile = isTestFile(file)
-      verdicts.set(file, inTestFile)
-    }
-    return inTestFile ? { ...symbol, inTestFile: true } : symbol
-  })
+  return symbols.map((symbol) =>
+    isTestFile(symbol.source.file) ? { ...symbol, inTestFile: true } : symbol,
+  )
 }
 
 function testFilePatterns(testFiles: readonly string[] | undefined): readonly string[] {

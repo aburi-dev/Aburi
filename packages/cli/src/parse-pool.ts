@@ -22,7 +22,7 @@ import {
   rebuiltFromThread,
   type ThreadThrown,
 } from "./thread-errors"
-import { WORKER_STACK_MB } from "./worker-stack"
+import { WORKER_RESOURCE_LIMITS } from "./worker-limits"
 
 /** What a parser worker loads the scan's plugins from: what the scan itself loaded them from. */
 export interface ParserSetup {
@@ -261,7 +261,7 @@ export function createParsePool(job: ExtractionJob, options: ParsePoolOptions): 
     try {
       worker = new Worker(path, {
         workerData: data,
-        resourceLimits: { stackSizeMb: WORKER_STACK_MB },
+        resourceLimits: WORKER_RESOURCE_LIMITS,
       })
     } catch (error) {
       stop(
