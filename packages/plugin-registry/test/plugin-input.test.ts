@@ -1,10 +1,11 @@
-import { errorFrom, importEdge } from "@aburi/test-support"
+import { errorFrom, importEdge, makeCall } from "@aburi/test-support"
 import { type EffectsManifest, type ImportEdge, PLUGIN_SCHEMA_URL } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   assertImportBinding,
   assertNamespaceBinding,
   assertNonEmptySegments,
+  capSpelling,
   defineEffectsManifest,
   hasLiteralFirstArgument,
   hasMatchingImport,
@@ -12,12 +13,16 @@ import {
   identifierMentions,
   identifierWords,
   importBindingOf,
+  importedReceiverOf,
   importGate,
   matchesModuleOrSubpath,
   PluginInputError,
   type PluginInputOrigin,
+  packagePathOf,
+  packagePathOfReference,
   receiverConfidence,
   receiverTypeFromMatchingModule,
+  spelledArgument,
   typedReceiverConfidence,
 } from "../src/plugin-input"
 
@@ -266,6 +271,105 @@ describe("receiverTypeFromMatchingModule", () => {
     ],
   ])("answers for %s", (_case, imports, receiverType, expected) => {
     expect(receiverTypeFromMatchingModule(imports, receiverType, ORIGIN, isOrm)).toBe(expected)
+  })
+})
+
+describe("packagePathOf", () => {
+  it.each<[string, ImportEdge[], string, object | null]>([
+    [
+      "a default import, its export first",
+      [importEdge({ source: "axios", symbols: ["default as http"] })],
+      "http.create",
+      { source: "axios", path: ["default", "create"] },
+    ],
+    [
+      "a namespace import, from the member read off it",
+      [importEdge({ source: "axios", symbols: "*", namespaceBinding: "ax" })],
+      "ax.create",
+      { source: "axios", path: ["create"] },
+    ],
+    [
+      "a workspace module's re-export, at the package it ends at",
+      [importEdge({ source: "./http", symbols: ["Client"], origins: new Map([["Client", "ky"]]) })],
+      "Client",
+      { source: "ky", path: ["Client"] },
+    ],
+    ["a name no import binds", [], "http.create", null],
+  ])("reads %s", (_case, imports, written, expected) => {
+    expect(packagePathOf(imports, written, ORIGIN)).toEqual(expected)
+  })
+
+  it.each([
+    [
+      "a default import",
+      { written: "http.create", source: "axios", imported: "default" },
+      ["default", "create"],
+    ],
+    ["a namespace import", { written: "ax.create", source: "axios", imported: "*" }, ["create"]],
+  ])(
+    "reads another module's name through %s as it reads the file's own",
+    (_case, reference, path) => {
+      expect(packagePathOfReference(reference)).toEqual({ source: "axios", path })
+    },
+  )
+})
+
+describe("importedReceiverOf", () => {
+  const value = { call: { written: "axios.create", source: "axios", imported: "default" } }
+  const values = new Map([["api", value]])
+
+  it.each<[string, ImportEdge, readonly [string, ...string[]], object | null]>([
+    [
+      "the name a named import takes",
+      importEdge({ source: "./api", symbols: ["api as client"], values }),
+      ["client", "get"],
+      { value, members: ["get"] },
+    ],
+    [
+      "the member read off a namespace import",
+      importEdge({ source: "./api", symbols: "*", namespaceBinding: "lib", values }),
+      ["lib", "api", "defaults", "get"],
+      { value, members: ["defaults", "get"] },
+    ],
+    [
+      "nothing for a namespace import's own call",
+      importEdge({ source: "./api", symbols: "*", namespaceBinding: "lib", values }),
+      ["lib"],
+      null,
+    ],
+    [
+      "nothing for a name the scan handed no value for",
+      importEdge({ source: "./api", symbols: ["cache"], values }),
+      ["cache", "get"],
+      null,
+    ],
+  ])("reads %s", (_case, edge, segments, expected) => {
+    expect(importedReceiverOf([edge], segments, ORIGIN)).toEqual(expected)
+  })
+})
+
+describe("spelledArgument", () => {
+  it.each([
+    ["a literal", makeCall({ target: "f", literalArgs: ["/a"] }), "/a"],
+    [
+      "a template, each substitution a *",
+      makeCall({ target: "f", literalArgs: [null], templateArgs: [["/a/", "/b"]] }),
+      "/a/*/b",
+    ],
+    [
+      "a run of substitutions with no text between them as one *",
+      makeCall({ target: "f", literalArgs: [null], templateArgs: [["", "", "?ids=", ""]] }),
+      "*?ids=*",
+    ],
+    ["nothing for another argument", makeCall({ target: "f", literalArgs: [null] }), null],
+  ])("reads %s", (_case, call, expected) => {
+    expect(spelledArgument(call, 0)).toBe(expected)
+  })
+
+  it("cuts text past 120 code points, counting a surrogate pair as one", () => {
+    const text = `${"😀".repeat(120)}tail`
+    expect(capSpelling(text)).toBe(`${"😀".repeat(120)}...`)
+    expect(capSpelling("😀".repeat(120))).toBe("😀".repeat(120))
   })
 })
 

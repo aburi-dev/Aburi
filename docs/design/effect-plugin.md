@@ -74,6 +74,9 @@ interface EffectPlugin {
 
   // optional: additions to drop-list category C (implemented by logger-oriented plugins only)
   dropCallees?: string[]                     // identifier path prefixes (e.g. "pino", "winston")
+
+  // optional: true to be handed ImportEdge.values (§4.3)
+  readsImportedValues?: boolean
 }
 ```
 
@@ -135,6 +138,8 @@ A client is usually built in one module and used from others: `import { prisma }
 | its `origins` entry ends at another package, or its `upstream` holds no library module | none of the above | `null` |
 
 `bound` and `reached` say less than `direct`: a module the name, or some name the file imports, comes from uses the library, not that the call's receiver is its client. `export const usersRepo = new UsersRepo()` in a module that imports `drizzle-orm` is `bound` for `usersRepo.update(id, dto)`, and is no client. The official plugins classify there only a receiver their client vocabulary names or a type from the library declares (§5.4 item 3), and `effects-trpc`, whose client has no vocabulary of its own, a `direct` or `bound` call only, since a tRPC client is a name imported from where it is built. Because the binding decides first, a type the file imports from the library beside a bound name changes nothing: a client imported from `./lib/db` is classified the same with or without an `import type { User } from "@prisma/client"` beside it, and so are an import of it under a name no vocabulary places and a name a module without the library declares (`import { cache } from "./cache"`). For a leading name no followed import binds, such a type import does make the file `direct`, so `this.store.entries.delete({ key })` is `medium` `db.write` in a file that imports a Prisma type and stays in `calls[]` in one that does not. Framework plugins, the Document and call resolution read the file's own edges: `upstream` is set on the copy effect plugins are handed.
+
+A client's name says what it is; an instance's does not. `export const api = axios.create({ baseURL })` in `lib/api.ts` is called as `api.get("/orders")` from a file that imports nothing from axios, and `api` is as likely a `Map`. A plugin that sets `readsImportedValues` is also handed `ImportEdge.values` (lang-plugin.md §5.1): for a call whose receiver an import binds, what the workspace module declaring the name holds in it — the type its declaration names and the call an unannotated `const` holds the result of, each as that module writes it, with the package and the export its leading name is bound to there. `importedReceiverOf` in `@aburi/plugin-registry/plugin-input` reads it for a call's target, and `packagePathOfReference` puts it in the shape `packagePathOf` gives a name the file itself writes, so a plugin reads `axios.create` in `lib/api.ts`, the `receiverCall` of `api.get()` beside a `const api = axios.create()` of its own file and a `receiverType` with one check. The flag is opt-in because the lookup parses each workspace module a call's receiver is imported from, which a plugin that only reads `upstream` would pay for and never read.
 
 `decorators[].qualifier` is `Decorator.qualifier` (ir-schema.md) passed through: the receiver that `@tsed.Post()` was written through (`tsed`), absent for a bare `@Post()`. Resolving it against `imports` answers the same question for a decorator, by the rule lang-plugin.md §5.2.2 gives: only the first dot-separated segment can name a local binding, so `@a.b.C()` resolves through `a`, and comparing the whole `a.b` with `ImportEdge.namespaceBinding` finds nothing. The other `Decorator` fields (`raw`, `arguments`, `line`) are not passed; a field added to `Decorator` reaches effect plugins only once `OwnerDecorator` names it, and a type test in `@aburi/types` fails `pnpm typecheck` until that is decided (`pnpm test` alone cannot fail it, because `expectTypeOf` erases at runtime).
 
@@ -304,7 +309,7 @@ Writing a drop-only plugin is also possible (`provides.effects: []` but declarin
 | `@aburi/effects-prisma` | `prisma.*.{find*,create,update,upsert,delete}` | `db.read` / `db.write` |
 | `@aburi/effects-drizzle` | `db.select().from(...)` / `db.insert(...)` | `db.read` / `db.write` |
 | `@aburi/effects-trpc` | `trpc.*.{query,mutate,subscribe}`, the React Query hooks, and the TanStack integration's `queryOptions` / `infiniteQueryOptions` / `mutationOptions` / `subscriptionOptions` | `network.rpc` |
-| `@aburi/effects-axios` | `axios.{get,post,put,patch,delete}` | `network.http` |
+| `@aburi/effects-axios` | `axios.{get,post,put,patch,delete,head,options,request}`, `axios(config)`, the same on an instance `axios.create` makes, in the file or imported from another module, and NestJS's `HttpService` (§8.2) | `network.http` |
 | `@aburi/effects-fetch` | `fetch(...)`, the same through `globalThis`, `window`, `self` or `global`, `undici`'s `fetch` / `request`, and the `node-fetch` and `cross-fetch` default exports (§8.1) | `network.http` |
 | `@aburi/effects-bullmq` | `queue.add(...)` / worker | `queue.publish` / `queue.consume` |
 | `@aburi/effects-redis` | `client.{get,set,del}` | `x-redis:read` / `x-redis:write` (core `state.*` is in-process only, so Redis is expressed via plugin extension) |
@@ -312,7 +317,7 @@ Writing a drop-only plugin is also possible (`provides.effects: []` but declarin
 | `@aburi/effects-winston` | `winston.*` | same as above |
 | `@aburi/effects-otel` | `tracer.*` / `metrics.*` / `span.*` | same as above |
 
-Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle`, `effects-trpc` and `effects-fetch` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
+Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle`, `effects-trpc`, `effects-fetch` and `effects-axios` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
 
 ### 8.1 `effects-fetch`
 
@@ -325,10 +330,27 @@ Implementation details of each plugin live in their respective READMEs. Today `e
 
 `derivedBy` is `effects-plugin:fetch:<METHOD>:<url>`, so a reader sees what was asked of whom:
 
-- `<url>` is the first argument when it is a string literal, or a template's text with each substitution read as `*` (`` `/api/invoices/${id}` `` → `/api/invoices/*`), cut to 120 code points plus `...` as a rule's text is (ir-schema.md §8.2), and `*` for any other value.
+- `<url>` is the first argument when it is a string literal, or a template's text with each run of substitutions read as one `*` (`` `/api/invoices/${id}` `` → `/api/invoices/*`, `` `${base}${path}?page=${n}` `` → `*?page=*`), cut to 120 code points plus `...` as a rule's text is (ir-schema.md §8.2), and `*` for any other value.
 - `<METHOD>` is the init's `method` when it is a literal, upper-cased. Left unstated, it is `GET`, the method the Fetch API and `undici.request` default to, unless the first argument may be a `Request`, which carries a method of its own: it may for `fetch` when the URL is no literal. It is `*` where the source does not say it: a `method` that is not a literal, or an init that is not an object literal or holds a spread (lang-plugin.md §4.4).
 
 `Effect.target` stays the callee, `fetch` or `request` as the call spells it, because it is the string `calls[]` records for the call the effect replaces (ir-schema.md §10). The method and the URL therefore ride in `derivedBy`, which neither the `logic` fingerprint (fingerprint.md §4.1) nor the diff's effect delta (diff-algorithm.md §5.2) reads: an edit to the URL or the method alone moves `syntax` and reports as an edit outside what `logic` reads, as an edit to a Prisma call's `where` does, while a request added, removed or sent through another function is an effect added or removed. The IR and `aburi explain` carry them for a reader, and for the cross-language HTTP matching `multi-language-id.md` describes.
+
+### 8.2 `effects-axios`
+
+`effects-axios` classifies an axios request as `network.http`, `derivedBy` `effects-plugin:axios:<METHOD>:<url>` spelled as §8.1 spells fetch's. The receiver is placed by what the source says it is, never by its name:
+
+| receiver | read from |
+|---|---|
+| the default instance: `axios.get(…)`, `axios(…)`, `http.post(…)` after `import http from "axios"`, a namespace import or a `require`, which CommonJS makes the instance | the import that binds the leading name, through a workspace barrel's re-export too (`origins`) |
+| an instance `axios.create(…)` makes: `api.get(…)` beside `const api = axios.create(…)`, and `axios.create(…).get(…)` | `receiverCall` (lang-plugin.md LP20n9) |
+| the same, made in another module: `api.get(…)` beside `import { api } from "./lib/api"` | `ImportEdge.values` (§4.3), from the `valueCall` or the `valueType` the declaring module writes |
+| a receiver declared as `AxiosInstance`, `AxiosStatic` or `Axios`, or as `@nestjs/axios`'s `HttpService`: `this.http.get(…)` beside `constructor(private http: HttpService)` | `receiverType`, through the import that binds the type |
+
+A receiver the source types or initializes is decided by that alone, so `cache.get(…)` beside `const cache = makeCache()` is left alone in a file that imports axios. A name a scope inside the module declares (`localHead`) is no import's, and neither is one nothing declares.
+
+The methods are an instance's and `HttpService`'s: `get`, `delete`, `head` and `options` take `(url, config)` and send their own method; `post`, `put` and `patch`, and the `postForm`, `putForm` and `patchForm` that send a form, take `(url, data, config)`; `request(config)` and a call of the instance read the method and the URL from the config, `GET` where it names no method and `*` where it is not an object literal. A call of the instance whose first argument the source spells as a URL is `axios(url, config)`. `create`, `getUri` and the helpers (`isAxiosError`, `all`) are not requests. A call with more arguments than its method takes is `medium` (§5.4 item 4).
+
+The URL is the one the call spells. An instance's `baseURL` is not joined to it: the arguments of the call that made the instance reach the plugin nowhere (`receiverCall` and `valueCall` name the call alone), and a `baseURL` is usually read from the environment anyway. Two instances are told apart by their targets, `billing.get` and `crm.get`.
 
 ## 9. Pattern-Matching Implementation Examples
 

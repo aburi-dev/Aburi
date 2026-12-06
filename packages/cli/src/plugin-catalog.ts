@@ -30,6 +30,8 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["undici", "effects-fetch"],
   ["node-fetch", "effects-fetch"],
   ["cross-fetch", "effects-fetch"],
+  ["axios", "effects-axios"],
+  ["@nestjs/axios", "effects-axios"],
 ])
 
 export function pluginForDetectorId(

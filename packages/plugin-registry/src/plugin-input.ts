@@ -3,6 +3,8 @@ import {
   type Confidence,
   type ImportBinding,
   type ImportEdge,
+  type ImportedValue,
+  type PackageReference,
   PLUGIN_SCHEMA_URL,
 } from "@aburi/types"
 
@@ -297,6 +299,101 @@ export function receiverTypeFromMatchingModule(
   const bound = importBindingOf(imports, head, origin)
   if (bound === null) return false
   return matches(bound.edge.origins?.get(bound.imported) ?? bound.edge.source)
+}
+
+/**
+ * A name the file writes, read through the import of its leading name: the package, as the import
+ * or the re-exports it leads through name it (`ImportEdge.origins`), and the names that reach it
+ * from there, the import's own first: `["default", "create"]` for `axios.create` after
+ * `import axios from "axios"`, `["create"]` after `import * as axios from "axios"`.
+ */
+export interface PackagePath {
+  readonly source: string
+  readonly path: readonly string[]
+}
+
+/** `null` where no import binds the leading name. */
+export function packagePathOf(
+  imports: readonly ImportEdge[],
+  written: string,
+  origin: PluginInputOrigin,
+): PackagePath | null {
+  const [head = written, ...members] = written.split(".")
+  const bound = importBindingOf(imports, head, origin)
+  if (bound === null) return null
+  const source = bound.edge.origins?.get(bound.imported) ?? bound.edge.source
+  return { source, path: bound.imported === "*" ? members : [bound.imported, ...members] }
+}
+
+/** What `packagePathOf` reads, for a name another module writes (`ImportEdge.values`). */
+export function packagePathOfReference(reference: PackageReference): PackagePath {
+  const members = reference.written.split(".").slice(1)
+  return {
+    source: reference.source,
+    path: reference.imported === "*" ? members : [reference.imported, ...members],
+  }
+}
+
+/** What a call's receiver holds where a workspace module it is imported from declares it. */
+export interface ImportedReceiver {
+  readonly value: ImportedValue
+  /** The target's segments past the imported name: the members the call reads off the value. */
+  readonly members: readonly string[]
+}
+
+/**
+ * Read off `ImportEdge.values` for the name the call's leading name imports, or for a namespace
+ * import the member the target reads off it. `null` where the scan handed no value for it.
+ */
+export function importedReceiverOf(
+  imports: readonly ImportEdge[],
+  [head, ...members]: NonEmptySegments,
+  origin: PluginInputOrigin,
+): ImportedReceiver | null {
+  const bound = importBindingOf(imports, head, origin)
+  if (bound === null) return null
+  const [key, ...read] = bound.imported === "*" ? members : [bound.imported, ...members]
+  const value = key === undefined ? undefined : bound.edge.values?.get(key)
+  return value === undefined ? null : { value, members: read }
+}
+
+/** What a request's URL is read as where the source does not spell it, and what stands for a substitution. */
+export const UNSPELLED = "*"
+
+/** A rule's text is cut at the same length, and a data URL can be megabytes long. */
+const SPELLING_MAX_CODE_POINTS = 120
+
+/**
+ * An argument as the source spells it: a literal's value, or a template's text with each run of
+ * substitutions read as one `*`, cut to 120 code points plus `...`. `null` for any other argument.
+ */
+export function spelledArgument(
+  call: Pick<CallCandidate, "literalArgs" | "templateArgs">,
+  index: number,
+): string | null {
+  const literal = call.literalArgs[index] ?? null
+  if (literal !== null) return capSpelling(literal)
+  const pieces = call.templateArgs?.[index] ?? null
+  return pieces === null ? null : capSpelling(spelledTemplate(pieces))
+}
+
+function spelledTemplate([first = "", ...rest]: readonly string[]): string {
+  let text = first
+  let previous = first
+  for (const piece of rest) {
+    if (text.length === 0 || previous.length > 0) text += UNSPELLED
+    text += piece
+    previous = piece
+  }
+  return text
+}
+
+/** Text cut to 120 code points plus `...`, as `spelledArgument` cuts it. */
+export function capSpelling(text: string): string {
+  const points = Array.from(text)
+  return points.length > SPELLING_MAX_CODE_POINTS
+    ? `${points.slice(0, SPELLING_MAX_CODE_POINTS).join("")}...`
+    : text
 }
 
 export function identifierWords(name: string): string[] {

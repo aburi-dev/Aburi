@@ -52,3 +52,38 @@ describe("a variable names the type its value is declared with", () => {
     expect(await symbolOf(source, id)).not.toHaveProperty("valueType")
   })
 })
+
+describe("a variable names the call its value is the result of", () => {
+  it.each([
+    [
+      "a `const` holding a call's result",
+      'import axios from "axios"\nexport const api = axios.create({ baseURL: "/v1" })',
+      "ts:src/a.ts#api",
+      { target: "axios.create", line: 2 },
+    ],
+    [
+      "a chained call, as its target spells it",
+      "const repo = source.manager.getRepository(User)",
+      "ts:src/a.ts#repo",
+      { target: "source.manager.getRepository", line: 1 },
+    ],
+    [
+      "a namespace's `const`",
+      "export namespace N {\n  export const api = create()\n}",
+      "ts:src/a.ts#N.api",
+      { target: "create", line: 2 },
+    ],
+  ])("for %s", async (_label, source, id, valueCall) => {
+    expect((await symbolOf(source, id)).valueCall).toEqual(valueCall)
+  })
+
+  it.each([
+    ["an annotated `const`", "export const api: Api = make()"],
+    ["a `let`", "export let api = make()"],
+    ["an awaited call", "export const api = await make()"],
+    ["a construction", "export const api = new Api()"],
+    ["a name", "export const api = make"],
+  ])("is absent for %s", async (_label, source) => {
+    expect(await symbolOf(source, "ts:src/a.ts#api")).not.toHaveProperty("valueCall")
+  })
+})

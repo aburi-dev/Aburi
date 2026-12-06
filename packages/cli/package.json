@@ -57,6 +57,7 @@
     "import-meta-resolve": "^4.2.0"
   },
   "devDependencies": {
+    "@aburi/effects-axios": "workspace:*",
     "@aburi/effects-drizzle": "workspace:*",
     "@aburi/effects-fetch": "workspace:*",
     "@aburi/effects-nest": "workspace:*",

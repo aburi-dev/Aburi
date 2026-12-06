@@ -38,16 +38,20 @@ interface Seen {
 async function scanModules(
   modules: StubModules,
   language: LanguagePlugin = moduleLanguage({ aliases: ALIASES }),
+  readsImportedValues = true,
 ): Promise<Seen> {
   await writeModules(workspace, modules)
   const seen: Seen = { imports: new Map(), asked: new Map(), frameworkImports: new Map() }
-  const effects = stubEffectsPlugin("effects-stub", (call, ctx) => {
-    seen.imports.set(ctx.file.path, ctx.file.imports)
-    const asked = seen.asked.get(ctx.file.path) ?? []
-    asked.push(call.target)
-    seen.asked.set(ctx.file.path, asked)
-    return null
-  })
+  const effects = {
+    ...stubEffectsPlugin("effects-stub", (call, ctx) => {
+      seen.imports.set(ctx.file.path, ctx.file.imports)
+      const asked = seen.asked.get(ctx.file.path) ?? []
+      asked.push(call.target)
+      seen.asked.set(ctx.file.path, asked)
+      return null
+    }),
+    readsImportedValues,
+  }
   const framework = stubFrameworkPlugin("framework-stub", {
     classifySymbol: (_symbol, ctx) => {
       seen.frameworkImports.set(ctx.file.path, ctx.imports)
@@ -474,5 +478,160 @@ describe("scan — a module the chain reaches, read for its edges and its declar
     const recorder = newRecorder()
     await scanModules(modules, moduleLanguage({ aliases: ALIASES, recorder }))
     expect(recorder.parsed.filter((path) => path === module)).toHaveLength(2)
+  })
+})
+
+describe("scan — what an imported name holds, as an effect plugin reads it", () => {
+  const throughApi = makeCall({ target: "api.get", importedReceiver: true })
+
+  function valuesOf(edges: readonly ImportEdge[] | undefined): [string, object | null][] {
+    return (edges ?? []).map((edge) => [
+      edge.source,
+      edge.values === undefined ? null : Object.fromEntries(edge.values),
+    ])
+  }
+
+  it.each<[string, StubModules, [string, object | null][]]>([
+    [
+      "the call a module holds the name in, through its default import of a package",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http")],
+          values: [{ name: "api", call: "http.create" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          {
+            api: { call: { written: "http.create", source: "@vendor/http", imported: "default" } },
+          },
+        ],
+      ],
+    ],
+    [
+      "the type a module declares the name with, and a namespace import of the package",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [importEdge({ source: "@vendor/http", symbols: "*", namespaceBinding: "h" })],
+          values: [{ name: "api", type: "h.Client" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          { api: { type: { written: "h.Client", source: "@vendor/http", imported: "*" } } },
+        ],
+      ],
+    ],
+    [
+      "a barrel's re-export, through to the module that declares the name",
+      {
+        [CONSUMER]: { imports: [named("./index.stub", "api")], calls: [throughApi] },
+        "src/index.stub": { imports: [reexportEdge("./api.stub", "api")] },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "Client")],
+          values: [{ name: "api", type: "Client" }],
+        },
+      },
+      [
+        [
+          "./index.stub",
+          { api: { type: { written: "Client", source: "@vendor/http", imported: "Client" } } },
+        ],
+      ],
+    ],
+    [
+      "the package a workspace module re-exports the call's name from, under the name it exports",
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [named("./vendor.stub", "http")],
+          values: [{ name: "api", call: "http.create" }],
+        },
+        "src/vendor.stub": { imports: [reexportEdge("@vendor/http", "default as http")] },
+      },
+      [
+        [
+          "./api.stub",
+          {
+            api: { call: { written: "http.create", source: "@vendor/http", imported: "default" } },
+          },
+        ],
+      ],
+    ],
+    [
+      "a member read off a namespace import, under the member's name",
+      {
+        [CONSUMER]: {
+          imports: [importEdge({ source: "./api.stub", symbols: "*", namespaceBinding: "lib" })],
+          calls: [makeCall({ target: "lib.api.get", importedReceiver: true })],
+        },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http")],
+          values: [{ name: "api", call: "http.create" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          {
+            api: { call: { written: "http.create", source: "@vendor/http", imported: "default" } },
+          },
+        ],
+      ],
+    ],
+    [
+      "nothing for a call the module makes of its own function, or of another workspace module's",
+      {
+        [CONSUMER]: {
+          imports: [named("./api.stub", "api", "db")],
+          calls: [throughApi, makeCall({ target: "db.query", importedReceiver: true })],
+        },
+        "src/api.stub": {
+          imports: [named("./make.stub", "makeDb")],
+          values: [
+            { name: "api", call: "createApi" },
+            { name: "db", call: "makeDb" },
+          ],
+        },
+        "src/make.stub": { exports: ["makeDb"] },
+      },
+      [["./api.stub", null]],
+    ],
+    [
+      "nothing for a call that reads no member of the import",
+      {
+        [CONSUMER]: {
+          imports: [named("./api.stub", "api")],
+          calls: [makeCall({ target: "api" }), makeCall({ target: "api.get" })],
+        },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http")],
+          values: [{ name: "api", call: "http.create" }],
+        },
+      },
+      [["./api.stub", null]],
+    ],
+  ])("reads %s", async (_case, modules, expected) => {
+    const seen = await scanModules(modules)
+    expect(valuesOf(seen.imports.get(CONSUMER))).toEqual(expected)
+  })
+
+  it("reads nothing where no loaded plugin reads it", async () => {
+    const seen = await scanModules(
+      {
+        [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http")],
+          values: [{ name: "api", call: "http.create" }],
+        },
+      },
+      moduleLanguage({ aliases: ALIASES }),
+      false,
+    )
+    expect(valuesOf(seen.imports.get(CONSUMER))).toEqual([["./api.stub", null]])
   })
 })

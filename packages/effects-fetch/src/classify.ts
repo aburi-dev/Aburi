@@ -26,12 +26,14 @@ export function classifyFetchCall(
 }
 
 function fetchFunctionOf(
-  call: Pick<CallCandidate, "unboundHead">,
+  call: Pick<CallCandidate, "unboundHead" | "localHead">,
   [head, ...members]: readonly [string, ...string[]],
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): FetchFunction | null {
   if (call.unboundHead === true) return isGlobalFetch(head, members) ? "fetch" : null
+  // A scope inside the module that declares the name hides the import.
+  if (call.localHead === true) return null
   const bound = importBindingOf(imports, head, origin)
   if (bound === null) return null
   const namespace = bound.imported === "*"

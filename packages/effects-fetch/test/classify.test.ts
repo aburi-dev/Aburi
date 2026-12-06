@@ -59,6 +59,11 @@ describe("classifyFetchCall — which calls are fetch", () => {
 
   it.each<[string, CallCandidate, ImportEdge[]]>([
     ["a fetch a scope declares", makeCall({ target: "fetch", localHead: true }), []],
+    [
+      "a parameter named like undici's fetch the module imports",
+      makeCall({ target: "fetch", localHead: true }),
+      [importEdge({ source: "undici", symbols: ["fetch"] })],
+    ],
     ["a fetch the module declares", makeCall({ target: "fetch" }), []],
     [
       "a member named fetch of anything else",

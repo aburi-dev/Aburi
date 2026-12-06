@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises"
+import { AXIOS_MODULES_LIST } from "@aburi/effects-axios"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_EXPORTS } from "@aburi/effects-fetch"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
@@ -75,6 +76,8 @@ describe("aburi init — the plugins it writes", () => {
     ["undici", "effects-fetch"],
     ["node-fetch", "effects-fetch"],
     ["cross-fetch", "effects-fetch"],
+    ["axios", "effects-axios"],
+    ["@nestjs/axios", "effects-axios"],
   ])("writes the effects plugin for a dependency on %s, %s", async (dependency, plugin) => {
     const { report, config } = await initWithDependencies({ [dependency]: "^1.0.0" })
 
@@ -178,6 +181,7 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-nest", [...NEST_EMITTER_MODULES_LIST, NEST_CQRS_MODULE]],
     ["effects-trpc", TRPC_CLIENT_MODULES_LIST],
     ["effects-fetch", [...FETCH_CLIENT_EXPORTS.keys()]],
+    ["effects-axios", AXIOS_MODULES_LIST],
   ])("hold every package %s's import gate opens on", (plugin, modules) => {
     expect(modules.map((name) => [name, DEPENDENCY_TO_EFFECTS_PLUGIN.get(name)])).toEqual(
       modules.map((name) => [name, plugin]),

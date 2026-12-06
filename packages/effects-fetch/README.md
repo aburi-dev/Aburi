@@ -22,9 +22,9 @@ workspace module that re-exports it.
 ## Method and URL
 
 - `<url>` is the first argument when it is a string literal, or a template's
-  text with each substitution read as `*`: `` fetch(`/api/invoices/${id}`) ``
-  records `/api/invoices/*`. It is cut to 120 code points plus `...`, and is `*`
-  for any other value.
+  text with each run of substitutions read as one `*`:
+  `` fetch(`/api/invoices/${id}`) `` records `/api/invoices/*`. It is cut to 120
+  code points plus `...`, and is `*` for any other value.
 - `<METHOD>` is the init's `method` when it is a literal, upper-cased:
   `{ method: "post" }` records `POST`. Left unstated it is `GET`, the default of
   the Fetch API and of `undici.request`, except for a `fetch` whose first
@@ -57,8 +57,8 @@ carries `network.http` `[propagated from post]`, with the wrapper's own
   effect added or removed.
 - **`new Request(…)` is not a request.** It builds one without sending it, and
   the `fetch(request)` that sends it records the method as `*`.
-- **Other HTTP clients** — `axios`, `ky`, `got`, `superagent` — have their own
-  surfaces and are not read here.
+- **Other HTTP clients** have their own surfaces: `axios` is read by
+  `@aburi/effects-axios`, and `ky`, `got` and `superagent` are not read.
 
 ## Install
 

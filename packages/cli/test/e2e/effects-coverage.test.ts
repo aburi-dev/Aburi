@@ -69,6 +69,8 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "PaymentsClient.charge: network.rpc `client.payments.charge.mutate` (L12) [effects-trpc] high effects-plugin:trpc:mutation:payments.charge",
       "PaymentsClient.refund: network.rpc `client.payments.refund.mutate` (L16) [effects-trpc] high effects-plugin:trpc:mutation:payments.refund",
       "PaymentsClient.status: network.rpc `client.payments.status.query` (L20) [effects-trpc] high effects-plugin:trpc:query:payments.status",
+      "ShippingClient.quote: network.http `this.http.post` (L11) [effects-axios] high effects-plugin:axios:POST:https://rates.example.com/quotes",
+      "ShippingClient.track: network.http `carrier.get` (L15) [effects-axios] high effects-plugin:axios:GET:/shipments/*",
     ])
   })
 })
@@ -103,6 +105,7 @@ describe("aburi diff — one edited call per effects plugin", () => {
       'const { statusCode } = await request("https://hooks.example.com/health", { method: "HEAD" })',
       'const { status: statusCode } = await fetch("https://hooks.example.com/health", { method: "HEAD" })',
     )
+    await rewrite("src/shipping/shipping.client.ts", "carrier.get(", "carrier.delete(")
     await rewrite(
       "src/audit/audit.retention.ts",
       "gateway.select().from(auditLog)",
@@ -138,6 +141,10 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "PaymentsClient.status": [
         "- network.rpc client.payments.status.query  base L20 [effects-trpc]",
         "+ network.rpc client.payments.lookup.query  L20 [effects-trpc]",
+      ],
+      "ShippingClient.track": [
+        "- network.http carrier.get  base L15 [effects-axios]",
+        "+ network.http carrier.delete  L15 [effects-axios]",
       ],
       expiredEntries: [
         "- db.read gateway.select  base L6 [effects-drizzle] ⚠ medium",
