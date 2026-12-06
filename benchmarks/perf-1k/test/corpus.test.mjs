@@ -16,11 +16,19 @@ function roleOf(path) {
   return "plain"
 }
 
-function leaves(node) {
-  if (node.childCount === 0) return 1
-  let total = 0
-  for (const child of node.children) total += leaves(child)
-  return total
+// A cursor visits each node without allocating one for it, as `children` does.
+function leaves(tree) {
+  const cursor = tree.walk()
+  let count = 0
+  try {
+    for (;;) {
+      if (cursor.gotoFirstChild()) continue
+      count++
+      while (!cursor.gotoNextSibling()) if (!cursor.gotoParent()) return count
+    }
+  } finally {
+    cursor.delete()
+  }
 }
 
 function median(values) {
@@ -68,12 +76,14 @@ describe("the reference corpus", () => {
     expect(() => generateCorpus({ files: 79 })).toThrow(/at least 80/)
   })
 
-  it("parses clean, at about 800 tokens a file", async () => {
+  // Parsing all 1,200 files takes a few seconds alone, and several times the default budget on a
+  // CI runner that runs every package's suite at once.
+  it("parses clean, at about 800 tokens a file", { timeout: 180_000 }, async () => {
     let tokens = 0
     for (const file of sources) {
       const { tree, errors } = await parseTypescriptFile(file)
       expect(errors, file.path).toEqual([])
-      tokens += leaves(tree.rootNode)
+      tokens += leaves(tree)
       tree.delete()
     }
     expect(Math.abs(tokens / sources.length - 800)).toBeLessThan(40)
