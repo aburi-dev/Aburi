@@ -5,6 +5,7 @@ import {
   comparedFields,
   countRecoverableParseErrors,
   growthOverBaseline,
+  overRssBudget,
   parseArgs,
   previousResultFor,
   readSweep,
@@ -108,6 +109,17 @@ describe("summariseScans", () => {
     expect(summary.deterministic).toBe(false)
   })
 
+  it("keeps the highest peak RSS beside the median one", () => {
+    const summary = summariseScans(
+      [700_000, 900_000, 760_000].map((maxRssKb) => run({ measurement: { maxRssKb } })),
+    )
+    expect(summary).toMatchObject({
+      peakRssKb: 900_000,
+      peakRssKbMedian: 760_000,
+      peakRssKbSamples: [700_000, 900_000, 760_000],
+    })
+  })
+
   it("leaves determinism unmeasured when a single run compared nothing", () => {
     expect(summariseScans([run()]).deterministic).toBeNull()
     expect(summariseScans([run(), run()]).deterministic).toBe(true)
@@ -190,6 +202,14 @@ describe("parseArgs", () => {
       baseline: resolve("prev"),
       previous: resolve("results/prev.json"),
     })
+  })
+
+  it("takes a peak RSS budget with or without a baseline", () => {
+    expect(parseArgs(["--fail-over-rss", "2048"]).failOverRss).toBe(2048)
+    expect(parseArgs([]).failOverRss).toBeNull()
+    expect(() => parseArgs(["--fail-over-rss", "2GiB"])).toThrow(
+      /--fail-over-rss needs a whole number of at least 1/,
+    )
   })
 
   it("takes a growth limit only beside a baseline to grow from", () => {
@@ -454,8 +474,11 @@ describe("testFileCalls", () => {
 describe("growthOverBaseline", () => {
   const grown = (scan, baseline) =>
     measured("zod", {
-      scan: { wallMsMedian: 1200, peakRssKb: 120_000, ...scan },
-      baseline: { scan: { wallMsMedian: 1000, peakRssKb: 120_000, ...baseline }, reproduced: null },
+      scan: { wallMsMedian: 1200, peakRssKbMedian: 120_000, ...scan },
+      baseline: {
+        scan: { wallMsMedian: 1000, peakRssKbMedian: 120_000, ...baseline },
+        reproduced: null,
+      },
     })
 
   it.each([
@@ -467,9 +490,14 @@ describe("growthOverBaseline", () => {
       ["`zod`: scan wall time 1.00 s → 1.20 s (+20%, over 20%)"],
     ],
     [
-      "a scan that took more memory by more than the limit",
-      grown({ peakRssKb: 307_200 }, { peakRssKb: 204_800 }),
+      "a scan whose median peak RSS grew by more than the limit",
+      grown({ peakRssKbMedian: 307_200 }, { peakRssKbMedian: 204_800 }),
       ["`zod`: scan peak RSS 200 MiB → 300 MiB (+50%, over 20%)"],
+    ],
+    [
+      "nothing for one run's peak RSS over the limit, the median within it",
+      grown({ peakRssKb: 307_200, peakRssKbMedian: 215_040 }, { peakRssKbMedian: 204_800 }),
+      [],
     ],
     [
       "a repository this build could not scan",
@@ -484,6 +512,76 @@ describe("growthOverBaseline", () => {
     ["a repository with no baseline", measured("zod"), ["`zod`: not compared, no baseline"]],
   ])("fails %s", (_, result, faults) => {
     expect(growthOverBaseline([result], 20)).toEqual(faults)
+  })
+})
+
+describe("overRssBudget", () => {
+  const peaking = (scanKb, diffKb) =>
+    measured("cal-com", {
+      scan: { wallMsMedian: 1000, peakRssKb: scanKb },
+      diff: { wallMs: 2000, peakRssKb: diffKb, exitCode: 0 },
+    })
+
+  it.each([
+    ["a scan and a diff within the budget", peaking(1_048_576, 2_097_152), []],
+    [
+      "a scan over the budget, whatever its baseline did",
+      { ...peaking(2_150_400, 1_048_576), baseline: { scan: { peakRssKbMedian: 2_150_400 } } },
+      ["`cal-com`: scan peak RSS 2100 MiB, over 2048 MiB"],
+    ],
+    [
+      "a diff over the budget, even one that did not finish",
+      measured("cal-com", { diff: { wallMs: null, peakRssKb: 2_150_400, exitCode: 134 } }),
+      ["`cal-com`: diff peak RSS 2100 MiB, over 2048 MiB"],
+    ],
+    ["nothing for a repository this build could not scan", { id: "zod", failed: "scan" }, []],
+  ])("fails %s", (_, result, faults) => {
+    expect(overRssBudget([result], 2048)).toEqual(faults)
+  })
+})
+
+describe("renderReport — the peak RSS budget", () => {
+  function budget(...results) {
+    const report = sweep({}, ...results)
+    const text = renderReport({ ...report, options: { ...report.options, failOverRss: 2048 } })
+    return text.slice(text.indexOf("## Peak RSS budget")).trimEnd().split("\n")
+  }
+
+  it("says nothing peaked over the budget", () => {
+    expect(budget(measured("zod"))).toEqual([
+      "## Peak RSS budget (2048 MiB)",
+      "",
+      "No scan or diff peaked over 2048 MiB.",
+    ])
+  })
+
+  it("lists each scan and diff that did", () => {
+    const heavy = measured("cal-com", {
+      diff: { wallMs: 2000, peakRssKb: 2_150_400, exitCode: 0 },
+    })
+    expect(budget(measured("zod"), heavy)).toEqual([
+      "## Peak RSS budget (2048 MiB)",
+      "",
+      "The sweep fails `--fail-over-rss`:",
+      "",
+      "- `cal-com`: diff peak RSS 2100 MiB, over 2048 MiB",
+    ])
+  })
+
+  it("leaves the section out of a sweep given no budget", () => {
+    expect(renderReport(sweep({}, measured("zod")))).not.toContain("Peak RSS budget")
+  })
+})
+
+describe("renderReport — the runner", () => {
+  it.each([
+    [{}, "4× CPU-B ·"],
+    [{ threadsPerCore: 2 }, "4× CPU-B (2 threads per core) ·"],
+    [{ threadsPerCore: 1 }, "4× CPU-B (1 thread per core) ·"],
+  ])("names its processors, and how many share a core where it was read (%o)", (topology, says) => {
+    const report = sweep({}, measured("zod"))
+    const text = renderReport({ ...report, environment: { ...report.environment, ...topology } })
+    expect(text.split("\n")[2]).toContain(says)
   })
 })
 
@@ -700,7 +798,7 @@ describe("renderReport — the growth limit", () => {
   }
 
   const baseline = (wallMsMedian) => ({
-    scan: { wallMsMedian, peakRssKb: 120_000 },
+    scan: { wallMsMedian, peakRssKbMedian: 120_000 },
     reproduced: null,
   })
 
@@ -708,7 +806,7 @@ describe("renderReport — the growth limit", () => {
     expect(growth(measured("zod", { baseline: baseline(2390) }))).toEqual([
       "## Growth limit (20%)",
       "",
-      "No scan took more than 20% more wall time or peak RSS than the baseline on this runner.",
+      "No scan's median wall time or median peak RSS was more than 20% over the baseline's on this runner.",
     ])
   })
 
