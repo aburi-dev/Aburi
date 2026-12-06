@@ -63,6 +63,7 @@
     "@aburi/effects-nest": "workspace:*",
     "@aburi/effects-prisma": "workspace:*",
     "@aburi/effects-trpc": "workspace:*",
+    "@aburi/effects-typeorm": "workspace:*",
     "@aburi/framework-express": "workspace:*",
     "@aburi/framework-nestjs": "workspace:*",
     "@aburi/framework-next": "workspace:*",

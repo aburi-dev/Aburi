@@ -53,6 +53,10 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "AuditRepository.history: db.read `this.db.select` (L18) [effects-drizzle] high effects-plugin:drizzle:read",
       "AuditRepository.record: db.write `this.db.insert` (L14) [effects-drizzle] high effects-plugin:drizzle:write",
       "expiredEntries: db.read `gateway.select` (L6) [effects-drizzle] medium effects-plugin:drizzle:read",
+      "InventoryService.available: db.read `this.items.findOneBy` (L14) [effects-typeorm] high effects-plugin:typeorm:read",
+      "InventoryService.lowStock: db.read `query.getMany` (L25) [effects-typeorm] high effects-plugin:typeorm:read",
+      "InventoryService.reserve: db.transaction `this.dataSource.transaction` (L18) [effects-typeorm] high effects-plugin:typeorm:tx",
+      "InventoryService.reserve: db.write `manager.decrement` (L19) [effects-typeorm] high effects-plugin:typeorm:write",
       "OrderWebhook.notify: network.http `fetch` (L7) [effects-fetch] high effects-plugin:fetch:POST:https://hooks.example.com/orders/*",
       "OrderWebhook.reachable: network.http `request` (L14) [effects-fetch] high effects-plugin:fetch:HEAD:https://hooks.example.com/health",
       "OrdersService.cancel: db.read `prisma.order.findUniqueOrThrow` (L37) [effects-prisma] high effects-plugin:prisma:read",
@@ -107,6 +111,11 @@ describe("aburi diff — one edited call per effects plugin", () => {
     )
     await rewrite("src/shipping/shipping.client.ts", "carrier.get(", "carrier.delete(")
     await rewrite(
+      "src/inventory/inventory.service.ts",
+      "this.items.findOneBy({ sku })",
+      "this.items.exists({ where: { sku } })",
+    )
+    await rewrite(
       "src/audit/audit.retention.ts",
       "gateway.select().from(auditLog)",
       "gateway.delete(auditLog)",
@@ -128,6 +137,10 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "AuditRepository.forget": [
         "- db.write this.db.delete  base L22 [effects-drizzle]",
         "+ db.write this.db.update  L22 [effects-drizzle]",
+      ],
+      "InventoryService.available": [
+        "- db.read this.items.findOneBy  base L14 [effects-typeorm]",
+        "+ db.read this.items.exists  L14 [effects-typeorm]",
       ],
       "OrderWebhook.reachable": [
         "- network.http request  base L14 [effects-fetch]",

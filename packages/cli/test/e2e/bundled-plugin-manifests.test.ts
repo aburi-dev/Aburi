@@ -19,6 +19,7 @@ const BUNDLED_EFFECTS = [
   "effects-nest",
   "effects-prisma",
   "effects-trpc",
+  "effects-typeorm",
 ]
 
 const BUNDLED = [

@@ -631,6 +631,11 @@ Contracts:
   `spelledMember(call, index, name)` spell an argument, or a member of an object
   literal argument, as the source writes it, each run of a template's
   substitutions one `UNSPELLED` (`*`), cut by `capSpelling` to 120 code points.
+  A plugin whose shapes overlap an ORM's reads that ORM's vocabulary from the
+  same module rather than copying it, so the two cannot drift apart:
+  `namesPrismaClient` for Prisma's client names, and for TypeORM
+  `declaredByTypeorm` (a receiver its classes declare), `namedForTypeorm` (one
+  `effects-typeorm` places by name) and `typeormRoleNamed`.
 
   Import the dedicated `/plugin-input` subpath rather than the package root,
   which would pull the manifest validator and its schema compilation into your
