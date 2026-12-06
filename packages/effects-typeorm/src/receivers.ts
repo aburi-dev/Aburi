@@ -1,5 +1,3 @@
-import { identifierMentions, identifierWords } from "@aburi/plugin-registry/plugin-input"
-
 /**
  * What a receiver is to TypeORM: an `entity` is an instance of a class that extends `BaseEntity`.
  * A query builder is told by what it builds: `select` reads, `write` inserts, updates, deletes or
@@ -13,14 +11,11 @@ export type TypeormRole =
   | "entity"
   | QueryBuilderRole
 
-export type QueryBuilderRole = "select" | "write" | "relation" | "query"
+const QUERY_BUILDER_ROLES_LIST = ["select", "write", "relation", "query"] as const
 
-const QUERY_BUILDER_ROLES: ReadonlySet<TypeormRole> = new Set<QueryBuilderRole>([
-  "select",
-  "write",
-  "relation",
-  "query",
-])
+export type QueryBuilderRole = (typeof QUERY_BUILDER_ROLES_LIST)[number]
+
+const QUERY_BUILDER_ROLES: ReadonlySet<TypeormRole> = new Set(QUERY_BUILDER_ROLES_LIST)
 
 export function isQueryBuilderRole(role: TypeormRole): role is QueryBuilderRole {
   return QUERY_BUILDER_ROLES.has(role)
@@ -131,6 +126,81 @@ const WRITING_BUILDERS: ReadonlySet<string> = new Set([
 
 const RELATION_BUILDER = "relation"
 
+/** The calls a builder gives itself, or the builder it turns into, back from. */
+const BUILDER_CHAIN_METHODS: ReadonlySet<string> = new Set([
+  ...WRITING_BUILDERS,
+  RELATION_BUILDER,
+  "of",
+  "select",
+  "addSelect",
+  "from",
+  "addFrom",
+  "into",
+  "values",
+  "set",
+  "where",
+  "andWhere",
+  "orWhere",
+  "whereExists",
+  "andWhereExists",
+  "orWhereExists",
+  "whereInIds",
+  "andWhereInIds",
+  "orWhereInIds",
+  "whereEntity",
+  "andWhereEntity",
+  "orWhereEntity",
+  "having",
+  "andHaving",
+  "orHaving",
+  "groupBy",
+  "addGroupBy",
+  "orderBy",
+  "addOrderBy",
+  "limit",
+  "offset",
+  "take",
+  "skip",
+  "innerJoin",
+  "leftJoin",
+  "innerJoinAndSelect",
+  "leftJoinAndSelect",
+  "innerJoinAndMapOne",
+  "innerJoinAndMapMany",
+  "leftJoinAndMapOne",
+  "leftJoinAndMapMany",
+  "loadRelationIdAndMap",
+  "loadRelationCountAndMap",
+  "loadAllRelationIds",
+  "setParameter",
+  "setParameters",
+  "setLock",
+  "setOnLocked",
+  "setFindOptions",
+  "setQueryRunner",
+  "withDeleted",
+  "cache",
+  "distinct",
+  "distinctOn",
+  "useIndex",
+  "maxExecutionTime",
+  "comment",
+  "returning",
+  "output",
+  "orIgnore",
+  "orUpdate",
+  "updateEntity",
+  "callListeners",
+  "useTransaction",
+  "addCommonTableExpression",
+  "printSql",
+])
+
+/** Whether every call of a chain is one a builder gives a builder back from. */
+export function isBuilderChain(chain: readonly string[]): boolean {
+  return chain.every((segment) => BUILDER_CHAIN_METHODS.has(segment))
+}
+
 /**
  * The role of a name `typeorm` exports, past the import's own name: `["Repository"]` after a named
  * import, `["default", "Repository"]` through CommonJS's module object.
@@ -148,6 +218,30 @@ export function builderRoleOf(chain: readonly string[]): QueryBuilderRole {
 }
 
 /**
+ * What the calls written on a builder its name places build: a write or a relation where one of
+ * them says so, and otherwise any query, since the builder may already be one.
+ */
+export function continuedBuilderRole(chain: readonly string[]): QueryBuilderRole {
+  const built = builderRoleOf(chain)
+  return built === "select" ? "query" : built
+}
+
+/**
+ * What a chain of calls that starts at a name `typeorm` exports gives back, past the import's own
+ * name: `createQueryBuilder`'s builder, the exported function's or class's own role, or what the
+ * calls written on what it gives back produce (`getConnection().createQueryRunner()`).
+ */
+export function exportedChainRole(path: readonly string[]): TypeormRole | null {
+  const [name, ...chain] = path[0] === "default" && path.length > 1 ? path.slice(1) : path
+  if (name === undefined) return null
+  if (name === CREATE_QUERY_BUILDER) return builderRoleOf(chain)
+  const exported = exportedRole([name])
+  const calls = withoutExtends(chain, 0)
+  if (exported === null || calls.length === 0) return exported
+  return producedRole([name, ...calls])
+}
+
+/**
  * What the call a receiver is the result of gives back, read off its target: a builder's chain, or
  * a method that gives back a receiver, `extend` passing on what it extends. `null` for a call of a
  * plain name, which only its import can place.
@@ -155,43 +249,14 @@ export function builderRoleOf(chain: readonly string[]): QueryBuilderRole {
 export function producedRole(segments: readonly string[]): TypeormRole | null {
   const builder = segments.lastIndexOf(CREATE_QUERY_BUILDER)
   if (builder > 0) return builderRoleOf(segments.slice(builder + 1))
-  let end = segments.length
-  while (end > 2 && segments[end - 1] === EXTEND) end--
-  const method = end > 1 ? segments[end - 1] : undefined
+  const calls = withoutExtends(segments, 2)
+  const method = calls.length > 1 ? calls.at(-1) : undefined
   return method === undefined ? null : (PRODUCING_METHODS.get(method) ?? null)
 }
 
-/**
- * The role the names TypeORM's and NestJS's documentation give each receiver say: `usersRepository`
- * and `repo`, `manager`, `entityManager` and `em`, `dataSource` and `AppDataSource`, `queryRunner`,
- * `queryBuilder` and `qb`. `tx` and `trx` are Prisma's and Drizzle's names for their own.
- */
-export function namedRole(segment: string): TypeormRole | null {
-  if (segment === "em") return "manager"
-  if (segment === "qb") return "query"
-  const words = identifierWords(segment)
-  const last = words.at(-1)
-  const before = words.at(-2)
-  if (last === "repository" || last === "repo") return "repository"
-  if (last === "manager" && (before === undefined || before === "entity" || before === "mongo")) {
-    return "manager"
-  }
-  if (last === "source" && before === "data") return "dataSource"
-  if (last === "runner" && before === "query") return "queryRunner"
-  if (last === "builder" && before === "query") return "query"
-  return null
-}
-
-/** Prisma's client words: a name in front of one is a Prisma model's, `prisma.manager.update(…)`. */
-const PRISMA_CLIENT_WORDS: ReadonlySet<string> = new Set([
-  "prisma",
-  "db",
-  "database",
-  "orm",
-  "tx",
-  "trx",
-])
-
-export function namesPrismaClient(segment: string): boolean {
-  return identifierMentions(segment, PRISMA_CLIENT_WORDS)
+// The segments before the `extend` calls that end them, `kept` of them at least.
+function withoutExtends(segments: readonly string[], kept: number): readonly string[] {
+  let end = segments.length
+  while (end > kept && segments[end - 1] === EXTEND) end--
+  return segments.slice(0, end)
 }

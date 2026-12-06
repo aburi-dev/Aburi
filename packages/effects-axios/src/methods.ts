@@ -31,10 +31,10 @@ export const REQUEST_METHODS: ReadonlyMap<string, RequestShape> = new Map([
 ])
 
 /**
- * `axios(url, config)` and `axios(config)`, told apart by what the first argument is: a URL the
- * source spells, an object literal, or neither, which may be a config naming any method.
+ * `axios(url, config)` and `axios(config)`, told apart by the first argument: a URL, an object
+ * literal, or a value the source does not spell, which may be a config naming any method.
  */
 export function callShape(first: "url" | "config" | "unread"): RequestShape {
   if (first === "url") return { method: null, url: 0, config: 1, maxArguments: 2 }
-  return { method: first === "config" ? null : UNSPELLED, url: null, config: 0, maxArguments: 2 }
+  return { method: first === "config" ? null : UNSPELLED, url: null, config: 0, maxArguments: 1 }
 }

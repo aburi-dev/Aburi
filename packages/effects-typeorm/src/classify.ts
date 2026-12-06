@@ -3,11 +3,14 @@ import {
   type ImportedReceiver,
   importedReceiverOf,
   importGate,
+  isTypeormModule,
   type NonEmptySegments,
   type PackagePath,
   type PluginInputOrigin,
   packagePathOf,
   packagePathOfReference,
+  typeormReceiverNamed,
+  typeormRoleNamed,
 } from "@aburi/plugin-registry/plugin-input"
 import type {
   CallCandidate,
@@ -18,7 +21,6 @@ import type {
   PackageReference,
 } from "@aburi/types"
 import { EFFECTS_TYPEORM_DERIVED_BY_PREFIX, EFFECTS_TYPEORM_PLUGIN_NAME } from "./constants"
-import { isTypeormModule } from "./imports"
 import {
   DATA_SOURCE_METHODS,
   type DatabaseEffect,
@@ -32,13 +34,12 @@ import {
   REPOSITORY_METHODS,
 } from "./methods"
 import {
-  builderRoleOf,
-  CREATE_QUERY_BUILDER,
+  continuedBuilderRole,
+  exportedChainRole,
   exportedRole,
+  isBuilderChain,
   isQueryBuilderRole,
   memberRole,
-  namedRole,
-  namesPrismaClient,
   producedRole,
   type TypeormRole,
 } from "./receivers"
@@ -109,8 +110,9 @@ function methodsOf(role: TypeormRole): ReadonlyMap<string, MethodEffect> {
 }
 
 // What the source declares the receiver to be decides alone: its type, or what an imported name
-// holds. A call it is the result of places it where TypeORM makes it, and its name where nothing
-// else does: a workspace method that gives back a builder says nothing either way.
+// holds. The call it is the result of places it where that is TypeORM's or a method's name says
+// what it gives back, and its name where nothing else does: a workspace method that gives back a
+// builder says nothing either way.
 function placementOf(
   call: CallCandidate,
   segments: NonEmptySegments,
@@ -132,13 +134,20 @@ function placementOf(
     const imported = importedReceiverOf(imports, segments, origin)
     if (imported !== null) return heldPlacement(imported)
   }
-  const receiver = segments.at(-2)
-  const role = receiver === undefined ? null : namedRole(receiver)
-  if (role === null) return null
-  // `prisma.manager.update(…)` writes to a Prisma model named after a table.
-  const inFront = segments.at(-3)
-  if (inFront !== undefined && namesPrismaClient(inFront)) return null
-  return { role, byName: true }
+  const named = typeormReceiverNamed(segments)
+  if (named !== null) return { role: named, byName: true }
+  const chain = chainOnNamedBuilder(segments)
+  return chain === null ? null : { role: continuedBuilderRole(chain), byName: true }
+}
+
+// `qb.update().set(…).execute()` after `const qb = repo.createQueryBuilder()`: the builder's own calls
+// between the builder its name places and the one read.
+function chainOnNamedBuilder(segments: NonEmptySegments): readonly string[] | null {
+  const head = segments[0] === "this" ? 1 : 0
+  const builder = segments[head]
+  if (builder === undefined || typeormRoleNamed(builder) !== "query") return null
+  const chain = segments.slice(head + 1, -1)
+  return chain.length > 0 && isBuilderChain(chain) ? chain : null
 }
 
 function producedPlacement(
@@ -146,22 +155,26 @@ function producedPlacement(
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): Placement | null {
-  const produced = target.split(".")
   const path = packagePathOf(imports, target, origin)
   if (path !== null && isTypeormModule(path.source)) {
-    // `createQueryBuilder` and the functions 0.3 exports, called through their import.
-    const [name, ...chain] = path.path.at(0) === "default" ? path.path.slice(1) : path.path
-    const role = name === CREATE_QUERY_BUILDER ? builderRoleOf(chain) : exportedRole(path.path)
+    const role = producedByTypeorm(path)
     return role === null ? null : { role, byName: false }
   }
-  const role = producedRole(produced)
+  const role = producedRole(target.split("."))
   return role === null ? null : { role, byName: true }
 }
 
 function heldPlacement({ value, members }: ImportedReceiver): Placement | null {
-  const held = roleOfReference(value.type) ?? roleOfReference(value.call)
+  const held =
+    value.type === undefined
+      ? producedByTypeorm(packagePathOfReference(value.call))
+      : roleOfReference(value.type)
   const role = held === null ? null : memberRole(held, members.slice(0, -1))
   return role === null ? null : { role, byName: false }
+}
+
+function producedByTypeorm({ source, path }: PackagePath): TypeormRole | null {
+  return isTypeormModule(source) ? exportedChainRole(path) : null
 }
 
 function roleOfReference(reference: PackageReference | undefined): TypeormRole | null {
