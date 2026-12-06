@@ -578,6 +578,7 @@ classifies, to the first-party plugin for it (§13).
 | `@prisma/client` | `effects-prisma` |
 | `drizzle-orm` | `effects-drizzle` |
 | `typeorm`, `@nestjs/typeorm` | `effects-typeorm` |
+| `bullmq`, `@taskforcesh/bullmq-pro` | `effects-bullmq` |
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |
 | `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query` | `effects-trpc` |
 | `axios`, `@nestjs/axios` | `effects-axios` |

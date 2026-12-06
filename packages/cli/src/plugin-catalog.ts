@@ -34,6 +34,8 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["@nestjs/axios", "effects-axios"],
   ["typeorm", "effects-typeorm"],
   ["@nestjs/typeorm", "effects-typeorm"],
+  ["bullmq", "effects-bullmq"],
+  ["@taskforcesh/bullmq-pro", "effects-bullmq"],
 ])
 
 export function pluginForDetectorId(
