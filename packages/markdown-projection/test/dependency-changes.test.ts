@@ -1,12 +1,26 @@
-import { dependency, makeDiff, sectionOf } from "@aburi/test-support"
-import type { Dependency, DependencyUnknown } from "@aburi/types"
+import {
+  added,
+  call,
+  changed,
+  dependency,
+  makeDiff,
+  makeSymbol,
+  movedChanged,
+  removed,
+  sectionOf,
+  symbolId,
+} from "@aburi/test-support"
+import type { Dependency, DependencyUnknown, SymbolChange, SymbolDelta } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { projectDiff } from "../src"
+import { bytes, noteOf, withoutOverview } from "./markdown"
 
 const HEADING = "## 🔗 Dependency changes"
 
+const idOf = (name: string) => `ts:src/${name}.ts#${name}`
+
 const callEdge = (from: string, to: string): Dependency =>
-  dependency({ from: `ts:src/${from}.ts#${from}`, to: `ts:src/${to}.ts#${to}`, via: "call" })
+  dependency({ from: idOf(from), to: idOf(to), via: "call" })
 
 function changes(
   added: Dependency[],
@@ -93,6 +107,225 @@ describe("projectDiff — Dependency changes", () => {
 
   it("omits the section when nothing changed at any level", () => {
     expect(projectDiff(makeDiff())).not.toContain(HEADING)
+  })
+})
+
+describe("projectDiff — Dependency changes beside the entries that write the calls", () => {
+  const callTo = (callee: string, line = 1) =>
+    call({ target: callee, line, resolved: idOf(callee) })
+  const symbol = (name: string, calls: string[] = []) =>
+    makeSymbol({ id: idOf(name), name, calls: calls.map((callee, at) => callTo(callee, at + 1)) })
+  const callsDelta = (lists: { added?: string[]; removed?: string[] }) => ({
+    added: (lists.added ?? []).map((callee) => callTo(callee)),
+    removed: (lists.removed ?? []).map((callee) => callTo(callee)),
+    modified: [],
+  })
+  /** `caller`, whose calls to `target` now resolve as `after` says, one per base call. */
+  const resolvedAnew = (
+    flags: Partial<SymbolDelta>,
+    target: string,
+    before: (string | null)[],
+    after: (string | null)[],
+  ) => {
+    const calls = (resolved: (string | null)[]) =>
+      resolved.map((to, at) => call({ target, line: at + 3, resolved: to }))
+    const base = makeSymbol({ id: idOf("caller"), name: "caller", calls: calls(before) })
+    return changed(
+      base,
+      { ...flags, calls: { added: [], removed: [], modified: calls(after) } },
+      { calls: calls(after) },
+    )
+  }
+  const edgeFrom = (from: string, to: string): Dependency => dependency({ from, to, via: "call" })
+
+  function section(
+    symbols: SymbolChange[],
+    added: Dependency[],
+    removedEdges: Dependency[] = [],
+    statuses?: SymbolChange["status"][],
+  ): string[] | null {
+    const md = projectDiff(
+      makeDiff({ symbols, dependencies: { added, removed: removedEdges } }),
+      statuses === undefined ? {} : { statuses },
+    )
+    return md.includes(HEADING) ? sectionOf(md, HEADING) : null
+  }
+
+  it("leaves out each call an Added, Removed, API, Logic, Moved + Changed or Confidence entry writes, and says how many", () => {
+    const shipBefore = { ...symbol("ship", ["post"]), id: symbolId("ts:src/old/ship.ts#ship") }
+    expect(
+      section(
+        [
+          added(symbol("fresh", ["helper"])),
+          removed(symbol("gone", ["helper"])),
+          changed(
+            symbol("quote"),
+            { apiChanged: true, calls: callsDelta({ added: ["tax"] }) },
+            symbol("quote", ["tax"]),
+          ),
+          changed(
+            symbol("checkout", ["charge"]),
+            { logicChanged: true, calls: callsDelta({ added: ["notify"], removed: ["charge"] }) },
+            symbol("checkout", ["notify"]),
+          ),
+          movedChanged(shipBefore, symbol("ship", ["track"]), {
+            logicChanged: true,
+            calls: callsDelta({ added: ["track"], removed: ["post"] }),
+          }),
+          resolvedAnew({ confidenceChanged: true }, "rate", [null], [idOf("rate")]),
+        ],
+        [
+          callEdge("fresh", "helper"),
+          dependency({ from: idOf("fresh"), to: idOf("helper"), via: "import" }),
+          callEdge("quote", "tax"),
+          callEdge("checkout", "notify"),
+          callEdge("ship", "track"),
+          edgeFrom(idOf("caller"), idOf("rate")),
+        ],
+        [
+          callEdge("gone", "helper"),
+          callEdge("checkout", "charge"),
+          edgeFrom(shipBefore.id, idOf("post")),
+        ],
+      ),
+    ).toEqual([
+      HEADING,
+      "",
+      "_8 call edges are left out: each caller's entry writes the call. `diff.json` holds every edge._",
+      "",
+      "### Symbol-level added",
+      "",
+      "<details>",
+      "<summary>1 edge</summary>",
+      "",
+      "- from `src/fresh.ts` into `src/helper.ts`: `fresh` imports `helper`",
+      "",
+      "</details>",
+      "",
+    ])
+  })
+
+  it("counts a single call edge left out in the singular", () => {
+    expect(
+      section(
+        [added(symbol("fresh", ["helper"]))],
+        [callEdge("fresh", "helper"), callEdge("checkout", "notify")],
+      )?.[2],
+    ).toBe(
+      "_1 call edge is left out: each caller's entry writes the call. `diff.json` holds every edge._",
+    )
+  })
+
+  it("leaves out both ends of a call that now resolves to a Symbol of another name, whose entry prints what it resolved to before", () => {
+    expect(
+      section(
+        [resolvedAnew({ apiChanged: true }, "pay", [idOf("card")], [idOf("wallet")])],
+        [edgeFrom(idOf("caller"), idOf("wallet"))],
+        [edgeFrom(idOf("caller"), idOf("card"))],
+      ),
+    ).toBeNull()
+  })
+
+  it.each<[string, (string | null)[], (string | null)[], Dependency[], Dependency[]]>([
+    [
+      "whose old callee reads like the new one, as two functions of one name in two files do",
+      ["ts:src/price.ts#price"],
+      ["ts:src/pricing.ts#price"],
+      [edgeFrom(idOf("caller"), "ts:src/pricing.ts#price")],
+      [edgeFrom(idOf("caller"), "ts:src/price.ts#price")],
+    ],
+    [
+      "whose base the entry cannot tell, as when two calls of one target resolved apart",
+      [idOf("card"), idOf("bank")],
+      [idOf("wallet"), idOf("wallet")],
+      [edgeFrom(idOf("caller"), idOf("wallet"))],
+      [edgeFrom(idOf("caller"), idOf("card")), edgeFrom(idOf("caller"), idOf("bank"))],
+    ],
+  ])(
+    "keeps both ends of a call that now resolves elsewhere %s",
+    (_, before, after, gained, lost) => {
+      expect(
+        section([resolvedAnew({ apiChanged: true }, "pay", before, after)], gained, lost),
+      ).toEqual(changes(gained, lost))
+    },
+  )
+
+  it.each<[string, SymbolChange[], SymbolChange["status"][] | undefined]>([
+    ["whose caller did not change, as when its callee was replaced", [], undefined],
+    [
+      "whose caller's entry writes no call, as a syntax-only change's does not",
+      [
+        changed(
+          symbol("checkout"),
+          { syntaxChanged: true, calls: callsDelta({ added: ["notify"] }) },
+          symbol("checkout", ["notify"]),
+        ),
+      ],
+      undefined,
+    ],
+    [
+      "whose caller the report leaves out",
+      [added(symbol("checkout", ["notify"])), removed(symbol("gone"))],
+      ["removed"],
+    ],
+    [
+      "whose call the caller's entry does not write",
+      [
+        changed(
+          symbol("checkout", ["notify"]),
+          { logicChanged: true, calls: callsDelta({ added: ["audit"] }) },
+          symbol("checkout", ["notify", "audit"]),
+        ),
+      ],
+      undefined,
+    ],
+  ])("keeps a call edge %s", (_, symbols, statuses) => {
+    expect(section(symbols, [callEdge("checkout", "notify")], [], statuses)).toEqual(
+      changes([callEdge("checkout", "notify")]),
+    )
+  })
+})
+
+describe("projectDiff — Dependency changes under the size cap", () => {
+  const callees = ["notify", "audit", "persist", "publish", "trace", "settle"]
+  const callers = ["checkout", "refund", "invoice", "ledger"]
+  const diff = makeDiff({
+    symbols: callers.map((name) => {
+      const calls = callees.map((callee, at) =>
+        call({ target: callee, line: at + 2, resolved: idOf(callee) }),
+      )
+      return changed(
+        makeSymbol({ id: idOf(name), name }),
+        { logicChanged: true, calls: { added: calls, removed: [], modified: [] } },
+        { calls },
+      )
+    }),
+    dependencies: {
+      added: [
+        ...callers.map((name) => callEdge(name, "notify")),
+        dependency({ from: idOf("checkout"), to: idOf("notify"), via: "import" }),
+      ],
+      removed: [],
+    },
+  })
+  const noteIn = (md: string) => sectionOf(md, HEADING)[2]
+
+  it("says each caller's entry writes the call while the cap leaves every entry whole", () => {
+    const md = projectDiff(diff, { maxBytes: bytes(projectDiff(diff)) - 1 })
+
+    expect(noteOf(md)).toContain("📋 Overview")
+    expect(noteIn(md)).toBe(
+      "_4 call edges are left out: each caller's entry writes the call. `diff.json` holds every edge._",
+    )
+  })
+
+  it("points to the full report for the calls of an entry the cap shortened", () => {
+    const md = projectDiff(diff, { maxBytes: bytes(withoutOverview(projectDiff(diff))) - 1 })
+
+    expect(sectionOf(md, "## 🔧 Logic changes")[2]).toMatch(/^_Names and locations only/)
+    expect(noteIn(md)).toBe(
+      "_4 call edges are left out: each caller's entry writes the call, in the full report if the size cap shortened its section here. `diff.json` holds every edge._",
+    )
   })
 })
 

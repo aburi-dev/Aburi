@@ -1,7 +1,15 @@
 import type { Dependency, DependencyUnknown, DiffResult } from "@aburi/types"
 import { compareStrings, counted, inlineCode, isSymbolEdge, symbolIdParts } from "../format"
 
-export function renderDependencyChanges(dependencies: DiffResult["dependencies"]): string[] {
+/**
+ * `listed` counts the call edges left out because their caller's entry writes the call; `entries`
+ * says whether the report shows each of those entries whole.
+ */
+export function renderDependencyChanges(
+  dependencies: DiffResult["dependencies"],
+  listed = 0,
+  entries: "whole" | "shortened" = "whole",
+): string[] {
   const { added, removed } = dependencies
   const rows: string[] = []
   appendDependencyGroup(
@@ -17,7 +25,14 @@ export function renderDependencyChanges(dependencies: DiffResult["dependencies"]
   appendFoldedGroup(rows, "Symbol-level added", added.filter(isSymbolEdge))
   appendFoldedGroup(rows, "Symbol-level removed", removed.filter(isSymbolEdge))
   appendUnknownDependencies(rows, dependencies.unknown ?? [])
-  return rows
+  if (rows.length === 0 || listed === 0) return rows
+  const where =
+    entries === "whole" ? "" : ", in the full report if the size cap shortened its section here"
+  return [
+    `_${counted(listed, "call edge is", "call edges are")} left out: each caller's entry writes the call${where}. \`diff.json\` holds every edge._`,
+    "",
+    ...rows,
+  ]
 }
 
 function appendDependencyGroup(rows: string[], heading: string, deps: readonly Dependency[]): void {

@@ -24,6 +24,7 @@ import {
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type CallGraph, impactIndex } from "./impact"
+import { splitListedCalls } from "./listed-calls"
 import { makeLocator, type SourceUrl } from "./locations"
 import {
   confidenceRow,
@@ -39,7 +40,14 @@ import {
 import { byOrigin } from "./origin"
 import { renderOverview } from "./overview"
 import { type Buckets, type ChangedEntry, partition } from "./partition"
-import { assemble, foldedSection, plainSection, type Section, yieldingSection } from "./size-cap"
+import {
+  assemble,
+  foldedSection,
+  plainSection,
+  relyingSection,
+  type Section,
+  yieldingSection,
+} from "./size-cap"
 import { renderSliceView } from "./slice-view"
 import { renderTestFiles } from "./test-files"
 
@@ -99,6 +107,7 @@ function renderDiff(diff: DiffResult, options: ProjectDiffOptions, rendering: Re
     }),
   ]
   const buckets = partition(shown.authored)
+  const calls = splitListedCalls(fromTests.kept, buckets)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const locate = makeLocator(rendering.sourceUrl ?? null)
@@ -114,36 +123,29 @@ function renderDiff(diff: DiffResult, options: ProjectDiffOptions, rendering: Re
   const slices = diff.slices.filter(
     ({ members }) => members.length === 0 || members.some((id) => !hiddenIds.has(id)),
   )
-  const sections = [
-    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf, locate)),
-    plainSection(
+  // The sections whose entries write the calls Dependency changes leaves out.
+  const entries = {
+    api: plainSection(
       API_CHANGES,
       renderChangedList(buckets.apiChanged, context),
       indexChanged(buckets.apiChanged, locate),
     ),
-    plainSection(
+    logic: plainSection(
       LOGIC_CHANGES,
       renderChangedList(buckets.logicOnly, context),
       indexChanged(buckets.logicOnly, locate),
     ),
-    plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols, locate)),
-    plainSection(
+    added: plainSection(
       "## ➕ Added",
       renderAdded(buckets.added, context),
       indexSymbols(buckets.added, locate),
     ),
-    plainSection(
+    removed: plainSection(
       "## ➖ Removed",
       renderRemoved(buckets.removed, context),
       indexRemoved(buckets.removed, locate),
     ),
-    plainSection(
-      "## ❔ Unknown",
-      renderUnknown(buckets.unknown, locate),
-      indexUnknown(buckets.unknown, locate),
-    ),
-    plainSection("## 🚫 Not compared", renderNotCompared(diff.notCompared ?? [])),
-    plainSection(
+    movedChanged: plainSection(
       MOVED_CHANGED,
       [
         ...renderChangedList(moves.inFull, context),
@@ -153,19 +155,7 @@ function renderDiff(diff: DiffResult, options: ProjectDiffOptions, rendering: Re
       ],
       indexMoved(buckets.movedChanged, locate),
     ),
-    foldedSection(
-      "## 🔀 Moved",
-      renderMoved(buckets.moved, locate),
-      `${buckets.moved.length} moved (no semantic change)`,
-    ),
-    plainSection("## 🧱 Component changes", renderComponentChanges(diff)),
-    plainSection("## 🔗 Dependency changes", renderDependencyChanges(fromTests.kept)),
-    foldedSection(
-      "## 💧 Dropped changes",
-      renderDroppedToggled(buckets.droppedToggled),
-      counted(buckets.droppedToggled.length, "entry", "entries"),
-    ),
-    plainSection(
+    confidence: plainSection(
       "## 🎚 Confidence changes",
       [
         ...renderChangedList(
@@ -183,6 +173,39 @@ function renderDiff(diff: DiffResult, options: ProjectDiffOptions, rendering: Re
       ],
       indexConfidence(buckets.confidenceOnly, locate),
     ),
+  }
+  const sections = [
+    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf, locate)),
+    entries.api,
+    entries.logic,
+    plainSection("## 🧵 Slice View", renderSliceView(slices, diff.symbols, locate)),
+    entries.added,
+    entries.removed,
+    plainSection(
+      "## ❔ Unknown",
+      renderUnknown(buckets.unknown, locate),
+      indexUnknown(buckets.unknown, locate),
+    ),
+    plainSection("## 🚫 Not compared", renderNotCompared(diff.notCompared ?? [])),
+    entries.movedChanged,
+    foldedSection(
+      "## 🔀 Moved",
+      renderMoved(buckets.moved, locate),
+      `${buckets.moved.length} moved (no semantic change)`,
+    ),
+    plainSection("## 🧱 Component changes", renderComponentChanges(diff)),
+    relyingSection(
+      "## 🔗 Dependency changes",
+      renderDependencyChanges(calls.unlisted, calls.listed),
+      Object.values(entries),
+      renderDependencyChanges(calls.unlisted, calls.listed, "shortened"),
+    ),
+    foldedSection(
+      "## 💧 Dropped changes",
+      renderDroppedToggled(buckets.droppedToggled),
+      counted(buckets.droppedToggled.length, "entry", "entries"),
+    ),
+    entries.confidence,
     foldedSection(
       "## 🎨 Syntax-only changes",
       renderSyntaxOnly(buckets.syntaxOnly, locate),
