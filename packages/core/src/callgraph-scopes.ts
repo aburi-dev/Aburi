@@ -1,4 +1,5 @@
 import {
+  ABSTRACT_DECLARATION_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   type Confidence,
   FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
@@ -6,8 +7,16 @@ import {
   type Symbol as IRSymbol,
   type SymbolId,
 } from "@aburi/types"
-import type { ClassHeritages, ValueTypes } from "./call-site"
+import type {
+  ClassHeritages,
+  DeclaredInterfaces,
+  Injections,
+  Providers,
+  ValueTypes,
+} from "./call-site"
+import { IMPLEMENTED_KINDS, Implementers, soleImplementation } from "./callgraph-dispatch"
 import { componentKeyOf, type SymbolTable } from "./callgraph-index"
+import { ContainerRegistrations } from "./callgraph-injection"
 import {
   dirname,
   isRelativeSpecifier,
@@ -84,7 +93,20 @@ export interface ResolutionRun {
   /** By language, file and name: where a module's export of the name is declared. */
   exportAnswers: Map<string, ExportAnswer>
   classHeritages: ClassHeritages
+  declaredInterfaces: DeclaredInterfaces
   valueTypes: ValueTypes
+  isTestFile: (file: string) => boolean
+  /**
+   * Built the first time a receiver's type is an interface or a type alias, or a call goes through
+   * a member a container fills.
+   */
+  implementers: Implementers | null
+  /** By constructor Symbol id: each parameter property a framework's container fills. */
+  injections: Injections
+  /** By module Symbol id: each token it registers with a framework's container. */
+  providers: Providers
+  /** Built the first time a call goes through a member a container fills. */
+  registrations: ContainerRegistrations | null
 }
 
 export interface ResolveTargetContext {
@@ -138,16 +160,16 @@ export function resolveThroughDeclaredType(
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
   if (segments[0] === "super") return resolveThroughSuper(ctx, type, segments)
-  return resolveThroughValueOf(ctx, boundClass(ctx, type))
+  return resolveThroughValueOf(ctx, boundType(ctx, type))
 }
 
 export function resolveThroughImportedValue(ctx: ResolveTargetContext): ResolutionHit | null {
-  return resolveThroughValueOf(ctx, importedValueClassOf(ctx))
+  return resolveThroughValueOf(ctx, importedValueTypeOf(ctx))
 }
 
 // A language plugin reads one file at a time, so it types no call through a variable another module
 // declares: that module's declaration gives the type, its name bound there.
-export function importedValueClassOf(ctx: ResolveTargetContext): IRSymbol | null {
+export function importedValueTypeOf(ctx: ResolveTargetContext): IRSymbol | null {
   if (ctx.run.valueTypes.size === 0) return null
   const segments = splitTargetSegments(ctx.target)
   const [head, ...rest] = segments.slice(0, -1)
@@ -157,19 +179,77 @@ export function importedValueClassOf(ctx: ResolveTargetContext): IRSymbol | null
   const variable = id === undefined ? undefined : ctx.run.table.allById.get(id)
   const type = id === undefined ? undefined : ctx.run.valueTypes.get(id)
   if (variable === undefined || type === undefined) return null
-  return boundClassWhere(ctx.run, variable, type)
+  return boundTypeWhere(ctx.run, variable, type)
+}
+
+// `this.<member>.<name>()` in an instance member of a class whose own constructor has the container
+// fill `<member>` reaches what every class the container constructs for the token reaches. The
+// container constructs that class and no subclass, and no class whose member is abstract.
+export function resolveThroughInjection(ctx: ResolveTargetContext): ResolutionHit | null {
+  const { run, caller } = ctx
+  if (run.injections.size === 0) return null
+  const segments = splitTargetSegments(ctx.target)
+  const [head, member, name] = segments
+  if (segments.length !== 3 || head !== "this" || member === undefined || name === undefined) {
+    return null
+  }
+  const dot = caller.name.lastIndexOf(".")
+  const classId =
+    dot <= 0
+      ? null
+      : trySymbolId({
+          language: caller.language,
+          file: caller.source.file,
+          qualifiedName: caller.name.slice(0, dot),
+        })
+  const owner = classId === null ? undefined : run.table.allById.get(classId)
+  const constructorId = owner === undefined ? null : instanceMemberId(owner, "constructor")
+  const injected = constructorId === null ? undefined : run.injections.get(constructorId)
+  const token = injected?.find((injection) => injection.member === member)?.token
+  if (owner === undefined || token === undefined) return null
+  const inTests = run.isTestFile(caller.source.file)
+  if (subclassConstructsItself(run, owner, inTests)) return null
+  run.registrations ??= new ContainerRegistrations({
+    allById: run.table.allById,
+    providers: run.providers,
+    bindName: (declaration, written) => boundDeclarationWhere(run, declaration, written),
+    isTestFile: run.isTestFile,
+  })
+  const classes = run.registrations.classesFor(caller, token, inTests)
+  let reached: SymbolId | null = null
+  for (const constructed of classes ?? []) {
+    const hit = instanceMemberOf(run, constructed, name)
+    if (hit === null || (reached !== null && hit.id !== reached)) return null
+    const declared = run.table.allById.get(hit.id)
+    if (declared?.derivedBy.includes(ABSTRACT_DECLARATION_DERIVED_BY) !== false) return null
+    reached = hit.id
+  }
+  return reached === null ? null : { id: reached, confidence: "medium" }
+}
+
+// A subclass's own constructor asks the container for what it hands `super`, which may be another
+// value than the class's constructor asks for. One a test file declares is constructed in tests alone.
+function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: boolean): boolean {
+  return implementers(run)
+    .subclassesOf(owner)
+    .some((subclass) => {
+      if (!inTests && run.isTestFile(subclass.source.file)) return false
+      const constructorId = instanceMemberId(subclass, "constructor")
+      return constructorId !== null && run.table.allById.has(constructorId)
+    })
 }
 
 // A value of the class, or of a subclass whose override may run instead, reaches the member the
-// class declares or inherits.
+// class declares or inherits. A value of an interface or a type alias is one of its implementers'.
 export function resolveThroughValueOf(
   ctx: ResolveTargetContext,
-  owner: IRSymbol | null,
+  type: IRSymbol | null,
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
   const member = segments.at(-1)
-  if (segments.length < 2 || member === undefined) return null
-  return instanceMemberOf(ctx.run, owner, member)
+  if (segments.length < 2 || member === undefined || type === null) return null
+  if (type.kind === "class") return instanceMemberOf(ctx.run, type, member)
+  return implementedMemberOf(ctx.run, type, member, ctx.caller)
 }
 
 // A variable naming a function is read where it is declared, whatever a drop rule removed.
@@ -202,6 +282,38 @@ function instanceMemberOf(
     if (declaresMember(run, owner, member) || run.table.allById.has(id)) return null
   }
   return null
+}
+
+// Every implementer must reach the one member, since any of them may be the value. A test's fake
+// is no value outside the test files.
+function implementedMemberOf(
+  run: ResolutionRun,
+  type: IRSymbol,
+  member: string,
+  caller: IRSymbol,
+): ResolutionHit | null {
+  const outsideTests = !run.isTestFile(caller.source.file)
+  const reached = new Map<SymbolId, IRSymbol>()
+  for (const implementer of implementers(run).of(type)) {
+    if (outsideTests && run.isTestFile(implementer.source.file)) continue
+    const hit = instanceMemberOf(run, implementer, member)
+    const implemented = hit === null ? undefined : run.table.allById.get(hit.id)
+    if (implemented === undefined) return null
+    reached.set(implemented.id, implemented)
+  }
+  const sole = soleImplementation([...reached.values()])
+  return sole === null ? null : { id: sole.id, confidence: "medium" }
+}
+
+function implementers(run: ResolutionRun): Implementers {
+  run.implementers ??= new Implementers({
+    allById: run.table.allById,
+    declaredInterfaces: run.declaredInterfaces,
+    classHeritages: run.classHeritages,
+    bindType: (declaration, name) => boundTypeWhere(run, declaration, name),
+    superclassOf: (owner) => superclassOf(run, owner),
+  })
+  return run.implementers
 }
 
 // `super` names the class the caller's class extends, which no subclass replaces: `super(…)`
@@ -265,33 +377,52 @@ function isHeldByField(member: IRSymbol): boolean {
 }
 
 // Not component or workspace scope: matching a type by its spelling could only find a namesake. A
-// drop rule keeps a class out of `resolved`, not out of what its name means or what it inherits.
-export function boundClass(ctx: ResolveTargetContext, type: string): IRSymbol | null {
-  const [head, ...tail] = splitTargetSegments(type)
+// drop rule keeps a declaration out of `resolved`, not out of what its name means or what it inherits.
+export function boundType(ctx: ResolveTargetContext, type: string): IRSymbol | null {
+  const declaration = boundDeclaration(ctx, type)
+  if (declaration === null) return null
+  return declaration.kind === "class" || IMPLEMENTED_KINDS.has(declaration.kind)
+    ? declaration
+    : null
+}
+
+// A container's token is a value, a `const` or a class, which a name binds as it binds a type.
+function boundDeclarationWhere(
+  run: ResolutionRun,
+  declaration: IRSymbol,
+  name: string,
+): IRSymbol | null {
+  return boundDeclaration(
+    {
+      run,
+      caller: declaration,
+      target: name,
+      imports: run.importsByFile.get(declaration.source.file) ?? [],
+      parameterNames: EMPTY_NAME_SET,
+    },
+    name,
+  )
+}
+
+function boundDeclaration(ctx: ResolveTargetContext, name: string): IRSymbol | null {
+  const [head, ...tail] = splitTargetSegments(name)
   if (head === undefined) return null
   const typeCtx = {
     ...ctx,
-    target: type,
+    target: name,
     reachable: ctx.run.table.allById,
     readsType: true as const,
   }
   const bound = resolveBoundHead(typeCtx, head, tail, newTrace())
-  const owner = bound?.hit == null ? undefined : ctx.run.table.allById.get(bound.hit.id)
-  return owner?.kind === "class" ? owner : null
+  return bound?.hit == null ? null : (ctx.run.table.allById.get(bound.hit.id) ?? null)
 }
 
-// The class's own file binds the name it extends, by its declarations and its imports.
-function superclassOf(run: ResolutionRun, owner: IRSymbol): IRSymbol | null {
-  const superclass = run.classHeritages.get(owner.id)?.superclass
-  return superclass === undefined ? null : boundClassWhere(run, owner, superclass)
-}
-
-export function boundClassWhere(
+export function boundTypeWhere(
   run: ResolutionRun,
   declaration: IRSymbol,
   type: string,
 ): IRSymbol | null {
-  return boundClass(
+  return boundType(
     {
       run,
       caller: declaration,
@@ -301,6 +432,19 @@ export function boundClassWhere(
     },
     type,
   )
+}
+
+function boundClass(ctx: ResolveTargetContext, type: string): IRSymbol | null {
+  const bound = boundType(ctx, type)
+  return bound?.kind === "class" ? bound : null
+}
+
+// The class's own file binds the name it extends, by its declarations and its imports.
+function superclassOf(run: ResolutionRun, owner: IRSymbol): IRSymbol | null {
+  const superclass = run.classHeritages.get(owner.id)?.superclass
+  if (superclass === undefined) return null
+  const bound = boundTypeWhere(run, owner, superclass)
+  return bound?.kind === "class" ? bound : null
 }
 
 interface BoundHead {
@@ -355,7 +499,10 @@ function resolveInFileScope(
 ): BoundHead | null {
   const file = ctx.caller.source.file
   const owned = ownsMembers(ctx, file, head)
-  const declared = ctx.run.table.topLevelByFile.get(file)?.get(head)
+  // An interface or a type alias is dropped as a data shape, which keeps it out of `resolved`, not
+  // out of what its name means.
+  const scope = ctx.readsType === true ? ctx.run.table.declaredByFile : ctx.run.table.topLevelByFile
+  const declared = scope.get(file)?.get(head)
   if (declared !== undefined) {
     const anchor = soleCandidate(declared, trace)
     if (anchor === null) return null
