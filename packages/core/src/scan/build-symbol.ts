@@ -8,10 +8,11 @@ import type {
   LanguageId,
   OpaqueAstNode,
   Rule,
+  ShapeMember,
   SymbolCandidate,
 } from "@aburi/types"
 import { CoreError } from "../errors"
-import { computeSymbolFingerprint, ZERO_FINGERPRINT } from "../fingerprint"
+import { computeSymbolFingerprint, normalizeShape, ZERO_FINGERPRINT } from "../fingerprint"
 import { makeLanguageId } from "../id"
 import { normalizeRuleStrings } from "../rule-text"
 
@@ -39,8 +40,9 @@ export function buildDroppedSymbol(
   language: LanguageId,
   component: ComponentId | null,
   frameworkConfidence: Confidence,
+  described: readonly ShapeMember[] | null,
 ): IRSymbol {
-  return {
+  const symbol: IRSymbol = {
     id: candidate.id,
     kind: candidate.kind,
     extKind: candidate.extKind,
@@ -60,6 +62,10 @@ export function buildDroppedSymbol(
     dropped: true,
     dropReason: reason,
   }
+  if (described === null) return symbol
+  symbol.shape = normalizeShape(described)
+  symbol.fingerprint = computeSymbolFingerprint({ symbol })
+  return symbol
 }
 
 export interface BuildKeptSymbolInput {
@@ -72,6 +78,8 @@ export interface BuildKeptSymbolInput {
   middleware: readonly string[]
   normalizedAstString: string
   confidence: Confidence
+  /** What the language plugin described of the declarations that are data shapes. */
+  shape: readonly ShapeMember[] | null
 }
 
 export function buildKeptSymbol(input: BuildKeptSymbolInput): IRSymbol {
@@ -96,6 +104,7 @@ export function buildKeptSymbol(input: BuildKeptSymbolInput): IRSymbol {
     dropped: false,
     dropReason: null,
   }
+  if (input.shape !== null) base.shape = normalizeShape(input.shape)
   base.fingerprint = computeSymbolFingerprint({
     symbol: base,
     normalizedAstString: input.normalizedAstString,

@@ -128,6 +128,8 @@ interface LanguagePlugin {
   // per-file / per-symbol drop hints (optional)
   fileDropPatterns?: string[]                  // language-specific globs (e.g. ["**/*.d.ts"])
   symbolDropHint?(symbol: SymbolCandidate, ctx: ExtractionContext): DropHint | null
+  // the members of the Symbol's data shapes (optional, §4.6a)
+  describeShape?(symbol: SymbolCandidate, ctx: ExtractionContext): readonly ShapeMember[] | null
 
   // where a non-relative specifier points in the workspace (optional, §4.8)
   createImportResolver?(ctx: ImportResolverContext): ImportResolver
@@ -710,7 +712,22 @@ interface DropHint {
 
 Example: for TypeScript's `export type X = Y`, return `{ reason: "type alias", category: "B" }`.
 
-The core does not read `category`. Every hint is a Symbol-level drop (drop-list §4): the Symbol stays in the IR with `dropped: true`, `reason` as its `dropReason` and zeroed fingerprints, and `walkBody` is not called for it, so a `"C"` hint drops the Symbol exactly as a `"B"` one does. Call-level (Category C) drops come from `dropCallees`, `config.suppress` and the core's list, never from this hint.
+The core does not read `category`. Every hint is a Symbol-level drop (drop-list §4): the Symbol stays in the IR with `dropped: true`, `reason` as its `dropReason` and zeroed `api`, `logic` and `syntax` fingerprints, and `walkBody` is not called for it, so a `"C"` hint drops the Symbol exactly as a `"B"` one does. Call-level (Category C) drops come from `dropCallees`, `config.suppress` and the core's list, never from this hint.
+
+### 4.6a `ShapeMember`
+
+```ts
+interface ShapeMember {
+  name: string                                 // pairs the member with its counterpart across revisions
+  text: string                                 // the member as the declaration writes it, canonically spelled
+}
+```
+
+The core asks `describeShape` once for every Symbol, kept or dropped, after the drop is decided and before the file's tree is released, and writes what it answers as `Symbol.shape` ([ir-schema.md](./ir-schema.md) §5.10). The question is the plugin's to answer from the Symbol's declarations, the lead and its `mergedDeclarations` (§4.3.1), not from the `dropReason`: which of them are data shapes, an interface, a type alias or a class of fields, and what their members are. A kept Symbol has one where an interface is merged into a namespace or a class of behaviour, and carries the interface's members beside its other three fingerprints. Null says none is, and the Symbol carries no shape. [drop-list.md](./drop-list.md) §4.5 gives `@aburi/lang-typescript`'s answers.
+
+The plugin writes each `text` in the spelling it gives a signature's types (§4.3), so that a member reformatted is the same member. The core does the rest: it collapses whitespace in both strings, trims them and normalizes them to NFC, drops a member left with an empty `name` or `text`, and sorts the members by (`name`, `text`), so the plugin may answer in source order. A plugin without `describeShape` leaves every Symbol without a shape, which is what a Document written before the field existed holds.
+
+The core reads the answer before anything else touches it, as it reads a candidate's strings: one that is neither null nor a list of members, each a string `name` beside a string `text`, withdraws the file with `code: "shape-malformed"` and a message naming the plugin, `describeShape` and the Symbol (§7.2). A `describeShape` that throws is an extraction exception (§7.2), as one from `symbolDropHint` is.
 
 ### 4.7 `PluginContext`
 
@@ -938,7 +955,9 @@ framework plugin classifySymbol()               [framework]
 core decides the Symbol drop: core rules,       [core, framework, lang]
 then each framework plugin's symbolDropHint(),
 then the language plugin's
-  ↓  a dropped Symbol stops here: no walkBody, no fingerprints
+  ↓
+plugin.describeShape() for its shape (§4.6a)    [lang]
+  ↓  a dropped Symbol stops here: no walkBody
 plugin.walkBody()                               [lang]
   ↓
 effect plugin classify() for each call          [effects]
@@ -976,7 +995,7 @@ interface LanguageCapabilities {
 }
 ```
 
-For the runtime resource budget (`wasmHeapPerWorkerMB`), the source-of-truth is the **`capabilities` of the plugin manifest**, not the runtime interface. The CLI reads the manifest to size its parser pool, so it is not duplicated at runtime (see §8.1 / cli-spec.md §14.2).
+For the runtime resource budget (`wasmHeapPerWorkerMB`), the source-of-truth is the **`capabilities` of the plugin manifest**, not the runtime interface. The CLI reads the manifest to size its parser pool, so it is not duplicated at runtime (see §8.1 / cli-spec.md §14.2). The manifest's `capabilities.readsWorkspace`, which any type of plugin may declare, says that what the plugin gives for a file depends on files it reads by its own means; a scan that loads one keeps no extraction cache ([`performance.md`](./performance.md) Rule PF-29).
 
 No check pairs the flags with the framework plugins either: a framework plugin that classifies by decorators, loaded beside a language with `hasDecorators: false`, is not refused at startup, and simply finds no decorator to classify.
 
@@ -1018,11 +1037,11 @@ A file being skipped on wall clock does mean the IR can differ between a fast ma
 
 ### 7.2 Extraction exceptions
 
-- If any plugin call for a file throws — `parseFile`, `extractSymbols`, `symbolDropHint`, `walkBody`, `normalizeAst`, a framework `classifySymbol`, or an effect `classify` — the core withdraws **that file** and keeps going. One file's bug does not halt IR generation.
-- **A file whose Symbols cannot enter the Document is withdrawn on the same terms**, though nothing threw. Three faults do that. Two are ir-schema.md invariant #1, read off the file being extracted: two of its own Symbols under one id, or one whose id names a path that is not this file's (§4.3); both carry `code: "duplicate-symbol-id"`. The third is a candidate whose `source.file` breaks the path grammar of invariant #10: the core reads it through `documentPathOrViolation`, the check `toDocumentPath` throws from, and records `code: "non-posix-path"` with a message naming the language plugin and `SymbolCandidate.source.file`. The path is checked first, so a file whose candidate has both a refused `source.file` and an id naming another file is withdrawn for the path. Each fault is in what the plugin reported about this file (`ctx.file.path` was minted at discovery, so a refused `source.file` is a path the plugin built), so the file it reported is the one that goes. None of the three is a plugin-set fault (below): a plugin can get one generated file wrong and every other file right. The check runs per file, before any of the file's output is accumulated, because that is the last point at which the file can still be withdrawn and named — `assertIRIntegrity` sees the assembled Document and can only refuse the whole of it, which is what used to happen. Which of two Symbols to keep is not the core's to decide — the plugin reported nothing that separates them — so the file goes whole, with the fault's code on its `ScanResult.extractionFailures` entry and the fault named in `detail`. The document-wide check stays where it is, as the backstop.
+- If any plugin call for a file throws — `parseFile`, `extractSymbols`, `symbolDropHint`, `describeShape`, `walkBody`, `normalizeAst`, a framework `classifySymbol`, or an effect `classify` — the core withdraws **that file** and keeps going. One file's bug does not halt IR generation.
+- **A file whose Symbols cannot enter the Document is withdrawn on the same terms**, though nothing threw. Four faults do that. Two are ir-schema.md invariant #1, read off the file being extracted: two of its own Symbols under one id, or one whose id names a path that is not this file's (§4.3); both carry `code: "duplicate-symbol-id"`. The third is a candidate whose `source.file` breaks the path grammar of invariant #10: the core reads it through `documentPathOrViolation`, the check `toDocumentPath` throws from, and records `code: "non-posix-path"` with a message naming the language plugin and `SymbolCandidate.source.file`. The path is checked first, so a file whose candidate has both a refused `source.file` and an id naming another file is withdrawn for the path. The fourth is a `describeShape` answer that is neither null nor a list of members (§4.6a), recorded as `code: "shape-malformed"`: what would have read it, the members' normalization, would otherwise throw a `TypeError` naming neither the plugin nor the call. Each fault is in what the plugin reported about this file (`ctx.file.path` was minted at discovery, so a refused `source.file` is a path the plugin built), so the file it reported is the one that goes. None of the four is a plugin-set fault (below): a plugin can get one generated file wrong and every other file right. The check runs per file, before any of the file's output is accumulated, because that is the last point at which the file can still be withdrawn and named — `assertIRIntegrity` sees the assembled Document and can only refuse the whole of it, which is what used to happen. Which of two Symbols to keep is not the core's to decide — the plugin reported nothing that separates them — so the file goes whole, with the fault's code on its `ScanResult.extractionFailures` entry and the fault named in `detail`. The document-wide check stays where it is, as the backstop.
 - **A file a parser worker ended under is withdrawn on the same terms**: a plugin that calls `process.exit()` or throws outside the core's handling, from a timer say, ends the worker thread rather than the call, and the file it was extracting goes, with `code: "extraction-thread-ended"` and what ended the thread in `detail` ([performance.md](./performance.md) §8). On the main thread, under `--concurrency 1`, either ends the process instead. A file whose extraction holds a value that cannot be sent back from a worker, such as a function left in a Symbol, is withdrawn there as a throw is, with `code: "extraction-uncloneable"` (performance.md Rule PF-7).
 - The withdrawn file is named in `ScanResult.skipped` with `reason: "extraction-failed"`, and the thrown message is kept beside it in `ScanResult.extractionFailures`, with the error's string `code` when it has one, whatever its class. That code is how a consumer tells a shared guard's refusal (§4.4) from the plugin's own bug without reading the message. The core logs a warning per file; `aburi scan` exits `3` when the list is non-empty, so a run that dropped a file is not green.
-- A file withdrawn because a plugin *threw* loses its recoverable parse errors, unlike one abandoned for its `parseTimeoutMs` budget: the pipeline result never materialized, so the thrown message is the diagnostic in their place. A file withdrawn for one of the three faults above keeps them, on the same reasoning read the other way — its extraction ran to a result, so those errors are observations the parse really made about the file, and dropping them would hide a genuine parse fault behind a fault in its Symbols that may well be its consequence.
+- A file withdrawn because a plugin *threw* loses its recoverable parse errors, unlike one abandoned for its `parseTimeoutMs` budget: the pipeline result never materialized, so the thrown message is the diagnostic in their place. A file withdrawn for one of the four faults above keeps them, on the same reasoning read the other way — its extraction ran to a result, so those errors are observations the parse really made about the file, and dropping them would hide a genuine parse fault behind a fault in its Symbols that may well be its consequence.
 - **Some are not absorbed.** An error whose code names a fault in the plugin *set* rather than in the file propagates and ends the run, because it repeats for every file and withdrawing them one at a time would report the workspace as broken instead of the plugin. Today that is `scan-plugin-misconfigured` (an effect plugin returning a Promise from `classify`, a language plugin emitting Symbol ids with no language prefix or with a prefix other than its manifest's `languageId`, or a plugin refusing its own `pluginOptions` value, or setting `init` or `cleanup` to something other than a function), `invalid-language-id` (the prefix is present but is not a legal `LanguageId`), `plugin-init-failed` (a plugin's `init` threw, §3), and `vocab-undeclared` (an id the emitting plugin's manifest does not claim — `effect-plugin.md` EP1 — or one a plugin refused through the registry's own `assertEffectDeclared` / `assertExtKindDeclared`, which raise the registry's error under that code). The code decides, not the class, and `aburi scan` exits `3` for each (`cli-spec.md` §5.4). Everything else describes the file — `anonymous-symbol-id-attempted` from a qualified name the grammar refuses, `non-posix-path` from a file whose path a Symbol id cannot hold (a `:` or `#` in it) — and is absorbed. So are the shared guards' `unnormalized-*` codes (§4.4). An unnormalized value is a language-plugin bug, but one that a construct in the file triggers, so it repeats only in the files that contain that construct. Withdrawing those names exactly them (`effect-plugin.md` EP3a), where ending the run would hide every file the plugin extracted correctly.
 - A plugin-wide bug that carries none of those codes still presents as one failure per file rather than one crash. That is the intended shape — every file named, the messages identical, the count the whole workspace — but it is a weaker diagnostic than a code that says outright what is wrong.
 - The behaviour above is unconditional: there is no "stop at the first extraction exception" mode. (`config.strict` is about something else: whether the core's own vocabulary check ends the run, which it does through `vocab-undeclared` above. A refusal a plugin asks for through `ctx.registry` ends it either way.)
@@ -1271,6 +1290,16 @@ parameter (`x => …` → `() => …`) reads as no change at all, and adding the
 | LP23a | code differing only in an operator, a declaration keyword, a modifier or a primitive type — `a + b` / `a - b`, `let` / `const`, `private` / `public`, `x as string` / `x as number` | normalizeAst yields different strings. These are unnamed tokens in most grammars, and a walk over named nodes alone drops them (fingerprint.md §5.1) |
 | LP23b | code differing only in punctuation `fingerprint.md` §5.1 item 4 leaves out — for example the quotes around a string that needs no escape either way, or `;` against `,` between interface members | normalizeAst yields identical strings |
 | LP23c | code differing only in a hole in an array or an array pattern — `[, token]` / `[token]`, `[1, , 3]` / `[1, 3]`, `[x, ,]` / `[x,]` | normalizeAst yields different strings. The grammar has no node for a hole, so the commas around it are all that record it: a comma right after `[` or after another comma is kept, and every other comma, a trailing one included, is dropped. A destructuring *parameter* is outside the body this string describes, so a hole in one is not covered here |
+
+### 9.5a describeShape (§4.6a)
+
+| ID | Input | Expected |
+|---|---|---|
+| LP60 | A plugin whose `describeShape` answers members out of order, with runs of whitespace, a decomposed `é`, and one member whose `text` is only spaces, for a dropped interface | `shape` sorted by (`name`, `text`), each string collapsed, trimmed and in NFC, the blank member left out, and a `fingerprint.shape` over that list |
+| LP60a | The same plugin answering null, and a plugin without `describeShape` | the Symbol, dropped or kept, carries neither `shape` nor `fingerprint.shape` |
+| LP60b | The same plugin answering members for a kept Symbol | `shape` and `fingerprint.shape` beside the Symbol's own `api`, `logic` and `syntax` fingerprints |
+| LP60c | A plugin whose `describeShape` answers an object, and one answering a list with a member whose `text` is a number | the file is withdrawn with `code: "shape-malformed"` and a message naming the plugin's `describeShape`, the Symbol and what it answered; the run's other files are scanned |
+| LP60d | A plugin whose `describeShape` throws | the file is withdrawn as for any extraction exception (§7.2) |
 
 ### 9.6 Import extraction
 

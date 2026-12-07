@@ -81,6 +81,8 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
     lines.push("")
   }
 
+  lines.push(...membersSection(symbol))
+
   if (symbol.rules.length > 0) {
     lines.push("## Rules")
     lines.push("")
@@ -136,9 +138,21 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
   lines.push(`- api: ${inlineCode(symbol.fingerprint.api)}`)
   lines.push(`- logic: ${inlineCode(symbol.fingerprint.logic)}`)
   lines.push(`- syntax: ${inlineCode(symbol.fingerprint.syntax)}`)
+  lines.push(...shapeFingerprintRow(symbol))
   lines.push("")
 
   return renderDocument(lines)
+}
+
+function membersSection(symbol: IRSymbol): string[] {
+  const members = symbol.shape ?? []
+  if (members.length === 0) return []
+  return ["## Members", "", ...members.map((member) => `- ${inlineCode(member.text)}`), ""]
+}
+
+function shapeFingerprintRow(symbol: IRSymbol): string[] {
+  const shape = symbol.fingerprint.shape
+  return shape === undefined ? [] : [`- shape: ${inlineCode(shape)}`]
 }
 
 function renderCallResolution(
@@ -196,7 +210,11 @@ function renderDroppedExplain(symbol: IRSymbol): string {
   )
   lines.push(`**Drop reason**: ${inlineCode(requireDropReason(symbol))}`)
   lines.push("")
-  lines.push("_(dropped symbols carry no rules / effects / calls / fingerprint by IR contract.)_")
+  lines.push(
+    "_(dropped symbols carry no rules / effects / calls, and zero api / logic / syntax fingerprints, by IR contract.)_",
+  )
   lines.push("")
+  const shape = shapeFingerprintRow(symbol)
+  if (shape.length > 0) lines.push(...membersSection(symbol), "## Fingerprint", "", ...shape, "")
   return renderDocument(lines)
 }

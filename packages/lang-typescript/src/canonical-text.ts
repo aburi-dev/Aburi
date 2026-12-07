@@ -341,6 +341,12 @@ const CONDITIONAL_PARENTS: ReadonlySet<string> = new Set(["ternary_expression", 
 
 const LIST_PARENTS: ReadonlySet<string> = new Set(["arguments", "formal_parameters"])
 
+// A `!` marks the name it follows: a value asserted present, or a field assigned elsewhere.
+const GLUED_BANG_PARENTS: ReadonlySet<string> = new Set([
+  "non_null_expression",
+  "public_field_definition",
+])
+
 const INDEXING_PARENTS: ReadonlySet<string> = new Set([
   "subscript_expression",
   "array_type",
@@ -377,7 +383,7 @@ function spaced(previous: Token, token: Token): boolean {
   if (token.type === ">" && isTypeAngle(token)) return false
   if (token.type === "<" && isTypeAngle(token)) return !endsName(previous)
   if (token.type === ":" || token.type === "?") return CONDITIONAL_PARENTS.has(token.parent)
-  if (token.type === "!" && token.parent === "non_null_expression") return false
+  if (token.type === "!" && GLUED_BANG_PARENTS.has(token.parent)) return false
   if (token.type === "(" && LIST_PARENTS.has(token.parent)) return !endsName(previous)
   if (token.type === "[" && INDEXING_PARENTS.has(token.parent)) return false
   if (token.type === "*" && GENERATOR_PARENTS.has(token.parent)) return false

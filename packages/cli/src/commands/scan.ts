@@ -2,9 +2,11 @@ import { resolve } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
 import {
   describeThrown,
+  type ExtractionCacheSettings,
   isComponentId,
   isPluginSetFault,
   isStrict,
+  pruneExtractionCache,
   type ScanProgress,
   type ScanResult,
   scan,
@@ -29,10 +31,12 @@ import type {
 } from "@aburi/types"
 import {
   COMPONENTS_DIRNAME,
+  extractionCacheDir,
   IR_JSON_FILENAME,
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "../artifact-paths"
+import { codeIdentity } from "../code-identity"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault } from "../errors"
@@ -88,6 +92,11 @@ export interface ScanOptions {
   lsp?: boolean
   /** How many parser workers extract the files; undefined sizes the pool to the machine. */
   concurrency?: number
+  /**
+   * Where the extraction cache is kept: `null` keeps none, and undefined keeps it in
+   * `cache/extraction` under the output directory.
+   */
+  cacheDirectory?: string | null
   /** The scans running at once, which share the machine's memory, and its processors by default. */
   scansAtOnce?: number
   logLevel?: LogLevel
@@ -140,6 +149,10 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
     ...(options.log === undefined ? {} : { write: options.log }),
   })
+  const cacheDirectory =
+    options.cacheDirectory === undefined ? extractionCacheDir(outputDir) : options.cacheDirectory
+  const cache =
+    cacheDirectory === null ? null : await extractionCache(cacheDirectory, plugins.modules, logger)
   let scanResult: ScanResult
   try {
     scanResult = await scan({
@@ -165,6 +178,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
         setup: { config, workspaceRoot, pluginRefRoot },
         logger,
       }),
+      ...(cache === null ? {} : { cache }),
       ...(options.progress === undefined ? {} : { onProgress: options.progress }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
@@ -174,6 +188,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     }
     throw error
   }
+  if (cache !== null) await pruneCache(cache.directory, logger)
 
   const format = options.format ?? "both"
   const irPath = format === "md" ? null : await writeIR(command, outputDir, scanResult.ir, options)
@@ -268,6 +283,46 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   }
   reportIncidents(report, options.incidents)
   return report
+}
+
+// Without the identity of the code that extracts, no entry can be told apart from one other code
+// wrote, so the scan extracts every file rather than fail.
+async function extractionCache(
+  directory: string,
+  modules: ReadonlyMap<string, string | null>,
+  logger: Logger,
+): Promise<ExtractionCacheSettings | null> {
+  const files: string[] = []
+  for (const [plugin, file] of modules) {
+    if (file === null) {
+      logger.debug(
+        `scan: no extraction cache, as plugin ${plugin} was not loaded from a file whose code can be identified`,
+      )
+      return null
+    }
+    files.push(file)
+  }
+  try {
+    return { directory, identity: await codeIdentity(files) }
+  } catch (error) {
+    logger.warn(
+      `The extraction cache at ${directory} is not used: the code that extracts could not be read ` +
+        `to identify it (${errorMessage(error)}), so every file is extracted.`,
+    )
+    return null
+  }
+}
+
+// Pruning only bounds the cache's size, so a failure is no reason to fail the scan.
+async function pruneCache(directory: string, logger: Logger): Promise<void> {
+  try {
+    const removed = await pruneExtractionCache(directory)
+    if (removed > 0) logger.debug(`scan: removed ${removed} unused entries from ${directory}`)
+  } catch (error) {
+    logger.debug(
+      `scan: could not prune the extraction cache at ${directory}: ${errorMessage(error)}`,
+    )
+  }
 }
 
 function reportIncidents(report: ScanReport, incidents: ScanOptions["incidents"]): void {

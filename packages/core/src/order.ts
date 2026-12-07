@@ -1,4 +1,4 @@
-import type { DeclinedCall } from "@aburi/types"
+import type { DeclinedCall, ShapeMember } from "@aburi/types"
 
 export function compareCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
@@ -19,4 +19,8 @@ export function compareDeclinedCalls(a: DeclinedCall, b: DeclinedCall): number {
     compareCodeUnit(a.target, b.target) ||
     compareCodeUnit(a.plugin, b.plugin)
   )
+}
+
+export function compareShapeMembers(a: ShapeMember, b: ShapeMember): number {
+  return compareCodeUnit(a.name, b.name) || compareCodeUnit(a.text, b.text)
 }

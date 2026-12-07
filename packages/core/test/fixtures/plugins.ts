@@ -330,7 +330,9 @@ export function extractorPool(
         if (extractor === undefined) throw new Error(`no extractor for file ${fileId}`)
         return extractor.extract(fileId)
       },
-      close: async () => {},
+      close: async () => {
+        await Promise.all(extractors.map((extractor) => extractor.settle()))
+      },
     }
   }
 }
