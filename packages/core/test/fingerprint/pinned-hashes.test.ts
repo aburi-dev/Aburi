@@ -6,6 +6,7 @@ import {
   hashCanonicalObject,
   hashRawString,
   logicFingerprint,
+  shapeFingerprint,
   syntaxFingerprint,
 } from "../../src/index"
 import { makeSymbol } from "../fixtures/ir"
@@ -23,6 +24,17 @@ describe("fingerprints are pinned across releases", () => {
   it("syntaxFingerprint hashes the normalized AST string as written", () => {
     // echo -n '(function_declaration (identifier "foo"))' | sha256sum | cut -c1-12
     expect(syntaxFingerprint('(function_declaration (identifier "foo"))')).toBe("5bae34d2c0a4")
+  })
+
+  it("shapeFingerprint hashes the members sorted by name, in their compact canonical form", () => {
+    const members = [
+      { name: "id", text: "id: string" },
+      { name: "amount", text: "amount?: number" },
+    ]
+    const canonical =
+      '[{"name":"amount","text":"amount?: number"},{"name":"id","text":"id: string"}]'
+    expect(shapeFingerprint(members)).toBe(hashRawString(canonical))
+    expect(shapeFingerprint(members)).toBe("a36992e6f29a")
   })
 
   it("apiFingerprint of a Symbol with no signature", () => {

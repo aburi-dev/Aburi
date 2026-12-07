@@ -1,0 +1,172 @@
+import { langTypescriptPlugin } from "@aburi/lang-typescript"
+import { scanWith } from "@aburi/test-harness"
+import { symbolById, useScratchWorkspace } from "@aburi/test-support"
+import { describe, expect, it } from "vitest"
+import { axiosEffectsPlugin } from "../src/index"
+
+const workspace = useScratchWorkspace("axios-effects")
+
+const scanWorkspace = () =>
+  scanWith(workspace.root, { languages: [langTypescriptPlugin], effects: [axiosEffectsPlugin] })
+
+interface EffectsAndCalls {
+  readonly effects: string[]
+  readonly calls: string[]
+}
+
+function effectsAndCallsIn(
+  scanned: Awaited<ReturnType<typeof scanWorkspace>>,
+  id: string,
+): EffectsAndCalls {
+  const symbol = symbolById(scanned, id)
+  return {
+    effects: symbol.effects.map((effect) => `${effect.target} ${effect.derivedBy}`),
+    calls: symbol.calls.map((call) => call.target),
+  }
+}
+
+async function effectsAndCalls(id: string): Promise<EffectsAndCalls> {
+  return effectsAndCallsIn(await scanWorkspace(), id)
+}
+
+describe("scan — axios", () => {
+  it("records each request through the default instance and one a const holds", async () => {
+    await workspace.writeSources({
+      "src/users.ts": [
+        'import axios from "axios"',
+        "",
+        'const api = axios.create({ baseURL: "https://api.example.com" })',
+        "",
+        "export async function sync(id: string) {",
+        `  await axios.get(\`/users/\${id}\`)`,
+        '  await api.post("/users", { id })',
+        '  await axios({ method: "delete", url: "/sessions" })',
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/users.ts#sync")).toEqual({
+      effects: [
+        "axios.get effects-plugin:axios:GET:/users/*",
+        "api.post effects-plugin:axios:POST:/users",
+        "axios effects-plugin:axios:DELETE:/sessions",
+      ],
+      calls: [],
+    })
+  })
+
+  it("records an instance another module makes, through a barrel, and leaves what else it exports alone", async () => {
+    await workspace.writeSources({
+      "src/lib/api.ts": [
+        'import axios, { type AxiosInstance } from "axios"',
+        "",
+        "export const api = axios.create({ baseURL: process.env.API_URL })",
+        "export const admin: AxiosInstance = axios.create()",
+        "export const cache = new Map<string, string>()",
+      ],
+      "src/lib/index.ts": ['export * from "./api"'],
+      "src/orders.ts": [
+        'import { admin, api, cache } from "./lib"',
+        "",
+        "export async function listOrders() {",
+        '  const cached = cache.get("orders")',
+        '  await admin.delete("/orders/stale")',
+        '  return cached ?? (await api.get("/orders"))',
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/orders.ts#listOrders")).toEqual({
+      effects: [
+        "admin.delete effects-plugin:axios:DELETE:/orders/stale",
+        "api.get effects-plugin:axios:GET:/orders",
+      ],
+      calls: ["cache.get"],
+    })
+  })
+
+  it("records an instance or the default one, however a workspace module hands it on", async () => {
+    await workspace.writeSources({
+      "src/http.ts": ['import axios from "axios"', "", "export default axios.create()"],
+      "src/clients.ts": [
+        'import axios from "axios"',
+        "",
+        "const api = axios.create()",
+        "const inner = axios.create()",
+        "export default api",
+        "export { inner as admin }",
+      ],
+      "src/vendor.ts": ['export { default as http } from "axios"'],
+      "src/sync.ts": [
+        'import api from "./http"',
+        'import client, { admin } from "./clients"',
+        'import { http } from "./vendor"',
+        "",
+        "export async function sync() {",
+        '  await api.get("/a")',
+        '  await client.post("/b")',
+        '  await admin.delete("/c")',
+        '  await http.put("/d")',
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/sync.ts#sync")).toEqual({
+      effects: [
+        "api.get effects-plugin:axios:GET:/a",
+        "client.post effects-plugin:axios:POST:/b",
+        "admin.delete effects-plugin:axios:DELETE:/c",
+        "http.put effects-plugin:axios:PUT:/d",
+      ],
+      calls: [],
+    })
+  })
+
+  it("records axios a const requires, and a config's URL template, and leaves a parameter named axios alone", async () => {
+    await workspace.writeSources({
+      "src/legacy.ts": [
+        'const axios = require("axios")',
+        "",
+        "export async function load(id: string) {",
+        '  await axios.get("/x")',
+        `  await axios({ url: \`/orders/\${id}\` })`,
+        "}",
+        "",
+        "export async function relay(axios: (config: object) => Promise<unknown>) {",
+        '  await axios({ url: "/y" })',
+        "}",
+      ],
+    })
+    const scanned = await scanWorkspace()
+    expect(
+      ["load", "relay"].map((name) => effectsAndCallsIn(scanned, `ts:src/legacy.ts#${name}`)),
+    ).toEqual([
+      {
+        effects: [
+          "axios.get effects-plugin:axios:GET:/x",
+          "axios effects-plugin:axios:GET:/orders/*",
+        ],
+        calls: [],
+      },
+      { effects: [], calls: ["axios"] },
+    ])
+  })
+
+  it("records NestJS's HttpService, whatever the field is called", async () => {
+    await workspace.writeSources({
+      "src/payments.service.ts": [
+        'import { HttpService } from "@nestjs/axios"',
+        'import { firstValueFrom } from "rxjs"',
+        "",
+        "export class PaymentsService {",
+        "  constructor(private readonly gateway: HttpService) {}",
+        "",
+        "  async charge(amount: number) {",
+        '    return firstValueFrom(this.gateway.post("https://pay.example.com/charges", { amount }))',
+        "  }",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/payments.service.ts#PaymentsService.charge")).toEqual({
+      effects: ["this.gateway.post effects-plugin:axios:POST:https://pay.example.com/charges"],
+      calls: ["firstValueFrom"],
+    })
+  })
+})

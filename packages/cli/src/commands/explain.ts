@@ -28,6 +28,8 @@ export interface ExplainOptions {
   debugResolution?: boolean
   /** Parser workers for the scan it runs; undefined sizes them to the machine. */
   concurrency?: number
+  /** `false` keeps no extraction cache for the scan it runs. */
+  cache?: boolean
   logLevel?: LogLevel
   log?: LogWrite
   progress?: (progress: ScanProgress) => void
@@ -262,6 +264,7 @@ async function readOrScanIR(
     ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
     ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
+    ...(options.cache === false ? { cacheDirectory: null } : {}),
     ...(options.log === undefined ? {} : { log: options.log }),
     ...(options.progress === undefined ? {} : { progress: options.progress }),
     ...(options.warn === undefined ? {} : { incidents: { warn: options.warn } }),

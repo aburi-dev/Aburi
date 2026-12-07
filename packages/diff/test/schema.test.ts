@@ -7,6 +7,8 @@ import {
   makeIR,
   makeSymbol,
   soleChange,
+  withShape,
+  zeroFp,
 } from "@aburi/test-support"
 import { type DiffResult, IR_SCHEMA_URL, type SkipReason } from "@aburi/types"
 import { describe, expect, it } from "vitest"
@@ -86,6 +88,37 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
       added: [],
       removed: ["requireAdmin"],
       reordered: false,
+    })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
+  it("with a data model whose members were added, removed and written otherwise", () => {
+    const model = makeSymbol({
+      id: "ts:src/invoice.ts#Invoice",
+      name: "Invoice",
+      kind: "interface",
+      dropped: true,
+      dropReason: "interface (data model)",
+      fingerprint: zeroFp(),
+    })
+    const diff = diffSymbols(
+      [
+        withShape(model, [
+          { name: "amount", text: "amount: number" },
+          { name: "note", text: "note: string" },
+        ]),
+      ],
+      [
+        withShape(model, [
+          { name: "amount", text: "amount?: number" },
+          { name: "currency", text: "currency: string" },
+        ]),
+      ],
+    )
+    expect(soleChange(diff.symbols, "changed").delta.shape).toEqual({
+      added: [{ name: "currency", text: "currency: string" }],
+      removed: [{ name: "note", text: "note: string" }],
+      modified: [{ name: "amount", before: "amount: number", after: "amount?: number" }],
     })
     expect(diffSchemaViolations(diff)).toEqual([])
   })

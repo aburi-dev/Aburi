@@ -12,6 +12,8 @@ import {
   rule,
   sectionOf,
   symbolId,
+  withShape,
+  zeroFp,
 } from "@aburi/test-support"
 import type { Symbol as IRSymbol, SymbolChange, SymbolDelta } from "@aburi/types"
 import { describe, expect, it } from "vitest"
@@ -31,7 +33,7 @@ const NAMES_ONLY_LINE =
 function firstNamesOnly(changes: readonly SymbolChange[], heading: string): string {
   let md = projectChanges(changes)
   do md = projectChanges(changes, { maxBytes: bytes(md) - 1 })
-  while (sectionOf(md, heading)[2] !== NAMES_ONLY_LINE)
+  while (!sectionOf(md, heading).includes(NAMES_ONLY_LINE))
   return md
 }
 
@@ -61,6 +63,29 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
     const file = `src/amount/read${pad(i)}.ts`
     const after = { ...relocated(before, file), id: symbolId(`ts:${file}#read${pad(i)}`) }
     return movedChanged(before, { ...after, name: `read${pad(i)}` }, flags)
+  }
+  const renamedModel = (i: number) => {
+    const id = { name: "id", text: "id: string" }
+    const total = { name: "total", text: "total: number" }
+    const file = `src/model${pad(i)}.ts`
+    const model = makeSymbol({
+      id: `ts:${file}#Model${pad(i)}`,
+      name: `Model${pad(i)}`,
+      kind: "interface",
+      dropped: true,
+      dropReason: "interface (data model)",
+      fingerprint: zeroFp(),
+    })
+    const name = `Invoice${pad(i)}`
+    const source = { ...model.source, startLine: 30 }
+    const head = withShape({ ...model, id: symbolId(`ts:${file}#${name}`), name, source }, [
+      id,
+      total,
+    ])
+    return movedChanged(withShape(model, [id]), head, {
+      shapeChanged: true,
+      shape: { added: [total], removed: [], modified: [] },
+    })
   }
   const reowned = (i: number, flags: Partial<SymbolDelta>, after: Partial<IRSymbol> = {}) => {
     const file = `src/repo${pad(i)}.ts`
@@ -145,6 +170,12 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       "## 🔧 Logic changes",
       Array.from({ length: 40 }, (_, i) => reowned(i, { logicChanged: true })),
       "- `UserRepo0000.save` *(function)* — `src/repo0000.ts:30` (from `Repo0000.save` at base L1)",
+    ],
+    [
+      "a type change whose name changed, with the name and line it had",
+      "## 🧬 Type changes",
+      Array.from({ length: 40 }, (_, i) => renamedModel(i)),
+      "- `Invoice0000` *(interface)* — `src/model0000.ts:30` (from `Model0000` at base L1)",
     ],
     [
       "a confidence change whose name changed, with the name it had before both values",

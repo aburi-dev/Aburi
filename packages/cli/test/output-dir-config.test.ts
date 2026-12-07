@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile } from "node:fs/promises"
+import { mkdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import configSchema from "@aburi/schema/aburi.config.v1.json" with { type: "json" }
 import {
@@ -26,7 +26,14 @@ import {
 import { pathExists } from "../src/fs-probe"
 import { fakeGit } from "./git"
 import { documentWith } from "./ir-documents"
-import { TYPESCRIPT, writeConfig, writeFileAt, writeIRs, writeMonorepo } from "./workspace"
+import {
+  listArtefacts,
+  TYPESCRIPT,
+  writeConfig,
+  writeFileAt,
+  writeIRs,
+  writeMonorepo,
+} from "./workspace"
 
 const workspace = useScratchWorkspace("output-dir")
 
@@ -400,7 +407,7 @@ describe("the default output directory — keeping itself out of git", () => {
 
     await scanInto(outputDir)
 
-    expect(await readdir(under(written))).toEqual([IR_JSON_FILENAME])
+    expect(await listArtefacts(under(written))).toEqual([IR_JSON_FILENAME])
   })
 
   it("writes no .gitignore into a default directory that was already there", async () => {
@@ -410,7 +417,7 @@ describe("the default output directory — keeping itself out of git", () => {
 
     await scanInto(undefined)
 
-    expect(await readdir(under(DEFAULT_OUTPUT_DIRNAME))).toEqual([IR_JSON_FILENAME])
+    expect(await listArtefacts(under(DEFAULT_OUTPUT_DIRNAME))).toEqual([IR_JSON_FILENAME])
   })
 
   it("keeps a .gitignore the user rewrote across later runs", async () => {
