@@ -47,7 +47,7 @@ import { readFilePackages } from "./packages"
 import type { TreeReleaseFailure } from "./pipeline"
 import { withPublicApiSources } from "./public-api"
 import { buildLanguageRouter, type LanguageRouter } from "./route"
-import { markTestFiles } from "./test-files"
+import { markTestFiles, testFilePredicate } from "./test-files"
 import type { ClassifyTimeoutEvent, ParseTimeoutEvent } from "./timeout"
 import { type UnreadLanguage, unreadLanguages } from "./unread-languages"
 import type { UndeclaredVocabOccurrence } from "./vocab"
@@ -185,6 +185,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   enrichedSymbols.sort(compareBy((symbol) => symbol.id))
 
   signal?.throwIfAborted()
+  const isTestFile = testFilePredicate(input.config)
   const callGraph = resolveCallGraph({
     symbols: enrichedSymbols,
     importsByFile: extracted.importsByFile,
@@ -196,6 +197,11 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     unboundHeads: extracted.unboundHeads,
     localHeads: extracted.localHeads,
     classHeritages: extracted.classHeritages,
+    declaredInterfaces: extracted.declaredInterfaces,
+    isTestFile,
+    injections: extracted.injections,
+    providers: extracted.providers,
+    thisBindings: extracted.thisBindings,
     valueTypes: extracted.valueTypes,
     returnSources: extracted.returnSources,
     receiverCalls: extracted.receiverCalls,
@@ -239,7 +245,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
               fingerprint: { ...s.fingerprint, logic: logicFingerprint(s) },
             },
       ),
-      input.config,
+      isTestFile,
     ),
     extracted.fileContents,
   )
