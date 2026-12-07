@@ -1,16 +1,21 @@
 import type {
   DeclinedCall,
   ImportEdge,
+  Injection,
   Symbol as IRSymbol,
   Logger,
   ParseError,
+  ProviderRegistration,
   SymbolId,
   ThisBinding,
 } from "@aburi/types"
 import type {
   ClassHeritage,
   ClassHeritages,
+  DeclaredInterfaces,
   DeclaredReceiverTypes,
+  Injections,
+  Providers,
   ReceiverCalls,
   ReturnSource,
   ReturnSources,
@@ -59,6 +64,9 @@ export interface ExtractedFiles {
   unboundHeads: Set<string>
   localHeads: Set<string>
   classHeritages: ClassHeritages
+  declaredInterfaces: DeclaredInterfaces
+  injections: Injections
+  providers: Providers
   valueTypes: ValueTypes
   returnSources: ReturnSources
   receiverCalls: ReceiverCalls
@@ -81,6 +89,9 @@ export class ExtractionCollator {
   }
   readonly #declaredReceiverTypes = new Map<string, string>()
   readonly #classHeritages = new Map<SymbolId, ClassHeritage>()
+  readonly #declaredInterfaces = new Map<SymbolId, readonly string[]>()
+  readonly #injections = new Map<SymbolId, readonly Injection[]>()
+  readonly #providers = new Map<SymbolId, readonly ProviderRegistration[]>()
   readonly #valueTypes = new Map<SymbolId, string>()
   readonly #returnSources = new Map<SymbolId, ReturnSource>()
   readonly #receiverCalls = new Map<string, string>()
@@ -103,6 +114,9 @@ export class ExtractionCollator {
     unboundHeads: new Set(),
     localHeads: new Set(),
     classHeritages: this.#classHeritages,
+    declaredInterfaces: this.#declaredInterfaces,
+    injections: this.#injections,
+    providers: this.#providers,
     valueTypes: this.#valueTypes,
     returnSources: this.#returnSources,
     receiverCalls: this.#receiverCalls,
@@ -152,12 +166,11 @@ export class ExtractionCollator {
   #replay(events: readonly ExtractionEvent[]): TreeReleaseFailure[] {
     const fresh = events.filter((event) => {
       const once = onceOf(event)
-      return once === undefined || !this.#onceSeen.has(once)
+      if (once === undefined) return true
+      if (this.#onceSeen.has(once)) return false
+      this.#onceSeen.add(once)
+      return true
     })
-    for (const event of events) {
-      const once = onceOf(event)
-      if (once !== undefined) this.#onceSeen.add(once)
-    }
 
     const released: TreeReleaseFailure[] = []
     for (const event of fresh) {
@@ -307,6 +320,9 @@ export class ExtractionCollator {
         for (const key of result.unboundHeads) out.unboundHeads.add(key)
         for (const key of result.localHeads) out.localHeads.add(key)
         for (const [id, heritage] of result.classHeritages) this.#classHeritages.set(id, heritage)
+        for (const [id, names] of result.declaredInterfaces) this.#declaredInterfaces.set(id, names)
+        for (const [id, injected] of result.injections) this.#injections.set(id, injected)
+        for (const [id, registered] of result.providers) this.#providers.set(id, registered)
         for (const [id, type] of result.valueTypes) this.#valueTypes.set(id, type)
         for (const [id, returns] of result.returnSources) this.#returnSources.set(id, returns)
         for (const [key, site] of result.receiverCalls) this.#receiverCalls.set(key, site)

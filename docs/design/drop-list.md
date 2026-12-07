@@ -24,7 +24,7 @@ drop means "removed from view", not "discarded". For transparency, symbol-level 
 | Tier | Granularity | Treatment in the IR |
 |---|---|---|
 | A. File-level skip | Entire file | Never appears in symbols/dependencies (also excluded from stats.totalFiles) |
-| B. Symbol-level drop | Single Symbol | Retained with `dropped: true` + `dropReason`; fingerprint is all zeros |
+| B. Symbol-level drop | Single Symbol | Retained with `dropped: true` + `dropReason`; the `api`, `logic` and `syntax` fingerprints are all zeros, and a data model keeps its members (§4.5) |
 | C. Node-level filter | call / trivial return inside a Symbol | Individually excluded from calls, effects and rules; the Symbol itself remains. Decorators are never filtered (§5.6) |
 | D. Config/Plugin extension | Layered on top of all of A/B/C | Follows the evaluation order in §7 |
 
@@ -105,8 +105,8 @@ Glob patterns from `config.ignore[]` are added to Category A.
 
 ## 4. Category B: Symbol-level drop
 
-The Symbol itself remains in the IR but is marked `dropped: true` + `dropReason`, and its fingerprint is all zeros.
-Excluded from the Markdown projection; shown only via `aburi explain <symbol>`.
+The Symbol itself remains in the IR but is marked `dropped: true` + `dropReason`, and its `api`, `logic` and `syntax` fingerprints are all zeros.
+Excluded from the Markdown projection; shown only via `aburi explain <symbol>`. A data model keeps its members as its shape (§4.5), which the diff compares.
 
 ### 4.1 Standard patterns
 
@@ -147,7 +147,7 @@ A decorator on a field changes nothing. The boundary bullet reads the class's ow
 
 An interface is a declaration expressing a data shape; it has no control flow and no effects. For Aburi's primary use case (logic diff review), its details need not be kept in the IR.
 
-However, relationships such as "some symbol implements the `Invoice` interface" are retained in `dependencies[]` as a `Dependency` (via=`implement`). The existence of the interface itself remains discoverable.
+The existence of the interface itself remains discoverable: a dropped Symbol stays in the IR, and so do its members, as its shape (§4.5): a field made optional is a contract change a reviewer has to see, though it is not logic. So does what its name means to the call resolver, which binds a receiver declared with it and reads the classes that name it in `implements` as what a call through it runs ([`call-resolution.md`](./call-resolution.md) §4.7.2).
 
 ### 4.4 Plugin additions
 
@@ -156,6 +156,22 @@ Language/framework plugins may add to Category B:
 - `lang-typescript`: enum (?) — whether enum is treated as a data model depends on usage; make it configurable
 - `framework-nestjs`: a class with only `@Module` and no body is NOT dropped (it carries a boundary, so it is outside Category B)
 - `framework-nestjs`: a method with only `@Cron` / `@Interval` / `@Timeout` traced to `@nestjs/schedule`, or `@OnEvent` traced to `@nestjs/event-emitter`, and an empty body is NOT dropped: NestJS calls it, so the decorator is a boundary
+
+### 4.5 The shape a data model keeps
+
+A dropped interface, type alias or class of fields still declares a contract: what a caller hands over and what it gets back. So the language plugin describes the declaration of a dropped Symbol as a list of members, `Symbol.shape` ([`ir-schema.md`](./ir-schema.md) §5.10), and the core hashes the list as a fourth fingerprint, `fingerprint.shape` ([`fingerprint.md`](./fingerprint.md) §6.1). The diff compares it, and the report lists what changed in it under Type changes ([`markdown-projection.md`](./markdown-projection.md) §6.2). Nothing else about the drop changes: `rules`, `effects` and `calls` stay empty, the other three fingerprints stay zero, and the Symbol stays out of matching stages 3 and 4 ([`diff-algorithm.md`](./diff-algorithm.md) §3.6).
+
+A member is a `name`, which pairs it with its counterpart in the other revision, and a `text`, the member as the declaration writes it, in the plugin's canonical spelling: the one a signature's types are recorded in, so quotes, a trailing `;` or `,`, comments and line breaks are not part of it. The core collapses whitespace in both, normalizes them to NFC and sorts the members by (`name`, `text`), so the order the source lists them in changes nothing. It asks the plugin's `describeShape` ([`lang-plugin.md`](./lang-plugin.md) §4.6a) for every Symbol, after the drop is decided. The plugin answers null for one none of whose declarations is a data shape, such as a re-export, an empty function or a function, and a plugin without `describeShape` leaves every Symbol without a shape.
+
+`@aburi/lang-typescript` describes three declarations:
+
+| Declaration | Its members, as `name` → `text` |
+|---|---|
+| interface | Each member of its body: a property or method signature, a getter or a setter, under its name (`amount` → `amount?: number`); an index signature under `[]`, a call signature under `()` and a construct signature under `new()`. Each type it extends under `extends` (`extends` → `extends Base<T>`), and its type parameters under `<>` (`<>` → `<T extends Row>`) |
+| type alias | For a union, each constituent under its own text (`"void"` → `\| "void"`); for an object type, its members, named as an interface's; for an intersection, the members of each object type in it and every other constituent under `&` (`&` → `& Base`); for any other value, the whole value under `=` (`=` → `= (a: string) => void`). Its type parameters under `<>` |
+| class that is data (`pure DTO` or `pure constants`, §4.1) | Each field and index signature, its decorators, modifiers, `?` or `!` and initializer included (`amount` → `@IsInt() amount!: number`); the class's own decorators under `@`, its superclass under `extends`, each type it implements under `implements` and its type parameters under `<>` |
+
+Every declaration of a merged entity is read ([`lang-plugin.md`](./lang-plugin.md) §4.3.1), so an interface reopened lists its members beside those of the first declaration. A namespace or a class of behaviour merged with an interface leads the entity and keeps it, and the interface's members are still described, as the kept Symbol's shape ([`ir-schema.md`](./ir-schema.md) §5.10): `interface Invoice` beside `namespace Invoice { export function empty(): Invoice … }` is a contract and its companion, and a field of it made optional is reported as for an interface alone. The namespace and the class add no members of their own: a namespace's statements and a class's methods are Symbols of their own. A class that declares behaviour is not described even when a framework hint drops it (§6.3): what it holds is code, not a shape. A string key is named by what it holds and written as the canonical text spells it, so `"amount": number` and `amount: number` are one member; a computed key is named by its canonical text in brackets.
 
 ## 5. Category C: Node-level filter
 
@@ -378,6 +394,13 @@ Properties the extraction pipeline must satisfy.
 | B6 | a file whose top level is `i18n.init({ lng: "en" })`, with and without `suppress: ["i18n"]` | its `<module>` is `dropped: false` either way, with the call `i18n.init` without the suppression and none under it (§10.9) |
 | B7 | `export function g(x = f()) {}`, `class C { m(x = f()) {} }`, `class C { handle = withAuth((x = count()) => {}) }`, `export function g({ a = f() } = {}) {}` | `dropped: false`, with `f` (or `count`) in the function's or member's `calls`. A parameter default runs on every call that omits its argument and is walked on the function's own Symbol (`lang-plugin.md` LP20d), so a body of `{}` beside one is not empty: dropping it would take the default's calls and effects with it, with no diagnostic to say so. A default that gives the walk nothing (`g(x = 1) {}`, `g({ a } = {}) {}`) leaves the hint as it was, and so does a parameter's decorator (`m(@Inject(t()) x) {}`), which runs with the class and stays on it |
 | B8 | `abstract class Repo { abstract find(id: string): Promise<User> }`, `export declare function load(id: string): Promise<User>`, `declare class C { m(): void }` | `dropped: false` for `Repo.find`, `load` and `C.m`, and an edit to their signatures is an api change. None of them may be written with a body ([`lang-plugin.md`](./lang-plugin.md) LP35, LP36), so the signature is all each declares, and it is what a subclass or a caller is checked against: dropped, it would hash to the fixed fingerprint and no change to it would be reported |
+| B9 | `interface I { b: string; a?: number }`, and the same with its members in the other order, separated by `,`, with a comment and line breaks between them | `shape: [{ name: "a", text: "a?: number" }, { name: "b", text: "b: string" }]` and one `fingerprint.shape` for every spelling; `api`, `logic` and `syntax` zero (§4.5) |
+| B9a | `interface I<T> extends A, B<T> { [k: string]: T; (x: T): void; new (): I<T>; m(): void; get g(): number; "q-x": number }` | members `<>` `<T>`, `extends` `extends A` and `extends B<T>`, `[]`, `()`, `new()`, `m`, `g` and `q-x`, each with its canonical text |
+| B9b | `interface I { a: string }` reopened as `interface I { b: number }` in the same file; `interface I {}` | one Symbol whose shape holds `a` and `b`; `shape: []` with a `fingerprint.shape` |
+| B10 | `type S = "a" \| "b"`, `type P = { x: number }`, `type X<T> = Base & { y: T }`, `type F = (a: string) => void` | `S`: `"a"` → `\| "a"`, `"b"` → `\| "b"`; `P`: `x`; `X`: `<>`, `&` → `& Base`, `y`; `F`: `=` → `= (a: string) => void` |
+| B11 | `class Dto extends Base implements I { @IsInt() amount!: number; note?: string = "" }`, and `class Limits { static readonly MAX = 10 }` | `Dto` (`pure DTO`): `amount` → `@IsInt() amount!: number`, `extends` → `extends Base`, `implements` → `implements I`, `note` → `note?: string = ""`; `Limits` (`pure constants`): `MAX` → `static readonly MAX = 10` |
+| B12 | an empty function, a function, a class with a method, a namespace | no `shape` and no `fingerprint.shape`; a class with a method handed to `describeShape`, as a `frameworkHints` rule that drops it would have it, is described as `null` |
+| B12a | `interface I { a: string }` merged with `namespace I { export function create(): I { … } }`, and with `class I { run() { … } }` | `dropped: false`, `shape: [{ name: "a", text: "a: string" }]`, and all four fingerprints: the members of the interface, none of the namespace's or the class's |
 
 ### 8.3 Node-level (Category C)
 
@@ -466,9 +489,9 @@ If a per-file drop history ever becomes necessary, a separate mechanism will be 
 
 ### 10.3 Why "pure DTO" is dropped
 
-A DTO is a data shape and carries no business logic. During review, "did the type change?" matters, but that is a separate concern (type-change review), distinct from Aburi's primary use case.
+A DTO is a data shape and carries no business logic. During review, "did the type change?" matters, but it is a different question from the one the `api`, `logic` and `syntax` fingerprints answer, and a field read as logic would put every edit to a request body among the logic changes.
 
-The DTO's existence itself remains as `dropped: true`, so it does not disappear. Type-change detection will be handled by a separate future feature.
+The DTO's existence remains as `dropped: true`, and its members remain as its shape (§4.5), which the diff compares on an axis of its own. An edit to it is reported as a type change, apart from the logic changes, and `--fail-on shape-changed` gates on it ([`cli-spec.md`](./cli-spec.md) §6.7).
 
 ### 10.4 Why trivial returns are call-only and excluded from rules
 

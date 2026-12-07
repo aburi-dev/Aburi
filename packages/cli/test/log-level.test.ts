@@ -13,6 +13,10 @@ const LOGGER_LINE = /^(debug|info|warn|error): /
 const skipped = (file: string): string =>
   `warn: Skipped ${file}: parse reported a non-recoverable error at 12:4 — unterminated string\n`
 const extracted = (file: string): string => `debug: scan/pipeline: ${file} produced 1 symbols\n`
+const cached = (taken: string): unknown =>
+  expect.stringMatching(
+    new RegExp(`^debug: scan: ${taken} of 2 files came from the extraction cache at .+\\n$`),
+  )
 
 async function loggedBy(argv: readonly string[], env: NodeJS.ProcessEnv) {
   const { code, stderr } = await runCliIn(workspace.root, argv, env)
@@ -25,7 +29,7 @@ type Shows = "warn" | "debug" | "none"
 interface Logged {
   argv: readonly string[]
   atWarn: readonly string[]
-  atDebug: readonly string[]
+  atDebug: readonly unknown[]
 }
 
 describe.each<[string, string, Logged]>([
@@ -35,7 +39,7 @@ describe.each<[string, string, Logged]>([
     {
       argv: ["scan"],
       atWarn: [skipped("head-bad.stub")],
-      atDebug: [skipped("head-bad.stub"), extracted("ok.stub")],
+      atDebug: [skipped("head-bad.stub"), extracted("ok.stub"), cached("0")],
     },
   ],
   [
@@ -44,11 +48,14 @@ describe.each<[string, string, Logged]>([
     {
       argv: ["diff", "main..HEAD"],
       atWarn: [skipped("base-bad.stub"), skipped("head-bad.stub")],
+      // The scans run at once, so either may take the ok.stub the other has just kept.
       atDebug: [
         skipped("base-bad.stub"),
         extracted("ok.stub"),
+        cached("[01]"),
         skipped("head-bad.stub"),
         extracted("ok.stub"),
+        cached("[01]"),
       ],
     },
   ],
@@ -58,7 +65,7 @@ describe.each<[string, string, Logged]>([
     {
       argv: ["explain", "ok_stub"],
       atWarn: [skipped("head-bad.stub")],
-      atDebug: [skipped("head-bad.stub"), extracted("ok.stub")],
+      atDebug: [skipped("head-bad.stub"), extracted("ok.stub"), cached("0")],
     },
   ],
 ])("aburi %s — the per-file log of %s", (_, __, command) => {

@@ -74,7 +74,9 @@ its language.
 `onStart` runs on each process the helper starts, the one that replaces a process that ended
 included (PP-2), before any other request reaches it: a request made meanwhile, `start` included,
 waits for it. What a parser has to be told before it reads a file, such as the workspace it loads,
-goes there, because a new process starts knowing nothing. The process `onStart` is given sends to
+goes there, because a new process starts knowing nothing. A parser that answers for one file from
+what it read of others declares `capabilities.readsWorkspace` in its plugin's manifest, so that no
+scan takes its answer from the extraction cache ([`performance.md`](./performance.md) Rule PF-29). The process `onStart` is given sends to
 that process alone, each request bounded by its own `timeoutMs`; a request waiting on `onStart`
 does not count that wait against its own. `onStart` sends through that process only: the helper's
 own `request` and `start` wait for it to finish. Whenever none of its requests is waiting, from the

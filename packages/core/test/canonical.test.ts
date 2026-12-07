@@ -31,6 +31,12 @@ describe("serializeCanonical", () => {
     expect(serializeCanonical([])).toBe("[]")
   })
 
+  it("writes nested empty objects and arrays as JSON.stringify writes them", () => {
+    const value = { a: {}, b: [], c: [[]], d: [{}], e: { f: { g: [] } } }
+    expect(serializeCanonical(value)).toBe(JSON.stringify(value, null, 2))
+    expect(compact(value)).toBe(JSON.stringify(value))
+  })
+
   it("drops an entry whose value is undefined, as JSON.stringify does", () => {
     expect(compact({ a: 1, b: undefined, c: 2 })).toBe('{"a":1,"c":2}')
   })
