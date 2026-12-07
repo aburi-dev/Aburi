@@ -12,7 +12,15 @@ type PluginField = "languages" | "frameworks" | "effects"
 const listed = (field: PluginField, names: Iterable<string>) =>
   [...new Set(names)].map((name) => [field, name] as const)
 
-const BUNDLED_EFFECTS = ["effects-drizzle", "effects-nest", "effects-prisma", "effects-trpc"]
+const BUNDLED_EFFECTS = [
+  "effects-axios",
+  "effects-drizzle",
+  "effects-fetch",
+  "effects-nest",
+  "effects-prisma",
+  "effects-trpc",
+  "effects-typeorm",
+]
 
 const BUNDLED = [
   ...listed("languages", LANGUAGE_TO_PLUGIN.values()),

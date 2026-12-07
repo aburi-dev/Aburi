@@ -1,9 +1,8 @@
-import { readdir } from "node:fs/promises"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it, vi } from "vitest"
 import { CliError, runDiff, runScan } from "../src"
 import { documentWith } from "./ir-documents"
-import { defaultOutput, writeIRs, writeTypeScriptWorkspace } from "./workspace"
+import { defaultOutput, listArtefacts, writeIRs, writeTypeScriptWorkspace } from "./workspace"
 
 const REFUSAL = "serializeCanonical at $.symbols[0]: keys render identically after NFC"
 
@@ -46,7 +45,7 @@ describe("a document the serializer refuses", () => {
 
     await errorFrom(CliError, () => runScan({ cwd: workspace.root }))
 
-    expect(await readdir(defaultOutput(workspace.root))).toEqual([".gitignore"])
+    expect(await listArtefacts(defaultOutput(workspace.root))).toEqual([".gitignore"])
   })
 
   it("is aburi diff's input error the same way", async () => {

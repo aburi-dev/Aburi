@@ -30,7 +30,7 @@ export interface PluginLineup {
 /** The parts of `ScanInput` a suite occasionally sets beyond plugins and config. */
 export type ScanExtras = Pick<
   ScanInput,
-  "components" | "logger" | "lspServerFactory" | "workspacePackages"
+  "cache" | "components" | "logger" | "lspServerFactory" | "workspacePackages"
 >
 
 /**

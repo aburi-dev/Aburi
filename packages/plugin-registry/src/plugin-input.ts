@@ -3,6 +3,8 @@ import {
   type Confidence,
   type ImportBinding,
   type ImportEdge,
+  type ImportedValue,
+  type PackageReference,
   PLUGIN_SCHEMA_URL,
 } from "@aburi/types"
 
@@ -299,6 +301,125 @@ export function receiverTypeFromMatchingModule(
   return matches(bound.edge.origins?.get(bound.imported) ?? bound.edge.source)
 }
 
+/**
+ * A name the file writes, read through the import of its leading name: the package, as the import
+ * or the re-exports it leads through name it (`ImportEdge.origins`), and the names that reach it
+ * from there, the one the package exports first (`ImportEdge.originNames`): `["default", "create"]` for `axios.create` after
+ * `import axios from "axios"`, `["create"]` after `import * as axios from "axios"`.
+ */
+export interface PackagePath {
+  readonly source: string
+  readonly path: readonly string[]
+}
+
+/** `null` where no import binds the leading name. */
+export function packagePathOf(
+  imports: readonly ImportEdge[],
+  written: string,
+  origin: PluginInputOrigin,
+): PackagePath | null {
+  const [head = written, ...members] = written.split(".")
+  const bound = importBindingOf(imports, head, origin)
+  if (bound === null) return null
+  const source = bound.edge.origins?.get(bound.imported) ?? bound.edge.source
+  const imported = bound.edge.originNames?.get(bound.imported) ?? bound.imported
+  return { source, path: imported === "*" ? members : [imported, ...members] }
+}
+
+/** What `packagePathOf` reads, for a name another module writes (`ImportEdge.values`). */
+export function packagePathOfReference(reference: PackageReference): PackagePath {
+  const members = reference.written.split(".").slice(1)
+  return {
+    source: reference.source,
+    path: reference.imported === "*" ? members : [reference.imported, ...members],
+  }
+}
+
+/** What a call's receiver holds where a workspace module it is imported from declares it. */
+export interface ImportedReceiver {
+  readonly value: ImportedValue
+  /** The target's segments past the imported name: the members the call reads off the value. */
+  readonly members: readonly string[]
+}
+
+/**
+ * Read off `ImportEdge.values` for the name the call's leading name imports, or for a namespace
+ * import the member the target reads off it. `null` where the scan handed no value for it.
+ */
+export function importedReceiverOf(
+  imports: readonly ImportEdge[],
+  [head, ...members]: NonEmptySegments,
+  origin: PluginInputOrigin,
+): ImportedReceiver | null {
+  const bound = importBindingOf(imports, head, origin)
+  if (bound === null) return null
+  const [key, ...read] = bound.imported === "*" ? members : [bound.imported, ...members]
+  const value = key === undefined ? undefined : bound.edge.values?.get(key)
+  return value === undefined ? null : { value, members: read }
+}
+
+/** What a request's URL is read as where the source does not spell it, and what stands for a substitution. */
+export const UNSPELLED = "*"
+
+/** A rule's text is cut at the same length, and a data URL can be megabytes long. */
+const SPELLING_MAX_CODE_POINTS = 120
+
+/**
+ * An argument as the source spells it: a literal's value, or a template's text with each run of
+ * substitutions read as one `*`, its whitespace collapsed and cut as `capSpelling` does. `null`
+ * for any other argument.
+ */
+export function spelledArgument(
+  call: Pick<CallCandidate, "literalArgs" | "templateArgs">,
+  index: number,
+): string | null {
+  const literal = call.literalArgs[index] ?? null
+  if (literal !== null) return capSpelling(literal)
+  const pieces = call.templateArgs?.[index] ?? null
+  return pieces === null ? null : capSpelling(spelledTemplate(pieces))
+}
+
+/**
+ * A member of an object literal argument as the source spells it, read as `spelledArgument` reads
+ * an argument. `null` where the argument is no such object, the object has no such member, or the
+ * member holds another value.
+ */
+export function spelledMember(
+  call: Pick<CallCandidate, "objectArgs" | "objectTemplateArgs">,
+  index: number,
+  name: string,
+): string | null {
+  const members = call.objectArgs?.[index] ?? null
+  if (members === null || !Object.hasOwn(members, name)) return null
+  const literal = members[name] ?? null
+  if (literal !== null) return capSpelling(literal)
+  const templates = call.objectTemplateArgs?.[index] ?? null
+  const pieces = templates !== null && Object.hasOwn(templates, name) ? templates[name] : undefined
+  return pieces === undefined ? null : capSpelling(spelledTemplate(pieces))
+}
+
+function spelledTemplate([first = "", ...rest]: readonly string[]): string {
+  let text = first
+  let previous = first
+  for (const piece of rest) {
+    if (text.length === 0 || previous.length > 0) text += UNSPELLED
+    text += piece
+    previous = piece
+  }
+  return text
+}
+
+/**
+ * Text with each run of whitespace one space, cut to 120 code points plus `...`, as a rule's text
+ * is, so a URL a template spreads over lines reads alike under LF and CRLF.
+ */
+export function capSpelling(text: string): string {
+  const points = Array.from(text.replace(/\s+/gu, " "))
+  return points.length > SPELLING_MAX_CODE_POINTS
+    ? `${points.slice(0, SPELLING_MAX_CODE_POINTS).join("")}...`
+    : points.join("")
+}
+
 export function identifierWords(name: string): string[] {
   const words: string[] = []
   for (const chunk of name.split(/[^A-Za-z0-9]+/)) {
@@ -340,6 +461,95 @@ export function typedReceiverConfidence(
 ): Confidence {
   if (call.dynamicReceiver === true) return "medium"
   return call.argumentCount > maxArguments ? "medium" : "high"
+}
+
+// The ORM plugins read overlapping shapes, `<client>.<verb>` and `<client>.<model>.<verb>`. Each one
+// that steps aside for another reads that one's vocabulary from here, so the two cannot drift apart.
+
+const PRISMA_CLIENT_WORDS_LIST = ["prisma", "db", "database", "orm", "tx", "trx"] as const
+
+export type PrismaClientWord = (typeof PRISMA_CLIENT_WORDS_LIST)[number]
+
+/** The words a Prisma client is bound to: `prisma`, `db`, and `tx` for a transaction's. */
+export const PRISMA_CLIENT_WORDS: ReadonlySet<PrismaClientWord> = new Set(PRISMA_CLIENT_WORDS_LIST)
+
+export function namesPrismaClient(segment: string): boolean {
+  return identifierMentions(segment, PRISMA_CLIENT_WORDS as ReadonlySet<string>)
+}
+
+/** `typeorm`, and `@nestjs/typeorm`, which injects TypeORM's repositories and data sources. */
+export const TYPEORM_MODULES_LIST: readonly string[] = ["typeorm", "@nestjs/typeorm"]
+
+export const isTypeormModule: (source: string) => boolean = matchesModuleOrSubpath(
+  ...TYPEORM_MODULES_LIST,
+)
+
+/** The receivers TypeORM's and NestJS's documentation name, by what each is. */
+export type TypeormNamedRole = "repository" | "manager" | "dataSource" | "queryRunner" | "query"
+
+/**
+ * What a name says a receiver is to TypeORM: `usersRepository` and `repo`, `manager`,
+ * `entityManager`, `mongoManager` and `em`, `dataSource` and `AppDataSource`, `queryRunner`, and
+ * `queryBuilder` and `qb`, a builder of any query. `tx` and `trx` are Prisma's and Drizzle's names
+ * for their own.
+ */
+export function typeormRoleNamed(segment: string): TypeormNamedRole | null {
+  if (segment === "em") return "manager"
+  if (segment === "qb") return "query"
+  const words = identifierWords(segment)
+  const last = words.at(-1)
+  const before = words.at(-2)
+  if (last === "repository" || last === "repo") return "repository"
+  if (last === "manager" && (before === undefined || before === "entity" || before === "mongo")) {
+    return "manager"
+  }
+  if (last === "source" && before === "data") return "dataSource"
+  if (last === "runner" && before === "query") return "queryRunner"
+  if (last === "builder" && before === "query") return "query"
+  return null
+}
+
+/**
+ * What the name of a call's receiver says it is to TypeORM, read as `typeormRoleNamed` reads it,
+ * unless a Prisma client stands behind it: `prisma.manager.update(…)` writes to a `Manager` model.
+ */
+export function typeormReceiverNamed(segments: NonEmptySegments): TypeormNamedRole | null {
+  const receiver = segments.at(-2)
+  const role = receiver === undefined ? null : typeormRoleNamed(receiver)
+  if (role === null) return null
+  const behind = segments.at(-3)
+  return behind !== undefined && namesPrismaClient(behind) ? null : role
+}
+
+/**
+ * Whether TypeORM places a call's receiver by its name: no type is declared for the receiver,
+ * `typeormReceiverNamed` places it, and the import binding the leading name, or the file's imports,
+ * reach TypeORM (`importGate`). Another ORM plugin leaves such a call to `effects-typeorm`.
+ */
+export function namedForTypeorm(
+  imports: readonly ImportEdge[],
+  call: Pick<CallCandidate, "receiverType">,
+  segments: NonEmptySegments,
+  origin: PluginInputOrigin,
+): boolean {
+  if (call.receiverType !== undefined || typeormReceiverNamed(segments) === null) return false
+  return importGate(imports, segments[0], origin, isTypeormModule) !== null
+}
+
+/**
+ * Whether a call's receiver is declared with a class TypeORM exports, or with a workspace class
+ * that inherits the member called from one (`CallCandidate.inheritedFrom`): `this.users.update(…)`
+ * beside `users: Repository<User>`.
+ */
+export function declaredByTypeorm(
+  imports: readonly ImportEdge[],
+  call: Pick<CallCandidate, "receiverType" | "inheritedFrom">,
+  origin: PluginInputOrigin,
+): boolean {
+  if (receiverTypeFromMatchingModule(imports, call.receiverType, origin, isTypeormModule)) {
+    return true
+  }
+  return call.inheritedFrom !== undefined && isTypeormModule(call.inheritedFrom.source)
 }
 
 export interface EffectsPluginManifest<Name extends string, DerivedByPrefix extends string> {
