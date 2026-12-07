@@ -115,7 +115,7 @@ export interface ScanResult {
   unresolvedCalls: readonly UnresolvedCallDiagnostic[]
   extractionFailures: readonly ExtractionFailure[]
   treeReleaseFailures: readonly TreeReleaseFailure[]
-  /** Calls an effect plugin threw on, in file order; each stays unclassified, as a `null` leaves it. */
+  /** Each effect plugin's throw, or answer that is no object, read as its `null`, in file order. */
   classifyFailures: readonly ClassifyFailure[]
   undeclaredVocab: readonly UndeclaredVocabOccurrence[]
   unrepresentableFiles: readonly UnrepresentableFile[]
@@ -264,6 +264,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     skipped,
     symbols: propagatedSymbols,
     timeoutEvents: extracted.timeoutEvents,
+    classifyFailures: extracted.classifyFailures,
     declinedCalls: extracted.declinedCalls,
     propagation: propagation.stats,
     lspEnrichment:

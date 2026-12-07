@@ -1,6 +1,6 @@
 /**
  * The codes `@aburi/plugin-registry`'s input guards raise when a language plugin's output breaks
- * the contract an effect plugin reads it under. They are matched by code, not by class, as two
+ * the contract a plugin reads it under. They are matched by code, not by class, as two
  * copies of the registry would not share one.
  */
 export const PLUGIN_INPUT_ERROR_CODES = [

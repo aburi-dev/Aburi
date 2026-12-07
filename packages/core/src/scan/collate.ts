@@ -159,7 +159,9 @@ export class ExtractionCollator {
     }
     for (const [plugin, count] of countBy(this.#out.classifyFailures, (f) => f.plugin)) {
       if (count > 1) {
-        this.#logger.warn(`Plugin ${plugin} threw classifying ${count} calls over this run.`)
+        this.#logger.warn(
+          `Plugin ${plugin} threw, or answered no object, classifying ${count} calls over this run.`,
+        )
       }
     }
     for (const [plugin, count] of countBy(this.#resolverFaults, (name) => name)) {
@@ -279,9 +281,10 @@ export class ExtractionCollator {
       this.#out.classifyFailures.push(failure)
       if (this.#classifyWarned.has(failure.plugin)) continue
       this.#classifyWarned.add(failure.plugin)
+      const verb = failure.cause === "threw" ? "threw classifying" : "classifying"
       this.#logger.warn(
-        `Plugin ${failure.plugin} threw classifying ${failure.target} at ${failure.file}:${failure.line}: ${failure.message}. ` +
-          "The call is left unclassified, as if the plugin had returned null.",
+        `Plugin ${failure.plugin} ${verb} ${failure.target} at ${failure.file}:${failure.line}: ${failure.message}. ` +
+          "Read as the plugin's null; the next plugin is asked.",
       )
     }
   }
@@ -323,6 +326,7 @@ export class ExtractionCollator {
           out.extractionFailures.push({ file: file.path, message: fault.message, code: fault.code })
           this.#logger.warn(`Skipped ${file.path}: ${fault.message}`)
           out.timeoutEvents.push(...result.timeoutEvents)
+          this.#classifyFailed(result.classifyFailures)
           out.importsByFile.set(file.path, result.imports)
           return
         }

@@ -96,14 +96,61 @@ describe("aburi scan — a bug in an effects plugin's classify", () => {
       calls: [{ target: "g", line: 3 }],
       effects: [],
     })
+    expect(ir.stats.effectClassifyFailures).toEqual([
+      { plugin: "effects-foo", symbolId: "ts:src/a.ts#f", target: "g", line: 3 },
+    ])
     expect(stderr).toBe(
       [
-        "warn: Plugin effects-foo threw classifying g at src/a.ts:3: cannot read 'segments'. The call is left unclassified, as if the plugin had returned null.",
-        "⚠ 1 call(s) were left unclassified because an effect plugin threw classifying them. Each stays in its Symbol's calls[], as if the plugin had returned null.",
+        "warn: Plugin effects-foo threw classifying g at src/a.ts:3: cannot read 'segments'. Read as the plugin's null; the next plugin is asked.",
+        "⚠ 1 effect-plugin throw(s) or non-object answer(s) were read as the plugin's null, and the next plugin was asked. Each plugin's first is below.",
         "    effects-foo (1) — src/a.ts:3 g: cannot read 'segments'",
         "",
       ].join("\n"),
     )
+  })
+
+  it("exits 3 withdrawing the file for a throw carrying an input guard's code", async () => {
+    await writeWorkspace(
+      `throw Object.assign(new Error("effects-foo (src/a.ts): unnormalized"), { code: "unnormalized-callee" })`,
+    )
+
+    const { code, stderr } = await runCliIn(workspace.root, ["scan", "--format", "json"])
+    const ir = JSON.parse(
+      await readFile(defaultOutput(workspace.root, IR_JSON_FILENAME), "utf8"),
+    ) as IR
+
+    expect(code, stderr).toBe(EXIT.GATE)
+    expect(ir.stats.skippedFiles).toEqual([{ path: "src/a.ts", reason: "extraction-failed" }])
+    expect(stderr).toContain("effects-foo (src/a.ts): unnormalized")
+    expect(stderr).not.toContain("Read as the plugin's null")
+  })
+
+  it("says the same at --concurrency 2 as at --concurrency 1", async () => {
+    await writeWorkspace(`throw new TypeError("cannot read 'segments'")`)
+    for (const name of ["b", "c", "d"]) {
+      await workspace.writeSource(
+        `src/${name}.ts`,
+        `function g() {}\nexport function ${name}() {\n  g()\n}\n`,
+      )
+    }
+
+    const said: string[] = []
+    for (const concurrency of ["1", "2"]) {
+      const { code, stderr } = await runCliIn(workspace.root, [
+        "scan",
+        "--format",
+        "json",
+        "--concurrency",
+        concurrency,
+        "--output-dir",
+        `out-${concurrency}`,
+      ])
+      expect(code, stderr).toBe(EXIT.SUCCESS)
+      said.push(stderr)
+    }
+
+    expect(said[1]).toBe(said[0])
+    expect(said[0]).toContain("⚠ 4 effect-plugin throw(s) or non-object answer(s)")
   })
 })
 

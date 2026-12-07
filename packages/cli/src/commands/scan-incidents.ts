@@ -148,8 +148,8 @@ function reportClassifyFailures(
 ): void {
   if (failures.length === 0) return
   sayIncident(
-    `${failures.length} call(s) were left unclassified because an effect plugin threw classifying them. ` +
-      "Each stays in its Symbol's calls[], as if the plugin had returned null.",
+    `${failures.length} effect-plugin throw(s) or non-object answer(s) were read as the plugin's null, ` +
+      "and the next plugin was asked. Each plugin's first is below.",
   )
   for (const [plugin, group] of groupBy(failures, (failure) => failure.plugin)) {
     const first = group[0]

@@ -49,6 +49,7 @@ export type {
   Dependency,
   DependencyEndpoint,
   Effect,
+  EffectClassifyFailure,
   EffectClassifyTimeout,
   EffectId,
   EffectPropagationStats,

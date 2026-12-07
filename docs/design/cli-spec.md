@@ -924,6 +924,14 @@ someone else's incident, on documents the caller pinned deliberately. `DiffRepor
 is `null` in this mode rather than empty, because "ran no scan" is not the same answer as "ran
 two clean scans".
 
+`stats.effectClassifyFailures` ([`ir-schema.md`](./ir-schema.md) §2) is read the same way and does
+not gate either: an effect plugin that threw, or answered no object, classifying a call had that
+answer read as its `null`, so the call can sit in `calls[]` where a working plugin would have put an
+effect, and the diff can show the effect as added or removed when no source moved. File mode names
+each such call per side — plugin, target, Symbol and line, capped as the withdrawn paths are — and
+says an effect can be missing. Ref mode says nothing more than the scans' own incidents (§5.6), which
+name the same calls as they happen.
+
 File mode also compares the `generator.plugins[]` the two documents record, by plugin name, and
 when they differ says so on one stderr line: each plugin only one side loaded,
 with its version and type, and each that both loaded under another type, version or grammar
@@ -1903,6 +1911,7 @@ a command's option, not a global one (§3).
 | CL91 | `aburi init --with-suggestions` with `node_modules/@aburi/lang-typescript` a package the workspace can import, the same in a directory above the workspace root, one whose `exports` has no `.` entry, one whose `main` is not there; then an empty directory | Exit 0, the config written and no suggestion for it in each of the first four; one in the last |
 | CL92 | `aburi diff HEAD~1..HEAD --source-url 'https://example.test/blob/{commit}/{path}#L{line}'` over a file whose first function was removed and whose second, now on line 1, changed, run at the repository's top and from `src/`; `aburi diff --base <ir> --head <ir>` with that template, and with `{commit}` written as `main`, over a Symbol in `src/total.ts`, `src/a?b%.ts` and `src/my file (1).ts`, and under `--format json`; a template naming `{sha}`; one ending `#L{line`; one naming `{{path}}`; one naming no `{path}` | From either directory, the changed entry's **File** links `blob/<head commit>/src/a.ts#L1`, the removed one's `blob/<base commit>/src/a.ts#L1` and reads `(base)` after it; exit 2 naming `{commit}` and nothing written; the IR files' locations linked at `blob/main/src/total.ts#L3`, `blob/main/src/a%3Fb%25.ts#L3` and `blob/main/src/my%20file%20%281%29.ts#L3`; under `--format json`, `⚠ --source-url has no effect under --format json: …`; exit 2 naming `{sha}`; exit 2 on each stray brace; exit 2 asking for `{path}` |
 | CL93 | `aburi diff … --fail-on shape-changed` over a dropped interface whose member was made optional, and over a function whose logic changed alone; `--fail-on api-changed,logic-changed` over the first; `--fail-on changed` over it | exit 3 naming the interface, then exit 0; exit 0; exit 3 |
+| CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 
 ## 18. Design Decisions
 

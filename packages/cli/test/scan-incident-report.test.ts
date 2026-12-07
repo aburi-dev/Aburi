@@ -481,13 +481,14 @@ describe("reportScanIncidents — the other incidents", () => {
     ])
   })
 
-  it("groups the calls an effect plugin threw on by plugin, naming each one's first, after the tree leaks", () => {
+  it("groups an effect plugin's throws by plugin, naming each one's first, after the tree leaks", () => {
     const failure = (plugin: string, file: string, line: number, message: string) => ({
       plugin,
       file,
       symbolId: `ts:${file}#run`,
       target: "db.query",
       line,
+      cause: "threw" as const,
       message,
     })
     const lines = incidentLinesFrom({
@@ -499,7 +500,7 @@ describe("reportScanIncidents — the other incidents", () => {
       ],
     })
     expect(lines.slice(2)).toEqual([
-      "⚠ 3 call(s) were left unclassified because an effect plugin threw classifying them. Each stays in its Symbol's calls[], as if the plugin had returned null.",
+      "⚠ 3 effect-plugin throw(s) or non-object answer(s) were read as the plugin's null, and the next plugin was asked. Each plugin's first is below.",
       "    effects-buggy (2) — src/a.ts:3 db.query: cannot read 'segments'",
       "    effects-flaky (1) — src/b.ts:9 db.query: null",
     ])
