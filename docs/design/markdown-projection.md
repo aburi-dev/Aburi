@@ -549,6 +549,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## 📋 Overview
 ## ⚠ API changes
 ## 🔧 Logic changes
+## 🧬 Type changes
 ## 🧵 Slice View
 ## ➕ Added
 ## ➖ Removed
@@ -573,10 +574,10 @@ The section order is fixed, **highest importance first**, and this list is the o
 sections from the bottom of it, the Overview aside, which goes first of all (§6.2), and MP13 is stated against it, so a list that has drifted from the
 projection is a size cap that drops the wrong thing.
 
-Four sections — **Moved**, **Dropped changes**, **Syntax-only changes** and **Test files** — are
-folded in `<details>`. They are not contiguous: Component changes and Dependency changes sit
-between Moved and Dropped changes, unfolded, and Confidence changes between Dropped changes and
-Syntax-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
+Five sections — **Type changes**, **Moved**, **Dropped changes**, **Syntax-only changes** and
+**Test files** — are folded in `<details>`. They are not contiguous: Type changes follows Logic
+changes, Component changes and Dependency changes sit between Moved and Dropped changes, unfolded,
+and Confidence changes between Dropped changes and Syntax-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
 headings (§6.2). Moved + Changed is not folded either, because it carries semantic
 change worth reading.
 
@@ -613,7 +614,7 @@ not in N, as it is listed there.
 
 A table of the Symbols the diff changed, one row each, ahead of every section: where each one is,
 how much of it moved, and how far it reaches. The rows are those of API changes, Logic changes,
-the Moved + Changed pairs in none of API, Logic or Confidence changes, and Confidence changes, in
+the Moved + Changed pairs in none of API, Logic, Type or Confidence changes, and Confidence changes, in
 that order and in each section's order:
 
 ```md
@@ -634,7 +635,8 @@ by `(partial)` where the walk stopped at its limit. Without the head's call grap
 that resolved no call, the two columns are left out of the table.
 
 Added and removed Symbols have no row: their sections are lists already, and a new Symbol's
-callers are new too. A table of one or two rows says nothing the headings below it do not, so the
+callers are new too. Type changes have none either: a data model has no rules, effects or calls,
+and what reaches it is a signature that names it, not a call. A table of one or two rows says nothing the headings below it do not, so the
 section is written only for three rows or more. It restates the sections below it, so a report the
 size cap changes leaves it out before any other section shrinks, and the note names it (§6.4).
 
@@ -670,8 +672,8 @@ base first; a single value with nothing on one side, such as type parameters gai
 joining a Component, or `async` turned on, is its one line.
 
 The lines follow the fields in this order: name, kind, extKind, the signature (returns, throws,
-param, `async`, `generator`, generics), decorators, export names, middleware, rules, effects, the
-effects' order, calls, component, visibility, confidence. Within an array, the removed elements
+param, `async`, `generator`, generics), decorators, export names, members, middleware, rules,
+effects, the effects' order, calls, component, visibility, confidence. Within an array, the removed elements
 come first, then each modified one beside its base, then the added ones.
 
 Every decorator line prints the decorator's `raw`, arguments and receiver included, as the non-delta
@@ -681,17 +683,18 @@ The names the module exports the declaration under ([`diff-algorithm.md`](./diff
 
 A Symbol whose `kind` or `extKind` differs between its sides gets lines for each, after the name lines and before the signature: `- kind function` / `+ kind class`, and an `extKind` line for each side that has one. The diff records neither as a delta field, since both sides carry them, and both are `api` inputs ([`fingerprint.md`](./fingerprint.md) §3.1), so without them a function that stopped being a React component beside a body edit would read as the body edit alone.
 
-A change whose `delta.confidenceChanged` is also true adds `- confidence high` / `+ confidence medium`, in whichever section the entry lands. Each fingerprint flag is explained by the lines of the fields that fingerprint reads, and a flag none of them explains gets a note line, `  API fingerprint changed; no field-level detail was recorded`, unmarked, one per such flag in the order API, logic, syntax, at the end of the block. A line explains a flag only where what it records is something that fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.1, §4.1, §5), so that the change alone would have moved it:
+A change whose `delta.confidenceChanged` is also true adds `- confidence high` / `+ confidence medium`, in whichever section the entry lands. Each fingerprint flag is explained by the lines of the fields that fingerprint reads, and a flag none of them explains gets a note line, `  API fingerprint changed; no field-level detail was recorded`, unmarked, one per such flag in the order API, logic, syntax, members, at the end of the block. A line explains a flag only where what it records is something that fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.1, §4.1, §5), so that the change alone would have moved it:
 
 - **API**: the name lines (below), and the kind, extKind, signature, decorator, export and visibility lines.
 - **Logic**: the middleware and rule lines, and the effect lines, the effect order lines included, where the targets the logic fingerprint reads differ between the sides: those of the effects detected in the body, in call order, then the other propagated targets, each once. Effects that differ only in an id, a plugin, a confidence or their sources explain nothing, nor does one propagated to a target the body's own effects already name.
+- **Members**: the `member` lines (Type changes, below). A kept Symbol's members are those of an interface merged into it, whose text the syntax string holds, so on a kept Symbol they explain the syntax flag as well.
 - **Syntax**: the lines whose change the parts of the declaration the syntax string describes in every language record, its body and its parameter list. These are the kind lines, since a declaration of another kind is described anew; the `param` lines, which the parameter list holds; the middleware and rule lines; the effect lines where the targets of the effects detected in the body differ; and the lines of calls added or removed. A return type, a type parameter, `async`, a generator's `*`, a thrown type, a decorator, the visibility, an export name and the name are on the API axis and outside that string ([`lang-plugin.md`](./lang-plugin.md) LP8p–LP8p2): a `@throws` tag is a comment, and a value the body throws is also a rule line. A call whose resolution alone changed differs only in what it resolves to, which no fingerprint reads.
 
 A line for one axis does not explain another. A logic line beside an API flag nothing else explains leaves the API note. A decorator added beside a body edit says the syntax fingerprint moved, and a decorator's `boundary` flipping beside a body edit, which no line records, says the API fingerprint moved. The component and confidence lines explain nothing, since no fingerprint reads either, so a syntax change moved into Confidence changes still says it happened. The name lines of a pair whose name changed (see Moved + Changed below) explain the API flag only when the last segment of the name changed, since that segment is all of the name the API fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.3): `Repo.save` to `UserRepo.save` still gets the note. A declaration a language plugin describes whole, such as a TypeScript constant, holds its name in the syntax string as well, so one renamed with its syntax flag set gets the syntax note beside the name lines: a note that a line does explain costs a line, where a missing one would hide an edit.
 
 #### 🔧 Logic changes
 
-Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`: a change with both flags is listed under API changes instead, whose block shows its logic lines too.
+Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`: a change with both flags is listed under API changes instead, whose block shows its logic lines too. A change with `delta.shapeChanged: true` and neither flag is a Type change.
 
 ````md
 ### `bindingOf` *(function)*
@@ -725,7 +728,7 @@ the element's text, then where it sits and what it is worth knowing about it:
 | a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | |
-| anything else | `name`, `kind`, `extKind`, `decorator`, `export`, `middleware`, `component`, `visibility`, `confidence`, and `signature`, `boundary` on an Added or Removed entry | |
+| anything else | `name`, `kind`, `extKind`, `decorator`, `export`, `member`, `middleware`, `component`, `visibility`, `confidence`, and `signature`, `boundary` on an Added or Removed entry | |
 
 What the diff did to a callee is the Slice View's member wording (§6.2, Slice View; [`slice-view.md`](./slice-view.md) §12): `new function with db.write`, `logic and syntax changed`, `removed function`, `moved`. That word is why a call line is worth reading: a call to a function this diff added, or to one whose API it changed, is the call a reviewer follows. A call the scan could not resolve says nothing beyond its target, so the unresolved calls of a bucket share one line. A call line gives no line number: the entry already gives the Symbol's `file:line`, and the source diff beside the report shows every call in place. One row per call made the calls the longest part of a large report to scroll past — 118 rows of the 1,262 lines of one pull request's report were the calls of its Added entries — while saying no more than the targets do.
 
@@ -807,6 +810,82 @@ One whose walk finds none, and stops before its limit, has no Entry points line.
 Added and removed Symbols get neither line: a new Symbol's callers are new as well, which the Slice
 View draws, and a removed one is not in the head. Without the call graph neither line is written.
 
+#### 🧬 Type changes (folded)
+
+Entries with `status: "changed"` or `"moved+changed"`, `delta.shapeChanged: true` and neither
+`apiChanged` nor `logicChanged`: the members of a data model — a dropped interface, type alias or
+class of fields, or an interface merged into a namespace or a class that is kept — that the diff
+found added, removed or written otherwise ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). Each is an entry as API changes writes one,
+inside one fold:
+
+`````md
+<details>
+<summary>2 types (members added, removed or edited)</summary>
+
+### `Invoice` *(interface)*
+**File**: `src/billing/invoice.ts:3`
+**Named by**: 2 signatures in 2 files · 1 in tests
+**Entry points**: `InvoiceController.create`, `exportInvoices`
+
+```diff
+- member     amount: number
++ member     amount?: number
++ member     currency: string
+```
+
+### `Status` *(type)*
+**File**: `src/billing/invoice.ts:9`
+**Named by**: none found in signatures
+
+```diff
++ member     | "void"
+```
+
+</details>
+`````
+
+A `member` line is the member's `text`. The removed members come first, then each modified one, its
+`before` on a `-` line above its `after`, then the added ones, each bucket in the order the diff
+holds it. A moved pair opens with its **Moved** line, and a renamed one with its name lines, as in
+Moved + Changed. Where only one side records members, as a base scanned by a release before
+members were recorded does, every member is on one side, and a note line after them says why:
+`  the base records no members, so each shows as added`, or `  the head records no members, so
+each shows as removed`. A `shapeChanged` with every bucket empty, one side an empty data model and
+the other a Symbol its plugin did not describe, gets a note line at the end of the block,
+`  members fingerprint changed; no field-level detail was recorded`, as an unexplained flag does in
+API changes.
+
+With the head IR (the `head` option of `projectDiff`), an entry says what reaches the data model
+under its **File** or **Moved** line. The head records no edge from a Symbol to the types it names,
+so the report reads them off the head's signatures: a kept Symbol of the head names the type when
+an input's type, an output, a thrown type or a type parameter holds the last segment of its name
+as a whole identifier, as `CreateInvoiceDto` is in `create(dto: CreateInvoiceDto)` and in
+`Promise<Invoice[]>`. **Named by** counts those Symbols and the files they are in, as **Callers** counts
+the callers (§6.2.2), those in test files apart after the others, and reads
+`none found in signatures` for none: like **Callers**, the count is a lower bound, since a
+signature that names the type through an import alias, or a dropped Symbol's field, is not read. A
+name is
+matched as written, so it is an upper bound where the head declares two types under one name, and
+the line then ends `· N other types share the name`, counting the head's other Symbols whose kind is
+`interface`, `type` or `class` and whose name ends in that segment.
+
+**Entry points** follow from the Symbols that name it as they do from callers: each of them that
+is a handler, or `public` with no resolved caller outside test files, is one, and the walk goes up
+from the others, test files left out, the limit and the wording §6.2.2 gives. Without the head's
+call graph the entry gets **Named by** alone; without the head IR, neither line.
+
+The Slice View leaves out a Slice that holds type changes alone. A dropped Symbol makes no call
+and no call resolves to one, so its Slice is its own, and the Standalone changes fold would list
+each data model a second time. A kept one can be called, a class an interface is merged into by
+`new Invoice()`, so its Slice may hold other changes; such a Slice is drawn, and the member's row
+reads `syntax and members changed` ([`slice-view.md`](./slice-view.md) §12.2).
+
+The fold's summary counts the entries, `1 type` in the singular. The section sits right after Logic
+changes, so the size cap keeps it as long as any section below them, and gives way to its
+names-only rows as an unfolded section does (§6.4). Folded, it keeps a pull request that edits its
+request bodies from filling the comment with them ([`diff-algorithm.md`](./diff-algorithm.md)
+§11.6).
+
 #### ➕ Added / ➖ Removed
 
 The Symbol's every part on lines of one sign, `+` for an Added entry and `-` for a Removed one, less
@@ -886,8 +965,8 @@ The section is omitted when the array is empty, and equally when the key is abse
 
 #### 🔀 Moved + Changed
 
-Entries with `status: "moved+changed"`. Each pair is written in full once: in API changes or Logic
-changes when it lands in either, and in this section otherwise, where a pair whose only change is
+Entries with `status: "moved+changed"`. Each pair is written in full once: in API changes, Logic
+changes or Type changes when it lands in one of them, and in this section otherwise, where a pair whose only change is
 its confidence, its syntax, or nothing the flags name is written. Wherever it is written, its
 entry is a changed one's with a **Moved** line under its **File** line, saying where it came from:
 
@@ -902,8 +981,8 @@ entry is a changed one's with a **Moved** line under its **File** line, saying w
 ```
 ````
 
-After its own entries, the section names the pairs API changes and Logic changes write, one row
-each, in the section's order, with the section that has the entry:
+After its own entries, the section names the pairs API changes, Logic changes and Type changes
+write, one row each, in the section's order, with the section that has the entry:
 
 ```md
 _Also moved, with the entry in the section named:_
@@ -932,7 +1011,7 @@ A Symbol can move without leaving its file: the diff counts any change of id in 
 
 The folded list below reads the same way, less the head name it otherwise opens with, since the route already gives it. A Slice member's row opens its wording with the route, ``moved within `apps/billing/src/repo.ts` from `Repo.save` (base L12) to `UserRepo.save` (L30); logic changed``, as a move between files that kept its name opens with its two paths. A names-only row ends ``(from `Repo.save` at base L12)`` where a move between files that kept its name ends ``(from `<path>`)``.
 
-A move between files that changed the Symbol's name as well gives each path with its name, ``**Moved**: from `parseAmount` in `src/parse.ts` to `readAmount` in `src/amount.ts` ``, and so do the folded row (without the head name it would open with), the Slice member row, and the names-only row, ``(from `parseAmount` in `src/parse.ts`)``. An entry is titled by its head name, so wherever a pair whose name changed renders a delta block, the block opens with its two name lines, `- name <base name>` and `+ name <head name>`. The names-only rows of API changes, Logic changes and Confidence changes carry the same ``(from …)`` as the Moved + Changed one (§6.4): the size cap can omit Moved + Changed and keep the other section, and the old name would then be on no line. The old name of an exported function is the name its callers use, which is the fact a reviewer needs.
+A move between files that changed the Symbol's name as well gives each path with its name, ``**Moved**: from `parseAmount` in `src/parse.ts` to `readAmount` in `src/amount.ts` ``, and so do the folded row (without the head name it would open with), the Slice member row, and the names-only row, ``(from `parseAmount` in `src/parse.ts`)``. An entry is titled by its head name, so wherever a pair whose name changed renders a delta block, the block opens with its two name lines, `- name <base name>` and `+ name <head name>`. The names-only rows of API changes, Logic changes, Type changes and Confidence changes carry the same ``(from …)`` as the Moved + Changed one (§6.4): the size cap can omit Moved + Changed and keep the other section, and the old name would then be on no line. The old name of an exported function is the name its callers use, which is the fact a reviewer needs.
 
 An owner paired on its members ([`diff-algorithm.md`](./diff-algorithm.md) §3.4.8) adds their count after the rationale, ``**Moved**: from `src/old.ts` to `src/new.ts` (`name-signature` through 2 members)``, `1 member` for one, on its **Moved** line and on its folded row. The rationale is stage 4's, but the pair rests on member pairs rather than a name-and-signature score, and the count sends the reader to the member entries it rests on. Its folded row is its own: the count makes its route differ from the one its members moved along.
 
@@ -1212,7 +1291,7 @@ an open fence swallowing the rest of the report. Sections give way in ascending 
 importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
-Logic changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
+Logic changes, Type changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
 heading, a line saying the entries are short, and one row per Symbol,
 
 ```md
@@ -1223,7 +1302,7 @@ heading, a line saying the entries are short, and one row per Symbol,
 a removed duplicate; Unknown adds the side and the skip reason,
 Moved + Changed where it moved from, Confidence changes the two values, `` (was `high`, now `medium`) ``;
 a pair whose name changed carries its Moved + Changed row's ``(from …)`` in API changes, Logic
-changes and Confidence changes too, ahead of the two values, so its old name stays in whichever of
+changes, Type changes and Confidence changes too, ahead of the two values, so its old name stays in whichever of
 its sections the cap keeps). The row
 above is 62 bytes, so a few hundred of them take 18–25 KB, where the full entries of one large
 section can take forty. The other sections are already lists, or are views (Slice View, Component
@@ -1476,6 +1555,8 @@ The title carries the confidence badge when the Symbol's `confidence` is not `hi
 
 A Symbol that names middleware gets a `## Middleware` section between Signature and Rules, holding the names in the order the Symbol lists them on one line, as the component page's **Middleware** line does (§5.2).
 
+A Symbol that carries members ([`ir-schema.md`](./ir-schema.md) §5.10), as a namespace an interface is merged into does, gets a `## Members` section after Middleware and before Rules, one line per member in the order the Symbol holds them, each its `text` in code: `` - `amount?: number` ``. Its Fingerprint section ends with a fourth line, `` - shape: `51c0e7a29d14` ``.
+
 A Symbol that makes a call an effect plugin declined to classify ([`effect-plugin.md`](./effect-plugin.md) §4.5) gets a `## Declined effects` section between Effects and Calls. It has one line for each `stats.declinedCalls` entry that names the Symbol, ordered by line, then target, then plugin: `` - `t.procedure.query` (L12) [effects-trpc]: `effects-plugin:trpc:procedure-query` ``. The call is also listed under Calls, because a declined call is still a call. The section is the Symbol's view of the IR's record, so `aburi explain --no-rescan` shows it as well.
 
 `## Boundary` holds the boundary decorators and `## Decorators` the others. `## Called by` lists the Symbols with a `call` edge to this one, by id. With `--debug-resolution`, a `## Call resolution` table follows Calls ([`cli-spec.md`](./cli-spec.md) §7). `## Derived by` lists the ids in code-unit order. A section with nothing to show is left out, except Fingerprint, and `## Call resolution`, which says `_(no call sites)_` for a Symbol without calls.
@@ -1491,8 +1572,17 @@ When a dropped symbol is explained:
 **File**: `apps/billing/src/dto/create-invoice.dto.ts:1-8`
 **Drop reason**: `pure DTO`
 
-(dropped symbols carry no rules/effects/calls/fingerprint, so there are no detail sections)
+_(dropped symbols carry no rules / effects / calls, and zero api / logic / syntax fingerprints, by IR contract.)_
+
+## Members
+- `@IsInt() amount!: number`
+- `note?: string`
+
+## Fingerprint
+- shape: `51c0e7a29d14`
 ```
+
+A dropped Symbol has no detail section but these two, and only when it carries members: one its language plugin did not describe, such as a re-export, ends at the note.
 
 ## 8. Sanitization
 
@@ -1548,13 +1638,14 @@ All Markdown projection output is **English, with fixed wording**.
 | MP7 | mermaid nodes > 100 | Falls back to the `Fallback list:` |
 | MP7a | Component whose id mermaid's flowchart grammar reads as a keyword (`graph`, `flowchart`, `subgraph`, `end`, `style`, `class`, `interpolate`, `click`, `call`, `href`), with no edge and at either end of an edge | Its node declaration and every edge naming it write `c_<id>`, `-` written `_`, as for every other component |
 | MP7b | Components with no Component edge, with the diagram drawn and with it omitted past 100 nodes | The diagram or its omission note is followed by `Fallback list:` and `_No Component edges recorded._` |
-| MP8 | `aburi explain <dropped-symbol>` | Drop reason shown, no detail sections |
+| MP8 | `aburi explain <dropped-symbol>`, without members and with them | Drop reason shown and no detail sections; with members, a `## Members` section listing each member's text and a `## Fingerprint` section holding the `shape` hash alone |
+| MP8a | `aburi explain` of a kept namespace an interface is merged into | a `## Members` section between Signature and Rules, and a fourth Fingerprint line, `shape` |
 | MP9 | Symbol id containing slashes/colons | Written under a sanitized file name |
 | MP10 | diff where only `delta.syntaxChanged` is true | Classified into the Syntax-only section (folded) |
 | MP10a | diff where `delta.confidenceChanged` is true and neither `apiChanged` nor `logicChanged` is | Classified into the Confidence changes section, its block holding `- confidence <base>` and `+ confidence <head>` |
 | MP11 | diff containing a moved+changed symbol | Moved + Changed section (not folded) |
 | MP11a | diff containing a moved or moved+changed Symbol whose base and head files are the same | Every place the move is written (the Moved + Changed entry and its names-only row, the folded Moved list, a Slice member's row) names the file once with the base and head names and lines, never the path twice. A move between files still writes both paths |
-| MP11b | diff containing a moved or moved+changed Symbol whose name changed, within one file or between files | Every place the move is written carries the base name: a move between files writes each path with its name, every delta block of the pair opens with `- name <base>` and `+ name <head>`, and every names-only row of the pair carries the Moved + Changed row's ``(from …)``, in API changes, Logic changes and Confidence changes as in Moved + Changed, so a size cap that omits Moved + Changed still names the base. A change of the last segment explains the API flag, so no note follows; a new owner alone (`Repo.save` to `UserRepo.save`) does not explain it |
+| MP11b | diff containing a moved or moved+changed Symbol whose name changed, within one file or between files | Every place the move is written carries the base name: a move between files writes each path with its name, every delta block of the pair opens with `- name <base>` and `+ name <head>`, and every names-only row of the pair carries the Moved + Changed row's ``(from …)``, in API changes, Logic changes, Type changes and Confidence changes as in Moved + Changed, so a size cap that omits Moved + Changed still names the base. A change of the last segment explains the API flag, so no note follows; a new owner alone (`Repo.save` to `UserRepo.save`) does not explain it |
 | MP11b1 | diff entry flagged on every axis with no line; and entries each carrying one kind of line — a name whose last segment changed, one whose owner alone did, a kind, an extKind, a return type, a thrown type, an input, `async`, a generator, a type parameter, a decorator, an export name, a middleware, a rule, an effect detected in the body, one propagated from a callee, one propagated to a target the body's effects already name, an effect's confidence, an effect's id, the order of the body's effects, a call, what a call resolves to, a component, a visibility, a confidence — under one fingerprint flag at a time; and a renamed entry whose `kind` went from `function` to `class` and whose `extKind` went from `framework:react:component` to none, beside a return type | The first gets one note line per axis in the order API, logic, syntax. Each of the others writes its line, and the note for its flag unless the line explains that flag: API by the name whose last segment changed, kind, extKind, return type, thrown type, input, `async`, generator, type parameter, decorator, export and visibility lines; logic by the middleware, rule, body effect, propagated effect and effect order lines; syntax by the kind, input, middleware, rule, body effect, effect order and call lines; no flag by the others. The last writes `- kind function`, `+ kind class` and `- extKind framework:react:component` after the name lines and before `- returns …` |
 | MP11c | diff with several Symbols moved between the same two files under their own names, beside a rename and a move to a third file | The folded Moved list writes the first group on one row, `` `A`, `B`: from `<old>` to `<new>` ``, and the other two on a row each; its summary reads `4 moved (no semantic change)`, and one entry `1 moved (no semantic change)` |
 | MP12 | 0 components (empty IR) | workspace.md is emitted, but the Components table is empty |
@@ -1586,6 +1677,13 @@ All Markdown projection output is **English, with fixed wording**.
 | MP32 | diff with a moved+changed pair whose API changed, one whose logic changed, one whose syntax alone changed and one whose confidence alone changed | The first two in full under ⚠ API changes and 🔧 Logic changes, a **Moved** line under each **File** line, and as rows ending `· ⚠ API changes` and `· 🔧 Logic changes` after 🔀 Moved + Changed's own entries; the other two in full there, the last as a row under 🎚 Confidence changes ending ``(was `high`, now `medium`) · 🔀 Moved + Changed``; no Symbol's `###` heading written twice |
 | MP33 | diff projected with a `sourceUrl` answering `https://example.test/<revision>/<file>#L<line>`; with one answering `null`; a changed Symbol in `src/my file (1).ts` | Each **File** line, Overview File cell, route line and Slice row links its location in its own revision, `(base)` outside the link; with `null` the text alone; the destination reads `src/my%20file%20%281%29.ts#L1` |
 | MP33a | twelve added Symbols projected with that `sourceUrl` and a `maxBytes` of the linked report's size, of one byte less, and of one byte less than the report without links; the last with a `sourceUrl` answering `null` | The linked report as it is; the report without a link, its note ``> ⚠ **Locations are not linked** to keep this report within <n> bytes. …``; the same with ``**Locations are not linked** and **1 section lists names only** … Names only: ➕ Added.``; with `null`, the report capped as if no `sourceUrl` were given, its note claiming no link |
+| MP34 | diff of the edit in [`diff-algorithm.md`](./diff-algorithm.md) DF13a, projected with the head IR | One folded `## 🧬 Type changes` after `## 🔧 Logic changes`, `<summary>3 types (members added, removed or edited)</summary>`, holding `CreateInvoiceDto` with `- member     note!: string`, `Invoice` with `- member     amount: number`, `+ member     amount?: number` and `+ member     currency: string`, and `Status` with `+ member     \| "void"`; `**Named by**: 1 signature in 1 file` on the two the head's `create` names, `none found in signatures` on `Status`; no Overview row, no Slice of theirs in the Slice View, and no other section names them |
+| MP34a | MP34's diff without the head IR; one with the head IR whose call graph resolves nothing; one whose head declares a second `Invoice` interface in another file | the entries without **Named by** or **Entry points**; with **Named by** alone; `Invoice`'s line ending `· 1 other type shares the name` |
+| MP34b | a dropped interface that moved file with a member added, and a test file's interface with a member edited | the first written once, in Type changes with its **Moved** line, and named in Moved + Changed's rows closed by `· 🧬 Type changes`; the second listed in `## 🧪 Test files` under `**1 type change**` and in no Type changes entry |
+| MP34c | MP34's diff under a `maxBytes` that holds the Logic changes but not the full Type changes | Type changes in its names-only form, `- \`Invoice\` *(interface)* — \`src/a.ts:1\``, folded as it was |
+| MP34d | a pair with `delta.shapeChanged` true and every bucket of `delta.shape` empty | its entry's block holds the one note line `members fingerprint changed; no field-level detail was recorded` |
+| MP34e | a pair whose base records no members and whose head records one, and the reverse | the member's `+` line followed by `the base records no members, so each shows as added`; its `-` line followed by `the head records no members, so each shows as removed` |
+| MP34f | a kept namespace whose merged interface's member was edited, with `delta.syntaxChanged` and `delta.shapeChanged` true | a Type changes entry holding the two `member` lines and no note: they explain both flags |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |

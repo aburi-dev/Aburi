@@ -37,7 +37,16 @@ function precedesNonNull(node: Node): boolean {
 // any position: `(A)[]` is `A[]`, where `(A | B)[]` and `(keyof T)[]` are not.
 function redundantTypeParentheses(node: Node): Node | null {
   const held = soleExpression(node)
-  return held !== null && PRIMARY_TYPE_TYPES.has(held.type) ? held : null
+  return held !== null && isPrimaryType(held) ? held : null
+}
+
+/** The one type a pair of parentheses holds, whatever it groups. */
+export function typeInParentheses(node: Node): Node | null {
+  return node.type === "parenthesized_type" ? soleExpression(node) : null
+}
+
+export function isPrimaryType(node: Node): boolean {
+  return PRIMARY_TYPE_TYPES.has(node.type)
 }
 
 const PRIMARY_TYPE_TYPES: ReadonlySet<string> = new Set([

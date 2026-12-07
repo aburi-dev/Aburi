@@ -1,4 +1,4 @@
-import type { Dependency, Symbol as IRSymbol } from "@aburi/types"
+import { type Dependency, type Symbol as IRSymbol, lastSegment } from "@aburi/types"
 import { compareStrings, counted, inlineCode, isSymbolIdEndpoint, shortFileLabels } from "../format"
 
 /** The head revision's Symbols and edges, which say who calls what the diff changed. */
@@ -59,6 +59,130 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
 
 /** Null where the head resolved no call, which would have every entry read `none resolved`. */
 export function impactIndex(graph: CallGraph, changedHere: ReadonlySet<string>): ImpactOf | null {
+  const walker = callWalker(graph)
+  if (walker === null) return null
+  return memoized((symbol) => {
+    const all = walker.callersOf(symbol.id)
+    const callers = all.filter((id) => !walker.isTest(id))
+    return {
+      callers: callers.length,
+      files: new Set(callers.map((id) => walker.fileOf(id))).size,
+      changedHere: callers.filter((id) => changedHere.has(id)).length,
+      tests: all.length - callers.length,
+      // A Symbol with no resolved caller may have callers the scan could not resolve, so only a
+      // handler is its own entry point.
+      reach: isHandler(symbol) ? { kind: "handler" } : walker.walkUp(symbol.id, callers),
+    }
+  })
+}
+
+/** What reaches a data model: the head's signatures that name it, and the entry points above them. */
+export interface TypeImpact {
+  /** The kept Symbols outside test code whose signature names the type. */
+  readonly namedBy: number
+  readonly files: number
+  readonly tests: number
+  /** The head's other interfaces, type aliases and classes under the same last segment. */
+  readonly sharingTheName: number
+  /** Null where the head resolved no call. */
+  readonly reach: Reach | null
+}
+
+export type TypeImpactOf = (symbol: IRSymbol) => TypeImpact
+
+const TYPE_KINDS: ReadonlySet<IRSymbol["kind"]> = new Set(["interface", "type", "class"])
+
+/**
+ * The head records no edge from a Symbol to the types it names, so a type is named where an
+ * identifier of a kept Symbol's signature spells the last segment of its name.
+ */
+export function typeImpactIndex(graph: CallGraph): TypeImpactOf {
+  let index: {
+    readonly walker: CallWalker | null
+    readonly namers: ReadonlyMap<string, readonly IRSymbol[]>
+    readonly types: ReadonlyMap<string, readonly IRSymbol[]>
+  } | null = null
+  return memoized((symbol) => {
+    index ??= {
+      walker: callWalker(graph),
+      namers: groupBy(
+        graph.symbols.filter((each) => !each.dropped),
+        signatureIdentifiers,
+      ),
+      types: groupBy(
+        graph.symbols.filter((each) => TYPE_KINDS.has(each.kind)),
+        (each) => [lastSegment(each.name)],
+      ),
+    }
+    const name = lastSegment(symbol.name)
+    const namers = index.namers.get(name) ?? []
+    const authored = namers.filter((each) => each.inTestFile !== true)
+    return {
+      namedBy: authored.length,
+      files: new Set(authored.map((each) => each.source.file)).size,
+      tests: namers.length - authored.length,
+      sharingTheName: (index.types.get(name) ?? []).filter((each) => each.id !== symbol.id).length,
+      reach:
+        index.walker?.walkUp(
+          symbol.id,
+          authored.map((each) => each.id),
+        ) ?? null,
+    }
+  })
+}
+
+const IDENTIFIER = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/gu
+
+function signatureIdentifiers(symbol: IRSymbol): string[] {
+  const { signature } = symbol
+  if (signature === undefined || signature === null) return []
+  const texts = [
+    ...signature.inputs.map((input) => input.type),
+    ...signature.outputs,
+    ...signature.throws,
+    ...signature.typeParameters,
+  ]
+  return [...new Set(texts.flatMap((text) => text.match(IDENTIFIER) ?? []))]
+}
+
+function groupBy(
+  symbols: readonly IRSymbol[],
+  keysOf: (symbol: IRSymbol) => readonly string[],
+): Map<string, IRSymbol[]> {
+  const groups = new Map<string, IRSymbol[]>()
+  for (const symbol of symbols) {
+    for (const key of keysOf(symbol)) {
+      const group = groups.get(key) ?? []
+      group.push(symbol)
+      groups.set(key, group)
+    }
+  }
+  return groups
+}
+
+/** An entry is read for the overview and for each section that lists it, so each walk runs once. */
+function memoized<T>(read: (symbol: IRSymbol) => T): (symbol: IRSymbol) => T {
+  const known = new Map<string, T>()
+  return (symbol) => {
+    const cached = known.get(symbol.id)
+    if (cached !== undefined) return cached
+    const value = read(symbol)
+    known.set(symbol.id, value)
+    return value
+  }
+}
+
+interface CallWalker {
+  /** Every resolved caller of the Symbol, test code included, itself left out. */
+  readonly callersOf: (id: string) => readonly string[]
+  readonly isTest: (id: string) => boolean
+  readonly fileOf: (id: string) => string
+  /** The entry points above `from`, the Symbols outside test code a walk from `start` begins at. */
+  readonly walkUp: (start: string, from: readonly string[]) => Reach
+}
+
+/** Null where the head resolved no call. */
+function callWalker(graph: CallGraph): CallWalker | null {
   const byId = new Map(graph.symbols.map((symbol) => [symbol.id as string, symbol]))
   const callersOf = new Map<string, Set<string>>()
   let anyCall = false
@@ -77,56 +201,37 @@ export function impactIndex(graph: CallGraph, changedHere: ReadonlySet<string>):
   const authoredCallers = (id: string) => [...(callersOf.get(id) ?? [])].filter((c) => !isTest(c))
   const isEntry = (symbol: IRSymbol): boolean =>
     isHandler(symbol) || (authoredCallers(symbol.id).length === 0 && symbol.visibility === "public")
-  const fileOf = sharedNameFiles(graph.symbols)
+  const labelOf = sharedNameFiles(graph.symbols)
 
-  // An entry is read for the overview and for each section that lists it, so each walk runs once.
-  const known = new Map<string, Impact>()
-  return (symbol) => {
-    const cached = known.get(symbol.id)
-    if (cached !== undefined) return cached
-    const impact = impactOn(symbol)
-    known.set(symbol.id, impact)
-    return impact
-  }
-
-  function impactOn(symbol: IRSymbol): Impact {
-    const all = [...(callersOf.get(symbol.id) ?? [])]
-    const callers = all.filter((id) => !isTest(id))
-    return {
-      callers: callers.length,
-      files: new Set(callers.map((id) => byId.get(id)?.source.file ?? id)).size,
-      changedHere: callers.filter((id) => changedHere.has(id)).length,
-      tests: all.length - callers.length,
-      // A Symbol with no resolved caller may have callers the scan could not resolve, so only a
-      // handler is its own entry point.
-      reach: isHandler(symbol) ? { kind: "handler" } : walkUp(symbol.id),
-    }
-  }
-
-  function walkUp(start: string): Reach {
-    const seen = new Set<string>([start])
-    const queue = authoredCallers(start)
-    const entries: IRSymbol[] = []
-    let stopped = false
-    for (const id of queue) {
-      if (seen.has(id)) continue
-      if (seen.size >= WALK_LIMIT) {
-        stopped = true
-        break
+  return {
+    callersOf: (id) => [...(callersOf.get(id) ?? [])],
+    isTest,
+    fileOf: (id) => byId.get(id)?.source.file ?? id,
+    walkUp: (start, from) => {
+      const seen = new Set<string>([start])
+      const queue = [...from]
+      const entries: IRSymbol[] = []
+      let stopped = false
+      for (const id of queue) {
+        if (seen.has(id)) continue
+        if (seen.size >= WALK_LIMIT) {
+          stopped = true
+          break
+        }
+        seen.add(id)
+        const symbol = byId.get(id)
+        if (symbol === undefined) continue
+        if (isEntry(symbol)) {
+          entries.push(symbol)
+          if (isHandler(symbol)) continue
+        }
+        queue.push(...authoredCallers(id))
       }
-      seen.add(id)
-      const symbol = byId.get(id)
-      if (symbol === undefined) continue
-      if (isEntry(symbol)) {
-        entries.push(symbol)
-        if (isHandler(symbol)) continue
-      }
-      queue.push(...authoredCallers(id))
-    }
-    const entryPoints = entries
-      .sort((a, b) => Number(isHandler(b)) - Number(isHandler(a)) || compareStrings(a.id, b.id))
-      .map((entry) => ({ name: entry.name, file: fileOf(entry) }))
-    return { kind: "walked", entryPoints, stopped }
+      const entryPoints = entries
+        .sort((a, b) => Number(isHandler(b)) - Number(isHandler(a)) || compareStrings(a.id, b.id))
+        .map((entry) => ({ name: entry.name, file: labelOf(entry) }))
+      return { kind: "walked", entryPoints, stopped }
+    },
   }
 }
 
@@ -161,6 +266,11 @@ function sharedNameFiles(symbols: readonly IRSymbol[]): (symbol: IRSymbol) => st
 
 const SHOWN_ENTRY_POINTS = 3
 
+const ENTRY_POINT_WORDING = {
+  more: (rest: number) => ` and ${rest} more`,
+  stopped: ` (the walk stopped at ${WALK_LIMIT.toLocaleString("en-US")} Symbols)`,
+}
+
 export function impactLines(impact: Impact): string[] {
   const tests = impact.tests === 0 ? "" : ` · ${impact.tests} in tests`
   const callers =
@@ -169,11 +279,26 @@ export function impactLines(impact: Impact): string[] {
       : `**Callers**: ${impact.callers} in ${counted(impact.files, "file", "files")}${
           impact.changedHere === 0 ? "" : ` · ${impact.changedHere} changed here`
         }${tests}`
-  const entries = entryPointsText(impact.reach, SHOWN_ENTRY_POINTS, {
-    more: (rest) => ` and ${rest} more`,
-    stopped: ` (the walk stopped at ${WALK_LIMIT.toLocaleString("en-US")} Symbols)`,
-  })
+  const entries = entryPointsText(impact.reach, SHOWN_ENTRY_POINTS, ENTRY_POINT_WORDING)
   return entries === "" ? [callers] : [callers, `**Entry points**: ${entries}`]
+}
+
+export function typeImpactLines(impact: TypeImpact): string[] {
+  const tests = impact.tests === 0 ? "" : ` · ${impact.tests} in tests`
+  const shared =
+    impact.sharingTheName === 0
+      ? ""
+      : ` · ${impact.sharingTheName === 1 ? "1 other type shares" : `${impact.sharingTheName} other types share`} the name`
+  const named =
+    impact.namedBy === 0
+      ? "none found in signatures"
+      : `${counted(impact.namedBy, "signature", "signatures")} in ${counted(impact.files, "file", "files")}`
+  const namedBy = `**Named by**: ${named}${tests}${shared}`
+  const entries =
+    impact.reach === null
+      ? ""
+      : entryPointsText(impact.reach, SHOWN_ENTRY_POINTS, ENTRY_POINT_WORDING)
+  return entries === "" ? [namedBy] : [namedBy, `**Entry points**: ${entries}`]
 }
 
 export function entryPointsText(

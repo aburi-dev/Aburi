@@ -52,7 +52,7 @@ import {
   type ReceiverClasses,
   type SpecifierPaths,
 } from "./import-origins"
-import { normalizeCandidates, normalizeImportEdge } from "./normalize"
+import { normalizeCandidates, normalizeImportEdge, writtenShape } from "./normalize"
 import { type ClassifyTimeoutEvent, type ParseTimeoutEvent, startParseDeadline } from "./timeout"
 import type { VocabCheck } from "./vocab"
 
@@ -184,34 +184,35 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       language.extractSymbols(parseResult.tree, extractCtx),
       language.manifest.name,
     )
+    const faultedFile = (fault: FileFault): ExtractedFile => ({
+      kind: "extracted",
+      path: file.path,
+      parseErrors,
+      symbols: [],
+      imports: writtenImports,
+      timeoutEvents,
+      dynamicCallSites: [],
+      declinedCalls: [],
+      thisBindings: [],
+      declaredReceiverTypes: [],
+      importedReceivers: [],
+      classHeritages: [],
+      declaredInterfaces: [],
+      injections: [],
+      providers: [],
+      valueTypes: [],
+      returnSources: [],
+      receiverCalls: [],
+      unboundHeads: [],
+      localHeads: [],
+      specifierPaths: [],
+      fault,
+    })
     if (!Array.isArray(candidates)) {
-      return {
-        kind: "extracted",
-        path: file.path,
-        parseErrors,
-        symbols: [],
-        imports: writtenImports,
-        timeoutEvents,
-        dynamicCallSites: [],
-        declinedCalls: [],
-        thisBindings: [],
-        declaredReceiverTypes: [],
-        importedReceivers: [],
-        classHeritages: [],
-        declaredInterfaces: [],
-        injections: [],
-        providers: [],
-        valueTypes: [],
-        returnSources: [],
-        receiverCalls: [],
-        unboundHeads: [],
-        localHeads: [],
-        specifierPaths: [],
-        fault: {
-          code: candidates.code,
-          message: `${candidates.message}. ctx.file.path holds this file's path already spelled for the Document, so this is a path the language plugin built`,
-        },
-      }
+      return faultedFile({
+        code: candidates.code,
+        message: `${candidates.message}. ctx.file.path holds this file's path already spelled for the Document, so this is a path the language plugin built`,
+      })
     }
     if (deadline.expired()) return abandonedFile()
 
@@ -284,6 +285,12 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       }
       assertIdLanguage(candidate.id, language.manifest)
       const dropReason = decideDropReason(candidate, language, classifying, frameworkCtx)
+      const shape = writtenShape(
+        language.describeShape?.(candidate, extractCtx),
+        language.manifest.name,
+        candidate.id,
+      )
+      if (shape !== null && "code" in shape) return faultedFile(shape)
 
       if (dropReason !== null) {
         symbols.push(
@@ -293,6 +300,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
             language.manifest.languageId,
             component,
             confidence,
+            shape,
           ),
         )
         continue
@@ -367,6 +375,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           middleware,
           normalizedAstString: normalized,
           confidence,
+          shape,
         }),
       )
     }
