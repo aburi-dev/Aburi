@@ -51,6 +51,6 @@ describe("a document the serializer refuses", () => {
     expect(error.message).toBe(
       `Failed to serialize the diff for ${defaultOutput(workspace.root, "diff.json")}: ${REFUSAL}`,
     )
-    expect(await readdir(defaultOutput(workspace.root))).toEqual([".gitignore"])
+    expect(await listArtefacts(defaultOutput(workspace.root))).toEqual([".gitignore"])
   })
 })
