@@ -86,7 +86,16 @@ function foldDeclarations(
     merged.push(...(declaration.mergedDeclarations ?? []))
   }
   if (!derivedBy.includes(MERGED_DECLARATION)) derivedBy.push(MERGED_DECLARATION)
-  return { ...lead, decorators, derivedBy, mergedDeclarations: merged }
+  const interfaces = [
+    ...new Set(declarations.flatMap((declaration) => declaration.interfaces ?? [])),
+  ]
+  return {
+    ...lead,
+    decorators,
+    derivedBy,
+    mergedDeclarations: merged,
+    ...(interfaces.length === 0 ? {} : { interfaces }),
+  }
 }
 
 interface MemberDeclaration {
