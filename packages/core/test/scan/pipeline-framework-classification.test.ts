@@ -412,6 +412,54 @@ describe("runFilePipeline — drop decisions", () => {
     expect(symbols[0]?.calls).toEqual([])
   })
 
+  it("hands on what a container injects and registers, in NFC, though a rule drops the Symbol", async () => {
+    const decomposed = "Cafe\u0301"
+    const framework = stubFrameworkPlugin("framework-container", {
+      classifySymbol: () => ({
+        derivedBy: "framework-container:hit",
+        injections: [
+          { member: decomposed, token: { name: `${decomposed}Token` } },
+          { member: "", token: { name: "EMPTY_MEMBER" } },
+          { member: "unnamed", token: { name: "" } },
+          { member: "legacy", token: { literal: decomposed } },
+        ],
+        providers: [
+          { token: { name: "REPO" }, provides: { class: decomposed } },
+          { token: { name: "ALIAS" }, provides: { token: { name: "REPO" } } },
+          { token: { name: "VALUE" }, provides: null },
+          { token: { name: "UNNAMED" }, provides: { class: "" } },
+          { token: { name: "" }, provides: { class: "Unregistered" } },
+        ],
+      }),
+      symbolDropHint: () => ({ reason: "generated", category: "B" }),
+    })
+
+    const result = await extractOneSymbol({ frameworks: [framework] })
+
+    const composed = "Caf\u00e9"
+    expect(result.symbols[0]?.dropped).toBe(true)
+    expect(result.injections).toEqual([
+      [
+        result.symbols[0]?.id,
+        [
+          { member: composed, token: { name: `${composed}Token` } },
+          { member: "legacy", token: { literal: composed } },
+        ],
+      ],
+    ])
+    expect(result.providers).toEqual([
+      [
+        result.symbols[0]?.id,
+        [
+          { token: { name: "REPO" }, provides: { class: composed } },
+          { token: { name: "ALIAS" }, provides: { token: { name: "REPO" } } },
+          { token: { name: "VALUE" }, provides: null },
+          { token: { name: "UNNAMED" }, provides: null },
+        ],
+      ],
+    ])
+  })
+
   it.each<[string, SymbolCandidate, readonly FrameworkPlugin[], string | null]>([
     [
       "the core shape rules ahead of every plugin",

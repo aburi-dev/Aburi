@@ -16,6 +16,7 @@ export type ChangedEntry = SymbolChanged | SymbolMovedChanged
 export interface Buckets {
   apiChanged: ChangedEntry[]
   logicOnly: ChangedEntry[]
+  shapeOnly: ChangedEntry[]
   added: IRSymbol[]
   removed: SymbolRemoved[]
   movedChanged: SymbolMovedChanged[]
@@ -32,6 +33,7 @@ export function partition(changes: readonly SymbolChange[]): Buckets {
   const out: Buckets = {
     apiChanged: [],
     logicOnly: [],
+    shapeOnly: [],
     added: [],
     removed: [],
     movedChanged: [],
@@ -72,6 +74,7 @@ export function partition(changes: readonly SymbolChange[]): Buckets {
   }
   out.apiChanged.sort(byAfterId)
   out.logicOnly.sort(byAfterId)
+  out.shapeOnly.sort(byAfterId)
   out.added.sort(byId)
   out.removed.sort((a, b) => byId(a.symbol, b.symbol))
   out.movedChanged.sort(byAfterId)
@@ -93,6 +96,7 @@ function routeChanged(change: ChangedEntry, out: Buckets): void {
   const renamedOnly = logicChangedOnlyByRenames(delta)
   if (delta.apiChanged) out.apiChanged.push(change)
   else if (delta.logicChanged && !renamedOnly) out.logicOnly.push(change)
+  else if (delta.shapeChanged === true) out.shapeOnly.push(change)
   else if (delta.confidenceChanged === true) out.confidenceOnly.push(change)
   else if (renamedOnly) out.renamedOnly.push(change)
   else if (delta.syntaxChanged) out.syntaxOnly.push(change)

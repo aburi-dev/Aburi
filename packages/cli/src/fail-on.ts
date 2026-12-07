@@ -27,6 +27,7 @@ export type FailOnDeltaAxis =
   | "logic-changed"
   | "logic-changed:renamed"
   | "syntax-changed"
+  | "shape-changed"
   | "confidence-changed"
 
 export type FailOnToken = FailOnStatusToken | FailOnDeltaAxis
@@ -79,6 +80,7 @@ const DELTA_TOKENS: ReadonlySet<FailOnDeltaAxis> = new Set([
   "logic-changed",
   "logic-changed:renamed",
   "syntax-changed",
+  "shape-changed",
   "confidence-changed",
 ])
 
@@ -236,6 +238,8 @@ function counts(token: FailOnToken, change: SymbolChange): boolean {
       return deltaMoved(change, "logicChanged") && logicOnlyRenamed(change)
     case "syntax-changed":
       return deltaMoved(change, "syntaxChanged")
+    case "shape-changed":
+      return deltaMoved(change, "shapeChanged")
     case "confidence-changed":
       return deltaMoved(change, "confidenceChanged")
     default:
@@ -245,7 +249,7 @@ function counts(token: FailOnToken, change: SymbolChange): boolean {
 
 function deltaMoved(
   change: SymbolChange,
-  axis: "apiChanged" | "logicChanged" | "syntaxChanged" | "confidenceChanged",
+  axis: "apiChanged" | "logicChanged" | "syntaxChanged" | "shapeChanged" | "confidenceChanged",
 ): boolean {
   return (
     (change.status === "changed" || change.status === "moved+changed") &&

@@ -785,6 +785,96 @@ describe("scan — a call through a field of a declared type", () => {
   })
 })
 
+describe("scan — a call through a receiver an interface or a type alias types", () => {
+  it("reaches the member every class that implements the type reaches, and only that", async () => {
+    const sources: Record<string, readonly string[]> = {
+      "src/repo.ts": [
+        "export interface UserRepository { find(id: string): string }",
+        "export interface Reader { read(): string }",
+        "export interface Auditor extends Reader { audit(): void }",
+        "export type Clock = { now(): number }",
+        "export interface Notifier { send(): number }",
+        "export class MailNotifier implements Notifier { send() { return 1 } }",
+      ],
+      "src/pg.ts": [
+        'import type { UserRepository } from "./repo"',
+        "export class PgRepository implements UserRepository { find(id: string) { return id } }",
+        "export class CachedRepository extends PgRepository {}",
+      ],
+      "src/pg.test.ts": [
+        'import type { UserRepository } from "./repo"',
+        'export class FakeRepository implements UserRepository { find(id: string) { return "fake" } }',
+        'export function check(repo: UserRepository) { repo.find("a") }',
+      ],
+      "src/audit.ts": [
+        'import type { Auditor } from "./repo"',
+        "export abstract class BaseAuditor implements Auditor {",
+        "  abstract read(): string",
+        "  audit() { return this.read().length }",
+        "}",
+        'export class FileAuditor extends BaseAuditor { read() { return "file" } }',
+      ],
+      "src/clock.ts": [
+        'import type { Clock } from "./repo"',
+        "export class SystemClock implements Clock { now() { return 1 } }",
+      ],
+      "src/notify.ts": [
+        'import type { Notifier } from "./repo"',
+        "export class ChatNotifier implements Notifier { send() { return 2 } }",
+      ],
+      "src/shared.ts": [
+        'import { PgRepository } from "./pg"',
+        'import type { UserRepository } from "./repo"',
+        "export const shared: UserRepository = new PgRepository()",
+        "export function makeRepo(): UserRepository { return shared }",
+      ],
+      "src/service.ts": [
+        'import type { Auditor, Clock, Notifier, UserRepository } from "./repo"',
+        'import { makeRepo, shared } from "./shared"',
+        "export class UserService {",
+        "  constructor(",
+        "    private readonly repo: UserRepository,",
+        "    private readonly auditor: Auditor,",
+        "    private readonly clock: Clock,",
+        "    private readonly notifier: Notifier,",
+        "  ) {}",
+        "  byId(id: string) {",
+        "    this.repo.find(id)",
+        "    this.auditor.read()",
+        "    this.auditor.audit()",
+        "    this.clock.now()",
+        "    this.notifier.send()",
+        "    shared.find(id)",
+        "    makeRepo().find(id)",
+        "  }",
+        "}",
+      ],
+    }
+    for (const [path, lines] of Object.entries(sources)) {
+      await workspace.writeSource(path, [...lines, ""].join("\n"))
+    }
+
+    const scan = await scanTypeScript(workspace.root)
+    const callsOf = (id: string) =>
+      symbolById(scan, id).calls.map((call) => [call.target, call.resolved])
+    expect(callsOf("ts:src/service.ts#UserService.byId")).toEqual([
+      ["this.repo.find", "ts:src/pg.ts#PgRepository.find"],
+      ["this.auditor.read", "ts:src/audit.ts#FileAuditor.read"],
+      ["this.auditor.audit", "ts:src/audit.ts#BaseAuditor.audit"],
+      ["this.clock.now", "ts:src/clock.ts#SystemClock.now"],
+      ["this.notifier.send", null],
+      ["shared.find", "ts:src/pg.ts#PgRepository.find"],
+      ["makeRepo.find", "ts:src/pg.ts#PgRepository.find"],
+      ["makeRepo", "ts:src/shared.ts#makeRepo"],
+    ])
+    expect(callsOf("ts:src/pg.test.ts#check")).toEqual([["repo.find", null]])
+    expect(scan.unresolvedCalls.map((d) => [d.target, d.bucket])).toEqual([
+      ["repo.find", "local-scope"],
+      ["this.notifier.send", "dynamic"],
+    ])
+  })
+})
+
 describe("scan — a call of a member of `this`", () => {
   it("reaches the member the class declares or inherits, and leaves a rebound `this`", async () => {
     await workspace.writeSource(

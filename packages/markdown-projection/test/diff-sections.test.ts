@@ -107,6 +107,7 @@ describe("projectDiff — which section a changed Symbol lands in", () => {
   const SECTIONS = {
     api: "## ⚠ API changes",
     logic: "## 🔧 Logic changes",
+    shape: "## 🧬 Type changes",
     confidence: "## 🎚 Confidence changes",
     renamed: "## 🏷 Rename-only changes",
     syntax: "## 🎨 Syntax-only changes",
@@ -141,6 +142,9 @@ describe("projectDiff — which section a changed Symbol lands in", () => {
       "confidence",
     ],
     ["logic no rename accounts for", { logicChanged: true, logicRenames: [] }, "logic"],
+    ["logic+members", { logicChanged: true, shapeChanged: true }, "logic"],
+    ["members+confidence", { shapeChanged: true, confidenceChanged: true }, "shape"],
+    ["members, and logic a rename accounts for", { ...renamedLogic, shapeChanged: true }, "shape"],
     // Every axis false should be `unchanged` upstream; if it slips through, no section may fire.
     ["no axis", {}, null],
   ])("routes %s to exactly one section", (_, flags, expected) => {

@@ -22,6 +22,8 @@ export interface SymbolTable {
   keptSymbolIds: ReadonlySet<SymbolId>
   keptById: ReadonlyMap<SymbolId, IRSymbol>
   topLevelByFile: ReadonlyMap<FilePath, ByName>
+  /** Every top-level Symbol, dropped or kept, by file and name: what a type's name can bind. */
+  declaredByFile: ReadonlyMap<FilePath, ByName>
   memberOwnersByFile: ReadonlyMap<FilePath, ReadonlySet<string>>
   /**
    * By file, then by each name an export token gives — a declaration's own, an export clause's,
@@ -47,18 +49,20 @@ export function buildSymbolTable(
       group.filter((symbol) => !symbol.name.includes(".")),
       (symbol) => symbol.source.file,
     )
+  const declaredPerFile = topLevelPerFile(symbols)
   return {
     allById: new Map(symbols.map((symbol) => [symbol.id, symbol])),
     keptSymbolIds: new Set(resolvable.map((symbol) => symbol.id)),
     keptById: new Map(resolvable.map((symbol) => [symbol.id, symbol])),
     topLevelByFile: mapValues(topLevelPerFile(resolvable), byName),
+    declaredByFile: mapValues(declaredPerFile, byName),
     // Dropping a declaration keeps it out of `resolved`, not out of what its name means.
     memberOwnersByFile: mapValues(
       topLevelPerFile(symbols.filter(listsItsMembers)),
       (owners) => new Set(owners.map((symbol) => symbol.name)),
     ),
     // What a module exports is what it writes, whatever a drop rule removed.
-    exportsByFile: mapValues(topLevelPerFile(symbols), clauseExportsOf),
+    exportsByFile: mapValues(declaredPerFile, clauseExportsOf),
     filesByLanguage: filesByLanguageOf(symbols, moduleFiles),
     byComponent: mapValues(keptByLanguage, (perLanguage) =>
       mapValues(

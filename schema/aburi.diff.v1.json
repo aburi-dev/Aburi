@@ -260,6 +260,10 @@
         "componentChanged":   { "type": "boolean" },
         "visibilityChanged":  { "type": "boolean" },
         "confidenceChanged":  { "type": "boolean" },
+        "shapeChanged": {
+          "type": "boolean",
+          "description": "Whether the pair's `shape` fingerprint differs: a member of a data shape was added, removed or written otherwise, and the pair is a type change. A side without the fingerprint compares as null. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
+        },
         "rules":      { "$ref": "#/$defs/ArrayDelta" },
         "effects":    { "$ref": "#/$defs/ArrayDelta" },
         "effectsReordered": {
@@ -283,6 +287,10 @@
           "description": "The renames that alone account for `logicChanged`: written each one's `to` where the base's rules, effect targets and middleware read its `from`, the base reads as the head does. Empty when `logicChanged` is false, and when no rename the diff knows of accounts for the change, which then stands as written. In ascending order of `from`, then `to`, then `kind`. Optional only so a diff written before it existed stays valid: a current writer always emits it, empty included, so absence means the writer did not look.",
           "type": "array",
           "items": { "$ref": "#/$defs/LogicRename" }
+        },
+        "shape": {
+          "description": "How the members of the pair's data shapes moved. Present when either side's Symbol carries `shape`, the lists being equal included, so a reader can tell \"unchanged\" from \"neither side is described\"; absent otherwise. A side without the key compares as an empty list.",
+          "$ref": "#/$defs/ShapeDelta"
         }
       }
     },
@@ -306,6 +314,50 @@
           "type": "string",
           "minLength": 1
         }
+      }
+    },
+
+    "ShapeDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "removed", "modified"],
+      "properties": {
+        "added": {
+          "description": "Members only the head holds, by (name, text).",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ShapeMember" }
+        },
+        "removed": {
+          "description": "Members only the base holds, by (name, text).",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ShapeMember" }
+        },
+        "modified": {
+          "description": "Members of one name both sides hold, written otherwise: a member equal on both sides pairs first, and the rest of a name pair in their order. By name, then before.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ShapeMemberChange" }
+        }
+      }
+    },
+
+    "ShapeMember": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "ShapeMemberChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "before", "after"],
+      "properties": {
+        "name":   { "type": "string", "minLength": 1 },
+        "before": { "type": "string", "minLength": 1, "description": "The base member's text." },
+        "after":  { "type": "string", "minLength": 1, "description": "The head member's text." }
       }
     },
 

@@ -12,7 +12,7 @@ import { renderSymbolBlock } from "../component"
 import { counted, inlineCode, type Revision, requireDropReason, symbolTitle } from "../format"
 import { renderDeltaBody } from "./delta"
 import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./diff-block"
-import { type ImpactOf, impactLines } from "./impact"
+import { type ImpactOf, impactLines, type TypeImpactOf, typeImpactLines } from "./impact"
 import type { Locator } from "./locations"
 import type { ChangedEntry } from "./partition"
 
@@ -24,6 +24,8 @@ export interface EntryContext {
   readonly notes: CalleeNotes
   /** Null without the head's call graph, or where it resolved no call. */
   readonly impactOf: ImpactOf | null
+  /** Null without the head's Symbols. */
+  readonly typeImpactOf: TypeImpactOf | null
   readonly locate: Locator
 }
 
@@ -32,20 +34,42 @@ export function unknownRevision(item: SymbolUnknown): Revision {
   return item.absentFrom === "head" ? "base" : "head"
 }
 
-function impactOn(symbol: IRSymbol, context: EntryContext): string[] {
-  return context.impactOf === null ? [] : impactLines(context.impactOf(symbol))
+export function renderChangedList(items: readonly ChangedEntry[], context: EntryContext): string[] {
+  const { impactOf } = context
+  return items.flatMap((item) =>
+    changedEntry(item, impactOf === null ? [] : impactLines(impactOf(item.after)), context),
+  )
 }
 
-export function renderChangedList(items: readonly ChangedEntry[], context: EntryContext): string[] {
-  return items.flatMap((item) => [
+/** A data model is reached through the signatures that name it, not through calls. */
+export function renderTypeChangeList(
+  items: readonly ChangedEntry[],
+  context: EntryContext,
+): string[] {
+  const { typeImpactOf } = context
+  return items.flatMap((item) =>
+    changedEntry(
+      item,
+      typeImpactOf === null ? [] : typeImpactLines(typeImpactOf(item.after)),
+      context,
+    ),
+  )
+}
+
+function changedEntry(
+  item: ChangedEntry,
+  impact: readonly string[],
+  context: EntryContext,
+): string[] {
+  return [
     `### ${symbolTitle(item.after)}`,
     `**File**: ${context.locate.place(item.after, "head")}`,
     ...(item.status === "moved+changed" ? [movedLine(item, context.locate)] : []),
-    ...impactOn(item.after, context),
+    ...impact,
     "",
     ...renderDeltaBody(item, context.notes),
     "",
-  ])
+  ]
 }
 
 function movedLine(item: SymbolMoved | SymbolMovedChanged, locate: Locator): string {

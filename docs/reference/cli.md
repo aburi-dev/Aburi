@@ -384,6 +384,7 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | `dropped-toggled:to-dropped` `dropped-toggled:to-kept` | One direction of a boilerplate toggle. |
 | `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `logic-changed` leaves out a logic change a rename alone accounts for. |
 | `logic-changed:renamed` | Logic changes a rename alone accounts for: a class field, a symbol Aburi paired under its new name, or a parameter renamed, with nothing else in the rules, effects or middleware changed. A field's rename otherwise trips `logic-changed` for every method that reads it. `logic-changed,logic-changed:renamed` trips on every logic change. |
+| `shape-changed` | Interfaces, type aliases and classes of fields whose members changed: a field added, removed or made optional. They count under `changed` and `moved+changed` too, so a gate meant for code alone writes `api-changed,logic-changed`. |
 
 Evaluation stops at the first clause that fires, which keeps CI logs short. The
 line it prints names the Symbols that tripped it, ten at most, one per indented

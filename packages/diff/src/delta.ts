@@ -1,5 +1,6 @@
 import {
   compareCodeUnit,
+  compareShapeMembers,
   exportNames,
   normalizeFingerprintString,
   stringArraysEqual,
@@ -12,11 +13,15 @@ import type {
   Symbol as IRSymbol,
   MiddlewareDelta,
   Rule,
+  ShapeDelta,
+  ShapeMember,
+  ShapeMemberChange,
   Signature,
   SignatureDelta,
   SymbolDelta,
 } from "@aburi/types"
 import { DiffError } from "./errors"
+import { shapeChanged } from "./status"
 
 export const DEFAULT_LINE_FUZZ = 2
 export const MAX_LINE_FUZZ = 10
@@ -42,6 +47,10 @@ export function computeSymbolDelta(
     base.middleware === undefined && head.middleware === undefined
       ? {}
       : { middleware: diffMiddleware(base.middleware ?? [], head.middleware ?? []) }
+  const shape =
+    base.shape === undefined && head.shape === undefined
+      ? {}
+      : { shape: diffShape(base.shape ?? [], head.shape ?? []) }
   return {
     apiChanged: base.fingerprint.api !== head.fingerprint.api,
     logicChanged: base.fingerprint.logic !== head.fingerprint.logic,
@@ -49,6 +58,7 @@ export function computeSymbolDelta(
     componentChanged: (base.component ?? null) !== (head.component ?? null),
     visibilityChanged: base.visibility !== head.visibility,
     confidenceChanged: base.confidence !== head.confidence,
+    shapeChanged: shapeChanged(base, head),
     rules: diffRules(base.rules, head.rules, origins, fuzz),
     effects: diffEffects(base.effects, head.effects, origins),
     effectsReordered: appearInAnotherOrder(
@@ -60,6 +70,7 @@ export function computeSymbolDelta(
     exportedAs: diffStringSet(exportNames(base), exportNames(head)),
     signature: diffSignature(base.signature ?? null, head.signature ?? null),
     ...middleware,
+    ...shape,
   }
 }
 
@@ -394,20 +405,59 @@ function diffMiddleware(base: readonly string[], head: readonly string[]): Middl
   }
 }
 
+function diffShape(base: readonly ShapeMember[], head: readonly ShapeMember[]): ShapeDelta {
+  const leftInBase = beyondCounts(base, head, memberKey)
+  const leftInHead = beyondCounts(head, base, memberKey)
+  const headOfName = new Map<string, ShapeMember[]>()
+  for (const member of leftInHead) {
+    const sameName = headOfName.get(member.name) ?? []
+    sameName.push(member)
+    headOfName.set(member.name, sameName)
+  }
+  const removed: ShapeMember[] = []
+  const modified: ShapeMemberChange[] = []
+  const paired = new Set<ShapeMember>()
+  for (const member of leftInBase) {
+    const counterpart = headOfName.get(member.name)?.shift()
+    if (counterpart === undefined) {
+      removed.push(member)
+      continue
+    }
+    paired.add(counterpart)
+    modified.push({ name: member.name, before: member.text, after: counterpart.text })
+  }
+  return {
+    added: leftInHead.filter((member) => !paired.has(member)).sort(compareShapeMembers),
+    removed: removed.sort(compareShapeMembers),
+    modified: modified.sort(
+      (a, b) => compareCodeUnit(a.name, b.name) || compareCodeUnit(a.before, b.before),
+    ),
+  }
+}
+
+function memberKey(member: ShapeMember): string {
+  return JSON.stringify([member.name, member.text])
+}
+
 function appearInAnotherOrder(base: readonly string[], head: readonly string[]): boolean {
   const shared = base.length - beyondCounts(base, head).length
   return longestCommonSubsequence(base, head) < shared
 }
 
 /** The occurrences in `side` that `other` holds no counterpart for, the earlier ones paired first. */
-function beyondCounts(side: readonly string[], other: readonly string[]): string[] {
+function beyondCounts<T>(
+  side: readonly T[],
+  other: readonly T[],
+  keyOf: (item: T) => string = String,
+): T[] {
   const budget = new Map<string, number>()
-  for (const name of other) budget.set(name, (budget.get(name) ?? 0) + 1)
-  const extra: string[] = []
-  for (const name of side) {
-    const left = budget.get(name) ?? 0
-    if (left > 0) budget.set(name, left - 1)
-    else extra.push(name)
+  for (const item of other) budget.set(keyOf(item), (budget.get(keyOf(item)) ?? 0) + 1)
+  const extra: T[] = []
+  for (const item of side) {
+    const key = keyOf(item)
+    const left = budget.get(key) ?? 0
+    if (left > 0) budget.set(key, left - 1)
+    else extra.push(item)
   }
   return extra
 }

@@ -1,6 +1,5 @@
 import type {
   BodyExtraction,
-  CallCandidate,
   Config,
   DeclinedCall,
   EffectPlugin,
@@ -24,9 +23,12 @@ import type {
 import {
   type CallSiteBinding,
   type ClassHeritageEntry,
+  type DeclaredInterfacesEntry,
   type DeclaredReceiverType,
+  type InjectionsEntry,
   isCallSiteRef,
   makeCallSiteKey,
+  type ProvidersEntry,
   type ReceiverCallEntry,
   type ReturnSource,
   type ReturnSourceEntry,
@@ -47,9 +49,10 @@ import {
   type ImportOrigins,
   type ModuleDeclarations,
   moduleDeclarations,
+  type ReceiverClasses,
   type SpecifierPaths,
 } from "./import-origins"
-import { normalizeCandidates, normalizeImportEdge } from "./normalize"
+import { normalizeCandidates, normalizeImportEdge, writtenShape } from "./normalize"
 import { type ClassifyTimeoutEvent, type ParseTimeoutEvent, startParseDeadline } from "./timeout"
 import type { VocabCheck } from "./vocab"
 
@@ -71,6 +74,12 @@ export interface ExtractedFile extends FileOutcomeCommon {
   importedReceivers: readonly string[]
   /** Each class the file declares that extends a name, dropped or kept. */
   classHeritages: readonly ClassHeritageEntry[]
+  /** Each class and interface the file declares that names an interface it is, dropped or kept. */
+  declaredInterfaces: readonly DeclaredInterfacesEntry[]
+  /** Each constructor the file declares that a framework says a container fills, dropped or kept. */
+  injections: readonly InjectionsEntry[]
+  /** Each module the file declares that a framework says registers with a container, dropped or kept. */
+  providers: readonly ProvidersEntry[]
   /** Each variable the file declares with a named type or constructs from a class, dropped or kept. */
   valueTypes: readonly ValueTypeEntry[]
   /** What a call of each function the file declares gives back, dropped or kept, where it says. */
@@ -175,31 +184,35 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       language.extractSymbols(parseResult.tree, extractCtx),
       language.manifest.name,
     )
+    const faultedFile = (fault: FileFault): ExtractedFile => ({
+      kind: "extracted",
+      path: file.path,
+      parseErrors,
+      symbols: [],
+      imports: writtenImports,
+      timeoutEvents,
+      dynamicCallSites: [],
+      declinedCalls: [],
+      thisBindings: [],
+      declaredReceiverTypes: [],
+      importedReceivers: [],
+      classHeritages: [],
+      declaredInterfaces: [],
+      injections: [],
+      providers: [],
+      valueTypes: [],
+      returnSources: [],
+      receiverCalls: [],
+      unboundHeads: [],
+      localHeads: [],
+      specifierPaths: [],
+      fault,
+    })
     if (!Array.isArray(candidates)) {
-      return {
-        kind: "extracted",
-        path: file.path,
-        parseErrors,
-        symbols: [],
-        imports: writtenImports,
-        timeoutEvents,
-        dynamicCallSites: [],
-        declinedCalls: [],
-        thisBindings: [],
-        declaredReceiverTypes: [],
-        importedReceivers: [],
-        classHeritages: [],
-        valueTypes: [],
-        returnSources: [],
-        receiverCalls: [],
-        unboundHeads: [],
-        localHeads: [],
-        specifierPaths: [],
-        fault: {
-          code: candidates.code,
-          message: `${candidates.message}. ctx.file.path holds this file's path already spelled for the Document, so this is a path the language plugin built`,
-        },
-      }
+      return faultedFile({
+        code: candidates.code,
+        message: `${candidates.message}. ctx.file.path holds this file's path already spelled for the Document, so this is a path the language plugin built`,
+      })
     }
     if (deadline.expired()) return abandonedFile()
 
@@ -211,6 +224,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         : await deadline.excluding(() => origins.attach(file, writtenImports, candidates))
 
     const classHeritages = candidates.flatMap(classHeritageOf)
+    const declaredInterfaces = candidates.flatMap(declaredInterfacesOf)
     const valueTypes = candidates.flatMap(valueTypeOf)
     const returnSources = candidates.flatMap((candidate) => returnSourceOf(candidate, file.path))
     const symbols: IRSymbol[] = []
@@ -222,6 +236,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const receiverCalls: ReceiverCallEntry[] = []
     const unboundHeads: string[] = []
     const localHeads: string[] = []
+    const injections: InjectionsEntry[] = []
+    const providers: ProvidersEntry[] = []
 
     const frameworkCtx: FrameworkClassifyContext = {
       ...extractCtx,
@@ -240,6 +256,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     // follows none.
     let effectImports: readonly ImportEdge[] | null =
       origins === undefined || effects.length === 0 ? imports : null
+    const readsValues = effects.some((plugin) => plugin.readsImportedValues === true)
     // Another file's calls may be made on a class this one declares, or on a name it exports.
     const declarations: ModuleDeclarations | null =
       origins === undefined || effects.length === 0 ? null : moduleDeclarations(candidates)
@@ -248,12 +265,15 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     for (const written of candidates) {
       if (deadline.expired()) return abandonedFile()
 
-      const { candidate, confidence, extKindBy, middleware, calls } = mergeFrameworkClassification(
+      const merged = mergeFrameworkClassification(
         written,
         classifying,
         frameworkCtx,
         language.manifest.name,
       )
+      const { candidate, confidence, extKindBy, middleware, calls } = merged
+      if (merged.injections.length > 0) injections.push([candidate.id, merged.injections])
+      if (merged.providers.length > 0) providers.push([candidate.id, merged.providers])
       if (candidate.extKind !== null && extKindBy !== null) {
         vocab.extKind({
           value: candidate.extKind,
@@ -265,6 +285,12 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       }
       assertIdLanguage(candidate.id, language.manifest)
       const dropReason = decideDropReason(candidate, language, classifying, frameworkCtx)
+      const shape = writtenShape(
+        language.describeShape?.(candidate, extractCtx),
+        language.manifest.name,
+        candidate.id,
+      )
+      if (shape !== null && "code" in shape) return faultedFile(shape)
 
       if (dropReason !== null) {
         symbols.push(
@@ -274,6 +300,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
             language.manifest.languageId,
             component,
             confidence,
+            shape,
           ),
         )
         continue
@@ -281,13 +308,18 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const walkCtx: WalkContext<OpaqueAstNode> = { ...extractCtx, symbol: candidate }
       const body: BodyExtraction = language.walkBody(candidate, walkCtx)
-      let memberCalls: ReadonlySet<CallCandidate> = NO_CALLS
+      let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
+      let classifyImports = effectImports ?? imports
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         // First, so a module a receiver's class is read from is parsed once for both.
-        memberCalls = await deadline.excluding(() =>
-          origins.callsOnWorkspaceMembers(file.path, imports, declarations.classes, body.calls),
+        receiverClasses = await deadline.excluding(() =>
+          origins.receiverClasses(file.path, imports, declarations.classes, body.calls),
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, imports))
+        const upstream = effectImports
+        classifyImports = readsValues
+          ? await deadline.excluding(() => origins.attachValues(file.path, upstream, body.calls))
+          : upstream
       }
 
       const classifyCallsInput: ClassifyCallsInput = {
@@ -299,8 +331,9 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         candidate,
         file,
         language: language.manifest.languageId,
-        imports: effectImports ?? imports,
-        memberCalls,
+        imports: classifyImports,
+        memberCalls: receiverClasses.members,
+        inherited: receiverClasses.inherited,
         dropCFilter,
         timeoutEvents,
         vocab,
@@ -342,6 +375,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
           middleware,
           normalizedAstString: normalized,
           confidence,
+          shape,
         }),
       )
     }
@@ -350,13 +384,21 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     // Each lookup asks the language's resolver, so only a file something reads the answer for is
     // mapped. Call resolution binds names through the file's imports for each call it makes, for
     // what it re-exports as a barrel, and for each type or name a declaration of it says a value
-    // is: an `extends`, a variable's type, what a function gives back. The Component graph draws
-    // an edge for each import of a file in a Component.
+    // is: an `extends`, an `implements`, a variable's type, what a function gives back, a token or
+    // a class a container is handed. The Component graph draws an edge for each import of a file in
+    // a Component.
+    const namesTypes =
+      classHeritages.length +
+      declaredInterfaces.length +
+      injections.length +
+      providers.length +
+      valueTypes.length +
+      returnSources.length
     const readsMapping =
       component !== null ||
       symbols.some((symbol) => symbol.calls.length > 0) ||
       writtenImports.some(reexportsAny) ||
-      classHeritages.length + valueTypes.length + returnSources.length > 0
+      namesTypes > 0
     const specifierPaths =
       origins === undefined || !readsMapping
         ? []
@@ -375,6 +417,9 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       declaredReceiverTypes,
       importedReceivers,
       classHeritages,
+      declaredInterfaces,
+      injections,
+      providers,
       valueTypes,
       returnSources,
       receiverCalls,
@@ -396,6 +441,17 @@ function classHeritageOf(candidate: SymbolCandidate<OpaqueAstNode>): ClassHerita
   if (kind !== "class" || typeof superclass !== "string") return []
   const members = Array.isArray(instanceMembers) ? instanceMembers : []
   return [[id, { superclass, instanceMembers: members.filter((name) => typeof name === "string") }]]
+}
+
+const DECLARES_INTERFACES: ReadonlySet<string> = new Set(["class", "interface"])
+
+function declaredInterfacesOf(
+  candidate: SymbolCandidate<OpaqueAstNode>,
+): DeclaredInterfacesEntry[] {
+  const { id, kind, interfaces } = candidate
+  if (!DECLARES_INTERFACES.has(kind) || !Array.isArray(interfaces)) return []
+  const names = interfaces.filter((name) => typeof name === "string")
+  return names.length === 0 ? [] : [[id, names]]
 }
 
 function valueTypeOf(candidate: SymbolCandidate<OpaqueAstNode>): ValueTypeEntry[] {
@@ -446,7 +502,7 @@ function isName(value: unknown): value is string {
   return typeof value === "string" && value.length > 0
 }
 
-const NO_CALLS: ReadonlySet<CallCandidate> = new Set()
+const NO_RECEIVER_CLASSES: ReceiverClasses = { members: new Set(), inherited: new Map() }
 
 export function releaseParsedTree(
   language: LanguagePlugin,

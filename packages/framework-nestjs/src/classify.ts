@@ -8,6 +8,7 @@ import type {
   SymbolCandidate,
   SymbolClassification,
 } from "@aburi/types"
+import { fileConstantsAround, importsNestjs, injectionsOf, providersOf } from "./container"
 import {
   classifyClassDecorator,
   isFromDefiningPackage,
@@ -41,12 +42,25 @@ export function classifyNestjsSymbol(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
+  if (symbol.kind === "constructor") return classifyConstructor(symbol, ctx)
   if (symbol.kind !== "class" && symbol.kind !== "method") return null
   if (symbol.decorators.length === 0) return null
 
   const names = importedNamesFor(ctx)
   if (symbol.kind === "class") return classifyClass(symbol, names)
   return classifyMethod(symbol, names)
+}
+
+// The classification carries what the container hands the constructor and adds no rationale, so
+// the Symbol reads as it would without it.
+function classifyConstructor(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): SymbolClassification | null {
+  const parameters = symbol.signature?.inputs ?? []
+  if (parameters.length === 0 || !importsNestjs(ctx.imports)) return null
+  const injections = injectionsOf(parameters, importedNamesFor(ctx))
+  return injections.length === 0 ? null : { derivedBy: "", injections }
 }
 
 const importedNamesByFile = new WeakMap<readonly ImportEdge[], ImportedBindings>()
@@ -67,6 +81,7 @@ function classifyClass(
   const handlerKeys: string[] = []
   let hostsHandlers = false
   let winner: NestjsClassDecorator | null = null
+  let winning: Decorator | null = null
   let confidence: Confidence = "high"
 
   for (const decorator of symbol.decorators) {
@@ -82,10 +97,13 @@ function classifyClass(
     if (NESTJS_HANDLER_HOST_ROLES.has(hit.role)) hostsHandlers = true
     if (winner !== null) continue
     winner = hit
+    winning = decorator
     confidence = resolved.confidence
   }
-  if (winner === null) return null
+  if (winner === null || winning === null) return null
   if (hostsHandlers) for (const key of handlerKeys) boundaries[key] = true
+  const providers =
+    winner.role === "module" ? providersOf(winning, fileConstantsAround(symbol.fullNode)) : []
 
   return {
     extKind: winner.extKind,
@@ -93,6 +111,7 @@ function classifyClass(
     // The semantic role, not the identifier: `@Injectable` means "provider".
     derivedBy: `${NESTJS_DERIVED_BY_PREFIX}:${winner.role}`,
     ...confidenceOverride(confidence),
+    ...(providers.length === 0 ? {} : { providers }),
   }
 }
 

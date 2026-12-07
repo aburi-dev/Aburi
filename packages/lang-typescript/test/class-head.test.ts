@@ -176,3 +176,69 @@ describe("a class that extends another names the instance members it declares it
     )
   })
 })
+
+describe("a class or an interface names the interfaces each of its values is", () => {
+  it.each([
+    [
+      "a class's `implements`",
+      `export class C implements Reader ${BODY}`,
+      "ts:src/a.ts#C",
+      ["Reader"],
+    ],
+    [
+      "several, with type arguments and a namespace import's member, beside `extends`",
+      `import * as ns from "./types"\nexport class C extends Base implements Reader<string>, ns.Writer ${BODY}`,
+      "ts:src/a.ts#C",
+      ["Reader", "ns.Writer"],
+    ],
+    [
+      "a class a binding holds",
+      `export const C = class implements Reader ${BODY}`,
+      "ts:src/a.ts#C",
+      ["Reader"],
+    ],
+    [
+      "an anonymous default class",
+      `export default class implements Reader ${BODY}`,
+      "ts:src/a.ts#<default>",
+      ["Reader"],
+    ],
+    [
+      "an interface's `extends`",
+      "export interface Admin extends Reader<User>, ns.Writer { ban(): void }",
+      "ts:src/a.ts#Admin",
+      ["Reader", "ns.Writer"],
+    ],
+    [
+      "each declaration of a merged interface, once",
+      "export interface I extends A { a(): void }\nexport interface I extends B, A { b(): void }",
+      "ts:src/a.ts#I",
+      ["A", "B"],
+    ],
+    [
+      "a class merged with an interface of its name",
+      `export interface C extends Writer {}\nexport class C implements Reader ${BODY}`,
+      "ts:src/a.ts#C",
+      ["Writer", "Reader"],
+    ],
+  ])("as the module binds them, through %s", async (_label, source, id, interfaces) => {
+    expect((await symbolOf(source, id)).interfaces).toEqual(interfaces)
+  })
+
+  it("leaves out a name a scope between the declaration and the module declares", async () => {
+    const source = [
+      "export namespace N {",
+      "  interface Local {}",
+      `  export class C implements Local, Reader ${BODY}`,
+      "}",
+    ].join("\n")
+    expect((await symbolOf(source, "ts:src/a.ts#N.C")).interfaces).toEqual(["Reader"])
+  })
+
+  it.each([
+    ["a class with no `implements`", `export class C extends Base ${BODY}`, "ts:src/a.ts#C"],
+    ["an interface with no `extends`", "export interface I { a(): void }", "ts:src/a.ts#I"],
+  ])("is absent for %s", async (_label, source, id) => {
+    expect(await symbolOf(source, id)).not.toHaveProperty("interfaces")
+  })
+})

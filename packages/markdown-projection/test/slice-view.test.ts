@@ -494,6 +494,11 @@ describe("projectDiff — the Slice View", () => {
       "API and syntax changed; logic only by renames",
     ],
     [
+      "the members of an interface merged into it",
+      changed(repo, { syntaxChanged: true, shapeChanged: true }),
+      "syntax and members changed",
+    ],
+    [
       "a confidence change",
       changed(repo, { confidenceChanged: true }, { confidence: "medium" }),
       "confidence changed",

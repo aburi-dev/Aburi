@@ -26,6 +26,7 @@ export function renderTestFiles(
   const groups: ReadonlyArray<readonly [readonly [string, string], readonly string[], number?]> = [
     [["API change", "API changes"], indexChanged(stayed(buckets.apiChanged), locate)],
     [["logic change", "logic changes"], indexChanged(stayed(buckets.logicOnly), locate)],
+    [["type change", "type changes"], indexChanged(stayed(buckets.shapeOnly), locate)],
     [["added", "added"], indexSymbols(buckets.added, locate)],
     [["removed", "removed"], indexRemoved(buckets.removed, locate)],
     [["unknown", "unknown"], indexUnknown(buckets.unknown, locate)],

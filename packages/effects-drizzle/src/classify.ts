@@ -1,7 +1,9 @@
 import {
   assertNonEmptySegments,
+  declaredByTypeorm,
   hasLiteralFirstArgument,
   importGate,
+  namedForTypeorm,
   type PluginInputOrigin,
   receiverTypeFromMatchingModule,
   typedReceiverConfidence,
@@ -37,6 +39,7 @@ export function classifyDrizzleCall(
 
   const gate = importGate(ctx.file.imports, segments[0], origin, isDrizzleModule)
   if (gate === null) return null
+  if (declaredByTypeorm(ctx.file.imports, call, origin)) return null
 
   // A bare `select()` has no client receiver and is not Drizzle.
   if (segments.length < 2) return null
@@ -78,6 +81,8 @@ export function classifyDrizzleCall(
   const clientIndex = behindCte ? -3 : -2
   const clientSegment = segments.at(clientIndex)
   if (!placed(clientSegment)) return null
+  // `this.usersRepository.delete(id)` and `manager.update(User, id, dto)` are TypeORM's.
+  if (namedForTypeorm(ctx.file.imports, call, segments, origin)) return null
 
   // `prisma.user.delete` and `tx.user.update` are another ORM's `<client>.<model>.<verb>`. Plugins
   // are asked in config order and the first claim wins, so a `medium` claim here would hide its `high`.

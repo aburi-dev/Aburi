@@ -27,6 +27,7 @@ export function renderOverview(
   const rowed = new Set<ChangedEntry>([
     ...buckets.apiChanged,
     ...buckets.logicOnly,
+    ...buckets.shapeOnly,
     ...buckets.confidenceOnly,
   ])
   const rows: OverviewRow[] = [

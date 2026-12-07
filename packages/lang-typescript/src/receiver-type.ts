@@ -66,9 +66,13 @@ export function heldTypeOf(declarator: Node): string | null {
 export function initializingCall(name: Node): Node | null {
   const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
   if (declaration?.type !== "variable_declarator" || others.length > 0) return null
-  if (declaration.childForFieldName("name")?.type !== "identifier") return null
-  if (declaration.childForFieldName("type") !== null || !isConst(declaration)) return null
-  const value = declaration.childForFieldName("value")
+  return heldCall(declaration)
+}
+
+export function heldCall(declarator: Node): Node | null {
+  if (declarator.childForFieldName("name")?.type !== "identifier") return null
+  if (declarator.childForFieldName("type") !== null || !isConst(declarator)) return null
+  const value = declarator.childForFieldName("value")
   return value === null ? null : callOf(value)
 }
 
@@ -137,6 +141,29 @@ export function superclassOf(classNode: Node): string | null {
   const heritage = classNode.namedChildren.find((child) => child?.type === "class_heritage")
   const clause = heritage?.namedChildren.find((child) => child?.type === "extends_clause")
   return moduleClassName(clause?.childForFieldName("value") ?? null)
+}
+
+// A type the clause writes as anything but a name, or one a scope between the declaration and the
+// module declares, is not the module's to bind.
+export function interfacesOf(declaration: Node): string[] {
+  const names: string[] = []
+  for (const clause of heritageTypeClauses(declaration)) {
+    for (const type of clause.namedChildren) {
+      if (type === null || type.type === "comment") continue
+      const name = typeName(type)
+      if (name === null || names.includes(name) || isShadowed(declaration, headOf(name))) continue
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function heritageTypeClauses(declaration: Node): Node[] {
+  if (declaration.type === "interface_declaration") {
+    return declaration.namedChildren.filter((child) => child?.type === "extends_type_clause")
+  }
+  const heritage = declaration.namedChildren.find((child) => child?.type === "class_heritage")
+  return (heritage?.namedChildren ?? []).filter((child) => child?.type === "implements_clause")
 }
 
 // `new` and `extends` read a value, so the class is the one the module binds under that name only

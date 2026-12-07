@@ -273,16 +273,24 @@ describe("evaluateClause — what a clause counts", () => {
     expect(observed("syntax-changed", diff)).toBe(0)
   })
 
-  it("counts a confidence move on changed and moved+changed entries, and on nothing older", () => {
-    const diff = diffWith([
-      changed(SYMBOL, { confidenceChanged: true }),
-      movedChanged(SYMBOL, SYMBOL, { confidenceChanged: true }),
-      changed(SYMBOL, { syntaxChanged: true }),
-    ])
-    expect(observed("confidence-changed", diff)).toBe(2)
-    expect(evaluateFailOn(parseFailOn("api-changed,logic-changed"), diff).firstTriggered).toBeNull()
-    expect(evaluateFailOn(parseFailOn("confidence-changed:>2"), diff).firstTriggered).toBeNull()
-  })
+  it.each([
+    ["confidence", "confidenceChanged", "confidence-changed"],
+    ["data model's members", "shapeChanged", "shape-changed"],
+  ] as const)(
+    "counts a %s move on changed and moved+changed entries, and on nothing older",
+    (_, flag, token) => {
+      const diff = diffWith([
+        changed(SYMBOL, { [flag]: true }),
+        movedChanged(SYMBOL, SYMBOL, { [flag]: true }),
+        changed(SYMBOL, { syntaxChanged: true }),
+      ])
+      expect(observed(token, diff)).toBe(2)
+      expect(
+        evaluateFailOn(parseFailOn("api-changed,logic-changed"), diff).firstTriggered,
+      ).toBeNull()
+      expect(evaluateFailOn(parseFailOn(`${token}:>2`), diff).firstTriggered).toBeNull()
+    },
+  )
 
   it("counts each dropped-toggled direction apart", () => {
     const diff = diffWith([
