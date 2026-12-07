@@ -83,6 +83,24 @@ and run `aburi vocab list`, or `aburi vocab who-owns framework:mytool:widget` fo
 one value: it names the plugin that owns it and whether by id or by prefix, as a
 scan would resolve it, without scanning.
 
+### What a file's extraction may depend on
+
+A scan keeps what it extracted from each file and takes it again for a later scan
+of the same file ([performance.md §12a](../design/performance.md)). An entry is
+checked against the file, the config, every plugin's manifest and code, and what
+the core handed the plugin from outside the file: the imports it resolved, the
+barrels it read through, the declarations of another module. Whatever your
+plugin gives for a file must depend on those alone. A plugin that reads other
+files itself, through `workspaceRoot` or a process that loads the workspace, has
+nothing an entry could check, so it declares that in its manifest:
+
+```ts
+capabilities: { readsWorkspace: true },
+```
+
+A scan that loads such a plugin keeps no cache, and says so at debug level.
+Leave it out otherwise: it costs every scan that loads your plugin its cache.
+
 ## Language plugin
 
 Parses a file, extracts Symbols, walks bodies to collect Rules + Calls, and
@@ -99,6 +117,7 @@ import {
   type ParsedTree,
   type ParseResult,
   PLUGIN_SCHEMA_URL,
+  type ShapeMember,
   type SourceFile,
   type SymbolCandidate,
   type WalkContext,
@@ -162,6 +181,12 @@ class MyLangPlugin implements LanguagePlugin {
     // cannot judge (e.g. `{}` empty body detection).
     return null
   }
+
+  describeShape(symbol: SymbolCandidate, ctx: ExtractionContext): readonly ShapeMember[] | null {
+    // Optional: the members of the Symbol's data shapes (an interface, a type
+    // alias, a class of fields), so the diff can report a field made optional.
+    return null
+  }
 }
 ```
 
@@ -204,6 +229,20 @@ Contracts to know:
   its `dropReason`, its body is not walked, and it carries no rules, effects or
   calls. The core does not read `category`, so `"C"` drops exactly as `"B"`
   does; write `"B"`, and use the hint for genuine boilerplate.
+- **Describe a data model by its members.** The scan asks `describeShape`
+  about every Symbol, kept or dropped. Return one `{ name, text }` per member of
+  each of its declarations that is an interface, a type alias or a class of
+  fields, the merged ones included, and `null` where none is: an interface merged
+  into a namespace that leads a kept Symbol is described as one standing alone is.
+  `name` pairs a member with itself in the other revision (a property's name, or a
+  mark such as `[]` for an index signature or `extends` for a supertype); `text` is
+  the member as written, without comments or layout, which the report prints.
+  The core normalizes and sorts them, and fingerprints them, so a member made
+  optional is a type change. Anything but a list of string pairs or `null`
+  withdraws the file with `shape-malformed`. A plugin without the method leaves
+  every Symbol undescribed, and the diff sees no change to a dropped one. The
+  [`ShapeMember` contract](../design/lang-plugin.md#_4-6a-shapemember) has the
+  rules, and links the ones the TypeScript plugin follows.
 - A syntax error is not a reason to give up: return the tree you built and add a
   `recoverable: true` error. The file is extracted as usual.
 - Refuse a file by adding an error with `recoverable: false`, or by returning
@@ -292,6 +331,10 @@ through the process it is given, since a request through `parser` waits for
 `onStart` to finish. The
 [plugin process contract](../design/plugin-process.md) has the protocol and every
 way a request can fail.
+
+A parser that loads the whole workspace, as the `initialize` above suggests,
+answers for one file from what it read of others. Declare
+[`capabilities.readsWorkspace`](#what-a-file-s-extraction-may-depend-on) then.
 
 ## Framework plugin
 

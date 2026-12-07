@@ -1,5 +1,13 @@
 import irSchema from "@aburi/schema/aburi.ir.v1.json" with { type: "json" }
-import { component, dependency, effect, makeIR, relativePath } from "@aburi/test-support"
+import {
+  component,
+  dependency,
+  effect,
+  makeIR,
+  relativePath,
+  withShape,
+  zeroFp,
+} from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { makeLanguageId } from "../src/id"
@@ -9,13 +17,23 @@ import {
   CoreError,
   checkIRIntegrity,
   isCoreEffectId,
+  shapeFingerprint,
 } from "../src/index"
-import { makeSymbol } from "./fixtures/ir"
+import { makeSymbol, type SymbolOverrides } from "./fixtures/ir"
 import { WORKSPACE_PATH_CASES } from "./fixtures/paths"
 
 function sourceAt(file: string) {
   return { file, startLine: 1, endLine: 1, startColumn: null, endColumn: null }
 }
+
+const DROPPED_INTERFACE = {
+  kind: "interface",
+  dropped: true,
+  dropReason: "interface (data model)",
+  fingerprint: zeroFp(),
+} as const
+const INVOICE_SHAPE = [{ name: "id", text: "id: string" }]
+const INVOICE_HASHED = { ...zeroFp(), shape: shapeFingerprint(INVOICE_SHAPE) }
 
 function irWith(build: (ir: IR) => void): IR {
   const ir = makeIR()
@@ -74,6 +92,23 @@ describe("checkIRIntegrity", () => {
           makeSymbol("ts:src/a.test.ts#a", { inTestFile: true }),
           makeSymbol("ts:src/a.test.ts#b", { inTestFile: true }),
           makeSymbol("ts:src/a.ts#c"),
+        ]
+      },
+    ],
+    [
+      "a dropped and a kept Symbol, each with its members and their hash",
+      (ir) => {
+        ir.symbols = [
+          withShape(
+            makeSymbol("ts:src/a.ts#Invoice", DROPPED_INTERFACE),
+            INVOICE_SHAPE,
+            shapeFingerprint,
+          ),
+          withShape(
+            makeSymbol("ts:src/a.ts#Ledger", { kind: "namespace" }),
+            INVOICE_SHAPE,
+            shapeFingerprint,
+          ),
         ]
       },
     ],
@@ -152,6 +187,22 @@ describe("checkIRIntegrity", () => {
         ir.symbols = [makeSymbol("ts:src/a.ts#foo", { extKind: "fponly" })]
       },
     ],
+    ...(
+      [
+        ["members without their hash", { shape: INVOICE_SHAPE }],
+        ["a members hash without the members", { fingerprint: INVOICE_HASHED }],
+        [
+          "a members hash taken over other members",
+          { shape: [{ name: "id", text: "id?: string" }], fingerprint: INVOICE_HASHED },
+        ],
+      ] satisfies [string, SymbolOverrides][]
+    ).map(([what, overrides]): [string, number, (ir: IR) => void] => [
+      what,
+      24,
+      (ir) => {
+        ir.symbols = [makeSymbol("ts:src/a.ts#Invoice", { ...DROPPED_INTERFACE, ...overrides })]
+      },
+    ]),
     ...(["inTestFile", "inGeneratedFile"] as const).map(
       (mark): [string, number, (ir: IR) => void] => [
         `a file only some of whose Symbols carry ${mark}`,
@@ -430,6 +481,18 @@ describe("checkIRIntegrity — Unicode normalization", () => {
           makeSymbol("ts:src/a.ts#foo", {
             calls: [{ target: decomposed, line: 1, resolved: null }],
           }),
+        ]
+      },
+    ],
+    [
+      "symbols[].shape[]",
+      (ir) => {
+        ir.symbols = [
+          withShape(
+            makeSymbol("ts:src/a.ts#Shape", DROPPED_INTERFACE),
+            [{ name: decomposed, text: "id: string" }],
+            shapeFingerprint,
+          ),
         ]
       },
     ],

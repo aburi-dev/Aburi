@@ -10,6 +10,7 @@ import {
   sectionOf,
   sig,
   symbolId,
+  withShape,
 } from "@aburi/test-support"
 import type { DeclinedCall, UnresolvedCallDiagnostic } from "@aburi/types"
 import { describe, expect, it } from "vitest"
@@ -17,6 +18,11 @@ import { projectSymbolExplain } from "../src"
 import { droppedSymbol } from "./fixtures"
 
 const CALLER_ID = symbolId("ts:src/ctl.ts#Ctl.route")
+
+const MEMBERS = [
+  { name: "amount", text: "amount: number" },
+  { name: "note", text: "note!: string" },
+]
 
 describe("projectSymbolExplain — a kept Symbol", () => {
   const symbol = makeSymbol({
@@ -116,18 +122,71 @@ describe("projectSymbolExplain — calls", () => {
 })
 
 describe("projectSymbolExplain — a dropped Symbol", () => {
+  const preamble = [
+    "# `Dto` *(class)* — dropped",
+    "",
+    "**File**: `src/a.ts:1-10`",
+    "**Drop reason**: `pure DTO`",
+    "",
+    "_(dropped symbols carry no rules / effects / calls, and zero api / logic / syntax fingerprints, by IR contract.)_",
+    "",
+  ]
+
   it("shows the drop reason in place of the axis sections", () => {
     expect(projectSymbolExplain(droppedSymbol("ts:src/a.ts#Dto", "pure DTO"))).toBe(
+      preamble.join("\n"),
+    )
+  })
+
+  it("lists the members of a data model, and the fingerprint they hash to", () => {
+    const dto = withShape(
+      droppedSymbol("ts:src/a.ts#Dto", "pure DTO"),
+      MEMBERS,
+      () => "a36992e6f29a",
+    )
+    expect(projectSymbolExplain(dto)).toBe(
       [
-        "# `Dto` *(class)* — dropped",
+        ...preamble,
+        "## Members",
         "",
-        "**File**: `src/a.ts:1-10`",
-        "**Drop reason**: `pure DTO`",
+        "- `amount: number`",
+        "- `note!: string`",
         "",
-        "_(dropped symbols carry no rules / effects / calls / fingerprint by IR contract.)_",
+        "## Fingerprint",
+        "",
+        "- shape: `a36992e6f29a`",
         "",
       ].join("\n"),
     )
+  })
+})
+
+describe("projectSymbolExplain — a kept Symbol an interface merges into", () => {
+  const companion = withShape(
+    makeSymbol({ id: "ts:src/a.ts#Invoice", name: "Invoice", kind: "namespace" }),
+    MEMBERS,
+    () => "a36992e6f29a",
+  )
+  const md = projectSymbolExplain(companion)
+
+  it("lists the interface's members", () => {
+    expect(sectionOf(md, "## Members")).toEqual([
+      "## Members",
+      "",
+      "- `amount: number`",
+      "- `note!: string`",
+      "",
+    ])
+  })
+
+  it("adds their fingerprint below the other three", () => {
+    expect(sectionOf(md, "## Fingerprint").slice(2)).toEqual([
+      `- api: \`${companion.fingerprint.api}\``,
+      `- logic: \`${companion.fingerprint.logic}\``,
+      `- syntax: \`${companion.fingerprint.syntax}\``,
+      "- shape: `a36992e6f29a`",
+      "",
+    ])
   })
 })
 
