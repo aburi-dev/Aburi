@@ -55,6 +55,7 @@ save it after; the action leaves both to the workflow:
 
 ```yaml
 - uses: actions/cache/restore@v5
+  id: aburi-cache
   with:
     path: .aburi/cache
     key: aburi-${{ runner.os }}-${{ github.sha }}
@@ -63,9 +64,10 @@ save it after; the action leaves both to the workflow:
   with:
     cli: workspace
     fail-on: "removed"
-# Saved however the gate ended, since a run that trips it is the one most likely to run again.
+# Saved however the gate ended, since a run that trips it is the one most likely to run again,
+# unless this commit's cache was restored as it is.
 - uses: actions/cache/save@v5
-  if: always()
+  if: always() && steps.aburi-cache.outputs.cache-hit != 'true'
   with:
     path: .aburi/cache
     key: aburi-${{ runner.os }}-${{ github.sha }}

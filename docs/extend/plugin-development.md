@@ -83,6 +83,24 @@ and run `aburi vocab list`, or `aburi vocab who-owns framework:mytool:widget` fo
 one value: it names the plugin that owns it and whether by id or by prefix, as a
 scan would resolve it, without scanning.
 
+### What a file's extraction may depend on
+
+A scan keeps what it extracted from each file and takes it again for a later scan
+of the same file ([performance.md §12a](../design/performance.md)). An entry is
+checked against the file, the config, every plugin's manifest and code, and what
+the core handed the plugin from outside the file: the imports it resolved, the
+barrels it read through, the declarations of another module. Whatever your
+plugin gives for a file must depend on those alone. A plugin that reads other
+files itself, through `workspaceRoot` or a process that loads the workspace, has
+nothing an entry could check, so it declares that in its manifest:
+
+```ts
+capabilities: { readsWorkspace: true },
+```
+
+A scan that loads such a plugin keeps no cache, and says so at debug level.
+Leave it out otherwise: it costs every scan that loads your plugin its cache.
+
 ## Language plugin
 
 Parses a file, extracts Symbols, walks bodies to collect Rules + Calls, and
@@ -313,6 +331,10 @@ through the process it is given, since a request through `parser` waits for
 `onStart` to finish. The
 [plugin process contract](../design/plugin-process.md) has the protocol and every
 way a request can fail.
+
+A parser that loads the whole workspace, as the `initialize` above suggests,
+answers for one file from what it read of others. Declare
+[`capabilities.readsWorkspace`](#what-a-file-s-extraction-may-depend-on) then.
 
 ## Framework plugin
 

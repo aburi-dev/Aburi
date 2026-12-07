@@ -30,6 +30,39 @@ export interface CachedExtraction {
 /** Raised with every change to what an entry holds or how its key is made. */
 const FORMAT = 1
 
+// Typed against the outcomes, so a field added to either fails the typecheck here until an entry
+// requires it, and an entry written before the field reads as a miss.
+const EXTRACTED_KEYS = {
+  kind: true,
+  path: true,
+  parseErrors: true,
+  symbols: true,
+  imports: true,
+  timeoutEvents: true,
+  dynamicCallSites: true,
+  declinedCalls: true,
+  thisBindings: true,
+  declaredReceiverTypes: true,
+  importedReceivers: true,
+  classHeritages: true,
+  declaredInterfaces: true,
+  injections: true,
+  providers: true,
+  valueTypes: true,
+  returnSources: true,
+  receiverCalls: true,
+  unboundHeads: true,
+  localHeads: true,
+  specifierPaths: true,
+  fault: true,
+} satisfies Record<keyof ExtractedFile, true>
+const PARSE_FAILED_KEYS = {
+  kind: true,
+  path: true,
+  parseErrors: true,
+  imports: true,
+} satisfies Record<keyof ParseFailedFile, true>
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** Entries no scan has written or taken for this long are removed. */
@@ -89,14 +122,21 @@ export class ExtractionCache {
   }
 
   /**
-   * Starts writing the entry, unless it would not read back as the same extraction. A scan that
-   * reads an entry while another writes it reads a torn gzip stream, which is a miss, and two scans
-   * write the same bytes for one key.
+   * Starts writing the entry, and gives `false` instead where it would not read back as the same
+   * extraction. A scan that reads an entry while another writes it reads a torn gzip stream, which
+   * is a miss, and two scans write the same bytes for one key.
    */
-  write(entry: string, extraction: CachedExtraction): void {
-    const text = encode(extraction)
-    if (!isDeepStrictEqual(decode(text), extraction)) return
-    const compressed = gzipSync(text, { level: 1 })
+  write(entry: string, extraction: CachedExtraction): boolean {
+    let compressed: Buffer
+    try {
+      const text = encode(extraction)
+      if (!isDeepStrictEqual(decode(text), extraction)) return false
+      compressed = gzipSync(text, { level: 1 })
+    } catch {
+      // A plugin's log metadata reaches the entry as it was written: a cycle or a BigInt in it
+      // cannot be encoded, which costs that file its entry and nothing more.
+      return false
+    }
     const shard = dirname(entry)
     let prepared = this.#shards.get(shard)
     if (prepared === undefined) {
@@ -112,6 +152,7 @@ export class ExtractionCache {
       })
       .finally(() => this.#writing.delete(writing))
     this.#writing.add(writing)
+    return true
   }
 
   /** Waits for every write started, and gives what the file system refused first, if anything. */
@@ -138,7 +179,7 @@ export class ExtractionCache {
 export interface PruneOptions {
   readonly now?: number
   readonly maxAgeMs?: number
-  /** How long after one prune the next one starts. */
+  /** The least time between two prunes; a call sooner removes nothing. */
   readonly everyMs?: number
 }
 
@@ -156,6 +197,10 @@ export async function pruneExtractionCache(
   const last = await modifiedAt(marker)
   if (last === undefined) return 0
   if (last !== null && last > now - (options.everyMs ?? DAY_MS)) return 0
+  // Marked before the sweep, so a sweep that fails part way still waits its day to run again.
+  const touched = new Date(now)
+  await writeFile(marker, "")
+  await utimes(marker, touched, touched)
   let removed = 0
   for (const shard of await readdir(directory, { withFileTypes: true })) {
     if (!shard.isDirectory()) continue
@@ -164,14 +209,21 @@ export async function pruneExtractionCache(
       const path = join(shardPath, name)
       const modified = await modifiedAt(path)
       if (modified === null || modified === undefined || modified >= cutoff) continue
-      await rm(path, { force: true })
-      removed += 1
+      if (await removeEntry(path)) removed += 1
     }
   }
-  const touched = new Date(now)
-  await writeFile(marker, "")
-  await utimes(marker, touched, touched)
   return removed
+}
+
+// One entry held open by another process, or a directory where an entry would be, is left for
+// the next prune rather than ending this one.
+async function removeEntry(path: string): Promise<boolean> {
+  try {
+    await rm(path, { force: true })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** `null` where the path is missing, `undefined` where its directory is. */
@@ -205,16 +257,26 @@ async function exists(path: string): Promise<boolean> {
 function isCachedExtraction(value: unknown, path: string): value is CachedExtraction {
   if (typeof value !== "object" || value === null) return false
   const entry = value as Record<string, unknown>
-  const result = entry.result as Record<string, unknown> | null | undefined
-  return (
-    Array.isArray(entry.facts) &&
-    Array.isArray(entry.events) &&
-    Array.isArray(entry.undeclaredVocab) &&
-    typeof result === "object" &&
-    result !== null &&
-    (result.kind === "extracted" || result.kind === "parse-failed") &&
-    result.path === path
-  )
+  const result = entry.result
+  if (
+    !Array.isArray(entry.facts) ||
+    !Array.isArray(entry.events) ||
+    !Array.isArray(entry.undeclaredVocab) ||
+    typeof result !== "object" ||
+    result === null ||
+    Array.isArray(result)
+  ) {
+    return false
+  }
+  const outcome = result as Record<string, unknown>
+  if (outcome.path !== path) return false
+  const keys =
+    outcome.kind === "extracted"
+      ? EXTRACTED_KEYS
+      : outcome.kind === "parse-failed"
+        ? PARSE_FAILED_KEYS
+        : null
+  return keys !== null && Object.keys(keys).every((key) => Object.hasOwn(outcome, key))
 }
 
 function encode(value: unknown): string {

@@ -1,5 +1,6 @@
-import { readdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { gunzipSync, gzipSync } from "node:zlib"
 import {
   component,
   decorator,
@@ -10,6 +11,7 @@ import {
   useScratchWorkspace,
 } from "@aburi/test-support"
 import type {
+  Component,
   Config,
   EffectPlugin,
   ExtKind,
@@ -19,6 +21,7 @@ import type {
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { type ExtractionCacheSettings, pruneExtractionCache, serializeCanonical } from "../../src"
+import type { WorkspacePackage } from "../../src/component-manifest"
 import {
   extractorPool,
   scanStubs,
@@ -93,6 +96,9 @@ interface ScanOptions {
   readonly sources?: Aliases
   readonly language?: Omit<ModuleLanguage, "aliases" | "recorder" | "resolve">
   readonly config?: Config
+  readonly frameworks?: readonly FrameworkPlugin[]
+  readonly components?: readonly Component[]
+  readonly workspacePackages?: readonly WorkspacePackage[]
   /** `null` scans without the cache. */
   readonly cache?: Partial<ExtractionCacheSettings> | null
   readonly pool?: boolean
@@ -111,6 +117,7 @@ interface Scanned {
   readonly warnings: readonly string[]
   readonly parsed: readonly string[]
   readonly fromCache: string | undefined
+  readonly debugs: readonly string[]
 }
 
 async function scanned(options: ScanOptions = {}): Promise<Scanned> {
@@ -129,15 +136,15 @@ async function scanned(options: ScanOptions = {}): Promise<Scanned> {
         ...options.language,
       }),
     ],
-    frameworks: [originFramework()],
+    frameworks: [...(options.frameworks ?? [originFramework()])],
     effects: [valueEffects()],
     registry: noopRegistry,
   })
   const result = await scanStubs(workspace.root, {
     ...plugins(),
     logger,
-    components: COMPONENTS,
-    workspacePackages: [BUILT],
+    components: [...(options.components ?? COMPONENTS)],
+    workspacePackages: [...(options.workspacePackages ?? [BUILT])],
     ...(options.config === undefined ? {} : { config: options.config }),
     ...(options.cache === null
       ? {}
@@ -151,8 +158,25 @@ async function scanned(options: ScanOptions = {}): Promise<Scanned> {
     fromCache: logger.debugs
       .map((logged) => logged.message)
       .find((message) => message.includes("extraction cache")),
+    debugs: logger.debugs.map((logged) => logged.message),
   }
 }
+
+/** A resolver that says `line` the first time it is asked, as one reading its config lazily does. */
+const sayingOnFirstRead =
+  (line: string | null, meta?: Record<string, unknown>) =>
+  (ctx: ImportResolverContext): ImportResolver => {
+    let opened = false
+    return {
+      resolve: async (specifier) => {
+        if (!opened && line !== null) ctx.log.warn(line, meta)
+        opened = true
+        return ALIASES[specifier] ?? []
+      },
+    }
+  }
+
+const ALL_FILES = Object.keys(MODULES).sort()
 
 async function entries(): Promise<string[]> {
   const found: string[] = []
@@ -171,6 +195,16 @@ async function age(paths: readonly string[], ms: number): Promise<void> {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/** The entry with `field` taken out of the extraction it holds. */
+function withoutField(entry: Buffer, field: string): Buffer {
+  const value: { result: Record<string, unknown> } = JSON.parse(gunzipSync(entry).toString("utf8"))
+  const result = Object.fromEntries(Object.entries(value.result).filter(([key]) => key !== field))
+  return gzipSync(JSON.stringify({ ...value, result }))
+}
+
+const cyclic: Record<string, unknown> = {}
+cyclic.self = cyclic
 
 describe("scan — the extraction cache", () => {
   it("takes every file a later scan finds as it was from the cache, and writes what a scan without it writes", async () => {
@@ -322,6 +356,89 @@ describe("scan — the extraction cache", () => {
     ])
   })
 
+  it.each<[string, string | null, string | null, boolean]>([
+    ["no longer says a line it said", "a paths key holds more than one *", null, false],
+    ["says a line it did not say", null, "a paths key holds more than one *", true],
+    ["says another line", "its config is unreadable", "a paths key holds more than one *", true],
+  ])(
+    "says what the import resolver says in this scan where it %s, every answer it gave holding",
+    async (_case, before, now, extractedAgain) => {
+      await writeModules(workspace, MODULES)
+      await scanned({ language: { createResolver: sayingOnFirstRead(before) } })
+
+      const options: ScanOptions = { language: { createResolver: sayingOnFirstRead(now) } }
+      const warm = await scanned(options)
+      const cold = await scanned({ ...options, cache: null })
+
+      expect(warm.ir).toBe(cold.ir)
+      expect(warm.warnings).toEqual(cold.warnings)
+      expect(warm.parsed.length > 0).toBe(extractedAgain)
+      expect(warm.parsed).not.toContain(UNRELATED)
+    },
+  )
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a cycle", cyclic],
+    ["a BigInt", { size: 1n }],
+    ["a property left undefined", { path: undefined }],
+  ])(
+    "keeps no entry for a file whose extraction said what an entry cannot hold as it was, %s, and scans on",
+    async (_case, meta) => {
+      await writeModules(workspace, MODULES)
+      const options: ScanOptions = {
+        language: { createResolver: sayingOnFirstRead("read its config", meta) },
+      }
+      const cold = await scanned({ ...options, cache: null })
+      await scanned(options)
+      const again = await scanned(options)
+
+      const unkept = new Set(again.parsed)
+      expect(again.ir).toBe(cold.ir)
+      expect(unkept.size).toBeGreaterThan(0)
+      expect(unkept).not.toContain(UNRELATED)
+      expect(again.debugs).toContain(
+        `scan: the extraction cache kept no entry for ${unkept.size} of 6 files, as it would not read back as what extracting the file gave; the first is ${again.parsed[0]}`,
+      )
+    },
+  )
+
+  it.each<[string, ScanOptions]>([
+    ["the config", { config: { parseTimeoutMs: 60_000 } }],
+    ["the Components", { components: COMPONENTS.slice(0, 2) }],
+    ["the workspace packages", { workspacePackages: [] }],
+    [
+      "a plugin's manifest",
+      {
+        frameworks: [
+          { ...originFramework(), manifest: { ...originFramework().manifest, version: "9.9.9" } },
+        ],
+      },
+    ],
+  ])("reads no entry where what every file's extraction reads changed: %s", async (_case, now) => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+    const again = await scanned(now)
+
+    expect([...new Set(again.parsed)].sort()).toEqual(ALL_FILES)
+  })
+
+  it("keeps and takes nothing while a plugin that reads the workspace by its own means is loaded", async () => {
+    await writeModules(workspace, MODULES)
+    const reader = stubFrameworkPlugin("framework-reader")
+    const frameworks = [
+      originFramework(),
+      { ...reader, manifest: { ...reader.manifest, capabilities: { readsWorkspace: true } } },
+    ]
+    await scanned({ frameworks })
+    const again = await scanned({ frameworks })
+
+    expect([...new Set(again.parsed)].sort()).toEqual(ALL_FILES)
+    expect(again.debugs).toContain(
+      "scan: no extraction cache, as plugins that declare capabilities.readsWorkspace are loaded: framework-reader",
+    )
+    await expect(stat(cacheDirectory())).rejects.toThrow()
+  })
+
   it("takes on a parse pool the files it takes on one thread, and writes the same IR", async () => {
     await writeModules(workspace, MODULES)
     const cold = await scanned({ cache: null })
@@ -335,6 +452,7 @@ describe("scan — the extraction cache", () => {
     const single = await scanned()
 
     expect(cold.ir).not.toBe(coldEdited.ir)
+    expect([...new Set(pooled.parsed)].sort()).toEqual([BARREL, CONSUMER].sort())
     expect(pooled.ir).toBe(coldEdited.ir)
     expect(single.ir).toBe(coldEdited.ir)
     expect(single.parsed).toEqual([])
@@ -346,7 +464,7 @@ describe("scan — the extraction cache", () => {
     ["a parse that threw", { language: { unparsable: CONSUMER } }],
     [
       "a parse that ran past its budget",
-      { language: { slow: { path: CONSUMER, ms: 250 } }, config: { parseTimeoutMs: 100 } },
+      { language: { slow: { path: CONSUMER, ms: 1100 } }, config: { parseTimeoutMs: 1000 } },
     ],
   ])(
     "keeps nothing of a file whose outcome hangs on more than its text: %s",
@@ -368,19 +486,25 @@ describe("scan — the extraction cache", () => {
     expect([...new Set(other.parsed)].sort()).toEqual(Object.keys(MODULES).sort())
   })
 
-  it("extracts again a file whose entry does not read as one, and keeps it again", async () => {
-    await writeModules(workspace, MODULES)
-    const cold = await scanned({ cache: null })
-    await scanned()
-    for (const entry of await entries()) await writeFile(entry, "{")
+  it.each<[string, (entry: Buffer) => Buffer]>([
+    ["text that does not decompress", () => Buffer.from("{")],
+    ["an extraction without a field", (entry) => withoutField(entry, "dynamicCallSites")],
+  ])(
+    "extracts again a file whose entry does not read as one, %s, and keeps it again",
+    async (_case, tear) => {
+      await writeModules(workspace, MODULES)
+      const cold = await scanned({ cache: null })
+      await scanned()
+      for (const entry of await entries()) await writeFile(entry, tear(await readFile(entry)))
 
-    const torn = await scanned()
-    const mended = await scanned()
+      const torn = await scanned()
+      const mended = await scanned()
 
-    expect(torn.ir).toBe(cold.ir)
-    expect(torn.parsed).toContain(UNRELATED)
-    expect(mended.parsed).toEqual([])
-  })
+      expect(torn.ir).toBe(cold.ir)
+      expect(torn.parsed).toContain(UNRELATED)
+      expect(mended.parsed).toEqual([])
+    },
+  )
 
   it("warns once and scans on where the cache cannot be written", async () => {
     await writeModules(workspace, MODULES)
@@ -431,6 +555,20 @@ describe("pruneExtractionCache", () => {
 
     expect(await pruneExtractionCache(cacheDirectory())).toBe(0)
     expect(await pruneExtractionCache(cacheDirectory(), { now: Date.now() + 2 * DAY_MS })).toBe(6)
+  })
+
+  it("removes what it can where one entry cannot be removed, and waits its interval again", async () => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+    const [old, ...recent] = await entries()
+    if (old === undefined) throw new Error("the scan kept no entry")
+    const stray = join(dirname(old), "stray")
+    await mkdir(stray)
+    await age([old, stray], 8 * DAY_MS)
+
+    expect(await pruneExtractionCache(cacheDirectory())).toBe(1)
+    expect((await entries()).sort()).toEqual([...recent, stray].sort())
+    expect(await pruneExtractionCache(cacheDirectory(), { now: Date.now() + DAY_MS / 2 })).toBe(0)
   })
 
   it("prunes nothing where there is no cache", async () => {

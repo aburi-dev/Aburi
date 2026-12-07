@@ -9,7 +9,7 @@ import type {
   LanguagePlugin,
   PluginManifest,
 } from "@aburi/types"
-import { moduleResolve, resolve as resolveModule } from "import-meta-resolve"
+import { moduleResolve } from "import-meta-resolve"
 import { assertNever, CliError, errorMessage } from "./errors"
 import { pluginForDetectorId } from "./plugin-catalog"
 
@@ -29,10 +29,11 @@ export interface LoadedPlugins {
   /** By manifest name. A plugin listed twice keeps its first entry, as the registry keeps it once. */
   listedIn: ReadonlyMap<string, PluginListing>
   /**
-   * The file each plugin's module was loaded from, by manifest name; empty where the caller
-   * imported the modules itself.
+   * The file each plugin's module was loaded from, by manifest name; null where it was not loaded
+   * from a file, or the caller imported the modules itself. A `frameworkHints` entry, whose rules
+   * are in the config, is not listed.
    */
-  modules: ReadonlyMap<string, string>
+  modules: ReadonlyMap<string, string | null>
 }
 
 /** The config entry a plugin was loaded from: a plugin ref, or a `frameworkHints` entry's name. */
@@ -52,7 +53,7 @@ export interface LoadPluginsOptions {
 export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPlugins> {
   const registry = new VocabRegistry()
   const listedIn = new Map<string, PluginListing>()
-  const modules = new Map<string, string>()
+  const modules = new Map<string, string | null>()
   const loaded: LoadedPlugins = {
     languages: [],
     frameworks: [],
@@ -66,8 +67,10 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
   }
   const loadedFrom = new Map<string, { plugin: AnyPlugin; ref: string }>()
   const pluginRefRoot = options.pluginRefRoot ?? options.workspaceRoot
+  const importedFrom = new Map<string, string>()
   const importFn =
-    options.importModule ?? ((specifier: string) => defaultImport(specifier, pluginRefRoot))
+    options.importModule ??
+    ((specifier: string) => defaultImport(specifier, pluginRefRoot, importedFrom))
   const refs = (Object.keys(PLUGIN_FIELDS) as PluginField[]).flatMap((field) =>
     (options.config[field] ?? []).map((ref) => ({
       field,
@@ -88,10 +91,8 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
       continue
     }
     loadedFrom.set(plugin.manifest.name, { plugin, ref })
-    if (options.importModule === undefined) {
-      const file = moduleFile(specifier, pluginRefRoot)
-      if (file !== null) modules.set(plugin.manifest.name, file)
-    }
+    const url = importedFrom.get(specifier)
+    modules.set(plugin.manifest.name, url?.startsWith("file:") === true ? fileURLToPath(url) : null)
     routePlugin(plugin, field, loaded)
     list(plugin.manifest.name, { field, ref })
   }
@@ -273,15 +274,26 @@ function routePlugin(plugin: AnyPlugin, field: PluginField, into: LoadedPlugins)
   }
 }
 
-async function defaultImport(specifier: string, pluginRefRoot: string): Promise<unknown> {
-  if (URL.canParse(specifier)) return import(specifier)
+// Resolved before it is imported, so the module the scan's code identity reads is the one loaded.
+async function defaultImport(
+  specifier: string,
+  pluginRefRoot: string,
+  importedFrom: Map<string, string>,
+): Promise<unknown> {
+  const url = pluginUrl(specifier, pluginRefRoot)
+  importedFrom.set(specifier, url)
+  return import(url)
+}
+
+function pluginUrl(specifier: string, pluginRefRoot: string): string {
+  if (URL.canParse(specifier)) return specifier
   // The project's own install comes first, so a CLI run from elsewhere, as `pnpm dlx` or a global
   // install runs it, loads the plugin the project pinned.
   const installed = workspacePackageUrl(specifier, pluginRefRoot)
-  if (installed !== null) return import(installed)
+  if (installed !== null) return installed
   const cli = fileURLToPath(new URL(".", import.meta.url))
   try {
-    return await import(specifier)
+    return moduleResolve(specifier, new URL(import.meta.url), importConditions()).href
   } catch (error) {
     // Of a package the CLI holds, Node's report says what is missing; of one it does not, Node
     // names only the CLI's side of the search.
@@ -290,19 +302,6 @@ async function defaultImport(specifier: string, pluginRefRoot: string): Promise<
       `Cannot find package '${specifier}' in ${pluginRefRoot} or a directory above it, nor where the CLI runs from (${cli})`,
       { cause: error },
     )
-  }
-}
-
-/** The file `defaultImport` loads for `specifier`, or `null` where it is not a file. */
-function moduleFile(specifier: string, pluginRefRoot: string): string | null {
-  try {
-    const url = URL.canParse(specifier)
-      ? specifier
-      : (workspacePackageUrl(specifier, pluginRefRoot) ?? resolveModule(specifier, import.meta.url))
-    return url.startsWith("file:") ? fileURLToPath(url) : null
-  } catch {
-    // The import itself said what was wrong; a module without a file names no code to digest.
-    return null
   }
 }
 
@@ -351,7 +350,7 @@ function packageNameOf(specifier: string): string | null {
 }
 
 /** The conditions this process's own `import` matches an `exports` map against. */
-function importConditions(): Set<string> {
+export function importConditions(): Set<string> {
   // Node turns `module-sync` off with `require(esm)`.
   const conditions = new Set(
     process.features.require_module ? ["node", "import", "module-sync"] : ["node", "import"],

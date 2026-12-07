@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { rm } from "node:fs/promises"
+import { mkdir, rm, utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { commitAll, gitTestEnv, initRepository, useScratchWorkspace } from "@aburi/test-support"
 import { beforeEach, describe, expect, it } from "vitest"
@@ -101,6 +101,14 @@ function taken(...files: string[]): { files: string; at: string }[] {
   return files.map((count) => ({ files: count, at: cacheDir() }))
 }
 
+const WEEK_AND_A_DAY_MS = 8 * 24 * 60 * 60 * 1000
+
+/** Dates everything under the cache as last written or taken more than a week ago. */
+async function ageCache(): Promise<void> {
+  const then = new Date(Date.now() - WEEK_AND_A_DAY_MS)
+  for (const path of await listTree(cacheDir())) await utimes(join(cacheDir(), path), then, then)
+}
+
 describe("aburi scan, keeping the extraction cache", () => {
   it.each([
     ["on the main thread", "1"],
@@ -183,6 +191,61 @@ describe("aburi scan, keeping the extraction cache", () => {
         `warn: The extraction cache at ${cacheDir()} could not be written (<code>), so a later scan extracts these files again.\n`,
       ],
     })
+  })
+})
+
+describe("aburi scan, pruning the extraction cache", () => {
+  it("removes the entry of a file no scan has taken for a week, and says so at debug level", async () => {
+    await ran(["scan"])
+    await writeFileAt(
+      workspace.root,
+      "src/health.ts",
+      "export function healthy(): boolean { return false }\n",
+    )
+    await ageCache()
+
+    const run = await ran(["scan"])
+
+    expect(run.outcome.code).toBe(EXIT.SUCCESS)
+    expect(run.taken).toEqual(taken("4 of 5"))
+    expect(run.outcome.stderr).toContain(
+      `debug: scan: removed 1 unused entries from ${cacheDir()}\n`,
+    )
+  })
+
+  it("says at debug level that it could not prune, and exits as the scan does", async () => {
+    await ran(["scan"])
+    await rm(join(cacheDir(), ".pruned"))
+    await mkdir(join(cacheDir(), ".pruned"))
+    await ageCache()
+
+    const run = await ran(["scan"])
+
+    expect(run.outcome.code).toBe(EXIT.SUCCESS)
+    const said = `debug: scan: could not prune the extraction cache at ${cacheDir()}: `
+    expect(run.outcome.stderr.filter((line) => line.startsWith(said))).toHaveLength(1)
+  })
+})
+
+describe("aburi scan, with a plugin whose code it cannot identify", () => {
+  it("keeps no extraction cache, and says why at debug level", async () => {
+    const plugin = `data:text/javascript,${encodeURIComponent(
+      "export default { manifest: { name: 'framework-inline', version: '1.0.0', type: 'framework', engines: { aburi: '*' }, provides: { effects: [], effectPrefixes: [], extKinds: [], extKindPrefixes: [], frameworks: [], derivedByPrefixes: [] } }, classifySymbol: () => null }",
+    )}`
+    await writeConfig(workspace.root, {
+      languages: ["lang-typescript"],
+      frameworks: ["framework-nestjs", plugin],
+      output: { dir: "out" },
+    })
+
+    const run = await ran(["scan"])
+
+    expect(run.outcome.code).toBe(EXIT.SUCCESS)
+    expect(run.taken).toEqual([])
+    expect(run.outcome.stderr).toContain(
+      "debug: scan: no extraction cache, as plugin framework-inline was not loaded from a file whose code can be identified\n",
+    )
+    expect(existsSync(join(out(), CACHE_DIRNAME))).toBe(false)
   })
 })
 

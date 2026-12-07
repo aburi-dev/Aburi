@@ -2,6 +2,7 @@ import { resolve } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
 import {
   describeThrown,
+  type ExtractionCacheSettings,
   isComponentId,
   isPluginSetFault,
   isStrict,
@@ -150,6 +151,8 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   })
   const cacheDirectory =
     options.cacheDirectory === undefined ? extractionCacheDir(outputDir) : options.cacheDirectory
+  const cache =
+    cacheDirectory === null ? null : await extractionCache(cacheDirectory, plugins.modules, logger)
   let scanResult: ScanResult
   try {
     scanResult = await scan({
@@ -175,14 +178,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
         setup: { config, workspaceRoot, pluginRefRoot },
         logger,
       }),
-      ...(cacheDirectory === null
-        ? {}
-        : {
-            cache: {
-              directory: cacheDirectory,
-              identity: await codeIdentity(plugins.modules.values()),
-            },
-          }),
+      ...(cache === null ? {} : { cache }),
       ...(options.progress === undefined ? {} : { onProgress: options.progress }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
@@ -192,7 +188,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     }
     throw error
   }
-  if (cacheDirectory !== null) await pruneCache(cacheDirectory, logger)
+  if (cache !== null) await pruneCache(cache.directory, logger)
 
   const format = options.format ?? "both"
   const irPath = format === "md" ? null : await writeIR(command, outputDir, scanResult.ir, options)
@@ -287,6 +283,34 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   }
   reportIncidents(report, options.incidents)
   return report
+}
+
+// Without the identity of the code that extracts, no entry can be told apart from one other code
+// wrote, so the scan extracts every file rather than fail.
+async function extractionCache(
+  directory: string,
+  modules: ReadonlyMap<string, string | null>,
+  logger: Logger,
+): Promise<ExtractionCacheSettings | null> {
+  const files: string[] = []
+  for (const [plugin, file] of modules) {
+    if (file === null) {
+      logger.debug(
+        `scan: no extraction cache, as plugin ${plugin} was not loaded from a file whose code can be identified`,
+      )
+      return null
+    }
+    files.push(file)
+  }
+  try {
+    return { directory, identity: await codeIdentity(files) }
+  } catch (error) {
+    logger.warn(
+      `The extraction cache at ${directory} is not used: the code that extracts could not be read ` +
+        `to identify it (${errorMessage(error)}), so every file is extracted.`,
+    )
+    return null
+  }
 }
 
 // Pruning only bounds the cache's size, so a failure is no reason to fail the scan.

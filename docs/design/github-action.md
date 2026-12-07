@@ -470,6 +470,7 @@ request targets, saved:
 
 ```yaml
 - uses: actions/cache/restore@v5
+  id: aburi-cache
   with:
     path: .aburi/cache
     key: aburi-${{ runner.os }}-${{ github.sha }}
@@ -478,16 +479,21 @@ request targets, saved:
   with:
     cli: workspace
     fail-on: "removed"
-# Saved however the gate ended, since a run that trips it is the one most likely to run again.
+# Saved however the gate ended, since a run that trips it is the one most likely to run again,
+# unless this commit's cache was restored as it is.
 - uses: actions/cache/save@v5
-  if: always()
+  if: always() && steps.aburi-cache.outputs.cache-hit != 'true'
   with:
     path: .aburi/cache
     key: aburi-${{ runner.os }}-${{ github.sha }}
 ```
 
 The path is `<working-directory>/<output-dir>/cache`. The save step runs whatever the gate
-decided, since `actions/cache`'s own post step saves only from a job that succeeded. Nothing the
-action reports depends on it: a cache restored from another branch, from older code, or not at all
-changes only how long the run takes ([`performance.md`](./performance.md) Rule PF-21).
+decided, since `actions/cache`'s own post step saves only from a job that succeeded, and is skipped
+only where the restore found this commit's key itself, as a rerun does: that key is already saved,
+and saving it again only warns that it exists. Nothing the action reports depends on it: a cache restored from
+another branch, from older code, or not at all changes only how long the run takes
+([`performance.md`](./performance.md) Rule PF-21). The recipe holds under `cli: dlx` too, whose CLI
+is installed afresh on each run, since an entry names the code that wrote it by content rather than
+by where it is installed (Rule PF-23).
 

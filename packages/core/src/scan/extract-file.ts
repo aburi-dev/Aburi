@@ -74,6 +74,8 @@ export interface FileExtraction {
   readonly events: readonly ExtractionEvent[]
   /** The outcome is one an earlier scan kept, and its facts still hold. */
   readonly fromCache?: true
+  /** The outcome is one the cache keeps, but it would not read back from an entry as the same value. */
+  readonly unkept?: true
 }
 
 export interface FileExtractor {
@@ -114,6 +116,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
 
   let events: ExtractionEvent[] = []
   let fromCache = false
+  let unkept = false
   const record = (event: ExtractionEvent): void => {
     events.push(event)
   }
@@ -149,11 +152,14 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     if (cache !== null && entry !== null) {
       const cached = await cache.read(entry, sourceFile)
       const asked = cached === null ? null : await origins.revalidate(cached.facts)
-      if (cached !== null && asked?.holds === true) {
+      const replayed =
+        cached === null || asked === null || !asked.holds
+          ? null
+          : replayedEvents(cached.events, asked.events)
+      if (cached !== null && replayed !== null) {
         await cache.keep(entry)
         origins.remember(sourceFile, cached.result.imports)
-        // What a cold run said comes first; asking may say only what this file was not first to.
-        for (const event of [...cached.events, ...asked.events]) record(event)
+        for (const event of replayed) record(event)
         fromCache = true
         return {
           kind: "ran",
@@ -196,7 +202,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     if (result.kind !== "parse-timeout") origins.remember(sourceFile, result.imports)
     const undeclaredVocab = vocab.occurrences
     if (cache !== null && entry !== null && isKept(result, events)) {
-      cache.write(entry, { facts, events: [...events], result, undeclaredVocab })
+      unkept = !cache.write(entry, { facts, events: [...events], result, undeclaredVocab })
     }
     return { kind: "ran", result, content: sourceFile.content, undeclaredVocab }
   }
@@ -206,8 +212,15 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     if (file === undefined) throw unknownFile(fileId, job.files.length)
     events = []
     fromCache = false
+    unkept = false
     const outcome = await outcomeOf(file)
-    return { fileId, outcome, events, ...(fromCache ? { fromCache: true } : {}) }
+    return {
+      fileId,
+      outcome,
+      events,
+      ...(fromCache ? { fromCache: true } : {}),
+      ...(unkept ? { unkept: true } : {}),
+    }
   }
 
   let last: Promise<unknown> = Promise.resolve()
@@ -221,10 +234,39 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
       await last
       const settled = await cache?.settle()
       if (settled == null || cache === null) return null
-      // By its code alone, so each thread that met the refusal says one line.
+      // By its code alone, so every thread that met the refusal says the same line, and the pool
+      // says it once.
       const refusal = errorCode(settled.refused) ?? describeThrown(settled.refused)
       return `The extraction cache at ${cache.directory} could not be written (${refusal}), so a later scan extracts these files again.`
     },
+  }
+}
+
+// The entry keeps where in the file's events the import resolver spoke, but cannot tell whether
+// its configuration still makes it say so: a line is said again only where checking the entry said
+// it too, and a line the check said that the entry has no place for extracts the file again.
+function replayedEvents(
+  kept: readonly ExtractionEvent[],
+  asked: readonly ExtractionEvent[],
+): readonly ExtractionEvent[] | null {
+  const askedLines = new Set(asked.flatMap((event) => resolverLine(event) ?? []))
+  const keptLines = new Set(kept.flatMap((event) => resolverLine(event) ?? []))
+  for (const line of askedLines) if (!keptLines.has(line)) return null
+  return kept.filter((event) => {
+    const line = resolverLine(event)
+    return line === null || askedLines.has(line)
+  })
+}
+
+/** What the fold tells one import resolver line from another by. */
+function resolverLine(event: ExtractionEvent): string | null {
+  switch (event.kind) {
+    case "resolver-log":
+      return JSON.stringify([event.kind, event.plugin, event.level, event.message])
+    case "resolver-fault":
+      return JSON.stringify([event.kind, event.once, event.message])
+    default:
+      return null
   }
 }
 

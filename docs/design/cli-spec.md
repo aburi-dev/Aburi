@@ -1757,19 +1757,31 @@ the file again, as long as the file, the code that extracts it, the config, and 
 extraction learned from outside the file — the barrels it read through, where the import resolver
 led its specifiers, the files a relative specifier found — are as they were
 ([`performance.md`](./performance.md) §12a). The two scans of `aburi diff` share the cache under
-its own output directory, so the base, checked out fresh, takes what the head wrote for the files
-the two have in common; `aburi explain` keeps it under the directory its IR lookup names.
+its own output directory, so the base, checked out fresh, takes what an earlier scan of the head
+wrote for the files the two have in common; `aburi explain` keeps it under the directory its IR
+lookup names.
 
 - What the run writes, prints and exits with is the same with the cache and without it, at any
-  `--concurrency`; at `--log-level debug` a scan says how many files it took from it: `scan: 812 of
-  991 files came from the extraction cache at /repo/.aburi/cache/extraction`.
+  `--concurrency`, but for what it says about the cache: the warnings below, and at `--log-level
+  debug` how many files a scan took from it, `scan: 812 of 991 files came from the extraction
+  cache at /repo/.aburi/cache/extraction`, how many it kept no entry for, why it kept no cache, and
+  what pruning removed or could not.
+- The code that extracts is named by the content of each package and file it loads, not by where it
+  is installed, so a CLI `pnpm dlx` installs afresh on each run takes what the last run kept. A
+  plugin loaded from no file, such as a `data:` URL, or one whose manifest declares
+  `capabilities.readsWorkspace`, turns the cache off for the scan, said at debug level.
 - `--no-cache` neither reads nor writes it. Removing the directory is always safe: the next scan
   extracts every file and writes it again.
 - A cache that cannot be written costs time, not the run: the scan warns once, `The extraction
   cache at <directory> could not be written (<code>), so a later scan extracts these files
-  again.`, and goes on. An entry that cannot be read is extracted again.
+  again.`, and goes on. An entry that cannot be read is extracted again. Code that cannot be read
+  to name it, such as a plugin's build in progress, is said once as `The extraction cache
+  at <directory> is not used: the code that extracts could not be read to identify it
+  (<error>), so every file is extracted.`, and the scan goes on without the cache.
 - The directory ignores itself with a `.gitignore` of `*`. Entries no scan has written or taken for
-  seven days are removed after a scan, at most once a day.
+  seven days are removed after a scan, at most once a day: `scan: removed <n> unused entries
+  from <directory>` at debug level, and a prune that fails says so there without moving the exit
+  code.
 - In CI, restoring the directory from an earlier run of the same branch, or of the branch the pull
   request targets, lets the run extract only what changed ([`github-action.md`](./github-action.md)).
 
@@ -1933,7 +1945,7 @@ a command's option, not a global one (§3).
 | CL94 | `aburi scan --no-cache`, then `aburi scan` twice, at `--concurrency 1` and `2`; then again after an edit to the barrel a controller's decorators are imported through, and to the tsconfig path that import leads through | Every run writes the IR and pages, prints stdout and exits as the `--no-cache` run over the same files does, with the same stderr but for the debug line: the second run takes every file from the cache; after either edit, the files that read through what changed are extracted again and the rest taken (§14.3) |
 | CL95 | `aburi diff main~1..main --no-cache`, then the same diff twice, its scans at once and in turn; the diff in turn after an `aburi scan` of the head; `aburi explain <id> --no-cache`, then `aburi explain <id>` twice, with no IR on disk each time | The report, stdout and exit code of the `--no-cache` run; on the second run each scan takes every file from the cache under the command's output directory; after the scan, the base takes every file it shares with the head; the second `aburi explain` takes every file (§14.3) |
 | CL96 | `aburi scan --no-cache`, `aburi diff main~1..main --no-cache` and `aburi explain <id> --no-cache`, with no cache, and with one an earlier scan kept | No `cache/` made under the output directory, and one that was there left as it was (§14.3) |
-| CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file | Exit 0, the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr (§14.3) |
+| CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 
 ## 18. Design Decisions
 

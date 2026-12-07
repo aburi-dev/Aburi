@@ -211,8 +211,7 @@ export class ImportOrigins {
 
   /**
    * Whether each fact an earlier extraction learned is still so in this workspace, and what asking
-   * said: a language's import resolver says a line only the first time it needs it, which in this
-   * run may be now.
+   * said, which is what the import resolver says for that extraction in this run.
    */
   async revalidate(facts: readonly CacheFact[]): Promise<Revalidated> {
     const learned = new Learned()
@@ -250,7 +249,10 @@ export class ImportOrigins {
         return this.#probe(fact.from, fact.specifier) === fact.found
       case "resolver": {
         const language = this.#languageNamed(fact.plugin)
-        return language !== null && this.#createdResolver(language).created === fact.created
+        if (language === null) return false
+        const created = this.#createdResolver(language)
+        created.learned.passOn(this.#learning.sink)
+        return created.created === fact.created
       }
       case "resolve":
         return sameAnswer(await this.#mappedAnswer(fact.from, fact.specifier), fact.answer)
