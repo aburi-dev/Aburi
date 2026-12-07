@@ -22,7 +22,8 @@ export interface ImplementerSources {
 
 /**
  * The classes each interface or type alias is implemented by: those whose `implements` names it or
- * an interface that extends it, and every class that extends one of those.
+ * an interface that extends it, and every class that extends one of those; and the classes that
+ * extend each class.
  */
 export class Implementers {
   readonly #sources: ImplementerSources
@@ -55,6 +56,14 @@ export class Implementers {
     const answer = [...classes.values()].sort(compareBy((owner) => owner.id))
     this.#answers.set(type.id, answer)
     return answer
+  }
+
+  /** Every class that extends the class, directly or through another. */
+  subclassesOf(owner: IRSymbol): readonly IRSymbol[] {
+    const classes = new Map<SymbolId, IRSymbol>()
+    this.#addWithSubclasses(owner, classes)
+    classes.delete(owner.id)
+    return [...classes.values()]
   }
 
   #addWithSubclasses(first: IRSymbol, classes: Map<SymbolId, IRSymbol>): void {

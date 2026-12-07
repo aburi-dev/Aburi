@@ -29,7 +29,11 @@ export function renderOverview(
     ...buckets.logicOnly.map((entry) => deltaRow("🔧", entry)),
     ...buckets.movedChanged
       .filter(
-        ({ delta }) => !delta.apiChanged && !delta.logicChanged && delta.confidenceChanged !== true,
+        ({ delta }) =>
+          !delta.apiChanged &&
+          !delta.logicChanged &&
+          delta.shapeChanged !== true &&
+          delta.confidenceChanged !== true,
       )
       .map((entry) => deltaRow("🔀", entry)),
     ...buckets.confidenceOnly.map((entry) => deltaRow("🎚", entry)),

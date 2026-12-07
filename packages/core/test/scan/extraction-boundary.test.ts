@@ -14,7 +14,7 @@ import {
   useStubWorkspace,
 } from "../fixtures/plugins"
 
-type Stage = "parseFile" | "extractSymbols" | "walkBody" | "normalizeAst"
+type Stage = "parseFile" | "extractSymbols" | "walkBody" | "normalizeAst" | "describeShape"
 
 /** A `.stub` language whose `stage` throws `error` for `bad.stub` and behaves for every other file. */
 function throwingAt(stage?: Stage, error?: unknown): LanguagePlugin {
@@ -37,6 +37,10 @@ function throwingAt(stage?: Stage, error?: unknown): LanguagePlugin {
     normalizeAst: (symbol) => {
       raise("normalizeAst", symbol.source.file)
       return "stub-ast"
+    },
+    describeShape: (symbol) => {
+      raise("describeShape", symbol.source.file)
+      return null
     },
   })
 }
@@ -71,6 +75,7 @@ describe("a plugin throw withdraws its file and nothing else", () => {
     ["extractSymbols", { languages: [throwingAt("extractSymbols")] }],
     ["walkBody", { languages: [throwingAt("walkBody")] }],
     ["normalizeAst", { languages: [throwingAt("normalizeAst")] }],
+    ["describeShape", { languages: [throwingAt("describeShape")] }],
     [
       "a framework classifier",
       {
