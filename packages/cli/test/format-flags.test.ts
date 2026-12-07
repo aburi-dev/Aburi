@@ -4,7 +4,7 @@ import { useScratchWorkspace } from "@aburi/test-support"
 import { beforeEach, describe, expect, it } from "vitest"
 import { EXIT } from "../src"
 import { runCliIn } from "./run-cli"
-import { listTree, writeTypeScriptWorkspace } from "./workspace"
+import { listArtefacts, writeTypeScriptWorkspace } from "./workspace"
 
 const workspace = useScratchWorkspace("format-flags")
 
@@ -18,7 +18,7 @@ async function scan(
   const out = resolve(workspace.root, "out")
   const { code, stderr } = await runCliIn(workspace.root, ["scan", "--output-dir", out, ...flags])
   if (!existsSync(out)) return { code, stderr, wrote: null }
-  return { code, stderr, wrote: await listTree(out) }
+  return { code, stderr, wrote: await listArtefacts(out) }
 }
 
 const IR = ["aburi.ir.json"]

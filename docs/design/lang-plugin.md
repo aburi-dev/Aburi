@@ -995,7 +995,7 @@ interface LanguageCapabilities {
 }
 ```
 
-For the runtime resource budget (`wasmHeapPerWorkerMB`), the source-of-truth is the **`capabilities` of the plugin manifest**, not the runtime interface. The CLI reads the manifest to size its parser pool, so it is not duplicated at runtime (see §8.1 / cli-spec.md §14.2).
+For the runtime resource budget (`wasmHeapPerWorkerMB`), the source-of-truth is the **`capabilities` of the plugin manifest**, not the runtime interface. The CLI reads the manifest to size its parser pool, so it is not duplicated at runtime (see §8.1 / cli-spec.md §14.2). The manifest's `capabilities.readsWorkspace`, which any type of plugin may declare, says that what the plugin gives for a file depends on files it reads by its own means; a scan that loads one keeps no extraction cache ([`performance.md`](./performance.md) Rule PF-29).
 
 No check pairs the flags with the framework plugins either: a framework plugin that classifies by decorators, loaded beside a language with `hasDecorators: false`, is not refused at startup, and simply finds no decorator to classify.
 
