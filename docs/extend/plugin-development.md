@@ -99,6 +99,7 @@ import {
   type ParsedTree,
   type ParseResult,
   PLUGIN_SCHEMA_URL,
+  type ShapeMember,
   type SourceFile,
   type SymbolCandidate,
   type WalkContext,
@@ -162,6 +163,12 @@ class MyLangPlugin implements LanguagePlugin {
     // cannot judge (e.g. `{}` empty body detection).
     return null
   }
+
+  describeShape(symbol: SymbolCandidate, ctx: ExtractionContext): readonly ShapeMember[] | null {
+    // Optional: the members of the Symbol's data shapes (an interface, a type
+    // alias, a class of fields), so the diff can report a field made optional.
+    return null
+  }
 }
 ```
 
@@ -204,6 +211,20 @@ Contracts to know:
   its `dropReason`, its body is not walked, and it carries no rules, effects or
   calls. The core does not read `category`, so `"C"` drops exactly as `"B"`
   does; write `"B"`, and use the hint for genuine boilerplate.
+- **Describe a data model by its members.** The scan asks `describeShape`
+  about every Symbol, kept or dropped. Return one `{ name, text }` per member of
+  each of its declarations that is an interface, a type alias or a class of
+  fields, the merged ones included, and `null` where none is: an interface merged
+  into a namespace that leads a kept Symbol is described as one standing alone is.
+  `name` pairs a member with itself in the other revision (a property's name, or a
+  mark such as `[]` for an index signature or `extends` for a supertype); `text` is
+  the member as written, without comments or layout, which the report prints.
+  The core normalizes and sorts them, and fingerprints them, so a member made
+  optional is a type change. Anything but a list of string pairs or `null`
+  withdraws the file with `shape-malformed`. A plugin without the method leaves
+  every Symbol undescribed, and the diff sees no change to a dropped one. The
+  [`ShapeMember` contract](../design/lang-plugin.md#_4-6a-shapemember) has the
+  rules, and links the ones the TypeScript plugin follows.
 - A syntax error is not a reason to give up: return the tree you built and add a
   `recoverable: true` error. The file is extracted as usual.
 - Refuse a file by adding an error with `recoverable: false`, or by returning
@@ -430,6 +451,23 @@ Contracts:
   arguments the framework runs to `referenceCalls(nodes)` from `@aburi/core`,
   which spells each reference as `framework-express` and `framework-trpc` do
   and leaves out what is not a name: an inline function, a call, a spread.
+- A plugin for a dependency-injection container can return what it hands a
+  class, so a call through an injected member resolves to the class the
+  container constructs rather than to every class its declared type allows:
+  `injections` on a constructor, each parameter property's `member` and the
+  `token` the container fills it by, and `providers` on the class that
+  registers tokens, each `token` and what the container `provides` for it
+  (`{ class }`, `{ token }`, or `null` for a value or a factory). A token is
+  `{ name }`, as the file binds it, or `{ literal }`, a string compared by
+  value. The core binds each name from the Symbol's file and joins the two
+  across the workspace; the IR does not carry them. They are read off the
+  classification that wins, so returning them on a constructor or a module
+  wins that Symbol, and a plugin listed earlier that classifies it keeps
+  yours from being read. A classification that only carries them can return
+  `derivedBy: ""`: the pipeline drops an empty reason, so it adds no rationale
+  to the Symbol. `framework-nestjs` reads them from `@Inject` and a `@Module`'s
+  `providers`, as [the contract](../design/lang-plugin.md#527-naming-what-a-container-injects)
+  says.
 - `asSyntaxNode` returns `null` for a node without a numeric `startPosition.row`,
   so a language plugin must hand over nodes that carry one, or every framework
   plugin that reads its nodes classifies nothing.

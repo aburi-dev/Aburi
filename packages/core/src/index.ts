@@ -49,6 +49,8 @@ export {
   logicNamesNothing,
   logicShapeFingerprint,
   normalizeFingerprintString,
+  normalizeShape,
+  shapeFingerprint,
   syntaxFingerprint,
   ZERO_FINGERPRINT,
 } from "./fingerprint"
@@ -106,7 +108,7 @@ export {
   withHintUsage,
 } from "./lsp"
 export { middlewareNames } from "./middleware-names"
-export { compareBy, compareCodeUnit, stringArraysEqual } from "./order"
+export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
 export {
   type PropagateInput,
   type PropagateResult,

@@ -1,7 +1,7 @@
 import type { IR, Symbol as IRSymbol } from "@aburi/types"
 import { dependencyKey } from "./call-site"
 import type { IntegrityViolation } from "./errors"
-import { compareCodeUnit, compareDeclinedCalls } from "./order"
+import { compareCodeUnit, compareDeclinedCalls, compareShapeMembers } from "./order"
 
 export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
   assertSorted(
@@ -37,6 +37,13 @@ export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
   )
   for (const symbol of ir.symbols) {
     const at = `symbols[id=${symbol.id}]`
+    reportFirstDescent(
+      symbol.shape ?? [],
+      compareShapeMembers,
+      `${at}.shape[]`,
+      out,
+      (prev, curr) => `${prev.name} "${prev.text}" precedes ${curr.name} "${curr.text}"`,
+    )
     assertLinesSorted(
       symbol.decorators.map((d) => d.line),
       `${at}.decorators[].line`,

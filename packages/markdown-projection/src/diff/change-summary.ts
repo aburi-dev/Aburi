@@ -30,6 +30,7 @@ const AXES: ReadonlyArray<readonly [keyof SymbolDelta, string]> = [
   ["apiChanged", "API"],
   ["logicChanged", "logic"],
   ["syntaxChanged", "syntax"],
+  ["shapeChanged", "members"],
   ["componentChanged", "component"],
   ["visibilityChanged", "visibility"],
   ["confidenceChanged", "confidence"],
