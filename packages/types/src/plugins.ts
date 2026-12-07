@@ -8,6 +8,7 @@ import type {
   LanguageId,
   RelativePath,
   Rule,
+  ShapeMember,
   Signature,
   SourceRange,
   SymbolId,
@@ -545,6 +546,15 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
   /** Language-specific glob list (e.g. `["** /*.d.ts"]`, sans the space). */
   fileDropPatterns?: string[]
   symbolDropHint?(symbol: SymbolCandidate<TNode>, ctx: ExtractionContext): DropHint | null
+  /**
+   * The members of the Symbol's declarations that are data shapes (an interface, a type alias, a
+   * class of fields), whether the core keeps or drops the Symbol; null where none is. The core
+   * normalizes and sorts them.
+   */
+  describeShape?(
+    symbol: SymbolCandidate<TNode>,
+    ctx: ExtractionContext,
+  ): readonly ShapeMember[] | null
 
   /** Called at most once per scan; the resolver may cache what it reads for that scan's length. */
   createImportResolver?(ctx: ImportResolverContext): ImportResolver

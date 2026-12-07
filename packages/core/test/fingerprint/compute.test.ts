@@ -6,6 +6,7 @@ import {
   CoreError,
   computeSymbolFingerprint,
   logicFingerprint,
+  shapeFingerprint,
   syntaxFingerprint,
   ZERO_FINGERPRINT,
 } from "../../src/index"
@@ -31,6 +32,23 @@ describe("computeSymbolFingerprint", () => {
       logic: ZERO_FINGERPRINT,
       syntax: ZERO_FINGERPRINT,
     })
+  })
+
+  it("gives a dropped data model a hash of its members beside the zeros", () => {
+    const shape = [{ name: "id", text: "id: string" }]
+    const model = makeSymbol("ts:src/a.ts#Invoice", {
+      kind: "interface",
+      dropped: true,
+      dropReason: "interface (data model)",
+      shape,
+    })
+    expect(computeSymbolFingerprint({ symbol: model })).toEqual({
+      api: ZERO_FINGERPRINT,
+      logic: ZERO_FINGERPRINT,
+      syntax: ZERO_FINGERPRINT,
+      shape: shapeFingerprint(shape),
+    })
+    expect(shapeFingerprint(shape)).not.toBe(shapeFingerprint([]))
   })
 
   it.each<[string, ComputeFingerprintInput]>([

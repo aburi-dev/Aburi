@@ -224,6 +224,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "parser workers extracting files (default: one fewer than the processors; 1: none)",
       parseConcurrency,
     )
+    .option("--no-cache", "neither read nor write the extraction cache under the output directory")
     .action(
       (cmdOptions: {
         outputDir?: string
@@ -240,6 +241,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         strict?: boolean
         discover?: boolean
         concurrency?: number
+        cache?: boolean
       }) =>
         runCommand(async () => {
           const report = await runScan({
@@ -257,6 +259,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               lsp: cmdOptions.lsp,
               strict: deriveStrict(cmdOptions),
               concurrency: cmdOptions.concurrency,
+              cacheDirectory: cmdOptions.cache === false ? null : undefined,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
             }),
@@ -330,6 +333,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "parser workers each scan extracts files on (default: one fewer than the processors, halved when the two scans run at once; 1: none)",
       parseConcurrency,
     )
+    .option("--no-cache", "neither scan reads or writes the extraction cache they share")
     .option("--config <path>", "config file path", parsePath)
     .action(
       (
@@ -348,6 +352,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           filter?: string
           parallelScans?: boolean
           concurrency?: number
+          cache?: boolean
           config?: string
         },
       ) =>
@@ -371,6 +376,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               filter: cmdOptions.filter,
               parallelScans: cmdOptions.parallelScans,
               concurrency: cmdOptions.concurrency,
+              cache: cmdOptions.cache,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
             }),
@@ -408,6 +414,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "parser workers the rescan extracts files on (default: one fewer than the processors; 1: none)",
       parseConcurrency,
     )
+    .option("--no-cache", "the rescan neither reads nor writes the extraction cache")
     .option("--config <path>", "config file path", parsePath)
     .action(
       (
@@ -418,6 +425,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           rescan?: boolean
           debugResolution?: boolean
           concurrency?: number
+          cache?: boolean
           config?: string
         },
       ) =>
@@ -431,6 +439,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               noRescan: cmdOptions.rescan === undefined ? undefined : !cmdOptions.rescan,
               debugResolution: cmdOptions.debugResolution,
               concurrency: cmdOptions.concurrency,
+              cache: cmdOptions.cache,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
             }),
