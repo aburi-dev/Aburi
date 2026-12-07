@@ -260,7 +260,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     // Another file's calls may be made on a class this one declares, or on a name it exports.
     const declarations: ModuleDeclarations | null =
       origins === undefined || effects.length === 0 ? null : moduleDeclarations(candidates)
-    if (declarations !== null) origins?.rememberDeclarations(file.path, declarations)
+    if (declarations !== null) origins?.rememberDeclarations(file, declarations)
 
     for (const written of candidates) {
       if (deadline.expired()) return abandonedFile()

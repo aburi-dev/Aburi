@@ -11,6 +11,7 @@ import {
   DIFF_FULL_MD_FILENAME,
   DIFF_JSON_FILENAME,
   DIFF_MD_FILENAME,
+  extractionCacheDir,
   resolveOutputDir,
 } from "../artifact-paths"
 import { configuredOutputDir, type PinnedConfig, pinConfig } from "../config-load"
@@ -84,6 +85,8 @@ export interface DiffOptions {
   parallelScans?: boolean
   /** Parser workers for each of the two scans; undefined sizes them to the machine. */
   concurrency?: number
+  /** `false` keeps no extraction cache for the two scans, which otherwise share one. */
+  cache?: boolean
   logLevel?: LogLevel
   /** Where the scans' and the matcher's log lines go (default: stderr). */
   log?: LogWrite
@@ -147,6 +150,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     progress: options.progress,
     parallelScans: options.parallelScans,
     concurrency: options.concurrency,
+    cacheDirectory: options.cache === false ? null : extractionCacheDir(outputDir),
   })
   options.progress?.({ kind: "comparing" })
 

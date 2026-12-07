@@ -254,6 +254,10 @@
           "minimum": 16,
           "maximum": 4096,
           "description": "(type=lang only) Expected WASM heap usage per parser worker in MiB; 256 when absent. The CLI divides the free memory by the largest value among the loaded language plugins and caps the parser worker count, a requested --concurrency included, at the result, never below one worker."
+        },
+        "readsWorkspace": {
+          "type": "boolean",
+          "description": "true when what the plugin gives for a file depends on files it reads by its own means, through workspaceRoot or a process of its own, rather than only on the file, the config and what the core hands it. A scan that loads such a plugin keeps no extraction cache, since no entry could record what those reads found. false when absent."
         }
       }
     },
