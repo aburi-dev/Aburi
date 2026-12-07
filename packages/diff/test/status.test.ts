@@ -7,6 +7,7 @@ import {
   makeSymbol,
   rule,
   soleChange,
+  withShape,
   zeroFp,
 } from "@aburi/test-support"
 import {
@@ -183,6 +184,31 @@ describe("a pair dropped on both sides", () => {
     const diff = diffSymbols([base], [{ ...base, confidence: "low" }])
     expect(diff.symbols).toEqual([])
     expect(diff.summary).toMatchObject({ unchanged: 1, droppedAdded: 0, droppedRemoved: 0 })
+  })
+
+  const amount = (symbol: IRSymbol, text: string): IRSymbol =>
+    withShape(symbol, [{ name: "amount", text }])
+
+  it("is changed when its members changed, with only the shape axis set", () => {
+    const base = amount(dropped("src/a.ts", "Invoice", "interface"), "amount: number")
+    const diff = diffSymbols([base], [amount(base, "amount?: number")])
+
+    expect(soleChange(diff.symbols, "changed").delta).toMatchObject({
+      apiChanged: false,
+      logicChanged: false,
+      syntaxChanged: false,
+      shapeChanged: true,
+    })
+    expect(diff.summary).toMatchObject({ changed: 1, unchanged: 0 })
+  })
+
+  it("is moved+changed when the weak matcher paired it and its members changed", () => {
+    const base = amount(dropped("src/old/invoice.ts", "Invoice", "interface"), "amount: number")
+    const head = amount(dropped("src/new/invoice.ts", "Invoice", "interface"), "amount?: number")
+    const change = soleChange(diffSymbols([base], [head]).symbols, "moved+changed")
+
+    expect(change.rationale).toBe("dropped-weak-match")
+    expect(change.delta.shapeChanged).toBe(true)
   })
 })
 

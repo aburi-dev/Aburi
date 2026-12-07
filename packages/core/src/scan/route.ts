@@ -43,6 +43,10 @@ export class LanguageRouter {
     return [...this.#table.keys()]
   }
 
+  get languages(): readonly LanguagePlugin<unknown, unknown>[] {
+    return [...new Set(this.#table.values())]
+  }
+
   route(path: string): LanguagePlugin<unknown, unknown> | null {
     const extension = fileExtension(path)
     return extension === null ? null : (this.#table.get(extension) ?? null)

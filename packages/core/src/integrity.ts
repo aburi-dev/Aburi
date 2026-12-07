@@ -2,6 +2,7 @@ import { type IR, RESERVED_LANGUAGE_IDS } from "@aburi/types"
 import { describeCodePoints, toNfc } from "./codepoints"
 import { isCoreEffectId } from "./core-effects"
 import { CoreError, type IntegrityViolation } from "./errors"
+import { shapeFingerprint } from "./fingerprint"
 import {
   isComponentId,
   isLanguageId,
@@ -75,6 +76,7 @@ export function checkIRIntegrity(document: unknown): IntegrityViolation[] {
   checkUnicodeNormalization(ir, violations)
   checkDeclinedCallsStayCalls(ir, violations)
   checkFileMarksAgree(ir, violations)
+  checkShapeBesideItsHash(ir, violations)
 
   return violations
 }
@@ -195,6 +197,10 @@ function checkUnicodeNormalization(ir: IR, out: IntegrityViolation[]): void {
     for (const [index, name] of (symbol.middleware ?? []).entries()) {
       reportUnnormalized(name, symbol.id, `middleware[${index}]`, out)
     }
+    for (const [index, member] of (symbol.shape ?? []).entries()) {
+      reportUnnormalized(member.name, symbol.id, `shape[${index}].name`, out)
+      reportUnnormalized(member.text, symbol.id, `shape[${index}].text`, out)
+    }
   }
   for (const dep of ir.dependencies) {
     for (const role of ["from", "to"] as const) {
@@ -296,6 +302,32 @@ function checkFileMarksAgree(ir: IR, out: IntegrityViolation[]): void {
         invariant: 23,
         subject: file,
         message: `${marked} of the ${of} Symbols of "${file}" carry ${mark}; the mark describes the file, so all of them carry it or none does`,
+      })
+    }
+  }
+}
+
+function checkShapeBesideItsHash(ir: IR, out: IntegrityViolation[]): void {
+  for (const symbol of ir.symbols) {
+    const members = symbol.shape !== undefined
+    const hash = symbol.fingerprint.shape !== undefined
+    if (members !== hash) {
+      out.push({
+        invariant: 24,
+        subject: symbol.id,
+        message: members
+          ? "shape has no fingerprint.shape beside it; the diff could not tell its members changed"
+          : "fingerprint.shape has no shape beside it; the diff could not name the members that changed",
+      })
+    } else if (
+      symbol.shape !== undefined &&
+      shapeFingerprint(symbol.shape) !== symbol.fingerprint.shape
+    ) {
+      out.push({
+        invariant: 24,
+        subject: symbol.id,
+        message:
+          "fingerprint.shape is not the hash of shape; the diff would tell a change from the one and name it from the other",
       })
     }
   }

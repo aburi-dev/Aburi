@@ -47,6 +47,32 @@ action can find that base from the commit checked out. `cli: workspace` runs the
 package; the default, `cli: dlx`, fetches the CLI and loads those plugins only once the
 workspace is installed ([Choosing `cli`](#choosing-cli)).
 
+### Keeping the extraction cache between runs
+
+`aburi diff` keeps what it extracted from each file under `<output-dir>/cache/`, and takes a file
+from there on the next run when nothing it depends on changed. Restore it before the action and
+save it after; the action leaves both to the workflow:
+
+```yaml
+- uses: actions/cache/restore@v5
+  id: aburi-cache
+  with:
+    path: .aburi/cache
+    key: aburi-${{ runner.os }}-${{ github.sha }}
+    restore-keys: aburi-${{ runner.os }}-
+- uses: aburi-dev/Aburi/packages/github-action@v0
+  with:
+    cli: workspace
+    fail-on: "removed"
+# Saved however the gate ended, since a run that trips it is the one most likely to run again,
+# unless this commit's cache was restored as it is.
+- uses: actions/cache/save@v5
+  if: always() && steps.aburi-cache.outputs.cache-hit != 'true'
+  with:
+    path: .aburi/cache
+    key: aburi-${{ runner.os }}-${{ github.sha }}
+```
+
 ## Pinning
 
 `uses:` takes `{owner}/{repo}[/path]@{ref}`. The runner splits that value on `@` and
@@ -178,7 +204,7 @@ review that loses its comment would be the large one.
 The action renders the report to fit instead: it passes `--max-bytes 65507` (the limit, less the
 29-byte marker it prepends). The projection meets the budget from the least important section
 up — Test files first, then Syntax-only, then Confidence and Dropped changes, API changes last. A section whose entries are whole
-symbols (API and Logic changes, Added, Removed, Unknown, Moved + Changed, Confidence changes) is
+symbols (API, Logic and Type changes, Added, Removed, Unknown, Moved + Changed, Confidence changes) is
 first cut down to one line per symbol, name and location, and any section is dropped only if it cannot fit even beside
 every more important one cut that far; one with more symbols than even those lines fit lists as
 many as the room left holds and counts the rest. The report says at

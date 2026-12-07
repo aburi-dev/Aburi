@@ -5,7 +5,12 @@ export interface Section {
   readonly lines: readonly string[]
   readonly short?: readonly string[]
   /** The rows of the names-only form, which a section too long for it lists as many of as fit. */
-  readonly names?: { readonly heading: string; readonly rows: readonly string[] }
+  readonly names?: {
+    readonly heading: string
+    readonly rows: readonly string[]
+    /** The summary of the fold the section's rows sit in, which every form of it keeps. */
+    readonly folded?: string
+  }
   /** Left out, and named, in any report the size cap changes: it restates the sections below. */
   readonly yieldsFirst?: boolean
   /**
@@ -64,38 +69,36 @@ export function relyingSection(
 }
 
 function cutLines(names: NonNullable<Section["names"]>, count: number): string[] {
-  const { heading, rows } = names
-  return [
-    heading,
-    "",
+  const { heading, rows, folded } = names
+  const body = [
     `_Names and locations of the first ${count} of ${rows.length} entries: the rest did not fit within the size cap._`,
     "",
     ...rows.slice(0, count),
     `- … and ${rows.length - count} more`,
-    "",
   ]
+  return [heading, "", ...(folded === undefined ? [...body, ""] : fold(folded, body))]
 }
 
 export function foldedSection(
   heading: string,
   body: readonly string[],
   summary: string,
+  namesOnly?: readonly string[],
 ): Section | null {
   if (body.length === 0) return null
+  const lines = [heading, "", ...fold(summary, body)]
+  if (namesOnly === undefined) return { title: titleOf(heading), lines }
+  const short = [heading, "", ...fold(summary, [NAMES_ONLY_LINE, "", ...namesOnly])]
   return {
     title: titleOf(heading),
-    lines: [
-      heading,
-      "",
-      "<details>",
-      `<summary>${summary}</summary>`,
-      "",
-      ...body,
-      "",
-      "</details>",
-      "",
-    ],
+    lines,
+    ...(byteLength(short) >= byteLength(lines) ? {} : { short }),
+    names: { heading, rows: namesOnly, folded: summary },
   }
+}
+
+function fold(summary: string, body: readonly string[]): string[] {
+  return ["<details>", `<summary>${summary}</summary>`, "", ...body, "", "</details>", ""]
 }
 
 function titleOf(heading: string): string {
