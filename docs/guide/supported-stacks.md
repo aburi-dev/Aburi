@@ -38,7 +38,7 @@ front end needs leaves the API package's `useDatabase` alone.
 
 | Package | Recognises |
 |---|---|
-| `@aburi/framework-nestjs` | `@Module`, `@Controller`, `@Injectable`, `@Catch`, GraphQL resolvers and WebSocket gateways; HTTP (`@Sse` included), microservice, WebSocket, gRPC and GraphQL handlers; `@Cron` / `@Interval` / `@Timeout` / `@OnEvent` handlers; guards, interceptors, pipes and filters on a handler, or on a controller, resolver or gateway class |
+| `@aburi/framework-nestjs` | `@Module`, `@Controller`, `@Injectable`, `@Catch`, GraphQL resolvers and WebSocket gateways; HTTP (`@Sse` included), microservice, WebSocket, gRPC and GraphQL handlers; `@Cron` / `@Interval` / `@Timeout` / `@OnEvent` handlers; guards, interceptors, pipes and filters on a handler, or on a controller, resolver or gateway class; which class `@Inject` and a module's `providers` hand a constructor, so `this.repo.save()` reaches the class the container constructs |
 | `@aburi/framework-next` | App Router files (`page`, `layout`, `route`, `template`, `loading`, `error`, `not-found`), noting a `"use client"` / `"use server"` directive at the top of one; server actions, the exports of any `"use server"` module; `middleware.ts` / `proxy.ts`; an `if` whose consequence calls `redirect()`, `notFound()` or another function of `next/navigation` that never returns is a guard |
 | `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
