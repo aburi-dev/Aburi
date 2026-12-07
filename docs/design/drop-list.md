@@ -147,7 +147,7 @@ A decorator on a field changes nothing. The boundary bullet reads the class's ow
 
 An interface is a declaration expressing a data shape; it has no control flow and no effects. For Aburi's primary use case (logic diff review), its details need not be kept in the IR.
 
-However, relationships such as "some symbol implements the `Invoice` interface" are retained in `dependencies[]` as a `Dependency` (via=`implement`). The existence of the interface itself remains discoverable.
+The existence of the interface itself remains discoverable: a dropped Symbol stays in the IR. So does what its name means to the call resolver, which binds a receiver declared with it and reads the classes that name it in `implements` as what a call through it runs ([`call-resolution.md`](./call-resolution.md) §4.7.2).
 
 ### 4.4 Plugin additions
 
