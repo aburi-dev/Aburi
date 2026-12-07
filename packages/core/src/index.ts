@@ -150,6 +150,11 @@ export {
   type FileOutcome,
 } from "./scan/extract-file"
 export type { ParsePool, ParsePoolFactory } from "./scan/extract-files"
+export {
+  type ExtractionCacheSettings,
+  type PruneOptions,
+  pruneExtractionCache,
+} from "./scan/extraction-cache"
 export type { ExtractionEvent, ExtractionLogLevel } from "./scan/extraction-events"
 export { describeJsonType, describeThrown, errorCode, isPluginSetFault } from "./scan/faults"
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"

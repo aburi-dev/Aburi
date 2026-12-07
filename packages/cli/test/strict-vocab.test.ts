@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { EXIT, runScan, VOCAB_DISCOVERED_FILENAME } from "../src"
 import { runCliIn } from "./run-cli"
 import { writeStubWorkspace } from "./stub-language"
-import { defaultOutput, listTree } from "./workspace"
+import { defaultOutput, listArtefacts } from "./workspace"
 
 const workspace = useScratchWorkspace("strict-vocab")
 
@@ -19,7 +19,7 @@ async function readRecord(): Promise<unknown> {
 }
 
 function listOutputs(): Promise<string[]> {
-  return listTree(defaultOutput(workspace.root))
+  return listArtefacts(defaultOutput(workspace.root))
 }
 
 const ODD_TWICE = {

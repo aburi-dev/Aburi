@@ -15,10 +15,18 @@ import { CoreError, REPORT_BUG } from "../errors"
 import { buildComponentPlacement, buildPackagePlacement } from "./attribute"
 import type { DiscoveredFile } from "./discover"
 import { buildDropCFilter } from "./drop-c"
+import { ExtractionCache, type ExtractionCacheSettings } from "./extraction-cache"
 import { type ExtractionEvent, eventLogger } from "./extraction-events"
 import { describeThrown, errorCode, isPluginSetFault, isVanishedFile } from "./faults"
 import { ImportOrigins } from "./import-origins"
-import { type FilePipelineResult, runFilePipeline, type TreeReleaseFailure } from "./pipeline"
+import type { CacheFact } from "./learned"
+import {
+  type ExtractedFile,
+  type FilePipelineResult,
+  type ParseFailedFile,
+  runFilePipeline,
+  type TreeReleaseFailure,
+} from "./pipeline"
 import { buildLanguageRouter } from "./route"
 import { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./vocab"
 
@@ -34,6 +42,8 @@ export interface ExtractionJob {
   readonly workspacePackages: readonly WorkspacePackage[]
   /** What each `package.json` the scan walked records. */
   readonly packages: readonly FilePackage[]
+  /** Left out, every file is extracted and none is kept. */
+  readonly cache?: ExtractionCacheSettings
 }
 
 export interface ExtractionPlugins {
@@ -62,11 +72,20 @@ export interface FileExtraction {
   readonly fileId: number
   readonly outcome: FileOutcome
   readonly events: readonly ExtractionEvent[]
+  /** The outcome is one an earlier scan kept, and its facts still hold. */
+  readonly fromCache?: true
+  /** The outcome is one the cache keeps, but it would not read back from an entry as the same value. */
+  readonly unkept?: true
 }
 
 export interface FileExtractor {
   /** Calls that overlap run one after another, in the order they were made. */
   extract(fileId: number): Promise<FileExtraction>
+  /**
+   * Waits for what the extractor is still writing to the cache, and gives the warning to say
+   * where the cache refused a write.
+   */
+  settle(): Promise<string | null>
 }
 
 // One extractor serves every file it is given, so the barrels it parses for one importer are
@@ -82,7 +101,22 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
   })
   const strictVocab = isStrict(job.config)
 
+  const cache =
+    job.cache === undefined
+      ? null
+      : new ExtractionCache(job.cache, {
+          config: job.config,
+          components: job.components,
+          workspacePackages: job.workspacePackages,
+          packages: job.packages,
+          plugins: [...plugins.languages, ...plugins.frameworks, ...plugins.effects].map(
+            (plugin) => plugin.manifest,
+          ),
+        })
+
   let events: ExtractionEvent[] = []
+  let fromCache = false
+  let unkept = false
   const record = (event: ExtractionEvent): void => {
     events.push(event)
   }
@@ -114,31 +148,49 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
       return { kind: "vanished", detail: describeThrown(error) }
     }
 
+    const entry = cache?.locate(sourceFile) ?? null
+    if (cache !== null && entry !== null) {
+      const cached = await cache.read(entry, sourceFile)
+      const asked = cached === null ? null : await origins.revalidate(cached.facts)
+      const replayed =
+        cached === null || asked === null || !asked.holds
+          ? null
+          : replayedEvents(cached.events, asked.events)
+      if (cached !== null && replayed !== null) {
+        await cache.keep(entry)
+        origins.remember(sourceFile, cached.result.imports)
+        for (const event of replayed) record(event)
+        fromCache = true
+        return {
+          kind: "ran",
+          result: cached.result,
+          content: sourceFile.content,
+          undeclaredVocab: cached.undeclaredVocab,
+        }
+      }
+    }
+
     const released: TreeReleaseFailure[] = []
     const vocab = new VocabCheck(plugins.registry, strictVocab)
+    let ran: { readonly value: FilePipelineResult; readonly facts: readonly CacheFact[] }
     try {
-      const result = await runFilePipeline({
-        file: sourceFile,
-        language,
-        frameworks: plugins.frameworks,
-        effects: plugins.effects,
-        registry: plugins.registry,
-        config: job.config,
-        dropCFilter,
-        component: place(sourceFile.path),
-        nearestPackage: packageOf(sourceFile.path),
-        log,
-        treeReleaseFailures: released,
-        vocab,
-        origins,
-      })
-      if (result.kind !== "parse-timeout") origins.remember(result.path, result.imports)
-      return {
-        kind: "ran",
-        result,
-        content: sourceFile.content,
-        undeclaredVocab: vocab.occurrences,
-      }
+      ran = await origins.learnWhile(() =>
+        runFilePipeline({
+          file: sourceFile,
+          language,
+          frameworks: plugins.frameworks,
+          effects: plugins.effects,
+          registry: plugins.registry,
+          config: job.config,
+          dropCFilter,
+          component: place(sourceFile.path),
+          nearestPackage: packageOf(sourceFile.path),
+          log,
+          treeReleaseFailures: released,
+          vocab,
+          origins,
+        }),
+      )
     } catch (error) {
       if (isPluginSetFault(error)) return { kind: "fatal", error }
       const code = errorCode(error)
@@ -146,14 +198,29 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     } finally {
       for (const failure of released) record({ kind: "tree-release-failure", failure })
     }
+    const { value: result, facts } = ran
+    if (result.kind !== "parse-timeout") origins.remember(sourceFile, result.imports)
+    const undeclaredVocab = vocab.occurrences
+    if (cache !== null && entry !== null && isKept(result, events)) {
+      unkept = !cache.write(entry, { facts, events: [...events], result, undeclaredVocab })
+    }
+    return { kind: "ran", result, content: sourceFile.content, undeclaredVocab }
   }
 
   const run = async (fileId: number): Promise<FileExtraction> => {
     const file = job.files[fileId]
     if (file === undefined) throw unknownFile(fileId, job.files.length)
     events = []
+    fromCache = false
+    unkept = false
     const outcome = await outcomeOf(file)
-    return { fileId, outcome, events }
+    return {
+      fileId,
+      outcome,
+      events,
+      ...(fromCache ? { fromCache: true } : {}),
+      ...(unkept ? { unkept: true } : {}),
+    }
   }
 
   let last: Promise<unknown> = Promise.resolve()
@@ -163,7 +230,55 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
       last = extraction.catch(() => {})
       return extraction
     },
+    async settle() {
+      await last
+      const settled = await cache?.settle()
+      if (settled == null || cache === null) return null
+      // By its code alone, so every thread that met the refusal says the same line, and the pool
+      // says it once.
+      const refusal = errorCode(settled.refused) ?? describeThrown(settled.refused)
+      return `The extraction cache at ${cache.directory} could not be written (${refusal}), so a later scan extracts these files again.`
+    },
   }
+}
+
+// The entry keeps where in the file's events the import resolver spoke, but cannot tell whether
+// its configuration still makes it say so: a line is said again only where checking the entry said
+// it too, and a line the check said that the entry has no place for extracts the file again.
+function replayedEvents(
+  kept: readonly ExtractionEvent[],
+  asked: readonly ExtractionEvent[],
+): readonly ExtractionEvent[] | null {
+  const askedLines = new Set(asked.flatMap((event) => resolverLine(event) ?? []))
+  const keptLines = new Set(kept.flatMap((event) => resolverLine(event) ?? []))
+  for (const line of askedLines) if (!keptLines.has(line)) return null
+  return kept.filter((event) => {
+    const line = resolverLine(event)
+    return line === null || askedLines.has(line)
+  })
+}
+
+/** What the fold tells one import resolver line from another by. */
+function resolverLine(event: ExtractionEvent): string | null {
+  switch (event.kind) {
+    case "resolver-log":
+      return JSON.stringify([event.kind, event.plugin, event.level, event.message])
+    case "resolver-fault":
+      return JSON.stringify([event.kind, event.once, event.message])
+    default:
+      return null
+  }
+}
+
+// A timeout depends on the machine and its load, and a tree that was not released on the plugin's
+// own state, so neither is an outcome of the file's text.
+function isKept(
+  result: FilePipelineResult,
+  events: readonly ExtractionEvent[],
+): result is ExtractedFile | ParseFailedFile {
+  if (result.kind === "parse-timeout") return false
+  if (result.kind === "extracted" && result.timeoutEvents.length > 0) return false
+  return !events.some((event) => event.kind === "tree-release-failure")
 }
 
 async function loadSourceFile(

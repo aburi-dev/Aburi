@@ -171,7 +171,8 @@ describe("colour", () => {
       base: ["ok.stub", "warn.stub"],
       head: ["ok.stub", "warn.stub", "added.stub"],
     })
-    const argv = ["diff", "main..HEAD", "--parallel-scans", "--log-level", "debug"]
+    // Without the cache, so the second run says what the first did instead of taking its files.
+    const argv = ["diff", "main..HEAD", "--parallel-scans", "--no-cache", "--log-level", "debug"]
 
     const plain = await runCliIn(workspace.root, argv)
     const forced = await runCliIn(workspace.root, argv, { FORCE_COLOR: "1" })
