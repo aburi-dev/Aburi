@@ -25,6 +25,7 @@ import {
   makeCallExtractionState,
   visitCallStatement,
 } from "./call-symbols"
+import { callSiteOf } from "./callee"
 import { addClassAndMembers, addNamedClass, makeClassCandidate } from "./class-candidates"
 import { type CandidateSink, makeCandidateSink } from "./declaration-merge"
 import { declaredOrDefaultQname } from "./declared-name"
@@ -52,7 +53,7 @@ import {
   makeTypeDeclarationCandidate,
   TYPE_ALIAS_SHAPE,
 } from "./type-candidates"
-import { arrowReadingOf } from "./typed-tag"
+import { arrowReadingOf, callOf } from "./typed-tag"
 import { makeVariableCandidates } from "./variable-candidates"
 
 export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandidate<Node>[] {
@@ -330,6 +331,8 @@ function defaultConstCandidate(
 ): SymbolCandidate<Node> {
   const statement = value.parent ?? value
   const qname = defaultExportQname()
+  const held = callOf(value)
+  const valueCall = held === null ? null : callSiteOf(held)
   return {
     id: makeTsSymbolId(ctx.file.path, qname),
     kind: "const",
@@ -341,6 +344,7 @@ function defaultConstCandidate(
     source: makeSourceRange(statement, ctx),
     derivedBy: [...evidence, ...exportEvidence(value)],
     ...layOutBodies(bodies, statement),
+    ...(valueCall === null ? {} : { valueCall }),
   }
 }
 

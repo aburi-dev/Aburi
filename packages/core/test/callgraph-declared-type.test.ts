@@ -1,5 +1,9 @@
 import { importEdge, starReexportEdge, symbolId } from "@aburi/test-support"
-import type { ImportEdge, Symbol as IRSymbol } from "@aburi/types"
+import {
+  ABSTRACT_DECLARATION_DERIVED_BY,
+  type ImportEdge,
+  type Symbol as IRSymbol,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { type ClassHeritages, makeCallSiteKey, makeSymbolCallKey } from "../src/call-site"
 import { type ResolveCallGraphInput, resolveCallGraph } from "../src/callgraph"
@@ -105,7 +109,7 @@ describe("a call through a receiver of a declared type", () => {
 
   it.each<[string, readonly IRSymbol[], ImportClause[], ReadonlyMap<string, string>]>([
     [
-      "an interface, which a class implements elsewhere",
+      "an interface no class implements",
       repository("src/repo.ts", { kind: "interface" }),
       [FROM_REPO],
       typed("UserRepository"),
@@ -178,6 +182,226 @@ describe("a call through a receiver of a declared type", () => {
     expect(result.edges.map((edge) => [edge.to, edge.confidence])).toEqual([
       ["ts:src/service.ts#repo.find", "high"],
     ])
+  })
+})
+
+describe("a call through a receiver of an interface or a type alias", () => {
+  const INTERFACE = "ts:src/repo.ts#UserRepository"
+  const PG = "ts:src/pg.ts#PgRepository"
+  const SPECIAL = "ts:src/pg.ts#SpecialRepository"
+  const MEMORY = "ts:src/memory.ts#MemoryRepository"
+  const FAKE = "ts:src/repo.test.ts#FakeRepository"
+  const BASE = "ts:src/base.ts#BaseRepository"
+  const READER = "ts:src/reader.ts#Reader"
+  const OTHER = "ts:src/other.ts#OtherRepository"
+  const LOCAL = "ts:src/repo.ts#LocalRepository"
+  // A scan drops every interface and type alias as a data shape.
+  const SHAPE = {
+    interface: { dropped: true, dropReason: "interface (data model)" },
+    type: { dropped: true, dropReason: "type alias" },
+    class: {},
+  } as const
+  const exported = (id: string, kind: "class" | "interface" | "type") =>
+    makeSymbol(id, { kind, ...EXPORTED, ...SHAPE[kind] })
+  const find = (owner: string, overrides: SymbolOverrides = {}) =>
+    makeSymbol(`${owner}.find`, { kind: "method", ...overrides })
+  const ABSTRACT = { derivedBy: [ABSTRACT_DECLARATION_DERIVED_BY] }
+  const IMPLEMENTS = ["UserRepository"]
+  const IMPORTS = new Map(
+    Object.entries({
+      "src/service.ts": [FROM_REPO],
+      "src/repo.ts": [{ source: "./reader", symbols: ["Reader"] }],
+      "src/pg.ts": [
+        FROM_REPO,
+        { source: "./base", symbols: ["BaseRepository"] },
+        { source: "./reader", symbols: ["Reader"] },
+      ],
+      "src/memory.ts": [FROM_REPO, { source: "./base", symbols: ["BaseRepository"] }],
+      "src/base.ts": [FROM_REPO],
+      "src/reader.ts": [FROM_REPO],
+      "src/repo.test.ts": [FROM_REPO],
+    }).map(([file, clauses]) => [file, clauses.map(importEdge)]),
+  )
+
+  /** By class or interface id: the names its `implements` or `extends` writes. */
+  type Implemented = Readonly<Record<string, readonly string[]>>
+
+  interface Case {
+    symbols: readonly IRSymbol[]
+    implemented: Implemented
+    heritages?: readonly Heritage[]
+    kind?: "interface" | "type"
+    callerInTests?: true
+  }
+
+  function resolveImplemented({
+    symbols,
+    implemented,
+    heritages = [],
+    kind = "interface",
+    callerInTests,
+  }: Case) {
+    return resolve([exported(INTERFACE, kind), ...symbols], {
+      importsByFile: IMPORTS,
+      classHeritages: heritagesOf(heritages),
+      declaredInterfaces: new Map(
+        Object.entries(implemented).map(([id, names]) => [symbolId(id), names]),
+      ),
+      isTestFile: (file) => file.endsWith(".test.ts") || callerInTests === true,
+    })
+  }
+
+  it.each<[string, Case, string]>([
+    [
+      "the one class that implements it",
+      { symbols: [exported(PG, "class"), find(PG)], implemented: { [PG]: IMPLEMENTS } },
+      PG,
+    ],
+    [
+      "the one class that implements it, a type alias",
+      {
+        symbols: [exported(PG, "class"), find(PG)],
+        implemented: { [PG]: IMPLEMENTS },
+        kind: "type",
+      },
+      PG,
+    ],
+    [
+      "the class the interface's own file declares",
+      { symbols: [exported(LOCAL, "class"), find(LOCAL)], implemented: { [LOCAL]: IMPLEMENTS } },
+      LOCAL,
+    ],
+    [
+      "the class that implements it and its subclass, which does not override the member",
+      {
+        symbols: [exported(PG, "class"), find(PG), exported(SPECIAL, "class")],
+        implemented: { [PG]: IMPLEMENTS },
+        heritages: [[SPECIAL, "PgRepository"]],
+      },
+      PG,
+    ],
+    [
+      "the class that implements an interface extending it",
+      {
+        symbols: [exported(PG, "class"), find(PG), exported(READER, "interface")],
+        implemented: { [PG]: ["Reader"], [READER]: IMPLEMENTS },
+      },
+      PG,
+    ],
+    [
+      "the class that implements an interface extending it, which it extends in turn",
+      {
+        symbols: [exported(PG, "class"), find(PG), exported(READER, "interface")],
+        implemented: { [PG]: ["Reader"], [READER]: IMPLEMENTS, [INTERFACE]: ["Reader"] },
+      },
+      PG,
+    ],
+    [
+      "the one subclass of an abstract class that implements it, over the abstract member",
+      {
+        symbols: [exported(BASE, "class"), find(BASE, ABSTRACT), exported(PG, "class"), find(PG)],
+        implemented: { [BASE]: IMPLEMENTS },
+        heritages: [[PG, "BaseRepository"]],
+      },
+      PG,
+    ],
+    [
+      "an abstract class that implements it and has no subclass",
+      {
+        symbols: [exported(BASE, "class"), find(BASE, ABSTRACT)],
+        implemented: { [BASE]: IMPLEMENTS },
+      },
+      BASE,
+    ],
+    [
+      "the class that implements it, past a test file's fake",
+      {
+        symbols: [exported(PG, "class"), find(PG), exported(FAKE, "class"), find(FAKE)],
+        implemented: { [PG]: IMPLEMENTS, [FAKE]: IMPLEMENTS },
+      },
+      PG,
+    ],
+  ])("resolves to the member of %s, at medium confidence", (_case, setup, owner) => {
+    const result = resolveImplemented(setup)
+    expect(edgesOf(result)).toEqual([[CALLER, `${owner}.find`, "medium"]])
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it.each<[string, Case]>([
+    [
+      "two classes that implement it",
+      {
+        symbols: [exported(PG, "class"), find(PG), exported(MEMORY, "class"), find(MEMORY)],
+        implemented: { [PG]: IMPLEMENTS, [MEMORY]: IMPLEMENTS },
+      },
+    ],
+    [
+      "a class the interface's own file declares and one another file does",
+      {
+        symbols: [exported(LOCAL, "class"), find(LOCAL), exported(PG, "class"), find(PG)],
+        implemented: { [LOCAL]: IMPLEMENTS, [PG]: IMPLEMENTS },
+      },
+    ],
+    [
+      "a class that implements it and a subclass that overrides the member",
+      {
+        symbols: [exported(PG, "class"), find(PG), exported(SPECIAL, "class"), find(SPECIAL)],
+        implemented: { [PG]: IMPLEMENTS },
+        heritages: [[SPECIAL, "PgRepository"]],
+      },
+    ],
+    [
+      "two subclasses of an abstract class that implements it",
+      {
+        symbols: [
+          exported(BASE, "class"),
+          find(BASE, ABSTRACT),
+          exported(PG, "class"),
+          find(PG),
+          exported(MEMORY, "class"),
+          find(MEMORY),
+        ],
+        implemented: { [BASE]: IMPLEMENTS },
+        heritages: [
+          [PG, "BaseRepository"],
+          [MEMORY, "BaseRepository"],
+        ],
+      },
+    ],
+    [
+      "a class that implements it, whose member a drop rule removed",
+      {
+        symbols: [exported(PG, "class"), find(PG, { dropped: true, dropReason: "cat-b:trivial" })],
+        implemented: { [PG]: IMPLEMENTS },
+      },
+    ],
+    [
+      "a class whose `implements` binds the name to another interface",
+      {
+        symbols: [
+          exported("ts:src/other.ts#UserRepository", "interface"),
+          exported(OTHER, "class"),
+          find(OTHER),
+        ],
+        implemented: { [OTHER]: IMPLEMENTS },
+      },
+    ],
+    [
+      "only a test file's fake",
+      { symbols: [exported(FAKE, "class"), find(FAKE)], implemented: { [FAKE]: IMPLEMENTS } },
+    ],
+    [
+      "a class and a test file's fake, from a caller in a test file",
+      {
+        symbols: [exported(PG, "class"), find(PG), exported(FAKE, "class"), find(FAKE)],
+        implemented: { [PG]: IMPLEMENTS, [FAKE]: IMPLEMENTS },
+        callerInTests: true,
+      },
+    ],
+  ])("leaves the call unresolved and `dynamic` for %s", (_case, setup) => {
+    const result = resolveImplemented(setup)
+    expect(result.edges).toEqual([])
+    expect(result.diagnostics.map((d) => d.bucket)).toEqual(["dynamic"])
   })
 })
 

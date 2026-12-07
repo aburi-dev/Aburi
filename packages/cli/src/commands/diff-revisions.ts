@@ -58,6 +58,8 @@ export interface RevisionScanContext {
   progress: ((progress: DiffProgress) => void) | undefined
   parallelScans: boolean | undefined
   concurrency: number | undefined
+  /** The extraction cache both scans share, outside the directories they write into; `null` for none. */
+  cacheDirectory: string | null
 }
 
 /** A side's revision, checked out in a worktree of its own at `dir`. */
@@ -199,6 +201,7 @@ export async function scanRevisions(
           compact: true,
           ...(context.logLevel === undefined ? {} : { logLevel: context.logLevel }),
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),
+          cacheDirectory: context.cacheDirectory,
           scansAtOnce: together ? 2 : 1,
         },
         read: readerOf(side),
