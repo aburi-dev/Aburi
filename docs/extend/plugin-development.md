@@ -606,6 +606,16 @@ Contracts:
   call over it keeps its answer and is listed in `stats.effectClassifyTimeouts`.
   Keep the classifier pure and synchronous so a slow classification is a bug,
   not a design decision.
+- A throw from `classify` costs that call its classification, not the file,
+  and so does an answer that is no object (`undefined` from a missing
+  `return null`, a string, a list): the scan reads it as your `null`, asks the
+  next plugin, warns once naming your plugin and the call, counts each one
+  among the run's incidents and records it in the IR's
+  `stats.effectClassifyFailures`. Return `null` or a decline for a call you
+  cannot decide; a throw is for a bug. The exceptions end more: a guard's
+  `PluginInputError` withdraws the file, and a fault in the plugin set, such
+  as `scan-plugin-misconfigured` ([Options](#options)), `invalid-language-id`
+  or `vocab-undeclared`, ends the run.
 - **Two-signal layered gate is strongly recommended**: check for both an
   import-time signal (does the file import the target library at all?) AND a
   call-site signal (does the target's segment shape match?). See
