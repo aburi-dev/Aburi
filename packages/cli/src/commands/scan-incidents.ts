@@ -146,17 +146,23 @@ function reportClassifyFailures(
   sayIncident: SayIncident,
   writeDetail: WarnFn,
 ): void {
-  if (failures.length === 0) return
-  sayIncident(
-    `${failures.length} effect-plugin throw(s) or non-object answer(s) were read as the plugin's null, ` +
-      "and the next plugin was asked. Each plugin's first is below.",
-  )
-  for (const [plugin, group] of groupBy(failures, (failure) => failure.plugin)) {
-    const first = group[0]
-    if (first === undefined) continue
-    writeDetail(
-      `    ${plugin} (${group.length}) — ${first.file}:${first.line} ${first.target}: ${first.message}`,
+  const said = {
+    classify: "effect-plugin throw(s) or non-object answer(s) were read as the plugin's null",
+    dropsCall: "effect-plugin dropsCall() throw(s) or non-boolean answer(s) were read as false",
+  } as const
+  for (const method of ["classify", "dropsCall"] as const) {
+    const ofMethod = failures.filter((failure) => failure.method === method)
+    if (ofMethod.length === 0) continue
+    sayIncident(
+      `${ofMethod.length} ${said[method]}, and the next plugin was asked. Each plugin's first is below.`,
     )
+    for (const [plugin, group] of groupBy(ofMethod, (failure) => failure.plugin)) {
+      const first = group[0]
+      if (first === undefined) continue
+      writeDetail(
+        `    ${plugin} (${group.length}) — ${first.file}:${first.line} ${first.target}: ${first.message}`,
+      )
+    }
   }
 }
 

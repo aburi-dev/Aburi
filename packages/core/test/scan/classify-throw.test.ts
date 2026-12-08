@@ -116,7 +116,7 @@ describe("scan — an effect classifier that throws", () => {
     ])
     expect(result.extractionFailures).toEqual([])
     expect(result.classifyFailures).toEqual([
-      { ...BAD_CALL, file: "bad.stub", cause: "threw", message },
+      { ...BAD_CALL, method: "classify", file: "bad.stub", cause: "threw", message },
     ])
   })
 
@@ -134,7 +134,7 @@ describe("scan — an effect classifier that throws", () => {
     expect(effectClassifyFailures).toEqual([BAD_CALL])
     const message = `classify() answered ${said}, not an EffectClassification, an EffectDecline or null`
     expect(result.classifyFailures).toEqual([
-      { ...BAD_CALL, file: "bad.stub", cause: "answered", message },
+      { ...BAD_CALL, method: "classify", file: "bad.stub", cause: "answered", message },
     ])
     expect(warnings).toEqual([
       `Plugin effects-buggy classifying db.query at bad.stub:1: ${message}. ${READ_AS_NULL}`,
@@ -157,6 +157,31 @@ describe("scan — an effect classifier that throws", () => {
     expect(result.classifyFailures.map((failure) => failure.file)).toEqual(["bad.stub"])
     expect(warnings).toEqual([
       `Plugin effects-buggy threw classifying db.query at bad.stub:1: buggy refused. ${READ_AS_NULL}`,
+    ])
+  })
+
+  it("says a dropsCall that throws apart from classify's, and leaves it out of the IR stat", async () => {
+    const buggy: EffectPlugin = {
+      ...throwingOn("effects-buggy", "db.query", ["bad.stub"], () => {
+        throw new Error("buggy refused")
+      }),
+      dropsCall: (call, ctx) => {
+        if (call.target === "cache.get" && ctx.file.path !== "c.stub") throw new Error("no logger")
+        return false
+      },
+    }
+    const { result, warnings } = await scanned([buggy])
+
+    expect(result.ir.stats.effectClassifyFailures).toEqual([BAD_CALL])
+    expect(result.classifyFailures.map((f) => `${f.method} ${f.file}:${f.line}`)).toEqual([
+      "dropsCall a.stub:2",
+      "classify bad.stub:1",
+      "dropsCall bad.stub:2",
+    ])
+    expect(warnings).toEqual([
+      "Plugin effects-buggy threw deciding whether to drop cache.get at a.stub:2: no logger. Read as false; the next plugin is asked.",
+      `Plugin effects-buggy threw classifying db.query at bad.stub:1: buggy refused. ${READ_AS_NULL}`,
+      "Plugin effects-buggy threw, or answered no boolean, deciding whether to drop 2 calls over this run.",
     ])
   })
 

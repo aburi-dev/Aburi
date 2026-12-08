@@ -50,16 +50,16 @@ export function classifyWithTimeout(
   )
 }
 
-/** `false` for a plugin with no `dropsCall`. */
+/** What the plugin's `dropsCall` answered, unchecked; `false` for a plugin with none. */
 export function dropsCallWithTimeout(
   plugin: EffectPlugin,
   call: CallCandidate,
   ctx: ClassifyContext,
   location: ClassifyWithTimeoutContext,
   options: ClassifyWithTimeoutOptions = {},
-): boolean {
+): unknown {
   if (plugin.dropsCall === undefined) return false
-  const answer: unknown = timed(
+  return timed(
     plugin,
     "dropsCall",
     "a boolean",
@@ -68,13 +68,6 @@ export function dropsCallWithTimeout(
     location,
     options,
   )
-  if (typeof answer !== "boolean") {
-    throw new CoreError(
-      `Effect plugin "${plugin.manifest.name}" returned ${answer === null ? "null" : typeof answer} from dropsCall(), which must return a boolean.`,
-      { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
-    )
-  }
-  return answer
 }
 
 function timed<T>(
