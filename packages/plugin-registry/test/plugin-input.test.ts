@@ -8,8 +8,10 @@ import {
   capSpelling,
   declaredByTypeorm,
   defineEffectsManifest,
+  exportedNamesOf,
   hasLiteralFirstArgument,
   hasMatchingImport,
+  headMayBeImported,
   type ImportGate,
   identifierMentions,
   identifierWords,
@@ -366,6 +368,27 @@ describe("packagePathOf", () => {
       expect(packagePathOfReference(reference)).toEqual({ source: "axios", path })
     },
   )
+})
+
+describe("exportedNamesOf", () => {
+  it.each<[string, readonly string[], readonly string[]]>([
+    ["a named import's export", ["Queue"], ["Queue"]],
+    ["an export read off CommonJS's module object", ["default", "Queue"], ["Queue"]],
+    ["the module object itself", ["default"], []],
+    ["a member read off an export", ["Queue", "prototype"], ["Queue", "prototype"]],
+  ])("reads %s", (_case, path, names) => {
+    expect(exportedNamesOf(path)).toEqual(names)
+  })
+})
+
+describe("headMayBeImported", () => {
+  it.each<[string, Parameters<typeof headMayBeImported>[0], boolean]>([
+    ["a name the module or an import declares", {}, true],
+    ["a name a scope inside the module declares", { localHead: true }, false],
+    ["a name nothing declares", { unboundHead: true }, false],
+  ])("reads %s", (_case, call, expected) => {
+    expect(headMayBeImported(call)).toBe(expected)
+  })
 })
 
 describe("importedReceiverOf", () => {

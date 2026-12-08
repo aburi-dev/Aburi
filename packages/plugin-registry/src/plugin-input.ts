@@ -332,6 +332,23 @@ export function packagePathOfReference(reference: PackageReference): PackagePath
   }
 }
 
+/**
+ * The names a package path reads past the package's module: under CommonJS a default import is the
+ * module object, whose members are the exports, so `["default", "Queue"]` reads as `["Queue"]`, and
+ * `["default"]` alone as the module itself, `[]`.
+ */
+export function exportedNamesOf(path: readonly string[]): readonly string[] {
+  return path[0] === "default" ? path.slice(1) : path
+}
+
+/**
+ * Whether the call's leading name can be one an import binds: a name a scope inside the module
+ * declares, or one nothing declares, is no import's.
+ */
+export function headMayBeImported(call: Pick<CallCandidate, "localHead" | "unboundHead">): boolean {
+  return call.localHead !== true && call.unboundHead !== true
+}
+
 /** What a call's receiver holds where a workspace module it is imported from declares it. */
 export interface ImportedReceiver {
   readonly value: ImportedValue

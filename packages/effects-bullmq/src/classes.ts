@@ -1,4 +1,8 @@
-import { matchesModuleOrSubpath, type PackagePath } from "@aburi/plugin-registry/plugin-input"
+import {
+  exportedNamesOf,
+  matchesModuleOrSubpath,
+  type PackagePath,
+} from "@aburi/plugin-registry/plugin-input"
 
 export const BULLMQ_MODULE = "bullmq"
 
@@ -20,14 +24,14 @@ const BULLMQ_CLASSES: ReadonlyMap<string, BullmqRole> = new Map<string, BullmqRo
   ["Queue", "queue"],
   ["QueuePro", "queue"],
   ["FlowProducer", "flow"],
+  ["FlowProducerPro", "flow"],
   ["Worker", "worker"],
   ["WorkerPro", "worker"],
 ])
 
 export function bullmqRoleOf({ source, path }: PackagePath): BullmqRole | null {
   if (!isBullmqModule(source)) return null
-  // Under CommonJS a default import is the module object, whose members are the exports.
-  const [name, ...rest] = path[0] === "default" && path.length > 1 ? path.slice(1) : path
+  const [name, ...rest] = exportedNamesOf(path)
   if (name === undefined || rest.length > 0) return null
   return BULLMQ_CLASSES.get(name) ?? null
 }
