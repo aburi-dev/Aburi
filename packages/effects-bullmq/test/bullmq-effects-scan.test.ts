@@ -156,4 +156,66 @@ describe("scan — BullMQ", () => {
       },
     })
   })
+
+  it("records the adds of a queue subclass and of queues typed with arguments or as optional, and a worker CommonJS requires", async () => {
+    await workspace.writeSources({
+      "src/email.queue.ts": [
+        'import { Queue } from "bullmq"',
+        "",
+        "interface EmailJob {",
+        "  to: string",
+        "}",
+        "",
+        "export class EmailQueue extends Queue<EmailJob> {",
+        "  welcome(to: string) {",
+        '    return this.add("welcome", { to })',
+        "  }",
+        "}",
+        "",
+        "export class Mailer {",
+        "  constructor(",
+        "    private readonly digests: Queue<EmailJob>,",
+        "    private readonly retries?: Queue | undefined,",
+        "  ) {}",
+        "",
+        "  async send(to: string) {",
+        '    await this.digests.add("digest", { to })',
+        '    await this.retries?.add("retry", { to })',
+        "  }",
+        "}",
+      ],
+      "src/legacy.worker.js": [
+        'const { Worker } = require("bullmq")',
+        "",
+        "function startLegacyWorker() {",
+        '  return new Worker("legacy", async (job) => job.data)',
+        "}",
+        "",
+        "module.exports = { startLegacyWorker }",
+      ],
+    })
+    expect(
+      await effectsAndCalls([
+        "ts:src/email.queue.ts#EmailQueue.welcome",
+        "ts:src/email.queue.ts#Mailer.send",
+        "ts:src/legacy.worker.js#startLegacyWorker",
+      ]),
+    ).toEqual({
+      "EmailQueue.welcome": {
+        effects: ["queue.publish this.add effects-plugin:bullmq:publish:*:welcome"],
+        calls: [],
+      },
+      "Mailer.send": {
+        effects: [
+          "queue.publish this.digests.add effects-plugin:bullmq:publish:*:digest",
+          "queue.publish this.retries.add effects-plugin:bullmq:publish:*:retry",
+        ],
+        calls: [],
+      },
+      startLegacyWorker: {
+        effects: ["queue.consume Worker effects-plugin:bullmq:consume:legacy"],
+        calls: [],
+      },
+    })
+  })
 })

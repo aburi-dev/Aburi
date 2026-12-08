@@ -1,5 +1,6 @@
 import {
   assertNonEmptySegments,
+  headMayBeImported,
   type ImportedReceiver,
   importedReceiverOf,
   type NonEmptySegments,
@@ -39,7 +40,7 @@ function requestShapeOf(
 ): RequestShape | null {
   const verb = segments.length > 1 ? segments[segments.length - 1] : undefined
   if (verb === undefined) {
-    if (!importsName(call) || roleOf(imports, segments[0], origin) !== "client") return null
+    if (!headMayBeImported(call) || roleOf(imports, segments[0], origin) !== "client") return null
     return callShape(firstArgumentOf(call))
   }
   const shape = REQUEST_METHODS.get(verb)
@@ -65,7 +66,7 @@ function isInstance(
   if (call.receiverType !== undefined) {
     return roleOf(imports, call.receiverType, origin) === "instance"
   }
-  if (importsName(call) && importedInstance(segments, imports, origin)) return true
+  if (headMayBeImported(call) && importedInstance(segments, imports, origin)) return true
   return (
     call.receiverCall !== undefined &&
     roleOf(imports, call.receiverCall.target, origin) === "factory"
@@ -79,11 +80,6 @@ function importedInstance(
 ): boolean {
   if (roleOf(imports, segments.slice(0, -1).join("."), origin) === "client") return true
   return madeByAxios(importedReceiverOf(imports, segments, origin))
-}
-
-// A name a scope inside the module declares, or one nothing declares, is no import's.
-function importsName(call: Pick<CallCandidate, "localHead" | "unboundHead">): boolean {
-  return call.localHead !== true && call.unboundHead !== true
 }
 
 function roleOf(
