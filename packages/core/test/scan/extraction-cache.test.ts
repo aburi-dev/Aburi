@@ -97,6 +97,7 @@ interface ScanOptions {
   readonly language?: Omit<ModuleLanguage, "aliases" | "recorder" | "resolve">
   readonly config?: Config
   readonly frameworks?: readonly FrameworkPlugin[]
+  readonly effects?: readonly EffectPlugin[]
   readonly components?: readonly Component[]
   readonly workspacePackages?: readonly WorkspacePackage[]
   /** `null` scans without the cache. */
@@ -137,7 +138,7 @@ async function scanned(options: ScanOptions = {}): Promise<Scanned> {
       }),
     ],
     frameworks: [...(options.frameworks ?? [originFramework()])],
-    effects: [valueEffects()],
+    effects: [...(options.effects ?? [valueEffects()])],
     registry: noopRegistry,
   })
   const result = await scanStubs(workspace.root, {
@@ -220,6 +221,26 @@ describe("scan — the extraction cache", () => {
     expect(second.fromCache).toBe(
       `scan: 6 of 6 files came from the extraction cache at ${cacheDirectory()}`,
     )
+  })
+
+  it("takes a file whose effects plugin threw from the cache with the failures and warnings it records", async () => {
+    await writeModules(workspace, {
+      ...MODULES,
+      [CONSUMER]: { ...MODULES[CONSUMER], calls: [makeCall({ target: "db.query" })] },
+    })
+    const throwing = stubEffectsPlugin("effects-throwing", () => {
+      throw new Error("no table for this call")
+    })
+    const options = { effects: [throwing, valueEffects()] }
+    const cold = await scanned({ ...options, cache: null })
+    await scanned(options)
+    const warm = await scanned(options)
+
+    expect(cold.ir).toContain("effectClassifyFailures")
+    expect(cold.warnings.some((line) => line.includes("no table for this call"))).toBe(true)
+    expect(warm.ir).toBe(cold.ir)
+    expect(warm.warnings).toEqual(cold.warnings)
+    expect(warm.parsed).toEqual([])
   })
 
   it.each<[string, Change]>([

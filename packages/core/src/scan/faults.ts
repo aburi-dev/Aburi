@@ -1,7 +1,14 @@
+import { PLUGIN_INPUT_ERROR_CODES } from "@aburi/types"
+
 export function errorCode(error: unknown): string | null {
   if (typeof error !== "object" || error === null) return null
-  const code = (error as { code?: unknown }).code
-  return typeof code === "string" ? code : null
+  // What a plugin threw can answer a read with a throw of its own.
+  try {
+    const code = (error as { code?: unknown }).code
+    return typeof code === "string" ? code : null
+  } catch {
+    return null
+  }
 }
 
 const PLUGIN_SET_FAULT_CODES: ReadonlySet<string> = new Set([
@@ -17,18 +24,34 @@ export function isPluginSetFault(error: unknown): boolean {
   return code !== null && PLUGIN_SET_FAULT_CODES.has(code)
 }
 
+const PLUGIN_INPUT_CODES: ReadonlySet<string> = new Set(PLUGIN_INPUT_ERROR_CODES)
+
+/** A guard's refusal of what a language plugin produced, which a classifier passes on. */
+export function isPluginInputFault(error: unknown): boolean {
+  const code = errorCode(error)
+  return code !== null && PLUGIN_INPUT_CODES.has(code)
+}
+
 export function isVanishedFile(error: unknown): boolean {
   const code = errorCode(error)
   return code === "ENOENT" || code === "ENOTDIR"
 }
 
 export function describeThrown(error: unknown): string {
-  const described = describeValue(error)
+  let described: string
+  try {
+    described = describeValue(error)
+  } catch {
+    return `a thrown ${typeof error} that threw again when read`
+  }
   return described.length > 0 ? described : `a thrown ${typeof error} described itself as empty`
 }
 
 function describeValue(error: unknown): string {
-  if (error instanceof Error) return error.message.length > 0 ? error.message : safeString(error)
+  if (error instanceof Error) {
+    const message: unknown = error.message
+    return typeof message === "string" && message.length > 0 ? message : safeString(error)
+  }
   if (typeof error !== "object" || error === null) return safeString(error)
   try {
     return JSON.stringify(error) ?? safeString(error)

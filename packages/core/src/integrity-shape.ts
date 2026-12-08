@@ -154,6 +154,8 @@ const EFFECT_PROPAGATION_STATS: RecordSpec = {
 
 const EFFECT_CLASSIFY_TIMEOUT: RecordSpec = { plugin: str, symbolId: str, timeoutMs: num }
 
+const EFFECT_CLASSIFY_FAILURE: RecordSpec = { plugin: str, symbolId: str, target: str, line: num }
+
 const DECLINED_CALL: RecordSpec = {
   plugin: str,
   symbolId: str,
@@ -214,6 +216,7 @@ const STATS: RecordSpec = {
   droppedSymbols: num,
   effectPropagation: record(EFFECT_PROPAGATION_STATS),
   effectClassifyTimeouts: optional(recordArray(EFFECT_CLASSIFY_TIMEOUT)),
+  effectClassifyFailures: optional(recordArray(EFFECT_CLASSIFY_FAILURE)),
   declinedCalls: optional(recordArray(DECLINED_CALL)),
   lspEnrichment: optional(record(LSP_ENRICHMENT_STATS)),
   callResolution: optional(record(CALL_RESOLUTION_STATS)),
