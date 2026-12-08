@@ -39,6 +39,7 @@ const EXTRACTED_KEYS = {
   symbols: true,
   imports: true,
   timeoutEvents: true,
+  classifyFailures: true,
   dynamicCallSites: true,
   declinedCalls: true,
   thisBindings: true,

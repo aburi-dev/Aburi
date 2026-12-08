@@ -152,6 +152,11 @@
           "items": { "$ref": "#/$defs/EffectClassifyTimeout" },
           "description": "Records effect classifications that ran longer than classifyTimeoutMs. Each one's classification is kept, so an overrun changes this record and nothing else in the Document. Class B: writers omit the key when nothing overran rather than emitting []; non-empty entries are kept as a performance log."
         },
+        "effectClassifyFailures": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EffectClassifyFailure" },
+          "description": "Records each time an effect plugin's classify() threw on a call, or answered it with something other than an object or null. Each was read as that plugin's null, so the next plugin was asked and an effect the plugin would have found can be missing. In the order the scan met them, file by file. Class B: writers omit the key when no plugin threw rather than emitting []."
+        },
         "declinedCalls": {
           "type": "array",
           "items": { "$ref": "#/$defs/DeclinedCall" },
@@ -437,6 +442,34 @@
           "type": "integer",
           "minimum": 1,
           "description": "The classifyTimeoutMs value in effect: the budget the call ran past."
+        }
+      }
+    },
+
+    "EffectClassifyFailure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugin", "symbolId", "target", "line"],
+      "properties": {
+        "plugin": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Effect plugin manifest name whose classify() threw or answered no object."
+        },
+        "symbolId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id of the Symbol that makes the call."
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The call's target, as the Symbol's calls[] or effects[] entry spells it."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The call's line."
         }
       }
     },
