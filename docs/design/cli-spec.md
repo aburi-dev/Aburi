@@ -932,6 +932,14 @@ someone else's incident, on documents the caller pinned deliberately. `DiffRepor
 is `null` in this mode rather than empty, because "ran no scan" is not the same answer as "ran
 two clean scans".
 
+`stats.effectClassifyFailures` ([`ir-schema.md`](./ir-schema.md) §2) is read the same way and does
+not gate either: an effect plugin that threw, or answered no object, classifying a call had that
+answer read as its `null`, so the call can sit in `calls[]` where a working plugin would have put an
+effect, and the diff can show the effect as added or removed when no source moved. File mode names
+each such call per side — plugin, target, Symbol and line, capped as the withdrawn paths are — and
+says an effect can be missing. Ref mode says nothing more than the scans' own incidents (§5.6), which
+name the same calls as they happen.
+
 File mode also compares the `generator.plugins[]` the two documents record, by plugin name, and
 when they differ says so on one stderr line: each plugin only one side loaded,
 with its version and type, and each that both loaded under another type, version or grammar
@@ -1953,6 +1961,7 @@ a command's option, not a global one (§3).
 | CL95 | `aburi diff main~1..main --no-cache`, then the same diff twice, its scans at once and in turn; the diff in turn after an `aburi scan` of the head; `aburi explain <id> --no-cache`, then `aburi explain <id>` twice, with no IR on disk each time | The report, stdout and exit code of the `--no-cache` run; on the second run each scan takes every file from the cache under the command's output directory; after the scan, the base takes every file it shares with the head; the second `aburi explain` takes every file (§14.3) |
 | CL96 | `aburi scan --no-cache`, `aburi diff main~1..main --no-cache` and `aburi explain <id> --no-cache`, with no cache, and with one an earlier scan kept | No `cache/` made under the output directory, and one that was there left as it was (§14.3) |
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
+| CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 
 ## 18. Design Decisions
 

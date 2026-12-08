@@ -51,6 +51,7 @@ export function reportScanIncidents(
   reportStrayPluginOptions(report, warn, said)
   reportUnrepresentable(report.unrepresentableFiles, sayIncident, warn)
   reportTreeReleaseFailures(report.treeReleaseFailures, sayIncident, warn)
+  reportClassifyFailures(report.classifyFailures, sayIncident, warn)
   reportUndeclaredVocab(report.undeclaredVocab, report.vocabDiscoveredPath, sayIncident, warn)
   reportParseErrors(report.parseErrorFiles, sayIncident, warn)
   reportConfigOutsideWorkspaceRoot(report, sayIncident)
@@ -137,6 +138,25 @@ function reportTreeReleaseFailures(
     const first = group[0]
     if (first === undefined) continue
     writeDetail(`    ${plugin} (${group.length}) — ${first.file}: ${first.detail}`)
+  }
+}
+
+function reportClassifyFailures(
+  failures: ScanReport["classifyFailures"],
+  sayIncident: SayIncident,
+  writeDetail: WarnFn,
+): void {
+  if (failures.length === 0) return
+  sayIncident(
+    `${failures.length} effect-plugin throw(s) or non-object answer(s) were read as the plugin's null, ` +
+      "and the next plugin was asked. Each plugin's first is below.",
+  )
+  for (const [plugin, group] of groupBy(failures, (failure) => failure.plugin)) {
+    const first = group[0]
+    if (first === undefined) continue
+    writeDetail(
+      `    ${plugin} (${group.length}) — ${first.file}:${first.line} ${first.target}: ${first.message}`,
+    )
   }
 }
 
