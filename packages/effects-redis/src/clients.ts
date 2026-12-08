@@ -1,4 +1,8 @@
-import { matchesModuleOrSubpath, type PackagePath } from "@aburi/plugin-registry/plugin-input"
+import {
+  exportedNamesOf,
+  matchesModuleOrSubpath,
+  type PackagePath,
+} from "@aburi/plugin-registry/plugin-input"
 
 export const IOREDIS_MODULE = "ioredis"
 
@@ -104,13 +108,13 @@ export interface ExportedName {
 }
 
 /**
- * The longest run of a name's path that names one of a client package's exports, `null` where none
- * does. Under CommonJS a default import is the module object, whose members are the exports.
+ * The longest run of a name's path, past CommonJS's module object, that names one of a client
+ * package's exports, `null` where none does.
  */
 export function redisExportOf({ source, path }: PackagePath): ExportedName | null {
   const exports = FAMILIES.find(([matches]) => matches(source))?.[1]
   if (exports === undefined) return null
-  const names = path[0] === "default" ? path.slice(1) : path
+  const names = exportedNamesOf(path)
   for (let end = names.length; end >= 0; end--) {
     const exported = exports.get(names.slice(0, end).join("."))
     if (exported !== undefined) return { exported, members: names.slice(end) }

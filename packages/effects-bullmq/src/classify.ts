@@ -1,5 +1,6 @@
 import {
   assertNonEmptySegments,
+  headMayBeImported,
   importedReceiverOf,
   type NonEmptySegments,
   type PluginInputOrigin,
@@ -16,15 +17,9 @@ import type {
 } from "@aburi/types"
 import { type BullmqRole, bullmqRoleOf } from "./classes"
 import { EFFECTS_BULLMQ_DERIVED_BY_PREFIX, EFFECTS_BULLMQ_PLUGIN_NAME } from "./constants"
-import {
-  hasProcessor,
-  METHODS,
-  type QueueEffect,
-  type QueueEffectId,
-  WORKER_CONSTRUCTOR,
-} from "./methods"
+import { hasProcessor, METHODS, type QueueEffect, WORKER_CONSTRUCTOR } from "./methods"
 
-const ACTION: Readonly<Record<QueueEffectId, string>> = {
+const ACTION: Readonly<Record<QueueEffect["effectId"], string>> = {
   "queue.publish": "publish",
   "queue.consume": "consume",
 }
@@ -58,7 +53,7 @@ function effectOf(
   origin: PluginInputOrigin,
 ): QueueEffect | null {
   if (call.inNew) {
-    if (!importsName(call) || roleOf(imports, call.target, origin) !== "worker") return null
+    if (!headMayBeImported(call) || roleOf(imports, call.target, origin) !== "worker") return null
     return hasProcessor(call) ? WORKER_CONSTRUCTOR : null
   }
   if (segments.length === 1) {
@@ -72,8 +67,8 @@ function effectOf(
 
 // What the source says the receiver is decides alone: the type it is declared with, or the class
 // a workspace class of that type inherits the member from, and then what an imported name holds.
-// BullMQ exports no function that gives back a queue or a worker, so a receiver a call gives back
-// is a workspace function's, whose declared return type the call does not carry.
+// A receiver another call gives back carries only that call's target, never the return type its
+// declaration names, so it is not placed.
 function receiverRoleOf(
   call: CallCandidate,
   segments: NonEmptySegments,
@@ -87,11 +82,6 @@ function receiverRoleOf(
   const imported = importedReceiverOf(imports, segments, origin)
   if (imported === null || imported.members.length !== 1) return null
   return roleOfReference(imported.value.type)
-}
-
-// A name a scope inside the module declares, or one nothing declares, is no import's.
-function importsName(call: Pick<CallCandidate, "localHead" | "unboundHead">): boolean {
-  return call.localHead !== true && call.unboundHead !== true
 }
 
 function roleOf(
