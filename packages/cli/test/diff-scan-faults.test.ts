@@ -1,10 +1,17 @@
 import { resolve } from "node:path"
-import { commitAll, git, recordingLogger, useScratchWorkspace } from "@aburi/test-support"
+import {
+  commitAll,
+  git,
+  makeIR,
+  makeSymbol,
+  recordingLogger,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { EXIT, formatFailOnMessage, IR_JSON_FILENAME, runDiff, runScan } from "../src"
 import { capturedLog } from "./run-cli"
 import { writeStubRepository, writeStubWorkspace } from "./stub-language"
-import { writeFileAt } from "./workspace"
+import { writeFileAt, writeIRs } from "./workspace"
 
 const workspace = useScratchWorkspace("diff-scan-faults")
 const logged = capturedLog()
@@ -301,5 +308,24 @@ describe("aburi diff --base/--head — faults the documents remember", () => {
     const { report, said } = await diffFiles(ir, ir)
     expect(report.exitCode).toBe(EXIT.SUCCESS)
     expect(said).not.toContain("withdrawn during extraction")
+    expect(said).not.toContain("effect-plugin throw")
+  })
+
+  it("names the effect-plugin throws the head recorded, without gating", async () => {
+    const symbol = makeSymbol({ id: "ts:src/a.ts#save", name: "save" })
+    const base = makeIR({ symbols: [symbol] })
+    const head = makeIR({ symbols: [symbol] })
+    head.stats.effectClassifyFailures = [
+      { plugin: "effects-buggy", symbolId: "ts:src/a.ts#save", target: "db.insert", line: 4 },
+    ]
+    const paths = await writeIRs(workspace.root, base, head)
+
+    const { report, said } = await diffFiles(paths.base, paths.head)
+
+    expect(report.exitCode).toBe(EXIT.SUCCESS)
+    expect(said).toContain(
+      "⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: effects-buggy on db.insert in ts:src/a.ts#save, line 4. An effect such a plugin would have found can be missing from this diff.",
+    )
+    expect(said).not.toContain("base IR records")
   })
 })
