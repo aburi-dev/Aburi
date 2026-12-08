@@ -406,10 +406,12 @@ A builder is told by its chain, the calls written after `createQueryBuilder` up 
 
 | receiver | read from |
 |---|---|
-| a class `bullmq` or `@taskforcesh/bullmq-pro` exports — `Queue`, `QueuePro`, `FlowProducer`, `Worker`, `WorkerPro` — or a workspace class that inherits the member called from one: `this.emails.add(…)` beside `@InjectQueue("emails") private emails: Queue`, `audit.addBulk(…)` beside `const audit = new Queue("audit")` | `receiverType`, through the import that binds it, then `inheritedFrom` (§4.3) |
+| a class `bullmq` or `@taskforcesh/bullmq-pro` exports — `Queue`, `QueuePro`, `FlowProducer`, `FlowProducerPro`, `Worker`, `WorkerPro` — or a workspace class that inherits the member called from one: `this.emails.add(…)` beside `@InjectQueue("emails") private emails: Queue`, `audit.addBulk(…)` beside `const audit = new Queue("audit")` | `receiverType`, through the import that binds it, then `inheritedFrom` (§4.3) |
 | what an imported name holds: `reports.add(…)` beside `import { reports } from "./queues"`, where `./queues` writes `export const reports = new Queue("reports")` | `ImportEdge.values` (§4.3) |
 
-BullMQ exports no function that gives back one of these, so a receiver that is another call's result is a workspace function's, and the plugin is handed that call's target and line alone (`receiverCall`), not the return type its declaration names: `this.getQueue(name).add(…)` beside `private getQueue(name: string): Queue` stays in `calls[]`.
+A receiver that is another call's result is not placed: the plugin is handed that call's target and line alone (`receiverCall`), not the return type its declaration names, so `this.getQueue(name).add(…)` beside `private getQueue(name: string): Queue` stays in `calls[]`. Nor are the classes BullMQ 6's `withBackend` gives back: `const { Queue, Worker } = withBackend(createPostgresBackend)` binds them in the workspace, where no import says they are BullMQ's, so `new Worker("emails", processor)` and the `add` of a queue built from them stay in `calls[]`. The same classes imported from `bullmq` and handed the backend factory as their last argument are read as any are.
+
+A worker subclass is read through its own `super(…)` alone. `new EmailWorker("emails", processor)` beside `class EmailWorker extends Worker {}`, which declares no constructor, is read through the import that binds `EmailWorker`, and none does, so it stays in `calls[]`. A `super(…)` two classes down, in `class Mailer extends Base` beside `class Base extends Worker`, is left alone too: `receiverType` names `Base`, and the arguments `Base`'s own constructor takes need not be `Worker`'s, so reading them as the queue and the processor could name the wrong queue.
 
 | receiver | call | effect | names in `derivedBy` |
 |---|---|---|---|
@@ -418,7 +420,7 @@ BullMQ exports no function that gives back one of these, so a receiver that is a
 | queue | `upsertJobScheduler(id, repeat, template)` | `queue.publish` | `*` and the template's `name`, or the scheduler's `id` where the call passes no template or one that names no job, as BullMQ names the jobs a scheduler adds |
 | flow producer | `add(flow, opts)` | `queue.publish` | the flow's `queueName` and its `name` |
 | flow producer | `addBulk(flows)` | `queue.publish` | `*` and `*` |
-| worker | `new Worker(name, processor, opts)`, and `super(name, processor, opts)` in the constructor of a class that extends it | `queue.consume` | the queue's `name` |
+| worker | `new Worker(name, processor, opts, …)`, its fourth argument BullMQ 5's connection class or BullMQ 6's backend factory, and `super(…)` with the same arguments in the constructor of a class that extends it | `queue.consume` | the queue's `name` |
 | worker | `getNextJob(token, opts)` | `queue.consume` | `*` |
 
 A worker built without a processor, or with `null` or `undefined` in its place, takes no job until `getNextJob` asks for one, so its construction stays in `calls[]`. So do `new Queue(…)` and `new FlowProducer(…)`, which add nothing, a queue's reads (`getJobs`, `count`, …) and upkeep (`pause`, `drain`, `clean`, `obliterate`, `remove`, …), and a worker's `run`, which starts one built with `autorun: false` and takes the jobs its construction already marks. A call with more arguments than its method takes is `medium` (§5.4 item 4), and so is one through a computed member (`dynamicReceiver`).

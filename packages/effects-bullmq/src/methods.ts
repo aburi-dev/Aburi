@@ -1,57 +1,59 @@
-import { capSpelling, spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
+import { spelledArgument, spelledMember, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
 import type { CallCandidate } from "@aburi/types"
 import type { BullmqRole } from "./classes"
 
-export type QueueEffectId = "queue.publish" | "queue.consume"
-
-/** What a call does to a queue. */
-export interface QueueEffect {
-  readonly effectId: QueueEffectId
+interface Publish {
+  readonly effectId: "queue.publish"
   /** The most arguments the call takes: a call with more is `medium`. */
   readonly maxArguments: number
-  /**
-   * The names the call spells, `*` where it spells none: the queue, then the job, for a call that
-   * adds one.
-   */
-  readonly names: (call: CallCandidate) => readonly string[]
+  /** The queue and the job the call adds, `*` for a name it does not spell. */
+  readonly names: (call: CallCandidate) => readonly [queue: string, job: string]
 }
 
-const publish = (maxArguments: number, names: QueueEffect["names"]): QueueEffect => ({
+interface Consume {
+  readonly effectId: "queue.consume"
+  /** The most arguments the call takes: a call with more is `medium`. */
+  readonly maxArguments: number
+  /** The queue the call takes jobs from, `*` where it does not spell it. */
+  readonly names: (call: CallCandidate) => readonly [queue: string]
+}
+
+/** What a call does to a queue. */
+export type QueueEffect = Publish | Consume
+
+const publish = (maxArguments: number, names: Publish["names"]): Publish => ({
   effectId: "queue.publish",
   maxArguments,
   names,
 })
 
-const consume = (maxArguments: number, names: QueueEffect["names"]): QueueEffect => ({
+const consume = (maxArguments: number, names: Consume["names"]): Consume => ({
   effectId: "queue.consume",
   maxArguments,
   names,
 })
 
-const unspelled = (count: number) => (): readonly string[] => Array(count).fill(UNSPELLED)
+const NO_NAMED_JOB: Publish["names"] = () => [UNSPELLED, UNSPELLED]
 
-export const QUEUE_METHODS: ReadonlyMap<string, QueueEffect> = new Map([
-  ["add", publish(3, (call) => [UNSPELLED, argument(call, 0)])],
-  ["addBulk", publish(1, unspelled(2))],
-  ["upsertJobScheduler", publish(3, (call) => [UNSPELLED, scheduledJob(call)])],
-])
-
-export const FLOW_PRODUCER_METHODS: ReadonlyMap<string, QueueEffect> = new Map([
-  ["add", publish(2, (call) => [member(call, 0, "queueName"), member(call, 0, "name")])],
-  ["addBulk", publish(1, unspelled(2))],
-])
-
-export const WORKER_METHODS: ReadonlyMap<string, QueueEffect> = new Map([
-  ["getNextJob", consume(2, unspelled(1))],
-])
+const NO_NAMED_QUEUE: Consume["names"] = () => [UNSPELLED]
 
 export const METHODS: Readonly<Record<BullmqRole, ReadonlyMap<string, QueueEffect>>> = {
-  queue: QUEUE_METHODS,
-  flow: FLOW_PRODUCER_METHODS,
-  worker: WORKER_METHODS,
+  queue: new Map([
+    ["add", publish(3, (call) => [UNSPELLED, argument(call, 0)])],
+    ["addBulk", publish(1, NO_NAMED_JOB)],
+    ["upsertJobScheduler", publish(3, (call) => [UNSPELLED, scheduledJob(call)])],
+  ]),
+  flow: new Map([
+    ["add", publish(2, (call) => [member(call, 0, "queueName"), member(call, 0, "name")])],
+    ["addBulk", publish(1, NO_NAMED_JOB)],
+  ]),
+  worker: new Map([["getNextJob", consume(2, NO_NAMED_QUEUE)]]),
 }
 
-/** `new Worker(name, processor, opts, Connection)`, and a subclass's `super(…)` with the same arguments. */
+/**
+ * `new Worker(name, processor, opts, …)`, its fourth argument BullMQ 5's connection class or
+ * BullMQ 6's backend factory, and a subclass's `super(…)` with the same arguments.
+ */
 export const WORKER_CONSTRUCTOR: QueueEffect = consume(4, (call) => [argument(call, 0)])
 
 /** A worker built without one is driven by hand, through `getNextJob`. */
@@ -65,9 +67,7 @@ function argument(call: CallCandidate, index: number): string {
 }
 
 function member(call: CallCandidate, index: number, key: string): string {
-  const members = call.objectArgs?.[index] ?? null
-  const value = members !== null && Object.hasOwn(members, key) ? members[key] : null
-  return value === null || value === undefined ? UNSPELLED : capSpelling(value)
+  return spelledMember(call, index, key) ?? UNSPELLED
 }
 
 // BullMQ names the jobs a scheduler adds after the scheduler where its template names none.

@@ -14,7 +14,7 @@ that imports BullMQ.
 
 | Placed by | Example |
 |---|---|
-| a class `bullmq` or `@taskforcesh/bullmq-pro` exports | `this.emails.add(…)` beside `@InjectQueue("emails") private emails: Queue`; `audit.addBulk(…)` beside `const audit = new Queue("audit")`; `FlowProducer`, `Worker`, `QueuePro`, `WorkerPro` |
+| a class `bullmq` or `@taskforcesh/bullmq-pro` exports | `this.emails.add(…)` beside `@InjectQueue("emails") private emails: Queue`; `audit.addBulk(…)` beside `const audit = new Queue("audit")`; `FlowProducer`, `Worker`, `QueuePro`, `FlowProducerPro`, `WorkerPro` |
 | a class of your own that extends one | `this.add(…)` in `class EmailQueue extends Queue` |
 | what an imported name holds | `reports.add(…)` beside `import { reports } from "./queues"`, where `./queues` writes `export const reports = new Queue("reports")` |
 
@@ -25,10 +25,10 @@ that imports BullMQ.
 | queue | `add(name, data, opts)` | `queue.publish` | `effects-plugin:bullmq:publish:*:<name>` |
 | queue | `addBulk(jobs)` | `queue.publish` | `effects-plugin:bullmq:publish:*:*` |
 | queue | `upsertJobScheduler(id, repeat, template)` | `queue.publish` | `effects-plugin:bullmq:publish:*:<template name, or id>` |
-| flow producer | `add({ name, queueName, … })` | `queue.publish` | `effects-plugin:bullmq:publish:<queueName>:<name>` |
+| flow producer | `add(flow, opts)` | `queue.publish` | `effects-plugin:bullmq:publish:<flow's queueName>:<flow's name>` |
 | flow producer | `addBulk(flows)` | `queue.publish` | `effects-plugin:bullmq:publish:*:*` |
-| worker | `new Worker(name, processor, opts)`, a subclass's `super(name, processor, opts)` | `queue.consume` | `effects-plugin:bullmq:consume:<name>` |
-| worker | `getNextJob(token)` | `queue.consume` | `effects-plugin:bullmq:consume:*` |
+| worker | `new Worker(name, processor, opts, …)`, a subclass's `super(name, processor, opts, …)` | `queue.consume` | `effects-plugin:bullmq:consume:<name>` |
+| worker | `getNextJob(token, opts)` | `queue.consume` | `effects-plugin:bullmq:consume:*` |
 
 A name is a literal's value or a template's text, each substitution read as
 `*`, and `*` where the call spells neither. Each effect is `high`, and `medium`
@@ -43,8 +43,8 @@ async welcome(to: string) {
 }
 ```
 
-A worker built without a processor, or with `null` in its place, takes jobs
-only through `getNextJob`, so its construction is left in `calls[]`. So are
+A worker built without a processor, or with `null` or `undefined` in its
+place, takes jobs only through `getNextJob`, so its construction is left in `calls[]`. So are
 `new Queue(…)` and `new FlowProducer(…)`, a queue's reads (`getJobs`, `count`,
 …) and upkeep (`pause`, `drain`, `clean`, `obliterate`, `remove`, …), and a
 worker's `run`.
@@ -63,6 +63,18 @@ worker's `run`.
   to return it: `this.getQueue(name).add(…)` beside
   `private getQueue(name: string): Queue` stays in `calls[]`. The plugin is
   handed the call that made the receiver, not the type its declaration names.
+- **The classes BullMQ 6's `withBackend` gives back are not placed.**
+  `const { Queue, Worker } = withBackend(createPostgresBackend)` binds them in
+  your module, and the plugin reads a class through the import that binds it,
+  so `new Worker("emails", processor)` and the `add` of a queue built from them
+  stay in `calls[]`. Import the classes from `bullmq` and pass the backend
+  factory to their constructors instead.
+- **A worker subclass is read only through its own `super(…)`.**
+  `new EmailWorker("emails", processor)` beside `class EmailWorker extends
+  Worker {}`, which declares no constructor, is not marked: a `new` is read
+  through the import that binds its class. Nor is a `super(…)` two classes
+  down, in `class Mailer extends Base` beside `class Base extends Worker`: the
+  arguments `Base`'s own constructor takes need not be `Worker`'s.
 - **Bull**, BullMQ's predecessor (`bull`, `@nestjs/bull`), is not read.
 
 ## Install
