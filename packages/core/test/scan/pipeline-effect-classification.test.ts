@@ -313,20 +313,66 @@ describe("runFilePipeline — effect classification", () => {
       expect(asked).toEqual(["first log.info", "first orders.save", "second orders.save"])
     })
 
-    it.each([
-      ["a Promise", () => Promise.resolve(true), "sync contract"],
-      ["a value that is not a boolean", () => "yes", "must return a boolean"],
-      ["nothing", () => undefined, "must return a boolean"],
-    ])("ends the run for %s, a fault in the plugin", async (_label, answer, message) => {
+    it("ends the run for a Promise, a fault in the plugin", async () => {
       const error = await errorFrom(CoreError, () =>
         extractOneSymbol({
-          effects: [dropping("effects-loose", answer)],
+          effects: [dropping("effects-loose", () => Promise.resolve(true))],
           body: bodyCalling(makeCall({ target: "log.info" })),
         }),
       )
       expect(error).toMatchObject({ code: "scan-plugin-misconfigured", value: "effects-loose" })
-      expect(error.message).toContain(message)
+      expect(error.message).toContain("sync contract")
     })
+
+    it.each<[string, () => unknown, "threw" | "answered", string]>([
+      [
+        "a throw",
+        () => {
+          throw new Error("no logger here")
+        },
+        "threw",
+        "no logger here",
+      ],
+      [
+        "a value that is not a boolean",
+        () => "yes",
+        "answered",
+        "dropsCall() answered a string, not a boolean",
+      ],
+      ["nothing", () => undefined, "answered", "dropsCall() answered undefined, not a boolean"],
+    ])(
+      "reads %s as false, so the next plugin drops the call or it is classified, and records it",
+      async (_label, answer, cause, message) => {
+        const call = makeCall({ target: "log.info", line: 3 })
+        const failure = {
+          plugin: "effects-loose",
+          method: "dropsCall",
+          file: "test.stub",
+          symbolId: expect.any(String),
+          target: "log.info",
+          line: 3,
+          cause,
+          message,
+        }
+        const dropped = await extractOneSymbol({
+          effects: [dropping("effects-loose", answer), dropping("effects-logs", () => true)],
+          body: bodyCalling(call),
+        })
+        const alone = await extractOneSymbol({
+          effects: [
+            dropping("effects-loose", answer),
+            stubEffectsPlugin("effects-sure", () => CLASSIFIED),
+          ],
+          body: bodyCalling(call),
+        })
+
+        expect(dropped.symbols[0]?.calls).toEqual([])
+        expect(dropped.symbols[0]?.effects).toEqual([])
+        expect(dropped.classifyFailures).toEqual([failure])
+        expect(alone.symbols[0]?.effects.map((effect) => effect.target)).toEqual(["log.info"])
+        expect(alone.classifyFailures).toEqual([failure])
+      },
+    )
   })
 
   it("keys each call's this binding by its call site, once for each side one key is written on", async () => {

@@ -1,6 +1,7 @@
 import type {
   Call,
   CallCandidate,
+  ClassifyContext,
   ComponentId,
   Config,
   DeclinedCall,
@@ -30,6 +31,7 @@ import {
 } from "../call-site"
 import { CoreError } from "../errors"
 import type { DropCFilter } from "./drop-c"
+import { describeJsonType, describeThrown, isPluginInputFault, isPluginSetFault } from "./faults"
 import { normalizeCallStrings } from "./normalize"
 import {
   type ClassifyTimeoutEvent,
@@ -55,8 +57,25 @@ export interface ClassifyCallsInput {
   inherited?: ReadonlyMap<CallCandidate, PackageReference>
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
+  classifyFailures: ClassifyFailure[]
   vocab: VocabCheck
   classifyTimeoutMs?: number
+}
+
+/**
+ * An effect plugin's throw on a call, or an answer that is not one: `classify`'s read as its
+ * `null`, `dropsCall`'s as `false`.
+ */
+export interface ClassifyFailure {
+  plugin: string
+  method: "classify" | "dropsCall"
+  file: string
+  symbolId: string
+  target: string
+  line: number
+  cause: "threw" | "answered"
+  /** What the plugin threw, or what it answered and why that is no answer. */
+  message: string
 }
 
 // The scan's to write, so a language plugin's own is dropped.
@@ -118,6 +137,44 @@ export function classifyCalls(input: ClassifyCallsInput): {
   }
   if (input.classifyTimeoutMs !== undefined) timeoutOptions.timeoutMs = input.classifyTimeoutMs
   const location = { symbolId: input.candidate.id, file: input.file.path }
+  const failed = (
+    effect: EffectPlugin,
+    call: CallCandidate,
+    method: ClassifyFailure["method"],
+    cause: ClassifyFailure["cause"],
+    message: string,
+  ): void => {
+    input.classifyFailures.push({
+      plugin: effect.manifest.name,
+      method,
+      file: input.file.path,
+      symbolId: input.candidate.id,
+      target: call.target,
+      line: call.line,
+      cause,
+      message,
+    })
+  }
+  // A failed decision costs the call its drop, as a failed classify costs it its classification.
+  const drops = (effect: EffectPlugin, call: CallCandidate, ctx: ClassifyContext): boolean => {
+    let answer: unknown
+    try {
+      answer = dropsCallWithTimeout(effect, call, ctx, location, timeoutOptions)
+    } catch (error) {
+      if (isPluginSetFault(error) || isPluginInputFault(error)) throw error
+      failed(effect, call, "dropsCall", "threw", describeThrown(error))
+      return false
+    }
+    if (typeof answer === "boolean") return answer
+    failed(
+      effect,
+      call,
+      "dropsCall",
+      "answered",
+      `dropsCall() answered ${describeJsonType(answer)}, not a boolean`,
+    )
+    return false
+  }
 
   for (const produced of input.calls) {
     const call = withInheritance(normalizeCallStrings(produced), input.inherited?.get(produced))
@@ -133,18 +190,35 @@ export function classifyCalls(input: ClassifyCallsInput): {
     }
 
     const asked = input.memberCalls?.has(produced) === true ? [] : input.effects
-    if (
-      !kept &&
-      asked.some((effect) => dropsCallWithTimeout(effect, call, ctx, location, timeoutOptions))
-    ) {
-      continue
-    }
+    if (!kept && asked.some((effect) => drops(effect, call, ctx))) continue
 
     let classified = false
     const declines: DeclinedCall[] = []
     for (const effect of asked) {
-      const result = classifyWithTimeout(effect, call, ctx, location, timeoutOptions)
+      let result: unknown
+      try {
+        result = classifyWithTimeout(effect, call, ctx, location, timeoutOptions)
+      } catch (error) {
+        // A bug in one plugin's decision costs that call its classification, not the file. A
+        // malformed input taints the whole file's output, and an unusable plugin set would fail
+        // again on every call.
+        if (isPluginSetFault(error) || isPluginInputFault(error)) throw error
+        failed(effect, call, "classify", "threw", describeThrown(error))
+        continue
+      }
       if (result === null) continue
+      // An answer that is no object says nothing about the call, most often a `return null`
+      // left out, so it costs the call what a throw does.
+      if (!isAnswer(result)) {
+        failed(
+          effect,
+          call,
+          "classify",
+          "answered",
+          `classify() answered ${describeJsonType(result)}, not an EffectClassification, an EffectDecline or null`,
+        )
+        continue
+      }
       if (isDecline(result, effect)) {
         declines.push({
           plugin: effect.manifest.name,
@@ -221,6 +295,10 @@ export function classifyCalls(input: ClassifyCallsInput): {
     localHeads,
     declinedCalls,
   }
+}
+
+function isAnswer(result: unknown): result is EffectClassification | EffectDecline {
+  return typeof result === "object" && result !== null && !Array.isArray(result)
 }
 
 function isDecline(

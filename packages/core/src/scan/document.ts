@@ -3,6 +3,7 @@ import type {
   Component,
   DeclinedCall,
   Dependency,
+  EffectClassifyFailure,
   EffectClassifyTimeout,
   EffectPlugin,
   FrameworkPlugin,
@@ -17,6 +18,7 @@ import { dependencyKey } from "../call-site"
 import type { CallEdge } from "../callgraph"
 import { compareBy, compareCodeUnit, compareDeclinedCalls } from "../order"
 import type { PropagationStats } from "../propagate"
+import type { ClassifyFailure } from "./classify-calls"
 import type { SkippedFile } from "./discover"
 import type { ClassifyTimeoutEvent } from "./timeout"
 
@@ -26,6 +28,7 @@ export interface BuildStatsInput {
   skipped: readonly SkippedFile[]
   symbols: readonly IR["symbols"][number][]
   timeoutEvents: readonly ClassifyTimeoutEvent[]
+  classifyFailures: readonly ClassifyFailure[]
   declinedCalls: readonly DeclinedCall[]
   propagation: PropagationStats
   lspEnrichment?: LspEnrichmentStats | undefined
@@ -49,6 +52,18 @@ export function buildStats(input: BuildStatsInput): Stats {
         plugin: event.plugin,
         symbolId: event.symbolId,
         timeoutMs: event.budgetMs,
+      }),
+    )
+  }
+  // A drop left undone keeps a call, and never loses an effect.
+  const classifyFailures = input.classifyFailures.filter((failure) => failure.method === "classify")
+  if (classifyFailures.length > 0) {
+    stats.effectClassifyFailures = classifyFailures.map(
+      (failure): EffectClassifyFailure => ({
+        plugin: failure.plugin,
+        symbolId: failure.symbolId,
+        target: failure.target,
+        line: failure.line,
       }),
     )
   }

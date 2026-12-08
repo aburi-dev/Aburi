@@ -51,6 +51,7 @@ export function reportScanIncidents(
   reportStrayPluginOptions(report, warn, said)
   reportUnrepresentable(report.unrepresentableFiles, sayIncident, warn)
   reportTreeReleaseFailures(report.treeReleaseFailures, sayIncident, warn)
+  reportClassifyFailures(report.classifyFailures, sayIncident, warn)
   reportUndeclaredVocab(report.undeclaredVocab, report.vocabDiscoveredPath, sayIncident, warn)
   reportParseErrors(report.parseErrorFiles, sayIncident, warn)
   reportConfigOutsideWorkspaceRoot(report, sayIncident)
@@ -137,6 +138,31 @@ function reportTreeReleaseFailures(
     const first = group[0]
     if (first === undefined) continue
     writeDetail(`    ${plugin} (${group.length}) — ${first.file}: ${first.detail}`)
+  }
+}
+
+function reportClassifyFailures(
+  failures: ScanReport["classifyFailures"],
+  sayIncident: SayIncident,
+  writeDetail: WarnFn,
+): void {
+  const said = {
+    classify: "effect-plugin throw(s) or non-object answer(s) were read as the plugin's null",
+    dropsCall: "effect-plugin dropsCall() throw(s) or non-boolean answer(s) were read as false",
+  } as const
+  for (const method of ["classify", "dropsCall"] as const) {
+    const ofMethod = failures.filter((failure) => failure.method === method)
+    if (ofMethod.length === 0) continue
+    sayIncident(
+      `${ofMethod.length} ${said[method]}, and the next plugin was asked. Each plugin's first is below.`,
+    )
+    for (const [plugin, group] of groupBy(ofMethod, (failure) => failure.plugin)) {
+      const first = group[0]
+      if (first === undefined) continue
+      writeDetail(
+        `    ${plugin} (${group.length}) — ${first.file}:${first.line} ${first.target}: ${first.message}`,
+      )
+    }
   }
 }
 

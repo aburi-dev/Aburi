@@ -6,7 +6,10 @@ import {
   type ImportedValue,
   type PackageReference,
   PLUGIN_SCHEMA_URL,
+  type PluginInputErrorCode,
 } from "@aburi/types"
+
+export type { PluginInputErrorCode }
 
 export type NonEmptySegments = readonly [string, ...string[]]
 
@@ -16,16 +19,6 @@ export interface PluginInputOrigin {
   /** Path of the source file the candidate came from. */
   readonly filePath: string
 }
-
-export type PluginInputErrorCode =
-  /** `CallCandidate.target` is empty or has an empty segment. */
-  | "unnormalized-callee"
-  /** `ImportEdge.source` is empty. */
-  | "unnormalized-import-source"
-  /** An `ImportEdge.symbols` entry has an empty half. */
-  | "unnormalized-import-binding"
-  /** `ImportEdge.namespaceBinding` is empty. */
-  | "unnormalized-namespace-binding"
 
 /** A language plugin's output that breaks the contract the guard's caller reads it under. */
 export class PluginInputError extends Error {
