@@ -25,6 +25,7 @@ import { silentLogger } from "../logger"
 import { enrichWithLsp, type ServerFactory, withHintUsage } from "../lsp"
 import { compareBy } from "../order"
 import { propagateEffects } from "../propagate"
+import type { ClassifyFailure } from "./classify-calls"
 import { componentImportEdges } from "./component-edges"
 import { discoverFiles, type SkippedFile, type UnrepresentableFile } from "./discover"
 import {
@@ -117,6 +118,8 @@ export interface ScanResult {
   unresolvedCalls: readonly UnresolvedCallDiagnostic[]
   extractionFailures: readonly ExtractionFailure[]
   treeReleaseFailures: readonly TreeReleaseFailure[]
+  /** Each effect plugin's throw, or answer that is no object, read as its `null`, in file order. */
+  classifyFailures: readonly ClassifyFailure[]
   undeclaredVocab: readonly UndeclaredVocabOccurrence[]
   unrepresentableFiles: readonly UnrepresentableFile[]
   lspWarnings: readonly string[]
@@ -265,6 +268,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     skipped,
     symbols: propagatedSymbols,
     timeoutEvents: extracted.timeoutEvents,
+    classifyFailures: extracted.classifyFailures,
     declinedCalls: extracted.declinedCalls,
     propagation: propagation.stats,
     lspEnrichment:
@@ -318,6 +322,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     unresolvedCalls: callGraph.diagnostics,
     extractionFailures: extracted.extractionFailures,
     treeReleaseFailures: extracted.treeReleaseFailures,
+    classifyFailures: extracted.classifyFailures,
     unrepresentableFiles: discovered.unrepresentableFiles,
     undeclaredVocab: extracted.undeclaredVocab,
     lspWarnings: enrichment.warnings,
