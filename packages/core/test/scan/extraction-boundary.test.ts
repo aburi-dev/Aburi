@@ -89,17 +89,6 @@ describe("a plugin throw withdraws its file and nothing else", () => {
         ],
       },
     ],
-    [
-      "an effect classifier",
-      {
-        effects: [
-          stubEffectsPlugin("effects-stub", (_call, ctx) => {
-            if (ctx.file.path === "bad.stub") throw new Error("effects refused")
-            return null
-          }),
-        ],
-      },
-    ],
   ])("%s", async (_thrower, overrides) => {
     const { result } = await run(overrides)
     expect(result.ir.symbols.map((s) => s.source.file)).toEqual(["a.stub", "c.stub"])

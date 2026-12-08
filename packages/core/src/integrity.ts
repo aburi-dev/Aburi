@@ -213,6 +213,9 @@ function checkUnicodeNormalization(ir: IR, out: IntegrityViolation[]): void {
   for (const [index, declined] of (ir.stats.declinedCalls ?? []).entries()) {
     reportUnnormalized(declined.target, `stats.declinedCalls[${index}]`, "target", out)
   }
+  for (const [index, failure] of (ir.stats.effectClassifyFailures ?? []).entries()) {
+    reportUnnormalized(failure.target, `stats.effectClassifyFailures[${index}]`, "target", out)
+  }
 }
 
 function reportUnnormalized(
