@@ -1,7 +1,7 @@
 import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { DEFAULT_OUTPUT_DIRNAME } from "@aburi/cli"
+import { CACHE_DIRNAME, DEFAULT_OUTPUT_DIRNAME } from "@aburi/cli"
 import { editFile, git, gitTestEnv, linkDirectory, useScratchWorkspace } from "@aburi/test-support"
 import { Client } from "@modelcontextprotocol/client"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv"
@@ -99,9 +99,22 @@ async function checked(client: Client, tool: string, answer: Answer): Promise<un
   )(answer.structured)
 }
 
-/** What the server's own directory holds besides the scans it keeps. */
+/** What the server's own directory holds besides the scans it keeps and the cache its runs share. */
 async function leftInServer(): Promise<string[]> {
-  return (await readdir(open?.aburi.directory ?? "")).filter((name) => !/^scan-\d+$/.test(name))
+  return (await readdir(open?.aburi.directory ?? "")).filter(
+    (name) => !/^scan-\d+$/.test(name) && name !== CACHE_DIRNAME,
+  )
+}
+
+/** What each scan of the call's runs said it took from the extraction cache, as [taken, files]. */
+function takenFromCache(answer: Answer): [number, number][] {
+  return answer.structured.runs.flatMap((run) =>
+    [
+      ...run.stderr.matchAll(
+        /^debug: scan: (\d+) of (\d+) files came from the extraction cache /gm,
+      ),
+    ].map((match): [number, number] => [Number(match[1]), Number(match[2])]),
+  )
 }
 
 async function worktrees(): Promise<string[]> {
@@ -310,6 +323,25 @@ describe("the aburi MCP server", () => {
     await expect(access(join(workspace.root, DEFAULT_OUTPUT_DIRNAME))).rejects.toThrow()
     expect(await git(["status", "--porcelain"], workspace.root)).toBe(` M ${SERVICE_PATH}\n`)
     expect(await worktrees()).toHaveLength(1)
+    expect(await leftInServer()).toEqual([])
+  })
+
+  it("shares one extraction cache among its runs, so a run takes each file an earlier one extracted", async () => {
+    await writeRepository(workspace)
+    const client = await connected({ ABURI_LOG_LEVEL: "debug" })
+
+    const first = await call(client, "scan")
+    const second = await call(client, "scan")
+    const diffed = await call(client, "diff", { refspec: "HEAD..HEAD" })
+    const files = takenFromCache(first)[0]?.[1] ?? 0
+
+    expect(files).toBeGreaterThan(0)
+    expect(takenFromCache(first)).toEqual([[0, files]])
+    expect(takenFromCache(second)).toEqual([[files, files]])
+    expect(takenFromCache(diffed)).toEqual([
+      [files, files],
+      [files, files],
+    ])
     expect(await leftInServer()).toEqual([])
   })
 
@@ -548,7 +580,7 @@ ${writes}
       const next = await call(client, "scan")
       const directory = open?.aburi.directory ?? ""
       expect(irOf(next)).toBe(join(directory, "scan-1", "aburi.ir.json"))
-      expect(await readdir(directory)).toEqual(["scan-1"])
+      expect((await readdir(directory)).sort()).toEqual([CACHE_DIRNAME, "scan-1"])
     }
   })
 

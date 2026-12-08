@@ -1,8 +1,9 @@
-import { mkdtempSync } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdirSync, mkdtempSync } from "node:fs"
+import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  CACHE_DIRNAME,
   COMPONENTS_DIRNAME,
   DIFF_JSON_FILENAME,
   DIFF_MD_FILENAME,
@@ -84,6 +85,8 @@ const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const
 
 export function createAburiServer(options: AburiServerOptions): AburiServer {
   const directory = mkdtempSync(join(tmpdir(), "aburi-mcp-"))
+  const cache = join(directory, CACHE_DIRNAME)
+  mkdirSync(cache)
   const env = options.env ?? process.env
   const warn = options.warn ?? ((line: string) => process.stderr.write(`aburi-mcp: ${line}\n`))
   const config = options.configPath === undefined ? [] : ["--config", options.configPath]
@@ -105,6 +108,15 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
       (error: unknown) => warn(`could not remove ${path}: ${messageOf(error)}`),
     )
 
+  // A run keeps its extraction cache in its output directory, so each one's is a link to the
+  // server's, and a run takes what an earlier one extracted. One the link fails for keeps its own.
+  const outputDirectory = async (name: string): Promise<string> => {
+    const output = join(directory, name)
+    await mkdir(output)
+    await symlink(cache, join(output, CACHE_DIRNAME), "junction").catch(() => {})
+    return output
+  }
+
   const run = async (argv: readonly string[], signal: AbortSignal): Promise<AburiRun> => {
     // Its temporary files, a diff's base worktree among them, go where the server finds what a
     // run killed before its own cleanup left.
@@ -124,7 +136,7 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     // Calls run one at a time, so no other scan takes this id first. A diff of two scans names
     // their IRs in its title, which then shows the ids the agent passed.
     const id = `scan-${scans.size + 1}`
-    const output = join(directory, id)
+    const output = await outputDirectory(id)
     const scanned = await run(["scan", "--output-dir", output, ...config], signal)
     const read = await componentsOf(scanned, output, signal)
     if (!("components" in read)) {
@@ -331,7 +343,7 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
             sides.push(`--${flag}`, join(scan.directory, IR_JSON_FILENAME))
           }
           diffs += 1
-          const output = join(directory, `diff-${diffs}`)
+          const output = await outputDirectory(`diff-${diffs}`)
           try {
             const diffed = await run(
               [
