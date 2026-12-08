@@ -1,3 +1,4 @@
+export type { CommandSearch } from "@aburi/core"
 export {
   CACHE_DIRNAME,
   COMPONENTS_DIRNAME,
@@ -11,7 +12,6 @@ export {
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "./artifact-paths"
-export type { CommandSearch } from "./command-search"
 export {
   classifyDiffError,
   type DiffOptions,

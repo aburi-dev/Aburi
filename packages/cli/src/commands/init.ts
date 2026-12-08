@@ -1,15 +1,19 @@
+import { statSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { extname, join, resolve } from "node:path"
 import {
+  type CommandSearch,
   CoreError,
+  commandSearchOf,
   detectComponents,
   detectJsPackageManagerTool,
   detectManagers,
+  findCommand,
+  serverCommandSearch,
   type UnnameableRoot,
   type UnresolvedDeclaration,
 } from "@aburi/core"
 import { CONFIG_SCHEMA_URL, type Config } from "@aburi/types"
-import { type CommandSearch, commandSearchOf, findCommand } from "../command-search"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import { pathKind } from "../fs-probe"
@@ -19,7 +23,7 @@ import {
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
   type LanguageServer,
-  PLUGIN_TO_LANGUAGE_SERVER,
+  languageServerOf,
 } from "../plugin-catalog"
 import { installedPackage } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
@@ -33,11 +37,17 @@ export interface InitOptions {
   output?: string
   force?: boolean
   withSuggestions?: boolean
-  /** Where a language server's command is looked for (default: this process's `PATH`). */
+  /**
+   * The directories past the workspace root's installed commands that a language server's command
+   * is looked for in (default: this process's `PATH`).
+   */
   commandSearch?: CommandSearch
 }
 
-/** A server the config's `lsp.servers` names, and whether a scan run here would find it. */
+/**
+ * A server the config's `lsp.servers` names, and whether `init` found its command among the
+ * workspace root's installed commands or on `PATH`, where a scan looks for it too.
+ */
 export interface DetectedLanguageServer {
   language: string
   command: string
@@ -56,11 +66,11 @@ export interface InitReport {
   suggestedPlugins: readonly string[]
   /** The command that installs `suggestedPlugins` at the workspace root, or `null` when it names none. */
   installCommand: string | null
-  /** The servers written under `lsp.servers`, which stays off whatever was found. */
+  /** The servers written under `lsp.servers`; `lsp.enabled` is written false whatever was found. */
   languageServers: readonly DetectedLanguageServer[]
   /**
-   * Under `withSuggestions`, the command that installs the servers that were not found, or `null`
-   * when every one was.
+   * Under `withSuggestions`, the command that installs the package of each server whose command was
+   * not found, or `null` when every one was.
    */
   languageServerInstallCommand: string | null
   unmappedLanguages: readonly string[]
@@ -118,20 +128,20 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     suggestions.length === 0
       ? null
       : await installCommand(workspaceRoot, suggestions, yarnWorkspace)
-  const servers = serversFor(languages)
-  const detectedServers = await detectServers(
+  const servers = serversFor(languages, workspaceRoot)
+  const detectedServers = detectServers(
     servers,
-    workspaceRoot,
-    options.commandSearch ?? commandSearchOf(process.env),
+    serverCommandSearch(workspaceRoot, options.commandSearch ?? commandSearchOf(process.env)),
   )
+  // A package that is installed but whose command was not found is named all the same: its
+  // install is what is missing the command.
   const serverPackages = options.withSuggestions
-    ? uninstalledPackages(
-        workspaceRoot,
-        servers.flatMap((server, index) =>
-          detectedServers[index]?.found === true ? [] : server.packages,
-        ),
-      )
+    ? [...new Set(detectedServers.flatMap((server) => (server.found ? [] : [server.package])))]
     : []
+  const serverCommand =
+    serverPackages.length === 0
+      ? null
+      : await installCommand(workspaceRoot, serverPackages, yarnWorkspace)
   const contents = renderConfig({
     languages,
     frameworks: pluginRefsFor(frameworkSet, FRAMEWORK_TO_PLUGIN),
@@ -160,11 +170,12 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     componentCount: components.length,
     suggestedPlugins: suggestions,
     installCommand: command,
-    languageServers: detectedServers,
-    languageServerInstallCommand:
-      serverPackages.length === 0
-        ? null
-        : await installCommand(workspaceRoot, serverPackages, yarnWorkspace),
+    languageServers: detectedServers.map(({ language, command, found }) => ({
+      language,
+      command,
+      found,
+    })),
+    languageServerInstallCommand: serverCommand,
     unmappedLanguages: unmappedIds(languageSet, LANGUAGE_TO_PLUGIN),
     unmappedFrameworks: unmappedIds(frameworkSet, FRAMEWORK_TO_PLUGIN),
     unresolvedDeclarations: managers.unresolved,
@@ -187,30 +198,35 @@ function pluginRefsFor(
   return [...out].sort()
 }
 
-function serversFor(languagePlugins: readonly string[]): LanguageServer[] {
+function serversFor(languagePlugins: readonly string[], workspaceRoot: string): LanguageServer[] {
+  const tsserver = shipsTsserver(workspaceRoot)
   return languagePlugins.flatMap((plugin) => {
-    const server = PLUGIN_TO_LANGUAGE_SERVER.get(plugin)
-    return server === undefined ? [] : [server]
+    const server = languageServerOf(plugin, tsserver)
+    return server === null ? [] : [server]
   })
 }
 
-/**
- * A scan run through the package manager, as a dev dependency's bin is, also finds the commands
- * the workspace root installs.
- */
-async function detectServers(
+/** Whether the TypeScript the workspace root resolves, as Node's walk up finds it, ships one. */
+function shipsTsserver(workspaceRoot: string): boolean {
+  const typescript = installedPackage("typescript", workspaceRoot)
+  if (typescript === null) return false
+  try {
+    return (
+      statSync(join(typescript, "lib", "tsserver.js"), { throwIfNoEntry: false })?.isFile() === true
+    )
+  } catch {
+    return false
+  }
+}
+
+function detectServers(
   servers: readonly LanguageServer[],
-  workspaceRoot: string,
   search: CommandSearch,
-): Promise<DetectedLanguageServer[]> {
-  const installed = join(workspaceRoot, "node_modules", ".bin")
-  return Promise.all(
-    servers.map(async ({ language, command }) => ({
-      language,
-      command,
-      found: (await findCommand(command, search, [installed])) !== null,
-    })),
-  )
+): (LanguageServer & { readonly found: boolean })[] {
+  return servers.map((server) => ({
+    ...server,
+    found: findCommand(server.command, search) !== null,
+  }))
 }
 
 function suggestPluginsFor(

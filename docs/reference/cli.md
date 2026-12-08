@@ -94,14 +94,16 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 
 Detects the workspace layout, languages, frameworks, and components, and writes
 a config file. The config names the language server for TypeScript under
-`lsp.servers`, off: `init` says whether it found `typescript-language-server`,
-and you turn LSP on with `"enabled": true` or `aburi scan --lsp`.
+`lsp.servers`, with `lsp.enabled` false: `typescript-language-server` beside a
+TypeScript before 7, and TypeScript's own `tsc --lsp --stdio` from 7 or with
+none installed. `init` says whether it found the command, and you turn LSP on
+with `"enabled": true` or `aburi scan --lsp`.
 
 | Flag | Effect |
 |---|---|
 | `--output <path>` | Write somewhere other than `./aburi.json`. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
 | `--force` | Overwrite an existing file. Without it, an existing file exits `2`. |
-| `--with-suggestions` | Name the plugin packages it wrote that your project has not installed, with the command that installs them for your package manager (`pnpm add -D -w …`, `npm install -D …`, …). An `aburi.jsonc` also gets the command as a comment; an `aburi.json` stays plain JSON. When the language server the config names was not found, `lsp install:` gives the command that installs it too. |
+| `--with-suggestions` | Name the plugin packages it wrote that your project has not installed, with the command that installs them for your package manager (`pnpm add -D -w …`, `npm install -D …`, …). An `aburi.jsonc` also gets the command as a comment; an `aburi.json` stays plain JSON. When the language server the config names was not found, `lsp install:` gives the command that installs its package too. |
 | `--no-respect-gitignore` | Include git-ignored files when taking the language census, and git-ignored `project.json` files when finding nx projects. A git-ignored directory Aburi may not list then stops `init`. |
 
 ```bash

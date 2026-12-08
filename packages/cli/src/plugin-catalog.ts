@@ -11,21 +11,34 @@ export interface LanguageServer {
   readonly language: string
   readonly command: string
   readonly args: readonly string[]
-  /** What installs the command, the language's own compiler included where the server needs it. */
-  readonly packages: readonly string[]
+  /** The package that installs the command. */
+  readonly package: string
 }
 
-export const PLUGIN_TO_LANGUAGE_SERVER: ReadonlyMap<string, LanguageServer> = new Map([
-  [
-    "lang-typescript",
-    {
-      language: "ts",
-      command: "typescript-language-server",
-      args: ["--stdio"],
-      packages: ["typescript-language-server", "typescript"],
-    },
-  ],
-])
+const TYPESCRIPT_LANGUAGE_SERVER: LanguageServer = {
+  language: "ts",
+  command: "typescript-language-server",
+  args: ["--stdio"],
+  package: "typescript-language-server",
+}
+
+const TYPESCRIPT_NATIVE_SERVER: LanguageServer = {
+  language: "ts",
+  command: "tsc",
+  args: ["--lsp", "--stdio"],
+  package: "typescript",
+}
+
+/**
+ * The server `aburi init` writes for a language plugin, `null` for one with none, given whether the
+ * workspace holds a TypeScript that ships `lib/tsserver.js`: typescript-language-server drives one,
+ * and TypeScript 7, which ships none and is what a workspace without one installs, serves the
+ * protocol itself.
+ */
+export function languageServerOf(plugin: string, shipsTsserver: boolean): LanguageServer | null {
+  if (plugin !== "lang-typescript") return null
+  return shipsTsserver ? TYPESCRIPT_LANGUAGE_SERVER : TYPESCRIPT_NATIVE_SERVER
+}
 
 export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["nestjs", "framework-nestjs"],

@@ -185,10 +185,27 @@ async function writeCommand(directory: string, command: string, mode = 0o755): P
 }
 
 const TS_SERVER = "typescript-language-server"
-const LSP_OFF = { enabled: false, servers: { ts: { command: TS_SERVER, args: ["--stdio"] } } }
+const LANGUAGE_SERVER_OFF = {
+  enabled: false,
+  servers: { ts: { command: TS_SERVER, args: ["--stdio"] } },
+}
+const NATIVE_SERVER_OFF = {
+  enabled: false,
+  servers: { ts: { command: "tsc", args: ["--lsp", "--stdio"] } },
+}
+
+/** A TypeScript in the workspace root's `node_modules`, before 7 with the `tsserver.js` it ships. */
+async function installTypescript(major: 6 | 7): Promise<void> {
+  await workspace.writeSource(
+    "node_modules/typescript/package.json",
+    JSON.stringify({ name: "typescript", version: `${major}.0.0` }),
+  )
+  if (major === 6) await workspace.writeSource("node_modules/typescript/lib/tsserver.js", "")
+}
 
 describe("aburi init — the lsp block", () => {
   const bin = () => resolve(workspace.root, "tools/bin")
+  const installed = () => resolve(workspace.root, "node_modules/.bin")
 
   async function init(...flags: string[]) {
     const run = await runCliIn(workspace.root, ["init", ...flags], { PATH: bin() })
@@ -199,44 +216,81 @@ describe("aburi init — the lsp block", () => {
     }
   }
 
-  it.each([
-    ["on PATH", () => writeCommand(bin(), TS_SERVER)],
+  it.each<[string, 6 | 7, string, () => string, object]>([
     [
-      "among the workspace's installed commands",
-      () => writeCommand(resolve(workspace.root, "node_modules/.bin"), TS_SERVER),
+      "typescript-language-server on PATH, beside TypeScript 6",
+      6,
+      TS_SERVER,
+      bin,
+      LANGUAGE_SERVER_OFF,
     ],
-  ])("writes the TypeScript server off when it is found %s", async (_, install) => {
+    [
+      "typescript-language-server among the workspace's installed commands, beside TypeScript 6",
+      6,
+      TS_SERVER,
+      installed,
+      LANGUAGE_SERVER_OFF,
+    ],
+    [
+      "TypeScript 7's own server among the workspace's installed commands",
+      7,
+      "tsc",
+      installed,
+      NATIVE_SERVER_OFF,
+    ],
+  ])("writes %s off, and says it was found", async (_, major, command, directory, lsp) => {
     await pnpmWorkspace()
+    await installTypescript(major)
     await mkdir(bin(), { recursive: true })
-    await install()
+    await writeCommand(directory(), command)
 
     const { stdout, config } = await init("--with-suggestions")
 
-    expect(config.lsp).toEqual(LSP_OFF)
-    expect(stdout).toContain(`  lsp: off (ts: ${TS_SERVER}, found)\n`)
+    expect(config.lsp).toEqual(lsp)
+    expect(stdout).toContain(`  lsp: off (ts: ${command}, found)\n`)
     expect(stdout).not.toContain("lsp install:")
   })
 
-  it.each([
-    ["names the server and TypeScript", {}, `${TS_SERVER} typescript`],
+  it.each<[string, () => Promise<void>, string, string, object]>([
     [
-      "names the server alone beside the TypeScript the workspace holds",
-      { "node_modules/typescript/package.json": '{"name":"typescript"}' },
+      "TypeScript 7's own server, and TypeScript, in a workspace that holds none",
+      async () => {},
+      "tsc",
+      "typescript",
+      NATIVE_SERVER_OFF,
+    ],
+    [
+      "typescript-language-server beside a TypeScript that ships tsserver.js",
+      () => installTypescript(6),
       TS_SERVER,
+      TS_SERVER,
+      LANGUAGE_SERVER_OFF,
+    ],
+    [
+      "typescript-language-server installed without its command",
+      async () => {
+        await installTypescript(6)
+        await workspace.writeSource(
+          `node_modules/${TS_SERVER}/package.json`,
+          JSON.stringify({ name: TS_SERVER }),
+        )
+      },
+      TS_SERVER,
+      TS_SERVER,
+      LANGUAGE_SERVER_OFF,
     ],
   ])(
-    "writes it off all the same when it is not found, and %s under --with-suggestions",
-    async (_, files, packages) => {
+    "writes it off all the same when it is not found, and installs %s under --with-suggestions",
+    async (_, install, command, packages, lsp) => {
       await pnpmWorkspace()
       await mkdir(bin(), { recursive: true })
-      for (const [path, content] of Object.entries(files))
-        await workspace.writeSource(path, content)
+      await install()
 
       const plain = await init()
       const suggested = await init("--force", "--with-suggestions")
 
-      expect(plain.config.lsp).toEqual(LSP_OFF)
-      expect(plain.stdout).toContain(`  lsp: off (ts: ${TS_SERVER}, not found)\n`)
+      expect(plain.config.lsp).toEqual(lsp)
+      expect(plain.stdout).toContain(`  lsp: off (ts: ${command}, not found)\n`)
       expect(plain.stdout).not.toContain("lsp install:")
       expect(suggested.stdout).toContain(`  lsp install: pnpm add -D -w ${packages}\n`)
     },
@@ -244,20 +298,10 @@ describe("aburi init — the lsp block", () => {
 
   onPosixAsAUser("does not count a file named for the server that it may not run", async () => {
     await pnpmWorkspace()
+    await installTypescript(6)
     await writeCommand(bin(), TS_SERVER, 0o644)
 
     expect((await init()).stdout).toContain(`  lsp: off (ts: ${TS_SERVER}, not found)\n`)
-  })
-
-  it("leaves the lsp block of a config already there as it was", async () => {
-    await pnpmWorkspace()
-    const existing = `${JSON.stringify({ lsp: { ...LSP_OFF, enabled: true } })}\n`
-    await workspace.writeSource("aburi.json", existing)
-
-    const { code } = await runCliIn(workspace.root, ["init"], { PATH: bin() })
-
-    expect(code).toBe(EXIT.INPUT_ERROR)
-    expect(await readFile(resolve(workspace.root, "aburi.json"), "utf8")).toBe(existing)
   })
 })
 

@@ -1,3 +1,4 @@
+import { commandSearchOf } from "@aburi/core"
 import { SYMBOL_CHANGE_STATUSES } from "@aburi/types"
 import { Command } from "commander"
 import {
@@ -14,7 +15,6 @@ import {
   parsePath,
   refuseRepeatedValues,
 } from "./cli-options"
-import { commandSearchOf } from "./command-search"
 import { runDiff } from "./commands/diff"
 import { type CoverageDoubt, runExplain } from "./commands/explain"
 import { runInit } from "./commands/init"
