@@ -481,6 +481,31 @@ describe("reportScanIncidents — the other incidents", () => {
     ])
   })
 
+  it("groups an effect plugin's throws by plugin, naming each one's first, after the tree leaks", () => {
+    const failure = (plugin: string, file: string, line: number, message: string) => ({
+      plugin,
+      file,
+      symbolId: `ts:${file}#run`,
+      target: "db.query",
+      line,
+      cause: "threw" as const,
+      message,
+    })
+    const lines = incidentLinesFrom({
+      treeReleaseFailures: [{ plugin: "lang-stub", file: "a.ts", detail: "gone" }],
+      classifyFailures: [
+        failure("effects-buggy", "src/a.ts", 3, "cannot read 'segments'"),
+        failure("effects-buggy", "src/b.ts", 7, "cannot read 'segments'"),
+        failure("effects-flaky", "src/b.ts", 9, "null"),
+      ],
+    })
+    expect(lines.slice(2)).toEqual([
+      "⚠ 3 effect-plugin throw(s) or non-object answer(s) were read as the plugin's null, and the next plugin was asked. Each plugin's first is below.",
+      "    effects-buggy (2) — src/a.ts:3 db.query: cannot read 'segments'",
+      "    effects-flaky (1) — src/b.ts:9 db.query: null",
+    ])
+  })
+
   it("names the framework ids a plugin-named frameworks value stands for, ahead of the tree leaks", () => {
     const lines = incidentLinesFrom(
       {

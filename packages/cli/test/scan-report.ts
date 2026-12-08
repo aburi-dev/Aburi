@@ -30,6 +30,7 @@ export function scanReportWith(overrides: Partial<ScanReport>): ScanReport {
     unresolvedDeclarations: [],
     unnameableRoots: [],
     treeReleaseFailures: [],
+    classifyFailures: [],
     fellBackToSingleComponent: false,
     pluginNamedFrameworks: [],
     unmatchedFrameworks: [],

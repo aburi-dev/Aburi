@@ -225,6 +225,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     ),
     extractionFailures: scanResult.extractionFailures.map((failure) => ({ ...failure })),
     treeReleaseFailures: scanResult.treeReleaseFailures.map((failure) => ({ ...failure })),
+    classifyFailures: scanResult.classifyFailures.map((failure) => ({ ...failure })),
     lspEnrichment: scanResult.ir.stats.lspEnrichment,
     lspWarnings: [...scanResult.lspWarnings],
     unreadLanguages: scanResult.unreadLanguages,
