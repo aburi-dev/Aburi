@@ -156,6 +156,18 @@ function warnOnRecordedFaults(irs: Record<DiffSide, IR>, warn: WarnFn): void {
         `The scan that wrote it exited 3; this diff does not, because the fault was reported where it happened.`,
     )
   }
+  for (const side of SIDES) {
+    const failures = irs[side].stats.effectClassifyFailures ?? []
+    if (failures.length === 0) continue
+    const said = failures.map(
+      (failure) =>
+        `${failure.plugin} on ${failure.target} in ${failure.symbolId}, line ${failure.line}`,
+    )
+    warn(
+      `⚠ ${side} IR records ${failures.length} effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: ${joinCapped(said)}. ` +
+        `An effect such a plugin would have found can be missing from this diff.`,
+    )
+  }
 }
 
 function warnOnUnenumerableLosses(ir: IR, side: DiffSide, warn: WarnFn): void {

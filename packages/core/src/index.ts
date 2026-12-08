@@ -121,6 +121,7 @@ export {
   buildComponentAttribution,
   type ComponentAttribution,
 } from "./scan/attribute"
+export type { ClassifyFailure } from "./scan/classify-calls"
 export { isRuledOut, recordedFrameworks } from "./scan/classify-symbol"
 export {
   type CollidingFile,
