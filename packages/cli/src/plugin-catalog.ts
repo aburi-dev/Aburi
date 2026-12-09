@@ -71,6 +71,11 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["@nestjs/typeorm", "effects-typeorm"],
   ["bullmq", "effects-bullmq"],
   ["@taskforcesh/bullmq-pro", "effects-bullmq"],
+  ["ioredis", "effects-redis"],
+  ["iovalkey", "effects-redis"],
+  ["redis", "effects-redis"],
+  ["@redis/client", "effects-redis"],
+  ["@upstash/redis", "effects-redis"],
 ])
 
 export function pluginForDetectorId(

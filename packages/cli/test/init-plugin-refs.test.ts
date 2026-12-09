@@ -5,6 +5,7 @@ import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_EXPORTS } from "@aburi/effects-fetch"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
 import { PRISMA_CLIENT_MODULES_LIST } from "@aburi/effects-prisma"
+import { REDIS_MODULES_LIST } from "@aburi/effects-redis"
 import { TRPC_CLIENT_MODULES_LIST } from "@aburi/effects-trpc"
 import { TYPEORM_MODULES_LIST } from "@aburi/effects-typeorm"
 import { useScratchWorkspace } from "@aburi/test-support"
@@ -84,6 +85,11 @@ describe("aburi init — the plugins it writes", () => {
     ["@nestjs/typeorm", "effects-typeorm"],
     ["bullmq", "effects-bullmq"],
     ["@taskforcesh/bullmq-pro", "effects-bullmq"],
+    ["ioredis", "effects-redis"],
+    ["iovalkey", "effects-redis"],
+    ["redis", "effects-redis"],
+    ["@redis/client", "effects-redis"],
+    ["@upstash/redis", "effects-redis"],
   ])("writes the effects plugin for a dependency on %s, %s", async (dependency, plugin) => {
     const { report, config } = await initWithDependencies({ [dependency]: "^1.0.0" })
 
@@ -192,6 +198,7 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
     ["effects-axios", AXIOS_MODULES_LIST],
     ["effects-typeorm", TYPEORM_MODULES_LIST],
     ["effects-bullmq", BULLMQ_MODULES_LIST],
+    ["effects-redis", REDIS_MODULES_LIST],
   ])("hold every package %s's import gate opens on", (plugin, modules) => {
     expect(modules.map((name) => [name, DEPENDENCY_TO_EFFECTS_PLUGIN.get(name)])).toEqual(
       modules.map((name) => [name, plugin]),

@@ -53,6 +53,9 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "AuditRepository.history: db.read `this.db.select` (L18) [effects-drizzle] high effects-plugin:drizzle:read",
       "AuditRepository.record: db.write `this.db.insert` (L14) [effects-drizzle] high effects-plugin:drizzle:write",
       "expiredEntries: db.read `gateway.select` (L6) [effects-drizzle] medium effects-plugin:drizzle:read",
+      "CartCache.add: x-redis:write `redis.hincrby` (L11) [effects-redis] high effects-plugin:redis:hincrby:cart:*",
+      "CartCache.add: event.publish `redis.publish` (L12) [effects-redis] high effects-plugin:redis:publish:cart.updated",
+      "CartCache.lines: x-redis:read `redis.hgetall` (L7) [effects-redis] high effects-plugin:redis:hgetall:cart:*",
       "InventoryService.available: db.read `this.items.findOneBy` (L14) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.lowStock: db.read `query.getMany` (L25) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.reserve: db.transaction `this.dataSource.transaction` (L18) [effects-typeorm] high effects-plugin:typeorm:tx",
@@ -123,6 +126,11 @@ describe("aburi diff — one edited call per effects plugin", () => {
       'this.receipts.addBulk([{ name: "receipt", data: { orderId, email } }])',
     )
     await rewrite(
+      "src/cart/cart.cache.ts",
+      `redis.hincrby(\`cart:\${cartId}\`, sku, quantity)`,
+      `redis.hset(\`cart:\${cartId}\`, sku, quantity)`,
+    )
+    await rewrite(
       "src/audit/audit.retention.ts",
       "gateway.select().from(auditLog)",
       "gateway.delete(auditLog)",
@@ -144,6 +152,10 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "AuditRepository.forget": [
         "- db.write this.db.delete  base L22 [effects-drizzle]",
         "+ db.write this.db.update  L22 [effects-drizzle]",
+      ],
+      "CartCache.add": [
+        "- x-redis:write redis.hincrby  base L11 [effects-redis]",
+        "+ x-redis:write redis.hset  L11 [effects-redis]",
       ],
       "InventoryService.available": [
         "- db.read this.items.findOneBy  base L14 [effects-typeorm]",

@@ -585,6 +585,7 @@ classifies, to the first-party plugin for it (§13).
 | `drizzle-orm` | `effects-drizzle` |
 | `typeorm`, `@nestjs/typeorm` | `effects-typeorm` |
 | `bullmq`, `@taskforcesh/bullmq-pro` | `effects-bullmq` |
+| `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis` | `effects-redis` |
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |
 | `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query` | `effects-trpc` |
 | `axios`, `@nestjs/axios` | `effects-axios` |
