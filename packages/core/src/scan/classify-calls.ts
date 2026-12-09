@@ -11,6 +11,7 @@ import type {
   EffectDecline,
   EffectPlugin,
   ImportEdge,
+  ImportedValue,
   LanguageId,
   OpaqueAstNode,
   OwnerDecorator,
@@ -56,6 +57,8 @@ export interface ClassifyCallsInput {
   memberCalls?: ReadonlySet<CallCandidate>
   /** Calls of a member a workspace class inherits from a package's class, with that class. */
   inherited?: ReadonlyMap<CallCandidate, PackageReference>
+  /** Calls whose receiver is declared with a variable the file declares, with what it holds. */
+  receiverTypeValues?: ReadonlyMap<CallCandidate, ImportedValue>
   dropCFilter: DropCFilter
   timeoutEvents: ClassifyTimeoutEvent[]
   classifyFailures: ClassifyFailure[]
@@ -79,15 +82,20 @@ export interface ClassifyFailure {
   message: string
 }
 
-// The scan's to write, so a language plugin's own is dropped.
-function withInheritance(
+// The scan's to write, so a language plugin's own are dropped.
+function withScanFields(
   call: CallCandidate,
   inheritedFrom: PackageReference | undefined,
+  receiverTypeValue: ImportedValue | undefined,
 ): CallCandidate {
-  if (inheritedFrom !== undefined) return { ...call, inheritedFrom }
-  if (!("inheritedFrom" in call)) return call
-  const { inheritedFrom: _written, ...rest } = call
-  return rest
+  const unwritten = !("inheritedFrom" in call) && !("receiverTypeValue" in call)
+  if (unwritten && inheritedFrom === undefined && receiverTypeValue === undefined) return call
+  const { inheritedFrom: _inherited, receiverTypeValue: _value, ...written } = call
+  return {
+    ...written,
+    ...(inheritedFrom === undefined ? {} : { inheritedFrom }),
+    ...(receiverTypeValue === undefined ? {} : { receiverTypeValue }),
+  }
 }
 
 function ownerDecorator(decorator: Decorator): OwnerDecorator {
@@ -178,7 +186,11 @@ export function classifyCalls(input: ClassifyCallsInput): {
   }
 
   for (const produced of input.calls) {
-    const call = withInheritance(normalizeCallStrings(produced), input.inherited?.get(produced))
+    const call = withScanFields(
+      normalizeCallStrings(produced),
+      input.inherited?.get(produced),
+      input.receiverTypeValues?.get(produced),
+    )
     const kept = input.dropCFilter.keeps(call)
     if (!kept && input.dropCFilter.prefixDrops(call)) continue
 
