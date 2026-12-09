@@ -96,7 +96,7 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 |---|---|
 | `--output <path>` | Output destination (default: `./aburi.json`) |
 | `--force` | Overwrite an existing file |
-| `--with-suggestions` | Name the plugins written for the detected languages, frameworks and effect libraries that the workspace has not installed, with the command that installs them (§4.6) |
+| `--with-suggestions` | Name the plugins written for the detected languages, frameworks and effect libraries that the workspace has not installed, with the command that installs them; and the command that installs a language server the `lsp` block names that was not found (§4.6) |
 | `--respect-gitignore` / `--no-respect-gitignore` | Whether the language census and the nx detector's search for `project.json` honour `.gitignore` (default: honour), as `config.respectGitignore` decides for `aburi scan`: whether a git-ignored file counts, a git-ignored `project.json` is a project, and a git-ignored directory either search cannot list may go unread. No config exists yet to override, so this is also the only way past a `.gitignore` that cannot be read |
 
 ### 4.3 Behavior
@@ -132,11 +132,21 @@ aburi init [--output <path>] [--force] [--with-suggestions]
   frameworks: nestjs
   effects: effects-prisma
   components: 3
+  lsp: off (ts: typescript-language-server, not found)
   suggested: @aburi/framework-nestjs, @aburi/effects-prisma
   install: pnpm add -D -w @aburi/framework-nestjs @aburi/effects-prisma
+  lsp install: pnpm add -D -w typescript-language-server
 ```
 
-The `suggested:` and `install:` lines appear under `--with-suggestions` when it names anything. Warnings go to
+The `lsp:` line names each server the config's `lsp` block names, and whether `init` found its
+command where a scan looks for it ([`lsp-enrichment.md`](./lsp-enrichment.md) §12.2, §12.4);
+the block is written with `enabled: false` either way. For TypeScript the server is
+typescript-language-server beside a TypeScript that ships `lib/tsserver.js`, and TypeScript 7's
+own `tsc --lsp --stdio` otherwise. The `suggested:` and `install:` lines appear under
+`--with-suggestions` when it names anything, and `lsp install:` when a server's command was not
+found: it installs the server's package (`typescript-language-server`, or `typescript` for `tsc`),
+even one that is installed without its command, with the package manager command of the table
+below. Warnings go to
 stderr: a `--force` that replaced a file (`⚠ Overwrote /repo/aburi.json; the config that was there
 is gone.`), and a detected language or framework no first-party plugin covers.
 
@@ -1957,6 +1967,7 @@ a command's option, not a global one (§3).
 | CL96 | `aburi scan --no-cache`, `aburi diff main~1..main --no-cache` and `aburi explain <id> --no-cache`, with no cache, and with one an earlier scan kept | No `cache/` made under the output directory, and one that was there left as it was (§14.3) |
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
+| CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
 
 ## 18. Design Decisions
 

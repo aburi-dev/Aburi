@@ -1,3 +1,4 @@
+export type { CommandSearch } from "@aburi/core"
 export {
   CACHE_DIRNAME,
   COMPONENTS_DIRNAME,
@@ -25,6 +26,7 @@ export {
   runExplain,
 } from "./commands/explain"
 export {
+  type DetectedLanguageServer,
   type InitOptions,
   type InitReport,
   runInit,
