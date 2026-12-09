@@ -117,6 +117,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...(receiverCall === null ? {} : { receiverCall }),
+    ...chainedCallsOf(parts.start),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
   }
@@ -132,6 +133,50 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
   }
   const call = receiver?.type === "identifier" ? initializingCall(receiver) : null
   return call === null ? null : callSiteOf(call)
+}
+
+// The members called on what `call` gives back, down the chain it starts, read through the
+// parentheses, assertions and non-null assertions that name no other value.
+function chainedCallsOf(call: Node): { chainedCalls?: string[] } {
+  const members: string[] = []
+  let result = call
+  for (;;) {
+    const read = outermostOf(result)
+    const member = read.parent
+    if (member?.type !== "member_expression") break
+    if (member.childForFieldName("object")?.id !== read.id) break
+    const property = member.childForFieldName("property")
+    const called = outermostOf(member)
+    const next = called.parent
+    if (property === null || next?.type !== "call_expression") break
+    if (calledFunction(next)?.id !== called.id) break
+    members.push(property.text)
+    result = next
+  }
+  return members.length === 0 ? {} : { chainedCalls: members }
+}
+
+const VALUE_WRAPPERS: ReadonlySet<string> = new Set([
+  "parenthesized_expression",
+  "non_null_expression",
+  "as_expression",
+  "satisfies_expression",
+  "type_assertion",
+])
+
+// The wrapper furthest out that holds `node` as the value it wraps.
+function outermostOf(node: Node): Node {
+  let at = node
+  let parent = at.parent
+  while (
+    parent !== null &&
+    VALUE_WRAPPERS.has(parent.type) &&
+    wrappedExpression(parent)?.id === at.id
+  ) {
+    at = parent
+    parent = at.parent
+  }
+  return at
 }
 
 // CommonJS hands each module its own `module` and `exports`, and `require(…)` gives back another

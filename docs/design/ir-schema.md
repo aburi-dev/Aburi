@@ -51,7 +51,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | Field | Type admits `null` | Class | Writer rule |
 |---|---|---|---|
 | `generatedAt` | no | B | reserved for the producer's clock; **no writer emits it today**, so the key is always absent. `--no-timestamp` (implied by `CI`) drops the clock from `aburi-vocab-discovered.json` (`discoveredAt`) and from the Markdown projection's "Generated" line, which has none to drop while this key is absent |
-| `stats.effectClassifyTimeouts` | no | B | omitted when no classification overran its budget |
+| `stats.effectClassifyTimeouts` | no | B | omitted when no `classify()` or `dropsCall()` call overran its budget |
 | `stats.effectClassifyFailures` | no | B | omitted when no effect plugin threw on a call or answered one with no object |
 | `stats.declinedCalls` | no | B | omitted when no call an effect plugin declined stayed in `calls[]` |
 | `stats.lspEnrichment` | no | B | omitted when the LSP pass did not run, which is when `lsp.enabled` is not `true` |

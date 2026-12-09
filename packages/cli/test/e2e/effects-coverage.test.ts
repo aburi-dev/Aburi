@@ -33,11 +33,32 @@ function effectRows(report: string): Record<string, string[]> {
   return rows
 }
 
+/** Every line of a Symbol's diff block, its label's padding read as one space. */
+function blockOf(report: string, name: string): string[] {
+  const rows: string[] = []
+  let inside = false
+  for (const line of report.split("\n")) {
+    const heading = /^### `(.+?)`/.exec(line)?.[1]
+    if (heading !== undefined || line.startsWith("## ")) inside = heading === name
+    else if (inside && /^[-+] /.test(line)) rows.push(line.replace(/^([-+]) (\S+) +/, "$1 $2 "))
+  }
+  return rows
+}
+
+/** The calls each Symbol of the files under `folder` keeps, by its name. */
+function keptCalls(ir: IR, folder: string): Record<string, string[]> {
+  return Object.fromEntries(
+    ir.symbols
+      .filter((symbol) => symbol.id.startsWith(`ts:${folder}`))
+      .map((symbol) => [symbol.name, symbol.calls.map((call) => call.target)]),
+  )
+}
+
 const rewrite = (file: string, from: string, to: string) =>
   editFile(resolve(fixture.root, file), from, to)
 
 describe("aburi scan — a project that calls into every shipped effects plugin", () => {
-  it("attributes each call to the plugin that models it, with its evidence", async () => {
+  it("attributes each call to the plugin that models it, with its evidence, and drops each call into a logger or a tracer", async () => {
     const log = recordingLogger()
     const report = await runScan({
       cwd: fixture.root,
@@ -46,13 +67,25 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       incidents: { warn: log.warn },
     })
 
+    const ir = await readIR(report.irPath ?? "")
     expect(report.exitCode).toBe(EXIT.SUCCESS)
     expect(log.warnings).toEqual([])
-    expect(attributed(await readIR(report.irPath ?? ""))).toEqual([
+    expect(keptCalls(ir, "src/telemetry/")).toEqual({
+      CheckoutReporter: ["Set"],
+      "CheckoutReporter.report": ["this.reported.add"],
+      auditLog: [],
+      checkouts: [],
+      logger: [],
+      tracer: [],
+    })
+    expect(attributed(ir)).toEqual([
       "AuditRepository.forget: db.write `this.db.delete` (L22) [effects-drizzle] high effects-plugin:drizzle:write",
       "AuditRepository.history: db.read `this.db.select` (L18) [effects-drizzle] high effects-plugin:drizzle:read",
       "AuditRepository.record: db.write `this.db.insert` (L14) [effects-drizzle] high effects-plugin:drizzle:write",
       "expiredEntries: db.read `gateway.select` (L6) [effects-drizzle] medium effects-plugin:drizzle:read",
+      "CartCache.add: x-redis:write `redis.hincrby` (L11) [effects-redis] high effects-plugin:redis:hincrby:cart:*",
+      "CartCache.add: event.publish `redis.publish` (L12) [effects-redis] high effects-plugin:redis:publish:cart.updated",
+      "CartCache.lines: x-redis:read `redis.hgetall` (L7) [effects-redis] high effects-plugin:redis:hgetall:cart:*",
       "InventoryService.available: db.read `this.items.findOneBy` (L14) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.lowStock: db.read `query.getMany` (L25) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.reserve: db.transaction `this.dataSource.transaction` (L18) [effects-typeorm] high effects-plugin:typeorm:tx",
@@ -75,6 +108,10 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "PaymentsClient.charge: network.rpc `client.payments.charge.mutate` (L12) [effects-trpc] high effects-plugin:trpc:mutation:payments.charge",
       "PaymentsClient.refund: network.rpc `client.payments.refund.mutate` (L16) [effects-trpc] high effects-plugin:trpc:mutation:payments.refund",
       "PaymentsClient.status: network.rpc `client.payments.status.query` (L20) [effects-trpc] high effects-plugin:trpc:query:payments.status",
+      "ReviewsService.forOrder: db.read `this.reviews.find` (L19) [effects-mongoose] high effects-plugin:mongoose:read",
+      "ReviewsService.post: db.write `review.save` (L15) [effects-mongoose] medium effects-plugin:mongoose:write",
+      "ReviewsService.retract: db.transaction `this.connection.transaction` (L23) [effects-mongoose] high effects-plugin:mongoose:tx",
+      "ReviewsService.retract: db.write `this.reviews.deleteMany` (L24) [effects-mongoose] high effects-plugin:mongoose:write",
       "ShippingClient.quote: network.http `this.http.post` (L11) [effects-axios] high effects-plugin:axios:POST:https://rates.example.com/quotes",
       "ShippingClient.track: network.http `carrier.get` (L15) [effects-axios] high effects-plugin:axios:GET:/shipments/*",
     ])
@@ -82,7 +119,7 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
 })
 
 describe("aburi diff — one edited call per effects plugin", () => {
-  it("reports each effect the edit added or removed, on the Symbol that makes the call", async () => {
+  it("reports each effect the edit added or removed, on the Symbol that makes the call, with no line for its logging and tracing", async () => {
     await initRepository(fixture.root)
     await commitAll(fixture.root, "base")
     await git(["checkout", "-q", "-b", "edit"], fixture.root)
@@ -118,14 +155,36 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "this.items.exists({ where: { sku } })",
     )
     await rewrite(
+      "src/reviews/reviews.service.ts",
+      "this.reviews.deleteMany({ orderId })",
+      "this.reviews.updateMany({ orderId }, { stars: 0 })",
+    )
+    await rewrite(
       "src/notifications/receipt-mailer.ts",
       'this.receipts.add("receipt", { orderId, email }, { attempts: 3 })',
       'this.receipts.addBulk([{ name: "receipt", data: { orderId, email } }])',
     )
     await rewrite(
+      "src/cart/cart.cache.ts",
+      `redis.hincrby(\`cart:\${cartId}\`, sku, quantity)`,
+      `redis.hset(\`cart:\${cartId}\`, sku, quantity)`,
+    )
+    await rewrite(
       "src/audit/audit.retention.ts",
       "gateway.select().from(auditLog)",
       "gateway.delete(auditLog)",
+    )
+    await rewrite(
+      "src/telemetry/checkout.reporter.ts",
+      'span.setAttribute("order.id", orderId)',
+      'span.setAttributes({ "order.id": orderId, "order.total": total })',
+    )
+    await rewrite("src/telemetry/checkout.reporter.ts", "}).info({ total }", "}).warn({ total }")
+    await rewrite("src/telemetry/checkout.reporter.ts", "auditLog.info(", "auditLog.warn(")
+    await rewrite(
+      "src/telemetry/checkout.reporter.ts",
+      "      this.reported.add(orderId)\n",
+      "      if (total > 0) this.reported.add(orderId)\n",
     )
     await commitAll(fixture.root, "edit")
 
@@ -140,10 +199,15 @@ describe("aburi diff — one edited call per effects plugin", () => {
     expect(report.exitCode).toBe(EXIT.SUCCESS)
     expect(report.faultedScans).toEqual([])
     expect(log.warnings).toEqual([])
-    expect(effectRows(await readFile(report.diffMdPath ?? "", "utf8"))).toEqual({
+    const diffMd = await readFile(report.diffMdPath ?? "", "utf8")
+    expect(effectRows(diffMd)).toEqual({
       "AuditRepository.forget": [
         "- db.write this.db.delete  base L22 [effects-drizzle]",
         "+ db.write this.db.update  L22 [effects-drizzle]",
+      ],
+      "CartCache.add": [
+        "- x-redis:write redis.hincrby  base L11 [effects-redis]",
+        "+ x-redis:write redis.hset  L11 [effects-redis]",
       ],
       "InventoryService.available": [
         "- db.read this.items.findOneBy  base L14 [effects-typeorm]",
@@ -166,6 +230,10 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "- queue.publish this.receipts.add  base L10 [effects-bullmq]",
         "+ queue.publish this.receipts.addBulk  L10 [effects-bullmq]",
       ],
+      "ReviewsService.retract": [
+        "- db.write this.reviews.deleteMany  base L24 [effects-mongoose]",
+        "+ db.write this.reviews.updateMany  L24 [effects-mongoose]",
+      ],
       "ShippingClient.track": [
         "- network.http carrier.get  base L15 [effects-axios]",
         "+ network.http carrier.delete  L15 [effects-axios]",
@@ -175,5 +243,6 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ db.write gateway.delete  L6 [effects-drizzle] ⚠ medium",
       ],
     })
+    expect(blockOf(diffMd, "CheckoutReporter.report")).toEqual(["+ branch total > 0  L14"])
   })
 })

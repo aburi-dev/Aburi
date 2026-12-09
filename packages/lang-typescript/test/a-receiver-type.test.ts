@@ -895,3 +895,65 @@ describe("a call through what another call gave back names that call", () => {
     expect(await receiverCallOf(source, target)).toBeUndefined()
   })
 })
+
+describe("a call whose result is called on in place names the members called down the chain", () => {
+  const chainedOf = async (source: string, target: string) => {
+    const calls = (await walkOf(source, "ts:src/a.ts#f")).calls.filter((c) => c.target === target)
+    expect(calls).toHaveLength(1)
+    return calls[0]?.chainedCalls
+  }
+
+  it.each([
+    [
+      "a chain",
+      "export function f() {\n  User.find(q).sort(s).countDocuments()\n}",
+      "User.find",
+      ["sort", "countDocuments"],
+    ],
+    [
+      "a call in the middle of one",
+      "export function f() {\n  User.find(q).sort(s).countDocuments()\n}",
+      "User.find.sort",
+      ["countDocuments"],
+    ],
+    [
+      "a chain over lines",
+      "export function f() {\n  User.find(q)\n    .lean()\n    .exec()\n}",
+      "User.find",
+      ["lean", "exec"],
+    ],
+    [
+      "a result behind a non-null assertion",
+      "export function f() {\n  make()!.run()\n}",
+      "make",
+      ["run"],
+    ],
+    ["a member called behind one", "export function f() {\n  make().run!()\n}", "make", ["run"]],
+    [
+      "a result in parentheses or asserted",
+      "export function f() {\n  ((make() as Q)).run()\n}",
+      "make",
+      ["run"],
+    ],
+    ["an optional call", "export function f() {\n  make()?.run()\n}", "make", ["run"]],
+    ["a construction", "export function f() {\n  new Cat(input).save()\n}", "Cat", ["save"]],
+  ])("for %s", async (_label, source, target, chained) => {
+    expect(await chainedOf(source, target)).toEqual(chained)
+  })
+
+  it.each([
+    ["a call nothing is called on", "export function f() {\n  make()\n}", "make"],
+    ["the last call of a chain", "export function f() {\n  make().run()\n}", "make.run"],
+    [
+      "a `const` a call initializes",
+      "export function f() {\n  const s = make()\n  s.run()\n}",
+      "make",
+    ],
+    ["a member read off the result", "export function f() {\n  make().session.run()\n}", "make"],
+    ["a call handed the result", "export function f() {\n  run(make())\n}", "make"],
+    ["a computed member called", "export function f() {\n  make()[name]()\n}", "make"],
+    ["an awaited result", "export async function f() {\n  (await make()).run()\n}", "make"],
+  ])("is absent for %s", async (_label, source, target) => {
+    expect(await chainedOf(source, target)).toBeUndefined()
+  })
+})

@@ -2,21 +2,27 @@
   "name": "effects-coverage",
   "version": "0.0.0",
   "private": true,
-  "description": "Fixture project for Aburi integration tests. A NestJS-shaped orders service that writes through Prisma and Drizzle, calls a payments service over tRPC, publishes through the Nest event emitter and notifies a webhook over fetch and undici, asks carriers through axios, keeps its stock in TypeORM and mails receipts through a BullMQ queue, so every shipped effects plugin attributes something in it. Not a runnable app; the TypeScript is scanned as source, no install ever happens.",
+  "description": "Fixture project for Aburi integration tests. A NestJS-shaped orders service that writes through Prisma and Drizzle, calls a payments service over tRPC, publishes through the Nest event emitter and notifies a webhook over fetch and undici, asks carriers through axios, keeps its stock in TypeORM and its reviews in Mongoose, mails receipts through a BullMQ queue, caches carts in Redis and reports checkouts through pino, winston and OpenTelemetry, so every shipped effects plugin attributes or drops something in it. Not a runnable app; the TypeScript is scanned as source, no install ever happens.",
   "type": "commonjs",
   "dependencies": {
     "@nestjs/axios": "^12.0.2",
     "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^12.5.0",
     "@nestjs/event-emitter": "^12.0.3",
+    "@nestjs/mongoose": "^12.0.2",
     "@nestjs/typeorm": "^11.0.1",
+    "@opentelemetry/api": "^1.10.0",
     "@prisma/client": "^7.10.1",
     "@trpc/client": "^11.28.2",
     "axios": "^1.22.0",
     "bullmq": "^6.7.12",
     "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.1",
+    "mongoose": "^9.13.2",
+    "pino": "^10.4.0",
     "rxjs": "^7.8.2",
     "typeorm": "^1.0.2",
-    "undici": "^8.14.1"
+    "undici": "^8.14.1",
+    "winston": "^3.19.0"
   }
 }
