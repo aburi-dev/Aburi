@@ -5,6 +5,41 @@ export const LANGUAGE_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["jsx", "lang-typescript"],
 ])
 
+/** A language server `aburi init` writes under `lsp.servers`, for the language plugin it serves. */
+export interface LanguageServer {
+  /** The plugin's language id, which keys `lsp.servers`. */
+  readonly language: string
+  readonly command: string
+  readonly args: readonly string[]
+  /** The package that installs the command. */
+  readonly package: string
+}
+
+const TYPESCRIPT_LANGUAGE_SERVER: LanguageServer = {
+  language: "ts",
+  command: "typescript-language-server",
+  args: ["--stdio"],
+  package: "typescript-language-server",
+}
+
+const TYPESCRIPT_NATIVE_SERVER: LanguageServer = {
+  language: "ts",
+  command: "tsc",
+  args: ["--lsp", "--stdio"],
+  package: "typescript",
+}
+
+/**
+ * The server `aburi init` writes for a language plugin, `null` for one with none, given whether the
+ * workspace holds a TypeScript that ships `lib/tsserver.js`: typescript-language-server drives one,
+ * and TypeScript 7, which ships none and is what a workspace without one installs, serves the
+ * protocol itself.
+ */
+export function languageServerOf(plugin: string, shipsTsserver: boolean): LanguageServer | null {
+  if (plugin !== "lang-typescript") return null
+  return shipsTsserver ? TYPESCRIPT_LANGUAGE_SERVER : TYPESCRIPT_NATIVE_SERVER
+}
+
 export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["nestjs", "framework-nestjs"],
   ["nextjs", "framework-next"],

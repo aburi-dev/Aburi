@@ -9,13 +9,14 @@ export function extractOwnerClassName(hoverText: string): string | null {
   )
 }
 
-// typescript-language-server renders a tag as `*@throws* — {NotFoundError} …`, a plaintext hover
-// as written in source, so the emphasis and the dash are optional. Text with a line break in it
-// starts on the next line instead, braces included.
+// typescript-language-server renders a tag as `*@throws* — {NotFoundError} …`, TypeScript 7's own
+// server without the emphasis, and a plaintext hover as written in source, so the emphasis and the
+// dash are optional. Text with a line break in it starts on the next line instead, braces included.
 const THROWS_TAG_PATTERN =
   /@(?:throws?|exception)(?![\w$])\*?(?![\w$])[ \t]*(?:—[ \t]*)?(?:\s*\{([^}\n]+)\})?((?:(?!\n[ \t]*\*?@|[ \t]\*?@[a-zA-Z])[\s\S])*)/g
-// tsserver reads `{@link X}` after a tag as a tag of its own and renders `{` and `*@link* — X}`.
-const SPLIT_LINK_PATTERN = /\{[ \t]*\n\s*\*@(link(?:code|plain)?)\*(?:[ \t]*—[ \t]*|[ \t]*\n)/g
+// Both read `{@link X}` after a tag as a tag of its own and render `{` and `*@link* — X}`, or
+// `@link — X}`.
+const SPLIT_LINK_PATTERN = /\{[ \t]*\n\s*\*?@(link(?:code|plain)?)\*?(?:[ \t]*—[ \t]*|[ \t]*\n)/g
 const THROWS_LINK_PATTERN =
   /^@link(?:code|plain)?\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?:[\s|]|$)/
 const TYPE_NAME_PATTERN = /^[A-Z][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/
