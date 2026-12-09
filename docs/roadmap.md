@@ -12,8 +12,10 @@ tested, and exercised end to end against a NestJS-shaped fixture project.
 **Analysis.** TypeScript and JavaScript, parsed with tree-sitter WASM. Aburi
 detects pnpm, npm, Yarn, and Bun workspaces and nx projects on its own, recognises NestJS, Next.js App
 Router, Express, React, and the tRPC server as frameworks, and reads Prisma,
-Drizzle, TypeORM, tRPC client calls, NestJS events, `fetch` and axios
-requests, and BullMQ jobs as effects.
+Drizzle, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
+requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
+pino, winston and OpenTelemetry, and on the loggers and spans they make, out of
+the report.
 
 **Dependencies.** Aburi resolves calls to the symbols they reach within a file,
 an import, a component, or the workspace, and builds a symbol-level dependency

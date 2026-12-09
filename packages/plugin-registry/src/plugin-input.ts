@@ -157,7 +157,7 @@ function edgeBinding(
     return edge.namespaceBinding === local ? { edge, imported: "*" } : null
   }
   let bound: BoundImport | null = null
-  for (const binding of bindingsOf(edge, origin)) {
+  for (const binding of importBindingsOf(edge, origin)) {
     if (binding.local === local) bound = { edge, imported: binding.imported }
   }
   return bound
@@ -166,10 +166,17 @@ function edgeBinding(
 // Every call of a file looks its leading name up again in the same edges.
 const edgeBindings = new WeakMap<ImportEdge, readonly ImportBindingHalves[]>()
 
-function bindingsOf(edge: ImportEdge, origin: PluginInputOrigin): readonly ImportBindingHalves[] {
+/**
+ * The names a named or default import binds, each beside the name its module exports; none for a
+ * namespace import or a dynamic one, which binds no name.
+ */
+export function importBindingsOf(
+  edge: ImportEdge,
+  origin: PluginInputOrigin,
+): readonly ImportBindingHalves[] {
   let bindings = edgeBindings.get(edge)
   if (bindings === undefined) {
-    const written = edge.symbols === "*" ? [] : edge.symbols
+    const written = edge.symbols === "*" || edge.dynamic ? [] : edge.symbols
     bindings = written.map((raw) => {
       const binding = importBindingHalves(raw)
       assertImportBinding(binding, raw, edge, origin)
@@ -471,6 +478,25 @@ export function typedReceiverConfidence(
 ): Confidence {
   if (call.dynamicReceiver === true) return "medium"
   return call.argumentCount > maxArguments ? "medium" : "high"
+}
+
+/** The core effects a database client's call sends, as the ORM and ODM plugins classify them. */
+export type DatabaseEffect = "db.read" | "db.write" | "db.transaction" | "db.migration"
+
+/** What a database method's call sends, and the most arguments it takes in any version read. */
+export interface DatabaseMethod {
+  readonly effectId: DatabaseEffect
+  readonly maxArguments: number
+}
+
+/** Each database effect's `derivedBy`: `<prefix>:read`, `:write`, `:tx` and `:migration`. */
+export function databaseDerivedBy(prefix: string): Readonly<Record<DatabaseEffect, string>> {
+  return {
+    "db.read": `${prefix}:read`,
+    "db.write": `${prefix}:write`,
+    "db.transaction": `${prefix}:tx`,
+    "db.migration": `${prefix}:migration`,
+  }
 }
 
 // The ORM plugins read overlapping shapes, `<client>.<verb>` and `<client>.<model>.<verb>`. Each one

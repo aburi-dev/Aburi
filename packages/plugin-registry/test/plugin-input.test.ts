@@ -6,6 +6,7 @@ import {
   assertNamespaceBinding,
   assertNonEmptySegments,
   capSpelling,
+  databaseDerivedBy,
   declaredByTypeorm,
   defineEffectsManifest,
   exportedNamesOf,
@@ -16,6 +17,7 @@ import {
   identifierMentions,
   identifierWords,
   importBindingOf,
+  importBindingsOf,
   importedReceiverOf,
   importGate,
   matchesModuleOrSubpath,
@@ -149,6 +151,32 @@ describe("importBindingOf", () => {
     const last = importEdge({ source: "./second", symbols: ["db"], line: 2 })
     const imports = [importEdge({ source: "./first", symbols: ["db"] }), last]
     expect(importBindingOf(imports, "db", ORIGIN)?.edge).toBe(last)
+  })
+})
+
+describe("importBindingsOf", () => {
+  it.each<[string, ImportEdge, object[]]>([
+    [
+      "each name a named import binds, beside the name its module exports",
+      importEdge({ source: "./db", symbols: ["db", "client as pool", "default as Db"] }),
+      [
+        { imported: "db", local: "db" },
+        { imported: "client", local: "pool" },
+        { imported: "default", local: "Db" },
+      ],
+    ],
+    [
+      "nothing for a namespace import",
+      importEdge({ source: "./db", symbols: "*", namespaceBinding: "db" }),
+      [],
+    ],
+    [
+      "nothing for a dynamic import, whatever names it is written with",
+      importEdge({ source: "./db", symbols: ["db"], dynamic: true }),
+      [],
+    ],
+  ])("reads %s", (_case, edge, expected) => {
+    expect(importBindingsOf(edge, ORIGIN)).toEqual(expected)
   })
 })
 
@@ -838,5 +866,16 @@ describe("declaredByTypeorm", () => {
   ])("reads a receiver declared with %s", (_case, overrides, expected) => {
     const call = makeCall({ target: "this.users.update", ...overrides })
     expect(declaredByTypeorm(imports, call, ORIGIN)).toBe(expected)
+  })
+})
+
+describe("databaseDerivedBy", () => {
+  it("names each database effect under the plugin's prefix", () => {
+    expect(databaseDerivedBy("effects-plugin:orm")).toEqual({
+      "db.read": "effects-plugin:orm:read",
+      "db.write": "effects-plugin:orm:write",
+      "db.transaction": "effects-plugin:orm:tx",
+      "db.migration": "effects-plugin:orm:migration",
+    })
   })
 })

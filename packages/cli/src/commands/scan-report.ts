@@ -68,7 +68,10 @@ export interface ScanReport {
   skipped: readonly { path: string; reason: SkippedFile["reason"]; detail?: string }[]
   extractionFailures: readonly { file: string; message: string; code?: string }[]
   treeReleaseFailures: readonly TreeReleaseFailure[]
-  /** Each effect plugin's throw, or answer that is no object, read as its `null`, in file order. */
+  /**
+   * Each effect plugin's throw, or answer of the wrong kind, from `classify` (read as its `null`) or
+   * `dropsCall` (read as `false`), in file order.
+   */
   classifyFailures: readonly ClassifyFailure[]
   lspEnrichment: LspEnrichmentStats | undefined
   lspWarnings: readonly string[]

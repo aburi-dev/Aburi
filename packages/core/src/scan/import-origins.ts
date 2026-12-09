@@ -341,9 +341,9 @@ export class ImportOrigins {
 
   /**
    * The edges with `values` set on each that binds the leading name of a call through a member of
-   * an import (`importedReceiver`): what the workspace module declaring the name holds in it, where
-   * an import of a package names that. A namespace import is keyed by the member the call reads
-   * off it.
+   * an import (`importedReceiver`), or of the type a call's receiver is declared with
+   * (`receiverType`): what the workspace module declaring the name holds in it, where an import of
+   * a package names that. A namespace import is keyed by the member the call reads off it.
    */
   async attachValues(
     fromFile: string,
@@ -352,12 +352,16 @@ export class ImportOrigins {
   ): Promise<readonly ImportEdge[]> {
     const wanted = new Map<ImportEdge, Set<string>>()
     for (const call of calls) {
-      if (call.importedReceiver !== true) continue
-      const reached = exportReadBy(imports, toNfc(call.target))
-      if (reached === null) continue
-      const names = wanted.get(reached.edge) ?? new Set<string>()
-      names.add(reached.imported)
-      wanted.set(reached.edge, names)
+      const reached = [
+        call.importedReceiver === true ? exportReadBy(imports, toNfc(call.target)) : null,
+        call.receiverType === undefined ? null : exportNamedBy(imports, toNfc(call.receiverType)),
+      ]
+      for (const read of reached) {
+        if (read === null) continue
+        const names = wanted.get(read.edge) ?? new Set<string>()
+        names.add(read.imported)
+        wanted.set(read.edge, names)
+      }
     }
     if (wanted.size === 0) return imports
     const valuesByEdge = new Map<ImportEdge, Map<string, ImportedValue>>()
@@ -380,17 +384,50 @@ export class ImportOrigins {
     })
   }
 
+  /**
+   * For the calls whose receiver is declared with a variable the file itself declares, what the
+   * variable holds, where an import of a package names that, as `attachValues` reads a variable
+   * another module declares.
+   */
+  async receiverTypeValues(
+    fromFile: string,
+    imports: readonly ImportEdge[],
+    values: ReadonlyMap<string, DeclaredValue>,
+    calls: readonly CallCandidate[],
+  ): Promise<ReadonlyMap<CallCandidate, ImportedValue>> {
+    const found = new Map<CallCandidate, ImportedValue>()
+    const held = new Map<string, ImportedValue | null>()
+    for (const call of calls) {
+      if (typeof call.receiverType !== "string") continue
+      const name = toNfc(call.receiverType)
+      const declared = values.get(name)
+      if (declared === undefined) continue
+      let value = held.get(name)
+      if (value === undefined) {
+        value = await this.#heldValue({ file: fromFile, edges: imports }, declared)
+        held.set(name, value)
+      }
+      if (value !== null) found.set(call, value)
+    }
+    return found
+  }
+
   async #importedValue(file: string, name: string): Promise<ImportedValue | null> {
     const declared = await this.#exportedDeclaration(file, name, new Set(), (declarations, own) =>
       declarations.values.get(own),
     )
-    if (declared === null) return null
-    const { module, found } = declared
-    if (found.type !== undefined) {
-      const type = await this.#packageReference(module, found.type)
+    return declared === null ? null : this.#heldValue(declared.module, declared.found)
+  }
+
+  async #heldValue(
+    module: Pick<DeclaringModule, "file" | "edges">,
+    declared: DeclaredValue,
+  ): Promise<ImportedValue | null> {
+    if (declared.type !== undefined) {
+      const type = await this.#packageReference(module, declared.type)
       return type === null ? null : { type }
     }
-    const call = await this.#packageReference(module, found.call)
+    const call = await this.#packageReference(module, declared.call)
     return call === null ? null : { call }
   }
 
@@ -1170,6 +1207,17 @@ function exportReadBy(
   const bound = importOfHead(edges, head)
   if (bound === null || bound.imported !== NAMESPACE) return bound
   return member === undefined || rest.length === 0 ? null : { edge: bound.edge, imported: member }
+}
+
+// A type is the export itself, whereas a call's target reads a member off the import.
+function exportNamedBy(
+  edges: readonly ImportEdge[],
+  written: string,
+): { readonly edge: ImportEdge; readonly imported: string } | null {
+  const [head = written, member] = written.split(".")
+  const bound = importOfHead(edges, head)
+  if (bound === null || bound.imported !== NAMESPACE) return bound
+  return member === undefined ? null : { edge: bound.edge, imported: member }
 }
 
 /** The names an edge binds in the importing module, as the edge's module exports them. */

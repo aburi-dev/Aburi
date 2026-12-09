@@ -93,11 +93,13 @@ export interface ImportEdge {
   /**
    * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
    * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
-   * through a member of a name the edge binds (`CallCandidate.importedReceiver`), for an edge whose
+   * through a member of a name the edge binds (`CallCandidate.importedReceiver`), or with a call
+   * whose receiver is declared with such a name (`CallCandidate.receiverType`), for an edge whose
    * module is a workspace file. Keyed by that name as the edge's module exports it, or for a
-   * namespace import by the member the call reads off it (`api` for `lib.api.get()`): what the
-   * workspace module declaring the name, at the end of its re-exports, declares it to hold, where
-   * an import of a package names it. A name has no key where its declaration says neither.
+   * namespace import by the member the call reads off it (`api` for `lib.api.get()`, `Post` for a
+   * receiver declared as `posts.Post`): what the workspace module declaring the name, at the end of
+   * its re-exports, declares it to hold, where an import of a package names it. A name has no key
+   * where its declaration says neither.
    */
   values?: ReadonlyMap<string, ImportedValue>
 }
@@ -106,7 +108,7 @@ export interface ImportEdge {
 export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream" | "values">
 
 /**
- * What a workspace module declares a name it exports to hold, read where it declares the name:
+ * What a workspace module declares a name to hold, read where it declares the name:
  * `type`, the type its declaration names or the class a `const` is constructed from
  * (`valueType`), or else `call`, the call an unannotated `const` holds the result of (`valueCall`).
  */
@@ -280,6 +282,12 @@ export interface CallCandidate {
    */
   receiverCall?: CallSiteRef
   /**
+   * The members called in place, one after another, on what the call gives back:
+   * `["sort", "countDocuments"]` for `User.find(filter).sort(s).countDocuments()`. Absent where
+   * nothing is called on it in place, as for a member read off it (`make().session.run()`).
+   */
+  chainedCalls?: string[]
+  /**
    * `true` when no scope around the call, the module's included, declares the callee's leading
    * name: a global the runtime or the test runner provides, or a name nothing declares.
    */
@@ -299,6 +307,14 @@ export interface CallCandidate {
    * module declaring that one writes and imports it.
    */
   inheritedFrom?: PackageReference
+  /**
+   * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
+   * values (`EffectPlugin.readsImportedValues`): where `receiverType` names a variable the module
+   * itself declares, what its declaration holds, read as `ImportEdge.values` reads a name another
+   * workspace module declares: `kitty.save()` after `const kitty = new Cat(…)` beside
+   * `const Cat = mongoose.model("Cat", schema)` is handed the `mongoose.model` call.
+   */
+  receiverTypeValue?: ImportedValue
 }
 
 /** `class` in a static block or a static member, `instance` in an instance member. */
@@ -567,6 +583,12 @@ export interface EffectPlugin {
 
   /** Drop-list category C additions (logger-style plugins only). */
   dropCallees?: string[]
+
+  /**
+   * `true` to drop the call as drop-list category C, for a receiver no `dropCallees` prefix can
+   * name. Asked before any plugin classifies the call, of a call `config.keep` does not keep.
+   */
+  dropsCall?(call: CallCandidate, ctx: ClassifyContext): boolean
 
   /**
    * `true` for a plugin that reads `ImportEdge.values`. Reading them parses each workspace module a

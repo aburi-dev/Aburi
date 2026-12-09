@@ -27,11 +27,13 @@ export interface StubClass {
   readonly exported?: StubExport
 }
 
-/** An exported `const` declared with a type, or holding a call's result, as the module writes each. */
+/** A `const` declared with a type, or holding a call's result, as the module writes each. */
 export interface StubValue {
   readonly name: string
   readonly type?: string
   readonly call?: string
+  /** By its own name where absent. */
+  readonly exported?: StubExport
 }
 
 /**
@@ -125,7 +127,7 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
           stubCandidate(value.name, {
             file,
             kind: "const",
-            derivedBy: exportTokens("keyword"),
+            derivedBy: exportTokens(value.exported ?? "keyword"),
             ...(value.type === undefined ? {} : { valueType: value.type }),
             ...(value.call === undefined ? {} : { valueCall: { target: value.call, line: 1 } }),
           }),

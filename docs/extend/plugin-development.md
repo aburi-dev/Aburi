@@ -580,6 +580,11 @@ class MyEffectsPlugin implements EffectPlugin {
 
   // Optional: drop callees you know are pure-boilerplate (Category C).
   readonly dropCallees = ["mytool.helper.formatUrl"]
+
+  // Optional: drop one call at a time, for a receiver no prefix names.
+  dropsCall(call: CallCandidate, ctx: ClassifyContext): boolean {
+    return isMyToolTracer(call, ctx)
+  }
 }
 ```
 
@@ -710,6 +715,20 @@ Contracts:
   Import the dedicated `/plugin-input` subpath rather than the package root,
   which would pull the manifest validator and its schema compilation into your
   classifier's startup path.
+- **Drop a library's calls with `dropsCall`, not a prefix.** A logger or a
+  tracer is called through whatever name it was given (`log`, `this.logger`,
+  `span`), so `dropCallees` drops only the spelling you list, wherever it
+  appears. `dropsCall(call, ctx)` is asked of each call `config.keep` does not
+  keep, before any plugin classifies it, and `true` takes it out of `effects[]`
+  and `calls[]`. It is held to `classify`'s rules: pure, synchronous and
+  timed. A Promise fails the run, and a throw or an answer that is not a
+  boolean reads as `false`.
+  `isLibraryCall(call, imports, origin, model)` from
+  `@aburi/plugin-registry/library-calls` answers it from a model of your
+  library: its modules, the roles its objects play, what each member gives
+  back, and the names a receiver goes by. `packages/effects-otel` is the
+  reference. [`effect-plugin.md` §7](../design/effect-plugin.md) has the
+  contract.
 
 ## Registering with the CLI
 
