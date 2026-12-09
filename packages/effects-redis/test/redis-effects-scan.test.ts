@@ -350,4 +350,52 @@ describe("scan — Redis", () => {
       declined: [],
     })
   })
+
+  it("declines the commands a pipeline opens with or a transaction queues as one array, and leaves alone a transaction opened with its options", async () => {
+    await workspace.writeSources({
+      "src/redis.ts": [
+        'import { createClient } from "redis"',
+        "",
+        "export const client = createClient()",
+      ],
+      "src/batches.ts": [
+        'import Redis from "ioredis"',
+        'import { client } from "./redis"',
+        "",
+        "const io = new Redis()",
+        "",
+        "export function replay(commands: string[][]) {",
+        "  return io.pipeline(commands).exec()",
+        "}",
+        "",
+        "export function direct() {",
+        "  return io.multi({ pipeline: false })",
+        "}",
+        "",
+        "export function queued() {",
+        '  return client.multi().addCommand(["SET", "k", "v"]).exec()',
+        "}",
+      ],
+    })
+    expect(
+      await scan([
+        "ts:src/batches.ts#replay",
+        "ts:src/batches.ts#direct",
+        "ts:src/batches.ts#queued",
+      ]),
+    ).toEqual({
+      symbols: {
+        replay: { effects: [], calls: ["io.pipeline.exec", "io.pipeline"] },
+        direct: { effects: [], calls: ["io.multi"] },
+        queued: {
+          effects: [],
+          calls: ["client.multi.addCommand.exec", "client.multi.addCommand", "client.multi"],
+        },
+      },
+      declined: [
+        "client.multi.addCommand effects-plugin:redis:command",
+        "io.pipeline effects-plugin:redis:command",
+      ],
+    })
+  })
 })

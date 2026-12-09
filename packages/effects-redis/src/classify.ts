@@ -23,6 +23,7 @@ import type {
 } from "@aburi/types"
 import { declaredRedisRole, isRedisModule, type RedisRole, redisExportOf } from "./clients"
 import {
+  ADD_COMMAND,
   COMMAND_SENDERS,
   commandNamed,
   type DataCommand,
@@ -31,6 +32,7 @@ import {
   normalizedName,
   type PubSubCommand,
   type RedisCommand,
+  SEND_COMMAND,
 } from "./commands"
 import {
   EFFECTS_REDIS_DERIVED_BY_PREFIX,
@@ -43,9 +45,6 @@ import { memberRole, opensPipeline, redisClientName } from "./receivers"
 const UNNAMED_COMMAND: EffectDecline = { declined: `${EFFECTS_REDIS_DERIVED_BY_PREFIX}:command` }
 
 const SCRIPT: EffectDecline = { declined: `${EFFECTS_REDIS_DERIVED_BY_PREFIX}:script` }
-
-/** node-redis's method that sends a command and its arguments in one array. */
-const SEND_COMMAND = "sendCommand"
 
 /**
  * How a receiver was placed. One a type, a call or an imported value places is Redis's on that
@@ -131,7 +130,9 @@ interface SentCommand {
 }
 
 function sentCommand(call: CallCandidate, method: string): SentCommand | EffectDecline | null {
-  if (method === SEND_COMMAND) return UNNAMED_COMMAND
+  if (method === SEND_COMMAND || method === ADD_COMMAND || opensWithCommands(call, method)) {
+    return UNNAMED_COMMAND
+  }
   if (COMMAND_SENDERS.has(method)) {
     const name = call.literalArgs[0] ?? null
     if (name === null) return UNNAMED_COMMAND
@@ -140,6 +141,13 @@ function sentCommand(call: CallCandidate, method: string): SentCommand | EffectD
   }
   const command = methodCommand(method)
   return command === null ? null : sentBy(command, call, 0)
+}
+
+// ioredis queues the commands a pipeline opens with, `pipeline([["set", "k", "v"]])`, where its
+// `multi` takes options in an object and node-redis's cluster `multi` a key to route by.
+function opensWithCommands(call: CallCandidate, method: string): boolean {
+  if (call.argumentCount === 0 || !opensPipeline(method)) return false
+  return spelledArgument(call, 0) === null && (call.objectArgs?.[0] ?? null) === null
 }
 
 function sentBy(

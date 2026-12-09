@@ -1,6 +1,6 @@
 import { identifierWords } from "@aburi/plugin-registry/plugin-input"
 import type { RedisRole } from "./clients"
-import { COMMAND_SENDERS, methodCommand } from "./commands"
+import { ADD_COMMAND, COMMAND_SENDERS, methodCommand } from "./commands"
 
 /**
  * The methods that give back the client they are called on, or one like it: an event emitter's
@@ -22,9 +22,6 @@ const CLIENT_METHODS: ReadonlySet<string> = new Set([
 
 /** The methods that open a pipeline: `MULTI` and ioredis's and Upstash's batch. */
 const PIPELINE_OPENERS: ReadonlySet<string> = new Set(["multi", "pipeline"])
-
-/** node-redis queues a command it has no method for through `addCommand`. */
-const ADD_COMMAND = "addCommand"
 
 /** The command that sends what a pipeline queued, and gives back its replies. */
 const EXEC = "exec"

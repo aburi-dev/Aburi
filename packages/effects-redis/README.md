@@ -41,7 +41,7 @@ A call through a computed member is `medium`.
 | `publish`, `spublish` | `event.publish` | `effects-plugin:redis:<command>:<channel>` |
 | `subscribe`, `psubscribe`, `ssubscribe` | `event.subscribe` | `effects-plugin:redis:<command>:<channel>` |
 | `eval`, `evalsha`, `fcall` | declined, `effects-plugin:redis:script` | |
-| `call(name, …)` with a name that is no literal, node-redis's `sendCommand([…])`, a container whose subcommand is no literal | declined, `effects-plugin:redis:command` | |
+| `call(name, …)` with a name that is no literal, node-redis's `sendCommand([…])` and `addCommand([…])`, ioredis's `pipeline([…])` and `multi([…])`, a container whose subcommand is no literal | declined, `effects-plugin:redis:command` | |
 
 A receiver placed by its name alone is not claimed that firmly: its scripts
 and the commands it does not spell are left alone, not declined, as for
@@ -95,6 +95,9 @@ async find(id: string) {
   declared to return it: `this.getClient().get(…)` stays in `calls[]`.
 - **Redis Stack modules** (`client.json.get`, `call("JSON.SET", …)`) and the
   commands ioredis's `defineCommand` adds are not read.
+- **A cluster's `multi(key)` reads as handed commands** where the key it is
+  routed by is a variable: only a literal key, or ioredis's options in an
+  object literal, says the call queues nothing.
 
 ## Install
 

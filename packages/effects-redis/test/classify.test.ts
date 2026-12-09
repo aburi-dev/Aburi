@@ -747,12 +747,27 @@ describe("classifyRedisCall — the command a call sends", () => {
     ],
     ["node-redis's sendCommand", redis("sendCommand", [null]), "effects-plugin:redis:command"],
     [
+      "a command node-redis's transaction queues as one array",
+      madeBy("tx.addCommand", "createClient.multi", { argumentCount: 1, literalArgs: [null] }),
+      "effects-plugin:redis:command",
+    ],
+    [
+      "the commands ioredis's pipeline opens with",
+      redis("pipeline", [null]),
+      "effects-plugin:redis:command",
+    ],
+    [
+      "the commands ioredis's transaction opens with",
+      redis("multi", [null, null], { objectArgs: [null, { pipeline: "true" }] }),
+      "effects-plugin:redis:command",
+    ],
+    [
       "a subcommand the call does not spell",
       redis("xgroup", [null, "s"]),
       "effects-plugin:redis:command",
     ],
   ])("declines %s", (_, call, reason) => {
-    expect(classify(call)).toEqual({ declined: reason })
+    expect(classify(call, [IOREDIS, NODE_REDIS])).toEqual({ declined: reason })
   })
 
   it("leaves alone a method named after a command on a receiver only its name places", () => {
@@ -776,6 +791,14 @@ describe("classifyRedisCall — the command a call sends", () => {
     ["a command with no keyspace flag", redis("ping")],
     ["a transaction's watch", redis("watch", ["k"])],
     ["the call that opens a pipeline", redis("multi")],
+    [
+      "a transaction ioredis opens with its options",
+      redis("multi", [null], { objectArgs: [{ pipeline: "false" }] }),
+    ],
+    [
+      "a cluster's transaction opened on the key it routes by",
+      madeBy("cluster.multi", "createCluster", { argumentCount: 1, literalArgs: ["user:1"] }),
+    ],
     ["the call that sends a pipeline", madeBy("p.exec", "createClient.multi")],
     ["a connection's own upkeep", redis("quit")],
     ["an event emitter's method", redis("setMaxListeners", ["20"])],

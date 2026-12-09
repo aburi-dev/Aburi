@@ -213,6 +213,12 @@ export function commandNamed(name: string): RedisCommand | null {
 /** ioredis's methods that send the command their first argument names. */
 export const COMMAND_SENDERS: ReadonlySet<string> = new Set(["call", "callBuffer"])
 
+/** node-redis's method that sends a command and its arguments as one array. */
+export const SEND_COMMAND = "sendCommand"
+
+/** node-redis's method that queues on a transaction a command and its arguments as one array. */
+export const ADD_COMMAND = "addCommand"
+
 /** ioredis's form of every command that replies with `Buffer`s (`getBuffer`, `hgetallBuffer`). */
 const BUFFER_FORM = "buffer"
 
