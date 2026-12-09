@@ -31,8 +31,8 @@
     "@aburi/lang-typescript": "workspace:*",
     "@biomejs/biome": "^2.6.8",
     "@changesets/cli": "catalog:",
-    "oxc-parser": "^0.158.0",
-    "turbo": "^2.11.11",
+    "oxc-parser": "^0.161.0",
+    "turbo": "^2.11.13",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
