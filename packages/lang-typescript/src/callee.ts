@@ -7,7 +7,7 @@ import {
   unwrapValue,
 } from "@aburi/core"
 import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
-import type { Node } from "web-tree-sitter"
+import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import {
@@ -135,25 +135,56 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
   return call === null ? null : callSiteOf(call)
 }
 
-// The members called on what `call` gives back, down the chain it starts, read through the
-// parentheses, assertions and non-null assertions that name no other value.
+const CHAINED = new WeakMap<Tree, Map<number, readonly string[]>>()
+
+// The members called on what `call` gives back, down the chain it starts.
 function chainedCallsOf(call: Node): { chainedCalls?: string[] } {
-  const members: string[] = []
-  let result = call
-  for (;;) {
-    const read = outermostOf(result)
-    const member = read.parent
-    if (member?.type !== "member_expression") break
-    if (member.childForFieldName("object")?.id !== read.id) break
-    const property = member.childForFieldName("property")
-    const called = outermostOf(member)
-    const next = called.parent
-    if (property === null || next?.type !== "call_expression") break
-    if (calledFunction(next)?.id !== called.id) break
-    members.push(property.text)
-    result = next
+  const members = membersChainedOn(call)
+  return members.length === 0 ? {} : { chainedCalls: [...members] }
+}
+
+// Every call of a chain asks for the members called above it, so each answer is kept for the
+// calls below: a chain's walk up costs its length once rather than once for each of its calls.
+function membersChainedOn(call: Node): readonly string[] {
+  let known = CHAINED.get(call.tree)
+  if (known === undefined) {
+    known = new Map()
+    CHAINED.set(call.tree, known)
   }
-  return members.length === 0 ? {} : { chainedCalls: members }
+  const walked: { readonly id: number; readonly member: string }[] = []
+  let at = call
+  let above = known.get(at.id)
+  while (above === undefined) {
+    const step = chainStep(at)
+    if (step === null) {
+      above = []
+      known.set(at.id, above)
+    } else {
+      walked.push({ id: at.id, member: step.member })
+      at = step.next
+      above = known.get(at.id)
+    }
+  }
+  for (const { id, member } of walked.reverse()) {
+    above = [member, ...above]
+    known.set(id, above)
+  }
+  return above
+}
+
+// The member `call`'s result is called on next, read through the parentheses, assertions and
+// non-null assertions that name no other value, and the call that makes.
+function chainStep(call: Node): { readonly member: string; readonly next: Node } | null {
+  const read = outermostOf(call)
+  const member = read.parent
+  if (member?.type !== "member_expression") return null
+  if (member.childForFieldName("object")?.id !== read.id) return null
+  const property = member.childForFieldName("property")
+  const called = outermostOf(member)
+  const next = called.parent
+  if (property === null || next?.type !== "call_expression") return null
+  if (calledFunction(next)?.id !== called.id) return null
+  return { member: property.text, next }
 }
 
 const VALUE_WRAPPERS: ReadonlySet<string> = new Set([

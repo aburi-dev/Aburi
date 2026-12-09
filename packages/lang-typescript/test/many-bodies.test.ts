@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest"
 import { walksOf } from "./fixtures/ctx"
 import { readingNodes } from "./fixtures/node-reads"
 
-async function nodeReads(source: string): Promise<number> {
+async function nodeReads(source: string, counted = (_member: string) => true): Promise<number> {
   let reads = 0
   await readingNodes(
-    () => {
-      reads += 1
+    (_node, member) => {
+      if (counted(member)) reads += 1
     },
     () => walksOf(source),
   )
@@ -43,5 +43,16 @@ describe("a Symbol of many bodies", () => {
     // Naming each call of a chain reads the chain below it, wherever the chain is written, so the
     // function measures what the chain itself costs.
     expect(asConst).toBeLessThan(inFunction * 1.5)
+  })
+
+  it("reads the parents up a chain of many calls in proportion to its length", async () => {
+    const parents = (count: number) =>
+      nodeReads(
+        `export function app() {\n  return ${routes(count)}\n}`,
+        (member) => member === "parent",
+      )
+    // tree-sitter finds a node's parent from the root down, so a walk up the chain from each of
+    // its calls is what costs most, beside each call naming the chain below it.
+    expect(await parents(MANY)).toBeLessThan((await parents(FEW)) * (MANY / FEW) * 2)
   })
 })
