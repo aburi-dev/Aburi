@@ -1,4 +1,5 @@
 import { decodeStringLiteral, isQnameSegment, unwrapValue } from "@aburi/core"
+import type { FieldMember } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import {
   asFunctionValue,
@@ -10,6 +11,7 @@ import {
   walkDescendants,
 } from "./ast-helpers"
 import { handedFunctions, wrappedFunctions } from "./call-symbols"
+import { canonicalPlacedText } from "./canonical-text"
 import { assignedValueName } from "./name-binding"
 
 const CONSTRUCTION_SEGMENT = "constructor"
@@ -152,14 +154,43 @@ function isTypeOnlyField(member: Node): boolean {
 }
 
 function parameterPropertyNames(construction: Node): string[] {
-  const names: string[] = []
+  return parameterProperties(construction).map(({ name }) => name)
+}
+
+function parameterProperties(construction: Node): { readonly name: string; readonly node: Node }[] {
+  const properties: { readonly name: string; readonly node: Node }[] = []
   for (const parameter of construction.childForFieldName("parameters")?.namedChildren ?? []) {
     const pattern = parameter?.childForFieldName("pattern")
     if (parameter && pattern?.type === "identifier" && isParameterProperty(parameter)) {
-      names.push(pattern.text)
+      properties.push({ name: pattern.text, node: parameter })
     }
   }
-  return names
+  return properties
+}
+
+/**
+ * The data members the class declares by name: its properties and auto-accessors, and its
+ * constructor's parameter properties, each with its declaration as written. A property that holds
+ * a function is a Symbol of its own, and a member with a computed name names nothing `this.` reads.
+ */
+export function declaredFields(classNode: Node): FieldMember[] {
+  const fields: FieldMember[] = []
+  for (const member of classNode.childForFieldName("body")?.namedChildren ?? []) {
+    if (member === null) continue
+    if (member.type === "method_definition" && isConstructorMember(member)) {
+      for (const { name, node } of parameterProperties(member)) {
+        fields.push({ name, text: canonicalPlacedText(node) })
+      }
+      continue
+    }
+    if (member.type !== "public_field_definition" || functionAFieldHolds(member) !== null) continue
+    const name = memberNameSegment(member)
+    if (name === null) continue
+    const field: FieldMember = { name, text: canonicalPlacedText(member) }
+    if (hasChildOfType(member, "static")) field.static = true
+    fields.push(field)
+  }
+  return fields
 }
 
 const THIS_BINDERS: ReadonlySet<string> = new Set([

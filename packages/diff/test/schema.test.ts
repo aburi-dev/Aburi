@@ -1,3 +1,4 @@
+import { logicFingerprint } from "@aburi/core"
 import irSchema from "@aburi/schema/aburi.ir.v1.json" with { type: "json" }
 import {
   component,
@@ -10,7 +11,12 @@ import {
   withShape,
   zeroFp,
 } from "@aburi/test-support"
-import { type DiffResult, IR_SCHEMA_URL, type SkipReason } from "@aburi/types"
+import {
+  type DiffResult,
+  IR_SCHEMA_URL,
+  type Symbol as IRSymbol,
+  type SkipReason,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { diffSchemaViolations } from "./diff-schema"
 import { diffOf, diffSymbols, withSkipped } from "./helpers"
@@ -120,6 +126,47 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
       removed: [{ name: "note", text: "note: string" }],
       modified: [{ name: "amount", before: "amount: number", after: "amount?: number" }],
     })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
+  it("with the renames that account for a changed and a moved Symbol's logic, and none where the logic held", () => {
+    const shelter = (file: string, field: string): IRSymbol[] => {
+      const owner = makeSymbol({
+        id: `ts:${file}#Shelter`,
+        name: "Shelter",
+        kind: "class",
+        fields: [{ name: field, text: `private ${field}: string[] = []` }],
+      })
+      const count = makeSymbol({
+        id: `ts:${file}#Shelter.count`,
+        name: "Shelter.count",
+        kind: "method",
+        rules: guardedBody(`this.${field}.length > 0`),
+      })
+      return [
+        owner,
+        { ...count, fingerprint: { ...count.fingerprint, logic: logicFingerprint(count) } },
+      ]
+    }
+    const diff = diffSymbols(
+      [...shelter("src/a.ts", "storedCats"), ...shelter("src/old.ts", "storedCats"), kept],
+      [
+        ...shelter("src/a.ts", "cats"),
+        ...shelter("src/new.ts", "cats"),
+        { ...kept, confidence: "low" },
+      ],
+      { gitRenames: new Map([["src/old.ts", "src/new.ts"]]) },
+    )
+    const renamed = [{ kind: "field", from: "Shelter.storedCats", to: "Shelter.cats" }]
+    expect(
+      diff.symbols.flatMap((change) =>
+        "delta" in change ? [[change.status, change.after.id, change.delta.logicRenames]] : [],
+      ),
+    ).toEqual([
+      ["changed", "ts:src/a.ts#Shelter.count", renamed],
+      ["changed", "ts:src/kept.ts#kept", []],
+      ["moved+changed", "ts:src/new.ts#Shelter.count", renamed],
+    ])
     expect(diffSchemaViolations(diff)).toEqual([])
   })
 
@@ -307,6 +354,21 @@ describe("the schema refuses a malformed diff", () => {
         ],
       }),
       "/notCompared/0 additionalProperties",
+    ],
+    [
+      "a rename named twice for one logic change",
+      (diff) => {
+        const rename = { kind: "parameter", from: "list", to: "items" }
+        return {
+          ...diff,
+          symbols: diff.symbols.map((change) =>
+            change.status === "changed"
+              ? { ...change, delta: { ...change.delta, logicRenames: [rename, rename] } }
+              : change,
+          ),
+        }
+      },
+      "/symbols/0/delta/logicRenames uniqueItems",
     ],
     [
       "the IR schema's URL as the diff's $schema",

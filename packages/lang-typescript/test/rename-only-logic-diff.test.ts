@@ -1,5 +1,5 @@
 import { useScratchWorkspace } from "@aburi/test-support"
-import type { LogicRename } from "@aburi/types"
+import type { DiffResult, LogicRename } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { diffOfEdit } from "./fixtures/scan"
 
@@ -80,14 +80,60 @@ describe("diff — logic changes renames alone account for", () => {
     ],
   ])("names %s for each logic change it accounts for", async (_label, renamed, expected) => {
     const diff = await diffOfEdit(workspace, "src/shelter.ts", shelter(), shelter(renamed))
+    expect(logicChanges(diff)).toEqual(expected)
+  })
 
-    const logicChanges = Object.fromEntries(
-      diff.symbols.flatMap((change) =>
-        "delta" in change && change.delta.logicChanged
-          ? [[change.after.name, change.delta.logicRenames]]
-          : [],
-      ),
-    )
-    expect(logicChanges).toEqual(expected)
+  it.each([
+    [
+      "a member that reads another field the class declares on both sides",
+      [
+        "export class Store {",
+        "  private primary = new Map<string, string>()",
+        "  private replica = new Map<string, string>()",
+        "",
+        "  read(key: string): string {",
+        '    if (this.PICK.has(key)) return this.PICK.get(key) ?? ""',
+        '    throw new Error("missing")',
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+      { PICK: "primary" },
+      { PICK: "replica" },
+      "Store.read",
+    ],
+    [
+      "a call the renamed function's new name now binds to a parameter",
+      [
+        "export function NAME(role: string): boolean {",
+        '  if (role === "") throw new Error("no role")',
+        '  return role === "admin"',
+        "}",
+        "",
+        "export function allow(role: string, isOwner: (role: string) => boolean): boolean {",
+        "  if (NAME(role)) return true",
+        "  return isOwner(role)",
+        "}",
+        "",
+      ].join("\n"),
+      { NAME: "isAdmin" },
+      { NAME: "isOwner" },
+      "allow",
+    ],
+  ])("names no rename for %s", async (_label, template, base, head, member) => {
+    const write = (names: Readonly<Record<string, string>>): string =>
+      Object.entries(names).reduce((text, [slot, name]) => text.replaceAll(slot, name), template)
+    const diff = await diffOfEdit(workspace, "src/store.ts", write(base), write(head))
+    expect(logicChanges(diff)).toEqual({ [member]: [] })
   })
 })
+
+function logicChanges(diff: DiffResult): Record<string, readonly LogicRename[] | undefined> {
+  return Object.fromEntries(
+    diff.symbols.flatMap((change) =>
+      "delta" in change && change.delta.logicChanged
+        ? [[change.after.name, change.delta.logicRenames]]
+        : [],
+    ),
+  )
+}

@@ -286,6 +286,7 @@
         "logicRenames": {
           "description": "The renames that alone account for `logicChanged`: written each one's `to` where the base's rules, effect targets and middleware read its `from`, the base reads as the head does. Empty when `logicChanged` is false, and when no rename the diff knows of accounts for the change, which then stands as written. In ascending order of `from`, then `to`, then `kind`. Optional only so a diff written before it existed stays valid: a current writer always emits it, empty included, so absence means the writer did not look.",
           "type": "array",
+          "uniqueItems": true,
           "items": { "$ref": "#/$defs/LogicRename" }
         },
         "shape": {
@@ -301,7 +302,7 @@
       "required": ["kind", "from", "to"],
       "properties": {
         "kind": {
-          "description": "What was renamed. `symbol`: a Symbol the diff paired under another last name segment, read as `this.<name>` by its class's members of the same `static`-ness when it is a class member, and by its bare name otherwise, in the files the pair sits in and wherever a call resolves to it on both sides. `field`: a class's data member, which is no Symbol, read as `this.<name>` by the class's members, where no Symbol of the class on either side is named for either name, no base member reads the new name and no head member the old, and every reading the two sides line up on maps the one name to the other. `parameter`: a parameter in one position of both sides' signatures, of one type and form, read by its bare name in that Symbol alone.",
+          "description": "What was renamed. `symbol`: a Symbol the diff paired under another last name segment. A class member is read as `this.<name>` by its class's members of the same `static`-ness; a top-level Symbol by its bare name, in a Symbol that calls it by that name on both sides, where every such call resolves to it or a member of it and neither name is a parameter. A Symbol a namespace or a function owns is not read. `field`: a class's data member, which is no Symbol, read as `this.<name>` by the class's members, where the class's `fields` declare the old name in the base alone and the new one in the head alone, alike but for the name, no Symbol of the class on either side is named for either name, no base member reads the new name and no head member the old, and every reading the two sides line up on maps the one name to the other and to no other. `parameter`: a parameter in one position of both sides' signatures, which have as many parameters, of one type and form, read by its bare name in that Symbol alone.",
           "enum": ["symbol", "field", "parameter"]
         },
         "from": {

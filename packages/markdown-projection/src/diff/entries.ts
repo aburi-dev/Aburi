@@ -14,7 +14,7 @@ import { renderDeltaBody } from "./delta"
 import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./diff-block"
 import { type ImpactOf, impactLines, type TypeImpactOf, typeImpactLines } from "./impact"
 import type { Locator } from "./locations"
-import type { ChangedEntry } from "./partition"
+import type { ChangedEntry, RenamedOnlyEntry } from "./partition"
 
 /**
  * What an entry reads beyond its own Symbols: the callees' changes, the head's callers, and how
@@ -243,10 +243,10 @@ export function renderSyntaxOnly(items: readonly ChangedEntry[], locate: Locator
   )
 }
 
-export function renderRenamedOnly(items: readonly ChangedEntry[], locate: Locator): string[] {
+export function renderRenamedOnly(items: readonly RenamedOnlyEntry[], locate: Locator): string[] {
   return items.map(
     (entry) =>
-      `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")}): ${renamesText(entry.delta.logicRenames ?? [])}`,
+      `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")}): ${renamesText(entry.delta.logicRenames)}`,
   )
 }
 

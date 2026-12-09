@@ -115,10 +115,10 @@ export function buildDiff(
   let unknown = 0
 
   const explainLogic = logicRenameExplainer(input.baseIR.symbols, input.headIR.symbols, pairs)
-  const deltaOf = (pair: SymbolPair): SymbolDelta => ({
-    ...computeSymbolDelta(pair.base, pair.head, input.delta ?? {}),
-    logicRenames: explainLogic(pair),
-  })
+  const deltaOf = (pair: SymbolPair): SymbolDelta => {
+    const delta = computeSymbolDelta(pair.base, pair.head, input.delta ?? {})
+    return { ...delta, logicRenames: delta.logicChanged ? explainLogic(pair) : [] }
+  }
 
   const symbols: SymbolChange[] = []
   for (const pair of pairs) {

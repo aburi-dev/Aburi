@@ -1,10 +1,15 @@
 import {
+  canonicalLogicRule,
   compareCodeUnit,
+  hashCanonicalObject,
+  type LogicRule,
   logicFingerprint,
+  type MemberSeparator,
+  memberSeparator,
   normalizeFingerprintString,
   RULE_TEXT_LIMIT,
 } from "@aburi/core"
-import type { Symbol as IRSymbol, LogicRename, Rule } from "@aburi/types"
+import type { Call, Symbol as IRSymbol, LogicRename, Rule } from "@aburi/types"
 import type { SymbolPair } from "../match"
 import { ownerPart } from "../similarity"
 import { isIdentifierName, type ReadingKind, substitute, type Token, tokenize } from "./readings"
@@ -25,8 +30,13 @@ interface Rename {
 interface Scope {
   readonly owner: IRSymbol
   readonly ownerName: string
-  readonly separator: string
+  readonly separator: MemberSeparator
   readonly key: string
+}
+
+interface ScopePair {
+  readonly base: Scope
+  readonly head: Scope
 }
 
 interface Side {
@@ -40,9 +50,40 @@ interface TopLevelRename {
   readonly rename: Rename
 }
 
-const RULE_TEXT_FIELDS = ["condition", "what", "expr"] as const satisfies readonly (keyof Rule)[]
+// The rule texts a rename may reach. Every other field the logic fingerprint hashes is compared as
+// it is, so a field it starts to hash is never taken for a rename's.
+const RULE_TEXT_FIELDS = [
+  "condition",
+  "what",
+  "expr",
+] as const satisfies readonly (keyof LogicRule)[]
+type RuleTextField = (typeof RULE_TEXT_FIELDS)[number]
 const ELLIPSIS = "..."
 const CUT_LENGTH = RULE_TEXT_LIMIT + ELLIPSIS.length
+const STATIC: MemberSeparator = memberSeparator("static")
+const INSTANCE: MemberSeparator = memberSeparator("instance")
+
+function memberRename(
+  kind: "symbol" | "field",
+  scopes: ScopePair,
+  from: string,
+  to: string,
+): Rename {
+  return {
+    reading: "member-of-this",
+    from,
+    to,
+    record: { kind, from: memberOf(scopes.base, from), to: memberOf(scopes.head, to) },
+  }
+}
+
+function topLevelRename(from: string, to: string): Rename {
+  return { reading: "name", from, to, record: { kind: "symbol", from, to } }
+}
+
+function parameterRename(from: string, to: string): Rename {
+  return { reading: "name", from, to, record: { kind: "parameter", from, to } }
+}
 
 export function logicRenameExplainer(
   baseSymbols: readonly IRSymbol[],
@@ -68,9 +109,9 @@ export function logicRenameExplainer(
     if (pair.base.fingerprint.logic === pair.head.fingerprint.logic) return []
     const scopes = scopesOf(pair)
     const candidates = [
+      ...parameterRenames(pair.base, pair.head),
       ...(scopes === null ? [] : [...symbols.membersOf(scopes), ...fieldRenamesBetween(scopes)]),
       ...symbols.topLevelFor(pair),
-      ...parameterRenames(pair.base, pair.head),
     ]
     if (candidates.length === 0) return []
     const read = readingsIn(logicTexts(pair.base), tokens)
@@ -91,9 +132,6 @@ export function logicRenameExplainer(
   }
 }
 
-type ScopePair = { readonly base: Scope; readonly head: Scope }
-
-/** A pair's two scopes, where the classes they belong to were paired and share a `static`-ness. */
 function scopeMatcher(
   base: Side,
   head: Side,
@@ -118,7 +156,7 @@ function scopeMatcher(
 interface RenamedSymbols {
   /** The class members paired under another name, read off `this` in `scopes`. */
   membersOf(scopes: ScopePair): readonly Rename[]
-  /** The top-level Symbols paired under another name that `pair` sits beside or calls. */
+  /** The top-level Symbols paired under another name that `pair` calls by it on both sides. */
   topLevelFor(pair: SymbolPair): Rename[]
   pairsIn(scopes: ScopePair): readonly SymbolPair[]
 }
@@ -129,7 +167,7 @@ function renamedSymbols(
 ): RenamedSymbols {
   const members = new Map<string, Rename[]>()
   const pairsInScopes = new Map<string, SymbolPair[]>()
-  const topLevel: TopLevelRename[] = []
+  const topLevel = new Map<string, TopLevelRename>()
   for (const pair of pairs) {
     const scopes = scopesOf(pair)
     if (scopes !== null) appendTo(pairsInScopes, scopePairKey(scopes), pair)
@@ -138,34 +176,54 @@ function renamedSymbols(
     const fromName = lastSegment(from)
     const toName = lastSegment(to)
     if (fromName === toName || !isIdentifierName(fromName) || !isIdentifierName(toName)) continue
-    const record: LogicRename = { kind: "symbol", from, to }
     if (ownerPart(from) === "" && ownerPart(to) === "") {
-      topLevel.push({ ...pair, rename: { reading: "name", from: fromName, to: toName, record } })
+      const rename = topLevelRename(fromName, toName)
+      topLevel.set(pair.base.id, { base: pair.base, head: pair.head, rename })
     } else if (scopes !== null) {
-      const rename: Rename = { reading: "member-of-this", from: fromName, to: toName, record }
-      appendTo(members, scopePairKey(scopes), rename)
+      appendTo(members, scopePairKey(scopes), memberRename("symbol", scopes, fromName, toName))
     }
   }
-  const byBaseFile = new Map<string, TopLevelRename[]>()
-  for (const rename of topLevel) appendTo(byBaseFile, rename.base.source.file, rename)
-  const byBaseId = new Map(topLevel.map((rename) => [rename.base.id, rename]))
   return {
     membersOf: (scopes) => members.get(scopePairKey(scopes)) ?? [],
     pairsIn: (scopes) => pairsInScopes.get(scopePairKey(scopes)) ?? [],
     topLevelFor(pair) {
-      if (topLevel.length === 0) return []
-      const found = new Set<TopLevelRename>()
-      for (const rename of byBaseFile.get(pair.base.source.file) ?? []) {
-        if (rename.head.source.file === pair.head.source.file) found.add(rename)
-      }
-      const headCallees = new Set(pair.head.calls.map((call) => call.resolved))
+      if (topLevel.size === 0) return []
+      const called = new Set<TopLevelRename>()
       for (const call of pair.base.calls) {
-        const rename = call.resolved === null ? undefined : byBaseId.get(call.resolved)
-        if (rename !== undefined && headCallees.has(rename.head.id)) found.add(rename)
+        const rename =
+          call.resolved === null ? undefined : topLevel.get(topLevelIdOf(call.resolved))
+        if (rename !== undefined) called.add(rename)
       }
-      return [...found].map(({ rename }) => rename)
+      // A bare name is the top-level Symbol's only where nothing nearer binds it: a parameter, or a
+      // local, whose calls resolve elsewhere.
+      const parameters = new Set([...inputNamesOf(pair.base), ...inputNamesOf(pair.head)])
+      return [...called]
+        .filter(
+          ({ base, head, rename }) =>
+            !parameters.has(rename.from) &&
+            !parameters.has(rename.to) &&
+            everyCallReaches(pair.base.calls, rename.from, base.id) &&
+            everyCallReaches(pair.head.calls, rename.to, head.id),
+        )
+        .map(({ rename }) => rename)
     },
   }
+}
+
+/** Some call names `name` first, and each that does runs the Symbol `id` or one of its members. */
+function everyCallReaches(calls: readonly Call[], name: string, id: string): boolean {
+  const naming = calls.filter((call) => leadingName(call.target) === name)
+  return (
+    naming.length > 0 &&
+    naming.every(({ resolved }) => resolved !== null && topLevelIdOf(resolved) === id)
+  )
+}
+
+function inputNamesOf(symbol: IRSymbol): string[] {
+  return (symbol.signature?.inputs ?? []).flatMap((input) => [
+    input.name,
+    ...(input.bindings ?? []),
+  ])
 }
 
 function sideOf(symbols: readonly IRSymbol[]): Side {
@@ -201,13 +259,14 @@ function enclosingClass(symbol: IRSymbol, byId: ReadonlyMap<string, IRSymbol>): 
   if (ownerName === "") return null
   const owner = byId.get(`${symbol.id.slice(0, hash)}${ownerName}`)
   if (owner?.kind !== "class") return null
-  const separator = qualifiedName.startsWith("::", ownerName.length) ? "::" : "."
+  const separator = qualifiedName.startsWith(STATIC, ownerName.length) ? STATIC : INSTANCE
   return { owner, ownerName, separator, key: `${owner.id}${separator}` }
 }
 
 /**
- * A data field is no Symbol, so nothing pairs it: its rename is read off the class's members, and
- * taken only where the two sides line up on it alone.
+ * A data field is no Symbol, so nothing pairs it: its rename is read off the class's declarations,
+ * the old name's in the base alone and the new one's in the head alone, alike but for the name, and
+ * off its members, which line the two names up with each other and with no other name.
  */
 function renamedFields(
   scopes: ScopePair,
@@ -216,23 +275,24 @@ function renamedFields(
   pairs: readonly SymbolPair[],
   tokens: (text: string) => readonly Token[],
 ): Rename[] {
+  const baseFields = declaredIn(scopes.base)
+  const headFields = declaredIn(scopes.head)
+  if (baseFields.size === 0 || headFields.size === 0) return []
   const baseMembers = base.members(scopes.base)
   const headMembers = head.members(scopes.head)
-  const declared = new Set([...baseMembers, ...headMembers].map((symbol) => memberName(symbol)))
+  const memberNames = new Set([...baseMembers, ...headMembers].map((symbol) => memberName(symbol)))
   const baseReads = membersReadOfThis([scopes.base.owner, ...baseMembers], tokens)
   const headReads = membersReadOfThis([scopes.head.owner, ...headMembers], tokens)
-  const gone = new Set([...baseReads].filter((name) => !headReads.has(name) && !declared.has(name)))
-  const fresh = new Set(
-    [...headReads].filter((name) => !baseReads.has(name) && !declared.has(name)),
-  )
-  if (gone.size === 0 || fresh.size === 0) return []
+  const gone = (name: string): boolean =>
+    baseFields.has(name) && !headFields.has(name) && !headReads.has(name) && !memberNames.has(name)
+  const fresh = (name: string): boolean =>
+    headFields.has(name) && !baseFields.has(name) && !baseReads.has(name) && !memberNames.has(name)
 
   const forward = new Map<string, Set<string>>()
   const backward = new Map<string, Set<string>>()
   for (const pair of pairs) {
     for (const { from, to, cut } of alignedTexts(pair.base, pair.head)) {
       for (const [was, is] of renamesLinedUp(tokens(from), tokens(to), cut)) {
-        if (!gone.has(was) || !fresh.has(is)) continue
         addTo(forward, was, is)
         addTo(backward, is, was)
       }
@@ -242,18 +302,43 @@ function renamedFields(
   for (const [from, targets] of forward) {
     const [to] = targets
     if (targets.size !== 1 || to === undefined || backward.get(to)?.size !== 1) continue
-    renames.push({
-      reading: "member-of-this",
-      from,
-      to,
-      record: {
-        kind: "field",
-        from: `${scopes.base.ownerName}${scopes.base.separator}${from}`,
-        to: `${scopes.head.ownerName}${scopes.head.separator}${to}`,
-      },
-    })
+    if (!gone(from) || !fresh(to)) continue
+    const was = baseFields.get(from)
+    const is = headFields.get(to)
+    if (was === undefined || is === undefined) continue
+    if (!declaredAlike(tokens(was), tokens(is), from, to)) continue
+    renames.push(memberRename("field", scopes, from, to))
   }
   return renames
+}
+
+/** The data members the scope's class declares for it, by name, each its declaration's text. */
+function declaredIn(scope: Scope): ReadonlyMap<string, string> {
+  const isStatic = scope.separator === STATIC
+  return new Map(
+    (scope.owner.fields ?? [])
+      .filter((field) => (field.static === true) === isStatic)
+      .map((field) => [field.name, field.text]),
+  )
+}
+
+/** The two declarations differ in the name alone, wherever they write it. */
+function declaredAlike(
+  was: readonly Token[],
+  is: readonly Token[],
+  from: string,
+  to: string,
+): boolean {
+  if (was.length !== is.length) return false
+  let renamed = false
+  for (const [index, token] of was.entries()) {
+    const other = is[index]
+    if (other === undefined) return false
+    if (token.text === other.text) continue
+    if (token.text !== from || other.text !== to) return false
+    renamed = true
+  }
+  return renamed
 }
 
 function membersReadOfThis(
@@ -278,10 +363,6 @@ interface AlignedText {
   readonly cut: boolean
 }
 
-/**
- * The texts the two sides hold in the same place, where they hold as many: rules by position,
- * the body's own effects and the calls in order.
- */
 function alignedTexts(base: IRSymbol, head: IRSymbol): AlignedText[] {
   const aligned: AlignedText[] = []
   const lineUp = (from: readonly string[], to: readonly string[]): void => {
@@ -350,8 +431,7 @@ function parameterRenames(base: IRSymbol, head: IRSymbol): Rename[] {
       (input.optional ?? false) === (other.optional ?? false) &&
       (input.rest ?? false) === (other.rest ?? false)
     if (!sameForm || !isPlainName(input.name) || !isPlainName(other.name)) return []
-    const record: LogicRename = { kind: "parameter", from: input.name, to: other.name }
-    return [{ reading: "name", from: input.name, to: other.name, record }]
+    return [parameterRename(input.name, other.name)]
   })
 }
 
@@ -359,7 +439,6 @@ function isPlainName(name: string): boolean {
   return isIdentifierName(name) && !name.startsWith("#")
 }
 
-/** Leaves out a name renamed two ways, and two names renamed into one. */
 function unambiguous(candidates: readonly Rename[]): Rename[] {
   const kept: Rename[] = []
   const targets = new Map<string, Set<string>>()
@@ -406,10 +485,7 @@ function rewriter(
   return (text) => substitute(text, tokens(text), renamed)
 }
 
-/**
- * Whether the base, its names rewritten, reads as the head does on every input of `logic`. A rule
- * string cut at the limit is compared as far as both sides show it, as far as `logic` reads it.
- */
+/** Whether the base, its names rewritten, reads as the head does on every input of `logic`. */
 function readsAlike(base: IRSymbol, head: IRSymbol, rewrite: (text: string) => string): boolean {
   if (base.rules.length !== head.rules.length) return false
   const rewritten: IRSymbol = {
@@ -421,15 +497,30 @@ function readsAlike(base: IRSymbol, head: IRSymbol, rewrite: (text: string) => s
   if (logicFingerprint(rewritten) !== logicFingerprint({ ...head, rules: [] })) return false
   return base.rules.every((rule, index) => {
     const other = head.rules[index]
-    return (
-      other !== undefined &&
-      rule.type === other.type &&
-      (rule.loopKind ?? null) === (other.loopKind ?? null) &&
-      RULE_TEXT_FIELDS.every((field) => textsAlike(rule[field], other[field], rewrite))
-    )
+    return other !== undefined && rulesAlike(rule, other, rewrite)
   })
 }
 
+function rulesAlike(rule: Rule, other: Rule, rewrite: (text: string) => string): boolean {
+  if (!RULE_TEXT_FIELDS.every((field) => textsAlike(rule[field], other[field], rewrite))) {
+    return false
+  }
+  return (
+    hashCanonicalObject(untexted(canonicalLogicRule(rule))) ===
+    hashCanonicalObject(untexted(canonicalLogicRule(other)))
+  )
+}
+
+function untexted(rule: LogicRule): Omit<LogicRule, RuleTextField> {
+  const { condition: _condition, what: _what, expr: _expr, ...rest } = rule
+  return rest
+}
+
+/**
+ * Whether the head's text is the base's with the renames written in. A text cut at the limit is
+ * all `logic` reads of it, so the head's must be read whole off the base's: a base cut where the
+ * head is not, or cut shorter than the head shows once rewritten, leaves part of it unread.
+ */
 function textsAlike(
   from: string | null,
   to: string | null,
@@ -439,11 +530,8 @@ function textsAlike(
   const base = visible(from)
   const head = visible(to)
   const rewritten = rewrite(base.text)
-  if (!base.cut && !head.cut) return rewritten === head.text
-  if (base.cut && head.cut) {
-    return rewritten.startsWith(head.text) || head.text.startsWith(rewritten)
-  }
-  return base.cut ? head.text.startsWith(rewritten) : rewritten.startsWith(head.text)
+  if (head.cut) return rewritten.startsWith(head.text)
+  return !base.cut && rewritten === head.text
 }
 
 function visible(text: string): { readonly text: string; readonly cut: boolean } {
@@ -495,14 +583,34 @@ function scopePairKey(scopes: ScopePair): string {
   return `${scopes.base.key}\0${scopes.head.key}`
 }
 
+function memberOf(scope: Scope, name: string): string {
+  return `${scope.ownerName}${scope.separator}${name}`
+}
+
 function qualifiedNameOf(symbol: IRSymbol): string {
   return symbol.id.slice(symbol.id.indexOf("#") + 1)
+}
+
+/** The id of the top-level Symbol that `id` names or is a member of. */
+function topLevelIdOf(id: string): string {
+  const hash = id.indexOf("#") + 1
+  const qualifiedName = id.slice(hash)
+  const ends = [qualifiedName.indexOf(INSTANCE), qualifiedName.indexOf(STATIC)].filter(
+    (at) => at > 0,
+  )
+  return ends.length === 0 ? id : id.slice(0, hash + Math.min(...ends))
+}
+
+function leadingName(target: string): string {
+  const end = target.indexOf(INSTANCE)
+  return end < 0 ? target : target.slice(0, end)
 }
 
 function lastSegment(qualifiedName: string): string {
   const owner = ownerPart(qualifiedName)
   if (owner === "") return qualifiedName
-  return qualifiedName.slice(owner.length + (qualifiedName.startsWith("::", owner.length) ? 2 : 1))
+  const separator = qualifiedName.startsWith(STATIC, owner.length) ? STATIC : INSTANCE
+  return qualifiedName.slice(owner.length + separator.length)
 }
 
 function memberName(symbol: IRSymbol): string {

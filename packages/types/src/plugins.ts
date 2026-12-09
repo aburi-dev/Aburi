@@ -5,6 +5,7 @@ import type {
   Decorator,
   EffectId,
   ExtKind,
+  FieldMember,
   LanguageId,
   RelativePath,
   Rule,
@@ -195,6 +196,13 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    * A name a scope between the declaration and the module binds is left out.
    */
   interfaces?: string[]
+  /**
+   * For a class: the data members it declares by name, a property, an auto-accessor or a constructor
+   * parameter property, each with its declaration as written; a member holding a function, which is
+   * a Symbol of its own, aside. What the diff reads as the evidence that a name read off `this` was
+   * renamed, so a class whose members the plugin cannot all read leaves it absent.
+   */
+  fields?: FieldMember[]
   /**
    * For a variable: the named type its value is declared with, type arguments aside, or for a
    * `const` the class it is constructed from, as its module binds that name.

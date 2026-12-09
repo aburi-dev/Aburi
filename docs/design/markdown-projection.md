@@ -695,7 +695,7 @@ A line for one axis does not explain another. A logic line beside an API flag no
 
 #### 🔧 Logic changes
 
-Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`, whose `delta.logicRenames` is empty or absent: a change with both flags is listed under API changes instead, whose block shows its logic lines too, and one whose logic renames alone account for under Rename-only changes. A change with `delta.shapeChanged: true` and neither flag, or a logic change renames alone account for, is a Type change.
+Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`, whose `delta.logicRenames` is empty or absent: a change with both flags is listed under API changes instead, whose block shows its logic lines too, and one whose logic renames alone account for under Rename-only changes. A change with `delta.shapeChanged: true` and `apiChanged: false` is a Type change where its logic did not change or renames alone account for the logic change.
 
 ````md
 ### `bindingOf` *(function)*
@@ -1128,8 +1128,8 @@ edges say which file each is in. The section then opens with how many it left ou
 and is not rendered when nothing else is left. What stays is what no entry says: the
 Component-level edges, every edge that is not a call, and a call edge whose caller's entry does not
 write it — a caller whose code did not change while its callee did (a call that now resolves to a
-Symbol this change added or removed), a **Syntax-only** change, which is listed by name, or a
-caller the status filter leaves out (§6.5). Most of this section's bytes were such calls, written
+Symbol this change added or removed), a **Syntax-only** or **Rename-only** change, each listed by
+name, or a caller the status filter leaves out (§6.5). Most of this section's bytes were such calls, written
 once in their callers' entries and again here.
 
 A document the size cap changed may show one of those entries as a name alone, or not at all,

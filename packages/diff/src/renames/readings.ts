@@ -42,6 +42,25 @@ const MEMBER_ACCESS: ReadonlySet<string> = new Set([".", "?."])
 const PROPERTY_LIST_START: ReadonlySet<string> = new Set(["{", ","])
 const SHORTHAND_END: ReadonlySet<string> = new Set([",", "}", "="])
 const KEY_END: ReadonlySet<string> = new Set([":"])
+const OPERAND_ENDS: ReadonlySet<string> = new Set([")", "]"])
+const OPERATOR_KEYWORDS: ReadonlySet<string> = new Set([
+  "await",
+  "case",
+  "delete",
+  "do",
+  "else",
+  "in",
+  "instanceof",
+  "new",
+  "of",
+  "return",
+  "throw",
+  "typeof",
+  "void",
+  "yield",
+])
+const INCREMENTS: ReadonlySet<string> = new Set(["+", "-"])
+const REGEX_FLAG = /[\p{ID_Continue}$]/u
 
 export function isIdentifierName(name: string): boolean {
   return IDENTIFIER_NAME.test(name)
@@ -49,7 +68,8 @@ export function isIdentifierName(name: string): boolean {
 
 /**
  * The tokens of a rule's text, an effect's target or a call's target, each name with how it is
- * read. String and template text is one literal token, so a name inside it is not read.
+ * read. A string, a template's text and a regular expression are one literal token each, so a
+ * name inside one is not read.
  */
 export function tokenize(text: string): Token[] {
   const raw = lex(text)
@@ -61,7 +81,6 @@ export function tokenize(text: string): Token[] {
   }))
 }
 
-/** `text` with each name read in a kind `renamed` holds written as its new name. */
 export function substitute(
   text: string,
   tokens: readonly Token[],
@@ -121,8 +140,6 @@ function lex(text: string): RawToken[] {
       bracket: brackets.at(-1) ?? null,
     })
   }
-  // From just past a backtick or a `}` closing a substitution, to past the closing backtick, or
-  // past a `${`, which opens a substitution read as code until its `}`.
   const templateText = (from: number): number => {
     let at = from
     while (at < text.length) {
@@ -161,6 +178,9 @@ function lex(text: string): RawToken[] {
     } else if (DIGIT.test(char) || (char === "." && DIGIT.test(text[at + 1] ?? ""))) {
       at = numberEnd(text, at)
       push("literal", start, at)
+    } else if (char === "/" && opensRegex(tokens)) {
+      at = regexEnd(text, at)
+      push("literal", start, at)
     } else if (text.startsWith("...", at)) {
       at += 3
       push("punctuator", start, at)
@@ -177,6 +197,55 @@ function lex(text: string): RawToken[] {
     }
   }
   return tokens
+}
+
+// A `/` after an operand divides, and opens a regular expression anywhere else: after an operator,
+// an opening bracket, a keyword that takes an operand, or a `}` closing a block. Misreading a
+// regular expression as code would rewrite a name inside it, so a doubt reads it as one.
+function opensRegex(tokens: readonly RawToken[]): boolean {
+  const previous = tokens.at(-1)
+  if (previous === undefined) return true
+  switch (previous.type) {
+    case "literal":
+    case "private":
+      return false
+    case "identifier":
+      return OPERATOR_KEYWORDS.has(previous.text)
+    case "punctuator":
+      return !OPERAND_ENDS.has(previous.text) && !endsPostfixStep(tokens)
+  }
+}
+
+// A prefix `++` or `--` is followed by its operand, so one right before a `/` is postfix.
+function endsPostfixStep(tokens: readonly RawToken[]): boolean {
+  const last = tokens.at(-1)
+  const before = tokens.at(-2)
+  return (
+    last !== undefined &&
+    before !== undefined &&
+    INCREMENTS.has(last.text) &&
+    before.text === last.text &&
+    before.end === last.start
+  )
+}
+
+// A `/` inside a class (`[/]`) is the class's, not the end.
+function regexEnd(text: string, open: number): number {
+  let at = open + 1
+  let inClass = false
+  while (at < text.length) {
+    const char = text[at]
+    if (char === "\\") {
+      at += 2
+      continue
+    }
+    at++
+    if (char === "[") inClass = true
+    else if (char === "]") inClass = false
+    else if (char === "/" && !inClass) break
+  }
+  while (at < text.length && REGEX_FLAG.test(text[at] ?? "")) at++
+  return Math.min(at, text.length)
 }
 
 function quotedEnd(text: string, open: number): number {

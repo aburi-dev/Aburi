@@ -55,6 +55,7 @@ export type {
   EffectId,
   EffectPropagationStats,
   ExtKind,
+  FieldMember,
   Fingerprint,
   Generator,
   IR,
@@ -154,6 +155,7 @@ export {
 export {
   isSymbolChangeStatus,
   logicChangedOnlyByRenames,
+  type RenamedLogicDelta,
   representativeSymbol,
   SYMBOL_CHANGE_STATUSES,
   type SymbolChangeStatus,
