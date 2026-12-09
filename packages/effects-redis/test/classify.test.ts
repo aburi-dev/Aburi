@@ -80,6 +80,9 @@ const madeBy = (
 /** `get` with one key, as each client writes it. */
 const getKey = { argumentCount: 1, literalArgs: ["k"] }
 
+/** `set` of one key to a value. */
+const setKey = { argumentCount: 2, literalArgs: ["k", "v"] }
+
 const summary = (answer: EffectClassification | EffectDecline | null): string | null => {
   if (answer === null) return null
   if ("declined" in answer) return `declined ${answer.declined}`
@@ -231,6 +234,79 @@ describe("classifyRedisCall — the receivers it places", () => {
     expect(summary(classify(call, imports))).toBe(expected)
   })
 
+  it.each<[string, string, "declared" | "made"]>([
+    ["ioredis", "Redis", "declared"],
+    ["ioredis", "Cluster", "declared"],
+    ["ioredis", "Redis.Cluster", "declared"],
+    ["ioredis", "RedisCommander", "declared"],
+    ["ioredis", "Pipeline", "declared"],
+    ["ioredis", "ChainableCommander", "declared"],
+    ["redis", "RedisClient", "declared"],
+    ["redis", "RedisClientPool", "declared"],
+    ["redis", "RedisCluster", "declared"],
+    ["redis", "RedisSentinel", "declared"],
+    ["redis", "RedisSentinelClient", "declared"],
+    ["redis", "RedisClientType", "declared"],
+    ["redis", "RedisClientPoolType", "declared"],
+    ["redis", "RedisClusterType", "declared"],
+    ["redis", "RedisSentinelType", "declared"],
+    ["redis", "RedisSentinelClientType", "declared"],
+    ["@redis/client/dist/lib/client/multi-command", "RedisClientMultiCommandType", "declared"],
+    ["@redis/client/dist/lib/cluster/multi-command", "RedisClusterMultiCommandType", "declared"],
+    ["@redis/client/dist/lib/sentinel/multi-commands", "RedisSentinelMultiCommandType", "declared"],
+    ["redis", "createClient", "made"],
+    ["redis", "createClientPool", "made"],
+    ["redis", "createCluster", "made"],
+    ["redis", "createSentinel", "made"],
+    ["redis", "createMultiDbClient", "made"],
+    ["redis", "createMultiDbClientPool", "made"],
+    ["redis", "createMultiDbCluster", "made"],
+    ["redis", "createMultiDbSentinel", "made"],
+    ["@redis/client", "RedisClient.create", "made"],
+    ["@redis/client", "RedisClientPool.create", "made"],
+    ["@redis/client", "RedisCluster.create", "made"],
+    ["@redis/client", "RedisSentinel.create", "made"],
+    ["@upstash/redis", "Redis", "declared"],
+    ["@upstash/redis", "Pipeline", "declared"],
+    ["@upstash/redis", "Redis.fromEnv", "made"],
+  ])("places what %s's %s is %s by", (source, exported, by) => {
+    const imports = [importEdge({ source, symbols: [exported.split(".")[0] ?? exported] })]
+    const call =
+      by === "declared"
+        ? typed("store.get", exported, getKey)
+        : madeBy("store.get", exported, getKey)
+    expect(summary(classify(call, imports))).toBe("x-redis:read high effects-plugin:redis:get:k")
+  })
+
+  it.each([
+    "on",
+    "once",
+    "off",
+    "duplicate",
+    "withTypeMapping",
+    "withCommandOptions",
+    "withAbortSignal",
+    "asap",
+    "legacy",
+    "createPool",
+  ])("places a client past its %s", (method) => {
+    expect(
+      summary(classify(madeBy("client.get", `createClient.${method}`, getKey), [NODE_REDIS])),
+    ).toBe("x-redis:read high effects-plugin:redis:get:k")
+  })
+
+  it.each<[string, string, string]>([
+    ["a command that neither reads nor writes", "createClient.multi.ping", "high"],
+    ["node-redis's addCommand", "createClient.multi.addCommand", "high"],
+    ["ioredis's call", "this.redis.pipeline.call", "medium"],
+    ["ioredis's callBuffer", "this.redis.pipeline.callBuffer", "medium"],
+    ["a command that selects a database", "this.redis.multi.select", "medium"],
+  ])("places a pipeline past %s", (_, receiverCall, confidence) => {
+    expect(summary(classify(madeBy("tx.set", receiverCall, setKey), [NODE_REDIS]))).toBe(
+      `x-redis:write ${confidence} effects-plugin:redis:set:k`,
+    )
+  })
+
   it.each<[string, CallCandidate, readonly ImportEdge[], string]>([
     [
       "a client an awaited call gives back, by the name node-redis gives it",
@@ -293,6 +369,36 @@ describe("classifyRedisCall — the receivers it places", () => {
           upstream: new Map([["redis", ["redis"]]]),
         }),
       ],
+      "x-redis:read medium effects-plugin:redis:get:k",
+    ],
+    [
+      "a transaction a client the chain does not place opens",
+      madeBy("tx.set", "client.multi", setKey),
+      [NODE_REDIS],
+      "x-redis:write medium effects-plugin:redis:set:k",
+    ],
+    [
+      "a client TypeScript's ReturnType declares",
+      typed("this.client.get", "ReturnType", getKey),
+      [NODE_REDIS],
+      "x-redis:read medium effects-plugin:redis:get:k",
+    ],
+    [
+      "a client TypeScript's Awaited declares",
+      typed("this.client.get", "Awaited", getKey),
+      [NODE_REDIS],
+      "x-redis:read medium effects-plugin:redis:get:k",
+    ],
+    [
+      "a client TypeScript's InstanceType declares",
+      typed("this.redis.get", "InstanceType", getKey),
+      [IOREDIS],
+      "x-redis:read medium effects-plugin:redis:get:k",
+    ],
+    [
+      "a client TypeScript's NonNullable declares",
+      typed("this.redis.get", "NonNullable", getKey),
+      [IOREDIS],
       "x-redis:read medium effects-plugin:redis:get:k",
     ],
   ])("places by its name %s, at medium", (_, call, imports, expected) => {
@@ -374,6 +480,21 @@ describe("classifyRedisCall — the receivers it places", () => {
       "a Redis module's own namespace",
       makeCall({ target: "this.redis.json.get", ...getKey }),
       [IOREDIS],
+    ],
+    [
+      "what a pipeline's exec gives back",
+      madeBy("replies.get", "createClient.multi.exec", getKey),
+      [NODE_REDIS],
+    ],
+    [
+      "a member named after a pipeline",
+      makeCall({ target: "this.opts.pipeline.keys", argumentCount: 1, literalArgs: ["p"] }),
+      [IOREDIS],
+    ],
+    [
+      "a utility type over a receiver its name does not place",
+      typed("this.cache.get", "ReturnType", getKey),
+      [NODE_REDIS],
     ],
     ["a client's construction", typed("Redis", "Redis", { inNew: true }), [IOREDIS]],
     ["a call of a name alone", makeCall({ target: "get", ...getKey }), [IOREDIS]],
@@ -536,6 +657,81 @@ describe("classifyRedisCall — the command a call sends", () => {
       redis("pSubscribe", ["news:*", null]),
       "event.subscribe high effects-plugin:redis:psubscribe:news:*",
     ],
+    [
+      "a count node-redis's form names",
+      redis("lPopCount", ["l", "2"]),
+      "x-redis:write high effects-plugin:redis:lpop:l",
+    ],
+    [
+      "values node-redis's form adds",
+      redis("hRandFieldCountWithValues", ["h", "2"]),
+      "x-redis:read high effects-plugin:redis:hrandfield:h",
+    ],
+    [
+      "a stream node-redis's form leaves uncreated",
+      redis("xAddNoMkStream", ["s", "*", null]),
+      "x-redis:write high effects-plugin:redis:xadd:s",
+    ],
+    [
+      "the matches of two keys",
+      redis("lcsIdxWithMatchLen", ["a", "b"]),
+      "x-redis:read high effects-plugin:redis:lcs:*",
+    ],
+    [
+      "a vector node-redis reads raw",
+      redis("vEmbRaw", ["v", "e"]),
+      "x-redis:read high effects-plugin:redis:vemb:v",
+    ],
+    [
+      "a rank with its score",
+      redis("zRankWithScore", ["z", "m"]),
+      "x-redis:read high effects-plugin:redis:zrank:z",
+    ],
+    [
+      "pending entries node-redis's form ranges",
+      redis("xPendingRange", ["s", "g", "-", "+", "10"]),
+      "x-redis:read high effects-plugin:redis:xpending:s",
+    ],
+    [
+      "node-redis's iterator over a hash's values",
+      redis("hScanValuesIterator", ["h"]),
+      "x-redis:read high effects-plugin:redis:hscan:h",
+    ],
+    [
+      "ioredis's stream of Buffers",
+      redis("scanBufferStream"),
+      "x-redis:read high effects-plugin:redis:scan:*",
+    ],
+    [
+      "a message ioredis's call publishes",
+      redis("call", ["PUBLISH", "news", "hello"]),
+      "event.publish high effects-plugin:redis:publish:news",
+    ],
+    [
+      "a channel ioredis's call subscribes",
+      redis("call", ["SUBSCRIBE", "news"]),
+      "event.subscribe high effects-plugin:redis:subscribe:news",
+    ],
+    [
+      "channels ioredis's call subscribes",
+      redis("call", ["SUBSCRIBE", "news", "sport"]),
+      "event.subscribe high effects-plugin:redis:subscribe:*",
+    ],
+    [
+      "several keys ioredis's call deletes",
+      redis("call", ["DEL", "a", "b"]),
+      "x-redis:write high effects-plugin:redis:del:*",
+    ],
+    [
+      "several keys before a timeout",
+      redis("blpop", ["a", "b", "0"]),
+      "x-redis:write high effects-plugin:redis:blpop:*",
+    ],
+    [
+      "a destination and the keys it stores from",
+      redis("zunionstore", ["dest", "2", "a", "b"]),
+      "x-redis:write high effects-plugin:redis:zunionstore:*",
+    ],
   ])("names %s", (_, call, expected) => {
     expect(summary(classify(call))).toBe(expected)
   })
@@ -559,6 +755,14 @@ describe("classifyRedisCall — the command a call sends", () => {
     expect(classify(call)).toEqual({ declined: reason })
   })
 
+  it("leaves alone a method named after a command on a receiver only its name places", () => {
+    expect(
+      classify(
+        makeCall({ target: "this.opts.redis.getCount", argumentCount: 1, literalArgs: ["visits"] }),
+      ),
+    ).toBeNull()
+  })
+
   it("declines nothing for a receiver only its name places", () => {
     expect(
       classify(makeCall({ target: "client.eval", argumentCount: 1, literalArgs: [null] })),
@@ -577,6 +781,15 @@ describe("classifyRedisCall — the command a call sends", () => {
     ["an event emitter's method", redis("setMaxListeners", ["20"])],
     ["a client's method named after a command", redis("getBuiltinCommands")],
     ["a listener", redis("on", ["error", null])],
+    ["a command ioredis's call names that neither reads nor writes", redis("call", ["PING"])],
+    ["a getter of the workspace's named after a command", redis("getCount", ["visits"])],
+    ["a getter of an id", redis("getId")],
+    ["a getter of a store", redis("getStore")],
+    ["a getter of values", redis("getValues")],
+    ["a setter of an id", redis("setId", ["1"])],
+    ["a setter of a raw value", redis("setRaw", ["v"])],
+    ["a getter of a type's id", redis("typeId")],
+    ["a count of keys", redis("keysCount")],
   ])("leaves alone %s", (_, call) => {
     expect(classify(call, [IOREDIS, NODE_REDIS])).toBeNull()
   })

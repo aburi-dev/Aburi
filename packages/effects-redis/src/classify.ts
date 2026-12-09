@@ -23,6 +23,7 @@ import type {
 } from "@aburi/types"
 import { declaredRedisRole, isRedisModule, type RedisRole, redisExportOf } from "./clients"
 import {
+  COMMAND_SENDERS,
   commandNamed,
   type DataCommand,
   type KeyArguments,
@@ -43,9 +44,6 @@ const UNNAMED_COMMAND: EffectDecline = { declined: `${EFFECTS_REDIS_DERIVED_BY_P
 
 const SCRIPT: EffectDecline = { declined: `${EFFECTS_REDIS_DERIVED_BY_PREFIX}:script` }
 
-/** ioredis's methods that send the command their first argument names. */
-const COMMAND_SENDERS: ReadonlySet<string> = new Set(["call", "callBuffer"])
-
 /** node-redis's method that sends a command and its arguments in one array. */
 const SEND_COMMAND = "sendCommand"
 
@@ -55,9 +53,10 @@ const SEND_COMMAND = "sendCommand"
  * `medium`.
  */
 interface Placement {
-  readonly role: RedisRole
   readonly byName: NamedPlacement | null
 }
+
+const PLACED: Placement = { byName: null }
 
 interface NamedPlacement {
   /** The name the receiver's chain starts from, whose import gates the file. */
@@ -72,10 +71,20 @@ const IMPORTED: ReadonlySet<ImportGate> = new Set<ImportGate>(["direct", "bound"
 // it imports, such as `this.redisService.redis` beside a `RedisService` that holds the client.
 const REACHED: ReadonlySet<ImportGate> = new Set<ImportGate>(["direct", "bound", "reached"])
 
-const named = (head: string, name: "redis" | "client" | null): NamedPlacement => ({
-  head,
-  gates: name === "redis" ? REACHED : IMPORTED,
+const placedByName = (head: string, name: "redis" | "client" | null): Placement => ({
+  byName: { head, gates: name === "redis" ? REACHED : IMPORTED },
 })
+
+/**
+ * TypeScript's types that name what they declare only in their type arguments, which a receiver's
+ * type leaves out: `ReturnType<typeof createClient>`, `Awaited<…>`, `InstanceType<typeof Redis>`.
+ */
+const UTILITY_TYPES: ReadonlySet<string> = new Set([
+  "Awaited",
+  "InstanceType",
+  "NonNullable",
+  "ReturnType",
+])
 
 export function classifyRedisCall(
   call: CallCandidate,
@@ -87,18 +96,14 @@ export function classifyRedisCall(
   const imports = ctx.file.imports
   const placement = placementOf(call, segments, imports, origin)
   if (placement === null) return null
-  const { byName } = placement
-  if (
-    byName !== null &&
-    !byName.gates.has(importGate(imports, byName.head, origin, isRedisModule))
-  ) {
+  const named = placement.byName
+  if (named !== null && !named.gates.has(importGate(imports, named.head, origin, isRedisModule))) {
     return null
   }
   const sent = sentCommand(call, method)
   // A decline says the call is Redis's, which a receiver placed by its name alone does not.
-  if (sent === null || "declined" in sent) return byName === null ? sent : null
-  const confidence: Confidence =
-    byName !== null || call.dynamicReceiver === true ? "medium" : "high"
+  if (sent === null || "declined" in sent) return named === null ? sent : null
+  const confidence: Confidence = named !== null || call.dynamicReceiver === true ? "medium" : "high"
   const { command, consumed } = sent
   if (command.kind === "pubsub") {
     return {
@@ -133,10 +138,8 @@ function sentCommand(call: CallCandidate, method: string): SentCommand | EffectD
     const command = commandNamed(name)
     return command === null ? null : sentBy(command, call, 1)
   }
-  const named = methodCommand(method)
-  if (named === null) return null
-  if (named.subcommand !== undefined) return { command: named.subcommand, consumed: 0 }
-  return sentBy(named.command, call, 0)
+  const command = methodCommand(method)
+  return command === null ? null : sentBy(command, call, 0)
 }
 
 function sentBy(
@@ -147,6 +150,8 @@ function sentBy(
   switch (command.kind) {
     case "script":
       return SCRIPT
+    case "control":
+      return null
     case "container": {
       const name = call.literalArgs[consumed] ?? null
       if (name === null) return UNNAMED_COMMAND
@@ -167,7 +172,8 @@ function keyOf(keys: KeyArguments, call: CallCandidate, consumed: number): strin
   return one ? (spelledArgument(call, consumed) ?? UNSPELLED) : UNSPELLED
 }
 
-// node-redis passes a listener after the one channel it subscribes, ioredis every channel alike.
+// node-redis passes a listener after the one channel it subscribes, and ioredis a callback after
+// every channel, so only a second argument the call spells is a second channel.
 function channelOf(command: PubSubCommand, call: CallCandidate, consumed: number): string {
   if (command.variadic && spelledArgument(call, consumed + 1) !== null) return UNSPELLED
   return spelledArgument(call, consumed) ?? UNSPELLED
@@ -182,8 +188,9 @@ function placementOf(
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): Placement | null {
-  if (call.receiverType !== undefined && call.receiverType.length > 0) {
-    return typedPlacement(call.receiverType, call.inheritedFrom, imports, origin)
+  const type = call.receiverType
+  if (type !== undefined && type.length > 0 && !UTILITY_TYPES.has(type)) {
+    return typedPlacement(type, call.inheritedFrom, imports, origin)
   }
   if (call.receiverCall !== undefined) {
     const chain = assertNonEmptySegments(call.receiverCall.target, origin).segments
@@ -224,11 +231,11 @@ function typedPlacement(
   if (name === null) return null
   // Another package's type is that package's, whatever it is called.
   if (declared !== null && importGate(imports, head, origin, isRedisModule) !== "bound") return null
-  return { role: "client", byName: named(head, name) }
+  return placedByName(head, name)
 }
 
 function placed(role: RedisRole | null): Placement | null {
-  return role === null ? null : { role, byName: null }
+  return role === null ? null : PLACED
 }
 
 /** What a call of a name a client package exports gives back: a client a class or a factory makes. */
@@ -259,21 +266,24 @@ function roleOfReference(
 }
 
 /**
- * A receiver placed by its chain: the longest run of client and pipeline methods it ends with,
- * read from a client. One that opens a pipeline is one; any other is a client where the name it
- * is called on says so (`client.duplicate()`, `this.redis`). A chain that ends in a call must end
- * in such a method: a function of the workspace says nothing of what it gives back.
+ * A receiver its chain places by name. A chain that ends in a call is read as the longest run of
+ * client and pipeline methods it ends with, called on a client: one that opens a pipeline is one,
+ * and any other is a client where the name it is called on says so (`client.duplicate()`). A
+ * function of the workspace says nothing of what it gives back. Any other chain reads members, of
+ * which only the last says what the receiver is (`this.redis`): a member named `pipeline` is no
+ * pipeline opened.
  */
 function namedPlacement(chain: NonEmptySegments, endsInCall: boolean): Placement | null {
-  const last = endsInCall ? chain.length - 1 : chain.length
-  for (let start = 1; start <= last; start++) {
+  if (!endsInCall) {
+    const name = redisClientName(chain.at(-1) ?? chain[0])
+    return name === null ? null : placedByName(chain[0], name)
+  }
+  for (let start = 1; start < chain.length; start++) {
     const methods = chain.slice(start)
-    const role = memberRole("client", methods)
-    if (role === null) continue
-    const receiver = chain[start - 1]
-    const name = receiver === undefined ? null : redisClientName(receiver)
+    if (memberRole("client", methods) === null) continue
+    const name = redisClientName(chain[start - 1] ?? chain[0])
     if (name === null && !methods.some(opensPipeline)) return null
-    return { role, byName: named(chain[0], name) }
+    return placedByName(chain[0], name)
   }
   return null
 }

@@ -295,4 +295,59 @@ describe("scan — Redis", () => {
       declined: ["redis.eval effects-plugin:redis:script"],
     })
   })
+
+  it("records a client a utility type declares and a transaction past a command that neither reads nor writes, and leaves alone members that are only named like Redis's", async () => {
+    await workspace.writeSources({
+      "src/cache.ts": [
+        'import Redis from "ioredis"',
+        'import { createClient } from "redis"',
+        "",
+        "export class Cache {",
+        "  constructor(",
+        "    private readonly client: ReturnType<typeof createClient>,",
+        "    private readonly io: Redis,",
+        "    private readonly opts,",
+        "  ) {}",
+        "",
+        "  read() {",
+        '    return this.client.get("k")',
+        "  }",
+        "",
+        "  batch() {",
+        '    return this.io.multi().ping().set("k", "v").exec()',
+        "  }",
+        "",
+        "  count() {",
+        '    return this.opts.redis.getCount("visits")',
+        "  }",
+        "",
+        "  keys() {",
+        '    return this.opts.pipeline.keys("p")',
+        "  }",
+        "}",
+      ],
+    })
+    expect(
+      await scan([
+        "ts:src/cache.ts#Cache.read",
+        "ts:src/cache.ts#Cache.batch",
+        "ts:src/cache.ts#Cache.count",
+        "ts:src/cache.ts#Cache.keys",
+      ]),
+    ).toEqual({
+      symbols: {
+        "Cache.read": {
+          effects: ["x-redis:read this.client.get medium effects-plugin:redis:get:k"],
+          calls: [],
+        },
+        "Cache.batch": {
+          effects: ["x-redis:write this.io.multi.ping.set medium effects-plugin:redis:set:k"],
+          calls: ["this.io.multi.ping.set.exec", "this.io.multi.ping", "this.io.multi"],
+        },
+        "Cache.count": { effects: [], calls: ["this.opts.redis.getCount"] },
+        "Cache.keys": { effects: [], calls: ["this.opts.pipeline.keys"] },
+      },
+      declined: [],
+    })
+  })
 })

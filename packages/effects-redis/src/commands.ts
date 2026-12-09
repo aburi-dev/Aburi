@@ -43,7 +43,21 @@ export interface ScriptCommand {
   readonly name: string
 }
 
-export type RedisCommand = DataCommand | ContainerCommand | PubSubCommand | ScriptCommand
+/**
+ * A command Redis flags neither `readonly` nor `write`, which is no Pub/Sub, script or container of
+ * one that is: `PING`, `SELECT`, `WATCH`, `MULTI`, `EXEC`, `CLIENT …`.
+ */
+export interface ControlCommand {
+  readonly kind: "control"
+  readonly name: string
+}
+
+export type RedisCommand =
+  | DataCommand
+  | ContainerCommand
+  | PubSubCommand
+  | ScriptCommand
+  | ControlCommand
 
 // Redis's command table, as `COMMAND INFO` reports it: a command flagged `write` writes, one
 // flagged `readonly` reads, and its key specification places its keys.
@@ -75,15 +89,14 @@ const DATA_COMMANDS: Readonly<Record<RedisAccess, Readonly<Record<KeyArguments, 
       pfadd psetex restore restore-asking rpop rpush rpushx sadd saddex set setbit setex setnx
       setrange sexpire sexpireat sort spersist spexpire spexpireat spop srem vadd vrem vsetattr xack
       xackdel xadd xautoclaim xcfgset xclaim xdel xdelex xidmprecord xnack xsetid xtrim zadd
-      zdiffstore zincrby zinterstore zpopmax zpopmin zrem zremrangebylex zremrangebyrank
-      zremrangebyscore zunionstore`,
+      zincrby zpopmax zpopmin zrem zremrangebylex zremrangebyrank zremrangebyscore`,
     each: "del pfmerge sdiffstore sinterstore sunionstore unlink",
     pairs: "mset msetnx",
     allButLast: "blpop brpop bzpopmax bzpopmin",
     none: `
       bitop blmove blmovem blmpop brpoplpush bzmove bzmpop copy flushall flushdb geosearchstore
       lmove lmovem lmpop migrate msetex pfdebug rename renamenx rpoplpush smove swapdb trimslots
-      xreadgroup zmove zmovemember zmpop zrangestore`,
+      xreadgroup zdiffstore zinterstore zmove zmovemember zmpop zrangestore zunionstore`,
   },
 }
 
@@ -133,6 +146,12 @@ const SCRIPT_COMMANDS: readonly ScriptCommand[] = [
   { kind: "script", name: "fcall" },
 ]
 
+const CONTROL_COMMANDS = `
+  acl asking auth backup bgrewriteaof bgsave client cluster command config debug discard echo exec
+  failover hello hotkeys info lastsave latency module monitor multi pfselftest ping psync pubsub
+  punsubscribe quit readonly readwrite replconf replicaof reset role save script select shutdown
+  slaveof slowlog sunsubscribe sync time unsubscribe unwatch wait waitaof watch`
+
 /**
  * A command's name as the clients spell it in a method, case and separators aside: ioredis's
  * `georadius_ro`, node-redis's `geoRadiusRo` and `GEORADIUS_RO`.
@@ -141,15 +160,17 @@ export function normalizedName(name: string): string {
   return name.toLowerCase().replace(/[-_]/g, "")
 }
 
+const namesOf = (text: string): string[] => text.split(/\s+/).filter((name) => name.length > 0)
+
 const ACCESSES: readonly RedisAccess[] = ["read", "write"]
 
 const KEY_ARGUMENTS: readonly KeyArguments[] = ["first", "each", "pairs", "allButLast", "none"]
 
 const dataCommands = (access: RedisAccess, keys: KeyArguments): [string, RedisCommand][] =>
-  DATA_COMMANDS[access][keys]
-    .split(/\s+/)
-    .filter((name) => name.length > 0)
-    .map((name) => [normalizedName(name), { kind: "data", name, access, keys }])
+  namesOf(DATA_COMMANDS[access][keys]).map((name) => [
+    normalizedName(name),
+    { kind: "data", name, access, keys },
+  ])
 
 const containerCommand = (
   container: string,
@@ -168,7 +189,8 @@ const containerCommand = (
   },
 ]
 
-const COMMANDS: ReadonlyMap<string, RedisCommand> = new Map<string, RedisCommand>([
+/** Every command Redis's table names, by `normalizedName`. */
+export const REDIS_COMMANDS: ReadonlyMap<string, RedisCommand> = new Map<string, RedisCommand>([
   ...ACCESSES.flatMap((access) => KEY_ARGUMENTS.flatMap((keys) => dataCommands(access, keys))),
   ...Object.entries(SUBCOMMANDS).map(([container, subcommands]) =>
     containerCommand(container, subcommands),
@@ -177,70 +199,87 @@ const COMMANDS: ReadonlyMap<string, RedisCommand> = new Map<string, RedisCommand
     command.name,
     command,
   ]),
+  ...namesOf(CONTROL_COMMANDS).map((name): [string, RedisCommand] => [
+    name,
+    { kind: "control", name },
+  ]),
 ])
 
 /** A command a client sends by its name, as ioredis's `call("GET", key)` names it. */
 export function commandNamed(name: string): RedisCommand | null {
-  return COMMANDS.get(normalizedName(name)) ?? null
+  return REDIS_COMMANDS.get(normalizedName(name)) ?? null
 }
+
+/** ioredis's methods that send the command their first argument names. */
+export const COMMAND_SENDERS: ReadonlySet<string> = new Set(["call", "callBuffer"])
+
+/** ioredis's form of every command that replies with `Buffer`s (`getBuffer`, `hgetallBuffer`). */
+const BUFFER_FORM = "buffer"
 
 /**
- * The words a client appends to a command's method for a form of it that returns another reply:
- * node-redis's `zRangeWithScores`, `hScanNoValuesIterator`, `xAutoClaimJustId`, `lcsIdxWithMatchLen`,
- * `sortStore`, `zAddIncr`, and ioredis's `getBuffer` and `hscanStream`.
+ * The other forms of a command that return another reply, by the commands that have them, each
+ * spelled as the words a client appends to the command's method: node-redis's `zRangeWithScores`,
+ * `hScanNoValuesIterator`, `xAutoClaimJustId` and `lcsIdxWithMatchLen`, ioredis's `hscanStream`.
  */
-const FORM_WORDS: readonly string[] = [
-  "buffer",
-  "count",
-  "id",
-  "idx",
-  "incr",
-  "iterator",
-  "just",
-  "len",
-  "match",
-  "mk",
-  "no",
-  "range",
-  "raw",
-  "score",
-  "scores",
-  "store",
-  "stream",
-  "values",
-  "with",
-]
-
-/** What a method of a client sends: the command it is named after, and a subcommand its name adds. */
-export interface MethodCommand {
-  readonly command: RedisCommand
-  /** Set where the name says the subcommand (node-redis's `xGroupCreate`). */
-  readonly subcommand?: DataCommand
+const FORMS: Readonly<Record<string, string>> = {
+  argrep: "withvalues",
+  georadius: "store with",
+  georadiusbymember: "store with",
+  georadiusbymemberro: "with",
+  georadiusro: "with",
+  geosearch: "with",
+  hrandfield: "count countwithvalues",
+  hscan: "bufferstream iterator novalues novaluesiterator stream valuesiterator",
+  lcs: "idx idxwithmatchlen len",
+  lpop: "count",
+  lpos: "count",
+  rpop: "count",
+  scan: "bufferstream iterator stream",
+  sort: "store",
+  spop: "count",
+  srandmember: "count",
+  sscan: "bufferstream iterator stream",
+  vemb: "raw",
+  vlinks: "withscores",
+  vsim: "withscores",
+  xadd: "nomkstream",
+  xautoclaim: "justid",
+  xclaim: "justid",
+  xpending: "range",
+  zadd: "incr",
+  zdiff: "withscores",
+  zinter: "withscores",
+  zpopmax: "count",
+  zpopmin: "count",
+  zrandmember: "count countwithscores",
+  zrange: "withscores",
+  zrangebyscore: "withscores",
+  zrank: "withscore",
+  zrevrank: "withscore",
+  zscan: "bufferstream iterator stream",
+  zunion: "withscores",
 }
+
+const FORMS_OF: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Object.entries(FORMS).map(([command, forms]) => [command, new Set(namesOf(forms))]),
+)
 
 /**
  * The command a client's method sends, read off its name: the longest run of its words that names
- * a command, then a subcommand or the words of a form of it. `null` for any other name, so
- * `setMaxListeners` and `getBuiltinCommands` are no `SET` or `GET`.
+ * a command, then a subcommand, which it sends instead (node-redis's `xGroupCreate`), or the words
+ * of a form of that command. `null` for any other name, so `setMaxListeners`, `getBuiltinCommands`
+ * and `getCount` are no `SET` or `GET`.
  */
-export function methodCommand(method: string): MethodCommand | null {
+export function methodCommand(method: string): RedisCommand | null {
   const words = identifierWords(method)
   for (let end = words.length; end > 0; end--) {
-    const command = COMMANDS.get(words.slice(0, end).join(""))
+    const name = words.slice(0, end).join("")
+    const command = REDIS_COMMANDS.get(name)
     if (command === undefined) continue
     const rest = words.slice(end).join("")
-    if (rest.length === 0) return { command }
-    if (command.kind === "container") {
-      const subcommand = command.subcommands.get(rest)
-      return subcommand === undefined ? null : { command, subcommand }
-    }
-    return spellsForm(rest) ? { command } : null
+    if (rest.length === 0) return command
+    if (command.kind === "container") return command.subcommands.get(rest) ?? null
+    return rest === BUFFER_FORM || FORMS_OF.get(name)?.has(rest) === true ? command : null
   }
   return null
-}
-
-// SCREAMING_CASE runs a form's words together (`ZRANGE_WITHSCORES`), so they are read off the text.
-function spellsForm(text: string): boolean {
-  if (text.length === 0) return true
-  return FORM_WORDS.some((word) => text.startsWith(word) && spellsForm(text.slice(word.length)))
 }
