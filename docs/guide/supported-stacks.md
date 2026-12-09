@@ -65,11 +65,11 @@ to it.
 | `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-bullmq` | a `Queue`'s `add` / `addBulk` / `upsertJobScheduler` and a `FlowProducer`'s `add` / `addBulk`, the job name (and a flow's queue) kept in the IR's `derivedBy`, and a `Worker` built with a processor | `queue.publish`, `queue.consume` |
-| `@aburi/effects-redis` | ioredis, node-redis and Upstash Redis commands, read or write as Redis's own command table flags each, one at a time or through a `multi()` or `pipeline()`, the command and its key kept in the IR's `derivedBy`, and Redis Pub/Sub | `x-redis:read`, `x-redis:write`, `event.publish`, `event.subscribe` |
+| `@aburi/effects-redis` | ioredis, iovalkey, node-redis and Upstash Redis commands, read or write as Redis's own command table flags each, one at a time or through a `multi()` or `pipeline()`, the command and its key kept in the IR's `derivedBy`, and Redis Pub/Sub | `x-redis:read`, `x-redis:write`, `event.publish`, `event.subscribe` |
 | `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
 | `@aburi/effects-pino` | `pino(...)`, the loggers it and `child(...)` make, `pino-http`, and `nestjs-pino`'s `PinoLogger` and `Logger` | nothing: the calls are dropped |
 | `@aburi/effects-winston` | `winston.createLogger(...)`, the loggers it and `winston.loggers` make, the default logger, formats and transports, and `nest-winston`'s `WinstonLogger` | nothing: the calls are dropped |
-| `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, and the tracers, spans, meters and instruments they hand out | nothing: the calls are dropped |
+| `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, `@opentelemetry/api-logs`' `logs`, and the tracers, spans, meters, instruments and loggers they hand out | nothing: the calls are dropped |
 
 The last three report nothing. A log line, a span or a counter is not what a
 reviewer reads a diff for, so they take each call into the library, and each

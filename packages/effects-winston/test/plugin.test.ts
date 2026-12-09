@@ -34,8 +34,13 @@ const NEST = importEdge({ source: "@nestjs/common", symbols: ["LoggerService"] }
 
 type Call = Partial<CallCandidate> & Pick<CallCandidate, "target">
 
+// Every answer is read from the class and the singleton alike.
 function drops(call: Call, imports: ImportEdge[]): boolean {
-  return winstonEffectsPlugin.dropsCall(makeCall(call), makeCtx({ imports }))
+  const candidate = makeCall(call)
+  const ctx = makeCtx({ imports })
+  const answer = winstonEffectsPlugin.dropsCall(candidate, ctx)
+  expect(new WinstonEffectsPlugin().dropsCall(candidate, ctx)).toBe(answer)
+  return answer
 }
 
 describe("WinstonEffectsPlugin", () => {
@@ -136,13 +141,5 @@ describe("WinstonEffectsPlugin", () => {
     ["a cache beside winston", { target: "this.cache.add" }, [WINSTON]],
   ])("keeps %s", (_label, call, imports) => {
     expect(drops(call, imports)).toBe(false)
-  })
-
-  it("answers alike from the class and the singleton", () => {
-    const call = makeCall({ target: "winston.createLogger" })
-    const ctx = makeCtx({ imports: [WINSTON] })
-    expect(new WinstonEffectsPlugin().dropsCall(call, ctx)).toBe(
-      winstonEffectsPlugin.dropsCall(call, ctx),
-    )
   })
 })

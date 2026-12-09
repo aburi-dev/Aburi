@@ -295,4 +295,107 @@ describe("scan — Redis", () => {
       declined: ["redis.eval effects-plugin:redis:script"],
     })
   })
+
+  it("records a client a utility type declares and a transaction past a command that neither reads nor writes, and leaves alone members that are only named like Redis's", async () => {
+    await workspace.writeSources({
+      "src/cache.ts": [
+        'import Redis from "ioredis"',
+        'import { createClient } from "redis"',
+        "",
+        "export class Cache {",
+        "  constructor(",
+        "    private readonly client: ReturnType<typeof createClient>,",
+        "    private readonly io: Redis,",
+        "    private readonly opts,",
+        "  ) {}",
+        "",
+        "  read() {",
+        '    return this.client.get("k")',
+        "  }",
+        "",
+        "  batch() {",
+        '    return this.io.multi().ping().set("k", "v").exec()',
+        "  }",
+        "",
+        "  count() {",
+        '    return this.opts.redis.getCount("visits")',
+        "  }",
+        "",
+        "  keys() {",
+        '    return this.opts.pipeline.keys("p")',
+        "  }",
+        "}",
+      ],
+    })
+    expect(
+      await scan([
+        "ts:src/cache.ts#Cache.read",
+        "ts:src/cache.ts#Cache.batch",
+        "ts:src/cache.ts#Cache.count",
+        "ts:src/cache.ts#Cache.keys",
+      ]),
+    ).toEqual({
+      symbols: {
+        "Cache.read": {
+          effects: ["x-redis:read this.client.get medium effects-plugin:redis:get:k"],
+          calls: [],
+        },
+        "Cache.batch": {
+          effects: ["x-redis:write this.io.multi.ping.set medium effects-plugin:redis:set:k"],
+          calls: ["this.io.multi.ping.set.exec", "this.io.multi.ping", "this.io.multi"],
+        },
+        "Cache.count": { effects: [], calls: ["this.opts.redis.getCount"] },
+        "Cache.keys": { effects: [], calls: ["this.opts.pipeline.keys"] },
+      },
+      declined: [],
+    })
+  })
+
+  it("declines the commands a pipeline opens with or a transaction queues as one array, and leaves alone a transaction opened with its options", async () => {
+    await workspace.writeSources({
+      "src/redis.ts": [
+        'import { createClient } from "redis"',
+        "",
+        "export const client = createClient()",
+      ],
+      "src/batches.ts": [
+        'import Redis from "ioredis"',
+        'import { client } from "./redis"',
+        "",
+        "const io = new Redis()",
+        "",
+        "export function replay(commands: string[][]) {",
+        "  return io.pipeline(commands).exec()",
+        "}",
+        "",
+        "export function direct() {",
+        "  return io.multi({ pipeline: false })",
+        "}",
+        "",
+        "export function queued() {",
+        '  return client.multi().addCommand(["SET", "k", "v"]).exec()',
+        "}",
+      ],
+    })
+    expect(
+      await scan([
+        "ts:src/batches.ts#replay",
+        "ts:src/batches.ts#direct",
+        "ts:src/batches.ts#queued",
+      ]),
+    ).toEqual({
+      symbols: {
+        replay: { effects: [], calls: ["io.pipeline.exec", "io.pipeline"] },
+        direct: { effects: [], calls: ["io.multi"] },
+        queued: {
+          effects: [],
+          calls: ["client.multi.addCommand.exec", "client.multi.addCommand", "client.multi"],
+        },
+      },
+      declined: [
+        "client.multi.addCommand effects-plugin:redis:command",
+        "io.pipeline effects-plugin:redis:command",
+      ],
+    })
+  })
 })

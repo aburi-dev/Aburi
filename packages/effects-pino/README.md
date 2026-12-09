@@ -20,7 +20,12 @@ A name places a logger only in a file that reaches pino: one that imports a
 pino module, or imports anything from a module of yours that does. A type, the
 call that made the receiver and what an imported name holds decide alone, so
 `this.logger.log(…)` beside `logger: Logger` from `@nestjs/common` and
-`log.push(…)` beside `log: string[]` stay in `calls[]`.
+`log.push(…)` beside `log: string[]` stay in `calls[]`. A name an import binds
+is never placed by its name: `logger.error(…)` beside
+`import { logger } from "./logging"`, where `logging.ts` exports a wrapper of
+its own, `log.warn(…)` beside `import * as log from "./logging"`, and
+`logger.info(…)` beside `import { logger } from "firebase-functions"` stay in
+`calls[]`.
 
 ## Known limitations
 
@@ -29,8 +34,13 @@ call that made the receiver and what an imported name holds decide alone, so
   a file that reaches no pino module.
 - **A logger a function of your own gives back is not placed:**
   `getLogger().info(…)` stays in `calls[]`.
+- **A class field with neither a type nor `readonly`** is placed by its name:
+  `this.auditLog.info(…)` beside `private auditLog = new AuditTrail()` is
+  dropped, where the same field `readonly`, or with a type, is kept: its class
+  is your own.
 
-`config.suppress` drops either by its spelling.
+`config.suppress` drops a call these leave in `calls[]` by its spelling, and
+`config.keep` keeps one they drop.
 
 ## Install
 

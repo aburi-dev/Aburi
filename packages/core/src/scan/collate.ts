@@ -32,8 +32,19 @@ import type { DiscoveredFile, SkippedFile } from "./discover"
 import type { FileExtraction, FileOutcome } from "./extract-file"
 import { type ExtractionEvent, edgesReadOnce } from "./extraction-events"
 import type { FileFault, TreeReleaseFailure } from "./pipeline"
-import type { ClassifyTimeoutEvent, ParseTimeoutEvent } from "./timeout"
+import {
+  type ClassifyTimeoutEvent,
+  EFFECT_PLUGIN_CALL_METHODS,
+  type EffectPluginCallMethod,
+  type ParseTimeoutEvent,
+} from "./timeout"
 import type { UndeclaredVocabOccurrence } from "./vocab"
+
+/** How a plugin that failed a method on more than one call is said at the end of extraction. */
+const REPEATED_FAILURE: Readonly<Record<EffectPluginCallMethod, string>> = {
+  classify: "threw, or answered no object, classifying",
+  dropsCall: "threw, or answered no boolean, deciding whether to drop",
+}
 
 export interface ExtractionFailure {
   file: string
@@ -157,14 +168,12 @@ export class ExtractionCollator {
         this.#logger.warn(`Plugin ${plugin} failed to release ${count} parse trees over this run.`)
       }
     }
-    for (const method of ["classify", "dropsCall"] as const) {
+    for (const method of EFFECT_PLUGIN_CALL_METHODS) {
       const failures = this.#out.classifyFailures.filter((f) => f.method === method)
       for (const [plugin, count] of countBy(failures, (f) => f.plugin)) {
         if (count > 1) {
           this.#logger.warn(
-            method === "classify"
-              ? `Plugin ${plugin} threw, or answered no object, classifying ${count} calls over this run.`
-              : `Plugin ${plugin} threw, or answered no boolean, deciding whether to drop ${count} calls over this run.`,
+            `Plugin ${plugin} ${REPEATED_FAILURE[method]} ${count} calls over this run.`,
           )
         }
       }

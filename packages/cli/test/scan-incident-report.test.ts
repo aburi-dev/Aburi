@@ -570,7 +570,7 @@ describe("reportScanIncidents — the other incidents", () => {
 
   it("names the effect-classify timeout budget", () => {
     expect(incidentLinesFrom({ timeoutCount: 4 })).toEqual([
-      "⚠ 4 effect classification(s) ran past the per-call budget; their results were kept.",
+      "⚠ 4 effect-plugin classify() or dropsCall() call(s) ran past the per-call budget; their answers were kept.",
     ])
   })
 

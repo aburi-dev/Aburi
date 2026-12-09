@@ -87,6 +87,13 @@ const NODE_REDIS_EXPORTS: ReadonlyMap<string, RedisExport> = new Map([
     "RedisSentinelType",
     "RedisSentinelClientType",
   ].map((name): [string, RedisExport] => [name, CLIENT_TYPE]),
+  // `MULTI`'s types, which only the package's own modules export, as
+  // `@redis/client/dist/lib/client/multi-command` does.
+  ...[
+    "RedisClientMultiCommandType",
+    "RedisClusterMultiCommandType",
+    "RedisSentinelMultiCommandType",
+  ].map((name): [string, RedisExport] => [name, PIPELINE_TYPE]),
 ])
 
 const UPSTASH_EXPORTS: ReadonlyMap<string, RedisExport> = new Map([

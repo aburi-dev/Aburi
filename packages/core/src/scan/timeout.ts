@@ -9,6 +9,11 @@ import { CoreError } from "../errors"
 
 export const DEFAULT_CLASSIFY_TIMEOUT_MS = 50
 
+/** The effect plugin's methods the scan asks of a call, each timed and its failures absorbed. */
+export const EFFECT_PLUGIN_CALL_METHODS = ["classify", "dropsCall"] as const
+
+export type EffectPluginCallMethod = (typeof EFFECT_PLUGIN_CALL_METHODS)[number]
+
 export const CLASSIFY_TIMEOUT_MIN_MS = 10
 export const CLASSIFY_TIMEOUT_MAX_MS = 5000
 
@@ -72,7 +77,7 @@ export function dropsCallWithTimeout(
 
 function timed<T>(
   plugin: EffectPlugin,
-  method: string,
+  method: EffectPluginCallMethod,
   answers: string,
   ask: () => T,
   call: CallCandidate,

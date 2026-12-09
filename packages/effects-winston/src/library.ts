@@ -52,10 +52,12 @@ const SYSLOG_LEVELS = ["emerg", "alert", "crit", "warning", "notice"] as const
 
 // A level's method gives the logger back; its `is…Enabled` gives back a boolean.
 const LEVELS: Readonly<Record<string, WinstonRole | null>> = Object.fromEntries(
-  [...NPM_LEVELS, ...CLI_LEVELS, ...SYSLOG_LEVELS].flatMap((level) => [
-    [level, "logger"],
-    [`is${level.charAt(0).toUpperCase()}${level.slice(1)}Enabled`, null],
-  ]),
+  [...NPM_LEVELS, ...CLI_LEVELS, ...SYSLOG_LEVELS].flatMap(
+    (level): (readonly [string, WinstonRole | null])[] => [
+      [level, "logger"],
+      [`is${level.charAt(0).toUpperCase()}${level.slice(1)}Enabled`, null],
+    ],
+  ),
 )
 
 // The last word of the names winston's documentation, and the code around it, give a logger.

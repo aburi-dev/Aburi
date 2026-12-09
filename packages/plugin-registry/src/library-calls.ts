@@ -1,6 +1,7 @@
 import type { CallCandidate, ImportEdge, PackageReference } from "@aburi/types"
 import {
   assertNonEmptySegments,
+  importBindingOf,
   importedReceiverOf,
   importGate,
   type NonEmptySegments,
@@ -45,7 +46,8 @@ const NO_IMPORT_BINDS = "this"
  * Whether a call is the library's: a call of a function one of its modules exports, or a call on
  * one of its objects. The receiver is read from what the source says it is, the first of these that
  * says anything deciding: the type a package declares it with, the call it is the result of, what
- * an imported name holds, then its name, with a member of the role the name says.
+ * an imported name holds, then its name, with a member of the role the name says, where no import
+ * binds the name.
  */
 export function isLibraryCall<Role extends string>(
   call: CallCandidate,
@@ -59,6 +61,9 @@ export function isLibraryCall<Role extends string>(
   }
   const placedByName = (chain: NonEmptySegments, endsInCall: boolean, head: string): boolean =>
     !call.inNew &&
+    // What an import binds is what its module declares, which only the import's value says: a
+    // namespace, another package's object, or a workspace wrapper beside the library.
+    importBindingOf(imports, head, origin) === null &&
     namedByLibrary(chain, endsInCall, method, model) &&
     // A receiver placed by its name alone is the library's where the file reaches the library,
     // if only through a module it imports, as a file that imports a tracer the workspace makes does.

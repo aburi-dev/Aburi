@@ -1,22 +1,8 @@
+import { methodsOf } from "@aburi/test-support"
 import * as api from "@opentelemetry/api"
 import { logs as apiLogs, createNoopLogger as createNoopLogsLogger } from "@opentelemetry/api-logs"
 import { describe, expect, it } from "vitest"
 import { OTEL_LIBRARY, type OtelRole } from "../src/index"
-
-/** The public methods an object has, on itself and up its prototype chain. */
-function methodsOf(value: object): string[] {
-  const names = new Set<string>()
-  for (let at: object | null = value; at !== null && at !== Object.prototype; ) {
-    for (const name of Object.getOwnPropertyNames(at)) {
-      const member: unknown = Reflect.get(value, name)
-      if (name !== "constructor" && !name.startsWith("_") && typeof member === "function") {
-        names.add(name)
-      }
-    }
-    at = Object.getPrototypeOf(at)
-  }
-  return [...names]
-}
 
 const meter = api.metrics.getMeter("m")
 
@@ -55,7 +41,7 @@ const RUNTIME: readonly [OtelRole, readonly object[]][] = [
 
 describe("OTEL_LIBRARY", () => {
   it.each(RUNTIME)("lists every method OpenTelemetry's %s has, and no other", (role, objects) => {
-    const runtime = [...new Set(objects.flatMap(methodsOf))].sort()
+    const runtime = [...new Set(objects.flatMap((object) => methodsOf(object)))].sort()
     expect(Object.keys(OTEL_LIBRARY.members[role]).sort()).toEqual(runtime)
   })
 

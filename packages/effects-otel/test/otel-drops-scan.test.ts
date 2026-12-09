@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { symbolById, useScratchWorkspace } from "@aburi/test-support"
+import { callTargetsOf, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { otelEffectsPlugin } from "../src/index"
 
@@ -11,13 +11,7 @@ async function callsOf(ids: readonly string[]): Promise<Record<string, string[]>
     languages: [langTypescriptPlugin],
     effects: [otelEffectsPlugin],
   })
-  return Object.fromEntries(
-    ids.map((id) => {
-      const symbol = symbolById(result, id)
-      expect(symbol.effects).toEqual([])
-      return [symbol.name, symbol.calls.map((call) => call.target)]
-    }),
-  )
+  return callTargetsOf(result, ids)
 }
 
 describe("scan — OpenTelemetry", () => {

@@ -79,7 +79,7 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
   // Resource limits for parsing/extraction
   "maxFileSizeBytes": 2097152,        // 2 MB (default); files exceeding this are skipped
   "parseTimeoutMs": 5000,             // per-file parse+extract+walk budget (default 5s); an over-budget file is skipped whole — lang-plugin.md §7.1.2
-  "classifyTimeoutMs": 50,            // per-call budget for an effect plugin's classify() (default 50 ms) — §10.2
+  "classifyTimeoutMs": 50,            // per-call budget for an effect plugin's classify() and dropsCall() (default 50 ms) — §10.2
 
   // Optional LSP enrichment, off by default — §10.3
   "lsp": { "enabled": false },
@@ -482,8 +482,9 @@ invocation, and a flag would need the key in the config anyway for the CI run to
 ```
 
 - Default `50`; an integer from `10` to `5000`
-- The per-call budget for an effect plugin's `classify()`, one value shared by every plugin
-- A call that runs past it keeps its classification: the overrun is recorded in
+- The per-call budget for an effect plugin's `classify()` and `dropsCall()`, one value shared by
+  every plugin
+- A call that runs past it keeps its answer: the overrun is recorded in
   `stats.effectClassifyTimeouts[]` and counted in one warning, and nothing else in the Document
   changes ([`effect-plugin.md`](./effect-plugin.md) §5.1.1). Raise it to 200-500 for an effect
   plugin that parses SQL or runs heavy regular expressions
