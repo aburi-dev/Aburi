@@ -1,5 +1,7 @@
 export type { InitializeInput, LspClient, LspError, LspFailure, LspTimeout } from "./client"
 export { createLspClient, isLspFailure, LSP_TIMEOUT, SHUTDOWN_GRACE_MS } from "./client"
+export type { CommandSearch } from "./command-search"
+export { commandSearchOf, findCommand, serverCommandSearch } from "./command-search"
 export type {
   EnrichmentInput,
   EnrichmentResult,

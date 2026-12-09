@@ -1,11 +1,17 @@
 import { type ChildProcess, spawn } from "node:child_process"
-import { platform } from "node:process"
+import { env, platform } from "node:process"
 import {
   createMessageConnection,
   type MessageConnection,
   StreamMessageReader,
   StreamMessageWriter,
 } from "vscode-jsonrpc/node"
+import {
+  type CommandSearch,
+  commandSearchOf,
+  findCommand,
+  serverCommandSearch,
+} from "./command-search"
 
 export interface SpawnedServer {
   process: ChildProcess
@@ -15,15 +21,24 @@ export interface SpawnedServer {
   killAfter(graceMs: number): Promise<void>
 }
 
+/**
+ * A bare `command` is looked for in `cwd`'s installed commands, then on `PATH`, and spawned from
+ * the file found; one found nowhere is handed to the system as written.
+ */
 export function spawnStdioServer(
   command: string,
   args: readonly string[],
   cwd: string,
+  search: CommandSearch = commandSearchOf(env),
 ): SpawnedServer {
-  const child = spawn(command, [...args], {
+  const spawned = spawnedAs(
+    findCommand(command, serverCommandSearch(cwd, search)) ?? command,
+    platform,
+  )
+  const child = spawn(spawned.command, [...args], {
     cwd,
     stdio: ["pipe", "pipe", "pipe"],
-    shell: shouldUseShell(command, platform),
+    shell: spawned.shell,
     windowsHide: true,
   })
 
@@ -86,10 +101,16 @@ async function raceExit(exited: Promise<number | null>, ms: number): Promise<voi
 
 /**
  * Node spawns a `.cmd` / `.bat`, npm's shim for a language server on Windows, only through a
- * shell; anything else is spawned directly, so no shell reparses its arguments.
+ * shell, which reads a space as the end of the command unless it is quoted; anything else is
+ * spawned directly, so no shell reparses its arguments.
  */
-export function shouldUseShell(command: string, os: NodeJS.Platform): boolean {
-  if (os !== "win32") return false
+export function spawnedAs(
+  command: string,
+  os: NodeJS.Platform,
+): { readonly command: string; readonly shell: boolean } {
   const lowered = command.toLowerCase()
-  return lowered.endsWith(".cmd") || lowered.endsWith(".bat")
+  if (os !== "win32" || !(lowered.endsWith(".cmd") || lowered.endsWith(".bat"))) {
+    return { command, shell: false }
+  }
+  return { command: /\s/.test(command) ? `"${command}"` : command, shell: true }
 }
