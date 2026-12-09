@@ -1,18 +1,25 @@
 import { Module } from "@nestjs/common"
 import { HttpModule } from "@nestjs/axios"
+import { BullModule } from "@nestjs/bullmq"
 import { EventEmitterModule } from "@nestjs/event-emitter"
 import { TypeOrmModule } from "@nestjs/typeorm"
 import { AuditRepository } from "./audit/audit.repository"
 import { InventoryService } from "./inventory/inventory.service"
 import { StockItem } from "./inventory/stock-item.entity"
 import { OrderWebhook } from "./notifications/order-webhook"
+import { ReceiptMailer } from "./notifications/receipt-mailer"
 import { OrdersController } from "./orders/orders.controller"
 import { OrdersService } from "./orders/orders.service"
 import { PaymentsClient } from "./payments/payments.client"
 import { ShippingClient } from "./shipping/shipping.client"
 
 @Module({
-  imports: [EventEmitterModule.forRoot(), HttpModule, TypeOrmModule.forFeature([StockItem])],
+  imports: [
+    EventEmitterModule.forRoot(),
+    HttpModule,
+    TypeOrmModule.forFeature([StockItem]),
+    BullModule.registerQueue({ name: "receipts" }),
+  ],
   controllers: [OrdersController],
   providers: [
     OrdersService,
@@ -21,6 +28,7 @@ import { ShippingClient } from "./shipping/shipping.client"
     OrderWebhook,
     ShippingClient,
     InventoryService,
+    ReceiptMailer,
   ],
 })
 export class AppModule {}

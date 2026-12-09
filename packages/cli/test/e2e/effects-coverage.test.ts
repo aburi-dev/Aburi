@@ -59,6 +59,8 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "InventoryService.reserve: db.write `manager.decrement` (L19) [effects-typeorm] high effects-plugin:typeorm:write",
       "OrderWebhook.notify: network.http `fetch` (L7) [effects-fetch] high effects-plugin:fetch:POST:https://hooks.example.com/orders/*",
       "OrderWebhook.reachable: network.http `request` (L14) [effects-fetch] high effects-plugin:fetch:HEAD:https://hooks.example.com/health",
+      "ReceiptMailer.send: queue.publish `this.receipts.add` (L10) [effects-bullmq] high effects-plugin:bullmq:publish:*:receipt",
+      "startReceiptWorker: queue.consume `Worker` (L4) [effects-bullmq] high effects-plugin:bullmq:consume:receipts",
       "OrdersService.cancel: db.read `prisma.order.findUniqueOrThrow` (L37) [effects-prisma] high effects-plugin:prisma:read",
       "OrdersService.cancel: db.transaction `prisma.$transaction` (L39) [effects-prisma] high effects-plugin:prisma:tx",
       "OrdersService.cancel: db.write `prisma.order.update` (L40) [effects-prisma] high effects-plugin:prisma:write",
@@ -116,6 +118,11 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "this.items.exists({ where: { sku } })",
     )
     await rewrite(
+      "src/notifications/receipt-mailer.ts",
+      'this.receipts.add("receipt", { orderId, email }, { attempts: 3 })',
+      'this.receipts.addBulk([{ name: "receipt", data: { orderId, email } }])',
+    )
+    await rewrite(
       "src/audit/audit.retention.ts",
       "gateway.select().from(auditLog)",
       "gateway.delete(auditLog)",
@@ -154,6 +161,10 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "PaymentsClient.status": [
         "- network.rpc client.payments.status.query  base L20 [effects-trpc]",
         "+ network.rpc client.payments.lookup.query  L20 [effects-trpc]",
+      ],
+      "ReceiptMailer.send": [
+        "- queue.publish this.receipts.add  base L10 [effects-bullmq]",
+        "+ queue.publish this.receipts.addBulk  L10 [effects-bullmq]",
       ],
       "ShippingClient.track": [
         "- network.http carrier.get  base L15 [effects-axios]",

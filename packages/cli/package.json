@@ -58,6 +58,7 @@
   },
   "devDependencies": {
     "@aburi/effects-axios": "workspace:*",
+    "@aburi/effects-bullmq": "workspace:*",
     "@aburi/effects-drizzle": "workspace:*",
     "@aburi/effects-fetch": "workspace:*",
     "@aburi/effects-nest": "workspace:*",
