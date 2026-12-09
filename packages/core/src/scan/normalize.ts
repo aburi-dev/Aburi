@@ -243,13 +243,28 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   const receiverType = typeof written === "string" ? toNfc(written) : written
   const writtenCall = call.receiverCall
   const receiverCall = normalizeCallSiteRef(writtenCall)
-  if (target === call.target && receiverType === written && receiverCall === writtenCall) {
+  const writtenChain = call.chainedCalls
+  const chainedCalls = normalizeNames(writtenChain)
+  if (
+    target === call.target &&
+    receiverType === written &&
+    receiverCall === writtenCall &&
+    chainedCalls === writtenChain
+  ) {
     return call
   }
   const next: CallCandidate = { ...call, target }
   if (receiverType !== undefined) next.receiverType = receiverType
   if (receiverCall !== undefined) next.receiverCall = receiverCall
+  if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
   return next
+}
+
+// A plugin outside the tree may write anything here.
+function normalizeNames(written: string[] | undefined): string[] | undefined {
+  if (!Array.isArray(written)) return written
+  const names = written.map((name) => (typeof name === "string" ? toNfc(name) : name))
+  return names.every((name, index) => name === written[index]) ? written : names
 }
 
 function normalizeCallSiteRef<T>(written: T): T {

@@ -294,6 +294,11 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
       { target: `${decomposed}.emit` },
       { target: `${composed}.emit` },
     ],
+    [
+      "the members called in place on its result",
+      { target: "make", chainedCalls: [decomposed, "run"] },
+      { target: "make", chainedCalls: [composed, "run"] },
+    ],
   ])("hands every classifier the normalized call: %s", async (_label, written, normalized) => {
     const seen: CallCandidate[] = []
     await extractOneSymbol({
