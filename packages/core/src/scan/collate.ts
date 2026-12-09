@@ -32,8 +32,19 @@ import type { DiscoveredFile, SkippedFile } from "./discover"
 import type { FileExtraction, FileOutcome } from "./extract-file"
 import { type ExtractionEvent, edgesReadOnce } from "./extraction-events"
 import type { FileFault, TreeReleaseFailure } from "./pipeline"
-import type { ClassifyTimeoutEvent, ParseTimeoutEvent } from "./timeout"
+import {
+  type ClassifyTimeoutEvent,
+  EFFECT_PLUGIN_CALL_METHODS,
+  type EffectPluginCallMethod,
+  type ParseTimeoutEvent,
+} from "./timeout"
 import type { UndeclaredVocabOccurrence } from "./vocab"
+
+/** How a plugin that failed a method on more than one call is said at the end of extraction. */
+const REPEATED_FAILURE: Readonly<Record<EffectPluginCallMethod, string>> = {
+  classify: "threw, or answered no object, classifying",
+  dropsCall: "threw, or answered no boolean, deciding whether to drop",
+}
 
 export interface ExtractionFailure {
   file: string
@@ -157,11 +168,14 @@ export class ExtractionCollator {
         this.#logger.warn(`Plugin ${plugin} failed to release ${count} parse trees over this run.`)
       }
     }
-    for (const [plugin, count] of countBy(this.#out.classifyFailures, (f) => f.plugin)) {
-      if (count > 1) {
-        this.#logger.warn(
-          `Plugin ${plugin} threw, or answered no object, classifying ${count} calls over this run.`,
-        )
+    for (const method of EFFECT_PLUGIN_CALL_METHODS) {
+      const failures = this.#out.classifyFailures.filter((f) => f.method === method)
+      for (const [plugin, count] of countBy(failures, (f) => f.plugin)) {
+        if (count > 1) {
+          this.#logger.warn(
+            `Plugin ${plugin} ${REPEATED_FAILURE[method]} ${count} calls over this run.`,
+          )
+        }
       }
     }
     for (const [plugin, count] of countBy(this.#resolverFaults, (name) => name)) {
@@ -278,12 +292,15 @@ export class ExtractionCollator {
   #classifyFailed(failures: readonly ClassifyFailure[]): void {
     for (const failure of failures) {
       this.#out.classifyFailures.push(failure)
-      if (this.#classifyWarned.has(failure.plugin)) continue
-      this.#classifyWarned.add(failure.plugin)
-      const verb = failure.cause === "threw" ? "threw classifying" : "classifying"
+      const once = `${failure.method}\0${failure.plugin}`
+      if (this.#classifyWarned.has(once)) continue
+      this.#classifyWarned.add(once)
+      const asking = failure.method === "classify" ? "classifying" : "deciding whether to drop"
+      const verb = failure.cause === "threw" ? `threw ${asking}` : asking
+      const read = failure.method === "classify" ? "the plugin's null" : "false"
       this.#logger.warn(
         `Plugin ${failure.plugin} ${verb} ${failure.target} at ${failure.file}:${failure.line}: ${failure.message}. ` +
-          "Read as the plugin's null; the next plugin is asked.",
+          `Read as ${read}; the next plugin is asked.`,
       )
     }
   }

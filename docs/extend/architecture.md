@@ -28,7 +28,7 @@ wrong, look at the IR.
 | 2. Parse | *language plugin* | `parseFile` produces a tree-sitter tree and the file's import edges. |
 | 3. Extract | *language plugin* | `extractSymbols` yields symbol candidates. |
 | 4. Classify | *framework plugin* | `classifySymbol` assigns framework kinds and boundaries. |
-| 5. Drop and walk | `@aburi/core`, *language plugin*, *effects plugin* | Drop boilerplate symbols (interfaces, DTOs, re-exports, empty bodies) before their bodies are read. `walkBody` collects rules and calls from each kept body, the calls `suppress` and the logger lists name are dropped, and `classify` turns the rest into effects. |
+| 5. Drop and walk | `@aburi/core`, *language plugin*, *effects plugin* | Drop boilerplate symbols (interfaces, DTOs, re-exports, empty bodies) before their bodies are read. `walkBody` collects rules and calls from each kept body, the calls `suppress`, the logger lists and the effects plugins' `dropsCall` name are dropped, and `classify` turns the rest into effects. |
 | 6. Enrich | `@aburi/core` | Only with `lsp.enabled`: ask a language server for column ranges and receiver types. |
 | 7. Resolve | `@aburi/core` | Match calls to the symbols they reach, and draw one edge from each component to every other component its files import. |
 | 8. Propagate | `@aburi/core` | Carry each effect up the resolved calls to every caller, marked as propagated. |

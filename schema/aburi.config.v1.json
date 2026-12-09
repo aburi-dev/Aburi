@@ -126,7 +126,7 @@
       "minimum": 10,
       "maximum": 5000,
       "default": 50,
-      "description": "Per-call budget for effect plugin classify(). A call that overruns it keeps its classification and is recorded in stats.effectClassifyTimeouts[]. Default 50 ms; raise to 200-500 for SQL/regex-heavy effect plugins."
+      "description": "Per-call budget for effect plugin classify() and dropsCall(). A call that overruns it keeps its answer and is recorded in stats.effectClassifyTimeouts[]. Default 50 ms; raise to 200-500 for SQL/regex-heavy effect plugins."
     },
     "lsp": {
       "type": "object",

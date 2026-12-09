@@ -9,6 +9,11 @@ import { CoreError } from "../errors"
 
 export const DEFAULT_CLASSIFY_TIMEOUT_MS = 50
 
+/** The effect plugin's methods the scan asks of a call, each timed and its failures absorbed. */
+export const EFFECT_PLUGIN_CALL_METHODS = ["classify", "dropsCall"] as const
+
+export type EffectPluginCallMethod = (typeof EFFECT_PLUGIN_CALL_METHODS)[number]
+
 export const CLASSIFY_TIMEOUT_MIN_MS = 10
 export const CLASSIFY_TIMEOUT_MAX_MS = 5000
 
@@ -39,9 +44,49 @@ export function classifyWithTimeout(
   location: ClassifyWithTimeoutContext,
   options: ClassifyWithTimeoutOptions = {},
 ): EffectClassification | EffectDecline | null {
+  return timed(
+    plugin,
+    "classify",
+    "an EffectClassification, an EffectDecline or null",
+    () => plugin.classify(call, ctx),
+    call,
+    location,
+    options,
+  )
+}
+
+/** What the plugin's `dropsCall` answered, unchecked; `false` for a plugin with none. */
+export function dropsCallWithTimeout(
+  plugin: EffectPlugin,
+  call: CallCandidate,
+  ctx: ClassifyContext,
+  location: ClassifyWithTimeoutContext,
+  options: ClassifyWithTimeoutOptions = {},
+): unknown {
+  if (plugin.dropsCall === undefined) return false
+  return timed(
+    plugin,
+    "dropsCall",
+    "a boolean",
+    () => plugin.dropsCall?.(call, ctx),
+    call,
+    location,
+    options,
+  )
+}
+
+function timed<T>(
+  plugin: EffectPlugin,
+  method: EffectPluginCallMethod,
+  answers: string,
+  ask: () => T,
+  call: CallCandidate,
+  location: ClassifyWithTimeoutContext,
+  options: ClassifyWithTimeoutOptions,
+): T {
   const budget = clampTimeout(options.timeoutMs ?? DEFAULT_CLASSIFY_TIMEOUT_MS)
   const start = performance.now()
-  const result = plugin.classify(call, ctx)
+  const result = ask()
   const elapsed = performance.now() - start
 
   if (typeof result === "object" && result !== null && "then" in result) {
@@ -51,7 +96,7 @@ export function classifyWithTimeout(
       () => undefined,
     )
     throw new CoreError(
-      `Effect plugin "${plugin.manifest.name}" returned a Promise from classify(), which breaks its sync contract: classify() must return an EffectClassification, an EffectDecline or null.`,
+      `Effect plugin "${plugin.manifest.name}" returned a Promise from ${method}(), which breaks its sync contract: ${method}() must return ${answers}.`,
       { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
     )
   }

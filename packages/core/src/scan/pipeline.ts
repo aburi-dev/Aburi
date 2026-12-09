@@ -1,5 +1,6 @@
 import type {
   BodyExtraction,
+  CallCandidate,
   Config,
   DeclinedCall,
   EffectPlugin,
@@ -9,6 +10,7 @@ import type {
   FrameworkClassifyContext,
   FrameworkPlugin,
   ImportEdge,
+  ImportedValue,
   Symbol as IRSymbol,
   LanguagePlugin,
   Logger,
@@ -312,6 +314,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const walkCtx: WalkContext<OpaqueAstNode> = { ...extractCtx, symbol: candidate }
       const body: BodyExtraction = language.walkBody(candidate, walkCtx)
       let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
+      let receiverTypeValues: ReadonlyMap<CallCandidate, ImportedValue> = new Map()
       let classifyImports = effectImports ?? imports
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         // First, so a module a receiver's class is read from is parsed once for both.
@@ -320,9 +323,15 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, imports))
         const upstream = effectImports
-        classifyImports = readsValues
-          ? await deadline.excluding(() => origins.attachValues(file.path, upstream, body.calls))
-          : upstream
+        classifyImports = upstream
+        if (readsValues) {
+          classifyImports = await deadline.excluding(() =>
+            origins.attachValues(file.path, upstream, body.calls),
+          )
+          receiverTypeValues = await deadline.excluding(() =>
+            origins.receiverTypeValues(file.path, imports, declarations.values, body.calls),
+          )
+        }
       }
 
       const classifyCallsInput: ClassifyCallsInput = {
@@ -337,6 +346,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         imports: classifyImports,
         memberCalls: receiverClasses.members,
         inherited: receiverClasses.inherited,
+        receiverTypeValues,
         dropCFilter,
         timeoutEvents,
         classifyFailures,

@@ -1,5 +1,6 @@
 import {
   assertNonEmptySegments,
+  databaseDerivedBy,
   type ImportedReceiver,
   importedReceiverOf,
   importGate,
@@ -44,12 +45,9 @@ import {
   type TypeormRole,
 } from "./receivers"
 
-const DERIVED_BY: Readonly<Record<DatabaseEffect, string>> = {
-  "db.read": `${EFFECTS_TYPEORM_DERIVED_BY_PREFIX}:read`,
-  "db.write": `${EFFECTS_TYPEORM_DERIVED_BY_PREFIX}:write`,
-  "db.transaction": `${EFFECTS_TYPEORM_DERIVED_BY_PREFIX}:tx`,
-  "db.migration": `${EFFECTS_TYPEORM_DERIVED_BY_PREFIX}:migration`,
-}
+const DERIVED_BY: Readonly<Record<DatabaseEffect, string>> = databaseDerivedBy(
+  EFFECTS_TYPEORM_DERIVED_BY_PREFIX,
+)
 
 const RAW_QUERY: EffectDecline = { declined: `${EFFECTS_TYPEORM_DERIVED_BY_PREFIX}:raw-query` }
 

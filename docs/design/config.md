@@ -79,7 +79,7 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
   // Resource limits for parsing/extraction
   "maxFileSizeBytes": 2097152,        // 2 MB (default); files exceeding this are skipped
   "parseTimeoutMs": 5000,             // per-file parse+extract+walk budget (default 5s); an over-budget file is skipped whole — lang-plugin.md §7.1.2
-  "classifyTimeoutMs": 50,            // per-call budget for an effect plugin's classify() (default 50 ms) — §10.2
+  "classifyTimeoutMs": 50,            // per-call budget for an effect plugin's classify() and dropsCall() (default 50 ms) — §10.2
 
   // Optional LSP enrichment, off by default — §10.3
   "lsp": { "enabled": false },
@@ -482,8 +482,9 @@ invocation, and a flag would need the key in the config anyway for the CI run to
 ```
 
 - Default `50`; an integer from `10` to `5000`
-- The per-call budget for an effect plugin's `classify()`, one value shared by every plugin
-- A call that runs past it keeps its classification: the overrun is recorded in
+- The per-call budget for an effect plugin's `classify()` and `dropsCall()`, one value shared by
+  every plugin
+- A call that runs past it keeps its answer: the overrun is recorded in
   `stats.effectClassifyTimeouts[]` and counted in one warning, and nothing else in the Document
   changes ([`effect-plugin.md`](./effect-plugin.md) §5.1.1). Raise it to 200-500 for an effect
   plugin that parses SQL or runs heavy regular expressions
@@ -584,13 +585,18 @@ classifies, to the first-party plugin for it (§13).
 | `@prisma/client` | `effects-prisma` |
 | `drizzle-orm` | `effects-drizzle` |
 | `typeorm`, `@nestjs/typeorm` | `effects-typeorm` |
+| `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose` | `effects-mongoose` |
 | `bullmq`, `@taskforcesh/bullmq-pro` | `effects-bullmq` |
+| `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis` | `effects-redis` |
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |
 | `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query` | `effects-trpc` |
 | `axios`, `@nestjs/axios` | `effects-axios` |
 | `undici`, `node-fetch`, `cross-fetch` | `effects-fetch` |
+| `pino`, `pino-http`, `nestjs-pino` | `effects-pino` |
+| `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston` | `effects-winston` |
+| `@opentelemetry/api`, `@opentelemetry/api-logs` | `effects-otel` |
 
-Each names a package an effects plugin's import gate reads, so a plugin is written where the manifests declare a library it classifies: a NestJS service that depends on neither an event emitter nor `@nestjs/cqrs` gets no `effects-nest`. A declared dependency is not a call, so a library a root `devDependencies` entry or a test alone names still gets its plugin. The other modules `effects-prisma`'s gate reads, a driver adapter, a client extension and a generated client, are installed beside `@prisma/client`, so they need no entry of their own. The global `fetch` is the runtime's, which no manifest declares, so a workspace that calls only it gets no `effects-fetch` from `init`: listing it is the user's call, as it is for every plugin. The components it writes are the whole set from then on (§6.1), so a package added later is in none until it is added to them.
+Each names a package an effects plugin's import gate reads, so a plugin is written where the manifests declare a library it classifies or drops the calls of: a NestJS service that depends on neither an event emitter nor `@nestjs/cqrs` gets no `effects-nest`. A declared dependency is not a call, so a library a root `devDependencies` entry or a test alone names still gets its plugin. The other modules `effects-prisma`'s gate reads, a driver adapter, a client extension and a generated client, are installed beside `@prisma/client`, so they need no entry of their own. The global `fetch` is the runtime's, which no manifest declares, so a workspace that calls only it gets no `effects-fetch` from `init`: listing it is the user's call, as it is for every plugin. The components it writes are the whole set from then on (§6.1), so a package added later is in none until it is added to them.
 
 ## 14. Verifiable Properties
 
