@@ -1,3 +1,4 @@
+import { commandSearchOf } from "@aburi/core"
 import { SYMBOL_CHANGE_STATUSES } from "@aburi/types"
 import { Command } from "commander"
 import {
@@ -151,6 +152,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         runCommand(async () => {
           const report = await runInit({
             cwd,
+            commandSearch: commandSearchOf(options.env ?? process.env),
             ...definedOnly({
               output: cmdOptions.output,
               force: cmdOptions.force,
@@ -169,9 +171,19 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               `  effects: ${report.effectsPlugins.join(", ") || "—"}\n` +
               `  components: ${report.componentCount}\n`,
           )
+          if (report.languageServers.length > 0) {
+            const servers = report.languageServers.map(
+              (server) =>
+                `${server.language}: ${server.command}, ${server.found ? "found" : "not found"}`,
+            )
+            out(`  lsp: off (${servers.join("; ")})\n`)
+          }
           if (report.installCommand !== null) {
             out(`  suggested: ${report.suggestedPlugins.join(", ")}\n`)
             out(`  install: ${report.installCommand}\n`)
+          }
+          if (report.languageServerInstallCommand !== null) {
+            out(`  lsp install: ${report.languageServerInstallCommand}\n`)
           }
           for (const line of describeWorkspaceDetection(report)) warn(`⚠ ${line}`)
           if (report.unmappedLanguages.length > 0) {

@@ -199,6 +199,8 @@ describe("aburi init — the plugins it writes", () => {
     expect(report.unmappedLanguages).toEqual(["py"])
     expect(config.languages).toEqual([])
     expect(config.components[0]?.languages).toContain("py")
+    expect(report.languageServers).toEqual([])
+    expect(config).not.toHaveProperty("lsp")
   })
 })
 
