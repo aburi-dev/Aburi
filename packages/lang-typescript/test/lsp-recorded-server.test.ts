@@ -296,7 +296,8 @@ describe("the LSP pass against recorded typescript-language-server answers", () 
   })
 })
 
-// A typescript-language-server binary, such as core's devDependency, to check the answers against.
+// A server that takes `--stdio`, to check the answers against: typescript-language-server, such as
+// core's devDependency, or a script that runs TypeScript 7's `tsc --lsp`.
 const liveServer = process.env.ABURI_LIVE_TS_LANGUAGE_SERVER
 
 describe.runIf(liveServer !== undefined)("the recorded answers against a live server", () => {
