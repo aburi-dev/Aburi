@@ -2,6 +2,6 @@
   "$schema": "https://aburi.dev/schema/aburi.config.v1.json",
   "languages": ["lang-typescript"],
   "frameworks": ["framework-nestjs"],
-  "effects": ["effects-prisma", "effects-drizzle", "effects-trpc", "effects-nest", "effects-fetch", "effects-axios", "effects-typeorm", "effects-bullmq"],
+  "effects": ["effects-prisma", "effects-drizzle", "effects-trpc", "effects-nest", "effects-fetch", "effects-axios", "effects-typeorm", "effects-bullmq", "effects-redis", "effects-pino", "effects-winston", "effects-otel"],
   "classifyTimeoutMs": 5000
 }

@@ -18,9 +18,13 @@ const BUNDLED_EFFECTS = [
   "effects-drizzle",
   "effects-fetch",
   "effects-nest",
+  "effects-otel",
+  "effects-pino",
   "effects-prisma",
+  "effects-redis",
   "effects-trpc",
   "effects-typeorm",
+  "effects-winston",
 ]
 
 const BUNDLED = [

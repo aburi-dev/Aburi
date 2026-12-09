@@ -4,6 +4,7 @@ import { BullModule } from "@nestjs/bullmq"
 import { EventEmitterModule } from "@nestjs/event-emitter"
 import { TypeOrmModule } from "@nestjs/typeorm"
 import { AuditRepository } from "./audit/audit.repository"
+import { CartCache } from "./cart/cart.cache"
 import { InventoryService } from "./inventory/inventory.service"
 import { StockItem } from "./inventory/stock-item.entity"
 import { OrderWebhook } from "./notifications/order-webhook"
@@ -12,6 +13,7 @@ import { OrdersController } from "./orders/orders.controller"
 import { OrdersService } from "./orders/orders.service"
 import { PaymentsClient } from "./payments/payments.client"
 import { ShippingClient } from "./shipping/shipping.client"
+import { CheckoutReporter } from "./telemetry/checkout.reporter"
 
 @Module({
   imports: [
@@ -29,6 +31,8 @@ import { ShippingClient } from "./shipping/shipping.client"
     ShippingClient,
     InventoryService,
     ReceiptMailer,
+    CartCache,
+    CheckoutReporter,
   ],
 })
 export class AppModule {}
