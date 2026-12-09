@@ -1,15 +1,12 @@
-import type { MongooseRole } from "./roles"
-
-export type DatabaseEffect = "db.read" | "db.write" | "db.transaction" | "db.migration"
+import type { DatabaseEffect, DatabaseMethod } from "@aburi/plugin-registry/plugin-input"
+import type { MongooseRole, QueryStatic } from "./roles"
 
 /**
  * What a call of a method sends. `maxArguments` is the most it takes in Mongoose 6 to 9, a
- * callback included where 6 took one; a call that passes more is no Mongoose call it knows.
- * `minArguments` is what it cannot run without.
+ * callback included where 6 took one; a call that passes more is `medium`. `minArguments` is
+ * what it cannot run without.
  */
-export interface MethodEffect {
-  readonly effectId: DatabaseEffect
-  readonly maxArguments: number
+export interface MethodEffect extends DatabaseMethod {
   readonly minArguments: number
 }
 
@@ -25,11 +22,11 @@ function table(
   })
 }
 
-// `Model.create(a, b)` took each document as an argument of its own before Mongoose 7.
+// `Model.create(a, b, …)` takes each document as an argument of its own.
 const ANY_COUNT = Number.POSITIVE_INFINITY
 
 // The operations a query runs, each a static that builds the query and a method that changes a
-// query to it. `count`, `remove`, `update` and the `…AndRemove` pair are Mongoose 6's.
+// query to it. `update` and `remove` are Mongoose 6's, `count` and the `…AndRemove` pair 6's and 7's.
 const QUERY_READS = {
   find: 4,
   findOne: 4,
@@ -38,7 +35,7 @@ const QUERY_READS = {
   estimatedDocumentCount: 2,
   count: 2,
   distinct: 4,
-} as const
+} as const satisfies Partial<Record<QueryStatic, number>>
 
 const QUERY_WRITES = {
   updateOne: 4,
@@ -55,7 +52,13 @@ const QUERY_WRITES = {
   deleteOne: 3,
   deleteMany: 3,
   remove: 2,
-} as const
+} as const satisfies Partial<Record<QueryStatic, number>>
+
+/** The operations a query runs, any of which a query changed to it runs instead of its own. */
+export const QUERY_OPERATIONS: ReadonlySet<string> = new Set([
+  ...Object.keys(QUERY_READS),
+  ...Object.keys(QUERY_WRITES),
+])
 
 export const MODEL_METHODS: MethodTable = new Map([
   ...table("db.read", {

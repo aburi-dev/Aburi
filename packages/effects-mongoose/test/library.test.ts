@@ -1,22 +1,10 @@
 import { EventEmitter } from "node:events"
+import { methodsOf } from "@aburi/test-support"
 import mongoose from "mongoose"
 import { describe, expect, it } from "vitest"
 import { MEMBERS, METHODS, type MongooseRole } from "../src/index"
 
 type Receiver = Exclude<MongooseRole, "models">
-
-/** The public methods an object has, on itself and up its prototype chain to `stop`. */
-function methodsOf(value: object, stop: object | null = Object.prototype): string[] {
-  const names = new Set<string>()
-  for (let at: object | null = value; at !== null && at !== stop; ) {
-    for (const name of Object.getOwnPropertyNames(at)) {
-      if (name === "constructor" || name.startsWith("_") || name.startsWith("$__")) continue
-      if (typeof Object.getOwnPropertyDescriptor(at, name)?.value === "function") names.add(name)
-    }
-    at = Object.getPrototypeOf(at)
-  }
-  return [...names]
-}
 
 const emitted = new Set(methodsOf(new EventEmitter()))
 
@@ -35,7 +23,8 @@ const RECEIVERS: Readonly<Record<Receiver, object>> = {
 function receiverMethods(role: Receiver): string[] {
   const receiver = RECEIVERS[role]
   const methods = methodsOf(receiver, role === "model" ? Function.prototype : Object.prototype)
-  return methods.filter((name) => !emitted.has(name))
+  // Mongoose marks its internals with `$__`.
+  return methods.filter((name) => !name.startsWith("$__") && !emitted.has(name))
 }
 
 // What each receiver has that sends nothing to the database and gives back no receiver the plugin

@@ -6,7 +6,13 @@ import {
   starReexportEdge,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { CallCandidate, ImportEdge, LanguagePlugin, PackageReference } from "@aburi/types"
+import type {
+  CallCandidate,
+  ImportEdge,
+  ImportedValue,
+  LanguagePlugin,
+  PackageReference,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { scanStubs, stubEffectsPlugin, stubFrameworkPlugin } from "../fixtures/plugins"
 import {
@@ -36,6 +42,8 @@ interface Seen {
   readonly frameworkImports: Map<string, readonly ImportEdge[]>
   /** The package class each call the effect plugin was asked about was handed, by file. */
   readonly inherited: Map<string, (PackageReference | null)[]>
+  /** What the variable each call's receiver type names holds, as it was handed, by file. */
+  readonly receiverTypeValues: Map<string, (ImportedValue | null)[]>
 }
 
 async function scanModules(
@@ -49,6 +57,7 @@ async function scanModules(
     asked: new Map(),
     frameworkImports: new Map(),
     inherited: new Map(),
+    receiverTypeValues: new Map(),
   }
   const effects = {
     ...stubEffectsPlugin("effects-stub", (call, ctx) => {
@@ -59,6 +68,9 @@ async function scanModules(
       const inherited = seen.inherited.get(ctx.file.path) ?? []
       inherited.push(call.inheritedFrom ?? null)
       seen.inherited.set(ctx.file.path, inherited)
+      const values = seen.receiverTypeValues.get(ctx.file.path) ?? []
+      values.push(call.receiverTypeValue ?? null)
+      seen.receiverTypeValues.set(ctx.file.path, values)
       return null
     }),
     readsImportedValues,
@@ -809,6 +821,54 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
       ],
     ],
     [
+      "a default import a receiver's type is written as, under `default`",
+      {
+        [CONSUMER]: {
+          imports: [named("./user.stub", "default as User")],
+          calls: [makeCall({ target: "user.save", receiverType: "User" })],
+        },
+        "src/user.stub": {
+          imports: [named("@vendor/odm", "default as odm")],
+          values: [{ name: "User", call: "odm.model", exported: "default" }],
+        },
+      },
+      [
+        [
+          "./user.stub",
+          {
+            default: { call: { written: "odm.model", source: "@vendor/odm", imported: "default" } },
+          },
+        ],
+      ],
+    ],
+    [
+      "nothing for a receiver's type no import binds",
+      {
+        [CONSUMER]: {
+          imports: [named("./user.stub", "Other")],
+          calls: [makeCall({ target: "user.save", receiverType: "User" })],
+        },
+        "src/user.stub": {
+          imports: [named("@vendor/odm", "default as odm")],
+          values: [
+            { name: "User", call: "odm.model" },
+            { name: "Other", call: "odm.model" },
+          ],
+        },
+      },
+      [["./user.stub", null]],
+    ],
+    [
+      "nothing for a receiver's type a package exports",
+      {
+        [CONSUMER]: {
+          imports: [named("@vendor/odm", "Model")],
+          calls: [makeCall({ target: "users.find", receiverType: "Model" })],
+        },
+      },
+      [["@vendor/odm", null]],
+    ],
+    [
       "the type alone, where the declaration names one beside the call it holds",
       {
         [CONSUMER]: { imports: [named("./api.stub", "api")], calls: [throughApi] },
@@ -885,6 +945,67 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
       false,
     )
     expect(valuesOf(seen.imports.get(CONSUMER))).toEqual([["./api.stub", null]])
+  })
+})
+
+describe("scan — what a variable the file itself declares holds, as an effect plugin reads it", () => {
+  const kitty = makeCall({ target: "kitty.save", receiverType: "Cat" })
+  const ODM = named("@vendor/odm", "default as odm", "Model")
+
+  it.each<[string, StubModule, ImportedValue | null]>([
+    [
+      "the call it holds the result of, through the file's import of a package",
+      { imports: [ODM], values: [{ name: "Cat", call: "odm.model" }], calls: [kitty] },
+      { call: { written: "odm.model", source: "@vendor/odm", imported: "default" } },
+    ],
+    [
+      "the type it is declared with",
+      { imports: [ODM], values: [{ name: "Cat", type: "Model" }], calls: [kitty] },
+      { type: { written: "Model", source: "@vendor/odm", imported: "Model" } },
+    ],
+    [
+      "nothing for a call of the file's own function",
+      { imports: [ODM], values: [{ name: "Cat", call: "makeModel" }], calls: [kitty] },
+      null,
+    ],
+    [
+      "nothing for a receiver's type the file declares no variable of",
+      { imports: [ODM], values: [{ name: "Dog", call: "odm.model" }], calls: [kitty] },
+      null,
+    ],
+    [
+      "nothing a language plugin wrote itself",
+      {
+        imports: [ODM],
+        calls: [
+          {
+            ...kitty,
+            receiverTypeValue: {
+              type: { written: "Model", source: "@vendor/odm", imported: "Model" },
+            },
+          },
+        ],
+      },
+      null,
+    ],
+  ])("hands %s", async (_case, consumer, value) => {
+    const seen = await scanModules({ [CONSUMER]: consumer })
+    expect(seen.receiverTypeValues.get(CONSUMER)).toEqual([value])
+  })
+
+  it("hands nothing where no loaded plugin reads it", async () => {
+    const seen = await scanModules(
+      {
+        [CONSUMER]: {
+          imports: [ODM],
+          values: [{ name: "Cat", call: "odm.model" }],
+          calls: [kitty],
+        },
+      },
+      moduleLanguage({ aliases: ALIASES }),
+      false,
+    )
+    expect(seen.receiverTypeValues.get(CONSUMER)).toEqual([null])
   })
 })
 

@@ -108,7 +108,7 @@ export interface ImportEdge {
 export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream" | "values">
 
 /**
- * What a workspace module declares a name it exports to hold, read where it declares the name:
+ * What a workspace module declares a name to hold, read where it declares the name:
  * `type`, the type its declaration names or the class a `const` is constructed from
  * (`valueType`), or else `call`, the call an unannotated `const` holds the result of (`valueCall`).
  */
@@ -282,6 +282,12 @@ export interface CallCandidate {
    */
   receiverCall?: CallSiteRef
   /**
+   * The members called in place, one after another, on what the call gives back:
+   * `["sort", "countDocuments"]` for `User.find(filter).sort(s).countDocuments()`. Absent where
+   * nothing is called on it in place, as for a member read off it (`make().session.run()`).
+   */
+  chainedCalls?: string[]
+  /**
    * `true` when no scope around the call, the module's included, declares the callee's leading
    * name: a global the runtime or the test runner provides, or a name nothing declares.
    */
@@ -301,6 +307,14 @@ export interface CallCandidate {
    * module declaring that one writes and imports it.
    */
   inheritedFrom?: PackageReference
+  /**
+   * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
+   * values (`EffectPlugin.readsImportedValues`): where `receiverType` names a variable the module
+   * itself declares, what its declaration holds, read as `ImportEdge.values` reads a name another
+   * workspace module declares: `kitty.save()` after `const kitty = new Cat(…)` beside
+   * `const Cat = mongoose.model("Cat", schema)` is handed the `mongoose.model` call.
+   */
+  receiverTypeValue?: ImportedValue
 }
 
 /** `class` in a static block or a static member, `instance` in an instance member. */

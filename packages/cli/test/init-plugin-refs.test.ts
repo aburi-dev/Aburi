@@ -89,6 +89,7 @@ describe("aburi init — the plugins it writes", () => {
     ["@nestjs/typeorm", "effects-typeorm"],
     ["mongoose", "effects-mongoose"],
     ["@nestjs/mongoose", "effects-mongoose"],
+    ["@typegoose/typegoose", "effects-mongoose"],
     ["bullmq", "effects-bullmq"],
     ["@taskforcesh/bullmq-pro", "effects-bullmq"],
     ["ioredis", "effects-redis"],

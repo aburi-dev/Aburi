@@ -37,6 +37,24 @@ const MODEL_MODULE = importEdge({
   upstream: new Map([["default", ["mongoose"]]]),
 })
 const TYPEORM = importEdge({ source: "typeorm", symbols: ["Repository"] })
+const TYPEGOOSE = importEdge({
+  source: "@typegoose/typegoose",
+  symbols: ["DocumentType", "ReturnModelType"],
+})
+const typegoose = (imported: string): PackageReference => ({
+  written: imported,
+  source: "@typegoose/typegoose",
+  imported,
+})
+/** A type, or a class, named as a model, from a module that imports Mongoose. */
+const USER_MODEL = importEdge({
+  source: "./user.model",
+  symbols: ["UserModel"],
+  upstream: new Map([["UserModel", ["mongoose"]]]),
+})
+/** `import { name } from source`, from a workspace module that imports no Mongoose. */
+const besideZod = (source: string, name: string) =>
+  importEdge({ source, symbols: [name], upstream: new Map([[name, ["zod"]]]) })
 
 const mongoose = (imported: string, written: string): PackageReference => ({
   written,
@@ -85,6 +103,7 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
       "db.write",
       "high",
     ],
+    ["a model's exists", typed("Cat.exists", "Model", 1), [TYPES], "db.read", "high"],
     ["a model's syncIndexes", typed("Cat.syncIndexes", "Model"), [TYPES], "db.migration", "high"],
     [
       "a model's findAndCount, with the options it cannot run without",
@@ -156,9 +175,37 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
       "high",
     ],
     [
+      "an instance of a model the file makes",
+      makeCall({ target: "kitty.save", receiverType: "Cat", receiverTypeValue: MODEL_VALUE }),
+      [DEFAULT],
+      "db.write",
+      "high",
+    ],
+    [
       "a type the schema declares, named as a document's",
       typed("cat.save", "CatDocument"),
       [SCHEMA],
+      "db.write",
+      "medium",
+    ],
+    [
+      "an instance of a model imported from the module that makes it, where no value is read",
+      typed("post.save", "Post"),
+      [MODEL_MODULE],
+      "db.write",
+      "medium",
+    ],
+    [
+      "a type named as a model, by the method only a model has",
+      typed("this.users.find", "UserModel", 1),
+      [USER_MODEL],
+      "db.read",
+      "medium",
+    ],
+    [
+      "an instance of a class named as a model, by the method only a document has",
+      typed("user.save", "UserModel"),
+      [USER_MODEL],
       "db.write",
       "medium",
     ],
@@ -226,6 +273,60 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
       "medium",
     ],
     [
+      "a query a model a module makes builds, changed along its chain",
+      through("User.where.find", "User.where", 1),
+      [importedFromDb("User", MODEL_VALUE)],
+      "db.read",
+      "high",
+    ],
+    [
+      "a query's operation that its chain only builds on",
+      makeCall({
+        target: "User.find",
+        importedReceiver: true,
+        argumentCount: 1,
+        chainedCalls: ["sort", "lean", "exec", "then"],
+      }),
+      [importedFromDb("User", MODEL_VALUE)],
+      "db.read",
+      "high",
+    ],
+    [
+      "a document's operation, whatever is called on what it gives back",
+      makeCall({ target: "cat.save", receiverType: "HydratedDocument", chainedCalls: ["then"] }),
+      [TYPES],
+      "db.write",
+      "high",
+    ],
+    [
+      "a model Typegoose makes in a module",
+      imported("UserModel.findById", 1),
+      [importedFromDb("UserModel", { call: typegoose("getModelForClass") })],
+      "db.read",
+      "high",
+    ],
+    [
+      "a model Typegoose types",
+      typed("this.userModel.create", "ReturnModelType", 1),
+      [TYPEGOOSE],
+      "db.write",
+      "high",
+    ],
+    [
+      "a document Typegoose types",
+      typed("user.save", "DocumentType"),
+      [TYPEGOOSE],
+      "db.write",
+      "high",
+    ],
+    [
+      "the connection of the Mongoose Typegoose passes on",
+      makeCall({ target: "mongoose.connection.dropDatabase" }),
+      [importEdge({ source: "@typegoose/typegoose", symbols: ["mongoose"] })],
+      "db.migration",
+      "high",
+    ],
+    [
       "a model a module makes",
       imported("User.findById", 1),
       [importedFromDb("User", MODEL_VALUE)],
@@ -265,13 +366,6 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
       "medium",
     ],
     [
-      "a model named as Mongoose names one, in a file that reaches it through a schema",
-      makeCall({ target: "this.model.create", argumentCount: 1 }),
-      [SCHEMA],
-      "db.write",
-      "medium",
-    ],
-    [
       "a session named as Mongoose names one",
       makeCall({ target: "session.startTransaction", localHead: true }),
       [DEFAULT],
@@ -295,7 +389,7 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
     [
       "a session, beside a model of sessions, by the method only a session has",
       makeCall({ target: "session.withTransaction", localHead: true, argumentCount: 1 }),
-      [SESSION_SCHEMA],
+      [NEST, SESSION_SCHEMA],
       "db.transaction",
       "medium",
     ],
@@ -355,6 +449,25 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
       through("this.catModel.find.sort", "this.catModel.find", 1),
       [NEST],
     ],
+    [
+      "a query's operation that its chain changes to another",
+      makeCall({
+        target: "User.find",
+        importedReceiver: true,
+        argumentCount: 1,
+        chainedCalls: ["sort", "countDocuments"],
+      }),
+      [importedFromDb("User", MODEL_VALUE)],
+    ],
+    [
+      "a query's operation that its chain changes to a write",
+      makeCall({
+        target: "query.find",
+        receiverType: "Query",
+        chainedCalls: ["deleteMany"],
+      }),
+      [TYPES],
+    ],
     ["a model's construction", makeCall({ target: "this.catModel", inNew: true }), [TYPES]],
     [
       "the end of a session's transaction",
@@ -398,6 +511,52 @@ describe("classifyMongooseCall — which calls reach the database, and how", () 
       "a model's name in a file that reaches no Mongoose",
       makeCall({ target: "this.catModel.find" }),
       [],
+    ],
+    [
+      "a model's name in a file that reaches Mongoose only through a schema module",
+      makeCall({ target: "this.model.create", argumentCount: 1 }),
+      [SCHEMA],
+    ],
+    [
+      "a document's name in a file that reaches Mongoose only through a schema module",
+      makeCall({ target: "doc.save", localHead: true }),
+      [importEdge({ source: "pdf-lib", symbols: ["PDFDocument"] }), SCHEMA],
+    ],
+    [
+      "a type the file declares, named as a model, in a file that imports Mongoose",
+      typed("vm.update", "ViewModel", 1),
+      [DEFAULT, SCHEMA],
+    ],
+    [
+      "a type named as a document, from a module that imports no Mongoose",
+      typed("cat.save", "CatDocument"),
+      [DEFAULT, besideZod("./cat.types", "CatDocument")],
+    ],
+    [
+      "a document named after a schema class whose module imports no Mongoose",
+      makeCall({ target: "cat.save", localHead: true }),
+      [DEFAULT, besideZod("./schemas/cat.schema", "Cat")],
+    ],
+    [
+      "a model imported from a models module that imports no Mongoose",
+      imported("Post.find"),
+      [DEFAULT, besideZod("../models/post", "Post")],
+    ],
+    [
+      "a schema Typegoose builds",
+      imported("userSchema.add", 1),
+      [importedFromDb("userSchema", { call: typegoose("buildSchema") })],
+    ],
+    [
+      "an instance of what the file makes with another package",
+      makeCall({
+        target: "client.save",
+        receiverType: "Client",
+        receiverTypeValue: {
+          call: { written: "createClient", source: "redis", imported: "createClient" },
+        },
+      }),
+      [DEFAULT],
     ],
     [
       "a session of another package's, bound by its import",

@@ -384,17 +384,50 @@ export class ImportOrigins {
     })
   }
 
+  /**
+   * For the calls whose receiver is declared with a variable the file itself declares, what the
+   * variable holds, where an import of a package names that, as `attachValues` reads a variable
+   * another module declares.
+   */
+  async receiverTypeValues(
+    fromFile: string,
+    imports: readonly ImportEdge[],
+    values: ReadonlyMap<string, DeclaredValue>,
+    calls: readonly CallCandidate[],
+  ): Promise<ReadonlyMap<CallCandidate, ImportedValue>> {
+    const found = new Map<CallCandidate, ImportedValue>()
+    const held = new Map<string, ImportedValue | null>()
+    for (const call of calls) {
+      if (typeof call.receiverType !== "string") continue
+      const name = toNfc(call.receiverType)
+      const declared = values.get(name)
+      if (declared === undefined) continue
+      let value = held.get(name)
+      if (value === undefined) {
+        value = await this.#heldValue({ file: fromFile, edges: imports }, declared)
+        held.set(name, value)
+      }
+      if (value !== null) found.set(call, value)
+    }
+    return found
+  }
+
   async #importedValue(file: string, name: string): Promise<ImportedValue | null> {
     const declared = await this.#exportedDeclaration(file, name, new Set(), (declarations, own) =>
       declarations.values.get(own),
     )
-    if (declared === null) return null
-    const { module, found } = declared
-    if (found.type !== undefined) {
-      const type = await this.#packageReference(module, found.type)
+    return declared === null ? null : this.#heldValue(declared.module, declared.found)
+  }
+
+  async #heldValue(
+    module: Pick<DeclaringModule, "file" | "edges">,
+    declared: DeclaredValue,
+  ): Promise<ImportedValue | null> {
+    if (declared.type !== undefined) {
+      const type = await this.#packageReference(module, declared.type)
       return type === null ? null : { type }
     }
-    const call = await this.#packageReference(module, found.call)
+    const call = await this.#packageReference(module, declared.call)
     return call === null ? null : { call }
   }
 
@@ -1176,7 +1209,7 @@ function exportReadBy(
   return member === undefined || rest.length === 0 ? null : { edge: bound.edge, imported: member }
 }
 
-// A type is the export itself, where a call's target reads a member off it.
+// A type is the export itself, whereas a call's target reads a member off the import.
 function exportNamedBy(
   edges: readonly ImportEdge[],
   written: string,

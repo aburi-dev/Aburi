@@ -162,12 +162,20 @@ describe("scan — Mongoose", () => {
         "  return User.countDocuments({ active: true })",
         "}",
         "",
+        "export function countMatching(email: string) {",
+        "  return User.find({ email }).countDocuments()",
+        "}",
+        "",
         "export function latestPosts() {",
         "  return Post.find().sort({ _id: -1 }).limit(10)",
         "}",
         "",
         "export function tags() {",
         "  return Tag.find()",
+        "}",
+        "",
+        "export function tag(name: string) {",
+        "  return new Tag({ name }).save()",
         "}",
         "",
         "export function forget(posts: Map<string, string>, users: string[]) {",
@@ -178,9 +186,16 @@ describe("scan — Mongoose", () => {
     })
     expect(
       await effectsAndCalls(
-        ["register", "deactivate", "countActive", "latestPosts", "tags", "forget"].map(
-          (name) => `ts:src/routes/users.ts#${name}`,
-        ),
+        [
+          "register",
+          "deactivate",
+          "countActive",
+          "countMatching",
+          "latestPosts",
+          "tags",
+          "tag",
+          "forget",
+        ].map((name) => `ts:src/routes/users.ts#${name}`),
       ),
     ).toEqual({
       register: { effects: ["db.write user.save high"], calls: ["User"] },
@@ -189,12 +204,99 @@ describe("scan — Mongoose", () => {
         calls: [],
       },
       countActive: { effects: ["db.read User.countDocuments high"], calls: [] },
+      countMatching: { effects: ["db.read User.find.countDocuments medium"], calls: ["User.find"] },
       latestPosts: {
         effects: ["db.read Post.find high"],
         calls: ["Post.find.sort.limit", "Post.find.sort"],
       },
       tags: { effects: ["db.read Tag.find medium"], calls: [] },
+      tag: { effects: ["db.write <computed>.save medium"], calls: ["Tag"] },
       forget: { effects: [], calls: ["posts.delete", "users.find"] },
+    })
+  })
+
+  it("records the documents of a model the file makes, as Mongoose's quickstart writes them", async () => {
+    await workspace.writeSources({
+      "src/kittens.ts": [
+        'import mongoose from "mongoose"',
+        "",
+        'const Cat = mongoose.model("Cat", new mongoose.Schema({ name: String }))',
+        "",
+        "export async function adopt(name: string) {",
+        "  await Cat.find()",
+        "  const kitty = new Cat({ name })",
+        "  await kitty.save()",
+        "  const doc = new Cat({ name })",
+        "  await doc.save()",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls(["ts:src/kittens.ts#adopt"])).toEqual({
+      adopt: {
+        effects: ["db.read Cat.find high", "db.write kitty.save high", "db.write doc.save high"],
+        calls: ["Cat", "Cat"],
+      },
+    })
+  })
+
+  it("records what a model Typegoose makes from a class does", async () => {
+    await workspace.writeSources({
+      "src/models/user.ts": [
+        'import { getModelForClass, prop } from "@typegoose/typegoose"',
+        "",
+        "export class User {",
+        "  @prop() email!: string",
+        "}",
+        "",
+        "export const UserModel = getModelForClass(User)",
+      ],
+      "src/users.ts": [
+        'import { DocumentType } from "@typegoose/typegoose"',
+        'import { User, UserModel } from "./models/user"',
+        "",
+        "export function byEmail(email: string) {",
+        "  return UserModel.findOne({ email })",
+        "}",
+        "",
+        "export async function rename(user: DocumentType<User>, email: string) {",
+        "  user.email = email",
+        "  await user.save()",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls(["ts:src/users.ts#byEmail", "ts:src/users.ts#rename"])).toEqual({
+      byEmail: { effects: ["db.read UserModel.findOne high"], calls: [] },
+      rename: { effects: ["db.write user.save high"], calls: [] },
+    })
+  })
+
+  it("leaves alone what a file reaching Mongoose only through a schema names as one of its receivers", async () => {
+    await workspace.writeSources({
+      "src/jobs/job.schema.ts": [
+        'import { Prop, Schema } from "@nestjs/mongoose"',
+        "",
+        "@Schema()",
+        "export class Job {",
+        "  @Prop() name: string",
+        "}",
+      ],
+      "src/jobs/report.ts": [
+        'import { PDFDocument } from "pdf-lib"',
+        'import { Job } from "./job.schema"',
+        "",
+        "interface ViewModel {",
+        "  update(x: object): void",
+        "}",
+        "",
+        "export async function render(vm: ViewModel, jobs: Job[]) {",
+        "  const doc = await PDFDocument.create()",
+        "  await doc.save()",
+        "  vm.update({ jobs })",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls(["ts:src/jobs/report.ts#render"])).toEqual({
+      render: { effects: [], calls: ["PDFDocument.create", "doc.save", "vm.update"] },
     })
   })
 

@@ -71,6 +71,7 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["@nestjs/typeorm", "effects-typeorm"],
   ["mongoose", "effects-mongoose"],
   ["@nestjs/mongoose", "effects-mongoose"],
+  ["@typegoose/typegoose", "effects-mongoose"],
   ["bullmq", "effects-bullmq"],
   ["@taskforcesh/bullmq-pro", "effects-bullmq"],
   ["ioredis", "effects-redis"],

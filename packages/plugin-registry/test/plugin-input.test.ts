@@ -6,6 +6,7 @@ import {
   assertNamespaceBinding,
   assertNonEmptySegments,
   capSpelling,
+  databaseDerivedBy,
   declaredByTypeorm,
   defineEffectsManifest,
   exportedNamesOf,
@@ -167,6 +168,11 @@ describe("importBindingsOf", () => {
     [
       "nothing for a namespace import",
       importEdge({ source: "./db", symbols: "*", namespaceBinding: "db" }),
+      [],
+    ],
+    [
+      "nothing for a dynamic import, whatever names it is written with",
+      importEdge({ source: "./db", symbols: ["db"], dynamic: true }),
       [],
     ],
   ])("reads %s", (_case, edge, expected) => {
@@ -860,5 +866,16 @@ describe("declaredByTypeorm", () => {
   ])("reads a receiver declared with %s", (_case, overrides, expected) => {
     const call = makeCall({ target: "this.users.update", ...overrides })
     expect(declaredByTypeorm(imports, call, ORIGIN)).toBe(expected)
+  })
+})
+
+describe("databaseDerivedBy", () => {
+  it("names each database effect under the plugin's prefix", () => {
+    expect(databaseDerivedBy("effects-plugin:orm")).toEqual({
+      "db.read": "effects-plugin:orm:read",
+      "db.write": "effects-plugin:orm:write",
+      "db.transaction": "effects-plugin:orm:tx",
+      "db.migration": "effects-plugin:orm:migration",
+    })
   })
 })

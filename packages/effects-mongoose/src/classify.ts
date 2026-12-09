@@ -1,5 +1,7 @@
 import {
   assertNonEmptySegments,
+  type DatabaseEffect,
+  databaseDerivedBy,
   importBindingOf,
   importBindingsOf,
   importedReceiverOf,
@@ -19,23 +21,21 @@ import type {
   ImportedValue,
 } from "@aburi/types"
 import { EFFECTS_MONGOOSE_DERIVED_BY_PREFIX, EFFECTS_MONGOOSE_PLUGIN_NAME } from "./constants"
-import { type DatabaseEffect, METHODS } from "./methods"
+import { METHODS, QUERY_OPERATIONS } from "./methods"
 import {
   entityOf,
   followedRole,
   isMongooseModule,
   type MongooseRole,
+  memberRole,
   namedRole,
   namesModelModule,
   pathRole,
 } from "./roles"
 
-const DERIVED_BY: Readonly<Record<DatabaseEffect, string>> = {
-  "db.read": `${EFFECTS_MONGOOSE_DERIVED_BY_PREFIX}:read`,
-  "db.write": `${EFFECTS_MONGOOSE_DERIVED_BY_PREFIX}:write`,
-  "db.transaction": `${EFFECTS_MONGOOSE_DERIVED_BY_PREFIX}:tx`,
-  "db.migration": `${EFFECTS_MONGOOSE_DERIVED_BY_PREFIX}:migration`,
-}
+const DERIVED_BY: Readonly<Record<DatabaseEffect, string>> = databaseDerivedBy(
+  EFFECTS_MONGOOSE_DERIVED_BY_PREFIX,
+)
 
 /**
  * How a receiver was placed. One a type, an import or a value places is Mongoose's on that alone;
@@ -69,11 +69,24 @@ export function classifyMongooseCall(
   if (placement === null) return null
   const effect = METHODS[placement.role].get(method)
   if (effect === undefined || call.argumentCount < effect.minArguments) return null
+  if (changedLater(placement.role, method, call.chainedCalls ?? [])) return null
   return {
     effectId: effect.effectId,
     confidence: placement.byName ? "medium" : typedReceiverConfidence(call, effect.maxArguments),
     derivedBy: DERIVED_BY[effect.effectId],
   }
+}
+
+// A query changed to another operation along its chain runs that one instead, and the operation
+// it was built with sends nothing: `User.find(filter).countDocuments()` only counts.
+function changedLater(role: MongooseRole, method: string, chained: readonly string[]): boolean {
+  let held = memberRole(role, method)
+  for (const member of chained) {
+    if (held !== "query") return false
+    if (QUERY_OPERATIONS.has(member)) return true
+    held = memberRole(held, member)
+  }
+  return false
 }
 
 // What the source declares the receiver to be decides alone: its type, what an import binds or an
@@ -87,7 +100,7 @@ function placementOf(
   origin: PluginInputOrigin,
 ): Placement | null {
   if (call.receiverType !== undefined && call.receiverType.length > 0) {
-    return typedPlacement(call, call.receiverType, imports, origin)
+    return typedPlacement(call, call.receiverType, method, imports, origin)
   }
   if (call.receiverCall !== undefined) {
     const produced = assertNonEmptySegments(call.receiverCall.target, origin).segments
@@ -122,27 +135,34 @@ function placementOf(
 function typedPlacement(
   call: CallCandidate,
   receiverType: string,
+  method: string,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): Placement | null {
-  const typed = packagePathOf(imports, receiverType, origin)
-  const role = roleOfPath(typed)
+  const role = roleOfPath(packagePathOf(imports, receiverType, origin))
   if (role !== undefined) return placed(role, false)
   if (call.inheritedFrom !== undefined) {
     return placed(roleOfPath(packagePathOfReference(call.inheritedFrom)) ?? null, false)
   }
   const segments = assertNonEmptySegments(receiverType, origin).segments
+  // An instance of what the name holds: `user.save()` beside `const user = new User(input)`.
   const imported = importedReceiverOf(imports, segments, origin)
-  if (imported !== null) {
-    // An instance of what an imported name holds: `user.save()` beside `const user = new User(input)`.
-    const held = heldRole(imported.value, imported.members)
-    return placed(held === "model" ? "document" : null, false)
-  }
-  // A type the workspace declares beside the library says which receiver it is by its name alone:
-  // `type CatDocument = HydratedDocument<Cat>`.
-  const named = namedRole(segments.at(-1) ?? receiverType)
-  if (named === null || !reachesMongoose(imports, segments[0], typed !== null, origin)) return null
-  return { role: named, byName: true }
+  if (imported !== null) return instanceOf(heldRole(imported.value, imported.members))
+  if (call.receiverTypeValue !== undefined) return instanceOf(heldRole(call.receiverTypeValue, []))
+  // A type a workspace module declares beside Mongoose is named for what it holds
+  // (`cat: CatDocument`), and an instance of a model it makes is a document (`new Tag(input)`);
+  // a type the file declares itself, `vm: ViewModel`, says nothing of what it is.
+  const [head] = segments
+  if (importGate(imports, head, origin, isMongooseModule) !== "bound") return null
+  const readings: readonly (MongooseRole | null)[] = [
+    namedRole(segments.at(-1) ?? receiverType),
+    segments.length === 1 && boundModel(head, imports, origin) ? "document" : null,
+  ]
+  return placedByName(readings, [], method)
+}
+
+function instanceOf(held: MongooseRole | null): Placement | null {
+  return placed(held === "model" ? "document" : null, false)
 }
 
 /** `undefined` where nothing places the call's result. */
@@ -169,40 +189,42 @@ function namedPlacement(
   origin: PluginInputOrigin,
 ): Placement | null {
   const { segments } = path
+  const [head] = segments
   const named = path.produced ? segments.length - 1 : segments.length
   for (let index = named - 1; index >= 0; index--) {
     const segment = segments[index] ?? ""
-    const readings = [
-      namedRole(segment),
-      entityRole(segment, imports, origin),
-      index === 0 && path.headImported ? boundModelRole(segment, imports, origin) : null,
-    ].filter((role) => role !== null)
-    if (readings.length === 0) continue
-    if (!reachesMongoose(imports, segments[0], path.headImported, origin)) return null
-    const past = segments.slice(index + 1)
-    for (const reading of readings) {
-      const role = followedRole(reading, past)
-      if (role !== null && METHODS[role].has(method)) return { role, byName: true }
-    }
-    return null
+    const byName = namedRole(segment)
+    const byEntity = entityRole(segment, imports, origin)
+    const byModule = index === 0 && path.headImported && boundModel(segment, imports, origin)
+    if (byName === null && byEntity === null && !byModule) continue
+    // A name an import binds is what its module declares it to be: Mongoose's only where that
+    // module imports Mongoose. Any other name says what it is only in a file that imports Mongoose
+    // itself, so `doc` beside a PDF library and an import of a schema is no document; an entity's
+    // name has the import of its model for that.
+    const bound = path.headImported && importBindingOf(imports, head, origin) !== null
+    const gate = importGate(imports, head, origin, isMongooseModule)
+    if (bound && gate !== "bound") return null
+    const readings: readonly (MongooseRole | null)[] = [
+      bound || gate === "direct" ? byName : null,
+      byEntity,
+      byModule ? "model" : null,
+    ]
+    return placedByName(readings, segments.slice(index + 1), method)
   }
   return null
 }
 
-/**
- * Whether the file reaches Mongoose for a receiver whose path starts at `head`. A name an import
- * binds does only where a workspace module that imports Mongoose declares it: an import of another
- * package is that package's, whatever the rest of the file imports.
- */
-function reachesMongoose(
-  imports: readonly ImportEdge[],
-  head: string,
-  headImported: boolean,
-  origin: PluginInputOrigin,
-): boolean {
-  const gate = importGate(imports, head, origin, isMongooseModule)
-  if (gate === null) return false
-  return gate === "bound" || !headImported || importBindingOf(imports, head, origin) === null
+/** The first reading that, followed along `past`, has `method`, placed by its name. */
+function placedByName(
+  readings: readonly (MongooseRole | null)[],
+  past: readonly string[],
+  method: string,
+): Placement | null {
+  for (const reading of readings) {
+    const role = followedRole(reading, past)
+    if (role !== null && METHODS[role].has(method)) return { role, byName: true }
+  }
+  return null
 }
 
 // An instance is named after its model: `createdCat` or `cat` beside an import of `Cat` from a
@@ -217,18 +239,17 @@ function entityRole(
   return entity !== null && entityWordsOf(imports, origin).has(entity.word) ? "document" : null
 }
 
-// A model imported from the module that makes it, where the scan reads no value for the name:
-// `Tag.find()` beside `import Tag from "../models/tag"`, whose module exports
-// `mongoose.models.Tag || model("Tag", schema)`.
-function boundModelRole(
-  segment: string,
+// A capitalised name imported from a module named for its models, or named as a model itself, is
+// the model the module makes, where the scan reads no value for it: `Tag.find()` beside
+// `import Tag from "../models/tag"`, whose module exports `mongoose.models.Tag || model("Tag", schema)`.
+function boundModel(
+  name: string,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
-): MongooseRole | null {
-  if (startsLowerCase(segment)) return null
-  const bound = importBindingOf(imports, segment, origin)
-  if (bound === null || !namesModel(segment, bound.edge.source)) return null
-  return importGate(imports, segment, origin, isMongooseModule) === "bound" ? "model" : null
+): boolean {
+  if (startsLowerCase(name)) return false
+  const bound = importBindingOf(imports, name, origin)
+  return bound !== null && (namedRole(name) === "model" || namesModelModule(bound.edge.source))
 }
 
 // Every call of a file asks again of the same imports.
@@ -247,7 +268,6 @@ function entityWordsOf(
   if (words === undefined) {
     const found = new Set<string>()
     for (const edge of imports) {
-      if (edge.dynamic || edge.symbols === "*") continue
       for (const { local } of importBindingsOf(edge, origin)) {
         const entity = startsLowerCase(local) ? null : entityOf(local)
         if (entity === null || !(entity.marked || namesModelModule(edge.source))) continue
@@ -258,10 +278,6 @@ function entityWordsOf(
     entityWordsByImports.set(imports, words)
   }
   return words
-}
-
-function namesModel(name: string, source: string): boolean {
-  return namedRole(name) === "model" || namesModelModule(source)
 }
 
 function startsLowerCase(name: string): boolean {

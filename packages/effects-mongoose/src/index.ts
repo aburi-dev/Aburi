@@ -4,7 +4,6 @@ export { effectsMongooseManifest } from "./manifest"
 export {
   AGGREGATE_METHODS,
   CONNECTION_METHODS,
-  type DatabaseEffect,
   DOCUMENT_METHODS,
   METHODS,
   type MethodEffect,
@@ -29,4 +28,5 @@ export {
   namesModelModule,
   pathRole,
   type RoleMembers,
+  TYPEGOOSE_MODULE,
 } from "./roles"

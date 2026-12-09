@@ -1,4 +1,5 @@
 import {
+  exportedNamesOf,
   identifierMentions,
   identifierWords,
   matchesModuleOrSubpath,
@@ -9,13 +10,22 @@ export const MONGOOSE_MODULE = "mongoose" as const
 /** Where a NestJS module injects a model or a connection from; it exports nothing that queries. */
 export const NESTJS_MONGOOSE_MODULE = "@nestjs/mongoose" as const
 
-export const MONGOOSE_MODULES_LIST: readonly string[] = [MONGOOSE_MODULE, NESTJS_MONGOOSE_MODULE]
+/** Makes a model from a class, and types the models and documents it makes. */
+export const TYPEGOOSE_MODULE = "@typegoose/typegoose" as const
+
+export const MONGOOSE_MODULES_LIST: readonly string[] = [
+  MONGOOSE_MODULE,
+  NESTJS_MONGOOSE_MODULE,
+  TYPEGOOSE_MODULE,
+]
 
 export const isMongooseModule: (source: string) => boolean = matchesModuleOrSubpath(
   ...MONGOOSE_MODULES_LIST,
 )
 
 const isMongoose = matchesModuleOrSubpath(MONGOOSE_MODULE)
+
+const isTypegoose = matchesModuleOrSubpath(TYPEGOOSE_MODULE)
 
 /**
  * What a receiver is to Mongoose: its module or a `Mongoose` instance, the `models` a connection
@@ -59,7 +69,8 @@ const MONGOOSE_MEMBERS: RoleMembers = {
 }
 
 // The statics that give back the query they build, which runs when it is awaited or `exec`uted.
-// `count`, `remove`, `update` and the `…AndRemove` pair are Mongoose 6's, which 7 and 8 removed.
+// `update` and `remove` are Mongoose 6's, which 7 removed, and `count` and the `…AndRemove` pair
+// 6's and 7's, which 8 removed.
 const QUERY_STATICS = [
   "$where",
   "find",
@@ -86,6 +97,8 @@ const QUERY_STATICS = [
   "deleteMany",
   "remove",
 ] as const
+
+export type QueryStatic = (typeof QUERY_STATICS)[number]
 
 const MODEL_MEMBERS: RoleMembers = {
   ...Object.fromEntries(QUERY_STATICS.map((name) => [name, "query"])),
@@ -263,9 +276,25 @@ export function followedRole(
   return held
 }
 
+// What Typegoose's exports make or type; it passes on `mongoose` whole.
+const TYPEGOOSE_EXPORTS: RoleMembers = {
+  mongoose: "mongoose",
+  getModelForClass: "model",
+  getModelWithString: "model",
+  getDiscriminatorModelForClass: "model",
+  addModelToTypegoose: "model",
+  ReturnModelType: "model",
+  DocumentType: "document",
+  SubDocumentType: "document",
+  ArraySubDocumentType: "document",
+}
+
 /** The role a path from a module's export leads to, the export itself the first step. */
 export function pathRole(source: string, path: readonly string[]): MongooseRole | null {
-  return followedRole(moduleRole(source), path)
+  if (!isTypegoose(source)) return followedRole(moduleRole(source), path)
+  const [exported, ...members] = exportedNamesOf(path)
+  if (exported === undefined || !Object.hasOwn(TYPEGOOSE_EXPORTS, exported)) return null
+  return followedRole(TYPEGOOSE_EXPORTS[exported] ?? null, members)
 }
 
 /**

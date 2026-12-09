@@ -87,8 +87,9 @@ them, and so is an axios instance that `lib/api.ts` makes with `axios.create`.
 A TypeORM repository is recognised by the type it is injected as
 (`Repository<User>`), and so is a repository class of your own that extends it,
 a Mongoose model by the `Model` it is injected as, the module that makes it with
-`mongoose.model(...)` or its name (`catModel`), and a document by its type, the
-model it is constructed from or its name (`createdCat` beside an import of `Cat`),
+`mongoose.model(...)` or Typegoose's `getModelForClass(...)`, or its name
+(`catModel`), and a document by its type, the model it is constructed from, in
+the same file or another, or its name (`createdCat` beside an import of `Cat`),
 a BullMQ queue by the `Queue` it is injected as or the module that
 constructs it, and a Redis client by the type it is declared with, the call that
 makes it (`createClient()`, `Redis.fromEnv()`) or the module that makes it. A

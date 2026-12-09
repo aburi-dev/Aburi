@@ -585,7 +585,7 @@ classifies, to the first-party plugin for it (§13).
 | `@prisma/client` | `effects-prisma` |
 | `drizzle-orm` | `effects-drizzle` |
 | `typeorm`, `@nestjs/typeorm` | `effects-typeorm` |
-| `mongoose`, `@nestjs/mongoose` | `effects-mongoose` |
+| `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose` | `effects-mongoose` |
 | `bullmq`, `@taskforcesh/bullmq-pro` | `effects-bullmq` |
 | `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis` | `effects-redis` |
 | `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs` | `effects-nest` |
