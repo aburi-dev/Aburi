@@ -108,6 +108,10 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "PaymentsClient.charge: network.rpc `client.payments.charge.mutate` (L12) [effects-trpc] high effects-plugin:trpc:mutation:payments.charge",
       "PaymentsClient.refund: network.rpc `client.payments.refund.mutate` (L16) [effects-trpc] high effects-plugin:trpc:mutation:payments.refund",
       "PaymentsClient.status: network.rpc `client.payments.status.query` (L20) [effects-trpc] high effects-plugin:trpc:query:payments.status",
+      "ReviewsService.forOrder: db.read `this.reviews.find` (L19) [effects-mongoose] high effects-plugin:mongoose:read",
+      "ReviewsService.post: db.write `review.save` (L15) [effects-mongoose] medium effects-plugin:mongoose:write",
+      "ReviewsService.retract: db.transaction `this.connection.transaction` (L23) [effects-mongoose] high effects-plugin:mongoose:tx",
+      "ReviewsService.retract: db.write `this.reviews.deleteMany` (L24) [effects-mongoose] high effects-plugin:mongoose:write",
       "ShippingClient.quote: network.http `this.http.post` (L11) [effects-axios] high effects-plugin:axios:POST:https://rates.example.com/quotes",
       "ShippingClient.track: network.http `carrier.get` (L15) [effects-axios] high effects-plugin:axios:GET:/shipments/*",
     ])
@@ -149,6 +153,11 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "src/inventory/inventory.service.ts",
       "this.items.findOneBy({ sku })",
       "this.items.exists({ where: { sku } })",
+    )
+    await rewrite(
+      "src/reviews/reviews.service.ts",
+      "this.reviews.deleteMany({ orderId })",
+      "this.reviews.updateMany({ orderId }, { stars: 0 })",
     )
     await rewrite(
       "src/notifications/receipt-mailer.ts",
@@ -220,6 +229,10 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "ReceiptMailer.send": [
         "- queue.publish this.receipts.add  base L10 [effects-bullmq]",
         "+ queue.publish this.receipts.addBulk  L10 [effects-bullmq]",
+      ],
+      "ReviewsService.retract": [
+        "- db.write this.reviews.deleteMany  base L24 [effects-mongoose]",
+        "+ db.write this.reviews.updateMany  L24 [effects-mongoose]",
       ],
       "ShippingClient.track": [
         "- network.http carrier.get  base L15 [effects-axios]",
