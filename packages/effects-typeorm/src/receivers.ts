@@ -1,3 +1,5 @@
+import { exportedNamesOf } from "@aburi/plugin-registry/plugin-input"
+
 /**
  * What a receiver is to TypeORM: an `entity` is an instance of a class that extends `BaseEntity`.
  * A query builder is told by what it builds: `select` reads, `write` inserts, updates, deletes or
@@ -206,7 +208,7 @@ export function isBuilderChain(chain: readonly string[]): boolean {
  * import, `["default", "Repository"]` through CommonJS's module object.
  */
 export function exportedRole(path: readonly string[]): TypeormRole | null {
-  const [name, ...rest] = path[0] === "default" && path.length > 1 ? path.slice(1) : path
+  const [name, ...rest] = exportedNamesOf(path)
   if (name === undefined || rest.length > 0) return null
   return TYPEORM_CLASSES.get(name) ?? TYPEORM_FUNCTIONS.get(name) ?? null
 }
@@ -232,7 +234,7 @@ export function continuedBuilderRole(chain: readonly string[]): QueryBuilderRole
  * calls written on what it gives back produce (`getConnection().createQueryRunner()`).
  */
 export function exportedChainRole(path: readonly string[]): TypeormRole | null {
-  const [name, ...chain] = path[0] === "default" && path.length > 1 ? path.slice(1) : path
+  const [name, ...chain] = exportedNamesOf(path)
   if (name === undefined) return null
   if (name === CREATE_QUERY_BUILDER) return builderRoleOf(chain)
   const exported = exportedRole([name])

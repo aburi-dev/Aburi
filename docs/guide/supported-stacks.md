@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, BullMQ."
 ---
 
 # Supported stacks
@@ -63,6 +63,7 @@ to it.
 | `@aburi/effects-trpc` | tRPC client calls, the React Query hook surface and the TanStack React Query options (`queryOptions`, `mutationOptions`) | `network.rpc` |
 | `@aburi/effects-fetch` | `fetch(...)`, also through `globalThis` / `window`, `undici`'s `fetch` / `request`, `node-fetch` and `cross-fetch`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
 | `@aburi/effects-axios` | axios requests through the default instance, an instance `axios.create(...)` makes, a receiver declared as `AxiosInstance`, and NestJS's `HttpService`, the request's method and URL kept in the IR's `derivedBy` | `network.http` |
+| `@aburi/effects-bullmq` | a `Queue`'s `add` / `addBulk` / `upsertJobScheduler` and a `FlowProducer`'s `add` / `addBulk`, the job name (and a flow's queue) kept in the IR's `derivedBy`, and a `Worker` built with a processor | `queue.publish`, `queue.consume` |
 | `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
 
 Aburi detects an effect at the call site, then carries it up the calls it
@@ -74,7 +75,9 @@ Drizzle client exported from `lib/db.ts`, a NestJS `PrismaService`, and a tRPC
 client wrapped in `utils/trpc.ts` are recognised from the files that import
 them, and so is an axios instance that `lib/api.ts` makes with `axios.create`.
 A TypeORM repository is recognised by the type it is injected as
-(`Repository<User>`), and so is a repository class of your own that extends it. A `fetch` wrapper in `lib/http.ts` needs no such recognition: the request
+(`Repository<User>`), and so is a repository class of your own that extends it,
+and a BullMQ queue by the `Queue` it is injected as or the module that
+constructs it. A `fetch` wrapper in `lib/http.ts` needs no such recognition: the request
 it makes is its own `network.http`, which reaches each of its callers as a
 propagated effect. A Prisma client generated to `generated/prisma` is recognised as
 `@prisma/client` is; one generated elsewhere is named in

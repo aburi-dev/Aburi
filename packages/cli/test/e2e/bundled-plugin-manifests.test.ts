@@ -14,6 +14,7 @@ const listed = (field: PluginField, names: Iterable<string>) =>
 
 const BUNDLED_EFFECTS = [
   "effects-axios",
+  "effects-bullmq",
   "effects-drizzle",
   "effects-fetch",
   "effects-nest",
