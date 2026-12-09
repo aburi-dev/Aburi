@@ -33,7 +33,6 @@ import {
 } from "@aburi/types"
 import { beforeEach, expect } from "vitest"
 import {
-  buildDropCFilter,
   CLASSIFY_TIMEOUT_MAX_MS,
   createFileExtractor,
   type ExtractedFile,
@@ -49,6 +48,7 @@ import {
   VocabCheck,
 } from "../../src"
 import { makeLanguageId } from "../../src/id"
+import { scanDropCFilter } from "../../src/scan/drop-c"
 
 function manifest<T extends PluginManifest["type"]>(
   type: T,
@@ -248,7 +248,7 @@ export function runPipeline(
     registry,
     vocab: new VocabCheck(registry, isStrict(config)),
     config,
-    dropCFilter: buildDropCFilter(),
+    dropCFilter: scanDropCFilter(config, overrides.effects ?? []),
     component: null,
     nearestPackage: null,
     treeReleaseFailures: [],

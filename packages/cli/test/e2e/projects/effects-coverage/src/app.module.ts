@@ -13,6 +13,7 @@ import { OrdersController } from "./orders/orders.controller"
 import { OrdersService } from "./orders/orders.service"
 import { PaymentsClient } from "./payments/payments.client"
 import { ShippingClient } from "./shipping/shipping.client"
+import { CheckoutReporter } from "./telemetry/checkout.reporter"
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { ShippingClient } from "./shipping/shipping.client"
     InventoryService,
     ReceiptMailer,
     CartCache,
+    CheckoutReporter,
   ],
 })
 export class AppModule {}
