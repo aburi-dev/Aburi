@@ -76,6 +76,16 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["redis", "effects-redis"],
   ["@redis/client", "effects-redis"],
   ["@upstash/redis", "effects-redis"],
+  ["pino", "effects-pino"],
+  ["pino-http", "effects-pino"],
+  ["nestjs-pino", "effects-pino"],
+  ["winston", "effects-winston"],
+  ["logform", "effects-winston"],
+  ["winston-transport", "effects-winston"],
+  ["winston-daily-rotate-file", "effects-winston"],
+  ["nest-winston", "effects-winston"],
+  ["@opentelemetry/api", "effects-otel"],
+  ["@opentelemetry/api-logs", "effects-otel"],
 ])
 
 export function pluginForDetectorId(

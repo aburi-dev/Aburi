@@ -118,7 +118,10 @@ export interface ScanResult {
   unresolvedCalls: readonly UnresolvedCallDiagnostic[]
   extractionFailures: readonly ExtractionFailure[]
   treeReleaseFailures: readonly TreeReleaseFailure[]
-  /** Each effect plugin's throw, or answer that is no object, read as its `null`, in file order. */
+  /**
+   * Each effect plugin's throw, or answer of the wrong kind, from `classify` (read as its `null`) or
+   * `dropsCall` (read as `false`), in file order.
+   */
   classifyFailures: readonly ClassifyFailure[]
   undeclaredVocab: readonly UndeclaredVocabOccurrence[]
   unrepresentableFiles: readonly UnrepresentableFile[]

@@ -569,6 +569,12 @@ export interface EffectPlugin {
   dropCallees?: string[]
 
   /**
+   * `true` to drop the call as drop-list category C, for a receiver no `dropCallees` prefix can
+   * name. Asked before any plugin classifies the call, of a call `config.keep` does not keep.
+   */
+  dropsCall?(call: CallCandidate, ctx: ClassifyContext): boolean
+
+  /**
    * `true` for a plugin that reads `ImportEdge.values`. Reading them parses each workspace module a
    * call's receiver is imported from, so the scan sets them only where a loaded plugin asks.
    */

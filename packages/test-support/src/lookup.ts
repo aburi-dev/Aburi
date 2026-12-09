@@ -9,6 +9,19 @@ export function symbolById(result: { readonly ir: IR }, id: string): IRSymbol {
   return found
 }
 
+/** Each Symbol's call targets as `calls[]` holds them, keyed by its id past the file (`Orders.place`). */
+export function callTargetsOf(
+  result: { readonly ir: IR },
+  ids: readonly string[],
+): Record<string, string[]> {
+  return Object.fromEntries(
+    ids.map((id) => [
+      id.slice(id.indexOf("#") + 1),
+      symbolById(result, id).calls.map((call) => call.target),
+    ]),
+  )
+}
+
 /**
  * `symbol.derivedBy` from its first entry that starts with `prefix` on: the scan writes a framework
  * plugin's entries after the language plugin's, and one it split on `;` loses the prefix.

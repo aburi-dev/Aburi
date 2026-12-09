@@ -33,11 +33,32 @@ function effectRows(report: string): Record<string, string[]> {
   return rows
 }
 
+/** Every line of a Symbol's diff block, its label's padding read as one space. */
+function blockOf(report: string, name: string): string[] {
+  const rows: string[] = []
+  let inside = false
+  for (const line of report.split("\n")) {
+    const heading = /^### `(.+?)`/.exec(line)?.[1]
+    if (heading !== undefined || line.startsWith("## ")) inside = heading === name
+    else if (inside && /^[-+] /.test(line)) rows.push(line.replace(/^([-+]) (\S+) +/, "$1 $2 "))
+  }
+  return rows
+}
+
+/** The calls each Symbol of the files under `folder` keeps, by its name. */
+function keptCalls(ir: IR, folder: string): Record<string, string[]> {
+  return Object.fromEntries(
+    ir.symbols
+      .filter((symbol) => symbol.id.startsWith(`ts:${folder}`))
+      .map((symbol) => [symbol.name, symbol.calls.map((call) => call.target)]),
+  )
+}
+
 const rewrite = (file: string, from: string, to: string) =>
   editFile(resolve(fixture.root, file), from, to)
 
 describe("aburi scan — a project that calls into every shipped effects plugin", () => {
-  it("attributes each call to the plugin that models it, with its evidence", async () => {
+  it("attributes each call to the plugin that models it, with its evidence, and drops each call into a logger or a tracer", async () => {
     const log = recordingLogger()
     const report = await runScan({
       cwd: fixture.root,
@@ -46,9 +67,18 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       incidents: { warn: log.warn },
     })
 
+    const ir = await readIR(report.irPath ?? "")
     expect(report.exitCode).toBe(EXIT.SUCCESS)
     expect(log.warnings).toEqual([])
-    expect(attributed(await readIR(report.irPath ?? ""))).toEqual([
+    expect(keptCalls(ir, "src/telemetry/")).toEqual({
+      CheckoutReporter: ["Set"],
+      "CheckoutReporter.report": ["this.reported.add"],
+      auditLog: [],
+      checkouts: [],
+      logger: [],
+      tracer: [],
+    })
+    expect(attributed(ir)).toEqual([
       "AuditRepository.forget: db.write `this.db.delete` (L22) [effects-drizzle] high effects-plugin:drizzle:write",
       "AuditRepository.history: db.read `this.db.select` (L18) [effects-drizzle] high effects-plugin:drizzle:read",
       "AuditRepository.record: db.write `this.db.insert` (L14) [effects-drizzle] high effects-plugin:drizzle:write",
@@ -85,7 +115,7 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
 })
 
 describe("aburi diff — one edited call per effects plugin", () => {
-  it("reports each effect the edit added or removed, on the Symbol that makes the call", async () => {
+  it("reports each effect the edit added or removed, on the Symbol that makes the call, with no line for its logging and tracing", async () => {
     await initRepository(fixture.root)
     await commitAll(fixture.root, "base")
     await git(["checkout", "-q", "-b", "edit"], fixture.root)
@@ -135,6 +165,18 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "gateway.select().from(auditLog)",
       "gateway.delete(auditLog)",
     )
+    await rewrite(
+      "src/telemetry/checkout.reporter.ts",
+      'span.setAttribute("order.id", orderId)',
+      'span.setAttributes({ "order.id": orderId, "order.total": total })',
+    )
+    await rewrite("src/telemetry/checkout.reporter.ts", "}).info({ total }", "}).warn({ total }")
+    await rewrite("src/telemetry/checkout.reporter.ts", "auditLog.info(", "auditLog.warn(")
+    await rewrite(
+      "src/telemetry/checkout.reporter.ts",
+      "      this.reported.add(orderId)\n",
+      "      if (total > 0) this.reported.add(orderId)\n",
+    )
     await commitAll(fixture.root, "edit")
 
     const log = recordingLogger()
@@ -148,7 +190,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
     expect(report.exitCode).toBe(EXIT.SUCCESS)
     expect(report.faultedScans).toEqual([])
     expect(log.warnings).toEqual([])
-    expect(effectRows(await readFile(report.diffMdPath ?? "", "utf8"))).toEqual({
+    const diffMd = await readFile(report.diffMdPath ?? "", "utf8")
+    expect(effectRows(diffMd)).toEqual({
       "AuditRepository.forget": [
         "- db.write this.db.delete  base L22 [effects-drizzle]",
         "+ db.write this.db.update  L22 [effects-drizzle]",
@@ -187,5 +230,6 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ db.write gateway.delete  L6 [effects-drizzle] ⚠ medium",
       ],
     })
+    expect(blockOf(diffMd, "CheckoutReporter.report")).toEqual(["+ branch total > 0  L14"])
   })
 })

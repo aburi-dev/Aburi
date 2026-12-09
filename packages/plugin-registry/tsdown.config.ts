@@ -1,7 +1,7 @@
 import { defineConfig } from "tsdown"
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/plugin-input.ts", "src/repeated-keys.ts"],
+  entry: ["src/index.ts", "src/library-calls.ts", "src/plugin-input.ts", "src/repeated-keys.ts"],
   format: ["esm"],
   outDir: "dist",
   dts: true,

@@ -1,0 +1,56 @@
+{
+  "name": "@aburi/effects-pino",
+  "version": "0.0.0",
+  "description": "Aburi pino plugin: drops the calls into pino, pino-http and nestjs-pino, and every call on a logger they make, from effects and calls, wherever the file got the logger from",
+  "license": "Apache-2.0",
+  "author": "kage1020",
+  "homepage": "https://github.com/aburi-dev/Aburi/tree/main/packages/effects-pino#readme",
+  "bugs": {
+    "url": "https://github.com/aburi-dev/Aburi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aburi-dev/Aburi.git",
+    "directory": "packages/effects-pino"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aburi/plugin-registry": "workspace:*",
+    "@aburi/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@aburi/lang-typescript": "workspace:*",
+    "@aburi/test-harness": "workspace:*",
+    "@aburi/test-support": "workspace:*",
+    "@types/node": "catalog:",
+    "pino": "^10.4.0",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

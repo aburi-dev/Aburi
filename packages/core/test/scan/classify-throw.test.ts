@@ -1,7 +1,7 @@
 import { makeCall, noopRegistry, recordingLogger } from "@aburi/test-support"
 import { type EffectPlugin, PLUGIN_INPUT_ERROR_CODES } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import type { ScanInput } from "../../src"
+import { EFFECT_PLUGIN_CALL_METHODS, type EffectPluginCallMethod, type ScanInput } from "../../src"
 import {
   extractorPool,
   fileCandidate,
@@ -116,7 +116,7 @@ describe("scan — an effect classifier that throws", () => {
     ])
     expect(result.extractionFailures).toEqual([])
     expect(result.classifyFailures).toEqual([
-      { ...BAD_CALL, file: "bad.stub", cause: "threw", message },
+      { ...BAD_CALL, method: "classify", file: "bad.stub", cause: "threw", message },
     ])
   })
 
@@ -134,7 +134,7 @@ describe("scan — an effect classifier that throws", () => {
     expect(effectClassifyFailures).toEqual([BAD_CALL])
     const message = `classify() answered ${said}, not an EffectClassification, an EffectDecline or null`
     expect(result.classifyFailures).toEqual([
-      { ...BAD_CALL, file: "bad.stub", cause: "answered", message },
+      { ...BAD_CALL, method: "classify", file: "bad.stub", cause: "answered", message },
     ])
     expect(warnings).toEqual([
       `Plugin effects-buggy classifying db.query at bad.stub:1: ${message}. ${READ_AS_NULL}`,
@@ -157,6 +157,31 @@ describe("scan — an effect classifier that throws", () => {
     expect(result.classifyFailures.map((failure) => failure.file)).toEqual(["bad.stub"])
     expect(warnings).toEqual([
       `Plugin effects-buggy threw classifying db.query at bad.stub:1: buggy refused. ${READ_AS_NULL}`,
+    ])
+  })
+
+  it("says a dropsCall that throws apart from classify's, and leaves it out of the IR stat", async () => {
+    const buggy: EffectPlugin = {
+      ...throwingOn("effects-buggy", "db.query", ["bad.stub"], () => {
+        throw new Error("buggy refused")
+      }),
+      dropsCall: (call, ctx) => {
+        if (call.target === "cache.get" && ctx.file.path !== "c.stub") throw new Error("no logger")
+        return false
+      },
+    }
+    const { result, warnings } = await scanned([buggy])
+
+    expect(result.ir.stats.effectClassifyFailures).toEqual([BAD_CALL])
+    expect(result.classifyFailures.map((f) => `${f.method} ${f.file}:${f.line}`)).toEqual([
+      "dropsCall a.stub:2",
+      "classify bad.stub:1",
+      "dropsCall bad.stub:2",
+    ])
+    expect(warnings).toEqual([
+      "Plugin effects-buggy threw deciding whether to drop cache.get at a.stub:2: no logger. Read as false; the next plugin is asked.",
+      `Plugin effects-buggy threw classifying db.query at bad.stub:1: buggy refused. ${READ_AS_NULL}`,
+      "Plugin effects-buggy threw, or answered no boolean, deciding whether to drop 2 calls over this run.",
     ])
   })
 
@@ -248,10 +273,14 @@ describe("scan — an effect classifier that throws", () => {
     },
   )
 
-  it.each(PLUGIN_INPUT_ERROR_CODES)(
-    "withdraws the file for a throw carrying the input guard's code %s",
-    async (code) => {
-      const guarded = throwingOn("effects-guarded", "db.query", ["bad.stub"], () => {
+  it.each(
+    EFFECT_PLUGIN_CALL_METHODS.flatMap((method) =>
+      PLUGIN_INPUT_ERROR_CODES.map((code) => [method, code] as const),
+    ),
+  )(
+    "withdraws the file for a %s throw carrying the input guard's code %s",
+    async (method, code) => {
+      const guarded = throwingFrom(method, "effects-guarded", () => {
         throw Object.assign(new Error("effects-guarded (bad.stub): malformed"), { code })
       })
       const { result } = await scanned([guarded])
@@ -264,19 +293,37 @@ describe("scan — an effect classifier that throws", () => {
     },
   )
 
-  it.each([
-    "scan-plugin-misconfigured",
-    "invalid-language-id",
-    "vocab-undeclared",
-    "plugin-init-failed",
-  ])("ends the run for a throw carrying the plugin-set fault %s", async (code) => {
-    const misconfigured = throwingOn("effects-misconfigured", "db.query", ["bad.stub"], () => {
+  it.each(
+    EFFECT_PLUGIN_CALL_METHODS.flatMap((method) =>
+      [
+        "scan-plugin-misconfigured",
+        "invalid-language-id",
+        "vocab-undeclared",
+        "plugin-init-failed",
+      ].map((code) => [method, code] as const),
+    ),
+  )("ends the run for a %s throw carrying the plugin-set fault %s", async (method, code) => {
+    const misconfigured = throwingFrom(method, "effects-misconfigured", () => {
       throw Object.assign(new Error("effects-misconfigured cannot run"), { code })
     })
 
     await expect(scanned([misconfigured])).rejects.toThrow("effects-misconfigured cannot run")
   })
 })
+
+/** A plugin whose `method` does `act` for `db.query` in `bad.stub`, and answers no drop or `null` elsewhere. */
+function throwingFrom(
+  method: EffectPluginCallMethod,
+  name: string,
+  act: () => never,
+): EffectPlugin {
+  if (method === "classify") return throwingOn(name, "db.query", ["bad.stub"], act)
+  return {
+    ...answeringNull(name),
+    dropsCall: (call, ctx) =>
+      call.target === "db.query" && ctx.file.path === "bad.stub" ? act() : false,
+  }
+}
 
 /** `effects-buggy` throws on `db.query` in two files, and `effects-flaky` on `cache.get` in one. */
 function plugins(): EffectPlugin[] {
