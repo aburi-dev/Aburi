@@ -1,4 +1,4 @@
-import type { PackagePath } from "@aburi/plugin-registry/plugin-input"
+import { exportedNamesOf, type PackagePath } from "@aburi/plugin-registry/plugin-input"
 
 export const AXIOS_MODULE = "axios"
 
@@ -20,7 +20,7 @@ export function axiosRoleOf({ source, path }: PackagePath): AxiosRole | null {
   if (source === NEST_AXIOS_MODULE) return path.join(".") === "HttpService" ? "instance" : null
   if (source !== AXIOS_MODULE) return null
   // Under CommonJS the module is the default instance, so a namespace import reads it as its default.
-  const [first, ...rest] = path[0] === "default" ? path.slice(1) : path
+  const [first, ...rest] = exportedNamesOf(path)
   if (first === undefined) return "client"
   if (rest.length > 0) return null
   if (first === "create") return "factory"
