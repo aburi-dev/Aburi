@@ -1,10 +1,15 @@
+import { statSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { extname, join, resolve } from "node:path"
 import {
+  type CommandSearch,
   CoreError,
+  commandSearchOf,
   detectComponents,
   detectJsPackageManagerTool,
   detectManagers,
+  findCommand,
+  serverCommandSearch,
   type UnnameableRoot,
   type UnresolvedDeclaration,
 } from "@aburi/core"
@@ -17,6 +22,8 @@ import {
   DEPENDENCY_TO_EFFECTS_PLUGIN,
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
+  type LanguageServer,
+  languageServerOf,
 } from "../plugin-catalog"
 import { installedPackage } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
@@ -30,6 +37,21 @@ export interface InitOptions {
   output?: string
   force?: boolean
   withSuggestions?: boolean
+  /**
+   * The directories past the workspace root's installed commands that a language server's command
+   * is looked for in (default: this process's `PATH`).
+   */
+  commandSearch?: CommandSearch
+}
+
+/**
+ * A server the config's `lsp.servers` names, and whether `init` found its command among the
+ * workspace root's installed commands or on `PATH`, where a scan looks for it too.
+ */
+export interface DetectedLanguageServer {
+  language: string
+  command: string
+  found: boolean
 }
 
 export interface InitReport {
@@ -44,6 +66,13 @@ export interface InitReport {
   suggestedPlugins: readonly string[]
   /** The command that installs `suggestedPlugins` at the workspace root, or `null` when it names none. */
   installCommand: string | null
+  /** The servers written under `lsp.servers`; `lsp.enabled` is written false whatever was found. */
+  languageServers: readonly DetectedLanguageServer[]
+  /**
+   * Under `withSuggestions`, the command that installs the package of each server whose command was
+   * not found, or `null` when every one was.
+   */
+  languageServerInstallCommand: string | null
   unmappedLanguages: readonly string[]
   unresolvedDeclarations: readonly UnresolvedDeclaration[]
   unnameableRoots: readonly UnnameableRoot[]
@@ -90,19 +119,31 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   }
 
   const effects = pluginRefsFor(new Set(dependencyNames), DEPENDENCY_TO_EFFECTS_PLUGIN)
+  const languages = pluginRefsFor(languageSet, LANGUAGE_TO_PLUGIN)
+  const yarnWorkspace = managers.managers.some((manager) => manager.tool === "yarn")
   const suggestions = options.withSuggestions
     ? uninstalledPackages(workspaceRoot, suggestPluginsFor(languageSet, frameworkSet, effects))
     : []
   const command =
     suggestions.length === 0
       ? null
-      : await installCommand(
-          workspaceRoot,
-          suggestions,
-          managers.managers.some((manager) => manager.tool === "yarn"),
-        )
+      : await installCommand(workspaceRoot, suggestions, yarnWorkspace)
+  const servers = serversFor(languages, workspaceRoot)
+  const detectedServers = detectServers(
+    servers,
+    serverCommandSearch(workspaceRoot, options.commandSearch ?? commandSearchOf(process.env)),
+  )
+  // A package that is installed but whose command was not found is named all the same: its
+  // install is what is missing the command.
+  const serverPackages = options.withSuggestions
+    ? [...new Set(detectedServers.flatMap((server) => (server.found ? [] : [server.package])))]
+    : []
+  const serverCommand =
+    serverPackages.length === 0
+      ? null
+      : await installCommand(workspaceRoot, serverPackages, yarnWorkspace)
   const contents = renderConfig({
-    languages: pluginRefsFor(languageSet, LANGUAGE_TO_PLUGIN),
+    languages,
     frameworks: pluginRefsFor(frameworkSet, FRAMEWORK_TO_PLUGIN),
     effects,
     components: components.map((component) => ({
@@ -112,6 +153,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
       languages: [...component.languages].sort(),
       frameworks: [...(component.frameworks ?? [])].sort(),
     })),
+    servers,
     // JSON has no comments, and a `.json` file is read by more than Aburi.
     banner: command !== null && extname(outputPath).toLowerCase() === ".jsonc" ? command : null,
   })
@@ -128,6 +170,12 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     componentCount: components.length,
     suggestedPlugins: suggestions,
     installCommand: command,
+    languageServers: detectedServers.map(({ language, command, found }) => ({
+      language,
+      command,
+      found,
+    })),
+    languageServerInstallCommand: serverCommand,
     unmappedLanguages: unmappedIds(languageSet, LANGUAGE_TO_PLUGIN),
     unmappedFrameworks: unmappedIds(frameworkSet, FRAMEWORK_TO_PLUGIN),
     unresolvedDeclarations: managers.unresolved,
@@ -148,6 +196,37 @@ function pluginRefsFor(
     if (ref !== undefined) out.add(ref)
   }
   return [...out].sort()
+}
+
+function serversFor(languagePlugins: readonly string[], workspaceRoot: string): LanguageServer[] {
+  const tsserver = shipsTsserver(workspaceRoot)
+  return languagePlugins.flatMap((plugin) => {
+    const server = languageServerOf(plugin, tsserver)
+    return server === null ? [] : [server]
+  })
+}
+
+/** Whether the TypeScript the workspace root resolves, as Node's walk up finds it, ships one. */
+function shipsTsserver(workspaceRoot: string): boolean {
+  const typescript = installedPackage("typescript", workspaceRoot)
+  if (typescript === null) return false
+  try {
+    return (
+      statSync(join(typescript, "lib", "tsserver.js"), { throwIfNoEntry: false })?.isFile() === true
+    )
+  } catch {
+    return false
+  }
+}
+
+function detectServers(
+  servers: readonly LanguageServer[],
+  search: CommandSearch,
+): (LanguageServer & { readonly found: boolean })[] {
+  return servers.map((server) => ({
+    ...server,
+    found: findCommand(server.command, search) !== null,
+  }))
 }
 
 function suggestPluginsFor(
@@ -227,6 +306,7 @@ interface RenderedConfigInput {
     languages: readonly string[]
     frameworks: readonly string[]
   }[]
+  servers: readonly LanguageServer[]
   banner: string | null
 }
 
@@ -243,10 +323,22 @@ function renderConfig(input: RenderedConfigInput): string {
       languages: [...component.languages],
       frameworks: [...component.frameworks],
     })),
+    ...(input.servers.length === 0 ? {} : { lsp: lspBlock(input.servers) }),
   }
   const json = JSON.stringify(config, null, 2)
   if (input.banner === null) return `${json}\n`
   return `${json.replace("{\n", `{\n  // Suggested install: ${input.banner}\n`)}\n`
+}
+
+// Off whatever is installed: a scan that talks to a server stops being comparable with one that
+// does not, so turning it on is the project's decision.
+function lspBlock(servers: readonly LanguageServer[]): NonNullable<Config["lsp"]> {
+  return {
+    enabled: false,
+    servers: Object.fromEntries(
+      servers.map(({ language, command, args }) => [language, { command, args: [...args] }]),
+    ),
+  }
 }
 
 function detectionFailure(error: unknown): CliError {

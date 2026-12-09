@@ -83,6 +83,11 @@ describe("inferredThrows from a hover's tags", () => {
       ["NotFoundError"],
     ],
     [
+      "the tags TypeScript 7's own server renders, without emphasis",
+      "@throws — {NotFoundError} when the row\nis missing\n\n@throws — {\n\n@link — RangeError} if negative\n\n@throws — {\n\n@linkcode — TypeError}\n\n@throws — SyntaxError\non a wrapped line",
+      ["NotFoundError", "RangeError", "TypeError"],
+    ],
+    [
       "one wrapped tag among rendered ones",
       "*@throws* — {A} when x  \n\n*@throws*  \n{NotFoundError} when the row\nis missing  \n\n*@throws* — RangeError",
       ["A", "NotFoundError", "RangeError"],
