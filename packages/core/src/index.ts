@@ -93,9 +93,12 @@ export {
 export { assertIRIntegrity, checkIRIntegrity } from "./integrity"
 export { checkDocumentShape, DOCUMENT_SUBJECT } from "./integrity-shape"
 export {
+  type CommandSearch,
+  commandSearchOf,
   type EnrichmentInput,
   type EnrichmentResult,
   enrichWithLsp,
+  findCommand,
   isLspFailure,
   type LspClient,
   type LspError,
@@ -105,6 +108,7 @@ export {
   type LspTimeout,
   type ReceiverHint,
   type ServerFactory,
+  serverCommandSearch,
   withHintUsage,
 } from "./lsp"
 export { middlewareNames } from "./middleware-names"
