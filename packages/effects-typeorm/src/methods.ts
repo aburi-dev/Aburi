@@ -1,12 +1,13 @@
+import type {
+  DatabaseMethod,
+  DatabaseEffect as RegistryDatabaseEffect,
+} from "@aburi/plugin-registry/plugin-input"
 import type { QueryBuilderRole } from "./receivers"
 
-export type DatabaseEffect = "db.read" | "db.write" | "db.transaction" | "db.migration"
+export type DatabaseEffect = RegistryDatabaseEffect
 
 /** What a method does to the database, and how many arguments it takes at most. */
-export interface MethodEffect {
-  readonly effectId: DatabaseEffect
-  readonly maxArguments: number
-}
+export type MethodEffect = DatabaseMethod
 
 const read = (maxArguments: number): MethodEffect => ({ effectId: "db.read", maxArguments })
 const write = (maxArguments: number): MethodEffect => ({ effectId: "db.write", maxArguments })

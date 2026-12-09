@@ -5,9 +5,20 @@ import { buildDropCFilter, type DropCFilterInput } from "../../src"
 const decomposed = "café".normalize("NFD")
 const composed = decomposed.normalize("NFC")
 
-function drops(input: DropCFilterInput, target: string): boolean {
-  return buildDropCFilter(input).shouldDropCall(makeCall({ target }))
+interface Reading {
+  readonly keeps: boolean
+  readonly prefixDrops: boolean
 }
+
+function read(input: DropCFilterInput, target: string): Reading {
+  const filter = buildDropCFilter(input)
+  const call = makeCall({ target })
+  return { keeps: filter.keeps(call), prefixDrops: filter.prefixDrops(call) }
+}
+
+const DROPPED: Reading = { keeps: false, prefixDrops: true }
+const UNNAMED: Reading = { keeps: false, prefixDrops: false }
+const KEPT: Reading = { keeps: true, prefixDrops: true }
 
 describe("buildDropCFilter", () => {
   it.each([
@@ -24,91 +35,91 @@ describe("buildDropCFilter", () => {
     "process.stdout.write",
     "process.stderr.write",
   ])("drops the core callee %s with nothing configured", (target) => {
-    expect(drops({}, target)).toBe(true)
+    expect(read({}, target)).toEqual(DROPPED)
   })
 
   it.each(["prisma.user.create", "this.service.method", "consoleWrap.method"])(
-    "keeps %s with nothing configured",
+    "names %s nowhere with nothing configured",
     (target) => {
-      expect(drops({}, target)).toBe(false)
+      expect(read({}, target)).toEqual(UNNAMED)
     },
   )
 
-  it.each<[string, DropCFilterInput, string, boolean]>([
+  it.each<[string, DropCFilterInput, string, Reading]>([
     [
       "a suppress prefix drops a member call",
       { suppress: ["myLogger", "metrics"] },
       "metrics.counter",
-      true,
+      DROPPED,
     ],
-    ["a suppress prefix drops the bare name", { suppress: ["myLogger"] }, "myLogger", true],
+    ["a suppress prefix drops the bare name", { suppress: ["myLogger"] }, "myLogger", DROPPED],
     [
       "a suppress prefix leaves another name",
       { suppress: ["myLogger"] },
       "otherLogger.debug",
-      false,
+      UNNAMED,
     ],
     [
       "a suppress prefix stops at a member break",
       { suppress: ["console"] },
       "consoleWrap.method",
-      false,
+      UNNAMED,
     ],
     [
       "a plugin's dropCallees drop like suppress",
       { pluginDropCallees: ["pino"] },
       "pino.info",
-      true,
+      DROPPED,
     ],
     [
-      "keep rescues from suppress",
+      "keep names a call suppress names",
       { suppress: ["console"], keep: ["console.error"] },
       "console.error",
-      false,
+      KEPT,
     ],
     [
       "keep leaves the rest of suppress in force",
       { suppress: ["console"], keep: ["console.error"] },
       "console.log",
-      true,
+      DROPPED,
     ],
     [
-      "keep rescues from the core list",
+      "keep names a call the core list names",
       { keep: ["process.stdout.write"] },
       "process.stdout.write",
-      false,
+      KEPT,
     ],
     [
-      "keep rescues from a plugin's dropCallees",
+      "keep names a call a plugin's dropCallees names",
       { pluginDropCallees: ["pino"], keep: ["pino.audit"] },
       "pino.audit",
-      false,
+      KEPT,
     ],
     [
       "keep reads `@Name` as Name",
       { suppress: ["Transaction"], keep: ["@Transaction"] },
       "Transaction.begin",
-      false,
+      KEPT,
     ],
     [
       "a decomposed suppress entry drops the composed call",
       { suppress: [decomposed] },
       `${composed}.log`,
-      true,
+      DROPPED,
     ],
     [
       "a decomposed dropCallee drops the composed call",
       { pluginDropCallees: [decomposed] },
       `${composed}.log`,
-      true,
+      DROPPED,
     ],
     [
-      "a decomposed keep entry rescues the composed call",
+      "a decomposed keep entry names the composed call",
       { suppress: [composed], keep: [`${decomposed}.audit`] },
       `${composed}.audit`,
-      false,
+      KEPT,
     ],
-  ])("%s", (_label, input, target, dropped) => {
-    expect(drops(input, target)).toBe(dropped)
+  ])("%s", (_label, input, target, reading) => {
+    expect(read(input, target)).toEqual(reading)
   })
 })

@@ -8,6 +8,7 @@ import {
   type ClassifyWithTimeoutOptions,
   CoreError,
   classifyWithTimeout,
+  dropsCallWithTimeout,
 } from "../../src"
 import { stubEffectsPlugin } from "../fixtures/plugins"
 
@@ -109,5 +110,37 @@ describe("classifyWithTimeout", () => {
       process.off("unhandledRejection", record)
     }
     expect(unhandled).toEqual([])
+  })
+})
+
+describe("dropsCallWithTimeout", () => {
+  function dropsCall(plugin: EffectPlugin, options: ClassifyWithTimeoutOptions = {}) {
+    return dropsCallWithTimeout(
+      plugin,
+      makeCall({ target: "slow.op", line: 3 }),
+      makeCtx(),
+      { symbolId: "ts:test.ts#Fn", file: "test.ts" },
+      options,
+    )
+  }
+
+  it("answers false for a plugin without one", () => {
+    expect(dropsCall(slowPlugin(0))).toBe(false)
+  })
+
+  it("keeps the answer and reports the overrun as a classifier's is", () => {
+    const events: ClassifyTimeoutEvent[] = []
+    const plugin: EffectPlugin = {
+      ...slowPlugin(0),
+      dropsCall: () => {
+        spend(80)
+        return true
+      },
+    }
+
+    expect(dropsCall(plugin, { timeoutMs: 50, onTimeout: (e) => events.push(e) })).toBe(true)
+    expect(events).toEqual([
+      expect.objectContaining({ plugin: "effects-stub", target: "slow.op", budgetMs: 50 }),
+    ])
   })
 })

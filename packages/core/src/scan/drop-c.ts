@@ -1,4 +1,4 @@
-import type { CallCandidate } from "@aburi/types"
+import type { CallCandidate, Config, EffectPlugin } from "@aburi/types"
 import { toNfc } from "../codepoints"
 
 const CORE_DROP_PREFIXES: readonly string[] = [
@@ -20,6 +20,18 @@ export interface DropCFilterInput {
   suppress?: readonly string[]
   pluginDropCallees?: readonly string[]
   keep?: readonly string[]
+}
+
+/** The filter a scan applies: the core's list, each plugin's `dropCallees`, and the config's lists. */
+export function scanDropCFilter(
+  config: Pick<Config, "suppress" | "keep">,
+  effects: readonly Pick<EffectPlugin, "dropCallees">[],
+): DropCFilter {
+  return buildDropCFilter({
+    pluginDropCallees: effects.flatMap((effect) => effect.dropCallees ?? []),
+    ...(config.suppress === undefined ? {} : { suppress: config.suppress }),
+    ...(config.keep === undefined ? {} : { keep: config.keep }),
+  })
 }
 
 export function buildDropCFilter(input: DropCFilterInput = {}): DropCFilter {
@@ -46,8 +58,13 @@ export class DropCFilter {
     this.#keepPrefixes = keep.map((k) => toNfc(k.startsWith("@") ? k.slice(1) : k))
   }
 
-  shouldDropCall(call: CallCandidate): boolean {
-    if (this.matchesAnyPrefix(call.target, this.#keepPrefixes)) return false
+  /** `config.keep` names the call, so no drop rule takes it, a plugin's `dropsCall` included. */
+  keeps(call: CallCandidate): boolean {
+    return this.matchesAnyPrefix(call.target, this.#keepPrefixes)
+  }
+
+  /** The core's list, a plugin's `dropCallees` or `config.suppress` names the call. */
+  prefixDrops(call: CallCandidate): boolean {
     return this.matchesAnyPrefix(call.target, this.#dropPrefixes)
   }
 

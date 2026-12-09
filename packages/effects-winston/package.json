@@ -1,0 +1,58 @@
+{
+  "name": "@aburi/effects-winston",
+  "version": "0.0.0",
+  "description": "Aburi winston plugin: drops the calls into winston, logform, its transports and nest-winston, and every call on a logger, format or transport they make, from effects and calls, wherever the file got them from",
+  "license": "Apache-2.0",
+  "author": "kage1020",
+  "homepage": "https://github.com/aburi-dev/Aburi/tree/main/packages/effects-winston#readme",
+  "bugs": {
+    "url": "https://github.com/aburi-dev/Aburi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aburi-dev/Aburi.git",
+    "directory": "packages/effects-winston"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aburi/plugin-registry": "workspace:*",
+    "@aburi/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@aburi/lang-typescript": "workspace:*",
+    "@aburi/test-harness": "workspace:*",
+    "@aburi/test-support": "workspace:*",
+    "@types/node": "catalog:",
+    "logform": "^2.7.0",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "winston": "^3.19.0",
+    "winston-transport": "^4.9.0"
+  }
+}
