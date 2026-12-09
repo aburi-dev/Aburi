@@ -1,20 +1,8 @@
 import { EventEmitter } from "node:events"
+import { methodsOf } from "@aburi/test-support"
 import pino from "pino"
 import { describe, expect, it } from "vitest"
 import { PINO_LIBRARY } from "../src/index"
-
-/** The methods an object has, on itself and up its prototype chain to `stop`. */
-function methodsOf(value: object, stop: object = Object.prototype): string[] {
-  const names = new Set<string>()
-  for (let at: object | null = value; at !== null && at !== stop; ) {
-    for (const name of Object.getOwnPropertyNames(at)) {
-      const member: unknown = Reflect.get(value, name)
-      if (name !== "constructor" && typeof member === "function") names.add(name)
-    }
-    at = Object.getPrototypeOf(at)
-  }
-  return [...names]
-}
 
 const logger = pino({ level: "silent" })
 

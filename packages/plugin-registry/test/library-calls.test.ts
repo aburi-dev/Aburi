@@ -92,11 +92,6 @@ describe("isLibraryCall", () => {
       [DEFAULT],
     ],
     [
-      "a name imported from a module that imports the library",
-      { target: "span.end", importedReceiver: true },
-      [importEdge({ source: "./span", symbols: ["span"], upstream: new Map([["span", ["tel"]]]) })],
-    ],
-    [
       "a name in a file that imports another name from a module that imports the library",
       { target: "span.end", localHead: true },
       [
@@ -120,6 +115,12 @@ describe("isLibraryCall", () => {
     ],
     ["a chain through such a member", { target: "tracer.run.save" }, [NAMED]],
     [
+      "a name the call that made the receiver says is something else",
+      { target: "span.end", receiverCall: { target: "tracer.run", line: 1 } },
+      [NAMED],
+    ],
+    ["a name past an export the model does not name", { target: "Unknown.span.end" }, [NAMED]],
+    [
       "a receiver another module's type declares",
       { target: "span.end", receiverType: "Span" },
       [OTHER],
@@ -140,6 +141,28 @@ describe("isLibraryCall", () => {
     ],
     ["a name beside a method of something else", { target: "span.run" }, [NAMED]],
     ["a name in a file that does not reach the library", { target: "span.end" }, [OTHER]],
+    [
+      "a name imported from a module that imports the library, with no value for it",
+      { target: "span.end", importedReceiver: true },
+      [importEdge({ source: "./span", symbols: ["span"], upstream: new Map([["span", ["tel"]]]) })],
+    ],
+    [
+      "a name imported from another package, in a file that imports the library",
+      { target: "span.end", importedReceiver: true },
+      [importEdge({ source: "other-tel", symbols: ["span"] }), NAMED],
+    ],
+    [
+      "a namespace imported from a module that imports the library",
+      { target: "span.end", importedReceiver: true },
+      [
+        importEdge({
+          source: "./span",
+          symbols: "*",
+          namespaceBinding: "span",
+          upstream: new Map([["*", ["tel"]]]),
+        }),
+      ],
+    ],
     [
       "a name imported from a module that does not import the library",
       { target: "span.end", importedReceiver: true },

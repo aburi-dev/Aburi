@@ -22,6 +22,10 @@ winston module, or imports anything from a module of yours that does. A type,
 the call that made the receiver and what an imported name holds decide alone,
 so `this.logger.log(…)` beside `logger: LoggerService` from `@nestjs/common`
 (`WINSTON_MODULE_NEST_PROVIDER`) and `this.cache.add(key)` stay in `calls[]`.
+A name an import binds is never placed by its name: `logger.error(…)` beside
+`import { logger } from "./logging"`, where `logging.ts` exports a wrapper of
+its own, and `log.warn(…)` beside `import * as log from "./logging"` stay in
+`calls[]`.
 
 ## Known limitations
 
@@ -34,8 +38,13 @@ so `this.logger.log(…)` beside `logger: LoggerService` from `@nestjs/common`
   `logger.audit(…)` beside `createLogger({ levels: { audit: 0 } })` is placed
   only where the call that made `logger`, or what an imported `logger` holds,
   places it.
+- **A class field with neither a type nor `readonly`** is placed by its name:
+  `this.auditLog.info(…)` beside `private auditLog = new AuditTrail()` is
+  dropped, where the same field `readonly`, or with a type, is kept: its class
+  is your own.
 
-`config.suppress` drops any of these by its spelling.
+`config.suppress` drops a call these leave in `calls[]` by its spelling, and
+`config.keep` keeps one they drop.
 
 ## Install
 

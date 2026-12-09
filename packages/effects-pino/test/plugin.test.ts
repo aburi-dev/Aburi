@@ -20,8 +20,13 @@ const NEST = importEdge({ source: "@nestjs/common", symbols: ["Logger"] })
 
 type Call = Partial<CallCandidate> & Pick<CallCandidate, "target">
 
+// Every answer is read from the class and the singleton alike.
 function drops(call: Call, imports: ImportEdge[]): boolean {
-  return pinoEffectsPlugin.dropsCall(makeCall(call), makeCtx({ imports }))
+  const candidate = makeCall(call)
+  const ctx = makeCtx({ imports })
+  const answer = pinoEffectsPlugin.dropsCall(candidate, ctx)
+  expect(new PinoEffectsPlugin().dropsCall(candidate, ctx)).toBe(answer)
+  return answer
 }
 
 describe("PinoEffectsPlugin", () => {
@@ -90,13 +95,5 @@ describe("PinoEffectsPlugin", () => {
     ],
   ])("keeps %s", (_label, call, imports) => {
     expect(drops(call, imports)).toBe(false)
-  })
-
-  it("answers alike from the class and the singleton", () => {
-    const call = makeCall({ target: "pino" })
-    const ctx = makeCtx({ imports: [PINO] })
-    expect(new PinoEffectsPlugin().dropsCall(call, ctx)).toBe(
-      pinoEffectsPlugin.dropsCall(call, ctx),
-    )
   })
 })

@@ -3,6 +3,8 @@ import {
   type CollidingFile,
   compareCodeUnit,
   describeCodePoints,
+  EFFECT_PLUGIN_CALL_METHODS,
+  type EffectPluginCallMethod,
   groupBy,
   type IgnoredPublicApiReason,
   type SkippedFile,
@@ -62,7 +64,7 @@ export function reportScanIncidents(
   }
   if (report.timeoutCount > 0) {
     sayIncident(
-      `${report.timeoutCount} effect classification(s) ran past the per-call budget; their results were kept.`,
+      `${report.timeoutCount} effect-plugin classify() or dropsCall() call(s) ran past the per-call budget; their answers were kept.`,
     )
   }
   reportUnreadLanguages(report.unreadLanguages, sayIncident)
@@ -146,11 +148,11 @@ function reportClassifyFailures(
   sayIncident: SayIncident,
   writeDetail: WarnFn,
 ): void {
-  const said = {
+  const said: Readonly<Record<EffectPluginCallMethod, string>> = {
     classify: "effect-plugin throw(s) or non-object answer(s) were read as the plugin's null",
     dropsCall: "effect-plugin dropsCall() throw(s) or non-boolean answer(s) were read as false",
-  } as const
-  for (const method of ["classify", "dropsCall"] as const) {
+  }
+  for (const method of EFFECT_PLUGIN_CALL_METHODS) {
     const ofMethod = failures.filter((failure) => failure.method === method)
     if (ofMethod.length === 0) continue
     sayIncident(

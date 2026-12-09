@@ -24,8 +24,13 @@ const LOGS = importEdge({ source: "@opentelemetry/api-logs", symbols: ["logs"] }
 
 type Call = Partial<CallCandidate> & Pick<CallCandidate, "target">
 
+// Every answer is read from the class and the singleton alike.
 function drops(call: Call, imports: ImportEdge[]): boolean {
-  return otelEffectsPlugin.dropsCall(makeCall(call), makeCtx({ imports }))
+  const candidate = makeCall(call)
+  const ctx = makeCtx({ imports })
+  const answer = otelEffectsPlugin.dropsCall(candidate, ctx)
+  expect(new OtelEffectsPlugin().dropsCall(candidate, ctx)).toBe(answer)
+  return answer
 }
 
 describe("OtelEffectsPlugin", () => {
@@ -88,13 +93,5 @@ describe("OtelEffectsPlugin", () => {
     ],
   ])("keeps %s", (_label, call, imports) => {
     expect(drops(call, imports)).toBe(false)
-  })
-
-  it("answers alike from the class and the singleton", () => {
-    const call = makeCall({ target: "trace.getTracer" })
-    const ctx = makeCtx({ imports: [API] })
-    expect(new OtelEffectsPlugin().dropsCall(call, ctx)).toBe(
-      otelEffectsPlugin.dropsCall(call, ctx),
-    )
   })
 })

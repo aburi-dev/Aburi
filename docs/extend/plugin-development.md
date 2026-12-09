@@ -720,8 +720,9 @@ Contracts:
   `span`), so `dropCallees` drops only the spelling you list, wherever it
   appears. `dropsCall(call, ctx)` is asked of each call `config.keep` does not
   keep, before any plugin classifies it, and `true` takes it out of `effects[]`
-  and `calls[]`. It is held to `classify`'s rules: pure, synchronous, timed,
-  and an answer that is not a boolean fails the run.
+  and `calls[]`. It is held to `classify`'s rules: pure, synchronous and
+  timed. A Promise fails the run, and a throw or an answer that is not a
+  boolean reads as `false`.
   `isLibraryCall(call, imports, origin, model)` from
   `@aburi/plugin-registry/library-calls` answers it from a model of your
   library: its modules, the roles its objects play, what each member gives

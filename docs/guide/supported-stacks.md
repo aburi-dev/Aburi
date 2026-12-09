@@ -68,7 +68,7 @@ to it.
 | `@aburi/effects-nest` | `EventEmitter2` / `eventBus` `.emit(...)` and `.emitAsync(...)`, the same on a field, a parameter or a variable declared as `EventEmitter2`, and `@nestjs/cqrs`'s `EventBus` `.publish(...)` / `.publishAll(...)` | `event.publish` |
 | `@aburi/effects-pino` | `pino(...)`, the loggers it and `child(...)` make, `pino-http`, and `nestjs-pino`'s `PinoLogger` and `Logger` | nothing: the calls are dropped |
 | `@aburi/effects-winston` | `winston.createLogger(...)`, the loggers it and `winston.loggers` make, the default logger, formats and transports, and `nest-winston`'s `WinstonLogger` | nothing: the calls are dropped |
-| `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, and the tracers, spans, meters and instruments they hand out | nothing: the calls are dropped |
+| `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, `@opentelemetry/api-logs`' `logs`, and the tracers, spans, meters, instruments and loggers they hand out | nothing: the calls are dropped |
 
 The last three report nothing. A log line, a span or a counter is not what a
 reviewer reads a diff for, so they take each call into the library, and each

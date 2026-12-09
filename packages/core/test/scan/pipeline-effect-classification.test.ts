@@ -104,6 +104,20 @@ describe("runFilePipeline — effect classification", () => {
     expect(symbols[0]?.calls.map((c) => c.target)).toEqual(["helper.doWork"])
   })
 
+  it("keeps a call config.keep names, whichever prefix would drop it", async () => {
+    const { symbols } = await extractOneSymbol({
+      config: { suppress: ["metrics"], keep: ["metrics.audit", "console.error"] },
+      body: bodyCalling(
+        makeCall({ target: "metrics.audit", line: 1 }),
+        makeCall({ target: "metrics.count", line: 2 }),
+        makeCall({ target: "console.error", line: 3 }),
+        makeCall({ target: "console.log", line: 4 }),
+      ),
+    })
+
+    expect(symbols[0]?.calls.map((c) => c.target)).toEqual(["metrics.audit", "console.error"])
+  })
+
   it("keys only an unclassified call whose receiver is an expression as a dynamic call site", async () => {
     const result = await extractOneSymbol({
       effects: [

@@ -1,22 +1,10 @@
 import { Writable } from "node:stream"
+import { methodsOf } from "@aburi/test-support"
 import { format as logformFormat } from "logform"
 import { describe, expect, it } from "vitest"
 import winston from "winston"
 import Transport from "winston-transport"
 import { WINSTON_LIBRARY, type WinstonRole } from "../src/index"
-
-/** The public methods an object has, on itself and up its prototype chain to `stop`. */
-function methodsOf(value: object, stop: object | null = Object.prototype): string[] {
-  const names = new Set<string>()
-  for (let at: object | null = value; at !== null && at !== stop; ) {
-    for (const name of Object.getOwnPropertyNames(at)) {
-      if (name === "constructor" || name.startsWith("_")) continue
-      if (typeof Object.getOwnPropertyDescriptor(at, name)?.value === "function") names.add(name)
-    }
-    at = Object.getPrototypeOf(at)
-  }
-  return [...names]
-}
 
 function holdsMethods(member: unknown): member is object {
   return (

@@ -38,6 +38,7 @@ import {
   type ClassifyWithTimeoutOptions,
   classifyWithTimeout,
   dropsCallWithTimeout,
+  type EffectPluginCallMethod,
 } from "./timeout"
 import type { VocabCheck } from "./vocab"
 
@@ -68,7 +69,7 @@ export interface ClassifyCallsInput {
  */
 export interface ClassifyFailure {
   plugin: string
-  method: "classify" | "dropsCall"
+  method: EffectPluginCallMethod
   file: string
   symbolId: string
   target: string

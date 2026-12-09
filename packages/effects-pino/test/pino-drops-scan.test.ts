@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { symbolById, useScratchWorkspace } from "@aburi/test-support"
+import { callTargetsOf, useScratchWorkspace } from "@aburi/test-support"
 import type { Config } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { pinoEffectsPlugin } from "../src/index"
@@ -16,12 +16,7 @@ async function callsOf(
     { languages: [langTypescriptPlugin], effects: [pinoEffectsPlugin] },
     config,
   )
-  return Object.fromEntries(
-    ids.map((id) => {
-      const symbol = symbolById(result, id)
-      return [id.slice(id.indexOf("#") + 1), symbol.calls.map((call) => call.target)]
-    }),
-  )
+  return callTargetsOf(result, ids)
 }
 
 describe("scan — pino", () => {
@@ -111,8 +106,48 @@ describe("scan — pino", () => {
     })
   })
 
-  it("leaves a logger alone in a file that reaches no pino", async () => {
+  it("keeps the workspace's logger wrapper, its namespace, another package's logger and a logger in a file that reaches no pino", async () => {
     await workspace.writeSources({
+      "src/logging.ts": [
+        'import pino from "pino"',
+        "",
+        "const base = pino()",
+        "",
+        "class AppLogger {",
+        "  error(message: string) {",
+        "    base.error(message)",
+        '    return fetch("/alerts")',
+        "  }",
+        "}",
+        "",
+        "export const logger = new AppLogger()",
+        "",
+        "export function warn(message: string) {",
+        '  return fetch("/alerts", { method: "POST", body: message })',
+        "}",
+      ],
+      "src/orders.ts": [
+        'import * as log from "./logging"',
+        'import { logger } from "./logging"',
+        "",
+        "export function wrapped() {",
+        '  logger.error("declined")',
+        "}",
+        "",
+        "export function namespaced() {",
+        '  log.warn("slow")',
+        "}",
+      ],
+      "src/functions.ts": [
+        'import { logger } from "firebase-functions"',
+        'import pino from "pino"',
+        "",
+        "export const audit = pino()",
+        "",
+        "export function onOrder() {",
+        '  logger.info("received")',
+        "}",
+      ],
       "src/report.ts": [
         "export function report(logger: { info(message: string): void }, log: string[]) {",
         '  logger.info("done")',
@@ -121,7 +156,19 @@ describe("scan — pino", () => {
       ],
     })
 
-    expect(await callsOf(["ts:src/report.ts#report"])).toEqual({
+    expect(
+      await callsOf([
+        "ts:src/logging.ts#AppLogger.error",
+        "ts:src/orders.ts#wrapped",
+        "ts:src/orders.ts#namespaced",
+        "ts:src/functions.ts#onOrder",
+        "ts:src/report.ts#report",
+      ]),
+    ).toEqual({
+      "AppLogger.error": ["fetch"],
+      wrapped: ["logger.error"],
+      namespaced: ["log.warn"],
+      onOrder: ["logger.info"],
       report: ["logger.info", "log.push"],
     })
   })

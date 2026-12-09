@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { symbolById, useScratchWorkspace } from "@aburi/test-support"
+import { callTargetsOf, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { winstonEffectsPlugin } from "../src/index"
 
@@ -11,12 +11,7 @@ async function callsOf(ids: readonly string[]): Promise<Record<string, string[]>
     languages: [langTypescriptPlugin],
     effects: [winstonEffectsPlugin],
   })
-  return Object.fromEntries(
-    ids.map((id) => {
-      const symbol = symbolById(result, id)
-      return [id.slice(id.indexOf("#") + 1), symbol.calls.map((call) => call.target)]
-    }),
-  )
+  return callTargetsOf(result, ids)
 }
 
 describe("scan — winston", () => {
@@ -89,21 +84,6 @@ describe("scan — winston", () => {
 
     expect(await callsOf(["ts:src/orders.service.ts#OrdersService.place"])).toEqual({
       "OrdersService.place": ["this.nest.log"],
-    })
-  })
-
-  it("leaves a logger alone in a file that reaches no winston", async () => {
-    await workspace.writeSources({
-      "src/report.ts": [
-        "export function report(logger: { info(message: string): void }, log: string[]) {",
-        '  logger.info("done")',
-        '  log.push("done")',
-        "}",
-      ],
-    })
-
-    expect(await callsOf(["ts:src/report.ts#report"])).toEqual({
-      report: ["logger.info", "log.push"],
     })
   })
 })

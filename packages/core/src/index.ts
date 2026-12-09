@@ -194,6 +194,8 @@ export {
   DEFAULT_CLASSIFY_TIMEOUT_MS,
   DEFAULT_PARSE_TIMEOUT_MS,
   dropsCallWithTimeout,
+  EFFECT_PLUGIN_CALL_METHODS,
+  type EffectPluginCallMethod,
   PARSE_TIMEOUT_MIN_MS,
   type ParseDeadline,
   type ParseTimeoutEvent,

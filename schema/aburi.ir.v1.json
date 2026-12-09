@@ -150,7 +150,7 @@
         "effectClassifyTimeouts": {
           "type": "array",
           "items": { "$ref": "#/$defs/EffectClassifyTimeout" },
-          "description": "Records effect classifications that ran longer than classifyTimeoutMs. Each one's classification is kept, so an overrun changes this record and nothing else in the Document. Class B: writers omit the key when nothing overran rather than emitting []; non-empty entries are kept as a performance log."
+          "description": "Records effect plugin calls of classify() or dropsCall() that ran longer than classifyTimeoutMs. Each one's answer is kept, so an overrun changes this record and nothing else in the Document. Class B: writers omit the key when nothing overran rather than emitting []; non-empty entries are kept as a performance log."
         },
         "effectClassifyFailures": {
           "type": "array",
@@ -431,7 +431,7 @@
         "plugin": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
-          "description": "Effect plugin manifest name whose classify() ran past the budget."
+          "description": "Effect plugin manifest name whose classify() or dropsCall() ran past the budget."
         },
         "symbolId": {
           "type": "string",
