@@ -330,13 +330,13 @@ Writing a drop-only plugin is also possible (`provides.effects: []` but declarin
 | `@aburi/effects-trpc` | `trpc.*.{query,mutate,subscribe}`, the React Query hooks, and the TanStack integration's `queryOptions` / `infiniteQueryOptions` / `mutationOptions` / `subscriptionOptions` | `network.rpc` |
 | `@aburi/effects-axios` | `axios.{get,post,put,patch,delete,head,options,request}` and a call of the default instance, `axios(config)`; the same methods on an instance `axios.create` makes, in the file or imported from another module, and on NestJS's `HttpService` (§8.2) | `network.http` |
 | `@aburi/effects-fetch` | `fetch(...)`, the same through `globalThis`, `window`, `self` or `global`, `undici`'s `fetch` / `request`, and the `node-fetch` and `cross-fetch` default exports (§8.1) | `network.http` |
-| `@aburi/effects-bullmq` | `queue.add(...)` / worker | `queue.publish` / `queue.consume` |
+| `@aburi/effects-bullmq` | a `Queue`'s `add` / `addBulk` / `upsertJobScheduler` and a `FlowProducer`'s `add` / `addBulk`, typed, constructed or injected (`@InjectQueue`), and `new Worker(name, processor)` (§8.4) | `queue.publish` / `queue.consume` |
 | `@aburi/effects-redis` | `client.{get,set,del}` | `x-redis:read` / `x-redis:write` (core `state.*` is in-process only, so Redis is expressed via plugin extension) |
 | `@aburi/effects-pino` | `pino.*` / `child.*` | dropCallees only (logger exclusion) |
 | `@aburi/effects-winston` | `winston.*` | same as above |
 | `@aburi/effects-otel` | `tracer.*` / `metrics.*` / `span.*` | same as above |
 
-Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle`, `effects-typeorm`, `effects-trpc`, `effects-fetch` and `effects-axios` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
+Implementation details of each plugin live in their respective READMEs. Today `effects-nest`, `effects-prisma`, `effects-drizzle`, `effects-typeorm`, `effects-trpc`, `effects-fetch`, `effects-axios` and `effects-bullmq` are implemented; the rest are planned — see the [roadmap](../roadmap.md).
 
 ### 8.1 `effects-fetch`
 
@@ -399,6 +399,35 @@ A member that holds another receiver carries its role on: a data source's and a 
 A builder is told by its chain, the calls written after `createQueryBuilder` up to the one classified, in the call's own target or in the `receiverCall` of a `const` that holds it, by the builder's own calls written after a name that places it (`qb.update().set(…).where(…).execute()`), or by its declared class. A call that is not the builder's own ends that reading: `this.listQueryBuilder.build(…).getMany()` is placed by nothing. One placed by its name alone with no write or relation among the calls after it, or declared as the `QueryBuilder` every builder extends, is read only by a select's methods, and its `execute`, which runs whatever it built, is declined (`effects-plugin:typeorm:query-builder`). `query(sql)` and the `sql` tag of a repository, a manager, a data source, a query runner or an entity are declined as raw SQL (`effects-plugin:typeorm:raw-query`, §4.5). What no query reaches — `create`, `merge`, `hasId`, `getId`, `createQueryBuilder` itself, a builder's `where` — and `commitTransaction` and `rollbackTransaction`, which end the transaction `startTransaction` opened, are `null`. `derivedBy` is `effects-plugin:typeorm:read`, `:write`, `:tx` or `:migration`, and a call with more arguments than its method takes in any of the three versions is `medium` (§5.4 item 4).
 
 `Effect.target` is the callee, as for every plugin (ir-schema.md §9): the entity a repository is declared for (`Repository<User>`) or a manager is handed (`manager.find(User)`) reaches the plugin nowhere, a type's arguments being set aside (lang-plugin.md §4.4) and an argument that is a name being no literal.
+
+### 8.4 `effects-bullmq`
+
+`effects-bullmq` classifies what BullMQ 5 and 6, and BullMQ Pro, add to a queue as `queue.publish`, and what takes a queue's jobs as `queue.consume`. A receiver is placed by what the source says it is, never by its name, so `this.sent.add(to)` beside `sent = new Set<string>()` is left alone in a file that imports BullMQ:
+
+| receiver | read from |
+|---|---|
+| a class `bullmq` or `@taskforcesh/bullmq-pro` exports — `Queue`, `QueuePro`, `FlowProducer`, `FlowProducerPro`, `Worker`, `WorkerPro` — or a workspace class that inherits the member called from one: `this.emails.add(…)` beside `@InjectQueue("emails") private emails: Queue`, `audit.addBulk(…)` beside `const audit = new Queue("audit")` | `receiverType`, through the import that binds it, then `inheritedFrom` (§4.3) |
+| what an imported name holds: `reports.add(…)` beside `import { reports } from "./queues"`, where `./queues` writes `export const reports = new Queue("reports")` | `ImportEdge.values` (§4.3) |
+
+A receiver that is another call's result is not placed: the plugin is handed that call's target and line alone (`receiverCall`), not the return type its declaration names, so `this.getQueue(name).add(…)` beside `private getQueue(name: string): Queue` stays in `calls[]`. Nor are the classes BullMQ 6's `withBackend` gives back: `const { Queue, Worker } = withBackend(createPostgresBackend)` binds them in the workspace, where no import says they are BullMQ's, so `new Worker("emails", processor)` and the `add` of a queue built from them stay in `calls[]`. The same classes imported from `bullmq` and handed the backend factory as their last argument are read as any are.
+
+A worker subclass is read through its own `super(…)` alone. `new EmailWorker("emails", processor)` beside `class EmailWorker extends Worker {}`, which declares no constructor, is read through the import that binds `EmailWorker`, and none does, so it stays in `calls[]`. A `super(…)` two classes down, in `class Mailer extends Base` beside `class Base extends Worker`, is left alone too: `receiverType` names `Base`, and the arguments `Base`'s own constructor takes need not be `Worker`'s, so reading them as the queue and the processor could name the wrong queue.
+
+| receiver | call | effect | names in `derivedBy` |
+|---|---|---|---|
+| queue | `add(name, data, opts)` | `queue.publish` | `*` and the job's `name` |
+| queue | `addBulk(jobs)` | `queue.publish` | `*` and `*` |
+| queue | `upsertJobScheduler(id, repeat, template)` | `queue.publish` | `*` and the template's `name`, or the scheduler's `id` where the call passes no template or one that names no job, as BullMQ names the jobs a scheduler adds |
+| flow producer | `add(flow, opts)` | `queue.publish` | the flow's `queueName` and its `name` |
+| flow producer | `addBulk(flows)` | `queue.publish` | `*` and `*` |
+| worker | `new Worker(name, processor, opts, …)`, its fourth argument BullMQ 5's connection class or BullMQ 6's backend factory, and `super(…)` with the same arguments in the constructor of a class that extends it | `queue.consume` | the queue's `name` |
+| worker | `getNextJob(token, opts)` | `queue.consume` | `*` |
+
+A worker built without a processor, or with `null` or `undefined` in its place, takes no job until `getNextJob` asks for one, so its construction stays in `calls[]`. So do `new Queue(…)` and `new FlowProducer(…)`, which add nothing, a queue's reads (`getJobs`, `count`, …) and upkeep (`pause`, `drain`, `clean`, `obliterate`, `remove`, …), and a worker's `run`, which starts one built with `autorun: false` and takes the jobs its construction already marks. A call with more arguments than its method takes is `medium` (§5.4 item 4), and so is one through a computed member (`dynamicReceiver`).
+
+`derivedBy` is `effects-plugin:bullmq:publish:<queue>:<job>` or `effects-plugin:bullmq:consume:<queue>`, each name a literal's value or a template's text as §8.1 spells a URL, and `*` where the call spells neither. BullMQ refuses a queue name holding a `:`, so the job's name, which may hold one, comes last. `Effect.target` stays the callee (`this.emails.add`, `Worker`), as for every plugin (ir-schema.md §9), so the queue a job goes to rides in `derivedBy`, for a reader and for the event-topic matching `multi-language-id.md` describes. A queue's own name is written where the queue is constructed or injected (`new Queue("emails")`, `@InjectQueue("emails")`) and reaches the plugin nowhere, a receiver's type naming its class alone and `ImportEdge.values` the class or the call that makes the value, not their arguments: a queue's `add` reads `*` for its queue, where a flow and a worker spell theirs at the call.
+
+A NestJS consumer, the `process` method of a `@Processor("emails")` class that extends `@nestjs/bullmq`'s `WorkerHost`, holds no call that takes a job: the worker that runs it is built inside `@nestjs/bullmq`, so no effect marks it. Marking it is a framework plugin's work, a method role read off its class's decorator, and `classifySymbol` is handed a method without its class (lang-plugin.md §5.2).
 
 ## 9. Pattern-Matching Implementation Examples
 
