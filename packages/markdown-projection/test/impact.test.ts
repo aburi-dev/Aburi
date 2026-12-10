@@ -426,6 +426,20 @@ describe("the overview table", () => {
     ])
   })
 
+  it("rows a moved pair whose logic a rename alone changed with the moves", () => {
+    const moved = movedChanged(symbolAt("src/cents.ts", "roundCents", 1), helper, {
+      logicChanged: true,
+      syntaxChanged: true,
+      logicRenames: [{ kind: "symbol", from: "toCents", to: "asCents" }],
+    })
+    const rows = sectionOf(project([...THREE.slice(1), moved]), "## 📋 Overview").slice(4, 7)
+    expect(rows.map((row) => row.split(" | ").slice(0, 2).join(" | "))).toEqual([
+      "| ⚠ | `InvoiceController.create`",
+      "| 🔀 | `roundCents`",
+      "| 🎚 | `formatTotal`",
+    ])
+  })
+
   it("is left out for fewer than three entries, whose headings say as much", () => {
     expect(project(THREE.slice(0, 2))).not.toContain("## 📋 Overview")
   })

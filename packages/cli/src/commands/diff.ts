@@ -27,6 +27,7 @@ import {
   parseFailOn,
   type TrippedClause,
   uncountedDuplicates,
+  uncountedRenames,
 } from "../fail-on"
 import { readGeneratorInfo } from "../generator-info"
 import type { GitRunner } from "../git/runner"
@@ -50,7 +51,12 @@ import {
   type ScanPair,
   scanRevisions,
 } from "./diff-revisions"
-import { faultedSides, warnAboutComparison, warnOnUncountedDuplicates } from "./diff-warnings"
+import {
+  faultedSides,
+  warnAboutComparison,
+  warnOnUncountedDuplicates,
+  warnOnUncountedRenames,
+} from "./diff-warnings"
 
 export function classifyDiffError(error: DiffError): CliError {
   switch (error.code) {
@@ -201,6 +207,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
 
   warnAboutComparison({ ...compared, notCompared: diff.notCompared }, warn)
   warnOnUncountedDuplicates(uncountedDuplicates(failOn, diff, scope), warn)
+  warnOnUncountedRenames(uncountedRenames(failOn, diff, scope), warn)
   if (firstTriggered !== null && filter.statuses !== undefined && written.diffMdPath !== null) {
     const unlisted = unlistedTripped(firstTriggered, diff, filter.statuses)
     if (unlisted !== null) warn(unlisted)

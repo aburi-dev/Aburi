@@ -44,6 +44,13 @@ export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
       out,
       (prev, curr) => `${prev.name} "${prev.text}" precedes ${curr.name} "${curr.text}"`,
     )
+    reportFirstDescent(
+      symbol.fields ?? [],
+      compareShapeMembers,
+      `${at}.fields[]`,
+      out,
+      (prev, curr) => `${prev.name} "${prev.text}" precedes ${curr.name} "${curr.text}"`,
+    )
     assertLinesSorted(
       symbol.decorators.map((d) => d.line),
       `${at}.decorators[].line`,
