@@ -91,13 +91,15 @@ describe("checkIRIntegrity — documents that are not shaped like a Document", (
     expect(violations.every((v) => v.subject === subject)).toBe(true)
   })
 
-  it("names the record for a malformed effect and call inside a Symbol", () => {
+  it("names the record for a malformed effect, call and data member inside a Symbol", () => {
     const symbol = makeSymbol("ts:src/a.ts#foo") as unknown as Record<string, unknown>
     symbol.effects = [{ id: "db.write" }]
     symbol.calls = [{ line: 1 }]
+    symbol.fields = [{ name: "cats", text: "cats = []", static: "yes" }]
     const subjects = shapeViolations(withField("symbols", [symbol])).map((v) => v.subject)
     expect(subjects).toContain("symbols[0].effects[0]")
     expect(subjects).toContain("symbols[0].calls[0]")
+    expect(subjects).toContain("symbols[0].fields[0]")
   })
 
   it("names the element, not the array, when a string array holds a non-string", () => {

@@ -96,6 +96,7 @@ export function makeSymbol(
     dropped: overrides.dropped ?? false,
     dropReason: overrides.dropReason ?? null,
     ...(overrides.shape === undefined ? {} : { shape: overrides.shape }),
+    ...(overrides.fields === undefined ? {} : { fields: overrides.fields }),
     ...(overrides.inTestFile === undefined ? {} : { inTestFile: overrides.inTestFile }),
     ...(overrides.inGeneratedFile === undefined
       ? {}

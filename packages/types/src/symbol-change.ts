@@ -1,4 +1,4 @@
-import type { SymbolChange } from "./generated/diff"
+import type { LogicRename, SymbolChange, SymbolDelta } from "./generated/diff"
 import type { Symbol as IRSymbol } from "./generated/ir"
 
 /**
@@ -29,4 +29,17 @@ export const SYMBOL_CHANGE_STATUSES: readonly SymbolChangeStatus[] = Object.free
 
 export function isSymbolChangeStatus(value: unknown): value is SymbolChangeStatus {
   return typeof value === "string" && Object.hasOwn(STATUS_ORDER, value)
+}
+
+/** A delta whose logic change the renames it names alone account for. */
+export type RenamedLogicDelta = SymbolDelta & {
+  readonly logicRenames: readonly [LogicRename, ...LogicRename[]]
+}
+
+/**
+ * Whether renames alone account for the delta's logic change. The report files such a change apart
+ * from the logic changes and `--fail-on logic-changed` leaves it out, so the two read it here.
+ */
+export function logicChangedOnlyByRenames(delta: SymbolDelta): delta is RenamedLogicDelta {
+  return delta.logicChanged && delta.logicRenames !== undefined && delta.logicRenames.length > 0
 }
