@@ -628,6 +628,12 @@
           "description": "The members of the Symbol's declarations that are data shapes (an interface, a type alias, a class of fields) as its language plugin describes them, sorted by (name, text) by UTF-16 code unit: a dropped data model's, or those of the interfaces a kept namespace or class merges. fingerprint.shape hashes them, and the diff reports a change to them as a type change. Class B: present iff the plugin described such a declaration; [] for one of no members. Every other Symbol omits the key.",
           "type": "array",
           "items": { "$ref": "#/$defs/ShapeMember" }
+        },
+        "fields": {
+          "description": "The data members a kept class declares, as its language plugin describes them: each property, auto-accessor and constructor parameter property it declares by name, a member that holds a function, which is a Symbol of its own, aside. Sorted by (name, text) by UTF-16 code unit. No fingerprint reads them: the diff reads them as the evidence that a name the class's members read off this was renamed, which only a declaration under the old name in the base and under the new one in the head can be. Class B: writers omit the key on every Symbol that is not a kept class and on a class that declares no such member, never emit [].",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/FieldMember" }
         }
       },
       "allOf": [
@@ -638,9 +644,10 @@
           "else": { "properties": { "dropReason": { "type": "null" } } }
         },
         {
-          "description": "dropped=true forces empty rules/effects/calls and all-zero api, logic and syntax fingerprints.",
+          "description": "dropped=true forces empty rules/effects/calls, all-zero api, logic and syntax fingerprints, and no fields.",
           "if": { "properties": { "dropped": { "const": true } } },
           "then": {
+            "not": { "required": ["fields"] },
             "properties": {
               "rules":   { "maxItems": 0 },
               "effects": { "maxItems": 0 },
@@ -963,6 +970,29 @@
           "type": "string",
           "minLength": 1,
           "description": "The member as the declaration writes it, in the language plugin's canonical spelling, so formatting, comments and a trailing separator are not part of it. Whitespace collapsed, trimmed, NFC."
+        }
+      }
+    },
+
+    "FieldMember": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The member's name as a read of it off this spells it, a private name with its #. Whitespace collapsed, trimmed, NFC."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The declaration as the class writes it, its decorators, modifiers, type and initializer included, in the language plugin's canonical spelling, so formatting and comments are not part of it. Whitespace collapsed, trimmed, NFC."
+        },
+        "static": {
+          "type": "boolean",
+          "const": true,
+          "description": "The member is the class's own, read off this in its static members. Class B: writers omit the key for an instance member, never emit false."
         }
       }
     },

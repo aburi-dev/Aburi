@@ -24,17 +24,17 @@ export function renderOverview(
   impactOf: ImpactOf | null,
   locate: Locator,
 ): string[] {
+  const rowed = new Set<ChangedEntry>([
+    ...buckets.apiChanged,
+    ...buckets.logicOnly,
+    ...buckets.shapeOnly,
+    ...buckets.confidenceOnly,
+  ])
   const rows: OverviewRow[] = [
     ...buckets.apiChanged.map((entry) => deltaRow("⚠", entry)),
     ...buckets.logicOnly.map((entry) => deltaRow("🔧", entry)),
     ...buckets.movedChanged
-      .filter(
-        ({ delta }) =>
-          !delta.apiChanged &&
-          !delta.logicChanged &&
-          delta.shapeChanged !== true &&
-          delta.confidenceChanged !== true,
-      )
+      .filter((entry) => !rowed.has(entry))
       .map((entry) => deltaRow("🔀", entry)),
     ...buckets.confidenceOnly.map((entry) => deltaRow("🎚", entry)),
   ]

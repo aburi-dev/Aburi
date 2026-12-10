@@ -117,6 +117,18 @@ describe("checkIRIntegrity — ordering", () => {
       `symbols[id=${FOO}].shape[]`,
     ],
     [
+      "a class's data members by (name, text)",
+      () =>
+        withSymbol({
+          kind: "class",
+          fields: [
+            { name: "b", text: "b = 1" },
+            { name: "a", text: "a = 1" },
+          ],
+        }),
+      `symbols[id=${FOO}].fields[]`,
+    ],
+    [
       "stats.declinedCalls[] by (symbolId, line, target, plugin)",
       () => {
         const ir = withSymbol({
