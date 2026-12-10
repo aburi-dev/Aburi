@@ -11,7 +11,13 @@ import {
   symbolAt,
   withCallsTo,
 } from "@aburi/test-support"
-import type { Symbol as IRSymbol, SliceRecord, SymbolChange, SymbolUnknown } from "@aburi/types"
+import type {
+  Symbol as IRSymbol,
+  LogicRename,
+  SliceRecord,
+  SymbolChange,
+  SymbolUnknown,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { ProjectionInvariantError, projectDiff } from "../src"
 
@@ -40,6 +46,7 @@ function chain(prefix: string, length: number): IRSymbol[] {
 const ctl = symbolAt("src/ctl.ts", "Ctl.route", 42)
 const svc = symbolAt("src/svc.ts", "Svc.op", 88)
 const repo = symbolAt("src/repo.ts", "Repo.save", 15)
+const renamedField: LogicRename = { kind: "field", from: "Repo.rows", to: "Repo.records" }
 
 describe("projectDiff — the Slice View", () => {
   it("is left out when there are no Slices", () => {
@@ -471,6 +478,21 @@ describe("projectDiff — the Slice View", () => {
     ],
     ["two axes", changed(repo, { apiChanged: true, logicChanged: true }), "API and logic changed"],
     ["a syntax change alone", changed(repo, { syntaxChanged: true }), "syntax only"],
+    [
+      "a logic change a rename accounts for",
+      changed(repo, { logicChanged: true, syntaxChanged: true, logicRenames: [renamedField] }),
+      "renames only",
+    ],
+    [
+      "an API change beside a logic change a rename accounts for",
+      changed(repo, {
+        apiChanged: true,
+        logicChanged: true,
+        syntaxChanged: true,
+        logicRenames: [renamedField],
+      }),
+      "API and syntax changed; logic only by renames",
+    ],
     [
       "the members of an interface merged into it",
       changed(repo, { syntaxChanged: true, shapeChanged: true }),

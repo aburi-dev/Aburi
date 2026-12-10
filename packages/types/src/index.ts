@@ -16,6 +16,7 @@ export type {
   DiffResult,
   Generator as DiffGenerator,
   IRRef,
+  LogicRename,
   MatchRationale,
   MiddlewareDelta,
   NotComparedFile,
@@ -54,6 +55,7 @@ export type {
   EffectId,
   EffectPropagationStats,
   ExtKind,
+  FieldMember,
   Fingerprint,
   Generator,
   IR,
@@ -152,6 +154,8 @@ export {
 } from "./schema-urls"
 export {
   isSymbolChangeStatus,
+  logicChangedOnlyByRenames,
+  type RenamedLogicDelta,
   representativeSymbol,
   SYMBOL_CHANGE_STATUSES,
   type SymbolChangeStatus,

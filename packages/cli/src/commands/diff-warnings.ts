@@ -196,6 +196,15 @@ export function warnOnUncountedDuplicates(duplicates: readonly SymbolId[], warn:
   )
 }
 
+// `logic-changed` counted every logic change before it left out the ones renames account for, so
+// a workflow that kept its gate across an upgrade would otherwise narrow without a line in its log.
+export function warnOnUncountedRenames(renamed: readonly SymbolId[], warn: WarnFn): void {
+  if (renamed.length === 0) return
+  warn(
+    `⚠ --fail-on logic-changed did not count ${renamed.length} logic change(s) a rename alone accounts for (logic-changed:renamed counts them): ${joinCapped(renamed)}.`,
+  )
+}
+
 function notComparedName(file: NotComparedFile): string {
   return file.basePath === undefined ? file.path : `${file.basePath} → ${file.path}`
 }

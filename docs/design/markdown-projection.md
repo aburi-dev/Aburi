@@ -561,6 +561,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## 🔗 Dependency changes
 ## 💧 Dropped changes
 ## 🎚 Confidence changes
+## 🏷 Rename-only changes
 ## 🎨 Syntax-only changes
 ## 🧪 Test files
 ## ⚙ Generated files
@@ -574,10 +575,10 @@ The section order is fixed, **highest importance first**, and this list is the o
 sections from the bottom of it, the Overview aside, which goes first of all (§6.2), and MP13 is stated against it, so a list that has drifted from the
 projection is a size cap that drops the wrong thing.
 
-Five sections — **Type changes**, **Moved**, **Dropped changes**, **Syntax-only changes** and
-**Test files** — are folded in `<details>`. They are not contiguous: Type changes follows Logic
-changes, Component changes and Dependency changes sit between Moved and Dropped changes, unfolded,
-and Confidence changes between Dropped changes and Syntax-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
+Six sections — **Type changes**, **Moved**, **Dropped changes**, **Rename-only changes**,
+**Syntax-only changes** and **Test files** — are folded in `<details>`. They are not contiguous:
+Type changes follows Logic changes, Component changes and Dependency changes sit between Moved and
+Dropped changes, unfolded, and Confidence changes between Dropped changes and Rename-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
 headings (§6.2). Moved + Changed is not folded either, because it carries semantic
 change worth reading.
 
@@ -694,7 +695,7 @@ A line for one axis does not explain another. A logic line beside an API flag no
 
 #### 🔧 Logic changes
 
-Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`: a change with both flags is listed under API changes instead, whose block shows its logic lines too. A change with `delta.shapeChanged: true` and neither flag is a Type change.
+Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`, whose `delta.logicRenames` is empty or absent: a change with both flags is listed under API changes instead, whose block shows its logic lines too, and one whose logic renames alone account for under Rename-only changes. A change with `delta.shapeChanged: true` and `apiChanged: false` is a Type change where its logic did not change or renames alone account for the logic change.
 
 ````md
 ### `bindingOf` *(function)*
@@ -812,8 +813,8 @@ View draws, and a removed one is not in the head. Without the call graph neither
 
 #### 🧬 Type changes (folded)
 
-Entries with `status: "changed"` or `"moved+changed"`, `delta.shapeChanged: true` and neither
-`apiChanged` nor `logicChanged`: the members of a data model — a dropped interface, type alias or
+Entries with `status: "changed"` or `"moved+changed"`, `delta.shapeChanged: true`, `apiChanged:
+false`, and `logicChanged` false or accounted for by its `delta.logicRenames` alone: the members of a data model — a dropped interface, type alias or
 class of fields, or an interface merged into a namespace or a class that is kept — that the diff
 found added, removed or written otherwise ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). Each is an entry as API changes writes one,
 inside one fold:
@@ -1127,8 +1128,8 @@ edges say which file each is in. The section then opens with how many it left ou
 and is not rendered when nothing else is left. What stays is what no entry says: the
 Component-level edges, every edge that is not a call, and a call edge whose caller's entry does not
 write it — a caller whose code did not change while its callee did (a call that now resolves to a
-Symbol this change added or removed), a **Syntax-only** change, which is listed by name, or a
-caller the status filter leaves out (§6.5). Most of this section's bytes were such calls, written
+Symbol this change added or removed), a **Syntax-only** or **Rename-only** change, each listed by
+name, or a caller the status filter leaves out (§6.5). Most of this section's bytes were such calls, written
 once in their callers' entries and again here.
 
 A document the size cap changed may show one of those entries as a name alone, or not at all,
@@ -1161,7 +1162,7 @@ The Unknown group is not split by level the way the added and removed groups are
 
 #### 🎚 Confidence changes
 
-`delta.confidenceChanged: true` and `apiChanged: false` and `logicChanged: false`. The fingerprints do not read `confidence`, so the same code classified less surely has no other section to land in ([`diff-algorithm.md`](./diff-algorithm.md) §4). It ranks above Syntax-only, which also takes a change with `syntaxChanged` set, because that section is one folded line per entry and the before and after would not show. Unfolded, with the same entry shape as API changes, save for a moved pair, which Moved + Changed writes in full and this section names in a row after its entries (§6.2, Moved + Changed):
+`delta.confidenceChanged: true` and `apiChanged: false`, and `logicChanged: false` or a `delta.logicRenames` that is not empty. The fingerprints do not read `confidence`, so the same code classified less surely has no other section to land in ([`diff-algorithm.md`](./diff-algorithm.md) §4). It ranks above Syntax-only, which also takes a change with `syntaxChanged` set, because that section is one folded line per entry and the before and after would not show. Unfolded, with the same entry shape as API changes, save for a moved pair, which Moved + Changed writes in full and this section names in a row after its entries (§6.2, Moved + Changed):
 
 ````md
 ### `XController` *(class)* ⚠ medium
@@ -1181,6 +1182,28 @@ _Also moved, with the entry in the section named:_
 
 - `XController` *(class)* ⚠ medium — `src/moved/x.controller.ts:12` (was `high`, now `medium`) · 🔀 Moved + Changed
 ```
+
+#### 🏷 Rename-only changes (folded)
+
+`delta.logicChanged: true` with a `delta.logicRenames` that is not empty, `apiChanged: false`, and
+neither `shapeChanged` nor `confidenceChanged` true: the logic moved, and the renames the diff names alone account for it
+([`diff-algorithm.md`](./diff-algorithm.md) §5.8). One row each, the renames after its location,
+in the order the delta lists them, a field's and a parameter's named as such:
+
+```md
+<details>
+<summary>2 symbols (logic changed only by a rename)</summary>
+
+- `Shelter.adopt` (`src/shelter.ts:13`): field `Shelter.storedCats` → `Shelter.cats`, parameter `name` → `cat`
+- `Shelter.release` (`src/shelter.ts:19`): field `Shelter.storedCats` → `Shelter.cats`, `countAll` → `countCats`
+
+</details>
+```
+
+A pure rename reaches every Symbol that reads the name, and each of those entries would show the
+same pair of lines a reviewer checks once; the rows say which rename each one rests on, so the
+rename is checked where it was made. A moved pair is listed here and also written in full under
+Moved + Changed, as a syntax-only one is.
 
 #### 🎨 Syntax-only changes (folded)
 
@@ -1643,6 +1666,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP9 | Symbol id containing slashes/colons | Written under a sanitized file name |
 | MP10 | diff where only `delta.syntaxChanged` is true | Classified into the Syntax-only section (folded) |
 | MP10a | diff where `delta.confidenceChanged` is true and neither `apiChanged` nor `logicChanged` is | Classified into the Confidence changes section, its block holding `- confidence <base>` and `+ confidence <head>` |
+| MP10b | diff with logic and syntax changes whose `delta.logicRenames` name a field, a Symbol and a parameter; one also flagged on the API axis, one also on confidence, one also on members, and one whose `logicRenames` is empty | the first in the Rename-only section (folded), one row with its renames, `field` and `parameter` named; the API one under API changes, the confidence one under Confidence changes, the members one under Type changes, the last under Logic changes. A moved pair of the first kind is a 🔀 row of the Overview, and a Slice member of it reads `renames only` |
 | MP11 | diff containing a moved+changed symbol | Moved + Changed section (not folded) |
 | MP11a | diff containing a moved or moved+changed Symbol whose base and head files are the same | Every place the move is written (the Moved + Changed entry and its names-only row, the folded Moved list, a Slice member's row) names the file once with the base and head names and lines, never the path twice. A move between files still writes both paths |
 | MP11b | diff containing a moved or moved+changed Symbol whose name changed, within one file or between files | Every place the move is written carries the base name: a move between files writes each path with its name, every delta block of the pair opens with `- name <base>` and `+ name <head>`, and every names-only row of the pair carries the Moved + Changed row's ``(from …)``, in API changes, Logic changes, Type changes and Confidence changes as in Moved + Changed, so a size cap that omits Moved + Changed still names the base. A change of the last segment explains the API flag, so no note follows; a new owner alone (`Repo.save` to `UserRepo.save`) does not explain it |

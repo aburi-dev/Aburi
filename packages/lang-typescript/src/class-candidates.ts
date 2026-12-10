@@ -10,6 +10,7 @@ import type { Node } from "web-tree-sitter"
 import { functionBodyOf, hasChildOfType, makeSourceRange } from "./ast-helpers"
 import { layOutBodies } from "./call-symbols"
 import {
+  declaredFields,
   functionValuedField,
   type HeldFunction,
   instanceMemberNames,
@@ -78,15 +79,20 @@ export function makeClassCandidate(
   }
 }
 
-/** What a class extends and implements, and what of its own hides what it inherits. */
+/**
+ * What a class extends and implements, what of its own hides what it inherits, and the data
+ * members it declares.
+ */
 export function classHeritageOf(
   classNode: Node,
-): Pick<SymbolCandidate<Node>, "superclass" | "instanceMembers" | "interfaces"> {
+): Pick<SymbolCandidate<Node>, "superclass" | "instanceMembers" | "interfaces" | "fields"> {
   const superclass = superclassOf(classNode)
   const interfaces = interfacesOf(classNode)
+  const fields = declaredFields(classNode)
   return {
     ...(superclass === null ? {} : { superclass, instanceMembers: instanceMemberNames(classNode) }),
     ...(interfaces.length === 0 ? {} : { interfaces }),
+    ...(fields.length === 0 ? {} : { fields }),
   }
 }
 

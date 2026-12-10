@@ -13,10 +13,22 @@ import {
   symbolAt,
   symbolId,
 } from "@aburi/test-support"
-import type { SymbolChange, SymbolDelta, SymbolDroppedToggled, SymbolId } from "@aburi/types"
+import type {
+  LogicRename,
+  SymbolChange,
+  SymbolDelta,
+  SymbolDroppedToggled,
+  SymbolId,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { projectDiff, projectDiffSummaryLine } from "../src"
 import { namedSymbol, projectChanges, relocated } from "./fixtures"
+
+const FIELD_RENAMED: LogicRename = {
+  kind: "field",
+  from: "Shelter.storedCats",
+  to: "Shelter.cats",
+}
 
 describe("projectDiff — section order", () => {
   it("writes every section in importance order", () => {
@@ -27,6 +39,11 @@ describe("projectDiff — section order", () => {
       makeDiff({
         symbols: [
           changed(namedSymbol("syntax"), { syntaxChanged: true }),
+          changed(namedSymbol("renamed"), {
+            logicChanged: true,
+            syntaxChanged: true,
+            logicRenames: [FIELD_RENAMED],
+          }),
           changed(namedSymbol("unsure"), { confidenceChanged: true }, { confidence: "low" }),
           {
             status: "dropped-toggled",
@@ -75,6 +92,7 @@ describe("projectDiff — section order", () => {
       "## 🔗 Dependency changes",
       "## 💧 Dropped changes",
       "## 🎚 Confidence changes",
+      "## 🏷 Rename-only changes",
       "## 🎨 Syntax-only changes",
       "## 🧪 Test files",
     ])
@@ -89,9 +107,12 @@ describe("projectDiff — which section a changed Symbol lands in", () => {
   const SECTIONS = {
     api: "## ⚠ API changes",
     logic: "## 🔧 Logic changes",
+    shape: "## 🧬 Type changes",
     confidence: "## 🎚 Confidence changes",
+    renamed: "## 🏷 Rename-only changes",
     syntax: "## 🎨 Syntax-only changes",
   } as const
+  const renamedLogic = { logicChanged: true, logicRenames: [FIELD_RENAMED] }
 
   it.each<[string, Partial<SymbolDelta>, keyof typeof SECTIONS | null]>([
     ["api+logic", { apiChanged: true, logicChanged: true }, "api"],
@@ -109,6 +130,21 @@ describe("projectDiff — which section a changed Symbol lands in", () => {
     ],
     // An older document has no key at all; only an explicit `true` may route on it.
     ["syntax, confidence key absent", { syntaxChanged: true }, "syntax"],
+    [
+      "logic a rename accounts for, and syntax",
+      { ...renamedLogic, syntaxChanged: true },
+      "renamed",
+    ],
+    ["api, and logic a rename accounts for", { ...renamedLogic, apiChanged: true }, "api"],
+    [
+      "confidence, and logic a rename accounts for",
+      { ...renamedLogic, confidenceChanged: true },
+      "confidence",
+    ],
+    ["logic no rename accounts for", { logicChanged: true, logicRenames: [] }, "logic"],
+    ["logic+members", { logicChanged: true, shapeChanged: true }, "logic"],
+    ["members+confidence", { shapeChanged: true, confidenceChanged: true }, "shape"],
+    ["members, and logic a rename accounts for", { ...renamedLogic, shapeChanged: true }, "shape"],
     // Every axis false should be `unchanged` upstream; if it slips through, no section may fire.
     ["no axis", {}, null],
   ])("routes %s to exactly one section", (_, flags, expected) => {
@@ -207,6 +243,34 @@ describe("projectDiff — folded sections", () => {
       "",
       "- `SyntaxA` (`src/a.ts:1`)",
       "- `SyntaxB` (`src/a.ts:1`)",
+    ])
+  })
+
+  it("folds the rename-only changes, with the renames that account for each", () => {
+    const renamed = (name: string, logicRenames: LogicRename[]) =>
+      changed(makeSymbol({ id: `ts:src/a.ts#${name}`, name }), {
+        logicChanged: true,
+        syntaxChanged: true,
+        logicRenames,
+      })
+    const md = projectChanges([
+      renamed("Shelter.release", [
+        FIELD_RENAMED,
+        { kind: "symbol", from: "countAll", to: "countCats" },
+      ]),
+      renamed("Shelter.adopt", [{ kind: "parameter", from: "name", to: "cat" }]),
+    ])
+    expect(sectionOf(md, "## 🏷 Rename-only changes")).toEqual([
+      "## 🏷 Rename-only changes",
+      "",
+      "<details>",
+      "<summary>2 symbols (logic changed only by a rename)</summary>",
+      "",
+      "- `Shelter.adopt` (`src/a.ts:1`): parameter `name` → `cat`",
+      "- `Shelter.release` (`src/a.ts:1`): field `Shelter.storedCats` → `Shelter.cats`, `countAll` → `countCats`",
+      "",
+      "</details>",
+      "",
     ])
   })
 
