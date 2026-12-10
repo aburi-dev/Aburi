@@ -197,7 +197,7 @@ export async function scanRevisions(
           // A worktree is made without dependencies, so the working tree's installed ones stand in for them.
           ...(checkout === null ? {} : { installedRoot: headWorkspaceRoot }),
           ...(submoduleIgnore.length === 0 ? {} : { ignore: submoduleIgnore }),
-          // Read back by this run alone: unindented, its text is little more than half as long.
+          // Only this run reads it back, from a directory it deletes.
           compact: true,
           ...(context.logLevel === undefined ? {} : { logLevel: context.logLevel }),
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),

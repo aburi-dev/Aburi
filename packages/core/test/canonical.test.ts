@@ -97,18 +97,19 @@ describe("writeCanonical", () => {
   }
 
   it.each(["pretty", "compact"] as const)(
-    "hands over in several chunks, front to back, the %s text serializeCanonical returns",
+    "hands over the %s text in several chunks, front to back",
     (format) => {
       const chunks: string[] = []
 
       writeCanonical(many, (chunk) => chunks.push(chunk), { format })
 
       expect(chunks.length).toBeGreaterThan(1)
-      expect(chunks.join("")).toBe(serializeCanonical(many, { format }))
+      // Its keys are already in canonical order, so JSON.stringify spells the same text.
+      expect(chunks.join("")).toBe(JSON.stringify(many, null, format === "pretty" ? 2 : undefined))
     },
   )
 
-  it("hands over what comes before a value it refuses, then throws naming where it sits", () => {
+  it("hands over at most a prefix of the text before a value it refuses, then throws naming where it sits", () => {
     const chunks: string[] = []
 
     expect(() =>

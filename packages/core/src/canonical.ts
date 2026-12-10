@@ -36,8 +36,8 @@ export function serializeCanonical(value: unknown, options: SerializeOptions = {
 
 /**
  * The text `serializeCanonical` returns, handed to `write` front to back in chunks, so a caller that
- * sends each on can write a document it never holds whole. A value JSON cannot represent throws
- * after the chunks before it were handed over.
+ * sends each on can write a document it never holds whole. A value the serializer refuses throws,
+ * possibly after a prefix of the text was handed over, which the receiver should discard.
  */
 export function writeCanonical(
   value: unknown,

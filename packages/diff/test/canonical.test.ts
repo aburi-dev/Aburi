@@ -47,6 +47,22 @@ describe("writeCanonicalDiff", () => {
     expect(writeCanonicalDiff(forward)).toBe(writeCanonicalDiff(reversed))
   })
 
+  it.each(["pretty", "compact"] as const)(
+    "hands a writer the %s text it returns, in chunks front to back",
+    (format) => {
+      const added = Array.from({ length: 400 }, (_, i) =>
+        makeSymbol({ id: `ts:src/s${i}.ts#s${i}`, name: `s${i}`, fingerprint: fp(`s${i}`) }),
+      )
+      const diff = diffOf(makeIR({ symbols: [] }), makeIR({ symbols: added }))
+      const chunks: string[] = []
+
+      writeCanonicalDiff(diff, (chunk) => chunks.push(chunk), { format })
+
+      expect(chunks.length).toBeGreaterThan(1)
+      expect(chunks.join("")).toBe(writeCanonicalDiff(diff, { format }))
+    },
+  )
+
   it("writes an empty notCompared array rather than dropping the key", () => {
     const kept = makeSymbol({ id: "ts:src/kept.ts#kept", name: "kept" })
     const ir = makeIR({ symbols: [kept] })

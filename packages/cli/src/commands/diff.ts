@@ -1,6 +1,5 @@
 import { resolve } from "node:path"
-import { writeCanonical } from "@aburi/core"
-import { buildDiff, DiffError, type GitRenameMap } from "@aburi/diff"
+import { buildDiff, DiffError, type GitRenameMap, writeCanonicalDiff } from "@aburi/diff"
 import {
   formatCallResolutionLine,
   type ProjectDiffOptions,
@@ -285,7 +284,7 @@ async function writeReport(
     try {
       await writeOutputFileInChunks(
         { command: "diff", artefact: "the diff JSON", path: diffJsonPath },
-        (write) => writeCanonical(diff, write, serialization),
+        (write) => writeCanonicalDiff(diff, write, serialization),
       )
     } catch (error) {
       if (error instanceof CliError) throw error

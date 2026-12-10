@@ -17,6 +17,17 @@ vi.mock("@aburi/core", async (importOriginal) => {
   }
 })
 
+vi.mock("@aburi/diff", async (importOriginal) => {
+  const diff = await importOriginal<typeof import("@aburi/diff")>()
+  return {
+    ...diff,
+    writeCanonicalDiff: (_diff: unknown, write: unknown) => {
+      if (typeof write === "function") write("{")
+      throw new Error(REFUSAL)
+    },
+  }
+})
+
 const workspace = useScratchWorkspace("serializer-refusal")
 
 describe("a document the serializer refuses", () => {

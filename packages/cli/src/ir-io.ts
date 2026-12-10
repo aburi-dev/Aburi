@@ -4,7 +4,7 @@ import { type IR, IR_SCHEMA_URL, isIRSchemaURL } from "@aburi/types"
 import { CliError, errorMessage } from "./errors"
 
 export async function readIR(path: string): Promise<IR> {
-  // Parsed where it is read, so the text is garbage before the checks below walk the Document.
+  // The text is never bound here, so it is unreachable before the checks below walk the Document.
   const parsed = parseIRText(path, await readIRText(path))
   if (!isPlainObject(parsed)) {
     throw new CliError(`IR file "${path}" is not an object at the root.`, "config-error")

@@ -1,6 +1,16 @@
-import { writeSync } from "node:fs"
-import { mkdir, open, readdir, rm, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { randomUUID } from "node:crypto"
+import { writeFileSync } from "node:fs"
+import {
+  type FileHandle,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
+import { basename, dirname, join } from "node:path"
 import { OUTPUT_DIR_GITIGNORE, OUTPUT_DIR_SOURCES, resolveOutputDir } from "./artifact-paths"
 import { CliError, errorCode, errorMessage } from "./errors"
 import { ABSENT_ERRNOS, samePlace } from "./fs-probe"
@@ -32,41 +42,45 @@ export async function writeOutputFile(output: OutputArtefact, contents: string):
 }
 
 /**
- * Writes the chunks `produce` hands over as it makes them, so a document is never held whole. What
- * `produce` throws is rethrown as it is, after the part already written is removed; a failure to
- * write is the output's, worded as `writeOutputFile` words it.
+ * Writes the chunks `produce` hands over as it makes them, so a document is never held whole. They
+ * go to a file beside `output.path` that takes its place once `produce` returns, so a run that fails
+ * part way leaves an earlier run's file as it was. What `produce` throws is rethrown as it is; a
+ * failure to write is the output's, worded as `writeOutputFile` words it.
  */
 export async function writeOutputFileInChunks(
   output: OutputArtefact,
   produce: (write: (chunk: string) => void) => void,
 ): Promise<void> {
-  let handle: Awaited<ReturnType<typeof open>>
+  const staging = join(dirname(output.path), `.${basename(output.path)}.${randomUUID()}.partial`)
+  let handle: FileHandle
   try {
     await mkdir(dirname(output.path), { recursive: true })
-    handle = await open(output.path, "w")
+    if ((await stat(output.path).catch(() => null))?.isDirectory()) {
+      throw outputIsADirectory(output)
+    }
+    handle = await open(staging, "wx")
   } catch (error) {
-    throw cannot("write", output, error)
+    throw error instanceof CliError ? error : cannot("write", output, error)
   }
   const failedWrites: unknown[] = []
+  let produced = false
   try {
     produce((chunk) => {
       try {
-        writeSync(handle.fd, chunk)
+        writeFileSync(handle.fd, chunk)
       } catch (error) {
         failedWrites.push(error)
         throw error
       }
     })
-  } catch (error) {
-    await handle.close().catch(() => undefined)
-    if (failedWrites.length > 0) throw cannot("write", output, failedWrites[0])
-    await rm(output.path, { force: true }).catch(() => undefined)
-    throw error
-  }
-  try {
+    produced = true
     await handle.close()
+    await rename(staging, output.path)
   } catch (error) {
-    throw cannot("write", output, error)
+    if (!produced) await handle.close().catch(() => undefined)
+    await rm(staging, { force: true }).catch(() => undefined)
+    if (failedWrites.length > 0) throw cannot("write", output, failedWrites[0])
+    throw produced ? cannot("write", output, error) : error
   }
 }
 

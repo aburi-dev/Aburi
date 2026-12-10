@@ -3,6 +3,7 @@ import {
   reconstructCallEdgesFromIR,
   type SerializeOptions,
   serializeCanonical,
+  writeCanonical,
 } from "@aburi/core"
 import {
   DIFF_SCHEMA_URL,
@@ -296,6 +297,22 @@ function compareSymbolChange(a: SymbolChange, b: SymbolChange): number {
   )
 }
 
-export function writeCanonicalDiff(diff: DiffResult, options: SerializeOptions = {}): string {
-  return serializeCanonical(diff, options)
+/**
+ * The diff's canonical text: returned whole, or handed to `write` front to back in chunks, as
+ * `writeCanonical` hands them over, so a caller can write a diff it never holds as text.
+ */
+export function writeCanonicalDiff(diff: DiffResult, options?: SerializeOptions): string
+export function writeCanonicalDiff(
+  diff: DiffResult,
+  write: (chunk: string) => void,
+  options?: SerializeOptions,
+): void
+export function writeCanonicalDiff(
+  diff: DiffResult,
+  writeOrOptions: ((chunk: string) => void) | SerializeOptions = {},
+  options: SerializeOptions = {},
+): string | undefined {
+  if (typeof writeOrOptions !== "function") return serializeCanonical(diff, writeOrOptions)
+  writeCanonical(diff, writeOrOptions, options)
+  return undefined
 }

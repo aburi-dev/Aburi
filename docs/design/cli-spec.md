@@ -1692,8 +1692,8 @@ tree and writes its own IR, and the comparison starts once both exist — so thi
 work partitioning the parser pool does (§14.2, [`performance.md`](./performance.md) §4–§7), and the
 IRs the comparison reads are the ones the scans would write one after the other. The run then takes
 about as long as its slower scan rather than both, and holds two scans in memory at once. The two
-IRs are written unindented whatever `--compact` says, since only the run reads them back, and their
-text is a little over half as long that way.
+IRs are written unindented whatever `--compact` says, since only the run reads them back, from a
+directory it deletes.
 
 `--no-parallel-scans` runs the base and then the head, and stays the reference the concurrent run
 is held to; `--parallel-scans` runs them at once on any machine. With neither, they run at once

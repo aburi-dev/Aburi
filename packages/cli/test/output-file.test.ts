@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { readdir, readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
@@ -9,16 +9,20 @@ import { removeOutputFileOpeningWith, writeOutputFileInChunks } from "../src/out
 import { runCliIn } from "./run-cli"
 import { TYPESCRIPT, writeConfig, writeFileAt } from "./workspace"
 
-const refusing = vi.hoisted(() => ({ gitignores: 0, chunkWrites: 0 }))
+const refusing = vi.hoisted(() => ({
+  gitignores: 0,
+  chunkWrite: { after: Number.POSITIVE_INFINITY },
+}))
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>()
   return {
     ...actual,
-    writeSync: (...args: Parameters<typeof actual.writeSync>) => {
-      if (refusing.chunkWrites === 0) return actual.writeSync(...args)
-      refusing.chunkWrites -= 1
-      throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" })
+    writeFileSync: (...args: Parameters<typeof actual.writeFileSync>) => {
+      if (typeof args[0] === "number" && refusing.chunkWrite.after-- === 0) {
+        throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" })
+      }
+      return actual.writeFileSync(...args)
     },
   }
 })
@@ -90,30 +94,43 @@ describe("the default output directory, when its .gitignore cannot be written", 
 })
 
 describe("a file written in chunks", () => {
+  const EARLIER = "an earlier run's IR\n"
+  const directory = () => resolve(workspace.root, "out")
   const output = () => ({
     command: "scan" as const,
     artefact: "the IR",
-    path: resolve(workspace.root, "out", "aburi.ir.json"),
+    path: resolve(directory(), "aburi.ir.json"),
   })
+  const besideIt = async () =>
+    (await readdir(directory())).filter((name) => name !== "aburi.ir.json")
 
-  it("holds each chunk once it is handed over, and the whole once the producer returns", async () => {
+  it("writes each chunk as it is handed over, and puts the whole in place once the producer returns", async () => {
     const { path } = output()
-    const seen: string[] = []
+    await writeFileAt(workspace.root, "out/aburi.ir.json", EARLIER)
+    const seen: { beside: string; inPlace: string }[] = []
 
     await writeOutputFileInChunks(output(), (write) => {
       for (const chunk of ["{", '"a":', "1}"]) {
         write(chunk)
-        seen.push(readFileSync(path, "utf8"))
+        const [staging = ""] = readdirSync(directory()).filter((name) => name !== "aburi.ir.json")
+        seen.push({
+          beside: readFileSync(resolve(directory(), staging), "utf8"),
+          inPlace: readFileSync(path, "utf8"),
+        })
       }
     })
 
-    expect(seen).toEqual(["{", '{"a":', '{"a":1}'])
+    expect(seen).toEqual([
+      { beside: "{", inPlace: EARLIER },
+      { beside: '{"a":', inPlace: EARLIER },
+      { beside: '{"a":1}', inPlace: EARLIER },
+    ])
     expect(await readFile(path, "utf8")).toBe('{"a":1}')
+    expect(await besideIt()).toEqual([])
   })
 
-  it("removes what it wrote and throws what the producer threw", async () => {
-    const { path } = output()
-    await writeFileAt(workspace.root, "out/aburi.ir.json", "an earlier run's IR\n")
+  it("leaves the earlier file as it was, and nothing beside it, and throws what the producer threw", async () => {
+    await writeFileAt(workspace.root, "out/aburi.ir.json", EARLIER)
     const thrown = new Error("not representable")
 
     const error = await errorFrom(Error, () =>
@@ -124,19 +141,32 @@ describe("a file written in chunks", () => {
     )
 
     expect(error).toBe(thrown)
-    expect(await pathExists(path)).toBe(false)
+    expect(await readFile(output().path, "utf8")).toBe(EARLIER)
+    expect(await besideIt()).toEqual([])
   })
 
-  it("names the artefact and the path when a chunk cannot be written", async () => {
-    refusing.chunkWrites = 1
+  it.each([
+    ["first", 0],
+    ["second", 1],
+  ])(
+    "names the artefact and the path when the %s chunk cannot be written, and leaves the earlier file as it was",
+    async (_, after) => {
+      await writeFileAt(workspace.root, "out/aburi.ir.json", EARLIER)
+      refusing.chunkWrite.after = after
 
-    const error = await errorFrom(CliError, () =>
-      writeOutputFileInChunks(output(), (write) => write("{}")),
-    )
+      const error = await errorFrom(CliError, () =>
+        writeOutputFileInChunks(output(), (write) => {
+          write("{")
+          write("}")
+        }),
+      )
 
-    expect(error.message).toBe(
-      `aburi scan could not write the IR to ${output().path}: ENOSPC: no space left on device, write`,
-    )
-    expect(error.cause).toMatchObject({ code: "ENOSPC" })
-  })
+      expect(error.message).toBe(
+        `aburi scan could not write the IR to ${output().path}: ENOSPC: no space left on device, write`,
+      )
+      expect(error.cause).toMatchObject({ code: "ENOSPC" })
+      expect(await readFile(output().path, "utf8")).toBe(EARLIER)
+      expect(await besideIt()).toEqual([])
+    },
+  )
 })

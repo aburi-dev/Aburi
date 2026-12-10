@@ -286,3 +286,43 @@ describe("aburi diff with an --output-dir that cannot hold the outputs", () => {
     expect(await pathExists(under(DEFAULT_OUTPUT_DIRNAME))).toBe(false)
   })
 })
+
+describe("the JSON a command writes, when it cannot be written", () => {
+  it("is aburi scan's input error naming the IR when a directory stands where it would go", async () => {
+    await writeTypeScriptWorkspace(workspace.root, "write-fixture")
+    const inTheWay = under(DEFAULT_OUTPUT_DIRNAME, IR_JSON_FILENAME)
+    await mkdir(inTheWay, { recursive: true })
+
+    const { code, stderr } = await run("scan", "--format", "json")
+
+    expect(code).toBe(EXIT.INPUT_ERROR)
+    expect(stderr).toContain(`aburi scan could not write the IR to ${inTheWay}`)
+    expect(stderr).toContain("a directory stands where the file would go")
+    expect(stderr).toContain("--output-dir")
+  })
+
+  onPosixAsAUser(
+    "is aburi diff's runtime failure naming the diff JSON when the directory may not be written to",
+    async () => {
+      const locked = under("locked")
+      await mkdir(locked)
+      await chmod(locked, 0o500)
+
+      const { code, stderr } = await run(
+        "diff",
+        ...(await documents()),
+        "--format",
+        "json",
+        "--output-dir",
+        "locked",
+      ).finally(() => chmod(locked, 0o700))
+
+      expect(code).toBe(EXIT.RUNTIME)
+      expect(stderr).toContain(
+        `aburi diff could not write the diff JSON to ${resolve(locked, DIFF_JSON_FILENAME)}`,
+      )
+      expect(stderr).toContain("EACCES")
+      expect(stderr).not.toContain("Failed to serialize")
+    },
+  )
+})
