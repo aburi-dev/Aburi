@@ -8,7 +8,13 @@ import { syntaxFingerprint } from "./syntax"
 
 export { apiFingerprint } from "./api"
 export { FP_HEX_LENGTH, hashCanonicalObject, hashRawString, ZERO_FINGERPRINT } from "./hash"
-export { logicFingerprint, logicNamesNothing, logicShapeFingerprint } from "./logic"
+export {
+  canonicalLogicRule,
+  type LogicRule,
+  logicFingerprint,
+  logicNamesNothing,
+  logicShapeFingerprint,
+} from "./logic"
 export { normalizeShape, shapeFingerprint } from "./shape"
 export { lastQnameSegment } from "./short-name"
 export { normalizeFingerprintString } from "./string"

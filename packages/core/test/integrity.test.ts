@@ -34,6 +34,7 @@ const DROPPED_INTERFACE = {
 } as const
 const INVOICE_SHAPE = [{ name: "id", text: "id: string" }]
 const INVOICE_HASHED = { ...zeroFp(), shape: shapeFingerprint(INVOICE_SHAPE) }
+const SHELTER_FIELDS = [{ name: "cats", text: "private cats: string[] = []" }]
 
 function irWith(build: (ir: IR) => void): IR {
   const ir = makeIR()
@@ -110,6 +111,12 @@ describe("checkIRIntegrity", () => {
             shapeFingerprint,
           ),
         ]
+      },
+    ],
+    [
+      "a kept class with the data members it declares",
+      (ir) => {
+        ir.symbols = [makeSymbol("ts:src/a.ts#Shelter", { kind: "class", fields: SHELTER_FIELDS })]
       },
     ],
   ])("accepts %s", (_what, build) => {
@@ -201,6 +208,27 @@ describe("checkIRIntegrity", () => {
       24,
       (ir) => {
         ir.symbols = [makeSymbol("ts:src/a.ts#Invoice", { ...DROPPED_INTERFACE, ...overrides })]
+      },
+    ]),
+    ...(
+      [
+        ["data members on a Symbol that is no class", { fields: SHELTER_FIELDS }],
+        [
+          "data members on a dropped class",
+          {
+            kind: "class",
+            dropped: true,
+            dropReason: "class (data model)",
+            fields: SHELTER_FIELDS,
+          },
+        ],
+        ["an empty list of data members", { kind: "class", fields: [] }],
+      ] satisfies [string, SymbolOverrides][]
+    ).map(([what, overrides]): [string, number, (ir: IR) => void] => [
+      what,
+      25,
+      (ir) => {
+        ir.symbols = [makeSymbol("ts:src/a.ts#Shelter", overrides)]
       },
     ]),
     ...(["inTestFile", "inGeneratedFile"] as const).map(
@@ -496,6 +524,13 @@ describe("checkIRIntegrity — Unicode normalization", () => {
         ]
       },
     ],
+    ...(["name", "text"] as const).map((key): [string, (ir: IR) => void] => [
+      `symbols[].fields[].${key}`,
+      (ir) => {
+        const field = { name: "cats", text: "cats = []", [key]: decomposed }
+        ir.symbols = [makeSymbol("ts:src/a.ts#Shelter", { kind: "class", fields: [field] })]
+      },
+    ]),
     [
       "symbols[].middleware[]",
       (ir) => {

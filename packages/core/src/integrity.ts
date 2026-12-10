@@ -77,6 +77,7 @@ export function checkIRIntegrity(document: unknown): IntegrityViolation[] {
   checkDeclinedCallsStayCalls(ir, violations)
   checkFileMarksAgree(ir, violations)
   checkShapeBesideItsHash(ir, violations)
+  checkFieldsOnKeptClasses(ir, violations)
 
   return violations
 }
@@ -200,6 +201,10 @@ function checkUnicodeNormalization(ir: IR, out: IntegrityViolation[]): void {
     for (const [index, member] of (symbol.shape ?? []).entries()) {
       reportUnnormalized(member.name, symbol.id, `shape[${index}].name`, out)
       reportUnnormalized(member.text, symbol.id, `shape[${index}].text`, out)
+    }
+    for (const [index, member] of (symbol.fields ?? []).entries()) {
+      reportUnnormalized(member.name, symbol.id, `fields[${index}].name`, out)
+      reportUnnormalized(member.text, symbol.id, `fields[${index}].text`, out)
     }
   }
   for (const dep of ir.dependencies) {
@@ -333,6 +338,21 @@ function checkShapeBesideItsHash(ir: IR, out: IntegrityViolation[]): void {
           "fingerprint.shape is not the hash of shape; the diff would tell a change from the one and name it from the other",
       })
     }
+  }
+}
+
+function checkFieldsOnKeptClasses(ir: IR, out: IntegrityViolation[]): void {
+  for (const symbol of ir.symbols) {
+    if (symbol.fields === undefined) continue
+    const fault =
+      symbol.kind !== "class"
+        ? `a ${symbol.kind} carries fields; only a class declares data members`
+        : symbol.dropped
+          ? "a dropped class carries fields; its members are its shape"
+          : symbol.fields.length === 0
+            ? "fields is empty; a class that declares no data member carries none"
+            : null
+    if (fault !== null) out.push({ invariant: 25, subject: symbol.id, message: fault })
   }
 }
 

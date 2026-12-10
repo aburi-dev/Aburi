@@ -1,5 +1,6 @@
 import type {
   Symbol as IRSymbol,
+  LogicRename,
   NotComparedFile,
   SymbolDroppedToggled,
   SymbolMoved,
@@ -13,7 +14,7 @@ import { renderDeltaBody } from "./delta"
 import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./diff-block"
 import { type ImpactOf, impactLines, type TypeImpactOf, typeImpactLines } from "./impact"
 import type { Locator } from "./locations"
-import type { ChangedEntry } from "./partition"
+import type { ChangedEntry, RenamedOnlyEntry } from "./partition"
 
 /**
  * What an entry reads beyond its own Symbols: the callees' changes, the head's callers, and how
@@ -240,4 +241,26 @@ export function renderSyntaxOnly(items: readonly ChangedEntry[], locate: Locator
   return items.map(
     (entry) => `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")})`,
   )
+}
+
+export function renderRenamedOnly(items: readonly RenamedOnlyEntry[], locate: Locator): string[] {
+  return items.map(
+    (entry) =>
+      `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")}): ${renamesText(entry.delta.logicRenames)}`,
+  )
+}
+
+const RENAMED_KIND_WORDS: Readonly<Record<LogicRename["kind"], string>> = {
+  symbol: "",
+  field: "field ",
+  parameter: "parameter ",
+}
+
+function renamesText(renames: readonly LogicRename[]): string {
+  return renames
+    .map(
+      (rename) =>
+        `${RENAMED_KIND_WORDS[rename.kind]}${inlineCode(rename.from)} → ${inlineCode(rename.to)}`,
+    )
+    .join(", ")
 }

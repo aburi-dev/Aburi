@@ -80,6 +80,9 @@ an empty clause (`added,`, `added,,removed`).
 - Delta axes: `api-changed`, `logic-changed`, `syntax-changed`, `shape-changed`, `confidence-changed`.
   `shape-changed` counts the interfaces, type aliases and classes of fields whose members changed,
   an interface merged into a namespace or a class included, which `changed` counts as well.
+  `logic-changed` leaves out a logic change a rename alone accounts for (a class field, a Symbol
+  the diff paired under its new name, a parameter), which `logic-changed:renamed` counts. A
+  `logic-changed` clause with no `logic-changed:renamed` beside it names those on stderr.
 
 Examples: `--fail-on removed`, `--fail-on changed:>5`, `--fail-on dropped-toggled:to-dropped:>10`.
 
