@@ -2,6 +2,7 @@ import {
   type DiffResult,
   type IR,
   type Symbol as IRSymbol,
+  logicChangedOnlyByRenames,
   representativeSymbol,
   type SymbolChange,
   type SymbolId,
@@ -24,6 +25,7 @@ export type FailOnStatusToken =
 export type FailOnDeltaAxis =
   | "api-changed"
   | "logic-changed"
+  | "logic-changed:renamed"
   | "syntax-changed"
   | "shape-changed"
   | "confidence-changed"
@@ -76,6 +78,7 @@ const STATUS_TOKENS: ReadonlySet<FailOnStatusToken> = new Set([
 const DELTA_TOKENS: ReadonlySet<FailOnDeltaAxis> = new Set([
   "api-changed",
   "logic-changed",
+  "logic-changed:renamed",
   "syntax-changed",
   "shape-changed",
   "confidence-changed",
@@ -230,7 +233,9 @@ function counts(token: FailOnToken, change: SymbolChange): boolean {
     case "api-changed":
       return deltaMoved(change, "apiChanged")
     case "logic-changed":
-      return deltaMoved(change, "logicChanged")
+      return deltaMoved(change, "logicChanged") && !logicOnlyRenamed(change)
+    case "logic-changed:renamed":
+      return deltaMoved(change, "logicChanged") && logicOnlyRenamed(change)
     case "syntax-changed":
       return deltaMoved(change, "syntaxChanged")
     case "shape-changed":
@@ -252,6 +257,10 @@ function deltaMoved(
   )
 }
 
+function logicOnlyRenamed(change: SymbolChange): boolean {
+  return "delta" in change && logicChangedOnlyByRenames(change.delta)
+}
+
 export function uncountedDuplicates(
   clauses: readonly FailOnClause[],
   diff: DiffResult,
@@ -260,6 +269,16 @@ export function uncountedDuplicates(
   const tokens = new Set(clauses.map((clause) => clause.token))
   if (!tokens.has("removed") || tokens.has("removed:duplicate")) return []
   return countedIds("removed:duplicate", diff, scope)
+}
+
+export function uncountedRenames(
+  clauses: readonly FailOnClause[],
+  diff: DiffResult,
+  scope: ChangeScope = EVERY_CHANGE,
+): SymbolId[] {
+  const tokens = new Set(clauses.map((clause) => clause.token))
+  if (!tokens.has("logic-changed") || tokens.has("logic-changed:renamed")) return []
+  return countedIds("logic-changed:renamed", diff, scope)
 }
 
 function countedIds(token: FailOnToken, diff: DiffResult, scope: ChangeScope): SymbolId[] {

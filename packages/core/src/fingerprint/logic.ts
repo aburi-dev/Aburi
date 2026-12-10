@@ -3,16 +3,19 @@ import { compareBy } from "../order"
 import { hashCanonicalObject } from "./hash"
 import { normalizeFingerprintString } from "./string"
 
+/** A rule as the logic fingerprint hashes it: each field here is read, none other is. */
+export interface LogicRule {
+  condition: string | null
+  expr: string | null
+  loopKind: "for" | "while" | "do" | null
+  type: string
+  what: string | null
+}
+
 interface LogicInput {
   effects: Array<{ target: string }>
   middleware?: string[]
-  rules: Array<{
-    condition: string | null
-    expr: string | null
-    loopKind: "for" | "while" | "do" | null
-    type: string
-    what: string | null
-  }>
+  rules: LogicRule[]
 }
 
 export function logicFingerprint(symbol: IRSymbol): string {
@@ -23,7 +26,7 @@ export function logicFingerprint(symbol: IRSymbol): string {
 const SHAPE_ONLY_RULE_FIELDS: ReadonlySet<string> = new Set([
   "type",
   "loopKind",
-] satisfies (keyof LogicInput["rules"][number])[])
+] satisfies (keyof LogicRule)[])
 
 const SHARED_TEXT_RULE_TYPES: ReadonlySet<string> = new Set(["value", "loop", "branch"])
 
@@ -70,13 +73,17 @@ function buildLogicInput(symbol: IRSymbol): LogicInput {
 
 function canonicalizeRules(rules: readonly Rule[]): LogicInput["rules"] {
   // Never re-sorted: a guard before a throw is not a throw before a guard.
-  return rules.map((r) => ({
+  return rules.map(canonicalLogicRule)
+}
+
+export function canonicalLogicRule(r: Rule): LogicRule {
+  return {
     condition: r.condition !== null ? normalizeFingerprintString(r.condition) : null,
     expr: r.expr !== null ? normalizeFingerprintString(r.expr) : null,
     loopKind: r.loopKind ?? null,
     type: r.type,
     what: r.what !== null ? normalizeFingerprintString(r.what) : null,
-  }))
+  }
 }
 
 function canonicalizeEffects(effects: readonly Effect[]): LogicInput["effects"] {

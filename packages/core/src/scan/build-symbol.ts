@@ -3,6 +3,7 @@ import type {
   ComponentId,
   Confidence,
   Effect,
+  FieldMember,
   Symbol as IRSymbol,
   LangManifest,
   LanguageId,
@@ -13,7 +14,9 @@ import type {
 } from "@aburi/types"
 import { CoreError } from "../errors"
 import { computeSymbolFingerprint, normalizeShape, ZERO_FINGERPRINT } from "../fingerprint"
+import { normalizeFingerprintString } from "../fingerprint/string"
 import { makeLanguageId } from "../id"
+import { compareShapeMembers } from "../order"
 import { normalizeRuleStrings } from "../rule-text"
 
 export function assertIdLanguage(id: string, minter: LangManifest): void {
@@ -105,9 +108,31 @@ export function buildKeptSymbol(input: BuildKeptSymbolInput): IRSymbol {
     dropReason: null,
   }
   if (input.shape !== null) base.shape = normalizeShape(input.shape)
+  const fields = input.candidate.kind === "class" ? declaredFields(input.candidate.fields) : []
+  if (fields.length > 0) base.fields = fields
   base.fingerprint = computeSymbolFingerprint({
     symbol: base,
     normalizedAstString: input.normalizedAstString,
   })
   return base
+}
+
+// A plugin outside the tree may write anything here; an entry that is not a string name beside a
+// string text is left out, which only loses the evidence a rename of that member would need.
+function declaredFields(written: unknown): FieldMember[] {
+  if (!Array.isArray(written)) return []
+  const fields: FieldMember[] = []
+  for (const member of written as unknown[]) {
+    if (typeof member !== "object" || member === null) continue
+    const { name, text, static: isStatic } = member as Record<string, unknown>
+    if (typeof name !== "string" || typeof text !== "string") continue
+    const field: FieldMember = {
+      name: normalizeFingerprintString(name),
+      text: normalizeFingerprintString(text),
+    }
+    if (field.name.length === 0 || field.text.length === 0) continue
+    if (isStatic === true) field.static = true
+    fields.push(field)
+  }
+  return fields.sort(compareShapeMembers)
 }
