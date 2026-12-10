@@ -49,6 +49,10 @@ export function renderTestFiles(
       indexConfidence(stayed(buckets.confidenceOnly), locate),
     ],
     [
+      ["rename-only change", "rename-only changes"],
+      indexChanged(stayed(buckets.renamedOnly), locate),
+    ],
+    [
       ["syntax-only change", "syntax-only changes"],
       indexChanged(stayed(buckets.syntaxOnly), locate),
     ],

@@ -22,6 +22,7 @@ The JSON Schema at `schema/aburi.ir.v1.json` is the single source of truth; this
   - `stats.skippedFiles[]`: ascending by `path`
   - `stats.declinedCalls[]`: by (`symbolId`, `line`, `target`, `plugin`), with `line` compared as a number
   - `shape[]` within a Symbol: lexicographic by (`name`, `text`) (§5.10)
+  - `fields[]` within a Symbol: lexicographic by (`name`, `text`) (§5.11)
   - `decorators[]` / `rules[]` / `effects[]` / `calls[]` within a Symbol: ascending by `line` (source order within the same line). Propagated effects are one exception and sit in their own segment, ordered by (`id`, `target`) - see section 9.4. The calls a framework plugin adds are the other: on a line the Symbol's own calls share, they come after them, since a call records no column to place them by (section 10)
 
 Every string ordering above is by **UTF-16 code unit**, not by locale and not "alphabetical". Within the Basic Multilingual Plane that coincides with codepoint order; astral-plane strings differ, but the serializer, the integrity checker and every consumer using the default `<` / `>` operators or `Array.prototype.sort` all agree on it, which is what matters.
@@ -71,6 +72,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Symbol.middleware` | no | B | omitted when the Symbol names no middleware; never `[]` (§5.8) |
 | `Symbol.shape` | no | B | present iff its language plugin described a declaration of the Symbol as a data shape: a dropped data model, or a kept Symbol an interface is merged into; `[]` for a declaration of no members, which is a shape the plugin read (§5.10) |
 | `Fingerprint.shape` | no | B | present iff `Symbol.shape` is (§13) |
+| `Symbol.fields` | no | B | present iff the Symbol is a kept class that declares a data member; never `[]` (§5.11) |
 | `Decorator.qualifier` | no | B | omitted when the decorator was written as a bare name; never `""` (§6) |
 | `Signature.inferredThrows` | no | B | omitted when nothing was inferred; never `[]` (§7) |
 | `Signature.inputs[].optional` | no | B | present iff `true`: a caller may omit the argument (schema-enforced by `const: true`, which refuses `false`, §7) |
@@ -100,7 +102,7 @@ Most of the table is convention that the schema cannot express, and the rows mar
 
 The rule is load-bearing rather than tidy, for two reasons.
 
-**Ordering.** Eight of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, the propagated segment of `effects[]` by (`id`, `target`) per §9.4, and `shape[]` by (`name`, `text`) per §5.10. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
+**Ordering.** Nine of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, the propagated segment of `effects[]` by (`id`, `target`) per §9.4, `shape[]` by (`name`, `text`) per §5.10, and `fields[]` the same way per §5.11. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
 
 **Identity.** Two spellings of one value are two entries: two Symbol ids for one construct, two effect targets for one table, a rename degraded into a delete plus an add. Which spelling a string arrives in is decided by how the text was created — an archive, an HFS+ volume, a `git` checkout of a name someone typed on a Mac — and it survives copying to any platform, so one source tree can hand back both.
 
@@ -113,7 +115,7 @@ Normalization therefore happens **where a string enters the process**, not where
 | `toRelativePosix` (workspace detection) | the separator conversion and NFC of a found package directory, before `toDocumentPath` mints it as a `components[].roots` / `workspace.managers[].roots` entry |
 | `resolveComponents` (CLI config load) | `components[].roots` when they come from `aburi.json` rather than from detection |
 | `normalizePackagePath` (component detection) | `components[].publicApi` |
-| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target`, `stats.declinedCalls[].target` or `stats.effectClassifyFailures[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]`, and the `name` and `text` of each member a language plugin describes as `symbols[].shape[]` |
+| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target`, `stats.declinedCalls[].target` or `stats.effectClassifyFailures[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]`, and the `name` and `text` of each member a language plugin describes as `symbols[].shape[]` or declares as `symbols[].fields[]` |
 | `buildDropCFilter` | the `suppress` / `keep` / `dropCallees` prefixes those call targets are matched against |
 
 Normalization is all these entry points do to a path. None of them converts a native path into a POSIX one, because the conversion is not decidable from the string: `\` is a separator on Windows and an ordinary filename character on POSIX, so a rewrite applied to every path silently renames any file whose name holds one. A caller that knows it holds a native path converts it — `toRelativePosix` does, on the platform separator, which is a separator exactly where a filename cannot hold one — and everything else hands over a path that is already POSIX and is validated as it stands.
@@ -330,6 +332,7 @@ The core entity of the review unit.
   "dropped": false,                           // required
   "dropReason": null,                         // required, non-null when dropped=true
   "shape": [ /* ShapeMember[] */ ],           // Class B (§1.1) — present where a declaration of the Symbol is a data shape, §5.10
+  "fields": [ /* FieldMember[] */ ],          // Class B (§1.1) — present on a kept class that declares a data member, §5.11
   "inTestFile": true                          // Class B (§1.1) — present only on a Symbol of test code, §5.7
 }
 ```
@@ -452,6 +455,25 @@ The drop exists because a data model has no logic for a reviewer to read, and th
 An interface merged with a namespace or with a class of behaviour is one entity with it, and the entity is kept, led by the declaration that is not the interface ([`lang-plugin.md`](./lang-plugin.md) §4.3.1). Its members are still a contract — `interface Invoice` beside `namespace Invoice { export function empty(): Invoice … }` is how a companion object is written — so the kept Symbol carries them as its `shape` beside its other three fingerprints, which the interface's text reaches only through `syntax`. Matching reads the shape no more for a kept Symbol than for a dropped one.
 
 It is **Class B** per §1.1: present iff the plugin described a declaration of the Symbol, and `[]` for an `interface I {}`, which is a shape with no members. A Symbol the plugin did not describe — a re-export, an empty function, a function, a namespace or a class with no interface merged into it — carries neither `shape` nor `fingerprint.shape` (§14 #24). A Document written before the field existed carries none on any Symbol.
+
+### 5.11 `fields`
+
+The data members a kept class declares, as its language plugin describes them ([`lang-plugin.md`](./lang-plugin.md) §4.6b):
+
+```jsonc
+"fields": [
+  { "name": "#count", "text": "#count = 0" },
+  { "name": "limit", "text": "static readonly limit: number = 10", "static": true },
+  { "name": "owner", "text": "private readonly owner: string" },
+  { "name": "storedCats", "text": "private storedCats: string[] = []" }
+]
+```
+
+Each is a property, an auto-accessor or a constructor parameter property the class declares by name. `name` is the member as a read of it off `this` spells it, a private name with its `#`; `text` is the declaration as the class writes it, its decorators, modifiers, type and initializer included, in the plugin's canonical spelling. A member that holds a function is a Symbol of its own (§3.2) and is not listed, nor is one with a computed name, which no read off `this` spells. `static: true` marks a member of the class itself, the one its static members read off `this`; an instance member omits the key. Both strings are non-empty, hold no run of whitespace and no whitespace at either end, and are in NFC; the entries are sorted by (`name`, `text`) by UTF-16 code unit (§1).
+
+A data member is no Symbol, so the matcher never pairs one, and renaming a field moves the `logic` of every member that reads it. The diff reads `fields` as the evidence that a field was renamed: a declaration under the old name in the base alone and one under the new name in the head alone, alike but for the name ([`diff-algorithm.md`](./diff-algorithm.md) §5.8). Without it, a member that starts reading `this.replica` where it read `this.primary` cannot be told from a rename of `primary`. No fingerprint reads `fields`, so a Symbol hashes the same with the key as without it.
+
+It is **Class B** per §1.1: present on a kept class that declares at least one such member, and omitted, never `[]`, on any other class and on every Symbol that is not a class (§14 #25). A dropped class carries its members as its `shape` instead (§5.10). A Document written before the field existed carries none on any Symbol, and the diff finds no field renamed in it.
 
 ## 6. Decorator
 
@@ -755,6 +777,7 @@ Guaranteed by Aburi internals. Item 20 restates the schema's own structural requ
 22. Every `stats.declinedCalls[]` entry names a kept Symbol in `symbols[]` whose `calls[]` holds a call with the entry's `target` and `line`. A decline is recorded only for a call no plugin classified, so the call is still in `calls[]`. An entry naming an `effects[]` entry, a dropped Symbol or no Symbol at all describes a call the Document does not contain
 23. The Symbols that share a `source.file` agree on `inTestFile` (§5.7), and on `inGeneratedFile` (§5.9): either every one of them carries the mark or none does. Both marks describe the file, and a reader files each Symbol's changes by them, so a file half marked would be reported in two places at once and counted in neither correctly
 24. A Symbol carries `shape` exactly when its `fingerprint` carries `shape`, and `fingerprint.shape` is the hash of `shape` ([`fingerprint.md`](./fingerprint.md) §6.1). The diff tells whether the members changed from the hash and which did from the members (§5.10), so a hash without its members gives it a change it cannot name, members without their hash a change it cannot see, and a hash over other members a change it names wrongly or one it misses. Of the four fingerprints this is the one a reader can recompute from the Document alone. The members' order is #11's, their spelling #19's
+25. Only a kept class carries `fields`, and never an empty list (§5.11). The diff reads a class's `fields` as what it declares ([`diff-algorithm.md`](./diff-algorithm.md) §5.8), so a list on any other Symbol declares members of something that has none, and an empty one says a class declares nothing where a writer that found nothing omits the key. The members' order is #11's, their spelling #19's
 
 An invariant violation is a **fatal error**, not a warning.
 

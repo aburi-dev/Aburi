@@ -18,6 +18,7 @@ import {
   renderMoved,
   renderNotCompared,
   renderRemoved,
+  renderRenamedOnly,
   renderSyntaxOnly,
   renderTypeChangeList,
   renderUnknown,
@@ -229,6 +230,11 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       counted(buckets.droppedToggled.length, "entry", "entries"),
     ),
     entries.confidence,
+    foldedSection(
+      "## 🏷 Rename-only changes",
+      renderRenamedOnly(buckets.renamedOnly, locate),
+      `${counted(buckets.renamedOnly.length, "symbol", "symbols")} (logic changed only by a rename)`,
+    ),
     foldedSection(
       "## 🎨 Syntax-only changes",
       renderSyntaxOnly(buckets.syntaxOnly, locate),

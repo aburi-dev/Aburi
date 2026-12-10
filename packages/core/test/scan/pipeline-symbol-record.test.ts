@@ -9,6 +9,8 @@ import {
   stubEffectsPlugin,
 } from "../fixtures/plugins"
 
+const SHELTER_FIELDS = [{ name: "cats", text: "cats = []" }]
+
 const emitting = stubEffectsPlugin("effects-loud", (call) => ({
   effectId: "event.publish",
   confidence: "high",
@@ -231,6 +233,51 @@ describe("runFilePipeline — the Symbol record", () => {
       syntax: expect.not.stringMatching(ZERO_FINGERPRINT),
       shape: shapeFingerprint(shape),
     })
+  })
+
+  it("records a kept class's data members normalized and sorted, beside fingerprints that do not read them", async () => {
+    const declared = (fields: unknown) =>
+      extractOneSymbol({
+        candidate: stubCandidate("Shelter", { kind: "class", fields: fields as never }),
+      })
+    const { symbols } = await declared([
+      { name: "total", text: "static   total:\n number = 0", static: true },
+      { name: "caf\u0065\u0301", text: "caf\u0065\u0301 = 1" },
+      { name: "blank", text: "   " },
+      { name: "", text: "x = 1" },
+      { name: "count", text: 7 },
+      { name: "kind", text: "kind = 1", static: "yes" },
+      "owner",
+    ])
+    const { symbols: without } = await declared(undefined)
+
+    expect(symbols[0]?.fields).toEqual([
+      { name: "caf\u00e9", text: "caf\u00e9 = 1" },
+      { name: "kind", text: "kind = 1" },
+      { name: "total", text: "static total: number = 0", static: true },
+    ])
+    expect(symbols[0]?.fingerprint).toEqual(without[0]?.fingerprint)
+  })
+
+  it.each<[string, OneSymbolFile]>([
+    [
+      "a kept Symbol that is no class",
+      { candidate: stubCandidate("Fn", { fields: SHELTER_FIELDS }) },
+    ],
+    [
+      "a dropped class",
+      {
+        candidate: stubCandidate("Shelter", { kind: "class", fields: SHELTER_FIELDS }),
+        language: { symbolDropHint: () => ({ reason: "class (data model)", category: "B" }) },
+      },
+    ],
+    [
+      "a class that declares no data member",
+      { candidate: stubCandidate("Shelter", { kind: "class", fields: [] }) },
+    ],
+  ])("records no data members for %s", async (_, file) => {
+    const { symbols } = await extractOneSymbol(file)
+    expect(symbols[0]).not.toHaveProperty("fields")
   })
 
   it.each<[string, unknown, string]>([

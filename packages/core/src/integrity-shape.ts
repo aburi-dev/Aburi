@@ -94,6 +94,8 @@ const FINGERPRINT: RecordSpec = { api: str, logic: str, syntax: str, shape: opti
 
 const SHAPE_MEMBER: RecordSpec = { name: str, text: str }
 
+const FIELD_MEMBER: RecordSpec = { name: str, text: str, static: optional(bool) }
+
 const SIGNATURE: RecordSpec = {
   inputs: recordArray({
     name: str,
@@ -133,6 +135,7 @@ const SYMBOL: RecordSpec = {
   dropped: bool,
   dropReason: nullable(str),
   shape: optional(recordArray(SHAPE_MEMBER)),
+  fields: optional(recordArray(FIELD_MEMBER)),
   inTestFile: optional(bool),
   inGeneratedFile: optional(bool),
 }
