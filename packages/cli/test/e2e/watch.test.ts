@@ -6,10 +6,14 @@ import { afterEach, describe, expect, it } from "vitest"
 import { CLI_BIN, useBuiltBin } from "./bin"
 
 let root = ""
-let child: ChildProcess | null = null
+let child: { readonly process: ChildProcess; readonly exited: Promise<unknown> } | null = null
 
 afterEach(async () => {
-  child?.kill("SIGKILL")
+  if (child !== null) {
+    child.process.kill("SIGKILL")
+    // Windows refuses to remove a directory a live process still works in.
+    await child.exited
+  }
   child = null
   if (root !== "") await rm(root, { recursive: true, force: true })
   root = ""
@@ -37,7 +41,6 @@ describe("aburi watch", () => {
       env: { ...process.env, CI: "true" },
       stdio: ["ignore", "pipe", "pipe"],
     })
-    child = running
     const read = { stdout: "", stderr: "" }
     for (const name of ["stdout", "stderr"] as const) {
       running[name].setEncoding("utf8")
@@ -48,6 +51,7 @@ describe("aburi watch", () => {
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) =>
       running.on("exit", (code, signal) => done({ code, signal })),
     )
+    child = { process: running, exited }
     const lines = () => read.stdout.split("\n").filter((line) => line !== "")
     const waiting = (count: number) => () =>
       `${count} stdout lines; stdout so far:\n${read.stdout}\nstderr so far:\n${read.stderr}`

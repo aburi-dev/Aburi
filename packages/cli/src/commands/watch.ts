@@ -87,7 +87,7 @@ export async function runWatch(options: WatchOptions): Promise<void> {
   const root = await canonicalPath(await resolveWorkspaceRoot(cwd))
   const changes = new ChangeBatches(options.delayMs ?? DEFAULT_WATCH_DELAY_MS, options.signal)
   let shape = (await readShape(cwd, root, options)) ?? (await defaultShape(cwd, root, options))
-  let watcher = await openWatcher(shape, changes)
+  let watchers = await openWatchers(shape, changes)
   const generator = await readGeneratorInfo()
   let previous: IR | null = null
   try {
@@ -98,8 +98,8 @@ export async function runWatch(options: WatchOptions): Promise<void> {
       if (options.diff === true && scanned !== null) previous = scanned
       const next = (await readShape(cwd, root, options)) ?? shape
       if (!sameShape(next, shape)) {
-        const replaced = watcher
-        watcher = await openWatcher(next, changes)
+        const replaced = watchers
+        watchers = await openWatchers(next, changes)
         shape = next
         await replaced.close()
       }
@@ -114,7 +114,7 @@ export async function runWatch(options: WatchOptions): Promise<void> {
     }
   } finally {
     changes.dispose()
-    await watcher.close()
+    await watchers.close()
   }
 
   async function scanOnce(): Promise<IR | null | "stopped"> {
@@ -253,44 +253,91 @@ function sameShape(a: WatchShape, b: WatchShape): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-async function openWatcher(shape: WatchShape, changes: ChangeBatches): Promise<FSWatcher> {
+interface Watchers {
+  close(): Promise<void>
+}
+
+async function openWatchers(shape: WatchShape, changes: ChangeBatches): Promise<Watchers> {
+  const opened = [await openRootWatcher(shape, changes)]
+  try {
+    if (shape.configOutside !== null) {
+      opened.push(await openConfigWatcher(shape.configOutside, changes))
+    }
+  } catch (error) {
+    await Promise.all(opened.map((watcher) => watcher.close()))
+    throw error
+  }
+  return {
+    close: async () => {
+      await Promise.all(opened.map((watcher) => watcher.close()))
+    },
+  }
+}
+
+async function openRootWatcher(shape: WatchShape, changes: ChangeBatches): Promise<FSWatcher> {
   const passesOver = workspaceFilter({
     workspaceRoot: shape.root,
     ignore: shape.ignore,
     respectGitignore: false,
   }).passesOver
-  const watcher = watch(
-    shape.configOutside === null ? [shape.root] : [shape.root, shape.configOutside],
-    {
-      ignoreInitial: true,
-      // The walk reads a link as itself, and nothing behind it.
-      followSymlinks: false,
-      // A directory the scan may not read fails the scan, which says so.
-      ignorePermissionErrors: true,
+  return ready(
+    watch(shape.root, {
+      ...WATCH_OPTIONS,
       ignored: (path) => {
-        if (path === shape.configOutside) return false
         if (isWritten(shape, path)) return true
         const inRoot = relativeTo(shape.root, path)
-        if (inRoot === null) {
-          // Above the root, or beside the config file: watched for what lies below alone.
-          return (
-            !within(path, shape.root) &&
-            (shape.configOutside === null || !within(path, shape.configOutside))
-          )
-        }
+        // Above the root: watched for what lies below alone.
+        if (inRoot === null) return !within(path, shape.root)
         return inRoot !== "" && passesOver(inRoot)
       },
-    },
+    }),
+    shape.root,
+    changes,
+    (path) => relativeTo(shape.root, path) !== null,
   )
+}
+
+/**
+ * The config file's directory, read alone: a file outside the root is no recursive root's, and a
+ * per-directory watch is the one every platform delivers a lone file's edits through.
+ */
+async function openConfigWatcher(configFile: string, changes: ChangeBatches): Promise<FSWatcher> {
+  const directory = dirname(configFile)
+  return ready(
+    watch(directory, {
+      ...WATCH_OPTIONS,
+      depth: 0,
+      ignored: (path) => path !== directory && path !== configFile,
+    }),
+    directory,
+    changes,
+    (path) => path === configFile,
+  )
+}
+
+const WATCH_OPTIONS = {
+  ignoreInitial: true,
+  // The walk reads a link as itself, and nothing behind it.
+  followSymlinks: false,
+  // A directory the scan may not read fails the scan, which says so.
+  ignorePermissionErrors: true,
+} as const
+
+async function ready(
+  watcher: FSWatcher,
+  watched: string,
+  changes: ChangeBatches,
+  reads: (path: string) => boolean,
+): Promise<FSWatcher> {
   // A directory's files report themselves, and a directory with none changes nothing a scan reads.
   watcher.on("all", (event, path) => {
     if (event === "addDir" || event === "unlinkDir") return
-    if (path === shape.configOutside || relativeTo(shape.root, path) !== null) changes.add(path)
+    if (reads(path)) changes.add(path)
   })
   watcher.on("error", (error) => {
     changes.fail(
       new CliError(
-        `aburi watch could not watch ${shape.root}: ${errorMessage(error)}`,
+        `aburi watch could not watch ${watched}: ${errorMessage(error)}`,
         "runtime-error",
         {
           cause: error,
