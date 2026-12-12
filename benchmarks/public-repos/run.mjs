@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { cpus, totalmem } from "node:os"
@@ -10,11 +9,14 @@ import {
   aburiCommit,
   aburiVersion,
   assertRunnable,
+  bench,
+  CAPTURED_OUTPUT_BYTES,
   cliEntry,
   git,
+  hashFile,
   pluginRef,
+  progressLine,
   REPO_ROOT,
-  run,
 } from "./checkout.mjs"
 import {
   authoredCalls,
@@ -32,10 +34,6 @@ import {
 import { physicalCores } from "./topology.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const CHILD = resolve(HERE, "bench-child.mjs")
-
-/** Enough of a failing run's output to read, taken from the head, where the first error is. */
-const CAPTURED_OUTPUT_BYTES = 4000
 
 async function ensureClone(repo, workDir) {
   const dir = resolve(workDir, repo.id)
@@ -48,23 +46,6 @@ async function ensureClone(repo, workDir) {
   await git(["checkout", "--force", "--detach", repo.head], dir)
   await git(["clean", "-xfd", "--exclude=.aburi", "--exclude=aburi.json"], dir)
   return dir
-}
-
-function bench(cli, dir, args, timeoutMs) {
-  return run(process.execPath, [CHILD, cli, ...args], { cwd: dir, timeoutMs }).then((result) => {
-    const marker = result.stdout.lastIndexOf("##BENCH##")
-    const measurement =
-      marker === -1
-        ? { wallMs: null, maxRssKb: null, exitCode: result.code, failure: "no measurement line" }
-        : JSON.parse(result.stdout.slice(marker + "##BENCH##".length).trim())
-    return { ...measurement, stdout: result.stdout, stderr: result.stderr, signal: result.signal }
-  })
-}
-
-async function hashFile(path) {
-  return createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex")
 }
 
 function readIrMetrics(ir, irBytes) {
@@ -98,7 +79,7 @@ function readIrMetrics(ir, irBytes) {
 
 async function initialise(cli, root, dir, configPath, label) {
   const init = await bench(cli, dir, ["init", "--force"], 300_000)
-  process.stderr.write(`  init${label} ${init.wallMs?.toFixed(0)} ms (exit ${init.exitCode})\n`)
+  process.stderr.write(`  ${progressLine(`init${label}`, init)}\n`)
   if (init.exitCode !== 0) return { init, detected: null }
   const config = JSON.parse(await readFile(resolve(dir, "aburi.json"), "utf8"))
   const detected = {
@@ -123,8 +104,7 @@ async function measureScan(build, dir, warm) {
     1_800_000,
   )
   process.stderr.write(
-    `  scan${build.label}${warm ? " (warmup)" : ""} ${measurement.wallMs?.toFixed(0)} ms · ` +
-      `${(measurement.maxRssKb / 1024).toFixed(0)} MiB (exit ${measurement.exitCode})\n`,
+    `  ${progressLine(`scan${build.label}${warm ? " (warmup)" : ""}`, measurement)}\n`,
   )
   build.stderr = measurement.stderr
   if (warm) return
@@ -140,10 +120,7 @@ async function measureDiff(build, dir, repo, outputDir, capture) {
     ["diff", `${repo.base}..${repo.head}`, "--output-dir", outputDir, "--config", build.config],
     1_800_000,
   )
-  process.stderr.write(
-    `  diff${build.label} ${measurement.wallMs?.toFixed(0)} ms · ` +
-      `${(measurement.maxRssKb / 1024).toFixed(0)} MiB (exit ${measurement.exitCode})\n`,
-  )
+  process.stderr.write(`  ${progressLine(`diff${build.label}`, measurement)}\n`)
   const diffPath = resolve(dir, outputDir, "diff.json")
   const reportPath = resolve(dir, outputDir, "diff.md")
   return {

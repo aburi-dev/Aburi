@@ -7,6 +7,7 @@ const COMPLETED_EXIT_CODES = new Set([0, 3])
 
 function runFault(measurement) {
   if (measurement.wallMs == null) return measurement.failure ?? "no measurement line"
+  if (measurement.exitCode === null) return measurement.failure ?? "ended by a signal"
   if (!COMPLETED_EXIT_CODES.has(measurement.exitCode)) return `exit ${measurement.exitCode}`
   return null
 }

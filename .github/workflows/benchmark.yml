@@ -7,6 +7,7 @@ on:
     paths:
       - "packages/**"
       - "benchmarks/public-repos/**"
+      - "benchmarks/perf-1k/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/benchmark.yml"
   workflow_dispatch:
@@ -205,3 +206,37 @@ jobs:
         run: |
           report="$(git status --porcelain benchmarks/public-repos/results | awk '$NF ~ /[0-9]\.md$/ { print $NF }' | sort | tail -1)"
           if [ -n "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+
+  # The jobs above hold wall time only to growth against another build; this one holds it to the
+  # threshold itself, on a workload whose shape is fixed, so a scan that was already over it, or crept
+  # past it a few percent at a time, fails here.
+  reference-corpus:
+    name: reference corpus thresholds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm turbo run build --filter='./packages/*'
+
+      - name: Scan the reference corpus
+        run: node benchmarks/perf-1k/run.mjs --work-dir "$RUNNER_TEMP/aburi-perf-1k" --fail-on-sla
+
+      - name: Show the report
+        if: ${{ !cancelled() }}
+        run: |
+          report="$RUNNER_TEMP/aburi-perf-1k/report.md"
+          if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi

@@ -58,6 +58,9 @@ Private packages:
   vitepress-plugin-llms writes beside each page (`/` gets `llms.txt`); its tests need no build.
 - `@aburi/benchmark-public-repos` (`benchmarks/public-repos/`) — measures `scan` and `diff` on pinned
   public repositories; run by hand or by `benchmark.yml`. Its report helpers have unit tests.
+- `@aburi/benchmark-perf-1k` (`benchmarks/perf-1k/`) — generates the 1,200-file reference corpus and
+  holds `scan` on it to the absolute wall-time and peak-RSS thresholds; `benchmark.yml` gates every
+  pull request that touches the packages on it. It reuses public-repos' measuring child and helpers.
 - `@aburi/changelog` — the changelog functions `.changeset/config.json` names, which write every
   CHANGELOG.md and so every GitHub release: each changeset as `@changesets/changelog-git` writes it,
   and the dependencies a release picked up in one line. Plain `.mjs` with no build, because
