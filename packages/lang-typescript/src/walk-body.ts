@@ -307,7 +307,7 @@ function visitReturnStatement(node: Node, walk: Walk): void {
   }
   if (isTrivialExpr(value)) return
   walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
-  visitChildren(value, walk)
+  visitNode(value, walk)
 }
 
 function visitConciseBody(body: Node, walk: Walk): void {

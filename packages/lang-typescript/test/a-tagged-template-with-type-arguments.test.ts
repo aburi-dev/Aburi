@@ -156,6 +156,7 @@ describe("a tagged template reads the same with type arguments as without", () =
           dynamic: c.dynamicReceiver === true,
           inAwait: c.inAwait,
           receiverCall: c.receiverCall?.target ?? null,
+          chainedCalls: c.chainedCalls ?? null,
           localHead: c.localHead === true,
           unboundHead: c.unboundHead === true,
         })),
@@ -178,6 +179,36 @@ describe("a tagged template reads the same with type arguments as without", () =
     [
       "the receiver of a call",
       (tag: string) => `export function f() {\n  return ${tag}.mapWith(Number)\n}\n`,
+    ],
+    [
+      "the receiver of a chain",
+      (tag: string) => `export function f() {\n  return ${tag}.mapWith(Number).as("n")\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain",
+      (tag: string) => `export async function f() {\n  return await ${tag}.mapWith(Number)\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain a const holds",
+      (tag: string) =>
+        `export async function f() {\n  const n = await ${tag}.mapWith(Number).as("n")\n  return n\n}\n`,
+    ],
+    [
+      "awaited in parentheses, with a call made on what it gives back",
+      (tag: string) => `export async function f() {\n  return (await ${tag}).at(0)\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain in parentheses, with a call made on what it gives back",
+      (tag: string) =>
+        `export async function f() {\n  return (await ${tag}.mapWith(Number)).at(0)\n}\n`,
+    ],
+    [
+      "awaited with a member read off it, in parentheses",
+      (tag: string) => `export async function f() {\n  return (await ${tag}.rows).at(0)\n}\n`,
+    ],
+    [
+      "the receiver of a chain in a concise arrow body",
+      (tag: string) => `export const f = (db: Db) => db.${tag}.mapWith(Number)\n`,
     ],
     [
       "the value of a name a call is made on",

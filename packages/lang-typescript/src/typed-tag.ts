@@ -13,7 +13,10 @@ export interface TypedTag {
   /** The `<` the type arguments open with. */
   readonly opening: Node
   readonly template: Node
-  /** Whether the call is awaited: the grammar puts an `await` written before the tag on the tag. */
+  /**
+   * Whether the call itself is awaited, with nothing written on its result: the grammar puts an
+   * `await` written before the tag on the tag.
+   */
   readonly awaited: boolean
   /** The concise arrow the grammar ended before the template, whose body TypeScript runs it in. */
   readonly arrow: Node | null
@@ -60,6 +63,8 @@ interface Readings {
   readonly arrowOnChain: ReadonlyMap<number, Node>
   /** By a concise arrow's id, the top of the chain its body runs to. */
   readonly chainTopOfArrow: ReadonlyMap<number, Node>
+  /** The ids of the nodes that end a chain written on a typed tag the grammar bound an `await` to. */
+  readonly awaitedChainTops: ReadonlySet<number>
 }
 
 const READINGS = new WeakMap<Tree, Readings>()
@@ -72,9 +77,11 @@ function readingsOf(tree: Tree): Readings {
   const splitSpans: Span[] = []
   const arrowOnChain = new Map<number, Node>()
   const chainTopOfArrow = new Map<number, Node>()
+  const awaitedChainTops = new Set<number>()
   for (const template of tree.rootNode.descendantsOfType("template_string")) {
     const typed = template === null ? null : readTypedTag(template)
     if (typed === null) continue
+    if (tagAwait(typed) !== null) awaitedChainTops.add(typedTagChainTop(typed).id)
     byTemplate.set(template.id, typed)
     const call = template.parent
     if (call !== null && calleeCalledWith(call, template) !== null) byCall.set(call.id, typed)
@@ -89,7 +96,14 @@ function readingsOf(tree: Tree): Readings {
       if (node.id === top.id) break
     }
   }
-  const readings = { byTemplate, byCall, splitSpans, arrowOnChain, chainTopOfArrow }
+  const readings = {
+    byTemplate,
+    byCall,
+    splitSpans,
+    arrowOnChain,
+    chainTopOfArrow,
+    awaitedChainTops,
+  }
   READINGS.set(tree, readings)
   return readings
 }
@@ -103,6 +117,14 @@ export function typedTagCalledBy(call: Node): TypedTag | null {
   return readingsOf(call.tree).byCall.get(call.id) ?? null
 }
 
+/**
+ * Whether TypeScript awaits `node`, the end of the chain written on a typed tag's result or that
+ * result itself, where the grammar bound the `await` written before the tag to the tag alone.
+ */
+export function isAwaitedTypedTagChain(node: Node): boolean {
+  return readingsOf(node.tree).awaitedChainTops.has(node.id)
+}
+
 function readTypedTag(template: Node): TypedTag | null {
   if (JAVASCRIPT_TREES.has(template.tree)) return null
   const opening = typeArgumentsOpening(template)
@@ -113,14 +135,24 @@ function readTypedTag(template: Node): TypedTag | null {
   const arrow = callee?.type === "arrow_function" ? callee : null
   const typed = { tag, opening, template, awaited: false, arrow }
   const awaitsCall = callee !== null && arrow === null && call?.parent?.type === "await_expression"
-  return { ...typed, awaited: tagAwait(typed) !== null || awaitsCall }
+  // An `await` the grammar bound to the tag waits on the chain written on the tag's result, if any.
+  const awaitsTag =
+    tagAwait(typed) !== null && typedTagChainTop(typed).equals(typedTagResult(typed))
+  return { ...typed, awaited: awaitsTag || awaitsCall }
+}
+
+/**
+ * The node that stands for the typed tag's result: the call the grammar made of its template, or
+ * the template.
+ */
+export function typedTagResult({ template }: TypedTag): Node {
+  const call = template.parent
+  return call !== null && calleeCalledWith(call, template) !== null ? call : template
 }
 
 /** The last node of the chain written on the typed tag's result, or what stands for the call. */
 export function typedTagChainTop(typed: TypedTag): Node {
-  const { template } = typed
-  const call = template.parent
-  let node = call !== null && calleeCalledWith(call, template) !== null ? call : template
+  let node = typedTagResult(typed)
   for (let parent = node.parent; parent !== null; node = parent, parent = parent.parent) {
     const field = CHAIN_FIELDS.get(parent.type)
     if (field === undefined || parent.childForFieldName(field)?.equals(node) !== true) break

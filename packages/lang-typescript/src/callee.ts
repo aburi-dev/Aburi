@@ -17,7 +17,13 @@ import {
   thisBindingAt,
   withoutNonNullAssertion,
 } from "./receiver-type"
-import { type TypedTag, typedTagCalledBy, typedTagOf } from "./typed-tag"
+import {
+  isAwaitedTypedTagChain,
+  type TypedTag,
+  typedTagCalledBy,
+  typedTagOf,
+  typedTagResult,
+} from "./typed-tag"
 
 /**
  * Where a walk records a call: a call, a `new`, and the template of a tagged template with type
@@ -48,6 +54,8 @@ interface CallParts {
   readonly inNew: boolean
   /** Where the call TypeScript reads begins. */
   readonly start: Node
+  /** What a chain written on the call's result is read from. */
+  readonly result: Node
 }
 
 function callParts(node: Node): CallParts | null {
@@ -73,8 +81,16 @@ function calledFunction(call: Node): Node | null {
   return typedTagCalledBy(call)?.tag ?? call.childForFieldName("function") ?? call.namedChild(0)
 }
 
-function typedTagParts({ tag, template, awaited }: TypedTag): CallParts {
-  return { callee: tag, argsNode: template, inAwait: awaited, inNew: false, start: tag }
+function typedTagParts(typed: TypedTag): CallParts {
+  const { tag, template, awaited } = typed
+  return {
+    callee: tag,
+    argsNode: template,
+    inAwait: awaited,
+    inNew: false,
+    start: tag,
+    result: typedTagResult(typed),
+  }
 }
 
 function writtenParts(node: Node, calleeField: string): CallParts | null {
@@ -83,9 +99,10 @@ function writtenParts(node: Node, calleeField: string): CallParts | null {
   return {
     callee,
     argsNode: node.childForFieldName("arguments") ?? findChild(node, "arguments"),
-    inAwait: node.parent?.type === "await_expression",
+    inAwait: node.parent?.type === "await_expression" || isAwaitedTypedTagChain(node),
     inNew: node.type === "new_expression",
     start: node,
+    result: node,
   }
 }
 
@@ -117,7 +134,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...(receiverCall === null ? {} : { receiverCall }),
-    ...chainedCallsOf(parts.start),
+    ...chainedCallsOf(parts.result),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
   }
@@ -174,6 +191,7 @@ function membersChainedOn(call: Node): readonly string[] {
 // The next link of `call`'s chain: the member called on its result and the call of that member,
 // seen through the parentheses and assertions that name no other value.
 function chainStep(call: Node): { readonly member: string; readonly next: Node } | null {
+  if (isAwaitedTypedTagChain(call)) return null
   const read = outermostOf(call)
   const member = read.parent
   if (member?.type !== "member_expression") return null
@@ -226,7 +244,7 @@ function headBindingFlags(callee: Node): { unboundHead?: true; localHead?: true 
 // The name the target spells first, read down the chain as `describeCallee` reads it.
 function leadingName(callee: Node): Node | null {
   let node: Node | null = callee
-  while (node !== null) {
+  while (node !== null && !isAwaitedTypedTagChain(node)) {
     switch (node.type) {
       case "identifier":
         return node
@@ -395,6 +413,7 @@ export function wrappedExpression(node: Node): Node | null {
 }
 
 export function describeCallee(node: Node): CalleeShape | null {
+  if (isAwaitedTypedTagChain(node)) return UNMODELLED_EXPRESSION
   switch (node.type) {
     case "identifier":
     case "property_identifier":
