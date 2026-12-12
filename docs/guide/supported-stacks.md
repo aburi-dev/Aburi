@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -14,6 +14,7 @@ You need one language plugin per language in the repository.
 | Package | Covers |
 |---|---|
 | `@aburi/lang-typescript` | `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx` |
+| `@aburi/lang-python` | `.py` |
 
 Parsing runs on tree-sitter WASM, so you get no native build step and no
 compiler in the loop.
@@ -26,7 +27,14 @@ call resolution, as the matching `import` would. A `require()` anywhere else
 records only that the file loads the module, and one a function receives as a
 parameter is that function's own and is not read.
 
-Python, Go, and a functional language are planned. See the [roadmap](../roadmap.md).
+The Python plugin reads modules, classes, functions and methods with their
+decorators, the rules their bodies state, and the imports a call goes through:
+relative imports, and absolute ones from a package, a `src/` layout or another
+member of a uv, Hatch or Poetry workspace, each member of which becomes a
+Component. FastAPI, Django and SQLAlchemy are not classified yet: their routes
+and queries read as plain calls.
+
+Go and a functional language are planned. See the [roadmap](../roadmap.md).
 
 ## Frameworks
 

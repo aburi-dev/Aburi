@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest"
+import { py, symbolNamed } from "./fixtures/python"
+
+async function signatureOf(source: string, qname: string) {
+  const { signature } = await symbolNamed(source, qname)
+  if (signature === null) throw new Error(`${qname} has no signature`)
+  return signature
+}
+
+describe("a function's signature", () => {
+  it("reads each parameter's name, type, default and spread", async () => {
+    const signature = await signatureOf(
+      py(
+        "def f(a: int, b='x', *args: str, key: bool = False, **rest) -> list[int]:",
+        "    return []",
+      ),
+      "f",
+    )
+
+    expect(signature).toMatchObject({
+      inputs: [
+        { name: "a", type: "int" },
+        { name: "b", type: "", optional: true },
+        { name: "args", type: "str", rest: true },
+        { name: "key", type: "bool", optional: true },
+        { name: "rest", type: "", rest: true },
+      ],
+      outputs: ["list[int]"],
+      async: false,
+      generator: false,
+    })
+  })
+
+  it.each([
+    ["def m(self, a): pass", "A.m", ["a"]],
+    ["@classmethod\n    def m(cls, a): pass", "A.m", ["a"]],
+    ["@staticmethod\n    def m(a): pass", "A.m", ["a"]],
+  ])("leaves out the receiver a method is bound to in %j", async (method, qname, names) => {
+    const signature = await signatureOf(py("class A:", `    ${method}`), qname)
+
+    expect(signature.inputs.map((input) => input.name)).toEqual(names)
+  })
+
+  it("says it is async or a generator", async () => {
+    const source = py(
+      "async def a(): return 1",
+      "def g():",
+      "    yield 1",
+      "def outer():",
+      "    def inner():",
+      "        yield 1",
+      "    return inner",
+    )
+
+    expect(await signatureOf(source, "a")).toMatchObject({ async: true, generator: false })
+    expect(await signatureOf(source, "g")).toMatchObject({ async: false, generator: true })
+    expect(await signatureOf(source, "outer")).toMatchObject({ generator: false })
+  })
+
+  it("writes out the type parameters it declares", async () => {
+    const source = py("def first[T: int, *Ts, **P](xs: list[T]) -> T:", "    return xs[0]")
+
+    expect((await signatureOf(source, "first")).typeParameters).toEqual(["T: int", "*Ts", "**P"])
+  })
+})
+
+describe("what a function says it throws", () => {
+  it("is every exception it raises by a name it does not bind itself, sorted", async () => {
+    const source = py(
+      "def f(x):",
+      "    if x == 1: raise ValueError('one')",
+      "    if x == 2: raise errors.NotFound",
+      "    error = KeyError(x)",
+      "    raise error",
+    )
+
+    expect((await signatureOf(source, "f")).throws).toEqual(
+      ["ValueError", "errors.NotFound"].sort(),
+    )
+  })
+
+  it.each([
+    [
+      "Google",
+      [
+        '    """Load it.',
+        "",
+        "    Raises:",
+        "        KeyError: when missing.",
+        "        OSError: on a read failure.",
+        '    """',
+      ],
+    ],
+    [
+      "NumPy",
+      [
+        '    """Load it.',
+        "",
+        "    Raises",
+        "    ------",
+        "    KeyError",
+        "        when missing.",
+        "    OSError",
+        '    """',
+      ],
+    ],
+    [
+      "Sphinx",
+      [
+        '    """Load it.',
+        "",
+        "    :raises KeyError: when missing.",
+        "    :raises OSError: on a read failure.",
+        '    """',
+      ],
+    ],
+  ])("includes what a %s-style docstring documents", async (_style, docstring) => {
+    const source = py("def load():", ...docstring, "    return read()")
+
+    expect((await signatureOf(source, "load")).throws).toEqual(["KeyError", "OSError"])
+  })
+})
+
+describe("what a function returns", () => {
+  it.each([
+    ["def f() -> User:\n    return make()", { type: "User" }],
+    ["def f():\n    return User(1)", { type: "User" }],
+    ["def f():\n    return make()", { call: { target: "make", line: 2 } }],
+    ["class A:\n    def f(self) -> Self:\n        return self", { self: true }],
+    ["class A:\n    def f(self):\n        return self", { self: true }],
+  ])("reads %j as %j", async (source, returns) => {
+    const qname = source.startsWith("class") ? "A.f" : "f"
+
+    expect((await symbolNamed(source, qname)).returns).toEqual(returns)
+  })
+
+  it.each([
+    ["async def f() -> User:\n    return User()", "f"],
+    ["def f():\n    yield User()", "f"],
+    ["def f(flag):\n    if flag:\n        return A()\n    return B()", "f"],
+  ])("reads nothing for %j", async (source, qname) => {
+    expect((await symbolNamed(source, qname)).returns).toBeUndefined()
+  })
+})

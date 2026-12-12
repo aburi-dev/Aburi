@@ -42,7 +42,7 @@ Walk from cwd toward parents. The workspace root is the first directory holding 
 - `lerna.json`
 - `go.work`
 - `Cargo.toml` (containing a `[workspace]` section)
-- `pyproject.toml` (containing `[tool.uv.workspace]` / `[tool.hatch.workspaces]` / `[tool.poetry]`)
+- `pyproject.toml` (containing `[tool.uv.workspace]`, `[tool.poetry]`, or a Hatch environment's workspace: a `[tool.hatch.envs.<env>.workspace]` table, or a `workspace` key in `[tool.hatch.envs.<env>]`)
 - `package.json` (containing a `workspaces` field)
 - `.aburi-workspace` (reserved for future use, Aburi-specific marker)
 
@@ -121,11 +121,11 @@ If there is a standalone `Cargo.toml` without `[workspace]`, the root is a singl
 
 | Detector | Marker | Workspace extraction method |
 |---|---|---|
-| uv | `pyproject.toml` with `[tool.uv.workspace]` | `members = [...]` |
-| hatch | `pyproject.toml` with `[tool.hatch.workspaces]` | members |
-| poetry (multi-project) | Search for multiple `pyproject.toml` files with `[tool.poetry.dependencies]` | Recursive detection of subdirectories |
+| uv | `pyproject.toml` with `[tool.uv.workspace]` | The directories holding a `pyproject.toml` that `members` matches, less those `exclude` matches; the root too when it declares `[project]`, and not when it only declares the workspace |
+| hatch | `pyproject.toml` with `[tool.hatch.envs.<env>.workspace]`, or `hatch.toml` with `[envs.<env>.workspace]` | Every environment's `members` (each a path, or a table naming one with `path`), less its `exclude`, read from both files |
+| poetry (multi-project) | Two or more `pyproject.toml` files with a `[tool.poetry]` table | The search of §3.1's nx detector, honouring `.gitignore` as it does, and passing over virtual environments (`.venv`, `venv`, `.tox`, `.nox`, `site-packages`) and `node_modules`; one such project is no workspace |
 
-Python workspace standards are fragmented, so multiple detectors exist.
+Python workspace standards are fragmented, so multiple detectors exist. `@aburi/lang-python` answers all three ([`lang-python.md`](./lang-python.md) §6), naming each member by its `project.name`, or `tool.poetry.name` where a Poetry project declares no `[project]`. A `pyproject.toml` or `hatch.toml` at the root that is not TOML that parses, or whose workspace keys are not tables and lists of strings, ends detection naming the file and the key. Its patterns are resolved as the pnpm detector resolves its own (§3.1.1), and its search is the nx detector's: `@aburi/core` exports both, `resolveMemberPatterns` and `findWorkspaceManifests`, for any language plugin's detector.
 
 ### 3.5 Others
 
@@ -187,7 +187,7 @@ POSIX path relative to the workspace root.
 
 ### 4.4 `languages`
 
-Shallow-scan each component's subtree (up to 3 directory levels below its own root) and tally extension frequencies, over the files the workspace has not excluded — see §8. Include the language id for each extension that reaches the threshold: at least 10 files, and at least 5% of the files counted. A Component in which none does is given `["ts"]`, since the schema keeps `languages` non-empty.
+Shallow-scan each component's subtree (up to 3 directory levels below its own root) and tally extension frequencies, over the files the workspace has not excluded — see §8. Include the language id for each extension that reaches the threshold: at least 10 files, and at least 5% of the files counted. A Component in which none does, too small for any language to reach the threshold, is given its most frequent language, the first by id among equals, since the schema keeps `languages` non-empty: a uv member of three `.py` files is `["py"]`. One that holds no file of a language in the table is given `["ts"]`.
 
 The census counts every extension in the table below, whether or not a lang plugin claims it. That is deliberate and is the point of the paragraph after next: the field answers "what is this component written in", not "what did this run parse", and `aburi init` has to answer it before any plugin is resolved. A file too large for `maxFileSizeBytes` counts for the same reason.
 
@@ -527,6 +527,11 @@ Implementation guidance:
 | CD59 | A detector that rejects; one answering a tool it was not asked about, a `publicApi` entry holding a backslash, a framework `Axum`, a member `root` of `42`, or no list; a plugin declaring a detector and no `detectWorkspaces` | `workspace-detector-failed`, then `workspace-detector-invalid`, each naming the plugin and the fault; `aburi scan` and `aburi init` exit `3` |
 | CD60 | `aburi init` with a language plugin of its catalog installed at the workspace root, whose detector answers two members; then with the plugin not installed; then installed with nothing to import | The written `components[]` holds both members; without the plugin, the one Component of §5; unloadable, that Component too, and a warning naming the import failure, exit `0` |
 | CD61 | A plugin declaring `tool: "pnpm"`, two plugins declaring `cargo`, or one declaring `cargo` twice; a framework or effects manifest declaring a detector; a marker `src/Cargo.toml` or `*.toml` | A startup error naming the plugin, and for a taken tool its holder ([`extension-vocab.md`](./extension-vocab.md) §3.7) |
+| CD62 | A walk up from a directory under a `pyproject.toml` declaring `[tool.hatch.envs.default]` with `workspace.members = […]`, or `[tool.hatch.envs.dev.workspace]`; and one whose `[tool.hatch.envs.default]` declares no workspace beside a `workspace` key in another table | The first two root the workspace at that directory; the third does not (§2.1) |
+| CD63 | `@aburi/lang-python` over a root `pyproject.toml` declaring `[project]` and `[tool.uv.workspace]` with `members = ["packages/*"]`, `exclude = ["packages/legacy"]`; the same without `[project]` | `uv` members at each matched directory holding a `pyproject.toml`, named by its `project.name`, less `packages/legacy`, and `.` too in the first case alone (§3.4) |
+| CD64 | `[tool.hatch.envs.default]` with `workspace.members = ["libs/*", { path = "tools/cli", features = ["dev"] }]` in `pyproject.toml` and `[envs.docs.workspace]` with `members = ["docs"]` in `hatch.toml`; two Poetry projects, a third `pyproject.toml` without `[tool.poetry]` and one under `.venv`; a single Poetry project | `hatch` members `libs/a`, `tools/cli` and `docs`; `poetry` members the two projects alone; no `poetry` workspace for the last |
+| CD65 | A root `pyproject.toml` that is not TOML that parses; one whose `tool.uv.workspace.members` is a string; one whose `tool.uv.workspace` is not a table | Detection ends with `workspace-detector-failed`, the reason naming the file and, for the last two, the key |
+| CD66 | A Component of three `.py` files; of four `.py` and two `.ts`; of two `.ts` and two `.py`; of no file in §4.4's table | `languages` is `["py"]`, `["py"]`, `["py"]` and `["ts"]` (§4.4) |
 
 ## 11. Design decisions
 

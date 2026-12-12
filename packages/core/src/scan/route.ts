@@ -1,4 +1,5 @@
-import type { LanguagePlugin } from "@aburi/types"
+import type { LanguagePlugin, ModuleLayout } from "@aburi/types"
+import { ECMASCRIPT_MODULE_LAYOUT, type ModuleLayouts } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
 import { CoreError } from "../errors"
 
@@ -16,6 +17,7 @@ export function buildLanguageRouter(
 ): LanguageRouter {
   const table = new Map<string, LanguagePlugin<unknown, unknown>>()
   for (const plugin of plugins) {
+    assertModuleLayoutWellFormed(plugin)
     for (const ext of plugin.fileExtensions) {
       const key = extensionKey(ext)
       const prior = table.get(key)
@@ -51,4 +53,38 @@ export class LanguageRouter {
     const extension = fileExtension(path)
     return extension === null ? null : (this.#table.get(extension) ?? null)
   }
+
+  /** By language id, the layout of each language that declares one. */
+  get moduleLayouts(): ModuleLayouts {
+    const layouts = new Map<string, ModuleLayout>()
+    for (const plugin of this.languages) {
+      if (plugin.moduleLayout !== undefined) {
+        layouts.set(plugin.manifest.languageId, plugin.moduleLayout)
+      }
+    }
+    return layouts
+  }
+
+  /** The layout of the language a path is read in, the ECMAScript one where none claims it. */
+  layoutOf(path: string): ModuleLayout {
+    return this.route(path)?.moduleLayout ?? ECMASCRIPT_MODULE_LAYOUT
+  }
+}
+
+// A layout the probe cannot read would fail every import of the language, far from its cause.
+function assertModuleLayoutWellFormed(plugin: LanguagePlugin<unknown, unknown>): void {
+  const layout: unknown = plugin.moduleLayout
+  if (layout === undefined) return
+  const { extensions, directoryModule } = (layout ?? {}) as Partial<Record<string, unknown>>
+  const wellFormed =
+    Array.isArray(extensions) &&
+    extensions.every((ext) => typeof ext === "string" && ext.length > 0 && !ext.startsWith(".")) &&
+    typeof directoryModule === "string" &&
+    directoryModule.length > 0 &&
+    !directoryModule.includes("/")
+  if (wellFormed) return
+  throw new CoreError(
+    `Language plugin "${plugin.manifest.name}" declares moduleLayout ${JSON.stringify(layout)}, but a module layout is { extensions: string[], directoryModule: string }: extensions without their dot, e.g. ["py"], and the file name a directory's module has, e.g. "__init__".`,
+    { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
+  )
 }

@@ -1,5 +1,5 @@
 import type { Component, ImportResolver, Logger } from "@aburi/types"
-import { DEFAULT_EXTENSIONS, resolveRelativeSpecifier } from "../callgraph-specifier"
+import { resolveRelativeSpecifier } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
 import { describeThrown } from "./faults"
 import { builtOutputGuesses } from "./package-entry"
@@ -78,7 +78,7 @@ export async function withPublicApiSources(input: PublicApiSourcesInput): Promis
       const found = resolveRelativeSpecifier({
         fromDirectory: "",
         specifier: candidate,
-        extensions: DEFAULT_EXTENSIONS,
+        layout: input.router.layoutOf(entry),
         knownFiles: input.files,
       })
       if (found !== null) return found

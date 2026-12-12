@@ -1,7 +1,6 @@
-import type { Component, ComponentId, Dependency, ImportEdge } from "@aburi/types"
+import type { Component, ComponentId, Dependency, ImportEdge, ModuleLayout } from "@aburi/types"
 import { dependencyKey } from "../call-site"
 import {
-  DEFAULT_EXTENSIONS,
   dirname,
   isRelativeSpecifier,
   joinPosix,
@@ -25,6 +24,8 @@ export interface ComponentImportEdgesInput {
   specifierPaths: ReadonlyMap<string, ReadonlyMap<string, MappedSpecifier>>
   /** Every file the scan read, parsed in time or not, which a mapped path is probed against. */
   files: ReadonlySet<string>
+  /** How the language a file is read in lays its modules out, which its mapped paths are probed by. */
+  layoutOf: (file: string) => ModuleLayout
 }
 
 /** A package name an import used that the manifests of more than one Component declare. */
@@ -57,7 +58,11 @@ export function componentImportEdges(input: ComponentImportEdgesInput): Componen
         ? relativeOwner(file, specifier, attribute)
         : name !== null && packageNames.has(name)
           ? packageOwner(name, claims, contested)
-          : mappedOwner(input.specifierPaths.get(file)?.get(specifier), input.files, attribute)
+          : mappedOwner(
+              input.specifierPaths.get(file)?.get(specifier),
+              { knownFiles: input.files, layout: input.layoutOf(file) },
+              attribute,
+            )
       if (to === null || to === from) continue
       edges.set(dependencyKey(from, to, "import"), {
         from,
@@ -100,16 +105,11 @@ function relativeOwner(
 // every bare specifier, a registry package's included, to a path under it.
 function mappedOwner(
   mapped: MappedSpecifier | undefined,
-  files: ReadonlySet<string>,
+  probe: { readonly knownFiles: ReadonlySet<string>; readonly layout: ModuleLayout },
   attribute: ComponentAttribution,
 ): ComponentId | null {
   for (const path of [...(mapped?.paths ?? []), ...(mapped?.guessed ?? [])]) {
-    const found = resolveRelativeSpecifier({
-      fromDirectory: "",
-      specifier: path,
-      extensions: DEFAULT_EXTENSIONS,
-      knownFiles: files,
-    })
+    const found = resolveRelativeSpecifier({ fromDirectory: "", specifier: path, ...probe })
     if (found !== null) return attribute(found)
   }
   return null

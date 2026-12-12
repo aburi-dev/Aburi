@@ -1,0 +1,10 @@
+---
+"@aburi/lang-python": minor
+"@aburi/types": minor
+"@aburi/core": minor
+"@aburi/cli": minor
+---
+
+New package `@aburi/lang-python` reads `.py` files into the IR with the tree-sitter Python grammar `@vscode/tree-sitter-wasm` ships, under the language id `py` (`py:app/models.py#User.save`). It emits modules' functions, classes, methods, module-level assignments and type aliases, with their decorators as written, exported by `__all__` or else by a leading underscore; the rules a body states (`if`/`elif`, `raise`, `return`, loops, `try`, `match`, `assert`), the calls it makes with the receiver type an annotation or a constructor call gives, and the imports, relative and absolute, those calls resolve through. A docstring, a comment and parentheses that group nothing leave the `syntax` fingerprint where it was. An absolute import resolves against the importing package's root, the project's and each workspace member's root and their `src`; uv (`[tool.uv.workspace]`) and Hatch (`[tool.hatch.envs.<env>.workspace]`) workspaces, and a repository holding two or more Poetry projects, become Components through the plugin's workspace detectors. `aburi init` now writes `lang-python` for a workspace whose sources are Python.
+
+`LanguagePlugin` gains `moduleLayout`, the file extensions and directory module (`__init__`, where ECMAScript has `index`) a path-relative import of the language is probed with; one Aburi cannot read ends the scan as `scan-plugin-misconfigured`. An `ImportEdge`'s `namespaceBinding` may be dotted, as Python's `import a.b` binds `a` and reaches `a.b` through it, and a call through it resolves to the longest binding it starts with. `@aburi/core` reads both, resolves a name two edges import from one statement (a submodule and a re-exported name) through whichever answers, exports the `findWorkspaceManifests` and `resolveMemberPatterns` its own detectors use, takes a Hatch workspace's `pyproject.toml` as a workspace root, and names a Component too small for any language to reach the census threshold by its most frequent language, where it named TypeScript before.

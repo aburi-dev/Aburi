@@ -15,7 +15,21 @@
     },
     "@aburi/lang-typescript#build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/scripts/vendor-grammars.mjs"
+      ],
+      "outputs": ["dist/**", "wasm/**"],
+      "outputLogs": "errors-only"
+    },
+    "@aburi/lang-python#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/scripts/vendor-grammars.mjs"
+      ],
       "outputs": ["dist/**", "wasm/**"],
       "outputLogs": "errors-only"
     },
@@ -45,7 +59,23 @@
     },
     "@aburi/lang-typescript#test": {
       "dependsOn": ["^build", "@aburi/lang-typescript#build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/schema/**", "$TURBO_ROOT$/vitest.shared.ts"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/schema/**",
+        "$TURBO_ROOT$/vitest.shared.ts",
+        "$TURBO_ROOT$/scripts/vendor-grammars.mjs"
+      ],
+      "outputs": [],
+      "outputLogs": "errors-only"
+    },
+    "@aburi/lang-python#test": {
+      "dependsOn": ["^build", "@aburi/lang-python#build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/schema/**",
+        "$TURBO_ROOT$/vitest.shared.ts",
+        "$TURBO_ROOT$/scripts/vendor-grammars.mjs"
+      ],
       "outputs": [],
       "outputLogs": "errors-only"
     },

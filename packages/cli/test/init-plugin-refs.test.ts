@@ -191,17 +191,32 @@ describe("aburi init — the plugins it writes", () => {
   it("reports a language it has no plugin for, which leaves `languages` empty", async () => {
     await writePackageJson(workspace.root, { name: "app", private: true })
     for (let i = 0; i < 15; i++) {
-      await workspace.writeSource(`src/m${i}.py`, "def f():\n    return 1\n")
+      await workspace.writeSource(`src/m${i}.rb`, "def f\n  1\nend\n")
     }
 
     const report = await runInit({ cwd: workspace.root })
     const config = JSON.parse(await readFile(report.outputPath, "utf8")) as WrittenConfig
 
-    expect(report.unmappedLanguages).toEqual(["py"])
+    expect(report.unmappedLanguages).toEqual(["rb"])
     expect(config.languages).toEqual([])
-    expect(config.components[0]?.languages).toContain("py")
+    expect(config.components[0]?.languages).toContain("rb")
     expect(report.languageServers).toEqual([])
     expect(config).not.toHaveProperty("lsp")
+  })
+
+  it("writes the Python plugin for a workspace of Python, with no language server", async () => {
+    await workspace.writeSource("pyproject.toml", '[project]\nname = "app"\n')
+    for (let i = 0; i < 12; i++) {
+      await workspace.writeSource(`app/m${i}.py`, "def f():\n    return 1\n")
+    }
+
+    const report = await runInit({ cwd: workspace.root, withSuggestions: true })
+    const config = JSON.parse(await readFile(report.outputPath, "utf8")) as WrittenConfig
+
+    expect(report.unmappedLanguages).toEqual([])
+    expect(config.languages).toEqual(["lang-python"])
+    expect(report.installCommand).toBe("npm install -D @aburi/lang-python")
+    expect(report.languageServers).toEqual([])
   })
 })
 

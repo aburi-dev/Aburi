@@ -36,12 +36,22 @@ export interface ParseError {
 }
 
 export interface ImportEdge {
-  /** Module specifier verbatim (e.g. "@billing/domain", "./util"). */
+  /**
+   * The module, as the core reads it: a specifier that starts `./` or `../`, or is `.` or `..`, is
+   * a path from the importing file's directory (`./util`), probed by the language's `moduleLayout`;
+   * any other is bare (`@billing/domain`), mapped by the language's `ImportResolver`. A language
+   * whose own spelling of a relative import reads otherwise writes the path it names.
+   */
   source: string
   symbols: string[] | "*"
   line: number
   /** True for `import()` and equivalent dynamic forms. */
   dynamic: boolean
+  /**
+   * The name a whole-module import binds the module to. It may be dotted, as Python's `import a.b`
+   * reaches `a.b` through the `a` it binds: a target reads the module when it starts with every
+   * segment.
+   */
   namespaceBinding?: string
   /**
    * The local names, of those `symbols` and `namespaceBinding` bind, that the import binds as a type
@@ -578,6 +588,13 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
     ctx: ExtractionContext,
   ): readonly ShapeMember[] | null
 
+  /**
+   * How the language lays its modules out, which a path-relative specifier its import edges write
+   * is probed by. Left out, the ECMAScript layout: TypeScript's and JavaScript's extensions, and a
+   * directory's `index`.
+   */
+  moduleLayout?: ModuleLayout
+
   /** Called at most once per scan; the resolver may cache what it reads for that scan's length. */
   createImportResolver?(ctx: ImportResolverContext): ImportResolver
 
@@ -587,6 +604,14 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
    * by `aburi init` without it, so it releases whatever it opens before it returns.
    */
   detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
+}
+
+/** How a language's modules are laid out as files, as a path-relative import specifier is probed. */
+export interface ModuleLayout {
+  /** Without the dot, in the order a path written without one is tried with them. */
+  readonly extensions: readonly string[]
+  /** The module a path naming a directory is, its extension aside: `index`, or Python's `__init__`. */
+  readonly directoryModule: string
 }
 
 export interface WorkspaceDetectionContext {

@@ -12,6 +12,9 @@ catalogs:
     '@types/node':
       specifier: ^26.6.6
       version: 26.6.6
+    '@vscode/tree-sitter-wasm':
+      specifier: ^0.3.1
+      version: 0.3.1
     ajv:
       specifier: ^8.20.0
       version: 8.20.0
@@ -30,6 +33,9 @@ catalogs:
     vitest:
       specifier: ^5.1.0
       version: 5.1.0
+    web-tree-sitter:
+      specifier: ^0.27.2
+      version: 0.27.2
 
 overrides:
   fast-uri@3: ^3.1.9
@@ -283,6 +289,9 @@ importers:
       '@aburi/framework-trpc':
         specifier: workspace:*
         version: link:../framework-trpc
+      '@aburi/lang-python':
+        specifier: workspace:*
+        version: link:../lang-python
       '@aburi/lang-typescript':
         specifier: workspace:*
         version: link:../lang-typescript
@@ -1031,7 +1040,7 @@ importers:
         specifier: 'catalog:'
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
 
-  packages/lang-typescript:
+  packages/lang-python:
     dependencies:
       '@aburi/core':
         specifier: workspace:*
@@ -1039,11 +1048,11 @@ importers:
       '@aburi/types':
         specifier: workspace:*
         version: link:../types
-      jsonc-parser:
-        specifier: 'catalog:'
-        version: 3.3.1
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
       web-tree-sitter:
-        specifier: ^0.27.2
+        specifier: 'catalog:'
         version: 0.27.2
     devDependencies:
       '@aburi/test-harness':
@@ -1056,7 +1065,44 @@ importers:
         specifier: 'catalog:'
         version: 26.6.6
       '@vscode/tree-sitter-wasm':
-        specifier: ^0.3.1
+        specifier: 'catalog:'
+        version: 0.3.1
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/lang-typescript:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+      jsonc-parser:
+        specifier: 'catalog:'
+        version: 3.3.1
+      web-tree-sitter:
+        specifier: 'catalog:'
+        version: 0.27.2
+    devDependencies:
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@vscode/tree-sitter-wasm':
+        specifier: 'catalog:'
         version: 0.3.1
       tsdown:
         specifier: 'catalog:'
@@ -2561,6 +2607,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -3235,6 +3282,10 @@ packages:
 
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
+
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
 
   sonic-boom@4.2.1:
     resolution: {integrity: sha512-w6AxtubXa2wTXAUsZMMWERrsIRAdrK0Sc+FUytWvYAhBJLyuI4llrMIC1DtlNSdI99EI86KZum2MMq3EAZlF9Q==}
@@ -5359,6 +5410,8 @@ snapshots:
   sift@17.1.4: {}
 
   sisteransi@1.0.5: {}
+
+  smol-toml@1.9.1: {}
 
   sonic-boom@4.2.1:
     dependencies:

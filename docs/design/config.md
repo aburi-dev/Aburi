@@ -579,6 +579,8 @@ classifies, to the first-party plugin for it (§13).
 
 `lsp` names the server of each language plugin written that has a known one, and stays off whether or not `init` found it installed ([`lsp-enrichment.md`](./lsp-enrichment.md) §12.4): turning LSP on is the project's decision, made once for every environment whose scans are compared. The TypeScript server is typescript-language-server, as above, beside a TypeScript that ships `lib/tsserver.js`; beside TypeScript 7 or later, or none, it is TypeScript's own, `{ "command": "tsc", "args": ["--lsp", "--stdio"] }`.
 
+`languages` names the plugin of each language the Components record that has one: `lang-typescript` for `ts`, `tsx`, `js` and `jsx`, `lang-python` for `py`. A language with none is reported on stdout instead, and written into no ref.
+
 `init` fills in the language and framework plugin refs it has a mapping for, and `effects` from the dependencies the manifests at the workspace root and at each Component's roots declare, in any of `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`:
 
 | Dependency | `effects` entry |

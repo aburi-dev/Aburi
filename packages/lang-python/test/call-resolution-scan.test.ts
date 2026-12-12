@@ -1,0 +1,219 @@
+import { useScratchWorkspace } from "@aburi/test-support"
+import { describe, expect, it } from "vitest"
+import { callEdges, py, scanWithoutWarnings } from "./fixtures/python"
+
+const workspace = useScratchWorkspace("python-call-resolution")
+
+const MODELS = py(
+  "def make(name):",
+  "    return name.strip()",
+  "class User:",
+  "    def save(self):",
+  "        return persist(self)",
+)
+
+async function edgesFrom(files: Record<string, string>): Promise<string[]> {
+  for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
+  return callEdges(await scanWithoutWarnings(workspace.root))
+}
+
+describe("a call into another module of the same package", () => {
+  it.each([
+    [
+      "a relative from-import",
+      py("from .models import make", "def run():", "    return make('a')"),
+    ],
+    [
+      "a relative import of the module",
+      py("from . import models", "def run():", "    return models.make('a')"),
+    ],
+    [
+      "an absolute from-import",
+      py("from app.models import make", "def run():", "    return make('a')"),
+    ],
+    [
+      "an aliased absolute import",
+      py("import app.models as m", "def run():", "    return m.make('a')"),
+    ],
+    [
+      "a dotted absolute import",
+      py("import app.models", "def run():", "    return app.models.make('a')"),
+    ],
+    [
+      "an import inside the function",
+      py("def run():", "    from app.models import make", "    return make('a')"),
+    ],
+  ])("resolves through %s", async (_label, service) => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/models.py": MODELS,
+      "app/service.py": service,
+    })
+
+    expect(edges).toEqual(["py:app/service.py#run -> py:app/models.py#make"])
+  })
+
+  it("resolves a name a package's __init__ re-exports to where it is declared", async () => {
+    const edges = await edgesFrom({
+      "app/__init__.py": py("from .models import make", "__all__ = ['make']"),
+      "app/models.py": MODELS,
+      "app/service.py": py("from app import make", "def run():", "    return make('a')"),
+    })
+
+    expect(edges).toEqual(["py:app/service.py#run -> py:app/models.py#make"])
+  })
+
+  it("resolves an absolute import from outside the package through a src layout", async () => {
+    const edges = await edgesFrom({
+      "pyproject.toml": py("[project]", 'name = "app"'),
+      "src/app/__init__.py": "",
+      "src/app/models.py": MODELS,
+      "tests/test_models.py": py(
+        "from app.models import make",
+        "def test_make():",
+        "    assert make(' a ') == 'a'",
+      ),
+    })
+
+    expect(edges).toEqual(["py:tests/test_models.py#test_make -> py:src/app/models.py#make"])
+  })
+
+  it("leaves a name the function binds itself unresolved", async () => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/models.py": MODELS,
+      "app/service.py": py("from app.models import make", "def run(make):", "    return make('a')"),
+    })
+
+    expect(edges).toEqual([])
+  })
+
+  it("leaves a module the workspace does not hold unresolved", async () => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/service.py": py("import requests", "def run():", "    return requests.get('/')"),
+    })
+
+    expect(edges).toEqual([])
+  })
+})
+
+describe("a call through a conditional import", () => {
+  const MAIN = py(
+    "try:",
+    "    from .fast import run",
+    "except ImportError:",
+    "    from .slow import run",
+    "def go():",
+    "    return run()",
+  )
+
+  it("resolves through the one alternative the workspace holds", async () => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/fast.py": py("def run(): return 1"),
+      "app/main.py": MAIN,
+    })
+
+    expect(edges).toEqual(["py:app/main.py#go -> py:app/fast.py#run"])
+  })
+
+  it("is ambiguous where it holds both, since which one runs is decided at run time", async () => {
+    for (const [file, text] of Object.entries({
+      "app/__init__.py": "",
+      "app/fast.py": py("def run(): return 1"),
+      "app/slow.py": py("def run(): return 2"),
+      "app/main.py": MAIN,
+    })) {
+      await workspace.writeSource(file, text)
+    }
+
+    const ir = await scanWithoutWarnings(workspace.root)
+
+    expect(callEdges(ir)).toEqual([])
+    expect(ir.stats.callResolution?.unresolved.ambiguous).toBe(1)
+  })
+})
+
+describe("a call on an instance", () => {
+  it.each([
+    [
+      "self",
+      py(
+        "from .models import User",
+        "class Admin(User):",
+        "    def promote(self):",
+        "        return self.save()",
+      ),
+    ],
+    [
+      "super()",
+      py(
+        "from .models import User",
+        "class Admin(User):",
+        "    def save(self):",
+        "        return super().save()",
+      ),
+    ],
+    [
+      "a constructed local",
+      py(
+        "from .models import User",
+        "def promote():",
+        "    user = User()",
+        "    return user.save()",
+      ),
+    ],
+    [
+      "an annotated parameter",
+      py("from .models import User", "def promote(user: User):", "    return user.save()"),
+    ],
+  ])("resolves an inherited or declared method through %s", async (_label, admin) => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/models.py": MODELS,
+      "app/admin.py": admin,
+    })
+
+    expect(edges.filter((edge) => edge.endsWith("#User.save"))).toHaveLength(1)
+  })
+
+  it("resolves a call on an attribute its constructor assigns", async () => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/models.py": MODELS,
+      "app/service.py": py(
+        "from .models import User",
+        "class Service:",
+        "    def __init__(self, user: User):",
+        "        self.user = user",
+        "    def run(self):",
+        "        return self.user.save()",
+      ),
+    })
+
+    expect(edges).toEqual(["py:app/service.py#Service.run -> py:app/models.py#User.save"])
+  })
+})
+
+describe("a call between the members of a uv workspace", () => {
+  it("resolves into the member that declares the package", async () => {
+    const edges = await edgesFrom({
+      "pyproject.toml": py("[tool.uv.workspace]", 'members = ["packages/*"]'),
+      "packages/core/pyproject.toml": py("[project]", 'name = "core"'),
+      "packages/core/src/core/__init__.py": "",
+      "packages/core/src/core/models.py": MODELS,
+      "packages/api/pyproject.toml": py("[project]", 'name = "api"'),
+      "packages/api/src/api/__init__.py": "",
+      "packages/api/src/api/routes.py": py(
+        "from core.models import make",
+        "def create():",
+        "    return make('a')",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "py:packages/api/src/api/routes.py#create -> py:packages/core/src/core/models.py#make",
+    ])
+  })
+})

@@ -482,9 +482,8 @@ async function detectNx({
   workspaceRoot,
   respectGitignore,
 }: WorkspaceDetectionContext): Promise<DetectedWorkspace[]> {
-  const gitignore = respectGitignore ? openGitignoreTree(workspaceRoot) : null
-  const projectFiles = await walk(["**/project.json"], {
-    cwd: workspaceRoot,
+  const members = await findWorkspaceManifests(workspaceRoot, "project.json", {
+    respectGitignore,
     // The directories nx's own file walk passes over, and `dist`.
     ignore: [
       "**/node_modules/**",
@@ -493,41 +492,86 @@ async function detectNx({
       "**/.yarn/cache/**",
       "**/dist/**",
     ],
-    onlyFiles: true,
-    absolute: true,
     // Nx looks for projects in dot directories, and discovery scans them.
     dot: true,
-    // Discovery does not walk through a link or into a nested checkout, so a project found there
-    // would own no scanned file.
+  })
+  return [{ tool: "nx", manifest: "nx.json", members }]
+}
+
+export interface FindWorkspaceManifestsOptions {
+  /** `WorkspaceDetectionContext.respectGitignore`: a manifest `.gitignore` excludes is none. */
+  readonly respectGitignore: boolean
+  /** Globs from the workspace root of what the search passes over. */
+  readonly ignore?: readonly string[]
+  /** Whether the search enters a directory whose name opens with a dot. */
+  readonly dot?: boolean
+}
+
+/**
+ * Every file named `fileName` below the workspace root, at most ten levels down, each as the member
+ * whose directory holds it: what a detector reports for a tool that finds its projects by their
+ * manifests rather than by patterns a file declares. It walks no link and no nested checkout, as
+ * discovery does not, so a member it finds owns the files discovery reads.
+ */
+export async function findWorkspaceManifests(
+  workspaceRoot: string,
+  fileName: string,
+  options: FindWorkspaceManifestsOptions,
+): Promise<WorkspaceMember[]> {
+  const gitignore = options.respectGitignore ? openGitignoreTree(workspaceRoot) : null
+  const manifests = await walk([`**/${fileName}`], {
+    cwd: workspaceRoot,
+    ignore: [...(options.ignore ?? [])],
+    onlyFiles: true,
+    absolute: true,
+    dot: options.dot ?? false,
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
     deep: 10,
     gitignore,
   })
   const members: WorkspaceMember[] = []
-  for (const projectFile of projectFiles) {
+  for (const manifestPath of manifests.sort(compareCodeUnit)) {
     if (
       gitignore !== null &&
-      (await gitignore.ignores(toRelativePosix(workspaceRoot, projectFile)))
+      (await gitignore.ignores(toRelativePosix(workspaceRoot, manifestPath)))
     )
       continue
-    members.push(memberAt(workspaceRoot, projectFile))
+    members.push(memberAt(workspaceRoot, manifestPath))
   }
-  return [{ tool: "nx", manifest: "nx.json", members }]
+  return members
 }
 
 const JS_PACKAGE_MANIFEST = "package.json"
 
-async function resolveDeclaredPackages(
+function resolveDeclaredPackages(
   workspaceRoot: string,
   patterns: readonly string[],
 ): Promise<WorkspaceMember[]> {
-  const manifestPatterns = patterns.filter((p) => p.length > 0).map(toManifestPattern)
-  // pnpm and npm resolve these same patterns this way: through links, into nested checkouts, and
-  // with no wildcard matching a leading dot.
-  const manifests = await walk(manifestPatterns, {
+  return resolveMemberPatterns(workspaceRoot, patterns, { manifest: JS_PACKAGE_MANIFEST })
+}
+
+export interface ResolveMemberPatternsOptions {
+  /** The file name a member's directory holds, which makes the directory a member. */
+  readonly manifest: string
+  /** Patterns of member directories left out, written as the member patterns are. */
+  readonly exclude?: readonly string[]
+}
+
+/**
+ * The members a workspace manifest's patterns declare, each a directory they match that holds
+ * `manifest`, found as pnpm, npm, cargo and uv resolve such patterns: through links, into nested
+ * checkouts, with no wildcard matching a leading dot, and `.gitignore` read by none of them.
+ */
+export async function resolveMemberPatterns(
+  workspaceRoot: string,
+  patterns: readonly string[],
+  options: ResolveMemberPatternsOptions,
+): Promise<WorkspaceMember[]> {
+  const toManifest = (pattern: string) => pattern.replace(/\/?$/, `/${options.manifest}`)
+  const manifests = await walk(patterns.filter((p) => p.length > 0).map(toManifest), {
     cwd: workspaceRoot,
-    ignore: ["**/node_modules/**"],
+    ignore: ["**/node_modules/**", ...(options.exclude ?? []).map(toManifest)],
     onlyFiles: true,
     dot: false,
     followSymbolicLinks: true,
@@ -537,7 +581,9 @@ async function resolveDeclaredPackages(
     deep: 10,
     gitignore: null,
   })
-  return manifests.map((manifestPath) => memberAt(workspaceRoot, manifestPath))
+  return manifests
+    .sort(compareCodeUnit)
+    .map((manifestPath) => memberAt(workspaceRoot, manifestPath))
 }
 
 /** The member a manifest found on disk declares, spelled as on disk: a rename starts from that. */
@@ -546,10 +592,6 @@ function memberAt(workspaceRoot: string, manifestPath: string): WorkspaceMember 
     root: spelledRelativePosix(workspaceRoot, dirname(manifestPath)),
     manifest: spelledRelativePosix(workspaceRoot, manifestPath),
   }
-}
-
-function toManifestPattern(pattern: string): string {
-  return pattern.replace(/\/?$/, `/${JS_PACKAGE_MANIFEST}`)
 }
 
 function readPatternList(value: unknown, key: string, manifestPath: string): string[] {

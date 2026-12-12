@@ -48,4 +48,38 @@ describe("buildLanguageRouter", () => {
     const router = buildLanguageRouter([plugin("lang-typescript", [".TS", ".Tsx"])])
     expect([...router.knownExtensions].sort()).toEqual([".ts", ".tsx"])
   })
+
+  it("gives a file its language's module layout, and the ECMAScript one where none is declared", () => {
+    const python = { extensions: ["py"], directoryModule: "__init__" }
+    const py = stubLanguagePlugin({
+      manifest: langManifest("lang-python"),
+      fileExtensions: [".py"],
+      moduleLayout: python,
+    })
+    const router = buildLanguageRouter([plugin("lang-typescript", [".ts"]), py])
+    expect(router.layoutOf("pkg/a.py")).toBe(python)
+    expect(router.layoutOf("src/a.ts").directoryModule).toBe("index")
+    expect(router.layoutOf("README.md").directoryModule).toBe("index")
+    expect([...router.moduleLayouts]).toEqual([[py.manifest.languageId, python]])
+  })
+
+  it.each([
+    ["extensions written with their dot", { extensions: [".py"], directoryModule: "__init__" }],
+    ["no extensions list", { directoryModule: "__init__" }],
+    ["an empty extension", { extensions: [""], directoryModule: "__init__" }],
+    ["a directory module holding a path", { extensions: ["py"], directoryModule: "a/b" }],
+    ["an empty directory module", { extensions: ["py"], directoryModule: "" }],
+    ["a layout that is not an object", null],
+  ])("refuses a module layout with %s, naming the plugin", (_what, moduleLayout) => {
+    const build = () =>
+      buildLanguageRouter([
+        stubLanguagePlugin({
+          manifest: langManifest("lang-odd"),
+          fileExtensions: [".odd"],
+          moduleLayout: moduleLayout as never,
+        }),
+      ])
+    expect(build).toThrow(CoreError)
+    expect(build).toThrow(/"lang-odd" declares moduleLayout/)
+  })
 })

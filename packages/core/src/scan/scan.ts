@@ -222,6 +222,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     specifierPaths: extracted.specifierPaths,
     workspacePackageNames: new Set((input.workspacePackages ?? []).map((pkg) => pkg.name)),
     moduleFiles: moduleFilesOf(extracted.importsByFile.keys(), router),
+    moduleLayouts: router.moduleLayouts,
   })
   // Neither the census, which leaves `external` out of its rate, nor the diff says a call stopped
   // here, and a path alias the language cannot read looks like a package.
@@ -238,6 +239,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     packages: input.workspacePackages ?? [],
     specifierPaths: extracted.specifierPaths,
     files: new Set(discovered.files.map((file) => file.path)),
+    layoutOf: (file) => router.layoutOf(file),
   })
   for (const { name, components } of componentEdges.contested) {
     logger.warn(

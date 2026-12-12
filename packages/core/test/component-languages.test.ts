@@ -36,6 +36,33 @@ describe("the language census", () => {
     expect(await languagesOfRoot()).toEqual(languages)
   })
 
+  it.each<[string, [string, number][], string[]]>([
+    ["the one it holds", [[".py", 3]], ["py"]],
+    [
+      "the most frequent",
+      [
+        [".py", 4],
+        [".ts", 2],
+      ],
+      ["py"],
+    ],
+    [
+      "the first by id among equals",
+      [
+        [".ts", 2],
+        [".py", 2],
+      ],
+      ["py"],
+    ],
+    ["ts where it holds no file of a language", [], ["ts"]],
+  ])("gives a Component too small for the threshold %s", async (_label, files, languages) => {
+    for (const [extension, count] of files) {
+      await tree.writeLanguageFiles(`src${extension}`, extension, count)
+    }
+
+    expect(await languagesOfRoot()).toEqual(languages)
+  })
+
   it("reads every extension of a language as that language", async () => {
     await tree.writeLanguageFiles("src", ".mjs", 6)
     await tree.writeLanguageFiles("lib", ".cjs", 6)

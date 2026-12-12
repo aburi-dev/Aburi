@@ -37,7 +37,7 @@ import {
   mappedTargetOf,
   type ResolutionRun,
 } from "./callgraph-scopes"
-import { DEFAULT_EXTENSIONS, type MappedSpecifier } from "./callgraph-specifier"
+import type { MappedSpecifier, ModuleLayouts } from "./callgraph-specifier"
 import { CoreError } from "./errors"
 import type { ReceiverHint } from "./lsp/enrich"
 import { emptyHintUsage, type LspHintUsage } from "./lsp/stats"
@@ -54,7 +54,8 @@ export interface CallEdge {
 export interface ResolveCallGraphInput {
   symbols: readonly IRSymbol[]
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>
-  fileExtensions?: readonly string[]
+  /** By language: how its modules are laid out. A language left out has the ECMAScript layout. */
+  moduleLayouts?: ModuleLayouts
   receiverHints?: ReadonlyMap<string, ReceiverHint>
   implementerHints?: ReadonlyMap<SymbolId, readonly SymbolId[]>
   dynamicCallSites?: ReadonlySet<string>
@@ -135,7 +136,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     injections: input.injections ?? new Map(),
     providers: input.providers ?? new Map(),
     registrations: null,
-    extensions: input.fileExtensions ?? DEFAULT_EXTENSIONS,
+    layouts: input.moduleLayouts ?? NO_LAYOUTS,
     relativeTargets: new Map(),
     specifierPaths: input.specifierPaths ?? new Map(),
     workspacePackageNames: input.workspacePackageNames ?? EMPTY_NAMES,
@@ -245,6 +246,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
 }
 
 const EMPTY_CALL_SITE_KEYS: ReadonlySet<string> = new Set()
+const NO_LAYOUTS: ModuleLayouts = new Map()
 const EMPTY_NAMES: ReadonlySet<string> = new Set()
 const EMPTY_RECEIVER_HINTS: ReadonlyMap<string, ReceiverHint> = new Map()
 const EMPTY_DECLARED_RECEIVER_TYPES: DeclaredReceiverTypes = new Map()

@@ -61,6 +61,8 @@ function directoryLevels(file: string): number {
   return file.split("/").length - 1
 }
 
+// A Component too small for any language to reach the threshold is still written in something:
+// its most frequent language, the first by id among equals.
 function frequentLanguages(counts: ReadonlyMap<LanguageId, number>): LanguageId[] {
   const total = [...counts.values()].reduce((a, b) => a + b, 0)
   if (total === 0) return []
@@ -68,7 +70,9 @@ function frequentLanguages(counts: ReadonlyMap<LanguageId, number>): LanguageId[
   for (const [lang, count] of counts) {
     if (isFrequentLanguage(count, total)) out.push(lang)
   }
-  return out.sort(compareCodeUnit)
+  if (out.length > 0) return out.sort(compareCodeUnit)
+  const [mostFrequent] = [...counts].sort(([a, x], [b, y]) => y - x || compareCodeUnit(a, b))
+  return mostFrequent === undefined ? [] : [mostFrequent[0]]
 }
 
 /** Whether `count` files of a language among `total` are enough for the census to name it. */

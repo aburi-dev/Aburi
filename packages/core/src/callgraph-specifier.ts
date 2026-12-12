@@ -1,13 +1,17 @@
-export const DEFAULT_EXTENSIONS: readonly string[] = [
-  "ts",
-  "tsx",
-  "js",
-  "jsx",
-  "mts",
-  "cts",
-  "mjs",
-  "cjs",
-]
+import type { ModuleLayout } from "@aburi/types"
+
+/** What a language that declares no `moduleLayout` is probed with: TypeScript's and JavaScript's. */
+export const ECMASCRIPT_MODULE_LAYOUT: ModuleLayout = {
+  extensions: ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"],
+  directoryModule: "index",
+}
+
+/** By language, how its modules are laid out; a language missing from it has the ECMAScript layout. */
+export type ModuleLayouts = ReadonlyMap<string, ModuleLayout>
+
+export function layoutOf(layouts: ModuleLayouts, language: string): ModuleLayout {
+  return layouts.get(language) ?? ECMASCRIPT_MODULE_LAYOUT
+}
 
 /**
  * The workspace-relative paths a bare specifier written in a file maps to, each probed in turn as
@@ -40,7 +44,7 @@ const EMITTED_EXTENSION_SOURCES: ReadonlyMap<string, readonly string[]> = new Ma
 interface ResolveSpecifierInput {
   fromDirectory: string
   specifier: string
-  extensions: readonly string[]
+  layout: ModuleLayout
   knownFiles: ReadonlySet<string>
 }
 
@@ -48,19 +52,20 @@ export function resolveRelativeSpecifier(input: ResolveSpecifierInput): string |
   const joined = joinPosix(input.fromDirectory, input.specifier)
   if (joined === null) return null
 
+  const { extensions, directoryModule } = input.layout
   const lastSegment = input.specifier.slice(input.specifier.lastIndexOf("/") + 1)
   const namesDirectory = lastSegment === "" || lastSegment === "." || lastSegment === ".."
   if (!namesDirectory) {
-    for (const candidate of emittedExtensionSources(joined, input.extensions) ?? [joined]) {
+    for (const candidate of emittedExtensionSources(joined, extensions) ?? [joined]) {
       if (input.knownFiles.has(candidate)) return candidate
     }
-    for (const ext of input.extensions) {
+    for (const ext of extensions) {
       const candidate = `${joined}.${ext}`
       if (input.knownFiles.has(candidate)) return candidate
     }
   }
-  const indexStem = joined === "" ? "index" : `${joined}/index`
-  for (const ext of input.extensions) {
+  const indexStem = joined === "" ? directoryModule : `${joined}/${directoryModule}`
+  for (const ext of extensions) {
     const candidate = `${indexStem}.${ext}`
     if (input.knownFiles.has(candidate)) return candidate
   }

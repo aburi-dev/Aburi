@@ -20,7 +20,9 @@ import { ContainerRegistrations } from "./callgraph-injection"
 import {
   dirname,
   isRelativeSpecifier,
+  layoutOf,
   type MappedSpecifier,
+  type ModuleLayouts,
   resolveRelativeSpecifier,
 } from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
@@ -29,6 +31,7 @@ import {
   DEFAULT_EXPORT_NAME,
   EXPORT_ASSIGNMENT_NAME,
   importBindsLocal,
+  pastNamespaceBinding,
   reexportsAny,
   splitAliasedImportName,
 } from "./import-edge"
@@ -81,7 +84,7 @@ export interface ResolutionHit {
 
 export interface ResolutionRun {
   table: SymbolTable
-  extensions: readonly string[]
+  layouts: ModuleLayouts
   relativeTargets: Map<string, string | null>
   /** By importing file, then by bare specifier: the paths its language maps the specifier to. */
   specifierPaths: ReadonlyMap<string, ReadonlyMap<string, MappedSpecifier>>
@@ -554,7 +557,6 @@ function resolveInImportScope(
     if (reached === null) conflicting = true
     return reached ?? []
   })
-  if (imported.foreign !== null) return { hit: null, foreign: imported.foreign }
   // A member only some of the disagreeing declarations hold would otherwise pick one of them.
   if (conflicting) return NO_MEMBER
   // By Symbol id: whether every way the import reaches it passes a guess.
@@ -566,6 +568,11 @@ function resolveInImportScope(
   const [only, ...others] = candidates.keys()
   if (only !== undefined && others.length === 0) {
     return { hit: { id: only, confidence: candidates.get(only) === true ? "medium" : "high" } }
+  }
+  // Only a language binding one name through two edges reaches here with candidates as well, as
+  // Python's `from a import b` is read both as a name `a` declares and as the submodule `a.b`.
+  if (imported.foreign !== null && candidates.size === 0) {
+    return { hit: null, foreign: imported.foreign }
   }
   for (const id of candidates.keys()) trace.ambiguousCandidates.add(id)
   // Under an alias, or a default or namespace import, the target never spells the declaration's
@@ -611,7 +618,8 @@ function importedNamesOf(
     }
 
     if (edge.symbols === "*") {
-      if (edge.namespaceBinding !== head) continue
+      const past = pastNamespaceBinding(edge, [head, ...tail])
+      if (past === null) continue
       renamed = true
       const target = importTargetOf(ctx, edge)
       if (target === null) continue
@@ -619,10 +627,10 @@ function importedNamesOf(
       // A whole-module binding of a module that writes `export =` is that value: such a module
       // exports nothing else.
       if (writesExportAssignment(ctx.run, file)) {
-        names.push({ file, name: EXPORT_ASSIGNMENT_NAME, rest: tail, guessed })
+        names.push({ file, name: EXPORT_ASSIGNMENT_NAME, rest: past, guessed })
         continue
       }
-      const [first, ...rest] = tail
+      const [first, ...rest] = past
       if (first !== undefined) names.push({ file, name: first, rest, guessed })
       continue
     }
@@ -825,22 +833,17 @@ function searchExport(
   const declared = declaredExport(run.table, file, name)
   if (declared !== null) return { answer: declared, whole: true }
   const edges = (run.importsByFile.get(file) ?? []).filter((edge) => !edge.dynamic)
+  // A language may re-export one name through two edges, as Python reads `from a import b` both
+  // as a name `a` declares and as the submodule `a.b`: the first that leads to an answer gives it.
+  let unanswered: Answered | null = null
   for (const edge of edges) {
     const reexport = edge.reexports?.find((entry) => entry.exported === name)
     if (reexport === undefined) continue
-    const target = specifierTargetOf(run, language, file, edge.source)
-    if (target === null) {
-      return { answer: isRelativeSpecifier(edge.source) ? NO_ANSWER : OUTSIDE, whole: true }
-    }
-    if (reexport.imported === NAMESPACE_EXPORT) {
-      return {
-        answer: withGuess({ kind: "namespace", file: target.file }, target.guessed),
-        whole: true,
-      }
-    }
-    const answered = answerExport(run, language, target.file, reexport.imported, visited)
-    return { answer: withGuess(answered.answer, target.guessed), whole: answered.whole }
+    const answered = reexportAnswer(run, language, file, edge.source, reexport.imported, visited)
+    if (answered.answer.kind !== "none" && answered.answer.kind !== "outside") return answered
+    unanswered ??= answered
   }
+  if (unanswered !== null) return unanswered
   // The default export of a module that writes `export =` is that value, as `esModuleInterop` has it.
   if (name === DEFAULT_EXPORT_NAME) {
     return answerExport(run, language, file, EXPORT_ASSIGNMENT_NAME, visited)
@@ -848,6 +851,28 @@ function searchExport(
   // `export *` passes on neither.
   if (name === EXPORT_ASSIGNMENT_NAME) return { answer: NO_ANSWER, whole: true }
   return starExport(run, language, file, name, edges, visited)
+}
+
+function reexportAnswer(
+  run: ResolutionRun,
+  language: string,
+  file: string,
+  source: string,
+  imported: string,
+  visited: Set<string>,
+): Answered {
+  const target = specifierTargetOf(run, language, file, source)
+  if (target === null) {
+    return { answer: isRelativeSpecifier(source) ? NO_ANSWER : OUTSIDE, whole: true }
+  }
+  if (imported === NAMESPACE_EXPORT) {
+    return {
+      answer: withGuess({ kind: "namespace", file: target.file }, target.guessed),
+      whole: true,
+    }
+  }
+  const answered = answerExport(run, language, target.file, imported, visited)
+  return { answer: withGuess(answered.answer, target.guessed), whole: answered.whole }
 }
 
 function starExport(
@@ -951,7 +976,7 @@ export function mappedTargetOf(
       const resolved = resolveRelativeSpecifier({
         fromDirectory: "",
         specifier: path,
-        extensions: run.extensions,
+        layout: layoutOf(run.layouts, language),
         knownFiles,
       })
       if (resolved !== null) return resolved
@@ -988,7 +1013,7 @@ function relativeTargetOf(
       : resolveRelativeSpecifier({
           fromDirectory,
           specifier,
-          extensions: run.extensions,
+          layout: layoutOf(run.layouts, language),
           knownFiles,
         })
   run.relativeTargets.set(key, resolved)
