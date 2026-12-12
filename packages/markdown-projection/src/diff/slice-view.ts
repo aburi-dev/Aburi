@@ -20,6 +20,7 @@ import { deltaAxisSummary, surface } from "./change-summary"
 import { moveRoute, skippedFile, unknownRevision } from "./entries"
 import type { Locator } from "./locations"
 import { assertNeverChange } from "./partition"
+import type { SliceNamer } from "./slice-names"
 
 /**
  * A resolved call from one changed Symbol to another: the line of its first call, and whether only
@@ -49,6 +50,7 @@ export function renderSliceView(
   slices: readonly SliceRecord[],
   symbols: readonly SymbolChange[],
   locate: Locator,
+  nameOf: SliceNamer,
 ): string[] {
   if (slices.length === 0) return []
 
@@ -61,7 +63,7 @@ export function renderSliceView(
   const rows: string[] = []
   rows.push(...renderUnresolvedCallNote(crossings))
   for (const slice of nonSingleton) {
-    appendAll(rows, renderSliceSection(slice, changeById, callSites, crossings, locate))
+    appendAll(rows, renderSliceSection(slice, changeById, callSites, crossings, locate, nameOf))
   }
 
   if (singleton.length > 0) {
@@ -99,6 +101,7 @@ function renderSliceSection(
   callSites: CallSites,
   crossings: ReadonlyMap<SymbolId, readonly Call[]>,
   locate: Locator,
+  nameSlice: SliceNamer,
 ): string[] {
   const symbolOf = new Map<SymbolId, IRSymbol>()
   for (const memberId of slice.members) {
@@ -174,19 +177,29 @@ function renderSliceSection(
   const files = [...new Set([...symbolOf.values()].map((symbol) => symbol.source.file))].sort(
     compareStrings,
   )
-  const startNames = starts.map((id) => nameOf(member(id)))
-  const named =
-    startNames.length <= NAMED_STARTS
-      ? startNames.join(", ")
-      : `${startNames.slice(0, NAMED_STARTS).join(", ")} and ${startNames.length - NAMED_STARTS} more`
   return [
-    `### From ${named} (${slice.members.length} symbols)`,
+    `### ${headingOf(slice, starts, member, nameOf, nameSlice)} (${slice.members.length} symbols)`,
     "",
     `${files.length === 1 ? "File" : "Files"}: ${files.map(inlineCode).join(", ")}`,
     "",
     ...tree,
     "",
   ]
+}
+
+function headingOf(
+  slice: SliceRecord,
+  starts: readonly SymbolId[],
+  member: (id: SymbolId) => IRSymbol,
+  nameOf: (symbol: IRSymbol) => string,
+  nameSlice: SliceNamer,
+): string {
+  const named = nameSlice(slice.members.map(member), starts.map(member))
+  if (named !== null) return named.reached ? `Reached from ${named.subject}` : named.subject
+  const startNames = starts.map((id) => nameOf(member(id)))
+  return startNames.length <= NAMED_STARTS
+    ? `From ${startNames.join(", ")}`
+    : `From ${startNames.slice(0, NAMED_STARTS).join(", ")} and ${startNames.length - NAMED_STARTS} more`
 }
 
 /**
