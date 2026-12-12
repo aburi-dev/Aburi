@@ -76,7 +76,7 @@ const USE_PATH_TYPES: ReadonlySet<string> = new Set(["string", "template_string"
 
 // Express reads an array's first entry, at any depth, to tell a path from a handler, and an
 // empty array is a path.
-function isUsePath(node: SyntaxNode): boolean {
+export function isUsePath(node: SyntaxNode): boolean {
   const value = unwrapValue(node)
   if (value.type !== "array") return USE_PATH_TYPES.has(value.type)
   const [first] = writtenChildren(value)

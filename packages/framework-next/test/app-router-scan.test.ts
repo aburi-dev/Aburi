@@ -269,6 +269,30 @@ describe("scan — the App Router of each Next.js project", () => {
     })
   })
 
+  it("serves each verb a route handler exports at the path its project's app/ directories spell", async () => {
+    await writeFiles({
+      "apps/web/package.json": NEXT_PACKAGE,
+      "apps/web/app/api/(admin)/users/[id]/route.ts": [
+        "export async function GET() { return Response.json({}) }",
+        "async function update() { return Response.json({}) }",
+        "export { update as PUT, update as PATCH }",
+        "",
+      ].join("\n"),
+    })
+
+    const result = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [nextFrameworkPlugin] },
+      {},
+      { components: [component({ id: "web", name: "web", frameworks: ["nextjs"] })] },
+    )
+
+    const file = "ts:apps/web/app/api/(admin)/users/[id]/route.ts"
+    const route = (method: string) => ({ protocol: "http", method, path: "/api/users/{id}" })
+    expect(symbolById(result, `${file}#GET`).routes).toEqual([route("GET")])
+    expect(symbolById(result, `${file}#update`).routes).toEqual([route("PATCH"), route("PUT")])
+  })
+
   it.each<[string, Record<string, string>, ComponentOverrides[], Record<string, string | null>]>([
     [
       "a Next.js app in a directory of its own, which no workspace lists",

@@ -34,6 +34,7 @@ import {
   type ReceiverCallEntry,
   type ReturnSource,
   type ReturnSourceEntry,
+  type RouteDeclarationsEntry,
   type ValueTypeEntry,
 } from "../call-site"
 import { reexportsAny } from "../import-edge"
@@ -83,6 +84,8 @@ export interface ExtractedFile extends FileOutcomeCommon {
   injections: readonly InjectionsEntry[]
   /** Each module the file declares that a framework says registers with a container, dropped or kept. */
   providers: readonly ProvidersEntry[]
+  /** Each Symbol the file declares that a framework says serves or mounts routes, dropped or kept. */
+  routeDeclarations: readonly RouteDeclarationsEntry[]
   /** Each variable the file declares with a named type or constructs from a class, dropped or kept. */
   valueTypes: readonly ValueTypeEntry[]
   /** What a call of each function the file declares gives back, dropped or kept, where it says. */
@@ -205,6 +208,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       declaredInterfaces: [],
       injections: [],
       providers: [],
+      routeDeclarations: [],
       valueTypes: [],
       returnSources: [],
       receiverCalls: [],
@@ -243,6 +247,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const localHeads: string[] = []
     const injections: InjectionsEntry[] = []
     const providers: ProvidersEntry[] = []
+    const routeDeclarations: RouteDeclarationsEntry[] = []
 
     const frameworkCtx: FrameworkClassifyContext = {
       ...extractCtx,
@@ -279,6 +284,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const { candidate, confidence, extKindBy, middleware, calls } = merged
       if (merged.injections.length > 0) injections.push([candidate.id, merged.injections])
       if (merged.providers.length > 0) providers.push([candidate.id, merged.providers])
+      if (merged.routes.length > 0) routeDeclarations.push([candidate.id, merged.routes])
       if (candidate.extKind !== null && extKindBy !== null) {
         vocab.extKind({
           value: candidate.extKind,
@@ -435,6 +441,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       declaredInterfaces,
       injections,
       providers,
+      routeDeclarations,
       valueTypes,
       returnSources,
       receiverCalls,

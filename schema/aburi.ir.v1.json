@@ -634,6 +634,13 @@
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/FieldMember" }
+        },
+        "routes": {
+          "description": "The endpoints a kept Symbol serves, as framework plugins declare them and the scan composes them: every mount prefix applied, so a Symbol a router serves under two prefixes lists both. Sorted by (protocol, path, method) by UTF-16 code unit, each once. No fingerprint reads them. Class B: writers omit the key on a dropped Symbol and on one that serves no endpoint, never emit [].",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Route" }
         }
       },
       "allOf": [
@@ -853,18 +860,19 @@
           "items": { "$ref": "#/$defs/SymbolId" },
           "uniqueItems": true,
           "description": "Direct upstream callee Symbol id(s) that carried this (effectId, target) into the current Symbol. Sorted ascending. Class B: present only when propagated=true, never emitted as [] on a locally-detected entry. The allOf below turns that into a validation error."
-        }
+        },
+        "request": { "$ref": "#/$defs/EndpointRequest" }
       },
       "allOf": [
         {
-          "description": "Locally-detected entries require line and forbid derivedFrom; propagated entries forbid line and require a non-empty derivedFrom.",
+          "description": "Locally-detected entries require line and forbid derivedFrom; propagated entries forbid line and request, and require a non-empty derivedFrom.",
           "if": {
             "properties": { "propagated": { "const": true } },
             "required": ["propagated"]
           },
           "then": {
             "required": ["derivedFrom"],
-            "not": { "required": ["line"] },
+            "not": { "anyOf": [{ "required": ["line"] }, { "required": ["request"] }] },
             "properties": {
               "derivedFrom": { "minItems": 1 }
             }
@@ -995,6 +1003,66 @@
           "description": "The member is the class's own, read off this in its static members. Class B: writers omit the key for an instance member, never emit false."
         }
       }
+    },
+
+    "Route": {
+      "description": "An endpoint a Symbol serves. For http, method is a token or * for any, and path opens with / or, for a prefix the declaring file does not say, */; each segment between slashes is a literal, {name} or, last, {name...}. For trpc, method is the procedure family or *, and path the procedure's keys joined by '.'. NFC.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "method", "path"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/EndpointProtocol" },
+        "method": { "$ref": "#/$defs/EndpointMethod" },
+        "path": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "description": "An http path opens with / or */; a trpc method is a procedure family or *.",
+          "if": { "properties": { "protocol": { "const": "http" } }, "required": ["protocol"] },
+          "then": { "properties": { "path": { "pattern": "^\\*?/" } } },
+          "else": {
+            "properties": { "method": { "enum": ["query", "mutation", "subscription", "*"] } }
+          }
+        }
+      ]
+    },
+
+    "EndpointRequest": {
+      "description": "What a request a locally-detected effect's call sends asks for, where its effect plugin says. method and path read as a Route's do, except that an http path holds * for each run of substitutions within a segment, and holds no query and no fragment. Class B: absent where the plugin says nothing, the URL names a host outside the workspace or no path can be read from it, and on every propagated entry. No fingerprint reads it, and the diff compares an effect without it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "method", "path"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/EndpointProtocol" },
+        "method": { "$ref": "#/$defs/EndpointMethod" },
+        "path": { "type": "string", "minLength": 1 },
+        "servedBy": {
+          "description": "The kept Symbols, other than the sender, whose routes the request matches. Sorted ascending. Each one is the to of a via:http Dependency from the sender. Class B: absent where none does, on a dropped Symbol's effects, and wherever matchEndpoints is off.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/SymbolId" }
+        }
+      },
+      "allOf": [
+        {
+          "description": "An http path opens with / or */; a trpc method is a procedure family or *.",
+          "if": { "properties": { "protocol": { "const": "http" } }, "required": ["protocol"] },
+          "then": { "properties": { "path": { "pattern": "^\\*?/" } } },
+          "else": {
+            "properties": { "method": { "enum": ["query", "mutation", "subscription", "*"] } }
+          }
+        }
+      ]
+    },
+
+    "EndpointProtocol": {
+      "enum": ["http", "trpc"]
+    },
+
+    "EndpointMethod": {
+      "type": "string",
+      "pattern": "^(\\*|[A-Za-z][A-Za-z0-9-]*)$"
     },
 
     "SymbolKind": {

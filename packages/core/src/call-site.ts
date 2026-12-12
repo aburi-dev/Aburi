@@ -2,6 +2,7 @@ import type {
   CallSiteRef,
   Injection,
   ProviderRegistration,
+  RouteDeclaration,
   SymbolId,
   ThisBinding,
 } from "@aburi/types"
@@ -70,6 +71,14 @@ export type Providers = ReadonlyMap<SymbolId, readonly ProviderRegistration[]>
 export type ProvidersEntry = readonly [
   moduleId: SymbolId,
   providers: readonly ProviderRegistration[],
+]
+
+/** By Symbol id: the routes a framework says the Symbol serves or mounts, as the Document spells them. */
+export type RouteDeclarations = ReadonlyMap<SymbolId, readonly RouteDeclaration[]>
+
+export type RouteDeclarationsEntry = readonly [
+  symbolId: SymbolId,
+  routes: readonly RouteDeclaration[],
 ]
 
 /** By variable Symbol id: the named type its module declares its value with. */

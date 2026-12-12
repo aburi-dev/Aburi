@@ -181,6 +181,15 @@ in a file that does not import `@trpc/server`. A ts-rest contract
 routers, `app.middleware(handler)` is a middleware, and a `query` on a name
 ending in `Procedure` (`storedProcedure.query(sql)`) is a procedure.
 
+## Procedures served
+
+A router declares each procedure written in it at its key path, and mounts each router or
+procedure it holds by name, or merges through `mergeRouters`, under its key; the scan composes
+them from the root router down, writes each procedure's full path to the Symbol that declares
+it, and matches `effects-trpc`'s client calls to it. `router({ post: postRouter })` with
+`postRouter = router({ byId: publicProcedure.query(fn) })` serves `query post.byId` from
+`postRouter`. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ## Install
 
 ```bash

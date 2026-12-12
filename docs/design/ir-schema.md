@@ -23,6 +23,7 @@ The JSON Schema at `schema/aburi.ir.v1.json` is the single source of truth; this
   - `stats.declinedCalls[]`: by (`symbolId`, `line`, `target`, `plugin`), with `line` compared as a number
   - `shape[]` within a Symbol: lexicographic by (`name`, `text`) (§5.10)
   - `fields[]` within a Symbol: lexicographic by (`name`, `text`) (§5.11)
+  - `routes[]` within a Symbol: lexicographic by (`protocol`, `path`, `method`), each route once (§5.12)
   - `decorators[]` / `rules[]` / `effects[]` / `calls[]` within a Symbol: ascending by `line` (source order within the same line). Propagated effects are one exception and sit in their own segment, ordered by (`id`, `target`) - see section 9.4. The calls a framework plugin adds are the other: on a line the Symbol's own calls share, they come after them, since a call records no column to place them by (section 10)
 
 Every string ordering above is by **UTF-16 code unit**, not by locale and not "alphabetical". Within the Basic Multilingual Plane that coincides with codepoint order; astral-plane strings differ, but the serializer, the integrity checker and every consumer using the default `<` / `>` operators or `Array.prototype.sort` all agree on it, which is what matters.
@@ -102,7 +103,7 @@ Most of the table is convention that the schema cannot express, and the rows mar
 
 The rule is load-bearing rather than tidy, for two reasons.
 
-**Ordering.** Nine of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, the propagated segment of `effects[]` by (`id`, `target`) per §9.4, `shape[]` by (`name`, `text`) per §5.10, and `fields[]` the same way per §5.11. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
+**Ordering.** Ten of §1's orderings are on strings: `components[]` and `symbols[]` by `id`, `dependencies[]` by (`from`, `to`, `via`), `publicApi[]` by value, `stats.skippedFiles[]` by `path`, `stats.declinedCalls[]` by `symbolId`, `target` and `plugin` around its `line`, the propagated segment of `effects[]` by (`id`, `target`) per §9.4, `shape[]` by (`name`, `text`) per §5.10, `fields[]` the same way per §5.11, and `routes[]` by (`protocol`, `path`, `method`) per §5.12. Every ordering decision in the pipeline compares the string held in memory, while the serializer writes the normalized one. Where the two differ, a Document satisfies the sort rule in memory and lands on disk violating it — `é` written as one codepoint and as `e` plus a combining acute sort on opposite sides of `z`, and are the same name.
 
 **Identity.** Two spellings of one value are two entries: two Symbol ids for one construct, two effect targets for one table, a rename degraded into a delete plus an add. Which spelling a string arrives in is decided by how the text was created — an archive, an HFS+ volume, a `git` checkout of a name someone typed on a Mac — and it survives copying to any platform, so one source tree can hand back both.
 
@@ -115,7 +116,7 @@ Normalization therefore happens **where a string enters the process**, not where
 | `toRelativePosix` (workspace detection) | the separator conversion and NFC of a found package directory, before `toDocumentPath` mints it as a `components[].roots` / `workspace.managers[].roots` entry |
 | `resolveComponents` (CLI config load) | `components[].roots` when they come from `aburi.json` rather than from detection |
 | `normalizePackagePath` (component detection) | `components[].publicApi` |
-| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target`, `stats.declinedCalls[].target` or `stats.effectClassifyFailures[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]`, and the `name` and `text` of each member a language plugin describes as `symbols[].shape[]` or declares as `symbols[].fields[]` |
+| the scan pipeline's plugin boundary | `symbols[].source.file`, `symbols[].name` and every token of `symbols[].derivedBy`, so the name an `export-clause:` token gives, `signature.inputs[].name` and `signature.inputs[].bindings`, the import edges the call resolver matches, the call target that becomes `calls[].target` (a framework plugin's added calls included), `effects[].target`, `stats.declinedCalls[].target` or `stats.effectClassifyFailures[].target`, the reason an effect plugin gives for a decline (`stats.declinedCalls[].reason`), and the names a framework plugin hands back as `symbols[].middleware[]`, the `name` and `text` of each member a language plugin describes as `symbols[].shape[]` or declares as `symbols[].fields[]`, and the `method` and `path` of each route a framework plugin declares and each request an effect plugin reports, which become `symbols[].routes[]` and `effects[].request` |
 | `buildDropCFilter` | the `suppress` / `keep` / `dropCallees` prefixes those call targets are matched against |
 
 Normalization is all these entry points do to a path. None of them converts a native path into a POSIX one, because the conversion is not decidable from the string: `\` is a separator on Windows and an ordinary filename character on POSIX, so a rewrite applied to every path silently renames any file whose name holds one. A caller that knows it holds a native path converts it — `toRelativePosix` does, on the platform separator, which is a separator exactly where a filename cannot hold one — and everything else hands over a path that is already POSIX and is validated as it stands.
@@ -333,6 +334,7 @@ The core entity of the review unit.
   "dropReason": null,                         // required, non-null when dropped=true
   "shape": [ /* ShapeMember[] */ ],           // Class B (§1.1) — present where a declaration of the Symbol is a data shape, §5.10
   "fields": [ /* FieldMember[] */ ],          // Class B (§1.1) — present on a kept class that declares a data member, §5.11
+  "routes": [ /* Route[] */ ],                // Class B (§1.1) — present on a kept Symbol that serves an endpoint, §5.12
   "inTestFile": true                          // Class B (§1.1) — present only on a Symbol of test code, §5.7
 }
 ```
@@ -474,6 +476,35 @@ Each is a property, an auto-accessor or a constructor parameter property the cla
 A data member is no Symbol, so the matcher never pairs one, and renaming a field moves the `logic` of every member that reads it. The diff reads `fields` as the evidence that a field was renamed: a declaration under the old name in the base alone and one under the new name in the head alone, alike but for the name ([`diff-algorithm.md`](./diff-algorithm.md) §5.8). Without it, a member that starts reading `this.replica` where it read `this.primary` cannot be told from a rename of `primary`. No fingerprint reads `fields`, so a Symbol hashes the same with the key as without it.
 
 It is **Class B** per §1.1: present on a kept class that declares at least one such member, and omitted, never `[]`, on any other class and on every Symbol that is not a class (§14 #25). A dropped class carries its members as its `shape` instead (§5.10). A Document written before the field existed carries none on any Symbol, and the diff finds no field renamed in it.
+
+### 5.12 `routes`
+
+The endpoints a kept Symbol serves, as a framework plugin declares them and the scan composes them
+([`endpoint-matching.md`](./endpoint-matching.md) §2):
+
+```jsonc
+"routes": [
+  { "protocol": "http", "method": "GET", "path": "/api/users/{id}" },
+  { "protocol": "trpc", "method": "query", "path": "post.byId" }
+]
+```
+
+`protocol` is `http` or `trpc`. For `http`, `method` is a token opening with a letter
+(`^[A-Za-z][A-Za-z0-9-]*$`) or `*` for any method, and `path` opens with `/`, or with `*/` for a
+prefix the declaring file does not say; between slashes each segment is a literal, `{name}` or, last,
+`{name...}`. For `trpc`, `method` is `query`, `mutation`, `subscription` or `*`, and `path` the
+procedure's keys joined by `.`. Every mount prefix is already applied, so a Symbol a router serves
+under two prefixes lists both. The strings are in NFC; the entries are sorted by (`protocol`,
+`path`, `method`), each once (§1).
+
+The scan matches the requests effects carry (§9.5) to these routes and draws a `via: "http"`
+Dependency between them (§11). No fingerprint reads `routes`: each is derived from what the
+fingerprints already read — a decorator's arguments, a registration's path in its id, a route file's
+path and its exports — so a Symbol hashes the same with the key as without it.
+
+It is **Class B** per §1.1: present on a kept Symbol that serves an endpoint, and omitted, never
+`[]`, otherwise. A dropped Symbol serves none. A Document written before the field existed carries
+none, and has no `via: "http"` edges either.
 
 ## 6. Decorator
 
@@ -639,6 +670,27 @@ If a call_expression is recognized by an effect plugin, it is recorded in `effec
 
 `propagated` is itself Class B per §1.1, so a writer records a locally-detected entry by **omitting** the key, never by writing `propagated: false`. The schema's condition is `propagated` present *and* `true`, which puts absent and `false` on the same branch — so a `false` validates and is read correctly by every consumer, but it spends a key to say what absence already says. The distinction matters when reading these rules together: the schema pins where `line` and `derivedFrom` may appear, while the choice between absent and `false` is convention only.
 
+### 9.5 `request`
+
+What a request the effect's call sends asks for, where an effect plugin says it
+([`endpoint-matching.md`](./endpoint-matching.md) §3):
+
+```jsonc
+{ "id": "network.http", "target": "fetch", "line": 12, "plugin": "effects-fetch",
+  "confidence": "high", "derivedBy": "effects-plugin:fetch:POST:/api/invoices",
+  "request": { "protocol": "http", "method": "POST", "path": "/api/invoices",
+               "servedBy": ["ts:apps/web/app/api/invoices/route.ts#POST"] } }
+```
+
+`protocol` and `method` read as a route's do (§5.12). An `http` `path` opens with `/`, or with `*/`
+for a base the source leaves to a substitution, and `*` stands for each run of substitutions within
+a segment; it holds no query and no fragment. A `trpc` `path` is the procedure path the client names.
+`servedBy` lists the kept Symbols, other than the sender, whose `routes` the request matches,
+ascending and each once; it is Class B, absent where none does, on a dropped Symbol's effects and
+wherever `matchEndpoints` is off. `request` is Class B itself: absent where the plugin says
+nothing, the URL names a host outside the workspace or no path can be read from it, and on every
+propagated entry. No fingerprint reads it, and the diff compares an effect without it.
+
 ## 10. Call
 
 A call that does not qualify as an effect.
@@ -671,7 +723,7 @@ A framework plugin may add a call for a Symbol the framework runs on the Symbol'
 
 ## 11. Dependency
 
-An edge between symbols or between components. `aburi scan` writes two kinds: Symbol edges, `via: "call"`, from the resolved call graph, and Component edges, `via: "import"`, from the imports that cross a Component boundary (§11.3). Both endpoint kinds live in the same `dependencies[]` array — the schema for `from`/`to` is a plain `string`, and the endpoint kind is recovered from the id shape (`<language>:<file>#<qname>` for a Symbol id, ASCII kebab-case for a Component id).
+An edge between symbols or between components. `aburi scan` writes three kinds: Symbol edges, `via: "call"`, from the resolved call graph; Symbol edges, `via: "http"`, from a Symbol that sends a request (§9.5) to one that serves the route it matches (§5.12, [`endpoint-matching.md`](./endpoint-matching.md) §6); and Component edges, `via: "import"`, from the imports that cross a Component boundary (§11.3). Both endpoint kinds live in the same `dependencies[]` array — the schema for `from`/`to` is a plain `string`, and the endpoint kind is recovered from the id shape (`<language>:<file>#<qname>` for a Symbol id, ASCII kebab-case for a Component id).
 
 ```jsonc
 {
@@ -686,6 +738,8 @@ An edge between symbols or between components. `aburi scan` writes two kinds: Sy
 ### 11.1 `via` (enum)
 
 `"import" | "call" | "inherit" | "implement" | "compose" | "http" | "event" | "sql"`
+
+`"http"` joins the Symbol that sends a request to the Symbol that serves it, HTTP and tRPC alike, with `direction: "outbound"` and `effect` naming the request's effect (`network.http`, `network.rpc`); no effect propagates along it.
 
 `"call"` is reserved for symbol-to-symbol edges emitted from the resolved call graph (see `call-resolution.md` §7). Symbol-to-symbol Dependencies are always emitted with `direction: "outbound"` and `effect: null`. Per-edge confidence and caller-site line are held on the resolver's internal `CallEdge` shape (`call-resolution.md` §7.1) and deliberately NOT projected onto Dependency — `Call.resolved` is `SymbolId | null` alone. The caller-site line still survives on `Symbol.calls[].line`; per-edge confidence is not persisted at all in v1 and is a candidate for a `Call.confidence` extension in a later phase.
 
@@ -778,6 +832,7 @@ Guaranteed by Aburi internals. Item 20 restates the schema's own structural requ
 23. The Symbols that share a `source.file` agree on `inTestFile` (§5.7), and on `inGeneratedFile` (§5.9): either every one of them carries the mark or none does. Both marks describe the file, and a reader files each Symbol's changes by them, so a file half marked would be reported in two places at once and counted in neither correctly
 24. A Symbol carries `shape` exactly when its `fingerprint` carries `shape`, and `fingerprint.shape` is the hash of `shape` ([`fingerprint.md`](./fingerprint.md) §6.1). The diff tells whether the members changed from the hash and which did from the members (§5.10), so a hash without its members gives it a change it cannot name, members without their hash a change it cannot see, and a hash over other members a change it names wrongly or one it misses. Of the four fingerprints this is the one a reader can recompute from the Document alone. The members' order is #11's, their spelling #19's
 25. Only a kept class carries `fields`, and never an empty list (§5.11). The diff reads a class's `fields` as what it declares ([`diff-algorithm.md`](./diff-algorithm.md) §5.8), so a list on any other Symbol declares members of something that has none, and an empty one says a class declares nothing where a writer that found nothing omits the key. The members' order is #11's, their spelling #19's
+26. Only a kept Symbol carries `routes`, never an empty list, and the `via: "http"` Dependencies are exactly the requests' `servedBy`: for each Symbol a kept Symbol's request lists, which is another kept Symbol holding `routes`, one Dependency `{ from: sender, to: server, via: "http", direction: "outbound" }` whose `effect` is the least id among the sender's effects whose request lists it, and no other (§5.12, §9.5). A `servedBy` is ascending and never empty. The two say the same thing as #14's pair does, so one without the other is an edge the Document cannot account for or a match it does not draw. Whether every match was found is not checked, since `matchEndpoints: false` finds none ([`endpoint-matching.md`](./endpoint-matching.md) §7). The routes' order is #11's, their spelling #19's
 
 An invariant violation is a **fatal error**, not a warning.
 

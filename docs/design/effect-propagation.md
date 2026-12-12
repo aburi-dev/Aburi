@@ -55,7 +55,7 @@ Preconditions the pass MUST assume:
 2. Every `CallEdge.from` and `CallEdge.to` resolves to an entry in `symbolTable`. Dangling ids are a resolver bug, not something propagation tolerates.
 3. Local effects on every Symbol are final. The effect plugin chain has already collapsed to first-match-wins ([`effect-plugin.md`](./effect-plugin.md) §5.1).
 
-Cross-language edges do not exist yet ([`call-resolution.md`](./call-resolution.md) §7.3). Propagation therefore runs within one language's Symbol universe; the deferred design in `multi-language-id.md` will specify how cross-language propagation composes.
+No call crosses a language ([`call-resolution.md`](./call-resolution.md) §7.3), and the edges that do, a request matched to the route serving it among them ([`endpoint-matching.md`](./endpoint-matching.md) §6), are no `CallEdge`. Propagation therefore runs within one language's Symbol universe, and never along a request: a caller does not take on the effects of the service it sends one to ([`multi-language-id.md`](./multi-language-id.md) §6).
 
 ## 4. Propagation Semantics
 
@@ -303,6 +303,7 @@ Every implementation of the propagation pass MUST pass the following. IDs are pr
 | PR9 | Controller `Ctl` (`Decorator.boundary=true`) → service → repository with `db.write` | `Ctl.effects[]` receives the propagated `db.write` (Boundary is not a propagation stop, §4.3) |
 | PR10 | Unresolved call: `A`'s call to some target has `resolved: null` (no `CallEdge` emitted) | `A.effects[]` receives nothing from that call site; propagation only follows `CallEdge[]` |
 | PR11 | Cross-language edge candidate (`from` and `to` differ in language prefix) | Not present in `CallEdge[]` per [`call-resolution.md`](./call-resolution.md) §7.3, so no propagation attempted |
+| PR11b | `A` sends a request a route on `B` serves, `B` has a local `db.write` | `A.effects[]` holds its `network.http` alone: the `via: "http"` Dependency is no `CallEdge` ([`endpoint-matching.md`](./endpoint-matching.md) §6) |
 | PR11a | `seed.ts` writes at its top level (`await prisma.user.deleteMany({})`) and calls `seed()`, which creates; `app.ts` imports it (`import "./seed"`) | `seed.ts#<module>` carries the local `db.write` and the one propagated from `seed`. No Symbol of `app.ts` receives either: an import is not a `CallEdge`, and nothing calls `<module>` (§12.10) |
 
 ### 11.5 Diff and determinism

@@ -4,12 +4,13 @@ Specification of how Aburi clusters the set of changed Symbols from `aburi diff`
 
 References:
 - [`overview.md`](./overview.md) §3.2 — the vertical Slice View concept sketched in three sentences; this document is the full specification
-- [`call-resolution.md`](./call-resolution.md) §7 — the `CallEdge` contract this pass consumes; §7.3 — the "no cross-language edges" invariant
+- [`call-resolution.md`](./call-resolution.md) §7 — the `CallEdge` contract this pass consumes; §7.3 — the "no cross-language calls" invariant
+- [`endpoint-matching.md`](./endpoint-matching.md) §6 — the requests matched to the routes that serve them, the other edges this pass consumes
 - [`effect-propagation.md`](./effect-propagation.md) §2 — sibling pass placement; §5.1, §9 — the `propagated: true` discriminator and its diff-side rendering, which drive Node selection (§4.4)
 - [`diff-algorithm.md`](./diff-algorithm.md) §3–§5 — how base/head Symbols are paired and the six `status` values that gate Node inclusion; §7.2 — the Markdown section order Slice View slots into; §10.1 — the diff-schema compatibility policy this pass MUST respect
 - [`markdown-projection.md`](./markdown-projection.md) §2 — "1 output artifact = 1 file" convention; §3 — shared display conventions (paths, badges, dropped folds); §6 — the existing diff.md section skeleton; §9 — the stub this document resolves
 - [`ir-schema.md`](./ir-schema.md) §3 — Symbol id shape used verbatim in cluster identity; §15.2 — non-breaking optional-field policy for the schema extension in §11
-- `multi-language-id.md` (planned — see [`roadmap.md`](../roadmap.md)) — future cross-language slice composition
+- [`multi-language-id.md`](./multi-language-id.md) §8 — cross-language slice composition
 - [`lsp-enrichment.md`](./lsp-enrichment.md) — indirectly affects Slice View by lifting more `resolved: null` calls to real `CallEdge` records
 
 ---
@@ -55,6 +56,8 @@ The pass runs after the diff matcher and delta computation of [`diff-algorithm.m
 | `pairedSymbols` | [`diff-algorithm.md`](./diff-algorithm.md) §3 | every diff Symbol Record with its `status` and (for `changed` / `moved+changed`) its `delta` populated |
 | `baseCallEdges: CallEdge[]` | base IR's [`call-resolution.md`](./call-resolution.md) §7 output | both endpoints are workspace Symbol ids; `resolved: null` calls do not appear |
 | `headCallEdges: CallEdge[]` | head IR's [`call-resolution.md`](./call-resolution.md) §7 output | same shape as base |
+| `baseRequestEdges: RequestEdge[]` | base IR's `effects[].request.servedBy` ([`endpoint-matching.md`](./endpoint-matching.md) §6) | one per request and Symbol serving it, `from` the sender; empty for a Document with none |
+| `headRequestEdges: RequestEdge[]` | head IR's `effects[].request.servedBy` | same shape as base |
 | Optional: effect-propagation results | [`effect-propagation.md`](./effect-propagation.md) §5 | consulted only to identify Symbols whose `changed` status is driven **solely** by a `propagated: true` effect entry (§4.4) |
 
 Preconditions the pass MUST assume:
@@ -64,7 +67,7 @@ Preconditions the pass MUST assume:
 3. Both `baseIR` and `headIR` are of one IR schema version. Their `$schema` strings may still differ by host, since [`ir-schema.md`](./ir-schema.md) §15.1 names v1 by two URLs, so nothing in the pass compares them. [`diff-algorithm.md`](./diff-algorithm.md) §9.1 already rejects a version mismatch with a fatal error; the pass runs after that check.
 4. [`effect-propagation.md`](./effect-propagation.md) has already run on both IRs. Its outputs are read by the pass only to answer "is this `changed` status attributable to a propagated effect?" (§4.4).
 
-Cross-language edges do not exist yet ([`call-resolution.md`](./call-resolution.md) §7.3). Slice clustering therefore runs within one language's Symbol universe; the deferred design in `multi-language-id.md` will specify cross-language slice composition — see §14.13.
+A call never crosses a language ([`call-resolution.md`](./call-resolution.md) §7.3); a request may, so the Symbols of several languages share a Slice wherever a request joins them (§5.5, §14.13).
 
 ## 4. Node Selection
 
@@ -105,7 +108,7 @@ A Symbol whose `changed` status is driven **solely** by a `propagated: true` ent
 
 ### 5.1 The Edge set
 
-Edges are drawn from the **union** of `baseCallEdges` and `headCallEdges`, then undirected, then restricted to edges whose **both** endpoints are in the Node set (§4). A base edge's endpoints are first translated by `φ`, which takes a pair's base id to the id §4.1 names the pair by (§5.3 gives the reason). Each edge is canonicalised as an ordered pair `(u, v)` with `u < v` in ascending Symbol id order:
+Edges are drawn from the **union** of `baseCallEdges`, `headCallEdges`, `baseRequestEdges` and `headRequestEdges`, then undirected, then restricted to edges whose **both** endpoints are in the Node set (§4). A base edge's endpoints are first translated by `φ`, which takes a pair's base id to the id §4.1 names the pair by (§5.3 gives the reason). Each edge is canonicalised as an ordered pair `(u, v)` with `u < v` in ascending Symbol id order:
 
 ```
 φ(x) = p.after.id   if x = p.before.id for a change p that carries both sides
@@ -113,8 +116,8 @@ Edges are drawn from the **union** of `baseCallEdges` and `headCallEdges`, then 
        x            otherwise
 
 E = { (u, v)  |  u, v ∈ Nodes,  u < v (ascending Symbol id order),
-                 ∃ CallEdge from x to y in baseCallEdges  with {φ(x), φ(y)} = {u, v}
-              OR ∃ CallEdge from x to y in headCallEdges  with {x, y} = {u, v} }
+                 ∃ edge from x to y in baseCallEdges ∪ baseRequestEdges  with {φ(x), φ(y)} = {u, v}
+              OR ∃ edge from x to y in headCallEdges ∪ headRequestEdges  with {x, y} = {u, v} }
 ```
 
 `φ` is a function: a base id names one base Symbol ([`ir-schema.md`](./ir-schema.md) §14 #1), and the matcher puts each base Symbol in at most one pair. It applies even when another change carries `x` too (only a direct `computeSlices` call can supply that, §5.3), since a base edge names a base Symbol. **Head edges are not translated**: their endpoints are head ids already, and a head id equal to some pair's `before.id` names the head Symbol that now holds that id, not the pair.
@@ -141,9 +144,9 @@ If a call has `resolved: null` in one of the two IRs (call-resolution declined t
 
 The drop is silent in the **data** but not in the **output**. A reviewer who expects `Ctl.route → Svc.op` as one slice and gets two singletons cannot tell an architectural fact from a resolver miss, so the projection reports it: §12.6 marks the members whose unresolved calls name a member of another Slice, and `aburi diff` prints the workspace-level census from [`call-resolution.md`](./call-resolution.md) §8.1 on stdout. This changes nothing about clustering — the pass still consumes resolved `CallEdge[]` only, and the `slices[]` output is byte-identical to what it was before the reporting existed.
 
-### 5.5 Cross-language: no edges yet
+### 5.5 Requests join Slices
 
-[`call-resolution.md`](./call-resolution.md) §7.3 states cross-language edges do not exist. Consequently, if a PR touches both TypeScript and Python files, they cluster into disjoint slices per language. This is documented as expected behaviour, not a failure mode — the composition rule for cross-language slicing is deferred to `multi-language-id.md` (planned). See §14.13.
+A request a member sends, matched to a route another member serves ([`endpoint-matching.md`](./endpoint-matching.md) §6), joins the two as a call would: the reviewer changing a route reads its caller beside it. A request is an edge in either revision, as a call is (§5.3), so a route renamed out from under its caller still joins them. Requests are the only edges that cross a language ([`call-resolution.md`](./call-resolution.md) §7.3), so a PR touching TypeScript and Python files clusters into one Slice where a request joins them and into disjoint Slices per language where none does ([`multi-language-id.md`](./multi-language-id.md) Rule L-8). See §14.13.
 
 ## 6. Clustering: Weakly-Connected Components
 
@@ -276,11 +279,11 @@ The pass matches [`effect-propagation.md`](./effect-propagation.md) §10's rigor
 - `slices[]` is emitted in ascending `sliceId` order.
 - Each Slice's `members[]` is emitted in ascending Symbol id order.
 
-**Idempotence.** Running the pass twice on the same `(pairedSymbols, baseCallEdges, headCallEdges)` reproduces the same `slices[]` byte-for-byte. This holds because Union-Find on a fixed edge sequence is a pure function, and every subsequent sort has a total order.
+**Idempotence.** Running the pass twice on the same `(pairedSymbols, baseCallEdges, headCallEdges, baseRequestEdges, headRequestEdges)` reproduces the same `slices[]` byte-for-byte. This holds because Union-Find on a fixed edge sequence is a pure function, and every subsequent sort has a total order.
 
 **Locality.** Adding, removing, or modifying a Symbol elsewhere in the workspace whose status is **not** a Node (e.g. an untouched Symbol, or a pure `moved`) does not change any Slice's membership or id. Adding a new Node that lands in a different connected component does not perturb existing Slices. This mirrors [`call-resolution.md`](./call-resolution.md) §9's locality property.
 
-**Input-order insensitivity.** Feeding `pairedSymbols`, `baseCallEdges`, or `headCallEdges` in any order — reversed, shuffled — produces the same output. The sort in §6.1 step 1 and step 2 canonicalizes the input.
+**Input-order insensitivity.** Feeding `pairedSymbols` or any of the edge lists in any order — reversed, shuffled — produces the same output. The sort in §6.1 step 1 and step 2 canonicalizes the input.
 
 ## 11. Diff Schema Implications
 
@@ -365,7 +368,7 @@ Files: `apps/billing/src/RefundController.ts`, `apps/billing/src/RefundRepo.ts`,
   - `RefundRepo.saveRefund` *(see above)*
 ```
 
-- The heading names the members the trees start from, up to three and then `and N more`, and counts the members. A tree starts at each member no other member of the Slice calls, and at each ring of members calling one another that no member outside the ring calls, opening at the ring's first member in `members[]` order. Every member is reached from one of these, and no start is called from outside its own ring: a ring that calls out to `helper` opens at the ring, with `helper` under it, never at `helper`. The heading writes no Slice id: `slice:` and the anchor's id reads as a key rather than as code, and the anchor is the least id, not where the code starts.
+- The heading names the members the trees start from, up to three and then `and N more`, and counts the members; where they are of more than one language, it names the languages, ascending: ``### From `submit` (3 symbols in py and ts)``. A tree starts at each member no other member of the Slice calls, and at each ring of members calling one another that no member outside the ring calls, opening at the ring's first member in `members[]` order. Every member is reached from one of these, and no start is called from outside its own ring: a ring that calls out to `helper` opens at the ring, with `helper` under it, never at `helper`. The heading writes no Slice id: `slice:` and the anchor's id reads as a key rather than as code, and the anchor is the least id, not where the code starts.
 - The `Files` line lists each file the Slice touches by its full path, in ascending order (`File` for one). The rows below write a file by the fewest trailing path segments that tell it apart from the others on that line (`RefundService.ts`; `a/index.ts` beside `b/index.ts`), so a long path is read once per Slice rather than once per member.
 - Each member is a row: its name, then what changed about it in words, then `file:line`, in the revision the member was read in: the base's, marked `(base)`, for a removed member and for an unknown one the head skipped ([`markdown-projection.md`](./markdown-projection.md) §3.3). A name that does not tell its member apart within the Slice is written with its file's label in the same span, `` `init.test.ts <module>` ``: every file has a `<module>` and may have a `<default>`, so those two always are, and so is any name two members in two files share. The heading, the `(see above)` rows and the `(continued)` rows name a member the same way, so two starts read ``From `cli.ts <module>`, `init.test.ts <module>` `` rather than the same name twice:
   - a `changed` member names the delta axes that tripped, in the order API, logic, syntax, members, component, visibility, confidence: `API and logic changed`, `logic, syntax and visibility changed`, and `syntax and members changed` for a class an interface is merged into whose interface's members changed, the interface's text being in the class's syntax string ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). A pair whose only change is its members is a Type change ([`markdown-projection.md`](./markdown-projection.md) §6.2), and a Slice of nothing else is not drawn: a dropped data model makes no call and no call resolves to one, so only a kept Symbol a member calls reaches a Slice beside other changes. A member whose only axis is syntax reads `syntax only`, the reading [`markdown-projection.md`](./markdown-projection.md) §6.2 gives the section such a change lands in. A member whose logic change renames alone account for ([`diff-algorithm.md`](./diff-algorithm.md) §5.8) leaves logic out of its axes, and reads `renames only` where syntax or nothing is all that is left, the Rename-only changes section's reading, or names the rest with `; logic only by renames` after them: `API and syntax changed; logic only by renames`;
@@ -375,6 +378,7 @@ Files: `apps/billing/src/RefundController.ts`, `apps/billing/src/RefundRepo.ts`,
 
   The wording is for a reader, so it carries no field name of the diff document: `delta.logicChanged` says the same thing as `logic changed` to someone who has the schema open, and nothing to someone reading a pull request. Nor does the row carry the member's status in italics, which the wording already says.
 - Under each member, one level in, are the members it calls, in the order of the line of its first call to each. The calls are the edges of §5.3: a call only the base revision made is drawn between the members its ends became, and where both revisions make a call, the head's line places it, since the head is the code under review. A member the tree reaches again is written by name with *(see above)* and not expanded twice, so each member's row appears once.
+- A request a member sends to another (§5.5) is drawn under it as a call is, at the line of the effect that sends it, and marked *(request)*: ``- `InvoicesController.create` *(request)* — API changed · …``, or *(request; see above)*. A request only the base made, from a member the head still holds, reads *(request removed)*, as a call does. Where a member both calls and sends a request to another, the call is drawn. The trees start where nothing calls or requests a member, so a server opens no tree of its own beside the client that reaches it.
 - A reader takes indentation to mean "calls", so a call only the base made, from a member the head still holds, says it is gone: the callee reads ``- `Repo.save` *(call removed)* — …``, or *(call removed; see above)* when it is written out elsewhere. Such calls come after the calls the head still makes, in the order of their lines in the base, since they have no line in the head to sit among the others by. A removed member's calls are drawn as they were, without the suffix: its row already says it is gone.
 - Past five levels of indentation a list stops reading as a tree: a member that deep which calls a member not drawn yet ends its branch there, and its calls carry on under a new top-level row, ``- `name` *(continued)*``, after the tree it was cut from. A carried-on chain that is too deep itself carries on again the same way. A member that deep whose callees are all drawn already lists them as *(see above)* in place, since a row of its own would carry nothing new.
 - Column choices reuse existing [`markdown-projection.md`](./markdown-projection.md) §3 conventions: file paths POSIX and backtick-wrapped (§3.3), no emoji for the default status. A member row carries no confidence badge (§3.5 keeps it to headings and names-only rows); a member whose confidence moved says so in its wording.
@@ -506,7 +510,8 @@ Every implementation of the Slice View pass MUST pass the following. IDs are pre
 |---|---|---|
 | SV19 | Zero-Node PR (only `moved` and `unchanged`) | `slices: []` in JSON; `## 🧵 Slice View` section omitted from `.aburi/diff.md` (§9.4, §12.5) |
 | SV20 | Some singleton and some multi-member Slices | Multi-member Slices rendered first, then the "Standalone changes" fold (§12.3) |
-| SV21 | Cross-language PR (TS + Python nodes) | Two disjoint singleton-or-multi Slices per language; no cross-language edges attempted (§5.5, §14.13) |
+| SV21 | Cross-language PR (TS + Python nodes) with no request between them; the same with a TS member's request matched to a Python member's route | Two disjoint singleton-or-multi Slices per language; then one Slice holding both, whose heading names `py and ts` (§5.5, §12.2, §14.13) |
+| SV21a | A changed client whose `fetch` on line 4 is served by a changed handler, which calls a changed service; the same request only in the base | Under the client, ``- `handler` *(request)*``, with the service under it; then *(request removed)* (§12.2) |
 | SV22 | Any output | `aburi.diff.v1.json` validates unchanged against the schema (§11.3) |
 | SV22a | Members that are `changed` on one axis, on several, on syntax alone, on the members of an interface merged into a class a member calls, on logic renames alone account for with syntax and with the API besides, `added` with effects, `removed`, `dropped-toggled` | The member's row says it in words — `logic changed`, `API and logic changed`, `syntax only`, `syntax and members changed`, `renames only`, `API and syntax changed; logic only by renames`, `new method with db.write`, `removed function`, `now dropped` — and names no field of the diff document (§12.2, §12.3) |
 | SV22b | A member with unresolved calls to `rows.push`, to a member of its own Slice and to `getRepo.save` where `Repo.save` is a member of another Slice | The note under the heading counts one call, and the member's row ends ``⚠ unresolved call to `getRepo.save` ``; with only the first two, no note and no marker (§12.6) |
@@ -613,6 +618,6 @@ Assigning a human-readable label like "Refund flow" to a Slice requires understa
 
 A Slice is a **derived view** — the connectivity is a consequence of pre-existing facts (`CallEdge[]` and `pairedSymbols`), not itself a new fact. Attaching a confidence would raise the immediate question "confidence in what?" — the WCC computation is deterministic given the inputs, so any confidence would just re-express the per-`CallEdge` confidence which is already available on the underlying edges. Consumers that want that data join `SliceRecord.members[]` to `pairedSymbols` and to the `CallEdge` set.
 
-### 14.13 Why cross-language slices are deferred
+### 14.13 Why cross-language slices need no rule of their own
 
-[`call-resolution.md`](./call-resolution.md) §7.3 states that cross-language edges do not exist yet; without such edges, the WCC graph is partitioned by language. Introducing a Slice-View-specific cross-language merge rule (e.g. "consider two Symbols connected if their file paths co-occur in a Component's `roots[]`") would leak component-detection semantics into the Slice pass and produce Slices whose connectivity is not backed by call-graph evidence — a step away from the "static heuristics + symbol graph" ground rule of [`overview.md`](./overview.md) §2. The composition is deferred to `multi-language-id.md` (planned per [`roadmap.md`](../roadmap.md)) which will introduce cross-language edge semantics; Slice View will then automatically produce cross-language clusters via the same WCC rule with no code change.
+[`call-resolution.md`](./call-resolution.md) §7.3 states that no call crosses a language; without another edge, the WCC graph is partitioned by language. A Slice-View-specific cross-language merge rule (e.g. "consider two Symbols connected if their file paths co-occur in a Component's `roots[]`") would leak component-detection semantics into the Slice pass and produce Slices whose connectivity is not backed by evidence — a step away from the "static heuristics + symbol graph" ground rule of [`overview.md`](./overview.md) §2. A matched request is such evidence ([`endpoint-matching.md`](./endpoint-matching.md)), so the pass reads it as one more edge (§5.5) and cross-language clusters come out of the same WCC rule.

@@ -30,6 +30,7 @@ import {
   makeSymbolCallKey,
   type ReceiverCallEntry,
 } from "../call-site"
+import { writtenRequest } from "../endpoints/declarations"
 import { CoreError } from "../errors"
 import type { DropCFilter } from "./drop-c"
 import { describeJsonType, describeThrown, isPluginInputFault, isPluginSetFault } from "./faults"
@@ -249,6 +250,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
         line: call.line,
         symbol: input.candidate.id,
       })
+      const request = writtenRequest(result.request)
       classifiedEffects.push({
         id: result.effectId,
         target: call.target,
@@ -256,6 +258,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
         plugin: effect.manifest.name,
         confidence: result.confidence,
         derivedBy: result.derivedBy,
+        ...(request === null ? {} : { request }),
       })
       classified = true
       break

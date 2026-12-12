@@ -15,12 +15,14 @@ import type {
   OpaqueAstNode,
   PluginManifest,
   ProviderRegistration,
+  RouteDeclaration,
   SymbolCandidate,
   SymbolClassification,
   VocabRegistry,
 } from "@aburi/types"
 import { toNfc } from "../codepoints"
 import { DETECTED_FRAMEWORKS, IMPLIED_FRAMEWORKS } from "../component-manifest"
+import { writtenRouteDeclaration } from "../endpoints/declarations"
 import { normalizeFingerprintString } from "../fingerprint/string"
 import { decideSymbolDrop } from "./drop-b"
 
@@ -32,6 +34,7 @@ export interface FrameworkMergeResult {
   calls: Call[]
   injections: Injection[]
   providers: ProviderRegistration[]
+  routes: RouteDeclaration[]
 }
 
 /**
@@ -123,6 +126,7 @@ export function mergeFrameworkClassification(
       calls: (result.calls ?? []).flatMap(frameworkCall),
       injections: (result.injections ?? []).flatMap(writtenInjection),
       providers: (result.providers ?? []).flatMap(writtenProvider),
+      routes: writtenRoutes(result.routes),
     }
   }
   return {
@@ -133,7 +137,17 @@ export function mergeFrameworkClassification(
     calls: [],
     injections: [],
     providers: [],
+    routes: [],
   }
+}
+
+// A route outside the grammar is left out rather than matched as something it does not say.
+function writtenRoutes(routes: unknown): RouteDeclaration[] {
+  if (!Array.isArray(routes)) return []
+  return routes.flatMap((route) => {
+    const written = writtenRouteDeclaration(route)
+    return written === null ? [] : [written]
+  })
 }
 
 // What a plugin names is read where the language plugin's names are, so it is spelled in NFC as

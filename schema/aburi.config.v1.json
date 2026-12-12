@@ -128,6 +128,11 @@
       "default": 50,
       "description": "Per-call budget for effect plugin classify() and dropsCall(). A call that overruns it keeps its answer and is recorded in stats.effectClassifyTimeouts[]. Default 50 ms; raise to 200-500 for SQL/regex-heavy effect plugins."
     },
+    "matchEndpoints": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether the scan matches the requests effect plugins report to the routes framework plugins declare, listing on each request the Symbols that serve it and drawing a via:http Dependency to each. False matches nothing; the routes and the requests are recorded either way."
+    },
     "lsp": {
       "type": "object",
       "additionalProperties": false,

@@ -6,6 +6,7 @@ import type {
   Logger,
   ParseError,
   ProviderRegistration,
+  RouteDeclaration,
   SymbolId,
   ThisBinding,
 } from "@aburi/types"
@@ -19,6 +20,7 @@ import type {
   ReceiverCalls,
   ReturnSource,
   ReturnSources,
+  RouteDeclarations,
   ThisBindingSites,
   ValueTypes,
 } from "../call-site"
@@ -80,6 +82,7 @@ export interface ExtractedFiles {
   declaredInterfaces: DeclaredInterfaces
   injections: Injections
   providers: Providers
+  routeDeclarations: RouteDeclarations
   valueTypes: ValueTypes
   returnSources: ReturnSources
   receiverCalls: ReceiverCalls
@@ -105,6 +108,7 @@ export class ExtractionCollator {
   readonly #declaredInterfaces = new Map<SymbolId, readonly string[]>()
   readonly #injections = new Map<SymbolId, readonly Injection[]>()
   readonly #providers = new Map<SymbolId, readonly ProviderRegistration[]>()
+  readonly #routeDeclarations = new Map<SymbolId, readonly RouteDeclaration[]>()
   readonly #valueTypes = new Map<SymbolId, string>()
   readonly #returnSources = new Map<SymbolId, ReturnSource>()
   readonly #receiverCalls = new Map<string, string>()
@@ -131,6 +135,7 @@ export class ExtractionCollator {
     declaredInterfaces: this.#declaredInterfaces,
     injections: this.#injections,
     providers: this.#providers,
+    routeDeclarations: this.#routeDeclarations,
     valueTypes: this.#valueTypes,
     returnSources: this.#returnSources,
     receiverCalls: this.#receiverCalls,
@@ -366,6 +371,7 @@ export class ExtractionCollator {
         for (const [id, names] of result.declaredInterfaces) this.#declaredInterfaces.set(id, names)
         for (const [id, injected] of result.injections) this.#injections.set(id, injected)
         for (const [id, registered] of result.providers) this.#providers.set(id, registered)
+        for (const [id, routes] of result.routeDeclarations) this.#routeDeclarations.set(id, routes)
         for (const [id, type] of result.valueTypes) this.#valueTypes.set(id, type)
         for (const [id, returns] of result.returnSources) this.#returnSources.set(id, returns)
         for (const [key, site] of result.receiverCalls) this.#receiverCalls.set(key, site)

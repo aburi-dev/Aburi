@@ -83,17 +83,19 @@ Cross-language edges are always inferred from string-level or import-graph signa
 
 The signals above are the union of what today's `@aburi/effects-*` plugins already extract; this document does not add a new extractor category. It only says: **when both ends of one of these signals are discovered in different languages, an edge is emitted**.
 
+The HTTP signal, and tRPC's beside it, is matched today: framework plugins declare the routes a Symbol serves, effect plugins the requests a call sends, and the scan joins the two ([endpoint-matching.md](./endpoint-matching.md)). The matcher works on strings, so it holds within one language as it holds across two. Event topics, gRPC services and script invocations have no producer and consumer declarations yet, and draw no edge.
+
 ### 4.2 Representation in `dependencies[]`
 
 Cross-language edges MUST use `via` values already in the [ir-schema.md](./ir-schema.md) §11 enum (`import | call | inherit | implement | compose | http | event | sql`). No new enum value is introduced.
 
 - `via: "call"` is **forbidden** for cross-language edges (see §5).
-- `via: "http"` covers direct HTTP calls, REST clients, and gRPC (grouped under `http` for consistency with the existing effect-plugin vocabulary; a future refinement MAY split gRPC out under a distinct effect id, but the `via` enum stays the same).
+- `via: "http"` covers direct HTTP calls, REST clients, tRPC and gRPC (grouped under `http` for consistency with the existing effect-plugin vocabulary; a future refinement MAY split gRPC out under a distinct effect id, but the `via` enum stays the same).
 - `via: "event"` covers pub/sub topics.
 - `via: "sql"` covers shared database references (a Python worker writing rows that a TS reader reads).
 - `via: "compose"` covers script-invocation and any other whole-program composition signal.
 
-Endpoint kinds are unchanged from today: at least one side is a Symbol ID; the other side MAY be a bare string (route path, topic name, table name). The bare-string side means "some endpoint exists here but no Symbol resolves to it in this scan". If a later scan discovers the matching Symbol in the other language, the edge upgrades to Symbol-to-Symbol without changing shape.
+Both ends are Symbol IDs. A signal whose other end no Symbol in the scan answers draws no edge: what the sending side asks for stays on its effect (`Effect.request`, [ir-schema.md](./ir-schema.md) §9.5), where a reader that wants unanswered requests finds them, and a Dependency keeps the endpoint kinds every reader of `dependencies[]` already handles ([endpoint-matching.md](./endpoint-matching.md) §11.5).
 
 ### 4.3 Directionality
 
@@ -111,7 +113,7 @@ Cross-language edges carry lower semantic confidence than an intra-language `via
 A `via: "call"` edge whose `from` and `to` differ in the `<language>:` prefix is **forbidden**. This is a hard invariant, not a heuristic threshold:
 
 1. `via: "call"` in [ir-schema.md](./ir-schema.md) §11 means "AST-level callee-of relationship". No untyped-tier resolver can produce this across languages — a TS `fetch()` is not calling a Python function in any AST sense; the call reaches an HTTP endpoint.
-2. [call-resolution.md](./call-resolution.md) §7.3 already emits `null` for any candidate whose only match crosses language boundaries. This document reinforces that rule and adds: when the resolver produces `null`, the pipeline invokes the cross-language recognizer (§4.1); if a signal matches, an edge is emitted under `via: "http" | "event" | "sql" | "compose"` instead.
+2. [call-resolution.md](./call-resolution.md) §7.3 already emits `null` for any candidate whose only match crosses language boundaries. This document reinforces that rule and adds: the edge such a call stands for is drawn from the signal instead (§4.1), under `via: "http" | "event" | "sql" | "compose"`, whatever the resolver made of the call.
 3. Rejecting `via: "call"` cross-language keeps the intra-language call graph clean: every symbol in `Symbol.calls[].resolved` has the same language as the enclosing Symbol.
 
 Rule L-6: emission of a cross-language `via: "call"` edge is an extraction error. The scan aborts with a diagnostic naming the two Symbol IDs.
@@ -152,18 +154,17 @@ The simple add+remove behavior is the correct one: it reflects that the two Symb
 
 Rule L-8 (unified WCC clustering, no bespoke rule): cross-language edges from §4 participate in Slice View's Weakly-Connected-Components clustering exactly as intra-language edges do. There is no per-language partitioning, no special disjoint-slice mode, and no additional connectivity heuristic. A slice may contain Symbols from more than one language when cross-language edges tie them together; a slice contains one language only when the WCC subgraph happens to be single-language.
 
-Rendering conventions in `diff.md`:
+Rendering conventions in `diff.md` ([slice-view.md](./slice-view.md) §12.2):
 
-- The slice header of a multi-language slice tags the languages present in it (e.g. `## slice: billing-order-flow (ts, py)`), so a reviewer sees the mixed shape at a glance.
-- Within a multi-language slice, Symbol entries are grouped by `<language>` in the same order as the workspace's `languages[]` array ([ir-schema.md](./ir-schema.md) §2). Grouping is a rendering choice; the slice's WCC identity is unchanged.
-- Each cross-language edge is rendered with a `↔ <lang>` glyph on the edge label so the language boundary is visible without loading the endpoints.
-- `diff.md` MAY include an optional final `## Cross-language references` summary block that indexes all cross-language edges added or removed in the PR. This block is a review aid; it never replaces the WCC-based slice listing above it.
+- The heading of a multi-language slice names the languages present in it (``### From `submit` (3 symbols in py and ts)``), so a reviewer sees the mixed shape at a glance.
+- A request that joins two members is drawn under the member that sends it, as a call is, and marked *(request)*: the indentation says what reaches what, and the mark says that it does not by a call.
+- The `🔗 Dependency changes` section lists an added or removed `via: "http"` edge as it lists any dependency, so a route renamed under its caller reads as the request losing its server.
 
 Rationale:
 
 - [slice-view.md](./slice-view.md) §14.13 pre-committed to "same WCC rule, no code change". Introducing a per-language partition here would either force a slice-view rewrite or leave two spec docs in direct conflict.
 - The WCC rule already handles the disjoint case: when no cross-language edge exists, the graph naturally partitions by language and each slice is single-language. No special mode is needed.
-- Reviewers who work primarily in one language can still filter the mixed slice via the per-language grouping inside it; the `↔ <lang>` glyphs make the crossings scannable.
+- A slice is drawn as what reaches what, from the members nothing else in it reaches. Grouping its rows by language would cut those trees at every crossing, which is where a reviewer most needs to follow them.
 
 ## 9. Public API globs across languages
 
@@ -191,23 +192,15 @@ Rationale: `ir-schema.md` §4 explicitly documents the glob form without a langu
 
 ## 10. Configuration surface
 
-> **Status**: planned, not available. `schema/aburi.config.v1.json` has no `crossLanguage` key, and its `additionalProperties: false` refuses a config that writes one (exit 2). The keys below land with the cross-language recognizer (§4.1), as an additive change to the config schema.
-
-Multi-language monorepos require exactly two new optional config knobs. Everything else derives from the per-plugin configuration that already exists.
+Multi-language monorepos need one config knob. Everything else derives from the per-plugin configuration that already exists.
 
 ```jsonc
 {
-  "crossLanguage": {
-    "enabled": true,
-    "httpMatch": {
-      "headerFingerprint": false
-    }
-  }
+  "matchEndpoints": true
 }
 ```
 
-- `crossLanguage.enabled` (default `true`): when `false`, the cross-language recognizer (§4.1) is skipped and no cross-language edges are emitted. Useful for large monorepos where only intra-language analysis is wanted (e.g. a monorepo containing three independent services).
-- `crossLanguage.httpMatch.headerFingerprint` (default `false`): opt-in for OpenAPI-schema-based HTTP matching. When both a producer and consumer expose a matching OpenAPI schema, the fingerprint of the schema is used to raise confidence on the edge. Implementation of this knob is deferred to a follow-up PR; the config key is reserved here so the surface is stable when it lands.
+- `matchEndpoints` (default `true`, [config.md](./config.md) §10.4): when `false`, requests are not matched to routes and no `via: "http"` edge is drawn ([endpoint-matching.md](./endpoint-matching.md) §7). Useful for a monorepo of independent services whose paths overlap without one calling the other. It is not named for languages because the matcher is not: a front end and an API in one language are joined the same way.
 
 Rule L-10 (config surface locality): no per-language section of the config controls cross-language behavior. Cross-language settings live at the top level so that adding a new language plugin does not require touching cross-language config.
 
@@ -224,15 +217,15 @@ Rule L-10 (config surface locality): no per-language section of the config contr
 | ML2e | `scan` is handed, without the registry, a language plugin whose manifest carries no string `languageId` | The run ends with `scan-plugin-misconfigured` naming the plugin, before any file is parsed, whether or not the workspace holds a file of that language |
 | ML3 | Files `foo/bar.ts` and `foo/bar.py` both define a symbol `Baz` | Two Symbols emitted: `ts:foo/bar.ts#Baz` and `py:foo/bar.py#Baz`, both present in `symbols[]` |
 | ML4 | Component with `languages: ["ts", "py"]`, roots contain both languages | Component record emitted with `languages: ["ts", "py"]`; both language plugins participate in extraction |
-| ML5 | TS `fetch("/orders")` and Python `@app.post("/orders")` in the same scan | Dependency edge emitted `{from: <ts-caller-id>, to: <py-handler-id>, via: "http", direction: "outbound"}` |
-| ML6 | TS `fetch("/unknown-path")` with no matching Python handler | Dependency edge emitted with `to: "/unknown-path"` (bare string), `via: "http"`, no error |
+| ML5 | TS `fetch("/orders", { method: "POST" })` and a handler another language plugin's framework plugin declares serving `POST /orders`, in the same scan | Dependency edge emitted `{from: <ts-caller-id>, to: <py-handler-id>, via: "http", direction: "outbound", effect: "network.http"}` |
+| ML6 | TS `fetch("/unknown-path")` with no matching handler | No edge and no error; the effect's `request` carries the path and no `servedBy` |
 | ML7 | Cross-language edge produced with `via: "call"` (by a buggy plugin) | Extraction error, scan aborts, diagnostic names both endpoints |
 | ML8 | TS caller does `fetch("/pay")` where Python `/pay` handler internally does `db.query` | Caller's `effects[]` contains `network.http`; does NOT contain `db.query` |
 | ML9 | Symbol `ts:foo/bar.ts#Baz` removed; symbol `py:foo/bar.py#Baz` added in same PR | Diff surfaces one remove + one add; no `renamed` marker; no `movedFile` marker |
-| ML10 | PR touches Symbols in both TS and Python with a cross-language edge between them | Symbols land in ONE WCC-based slice; slice header tags `(ts, py)` per Rule L-8 |
+| ML10 | PR touches Symbols in both TS and Python with a cross-language edge between them | Symbols land in ONE WCC-based slice; its heading names `py and ts` (§8) |
 | ML11 | PR touches TS and Python Symbols but no cross-language edge between them | WCC partitions naturally by language; two single-language slices emitted; no bespoke rule needed |
 | ML12 | Cross-language edge added in PR | Edge participates in WCC clustering; the endpoint Symbols themselves do not gain a "changed logic" delta just from the edge (§4.4) |
-| ML13 | `crossLanguage.enabled: false` and both ends of an HTTP signal exist | No cross-language edge emitted; per-language analysis unchanged |
+| ML13 | `matchEndpoints: false` and both ends of an HTTP signal exist | No `via: "http"` edge emitted; per-language analysis unchanged |
 | ML14 | `components[].publicApi` contains `"apps/billing/src/routes/**"` (glob, no prefix) — the canonical form from [ir-schema.md](./ir-schema.md) §4 | Accepted; each matched file is owned by whichever language plugin claims it |
 | ML15 | `components[].publicApi` contains `"apps/billing/src/index.ts#Invoice"` (Symbol ID without `<language>:` prefix) | Rejected — Symbol IDs MUST carry the language prefix per [ir-schema.md](./ir-schema.md) §3 (unchanged from single-language) |
 | ML16 | `makeSymbolId({ language: "slice", … })` | Rejected with `invalid-language-id`; the message names the reservation rather than the pattern (Rule L-11) |
@@ -261,6 +254,6 @@ Cross-language rename detection requires a heuristic that matches Symbol IDs tha
 
 Bidirectional propagation would require an oracle that already knows the receiver's full effect closure at caller-side propagation time. That oracle does not exist in the untyped tier and would need to be built as a second pass. Even with the pass, the aggregated set would double-count (both sides own their effects) and would explode in hub services. Keeping propagation intra-language means each Symbol's `effects[]` describes what that Symbol does — a stronger, more compositional guarantee than "what its downstream services do".
 
-### 12.6 Why the config surface is only two knobs
+### 12.6 Why the config surface is one knob
 
-Every other cross-language behavior is either a hard invariant (no `via: "call"`, no rename tracking, disjoint slices) that MUST NOT vary by project, or a per-plugin concern (which HTTP client to recognize) that the plugin already owns. Leaving only the top-level enable flag and the OpenAPI opt-in keeps multi-language configuration from becoming a matrix of per-language cross-language settings.
+Every other cross-language behavior is either a hard invariant (no `via: "call"`, no rename tracking, unified slices) that MUST NOT vary by project, or a per-plugin concern (which HTTP client to recognize, which framework declares routes) that the plugin already owns. Leaving only the top-level switch keeps multi-language configuration from becoming a matrix of per-language cross-language settings. An earlier draft reserved an OpenAPI opt-in beside it; a schema both sides share would raise confidence on an edge, and nothing in the IR carries an edge's confidence, so the key is not reserved for a reading nothing would make.

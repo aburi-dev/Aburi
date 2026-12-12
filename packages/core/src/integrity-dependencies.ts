@@ -1,5 +1,6 @@
-import type { DependencyEndpoint, IR, Symbol as IRSymbol } from "@aburi/types"
+import type { Dependency, DependencyEndpoint, IR, Symbol as IRSymbol } from "@aburi/types"
 import { CALL_SITE_KEY_SEPARATOR, callEdgeKey, dependencyKey } from "./call-site"
+import { requestDependencies } from "./endpoints/endpoints"
 import type { IntegrityViolation } from "./errors"
 
 /**
@@ -113,4 +114,73 @@ export function checkCallGraphProjectionAgrees(ir: IR, out: IntegrityViolation[]
 
 function looksLikeSymbolId(endpoint: DependencyEndpoint): boolean {
   return SYMBOL_ID_PATTERN.test(endpoint)
+}
+
+export function checkRequestsAndRoutes(ir: IR, out: IntegrityViolation[]): void {
+  const symbolsById = new Map<string, IRSymbol>(ir.symbols.map((s) => [s.id, s]))
+  const report = (subject: string, message: string) => out.push({ invariant: 26, subject, message })
+  for (const symbol of ir.symbols) {
+    if (symbol.routes !== undefined) {
+      if (symbol.dropped) report(symbol.id, "a dropped Symbol carries routes; it serves none")
+      else if (symbol.routes.length === 0) {
+        report(symbol.id, "routes is empty; a Symbol that serves no endpoint carries none")
+      }
+    }
+    for (const [index, effect] of symbol.effects.entries()) {
+      const at = `${symbol.id} effects[${index}]`
+      if (effect.request === undefined) continue
+      if (effect.propagated === true) {
+        report(at, "a propagated effect carries a request; a request is matched where it is sent")
+      }
+      const servedBy = effect.request.servedBy
+      if (servedBy === undefined) continue
+      if (symbol.dropped) report(at, "a dropped Symbol's request lists what serves it")
+      if (servedBy.length === 0)
+        report(at, "request.servedBy is empty; a request nothing serves carries none")
+      for (const [position, server] of servedBy.entries()) {
+        const previous = servedBy[position - 1]
+        if (previous !== undefined && previous >= server) {
+          report(at, `request.servedBy is not ascending and unique at "${server}"`)
+        }
+        const target = symbolsById.get(server)
+        const fault =
+          server === symbol.id
+            ? "names the Symbol that sends it"
+            : target === undefined
+              ? "names no Symbol in the Document"
+              : target.dropped
+                ? "names a dropped Symbol"
+                : target.routes === undefined
+                  ? "names a Symbol that serves no route"
+                  : null
+        if (fault !== null) report(at, `request.servedBy ${fault}: ${server}`)
+      }
+    }
+  }
+
+  const expected = new Map<string, Dependency>()
+  for (const dep of requestDependencies(ir.symbols)) {
+    expected.set(dependencyKey(dep.from, dep.to, dep.via), dep)
+  }
+  for (const dep of ir.dependencies) {
+    if (dep.via !== "http") continue
+    const key = dependencyKey(dep.from, dep.to, dep.via)
+    const subject = `dependencies[from=${dep.from},to=${dep.to},via=http]`
+    const said = expected.get(key)
+    expected.delete(key)
+    if (said === undefined) {
+      report(subject, "no request of its from Symbol lists its to Symbol as serving it")
+    } else if (dep.direction !== "outbound" || dep.effect !== said.effect) {
+      report(
+        subject,
+        `expected direction "outbound" and effect "${said.effect}", the least effect among the requests it is drawn for`,
+      )
+    }
+  }
+  for (const dep of expected.values()) {
+    report(
+      `dependencies[from=${dep.from},to=${dep.to},via=http]`,
+      "a request of its from Symbol lists its to Symbol as serving it, but the Dependency is missing",
+    )
+  }
 }

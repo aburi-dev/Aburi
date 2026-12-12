@@ -142,6 +142,12 @@ export function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+export function joinWithAnd(parts: readonly string[]): string {
+  if (parts.length <= 2) return parts.join(" and ")
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
+}
+
 export function inlineCode(value: string): string {
   const collapsed = value.replace(new RegExp(`\\s*(?:${LINE_ENDING.source})\\s*`, "g"), " ")
   if (collapsed.length === 0) return EMPTY_VALUE

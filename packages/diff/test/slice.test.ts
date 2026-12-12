@@ -1,4 +1,4 @@
-import type { CallEdge } from "@aburi/core"
+import type { CallEdge, RequestEdge } from "@aburi/core"
 import { delta, fp, makeSymbol, symbolId, zeroFp } from "@aburi/test-support"
 import type { SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
@@ -157,6 +157,58 @@ describe("which edges join Nodes into one Slice", () => {
     const pyB = "py:app/b.py#b"
     expect(slicesOf([changed(tsA), changed(pyB)], [], [edge(tsA, pyB)])).toEqual([
       { id: `slice:${pyB}`, members: [pyB, tsA] },
+    ])
+  })
+})
+
+describe("requests between Nodes", () => {
+  const request = (from: string, to: string): RequestEdge => ({
+    from: symbolId(from),
+    to: symbolId(to),
+    line: 1,
+  })
+  const tsClient = "ts:web/form.ts#submit"
+  const pyServer = "py:api/invoices.py#create"
+  const pyMoved = "py:api/billing/invoices.py#create"
+
+  it.each<[string, SymbolChange[], RequestEdge[], RequestEdge[], string[]]>([
+    [
+      "a head request",
+      [changed(tsClient), changed(pyServer)],
+      [],
+      [request(tsClient, pyServer)],
+      [pyServer, tsClient],
+    ],
+    [
+      "a base request",
+      [changed(tsClient), changed(pyServer)],
+      [request(tsClient, pyServer)],
+      [],
+      [pyServer, tsClient],
+    ],
+    [
+      "a base request to a server that moved, under its head id",
+      [changed(tsClient), movedChanged(pyServer, pyMoved)],
+      [request(tsClient, pyServer)],
+      [],
+      [pyMoved, tsClient],
+    ],
+  ])("joins its two ends through %s", (_, changes, baseRequestEdges, headRequestEdges, members) => {
+    expect(
+      computeSlices({
+        changes,
+        baseCallEdges: [],
+        headCallEdges: [],
+        baseRequestEdges,
+        headRequestEdges,
+      }),
+    ).toEqual([{ id: `slice:${members[0]}`, members }])
+  })
+
+  it("keeps the two ends apart when no request joins them", () => {
+    expect(slicesOf([changed(tsClient), changed(pyServer)])).toEqual([
+      { id: `slice:${pyServer}`, members: [pyServer] },
+      { id: `slice:${tsClient}`, members: [tsClient] },
     ])
   })
 })

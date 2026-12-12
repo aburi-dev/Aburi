@@ -1,4 +1,10 @@
-import { importEdge, makeCall, makeCtx, reexportEdge } from "@aburi/test-support"
+import {
+  httpRequestClassification,
+  importEdge,
+  makeCall,
+  makeCtx,
+  reexportEdge,
+} from "@aburi/test-support"
 import type { CallCandidate, ImportEdge, ImportedValue } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyAxiosCall } from "../src/index"
@@ -18,9 +24,6 @@ const MADE_BY_CREATE: ImportedValue = {
 
 const classify = (call: CallCandidate, imports: readonly ImportEdge[]) =>
   classifyAxiosCall(call, makeCtx({ imports: [...imports] }))
-
-const derivedBy = (call: CallCandidate, imports: readonly ImportEdge[] = [AXIOS_DEFAULT]) =>
-  classify(call, imports)?.derivedBy
 
 describe("classifyAxiosCall — which calls are axios requests", () => {
   it.each<[string, CallCandidate, readonly ImportEdge[]]>([
@@ -318,7 +321,9 @@ describe("classifyAxiosCall — the request's method and URL", () => {
       "POST:*",
     ],
   ])("reads %s", (_, call, request) => {
-    expect(derivedBy(call)).toBe(`effects-plugin:axios:${request}`)
+    expect(classify(call, [AXIOS_DEFAULT])).toMatchObject(
+      httpRequestClassification("effects-plugin:axios", request),
+    )
   })
 
   it.each<[string, "high" | "medium", CallCandidate]>([

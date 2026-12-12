@@ -25,6 +25,7 @@ export function classifyFetchCall(
     effectId: "network.http",
     confidence: "high",
     derivedBy: `${EFFECTS_FETCH_DERIVED_BY_PREFIX}:${method}:${url}`,
+    request: { protocol: "http", method, url },
   }
 }
 

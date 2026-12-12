@@ -4,6 +4,7 @@ import type {
   Confidence,
   Decorator,
   EffectId,
+  EndpointProtocol,
   ExtKind,
   FieldMember,
   LanguageId,
@@ -459,6 +460,32 @@ export interface EffectClassification {
   confidence: "high" | "medium" | "low"
   /** Plugin-defined rationale, e.g. `"effects-plugin:prisma:read"`. */
   derivedBy: string
+  /** What a request the call sends asks for, where the effect is one; the core matches it to the routes it reaches. */
+  request?: RequestDeclaration
+}
+
+/**
+ * A request as the source spells it, `*` where it leaves the method, or each run of substitutions in
+ * the URL or path, open: an HTTP method and URL, or a tRPC procedure family and path.
+ */
+export type RequestDeclaration =
+  | { readonly protocol: "http"; readonly method: string; readonly url: string }
+  | { readonly protocol: "trpc"; readonly method: string; readonly path: string }
+
+/**
+ * An endpoint a Symbol serves, or, with `mount`, what it serves the named Symbol's endpoints under.
+ * `path` is in the one syntax every framework's routes are translated to: over HTTP it opens with
+ * `/`, or with `*` and then `/` for a prefix the file does not say, and writes a parameter `{name}`
+ * and a last one matching any segments `{name...}`; over tRPC it is the keys joined by `.`.
+ */
+export interface RouteDeclaration {
+  readonly protocol: EndpointProtocol
+  readonly method: string
+  readonly path: string
+  /** The name, in this file, of the router or app the route is registered on. */
+  readonly on?: string
+  /** A name the plugin also reports as a call: what it reaches is served under `path`. */
+  readonly mount?: string
 }
 
 /**
@@ -490,6 +517,8 @@ export interface SymbolClassification {
   injections?: readonly Injection[]
   /** On a module: each token it registers with the container, and what the container hands for it. */
   providers?: readonly ProviderRegistration[]
+  /** The endpoints a request reaches the Symbol at, and what it mounts under a path. */
+  routes?: readonly RouteDeclaration[]
 }
 
 /**

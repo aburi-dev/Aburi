@@ -111,6 +111,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
           { text: "Diff algorithm", link: "/design/diff-algorithm" },
           { text: "Call resolution", link: "/design/call-resolution" },
           { text: "Effect propagation", link: "/design/effect-propagation" },
+          { text: "Endpoint matching", link: "/design/endpoint-matching" },
           { text: "Slice view", link: "/design/slice-view" },
           { text: "Markdown projection", link: "/design/markdown-projection" },
           { text: "CLI spec", link: "/design/cli-spec" },

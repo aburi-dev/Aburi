@@ -1,6 +1,7 @@
 import {
   compareCodeUnit,
   reconstructCallEdgesFromIR,
+  reconstructRequestEdgesFromIR,
   type SerializeOptions,
   serializeCanonical,
   writeCanonical,
@@ -234,6 +235,8 @@ export function buildDiff(
     changes: symbols,
     baseCallEdges: reconstructCallEdgesFromIR(input.baseIR),
     headCallEdges: reconstructCallEdgesFromIR(input.headIR),
+    baseRequestEdges: reconstructRequestEdgesFromIR(input.baseIR),
+    headRequestEdges: reconstructRequestEdgesFromIR(input.headIR),
   })
 
   return {
