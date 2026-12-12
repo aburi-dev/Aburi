@@ -27,7 +27,7 @@ A suite imports its own package's `src`, every other published `@aburi/*` packag
 
 ```
 @aburi/types ─┬─ @aburi/plugin-registry ── @aburi/config
-              ├─ @aburi/core ─┬─ @aburi/lang-typescript, @aburi/lang-python, @aburi/lang-go
+              ├─ @aburi/core ─┬─ @aburi/lang-typescript, @aburi/lang-python, @aburi/lang-go, @aburi/lang-rust
               │               ├─ @aburi/framework-*   (framework-nestjs also uses plugin-registry)
               │               └─ @aburi/diff
               ├─ @aburi/effects-*            (types + plugin-registry)
@@ -67,7 +67,7 @@ Private packages:
   `changeset version` loads it from source before anything is built.
 
 Generated, gitignored, rebuilt by turbo: `packages/types/src/generated/` (the `codegen` task, from the
-schemas), `packages/lang-typescript/wasm/`, `packages/lang-python/wasm/` and `packages/lang-go/wasm/` (grammars each package's
+schemas), `packages/lang-typescript/wasm/`, `packages/lang-python/wasm/`, `packages/lang-go/wasm/` and `packages/lang-rust/wasm/` (grammars each package's
 `build` vendors through `scripts/vendor-grammars.mjs`).
 
 ## Where a test goes

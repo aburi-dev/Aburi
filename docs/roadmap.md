@@ -10,11 +10,15 @@ tested, and exercised end to end against a NestJS-shaped fixture project.
 ## Working today
 
 **Analysis.** TypeScript and JavaScript, Python through
-[`@aburi/lang-python`](./design/lang-python.md), and Go through
-[`@aburi/lang-go`](./design/lang-go.md), parsed with tree-sitter WASM. Aburi
+[`@aburi/lang-python`](./design/lang-python.md), Go through
+[`@aburi/lang-go`](./design/lang-go.md), and Rust through
+[`@aburi/lang-rust`](./design/lang-rust.md), parsed with tree-sitter WASM. Aburi
 detects pnpm, npm, Yarn, and Bun workspaces and nx projects on its own, uv,
-hatch, and poetry workspaces through the Python plugin, and `go.work` and `go.mod`
-modules through the Go plugin, recognises NestJS, Next.js App
+hatch, and poetry workspaces through the Python plugin, `go.work` and `go.mod`
+modules through the Go plugin, and Cargo workspaces through the Rust plugin.
+The Rust plugin writes the functional vocabulary: enums as algebraic data
+types, `match` arms as rules, exhaustive matches, and `async` and `Future`
+effect wrappers. Aburi recognises NestJS, Next.js App
 Router, Express, React, and the tRPC server as frameworks, and reads Prisma,
 Drizzle, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
 requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
@@ -68,7 +72,7 @@ thread.
 
 | Limitation | Status |
 |---|---|
-| TypeScript, JavaScript, Python and Go only; Python and Go calls resolve by syntax alone unless a language server is configured, and their frameworks and libraries are not read as effects | A functional language planned below |
+| TypeScript, JavaScript, Python, Go and Rust only; Python, Go and Rust calls resolve by syntax alone unless a language server is configured, Rust macros are not expanded, and their frameworks and libraries are not read as effects | More languages planned below |
 | Call resolution is syntactic unless a language server is configured — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls; interface-typed receivers are not resolved yet |
 | No graph visualisation beyond the workspace overview and Slice View | No design yet |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
@@ -96,9 +100,8 @@ thread.
   checker rather than syntax alone, and can
   [detect its language's workspaces](./design/component-detect.md)
   and their public API.
-- **More effects plugins.** Django, FastAPI, SQLAlchemy, gin, Echo, GORM.
-- **A functional language.** Scala or Rust, proving that the extension
-  vocabulary can express pattern matching and algebraic data types.
+- **More effects plugins.** Django, FastAPI, SQLAlchemy, gin, Echo, GORM,
+  axum, actix-web, sqlx.
 
 ## Under consideration
 

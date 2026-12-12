@@ -458,7 +458,7 @@ function classHeritageOf(candidate: SymbolCandidate<OpaqueAstNode>): ClassHerita
   return [[id, { superclass, instanceMembers: members.filter((name) => typeof name === "string") }]]
 }
 
-const DECLARES_INTERFACES: ReadonlySet<string> = new Set(["class", "interface"])
+const DECLARES_INTERFACES: ReadonlySet<string> = new Set(["class", "enum", "interface"])
 
 function declaredInterfacesOf(
   candidate: SymbolCandidate<OpaqueAstNode>,

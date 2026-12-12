@@ -77,6 +77,7 @@
     "@aburi/framework-trpc": "workspace:*",
     "@aburi/lang-go": "workspace:*",
     "@aburi/lang-python": "workspace:*",
+    "@aburi/lang-rust": "workspace:*",
     "@aburi/lang-typescript": "workspace:*",
     "@aburi/schema": "workspace:*",
     "@aburi/test-harness": "workspace:*",

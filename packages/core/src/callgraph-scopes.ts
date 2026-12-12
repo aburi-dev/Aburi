@@ -141,7 +141,12 @@ export function resolveTarget(
     return null
   }
 
-  if (head === "this" || head === "super") {
+  // A receiver's keyword names no binding, unless an import binds it: Rust's `super::f()` names
+  // the module above.
+  if (
+    (head === "this" || head === "super") &&
+    !ctx.imports.some((edge) => importBindsLocal(edge, head))
+  ) {
     trace.unnamedReceiver = true
     return null
   }
@@ -237,7 +242,8 @@ function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: 
 }
 
 // A value of the class, or of a subclass whose override may run instead, reaches the member the
-// class declares or inherits. A value of an interface or a type alias is one of its implementers'.
+// class declares or inherits; a value of an enum, the member the enum declares. A value of an
+// interface or a type alias is one of its implementers'.
 export function resolveThroughValueOf(
   ctx: ResolveTargetContext,
   type: IRSymbol | null,
@@ -245,9 +251,12 @@ export function resolveThroughValueOf(
   const segments = splitTargetSegments(ctx.target)
   const member = segments.at(-1)
   if (segments.length < 2 || member === undefined || type === null) return null
-  if (type.kind === "class") return instanceMemberOf(ctx.run, type, member)
+  if (VALUE_KINDS.has(type.kind)) return instanceMemberOf(ctx.run, type, member)
   return implementedMemberOf(ctx.run, type, member, ctx.caller)
 }
+
+// The kinds whose own declaration lists what a value of them is called with.
+const VALUE_KINDS: ReadonlySet<string> = new Set(["class", "enum"])
 
 // A variable naming a function is read where it is declared, whatever a drop rule removed.
 export function resolveReference(
@@ -403,7 +412,7 @@ function isHeldByField(member: IRSymbol): boolean {
 export function boundType(ctx: ResolveTargetContext, type: string): IRSymbol | null {
   const declaration = boundDeclaration(ctx, type)
   if (declaration === null) return null
-  return declaration.kind === "class" || IMPLEMENTED_KINDS.has(declaration.kind)
+  return VALUE_KINDS.has(declaration.kind) || IMPLEMENTED_KINDS.has(declaration.kind)
     ? declaration
     : null
 }

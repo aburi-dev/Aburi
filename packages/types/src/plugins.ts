@@ -203,9 +203,10 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    */
   instanceMembers?: string[]
   /**
-   * For a class, the names its `implements` clause writes; for an interface, the names its
-   * `extends` writes: each type arguments aside, as the module binds it, once, in the order written.
-   * A name a scope between the declaration and the module binds is left out.
+   * For a class or an enum, the names its `implements` clause writes, or the traits the module
+   * implements for it; for an interface, the names its `extends` writes: each type arguments
+   * aside, as the module binds it, once, in the order written. A name a scope between the
+   * declaration and the module binds is left out.
    */
   interfaces?: string[]
   /**

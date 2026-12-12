@@ -1,0 +1,210 @@
+import { useScratchWorkspace } from "@aburi/test-support"
+import type { IR } from "@aburi/types"
+import { describe, expect, it } from "vitest"
+import { callEdges, rust, scanWithoutWarnings } from "./fixtures/rust"
+
+const workspace = useScratchWorkspace("rust-call-resolution")
+
+const CARGO = '[package]\nname = "app"\nversion = "0.1.0"\n'
+
+const MODELS = rust(
+  "pub struct User { pub id: u32 }",
+  "",
+  "impl User {",
+  "  pub fn new(id: u32) -> Self { User { id } }",
+  "  pub fn save(&self) -> bool { persist(self.id) }",
+  "}",
+  "",
+  "pub fn count() -> u32 { tally() }",
+)
+
+async function scanOf(files: Record<string, string>): Promise<IR> {
+  for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
+  return scanWithoutWarnings(workspace.root)
+}
+
+async function edgesFrom(files: Record<string, string>): Promise<string[]> {
+  return callEdges(await scanOf(files))
+}
+
+describe("a call within a file", () => {
+  it.each([
+    ["a function", "fn helper() -> u32 { tally() }", "helper();", "rs:src/lib.rs#helper"],
+    [
+      "an inline module's item",
+      "mod util { pub fn help() -> u32 { tally() } }",
+      "util::help();",
+      "rs:src/lib.rs#util.help",
+    ],
+    [
+      "an associated function",
+      "struct Repo; impl Repo { fn open() -> Self { make() } }",
+      "Repo::open();",
+      "rs:src/lib.rs#Repo.open",
+    ],
+  ])("resolves %s", async (_label, declaration, call, target) => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/lib.rs": rust(declaration, `pub fn run() { ${call} }`),
+    })
+
+    expect(edges).toEqual([`rs:src/lib.rs#run -> ${target}`])
+  })
+
+  it("resolves an inline module's call to its own item and to the file's through super", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/lib.rs": rust(
+        "fn top() -> u32 { tally() }",
+        "mod util {",
+        "  fn help() -> u32 { tally() }",
+        "  pub fn run() { help(); self::help(); super::top(); }",
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "rs:src/lib.rs#util.run -> rs:src/lib.rs#top",
+      "rs:src/lib.rs#util.run -> rs:src/lib.rs#util.help",
+      "rs:src/lib.rs#util.run -> rs:src/lib.rs#util.help",
+    ])
+  })
+})
+
+describe("a call into another module of the crate", () => {
+  it.each([
+    ["use crate::models::User;", "User::new(1);", "User.new"],
+    ["use crate::models::{self};", "models::count();", "count"],
+    ["use crate::models::User as Person;", "Person::new(1);", "User.new"],
+    ["use self::models::count;", "count();", "count"],
+    ["", "crate::models::count();", "count"],
+    ["", "models::count();", "count"],
+  ])("resolves through %j and %s", async (spec, call, target) => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/models.rs": MODELS,
+      "src/lib.rs": rust("mod models;", spec, `pub fn run() { ${call} }`),
+    })
+
+    expect(edges).toContain(`rs:src/lib.rs#run -> rs:src/models.rs#${target}`)
+  })
+
+  it("resolves a module of a directory, through super from a nested file", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/lib.rs": rust("mod api;", "fn top() -> u32 { tally() }"),
+      "src/api/mod.rs": rust("mod users;", "pub fn route() -> u32 { tally() }"),
+      "src/api/users.rs": rust("pub fn list() { super::route(); super::super::top(); }"),
+    })
+
+    expect(edges).toEqual([
+      "rs:src/api/users.rs#list -> rs:src/api/mod.rs#route",
+      "rs:src/api/users.rs#list -> rs:src/lib.rs#top",
+    ])
+  })
+})
+
+describe("a call through a value's type", () => {
+  it.each([
+    ["a parameter", "pub fn run(u: &User) { u.save(); }"],
+    ["a constructed local", "pub fn run() { let u = User { id: 1 }; u.save(); }"],
+    ["a declared local", "pub fn run() { let u: User = load(); u.save(); }"],
+    ["a call's result", "pub fn run() { let u = User::new(1); u.save(); }"],
+    ["a call's result through ?", "pub fn run() -> Option<()> { let u = find()?; u.save(); None }"],
+    ["a chained call", "pub fn run() { User::new(1).save(); }"],
+  ])("resolves through %s", async (_label, caller) => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/models.rs": MODELS,
+      "src/lib.rs": rust(
+        "mod models;",
+        "use crate::models::User;",
+        "fn find() -> Option<User> { lookup() }",
+        caller,
+      ),
+    })
+
+    expect(edges).toContain("rs:src/lib.rs#run -> rs:src/models.rs#User.save")
+  })
+
+  it("resolves through self, a field of the struct, and Self::", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/models.rs": MODELS,
+      "src/lib.rs": rust(
+        "mod models;",
+        "use crate::models::User;",
+        "pub struct Service { user: User }",
+        "impl Service {",
+        "  fn make() -> Self { build() }",
+        "  fn check(&self) -> bool { probe() }",
+        "  pub fn run(&self) { self.check(); self.user.save(); Self::make(); }",
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "rs:src/lib.rs#Service.run -> rs:src/lib.rs#Service.check",
+      "rs:src/lib.rs#Service.run -> rs:src/lib.rs#Service.make",
+      "rs:src/lib.rs#Service.run -> rs:src/models.rs#User.save",
+    ])
+  })
+
+  it("resolves a method on an enum's value, and through dyn Trait to its implementer", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/lib.rs": rust(
+        "pub trait Area { fn area(&self) -> f64; }",
+        "pub enum Shape { Circle(f64), Unit }",
+        "impl Area for Shape {",
+        "  fn area(&self) -> f64 { match self { Shape::Circle(r) => r * r, Shape::Unit => 0.0 } }",
+        "}",
+        "pub fn direct() -> f64 { let s = Shape::Circle(1.0); s.area() }",
+        "pub fn dynamic(a: &dyn Area) -> f64 { a.area() }",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "rs:src/lib.rs#direct -> rs:src/lib.rs#Shape.area",
+      "rs:src/lib.rs#dynamic -> rs:src/lib.rs#Shape.area",
+    ])
+  })
+})
+
+describe("a call between packages of a workspace", () => {
+  it("resolves into another member's library by its crate name", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": '[workspace]\nmembers = ["app", "core-lib"]\n',
+      "core-lib/Cargo.toml": '[package]\nname = "core-lib"\n',
+      "core-lib/src/lib.rs": rust("pub mod models;"),
+      "core-lib/src/models.rs": MODELS,
+      "app/Cargo.toml":
+        '[package]\nname = "app"\n[dependencies]\ncore-lib = { path = "../core-lib" }\n',
+      "app/src/main.rs": rust(
+        "use core_lib::models::User;",
+        "fn main() { User::new(1); core_lib::models::count(); }",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "rs:app/src/main.rs#main -> rs:core-lib/src/models.rs#User.new",
+      "rs:app/src/main.rs#main -> rs:core-lib/src/models.rs#count",
+    ])
+  })
+})
+
+describe("a call outside the workspace", () => {
+  it("is external into the standard library and a registry dependency", async () => {
+    const ir = await scanOf({
+      "Cargo.toml": `${CARGO}[dependencies]\nserde_json = "1"\n`,
+      "src/lib.rs": rust(
+        "use std::collections::HashMap;",
+        "use serde_json::to_string;",
+        'pub fn run() { HashMap::<u8, u8>::new(); to_string(&1); std::fs::read("a"); }',
+      ),
+    })
+
+    expect(callEdges(ir)).toEqual([])
+    expect(ir.stats.callResolution?.unresolved.external).toBe(3)
+  })
+})
