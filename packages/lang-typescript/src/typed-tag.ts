@@ -65,7 +65,10 @@ interface Readings {
   readonly arrowOnChain: ReadonlyMap<number, Node>
   /** By a concise arrow's id, the chain its body runs to the end of. */
   readonly chainOfArrow: ReadonlyMap<number, Chain>
-  /** The ids of the nodes that end a chain written on a typed tag the grammar bound an `await` to. */
+  /**
+   * The ids of the ends of the chains written on typed tags the grammar bound an `await` to: the
+   * last link or `!` of each, or the tag's result where nothing is written on it.
+   */
   readonly awaitedChainTops: ReadonlySet<number>
   /**
    * By the id of a node that ends a chain written on a typed tag, the expression written before the
