@@ -18,11 +18,14 @@ import {
   withoutNonNullAssertion,
 } from "./receiver-type"
 import {
+  endsTypedTagChainInside,
   isAwaitedTypedTagChain,
   type TypedTag,
   typedTagCalledBy,
   typedTagOf,
   typedTagResult,
+  typedTagSplitAround,
+  typedTagSplitReading,
 } from "./typed-tag"
 
 /**
@@ -144,7 +147,10 @@ const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
 function receiverCallOf(callee: Node): CallSiteRef | null {
   if (callee.type !== "member_expression") return null
-  const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
+  const written = withoutNonNullAssertion(callee.childForFieldName("object"))
+  const receiver = withoutNonNullAssertion(
+    written === null ? null : (typedTagSplitReading(written) ?? written),
+  )
   if (receiver?.type === "call_expression" || receiver?.type === "template_string") {
     return callSiteOf(receiver)
   }
@@ -191,7 +197,6 @@ function membersChainedOn(call: Node): readonly string[] {
 // The next link of `call`'s chain: the member called on its result and the call of that member,
 // seen through the parentheses and assertions that name no other value.
 function chainStep(call: Node): { readonly member: string; readonly next: Node } | null {
-  if (isAwaitedTypedTagChain(call)) return null
   const read = outermostOf(call)
   const member = read.parent
   if (member?.type !== "member_expression") return null
@@ -212,17 +217,22 @@ const VALUE_WRAPPERS: ReadonlySet<string> = new Set([
   "type_assertion",
 ])
 
-// The wrapper furthest out that holds `node` as the value it wraps.
+// The wrapper furthest out that holds `node` as the value it wraps, through the grouping the grammar
+// split a typed tag's type arguments into and short of the end of a typed tag's chain an `await` or
+// operator written before the tag applies to.
 function outermostOf(node: Node): Node {
   let at = node
-  let parent = at.parent
-  while (
-    parent !== null &&
-    VALUE_WRAPPERS.has(parent.type) &&
-    wrappedExpression(parent)?.id === at.id
-  ) {
-    at = parent
-    parent = at.parent
+  while (!endsTypedTagChainInside(at)) {
+    const split = typedTagSplitAround(at)
+    const parent = at.parent
+    if (split !== null) at = split
+    else if (
+      parent !== null &&
+      VALUE_WRAPPERS.has(parent.type) &&
+      wrappedExpression(parent)?.id === at.id
+    ) {
+      at = parent
+    } else break
   }
   return at
 }
@@ -244,7 +254,7 @@ function headBindingFlags(callee: Node): { unboundHead?: true; localHead?: true 
 // The name the target spells first, read down the chain as `describeCallee` reads it.
 function leadingName(callee: Node): Node | null {
   let node: Node | null = callee
-  while (node !== null && !isAwaitedTypedTagChain(node)) {
+  while (node !== null && !endsTypedTagChainInside(node)) {
     switch (node.type) {
       case "identifier":
         return node
@@ -260,6 +270,10 @@ function leadingName(callee: Node): Node | null {
         break
       case "parenthesized_expression":
         node = parenthesizedReceiver(node)
+        break
+      case "binary_expression":
+      case "sequence_expression":
+        node = typedTagSplitReading(node)
         break
       case "as_expression":
       case "satisfies_expression":
@@ -413,7 +427,7 @@ export function wrappedExpression(node: Node): Node | null {
 }
 
 export function describeCallee(node: Node): CalleeShape | null {
-  if (isAwaitedTypedTagChain(node)) return UNMODELLED_EXPRESSION
+  if (endsTypedTagChainInside(node)) return UNMODELLED_EXPRESSION
   switch (node.type) {
     case "identifier":
     case "property_identifier":
@@ -481,6 +495,11 @@ export function describeCallee(node: Node): CalleeShape | null {
     }
     case "non_null_expression":
       return describeNonNull(node)
+    case "binary_expression":
+    case "sequence_expression": {
+      const link = typedTagSplitReading(node)
+      return link === null ? UNMODELLED_EXPRESSION : describeCallee(link)
+    }
     default:
       return node.text.length > 0 ? UNMODELLED_EXPRESSION : null
   }

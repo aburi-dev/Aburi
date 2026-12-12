@@ -1,5 +1,13 @@
 import type { Node } from "web-tree-sitter"
 import { hasErrorChild } from "./ast-helpers"
+import {
+  boundBeforeTypedTagChain,
+  endsTypedTagChainInside,
+  isAwaitedTypedTagChain,
+  typedTagCalledBy,
+  typedTagOf,
+  typedTagSplitReading,
+} from "./typed-tag"
 
 /**
  * The expression or type a pair of parentheses holds when the program parses the same without
@@ -18,7 +26,12 @@ export function redundantlyParenthesized(node: Node): Node | null {
   }
   const inner = innermost(held)
   if (inner === null || opensAmbiguously(node, parent, inner)) return null
-  return isGroupedAlike(node, parent, inner) ? held : null
+  return isGroupedAlike(node, parent, readAs(inner)) ? held : null
+}
+
+// A grouping the grammar split a typed tag's type arguments into reads as the link it spans.
+function readAs(node: Node): Node {
+  return typedTagSplitReading(node) ?? node
 }
 
 // The grammar reads `x || (a?.b)!.c` as `(x || (a?.b))!.c`, where TypeScript asserts `(a?.b)` alone,
@@ -88,9 +101,10 @@ export function clarifiedOperand(parent: Node, child: Node): Node | null {
     case "arrow_function":
       return holds(parent, "body", child) && operand.type === "ternary_expression" ? operand : null
     default: {
-      if (operand.type === "await_expression") return operand
-      if (operand.type !== "binary_expression") return null
-      return mixesUp(operatorOf(parent), operatorOf(operand)) ? operand : null
+      const read = boundBeforeTypedTagChain(operand) ?? operand
+      if (read.type === "await_expression") return operand
+      if (read.type !== "binary_expression") return null
+      return mixesUp(operatorOf(parent), operatorOf(read)) ? operand : null
     }
   }
 }
@@ -312,6 +326,10 @@ const PRIMARY_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function levelOf(node: Node): number {
+  // The grammar binds what is written before a typed tag inside the chain it applies to.
+  const before = boundBeforeTypedTagChain(node)
+  if (before !== null) return levelOf(before)
+  if (isAwaitedTypedTagChain(node)) return UNARY
   if (node.type === "sequence_expression") return SEQUENCE
   if (node.type === "binary_expression") {
     return BINARY_LEVELS.get(operatorOf(node)) ?? SEQUENCE
@@ -345,9 +363,11 @@ const CHAIN_HEAD_TYPES: ReadonlySet<string> = new Set([
 
 function isChainHead(node: Node): boolean {
   let cursor: Node | null = node
-  while (cursor !== null && CHAIN_HEAD_TYPES.has(cursor.type)) {
+  while (cursor !== null && CHAIN_HEAD_TYPES.has(cursor.type) && !endsTypedTagChainInside(cursor)) {
     if (cursor.children.some((child) => child?.type === "optional_chain")) return false
     const next: Node | null =
+      typedTagOf(cursor)?.tag ??
+      typedTagCalledBy(cursor)?.tag ??
       cursor.childForFieldName("object") ??
       cursor.childForFieldName("function") ??
       (cursor.type === "non_null_expression" ? cursor.firstNamedChild : null)
