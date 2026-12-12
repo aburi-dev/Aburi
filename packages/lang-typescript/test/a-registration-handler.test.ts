@@ -143,6 +143,44 @@ describe("a registration call's inline handler is its body", () => {
   })
 })
 
+describe("a Fastify registration", () => {
+  it.each([
+    [
+      'app.register(users, { prefix: "/users" })',
+      "ts:src/a.ts#app__register__users__d0",
+      ["call-statement:app.register", "argument-names:users"],
+      ["app.register"],
+    ],
+    [
+      "await app.register(async (child) => { child.get(\"/a\", list) })",
+      "ts:src/a.ts#app__register__d0",
+      ["call-statement:app.register", "inline-handler"],
+      ["child.get"],
+    ],
+    [
+      'app.addHook("onRequest", authenticate)',
+      "ts:src/a.ts#app__addHook__onRequest__d0",
+      ["call-statement:app.addHook", "path-literal:onRequest"],
+      ["app.addHook"],
+    ],
+    [
+      "app.setErrorHandler((error, request, reply) => { report(error) })",
+      "ts:src/a.ts#app__setErrorHandler__d0",
+      ["call-statement:app.setErrorHandler", "inline-handler"],
+      ["report"],
+    ],
+    [
+      "app.setNotFoundHandler(notFound)",
+      "ts:src/a.ts#app__setNotFoundHandler__notFound__d0",
+      ["call-statement:app.setNotFoundHandler", "argument-names:notFound"],
+      ["app.setNotFoundHandler"],
+    ],
+  ])("is a Symbol of its own: `%s`", async (source, id, derivedBy, calls) => {
+    expect((await symbolOf(source, id)).derivedBy).toEqual(derivedBy)
+    expect(await callsOf(source, id)).toEqual(calls)
+  })
+})
+
 describe("a registration Symbol is still described by the whole registration", () => {
   const ROUTE = (middleware: string): string =>
     `app.get("/users", ${middleware}async (req, res) => { res.json(1) })`

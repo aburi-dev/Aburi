@@ -53,6 +53,11 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:express:route",
   "framework:express:middleware",
   "framework:express:error-middleware",
+  "framework:fastify:route",
+  "framework:fastify:hook",
+  "framework:fastify:plugin",
+  "framework:fastify:error-handler",
+  "framework:fastify:not-found-handler",
   "framework:nestjs:route",
   "framework:trpc:procedure",
 ])
