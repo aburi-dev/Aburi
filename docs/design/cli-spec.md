@@ -37,7 +37,7 @@ Available on every command, unless the row says otherwise:
 
 | Option | Short | Meaning |
 |---|---|---|
-| `--cwd <path>` | — | (planned) Change the working directory (origin for config resolution) |
+| `--cwd <path>` | — | Run as if started in `<path>`: config discovery starts there (§13), a relative path in another option or in `ABURI_CONFIG` resolves against it, and `aburi diff` reads its git repository and its working tree. A relative `<path>` resolves against the directory the process was started in. One that does not exist, is not a directory, or cannot be read or entered is exit `2` before anything is read or written (`--cwd /repo/pkgs/nope does not exist.`). Global, like `--log-level` |
 | `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `diff` and `explain` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
 | `--log-level <level>` | — | `debug` / `info` / `warn` / `error`: the lowest level of the run's `Logger` lines (§5.6) that reach stderr. Written before the command or after it, and listed in every command's `--help` among the global options |
 | `--no-color` | — | Write no colour on stderr, whatever `FORCE_COLOR` says (§10.1). Global, like `--log-level` |
@@ -1664,7 +1664,8 @@ run outside CI mode, and stack traces follow `--log-level` alone (§10.3).
    (CL6) and names the fix, a language plugin in `languages` or `aburi init`
 ```
 
-Passing `--cwd` (planned, §3) will change the cwd and therefore the search origin.
+`--cwd` (§3) moves the origin: `<cwd>` above is the directory it names, and a relative `--config`
+or `ABURI_CONFIG` resolves against that directory too.
 
 `aburi diff` in ref mode runs this list **once**, against the invoking cwd, before it
 materialises either worktree — and hands the single answer (an absolute path, or "nothing
@@ -1981,6 +1982,7 @@ a command's option, not a global one (§3).
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
+| CL101 | `aburi --cwd <dir> scan`, `aburi scan --cwd <dir>` and `aburi --cwd ../app scan`, started beside a workspace whose config ignores a file; `--cwd <dir> scan --output-dir reports`; `--cwd <repo> diff main..HEAD`; a `--cwd` that is missing, a file, under a file, or a directory the process may not enter; `--cwd ""`; `--cwd a --cwd b` | Exit 0, the IR written under `<dir>/.aburi` holding what that config keeps, and nothing where it was started; `<dir>/reports`; that repository's diff; exit 2 naming the directory and what is wrong with it, with nothing written; exit 2 for the empty path and for the repeat (§3) |
 
 ## 18. Design Decisions
 
