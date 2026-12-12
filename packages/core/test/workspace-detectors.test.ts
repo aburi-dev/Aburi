@@ -185,6 +185,28 @@ describe("a language plugin's workspace detectors", () => {
     },
   )
 
+  it("takes a Go module's id from its path's last element and its name from the whole path", async () => {
+    await tree.writeSource("go.work", "")
+    const go = detectingPlugin("lang-go", [{ tool: "go", markers: ["go.work"] }], () => [
+      {
+        tool: "go",
+        manifest: "go.work",
+        patterns: ["./billing", "./ledger"],
+        members: [
+          { root: "billing", manifest: "billing/go.mod", name: "github.com/acme/billing/v2" },
+          { root: "ledger", manifest: "ledger/go.mod", name: "github.com/acme/ledger" },
+        ],
+      },
+    ])
+
+    const { components } = await detectComponents({ workspaceRoot: tree.root, languages: [go] })
+
+    expect(components.map(({ id, name }) => ({ id, name }))).toEqual([
+      { id: "billing", name: "github.com/acme/billing/v2" },
+      { id: "ledger", name: "github.com/acme/ledger" },
+    ])
+  })
+
   it("reports a member no Document can spell, and patterns that named no member", async () => {
     await tree.writeSource("Cargo.toml", "")
     await tree.writeSource("go.work", "")

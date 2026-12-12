@@ -4,11 +4,14 @@ import {
   type SymbolId,
   type SymbolKind,
 } from "@aburi/types"
+import { isDirectoryPackage, layoutOf, type ModuleLayouts, packageKey } from "./callgraph-specifier"
 import { groupBy } from "./collections"
 import { exportNames } from "./export-names"
 
 type Language = string
 type FilePath = string
+/** A file, or for a language whose packages are directories, its package (`packageKey`). */
+type ModuleKey = string
 type ComponentKey = string
 type ByName = ReadonlyMap<string, readonly IRSymbol[]>
 
@@ -21,49 +24,61 @@ export interface SymbolTable {
    */
   keptSymbolIds: ReadonlySet<SymbolId>
   keptById: ReadonlyMap<SymbolId, IRSymbol>
-  topLevelByFile: ReadonlyMap<FilePath, ByName>
-  /** Every top-level Symbol, dropped or kept, by file and name: what a type's name can bind. */
-  declaredByFile: ReadonlyMap<FilePath, ByName>
-  memberOwnersByFile: ReadonlyMap<FilePath, ReadonlySet<string>>
+  /** The module a file's declarations are read in: the file itself, or its package. */
+  moduleOf(file: FilePath): ModuleKey
+  topLevelByModule: ReadonlyMap<ModuleKey, ByName>
+  /** Every top-level Symbol, dropped or kept, by module and name: what a type's name can bind. */
+  declaredByModule: ReadonlyMap<ModuleKey, ByName>
+  memberOwnersByModule: ReadonlyMap<ModuleKey, ReadonlySet<string>>
+  /** Every Symbol, dropped or kept, by module and qualified name. */
+  byQualifiedName: ReadonlyMap<ModuleKey, ByName>
   /**
-   * By file, then by each name an export token gives — a declaration's own, an export clause's,
+   * By module, then by each name an export token gives — a declaration's own, an export clause's,
    * `default` and `export=` — the top-level declarations it exports under that name, dropped ones
    * included.
    */
-  exportsByFile: ReadonlyMap<FilePath, ReadonlyMap<string, readonly string[]>>
+  exportsByModule: ReadonlyMap<ModuleKey, ReadonlyMap<string, readonly string[]>>
   filesByLanguage: ReadonlyMap<Language, ReadonlySet<FilePath>>
   byComponent: ReadonlyMap<Language, ReadonlyMap<ComponentKey, ByName>>
   byWorkspace: ReadonlyMap<Language, ByName>
 }
 
-/** `moduleFiles` adds, by language, files the scan read that hold no Symbol, such as a barrel. */
+/**
+ * `moduleFiles` adds, by language, files the scan read that hold no Symbol, such as a barrel;
+ * `layouts` says which languages' packages are directories, whose files share one module.
+ */
 export function buildSymbolTable(
   symbols: readonly IRSymbol[],
   moduleFiles: ReadonlyMap<Language, ReadonlySet<FilePath>> = new Map(),
+  layouts: ModuleLayouts = new Map(),
 ): SymbolTable {
   const resolvable = symbols.filter(isResolvable)
   const byName = (group: readonly IRSymbol[]) => groupBy(group, (symbol) => symbol.name)
   const keptByLanguage = groupBy(resolvable, (symbol) => symbol.language)
-  const topLevelPerFile = (group: readonly IRSymbol[]) =>
-    groupBy(
-      group.filter((symbol) => !symbol.name.includes(".")),
-      (symbol) => symbol.source.file,
-    )
-  const declaredPerFile = topLevelPerFile(symbols)
+  const filesByLanguage = filesByLanguageOf(symbols, moduleFiles)
+  const packages = packageKeysOf(filesByLanguage, layouts)
+  const moduleOf = (file: FilePath): ModuleKey => packages.get(file) ?? file
+  const perModule = (group: readonly IRSymbol[]) =>
+    groupBy(group, (symbol) => moduleOf(symbol.source.file))
+  const topLevel = (group: readonly IRSymbol[]) =>
+    perModule(group.filter((symbol) => !symbol.name.includes(".")))
+  const declaredPerModule = topLevel(symbols)
   return {
     allById: new Map(symbols.map((symbol) => [symbol.id, symbol])),
     keptSymbolIds: new Set(resolvable.map((symbol) => symbol.id)),
     keptById: new Map(resolvable.map((symbol) => [symbol.id, symbol])),
-    topLevelByFile: mapValues(topLevelPerFile(resolvable), byName),
-    declaredByFile: mapValues(declaredPerFile, byName),
+    moduleOf,
+    topLevelByModule: mapValues(topLevel(resolvable), byName),
+    declaredByModule: mapValues(declaredPerModule, byName),
     // Dropping a declaration keeps it out of `resolved`, not out of what its name means.
-    memberOwnersByFile: mapValues(
-      topLevelPerFile(symbols.filter(listsItsMembers)),
+    memberOwnersByModule: mapValues(
+      topLevel(symbols.filter(listsItsMembers)),
       (owners) => new Set(owners.map((symbol) => symbol.name)),
     ),
+    byQualifiedName: mapValues(perModule(symbols), byName),
     // What a module exports is what it writes, whatever a drop rule removed.
-    exportsByFile: mapValues(declaredPerFile, clauseExportsOf),
-    filesByLanguage: filesByLanguageOf(symbols, moduleFiles),
+    exportsByModule: mapValues(declaredPerModule, clauseExportsOf),
+    filesByLanguage,
     byComponent: mapValues(keptByLanguage, (perLanguage) =>
       mapValues(
         groupBy(perLanguage, (symbol) => componentKeyOf(symbol.component)),
@@ -115,6 +130,18 @@ export function componentKeyOf(component: string | null | undefined): ComponentK
 
 function mapValues<K, V, W>(map: ReadonlyMap<K, V>, transform: (value: V) => W): Map<K, W> {
   return new Map([...map].map(([key, value]) => [key, transform(value)]))
+}
+
+function packageKeysOf(
+  filesByLanguage: ReadonlyMap<Language, ReadonlySet<FilePath>>,
+  layouts: ModuleLayouts,
+): Map<FilePath, ModuleKey> {
+  const keys = new Map<FilePath, ModuleKey>()
+  for (const [language, files] of filesByLanguage) {
+    if (!isDirectoryPackage(layoutOf(layouts, language))) continue
+    for (const file of files) keys.set(file, packageKey(file))
+  }
+  return keys
 }
 
 function filesByLanguageOf(

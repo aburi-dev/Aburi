@@ -606,12 +606,31 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
   detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
 }
 
-/** How a language's modules are laid out as files, as a path-relative import specifier is probed. */
-export interface ModuleLayout {
+/**
+ * How a language's modules are laid out as files, as a path-relative import specifier is probed:
+ * each file a module, a directory's being the file `directoryModule` names; or, with
+ * `directoryPackage`, each directory a package of every file of the language directly in it.
+ */
+export type ModuleLayout = FileModuleLayout | DirectoryPackageLayout
+
+export interface FileModuleLayout {
   /** Without the dot, in the order a path written without one is tried with them. */
   readonly extensions: readonly string[]
   /** The module a path naming a directory is, its extension aside: `index`, or Python's `__init__`. */
   readonly directoryModule: string
+  readonly directoryPackage?: never
+}
+
+/**
+ * A language whose module is a directory, as Go's package is: a path naming the directory imports
+ * every file of the language directly in it, and each of those reads the others' top-level
+ * declarations as its own.
+ */
+export interface DirectoryPackageLayout {
+  /** Without the dot. */
+  readonly extensions: readonly string[]
+  readonly directoryPackage: true
+  readonly directoryModule?: never
 }
 
 export interface WorkspaceDetectionContext {

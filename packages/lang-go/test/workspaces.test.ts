@@ -1,0 +1,138 @@
+import { detectComponents, detectManagers } from "@aburi/core"
+import { useScratchWorkspace } from "@aburi/test-support"
+import { describe, expect, it } from "vitest"
+import { langGoPlugin, parseGoMod, parseGoWork } from "../src/index"
+
+const workspace = useScratchWorkspace("go-workspaces")
+
+const goMod = (path: string, ...lines: string[]) =>
+  [`module ${path}`, "", "go 1.22", ...lines, ""].join("\n")
+
+async function detected(files: Record<string, string>) {
+  for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
+  const { workspaces } = await detectManagers(workspace.root, { languages: [langGoPlugin] })
+  return workspaces
+    .map((member) => `${member.managerTool} ${member.relativeRoot} ${member.name ?? "-"}`)
+    .sort()
+}
+
+describe("a go.work workspace", () => {
+  it("lists the modules its use directives name, and no other", async () => {
+    const members = await detected({
+      "go.work": 'go 1.22\n\nuse (\n\t./api\n\t"./libs/core" // shared\n)\nuse ./tools\n',
+      "api/go.mod": goMod("example.com/api"),
+      "libs/core/go.mod": goMod("example.com/core/v2"),
+      "tools/go.mod": goMod("example.com/tools"),
+      "scratch/go.mod": goMod("example.com/scratch"),
+    })
+
+    expect(members).toEqual([
+      "go api example.com/api",
+      "go libs/core example.com/core/v2",
+      "go tools example.com/tools",
+    ])
+  })
+})
+
+describe("modules without a go.work", () => {
+  it("are each a member, the root's among them, outside vendor and testdata", async () => {
+    const members = await detected({
+      "go.mod": goMod("example.com/app"),
+      "tools/go.mod": goMod("example.com/app/tools"),
+      "vendor/github.com/acme/kit/go.mod": goMod("github.com/acme/kit"),
+      "internal/testdata/go.mod": goMod("example.com/fixture"),
+      "_archive/go.mod": goMod("example.com/archive"),
+    })
+
+    expect(members).toEqual(["go . example.com/app", "go tools example.com/app/tools"])
+  })
+
+  it("name their components by each module path's last element", async () => {
+    await workspace.writeSource("go.mod", goMod("example.com/app"))
+    await workspace.writeSource("billing/go.mod", goMod("github.com/acme/billing/v2"))
+
+    const { components } = await detectComponents({
+      workspaceRoot: workspace.root,
+      languages: [langGoPlugin],
+    })
+
+    expect(components.map(({ id, name, roots }) => ({ id, name, roots }))).toEqual([
+      { id: "app", name: "example.com/app", roots: ["."] },
+      { id: "billing", name: "github.com/acme/billing/v2", roots: ["billing"] },
+    ])
+  })
+})
+
+describe("a module's frameworks", () => {
+  it("are the web frameworks it requires directly, a major version's suffix aside", async () => {
+    await workspace.writeSource(
+      "go.work",
+      "go 1.22\n\nuse (\n\t./api\n\t./web\n\t./jobs\n\t./worker\n)\n",
+    )
+    await workspace.writeSource(
+      "api/go.mod",
+      goMod("example.com/api", "", "require github.com/gin-gonic/gin v1.10.0"),
+    )
+    await workspace.writeSource(
+      "web/go.mod",
+      goMod(
+        "example.com/web",
+        "",
+        "require (",
+        "\tgithub.com/labstack/echo/v4 v4.12.0",
+        "\tgithub.com/gofiber/fiber/v2 v2.52.0",
+        ")",
+      ),
+    )
+    await workspace.writeSource(
+      "jobs/go.mod",
+      goMod("example.com/jobs", "", "require github.com/gin-gonic/gin v1.10.0 // indirect"),
+    )
+    await workspace.writeSource("worker/go.mod", goMod("example.com/worker"))
+
+    const { workspaces } = await detectManagers(workspace.root, { languages: [langGoPlugin] })
+
+    expect(
+      Object.fromEntries(workspaces.map((member) => [member.name, member.frameworks ?? []])),
+    ).toEqual({
+      "example.com/api": ["gin"],
+      "example.com/web": ["echo", "fiber"],
+      "example.com/jobs": [],
+      "example.com/worker": [],
+    })
+  })
+})
+
+describe("reading go.mod and go.work", () => {
+  it("reads the module path and the direct requirements, quoted, commented or in blocks", () => {
+    const text = [
+      "// a module",
+      'module "example.com/app" // the path',
+      "",
+      "go 1.22",
+      "",
+      "require example.com/one v1.0.0",
+      "require (",
+      "\texample.com/two v2.0.0 // pinned",
+      "\t`example.com/three` v0.1.0",
+      "\texample.com/four v1.0.0 // indirect",
+      ")",
+      "replace example.com/one => ../one",
+    ].join("\n")
+
+    expect(parseGoMod(text)).toEqual({
+      module: "example.com/app",
+      requires: ["example.com/one", "example.com/two", "example.com/three"],
+    })
+  })
+
+  it("reads no module from a file that declares none", () => {
+    expect(parseGoMod("go 1.22\n")).toEqual({ module: null, requires: [] })
+  })
+
+  it("reads each use directive's directory, in a line or a block", () => {
+    const text = 'go 1.22\r\n\r\nuse ./a\r\nuse (\r\n\t./b\r\n\t"./c d"\r\n)\r\n'
+
+    expect(parseGoWork(text)).toEqual(["./a", "./b", "./c d"])
+  })
+})

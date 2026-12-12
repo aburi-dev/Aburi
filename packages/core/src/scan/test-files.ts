@@ -8,6 +8,7 @@ export const DEFAULT_TEST_FILES: readonly string[] = [
   "**/*.spec.*",
   "**/*.test-d.*",
   "**/*.spec-d.*",
+  "**/*_test.go",
   "**/__tests__/**",
   "**/__mocks__/**",
   "**/__fixtures__/**",

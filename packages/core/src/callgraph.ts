@@ -127,7 +127,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
   const importedReceivers = input.importedReceivers ?? EMPTY_CALL_SITE_KEYS
   const unboundHeads = input.unboundHeads ?? EMPTY_CALL_SITE_KEYS
   const run: ResolutionRun = {
-    table: buildSymbolTable(input.symbols, input.moduleFiles),
+    table: buildSymbolTable(input.symbols, input.moduleFiles, input.moduleLayouts),
     classHeritages: input.classHeritages ?? new Map(),
     declaredInterfaces: input.declaredInterfaces ?? new Map(),
     valueTypes: input.valueTypes ?? new Map(),

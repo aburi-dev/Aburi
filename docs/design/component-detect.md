@@ -105,9 +105,10 @@ Aburi's own detectors are these. Those of §3.2–§3.5 are a language plugin's 
 
 | Detector | Marker | Workspace extraction method |
 |---|---|---|
-| go | `go.work` | Enumerate the directories in `use ./module-a` |
+| go | `go.work` | The directories its `use` directives name, in a line or a block, each holding a `go.mod` |
+| go | `go.mod`, where no `go.work` is at the root | Every `go.mod` the search of §3.1's nx detector finds, honouring `.gitignore` as it does and passing over `vendor`, `testdata`, `node_modules` and directories whose name starts with `_`; the root's among them |
 
-If there is no `go.work` but a standalone `go.mod`, the root is a single module = a single Component.
+`@aburi/lang-go` answers both ([`lang-go.md`](./lang-go.md) §6), naming each member by its `go.mod`'s `module` path. Without a `go.work`, a `go.mod` below another module's root starts a module the root's does not hold, so each is a Component; a standalone `go.mod` at the root is a single module = a single Component.
 
 ### 3.3 Rust ecosystem
 
@@ -151,7 +152,7 @@ Priority order:
 2. `project.json#name` (nx): the project name, for a directory that has no `package.json`
 3. `package.name` in `Cargo.toml` (Rust)
 4. `project.name` in `pyproject.toml` (Python)
-5. Trailing segment of the module name in `go.mod` (Go)
+5. The `module` path in `go.mod` (Go): its last element, or the one before a major version's `/vN` suffix (N ≥ 2), kebab-cased: `github.com/acme/billing/v2` → `billing`, `example.com/my_service` → `my-service`
 6. Kebab-case the trailing segment of the workspace directory's full path
 
 This is a priority over **sources**, not a single source: neither a manifest that carries no `name` nor one whose `name` yields no id is an answer, and the next source is asked before the directory name is. `@scope/` is a name §4.2 can use and §4.1 cannot, so a Component can take its `id` and its `name` from different manifests.
@@ -533,6 +534,9 @@ Implementation guidance:
 | CD65 | A root `pyproject.toml` that is not TOML that parses; one whose `tool.uv.workspace.members` is a string; one whose `tool.uv.workspace` is not a table | Detection ends with `workspace-detector-failed`, the reason naming the file and, for the last two, the key |
 | CD66 | A Component of three `.py` files; of four `.py` and two `.ts`; of two `.ts` and two `.py`; of no file in §4.4's table | `languages` is `["py"]`, `["py"]`, `["py"]` and `["ts"]` (§4.4) |
 | CD67 | `@aburi/lang-python` over uv members depending on `FastAPI[all]>=0.110` and, optionally, on `Django ; python_version >= '3.11'`; on `flask` in a Poetry group; on neither | `frameworks` `["django", "fastapi"]`, `["flask"]`, and none (§4.5) |
+| CD68 | `@aburi/lang-go` over a `go.work` using `./api`, `"./libs/core"` and `./tools` beside a `scratch/go.mod` it does not use; then, without a `go.work`, a root `go.mod`, `tools/go.mod`, and a `go.mod` under `vendor/`, `internal/testdata/` and `_archive/` | the `go` members `api`, `libs/core` and `tools`, each named by its module path; then `.` and `tools` alone |
+| CD69 | `go.mod` members whose module paths are `example.com/app` and `github.com/acme/billing/v2`; and `toIdFromGoModulePath` over `…/v10`, `…/v1`, `…/v0`, `…/v02`, a bare `v2`, `example.com/my_service` and `""` | ids `app` and `billing`, names the whole paths; then `billing`, `v1`, `v0`, `v02`, `v2`, `my-service` and none |
+| CD70 | `@aburi/lang-go` over modules requiring `github.com/gin-gonic/gin`, `github.com/labstack/echo/v4` and `github.com/gofiber/fiber/v2` in a block, gin marked `// indirect`, and nothing | `frameworks` `["gin"]`, `["echo", "fiber"]`, `[]` and `[]` |
 
 ## 11. Design decisions
 

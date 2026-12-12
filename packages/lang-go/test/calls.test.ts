@@ -1,0 +1,220 @@
+import { describe, expect, it } from "vitest"
+import { callsOf, callTo, go } from "./fixtures/go"
+
+function caller(...body: string[]): string {
+  return go(
+    'import "example.com/store"',
+    "",
+    "type Repo struct{ db *DB }",
+    "type Status int",
+    "type List[T any] []T",
+    "",
+    "func Map[T any](xs []T) []T { return xs }",
+    "",
+    "func caller(items []*Repo, make func() *Repo, x any, p *Repo, n int) {",
+    ...body.map((line) => `\t${line}`),
+    "}",
+  )
+}
+
+async function targetsOf(...body: string[]): Promise<string[]> {
+  return (await callsOf(caller(...body), "caller")).map((call) => call.target)
+}
+
+describe("the target a call is recorded under", () => {
+  it.each([
+    ["f()", "f"],
+    ["p.db.Exec()", "p.db.Exec"],
+    ["make().Save()", "make.Save"],
+    ["items[0].Save()", "items.<computed>.Save"],
+    ["func() {}()", "<computed>"],
+    ["Repo{}.Save()", "Repo.Save"],
+    ["(&Repo{}).Save()", "Repo.Save"],
+    ["store.Repo{}.Save()", "store.Repo.Save"],
+    ["x.(Saver).Save()", "x.Save"],
+    ["Map[int](nil)", "Map"],
+    ["store.Map[int](nil)", "store.Map"],
+  ])("%s is %s", async (call, target) => {
+    expect(await targetsOf(call)).toContain(target)
+  })
+
+  it.each([
+    "_ = int(n)",
+    '_ = []byte("a")',
+    "_ = (*Repo)(p)",
+    "_ = Status(n)",
+    "_ = List[int](nil)",
+    "_ = map[string]int(nil)",
+  ])("records no call for the conversion %s", async (conversion) => {
+    expect(await targetsOf(conversion)).toEqual([])
+  })
+
+  it("records a call through a called receiver with the call it was made on", async () => {
+    const call = await callTo(caller("make().Save()"), "caller", "make.Save")
+
+    expect(call).toMatchObject({
+      dynamicReceiver: true,
+      receiverCall: { target: "make", line: 12 },
+    })
+  })
+
+  it.each([
+    ["q.Where", ["Order", "First"]],
+    ["q.Where.Order", ["First"]],
+    ["q.Where.Order.First", undefined],
+  ])("records the members called down a chain on %s", async (target, chained) => {
+    const source = caller("q := store.Query()", "q.Where(1).Order().First()")
+
+    expect((await callTo(source, "caller", target)).chainedCalls).toEqual(chained)
+  })
+})
+
+describe("what a call's receiver is known to be", () => {
+  it.each([
+    ["p.Save()", "p.Save", "Repo"],
+    ["r := &Repo{}\n\tr.Save()", "r.Save", "Repo"],
+    ["r := Repo{db: nil}\n\tr.Save()", "r.Save", "Repo"],
+    ["r := new(Repo)\n\tr.Save()", "r.Save", "Repo"],
+    ["var r *Repo\n\tr.Save()", "r.Save", "Repo"],
+    ["var r store.Repo\n\tr.Save()", "r.Save", "store.Repo"],
+    ["r := List[int]{}\n\tr.Len()", "r.Len", "List"],
+    ["p.db.Exec()", "p.db.Exec", "DB"],
+    ["x.(*Repo).Save()", "x.Save", "Repo"],
+  ])("%j carries the receiver type of %s, %s", async (body, target, type) => {
+    expect((await callTo(caller(body), "caller", target)).receiverType).toBe(type)
+  })
+
+  it("reads the type of the receiver a method is declared on", async () => {
+    const source = go(
+      "type Service struct {",
+      "\t*Base",
+      "\trepo Repo",
+      "}",
+      "func (s *Service) Run() {",
+      "\ts.Close()",
+      "\ts.repo.Save()",
+      "\ts.Base.Close()",
+      "}",
+    )
+
+    expect((await callTo(source, "Service.Run", "s.Close")).receiverType).toBe("Service")
+    expect((await callTo(source, "Service.Run", "s.repo.Save")).receiverType).toBe("Repo")
+    expect((await callTo(source, "Service.Run", "s.Base.Close")).receiverType).toBe("Base")
+  })
+
+  it("reads a package-level variable's type where the file declares it once", async () => {
+    const source = go(
+      "var defaultRepo = &Repo{}",
+      "var a, b = NewA(), NewB()",
+      "func caller() {",
+      "\tdefaultRepo.Save()",
+      "\ta.Run()",
+      "}",
+    )
+
+    expect(await callTo(source, "caller", "defaultRepo.Save")).toMatchObject({
+      receiverType: "Repo",
+    })
+    expect((await callTo(source, "caller", "a.Run")).receiverType).toBeUndefined()
+  })
+
+  it.each([
+    ["r, err := Open()", { target: "Open", line: 12 }],
+    ["r := Open()", { target: "Open", line: 12 }],
+    ["err, r := Open()", undefined],
+  ])("a local bound by %s carries the call it holds", async (binding, site) => {
+    const source = caller(binding, "r.Save()")
+
+    expect((await callTo(source, "caller", "r.Save")).receiverCall).toEqual(site)
+  })
+
+  it("names no type for a type parameter or a variadic parameter", async () => {
+    const source = go(
+      "func caller[T Saver](t T, rest ...*Repo) {",
+      "\tt.Save()",
+      "\trest.Save()",
+      "}",
+    )
+
+    expect((await callTo(source, "caller", "t.Save")).receiverType).toBeUndefined()
+    expect((await callTo(source, "caller", "rest.Save")).receiverType).toBeUndefined()
+  })
+})
+
+describe("what binds a call's head", () => {
+  it.each([
+    ["store.Open()", "store.Open", { importedReceiver: true }],
+    ["p.Save()", "p.Save", { localHead: true }],
+    ["for _, r := range items {\n\t\tr.Save()\n\t}", "r.Save", { localHead: true }],
+    ["_ = len(items)", "len", { unboundHead: true }],
+    ["panic(1)", "panic", { unboundHead: true }],
+    ["helper()", "helper", {}],
+    ["Map(items)", "Map", {}],
+  ])("%j records %s with %j", async (body, target, flags) => {
+    const call = await callTo(caller(body), "caller", target)
+
+    expect({
+      importedReceiver: call.importedReceiver,
+      localHead: call.localHead,
+      unboundHead: call.unboundHead,
+    }).toEqual({
+      importedReceiver: undefined,
+      localHead: undefined,
+      unboundHead: undefined,
+      ...flags,
+    })
+  })
+
+  it("reads a name a local declares after the call as the package's", async () => {
+    const source = caller("helper()", "helper := func() {}", "helper()")
+    const calls = (await callsOf(source, "caller")).filter((call) => call.target === "helper")
+
+    expect(calls.map((call) => call.localHead)).toEqual([undefined, true])
+  })
+})
+
+describe("a call's arguments", () => {
+  it("reads each literal argument's value", async () => {
+    const call = await callTo(
+      caller("send(\"/users\", `raw`, 3, 0x1F, true, nil, 'a', n)"),
+      "caller",
+      "send",
+    )
+
+    expect(call).toMatchObject({
+      argumentCount: 8,
+      literalArgs: ["/users", "raw", "3", "0x1F", "true", "nil", "'a'", null],
+    })
+  })
+
+  it("reads a keyed struct or map literal argument by each key's name", async () => {
+    const call = await callTo(
+      caller('send(&Options{Path: "/users", Retries: 2, Body: n}, map[string]any{"mode": "fast"})'),
+      "caller",
+      "send",
+    )
+
+    expect(call.objectArgs).toEqual([
+      { Path: "/users", Retries: "2", Body: null },
+      { mode: "fast" },
+    ])
+  })
+
+  it("reads no object from a literal written with an element without a key", async () => {
+    const call = await callTo(caller('send(Options{"/users", 2}, n)'), "caller", "send")
+
+    expect(call.objectArgs).toBeUndefined()
+  })
+})
+
+describe("the calls a body holds", () => {
+  it("holds the calls of a function literal written inside it", async () => {
+    const source = caller("go func() {", "\thidden()", "}()", "defer cleanup()")
+
+    expect((await callsOf(source, "caller")).map((call) => call.target).sort()).toEqual([
+      "<computed>",
+      "cleanup",
+      "hidden",
+    ])
+  })
+})

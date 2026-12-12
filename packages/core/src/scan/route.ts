@@ -75,16 +75,22 @@ export class LanguageRouter {
 function assertModuleLayoutWellFormed(plugin: LanguagePlugin<unknown, unknown>): void {
   const layout: unknown = plugin.moduleLayout
   if (layout === undefined) return
-  const { extensions, directoryModule } = (layout ?? {}) as Partial<Record<string, unknown>>
+  const { extensions, directoryModule, directoryPackage } = (layout ?? {}) as Partial<
+    Record<string, unknown>
+  >
+  const fileModules =
+    typeof directoryModule === "string" &&
+    directoryModule.length > 0 &&
+    !directoryModule.includes("/") &&
+    directoryPackage === undefined
+  const directoryPackages = directoryPackage === true && directoryModule === undefined
   const wellFormed =
     Array.isArray(extensions) &&
     extensions.every((ext) => typeof ext === "string" && ext.length > 0 && !ext.startsWith(".")) &&
-    typeof directoryModule === "string" &&
-    directoryModule.length > 0 &&
-    !directoryModule.includes("/")
+    (fileModules || directoryPackages)
   if (wellFormed) return
   throw new CoreError(
-    `Language plugin "${plugin.manifest.name}" declares moduleLayout ${JSON.stringify(layout)}, but a module layout is { extensions: string[], directoryModule: string }: extensions without their dot, e.g. ["py"], and the file name a directory's module has, e.g. "__init__".`,
+    `Language plugin "${plugin.manifest.name}" declares moduleLayout ${JSON.stringify(layout)}, but a module layout is { extensions: string[], directoryModule: string } or { extensions: string[], directoryPackage: true }: extensions without their dot, e.g. ["py"], and either the file name a directory's module has, e.g. "__init__", or that a directory is one package of its files, as Go's is.`,
     { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
   )
 }

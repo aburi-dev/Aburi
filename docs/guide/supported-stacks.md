@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -15,6 +15,7 @@ You need one language plugin per language in the repository.
 |---|---|
 | `@aburi/lang-typescript` | `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx` |
 | `@aburi/lang-python` | `.py` |
+| `@aburi/lang-go` | `.go` |
 
 Parsing runs on tree-sitter WASM, so you get no native build step and no
 compiler in the loop.
@@ -34,7 +35,16 @@ member of a uv, Hatch or Poetry workspace, each member of which becomes a
 Component. FastAPI, Django and SQLAlchemy are not classified yet: their routes
 and queries read as plain calls.
 
-Go and a functional language are planned. See the [roadmap](../roadmap.md).
+The Go plugin reads a package's functions, methods with their receivers,
+types, constants and variables, the rules their bodies state, and the calls
+between them: within a package, whichever of its files declares the callee,
+into another package of the module through its import path, and into another
+module of a `go.work` workspace. Each module becomes a Component named after
+its module path. A call through an interface, and gin, Echo and GORM routes
+and queries, read as plain calls; `gopls` adds the types a file does not
+declare through [LSP enrichment](../design/lang-go.md).
+
+A functional language is planned. See the [roadmap](../roadmap.md).
 
 ## Frameworks
 
