@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-axios",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi axios effects plugin: classifies axios requests, through the default instance, an instance axios.create makes and NestJS's HttpService, into the core network.http effect, with the request's method and URL",
   "license": "Apache-2.0",
   "author": "kage1020",
