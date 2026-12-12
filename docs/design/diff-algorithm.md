@@ -216,7 +216,8 @@ for h in remainingHead:
   if h.signature === null: continue                       # §3.4.3, inadmissible
   bucket = buckets.get(h.kind)
   if !bucket: continue
-  threshold = thresholdFor(h.name)                        # §3.4.3
+  threshold = config.diff.nameSignatureThreshold          # §3.4.4
+              ?? thresholdFor(h.name)                     # §3.4.3
   for b in bucket:
     if not ownersAreCompatible(b.name, h.name): continue  # §3.4.6, the owner gate
     score = (5 * memberSimilarity(b.name, h.name)         # §3.4.1, the last segment
@@ -251,7 +252,7 @@ for each head:
 
 **This costs no recall.** The composite is `0.5 * member + 0.3 * signature + 0.2`, the lowest row of §3.4.3's table is 0.85, and the signature axis is worth at most 0.3 — so `member >= 0.7` for any pairing that survives, whichever row applies. A Jaccard that high is a Jaccard above zero, and a Jaccard above zero is a shared token. Nothing outside the union could have paired.
 
-The same bound, row by row, is the member floor below: `(10 × threshold − 5) / 5`, which is 7/10 at the 0.85 row, 9/10 at 0.95 and 1 at 1.0. It is a fraction compared as exactly as the score (§3.4.3), so a pairing at the floor with an identical signature, 7/10 and 1, reaches the score and pairs; summed in floating point it passed the floor and then fell a rounding error short of 0.85.
+The same bound, row by row, is the member floor below: `(10 × threshold − 5) / 5`, which is 7/10 at the 0.85 row, 9/10 at 0.95 and 1 at 1.0. It holds for a configured threshold (§3.4.4) as long as the floor stays above zero, which is above 0.5. At 0.5 or below the floor is zero or less, a pair sharing no token reaches the threshold on its signature and owner alone, and stage 4 walks each bucket whole for every head: the index would lose those pairings. It is a fraction compared as exactly as the score (§3.4.3), so a pairing at the floor with an identical signature, 7/10 and 1, reaches the score and pairs; summed in floating point it passed the floor and then fell a rounding error short of 0.85.
 
 Two details the rule needs:
 
@@ -297,7 +298,7 @@ The integers are products of at most four counts — the member names' token uni
 
 ##### Symbols stage 4 does not read
 
-Two kinds of Symbol are skipped before any threshold applies, because for them a high score means the evidence is missing rather than that the two names resemble each other. Neither is expressible as a threshold, and one of them wants a bar above the top of the scale:
+Two kinds of Symbol are skipped before any threshold applies, a configured one (§3.4.4) included, because for them a high score means the evidence is missing rather than that the two names resemble each other. Neither is expressible as a threshold, and one of them wants a bar above the top of the scale:
 
 ```
 if nameEvidence(s.name) <= 1:       skip the Symbol, either side, leave for added/removed
@@ -328,7 +329,13 @@ Stage 3 asks the same of a name only where the logic names nothing (§3.3). An i
 
 #### 3.4.4 Tuning via configuration
 
-`config.diff.nameSignatureThreshold` (default: `null` = automatic, by the token count of §3.4.3's table) overriding the global threshold is planned — see the [roadmap](../roadmap.md). Currently the threshold is automatic only.
+`config.diff.nameSignatureThreshold` ([`config.md`](./config.md) §9.1) replaces §3.4.3's table: every head is held to the one threshold, whatever its member name's token count. `null`, the default, keeps the table. A codebase whose names are long and systematic can lower it to pair renames the table leaves `added` + `removed`; one whose names are short can raise it to stop pairing unrelated Symbols.
+
+- **Stage 4 alone.** Stage 3's 0.85 bar for a group whose logic names nothing (§3.3) is a different question, how much a name has to say before an identical body is trusted, and it stays where it is.
+- **Not the rules before the threshold.** A Symbol whose name says one word, and one with no signature, are skipped before any threshold applies (§3.4.3), and a threshold of 0 skips them too: a high score there means the evidence is missing.
+- **In hundredths, from 0 to 1.** The comparison is exact (§3.4.3), so the threshold is kept as a fraction over 100, and a value with more decimal places is refused rather than rounded: by the config loader (`config-invalid`), and by `buildDiff` for a caller that passes one (`invalid-name-signature-threshold`), so a report never claims a threshold it did not apply.
+- **At 0.5 or below**, the member floor is zero or less and the token index is set aside (§3.4.0): stage 4 compares every pair of a bucket, which is the cost of asking for pairs that share no word.
+- **Recorded.** `diff.json` carries the value as `matching.nameSignatureThreshold` (§7.1), and `diff.md` says it under the Summary ([`markdown-projection.md`](./markdown-projection.md) §6.1), so a reader of either knows the pairing was tuned. A diff with no `matching` was paired by the table.
 
 #### 3.4.5 Stage 4.5: dedicated weak matcher for dropped
 
@@ -1179,6 +1186,7 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
 {
   "$schema": "https://aburi.dev/schema/aburi.diff.v1.json",
   "generator": { "name": "aburi", "version": "1.0.0" },
+  "matching": { "nameSignatureThreshold": 0.75 },    // only when the config set one — see §3.4.4
   "base": {
     "ref": "main",                                   // git ref or "ir-base.json"
     "irSchema": "https://aburi.dev/schema/aburi.ir.v1.json"   // the IR's own $schema
@@ -1415,6 +1423,11 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF20 | A pair whose stage-4 composite equals its row exactly: member 3/4 with signature 11/12, and member 7/10 with an identical signature, at 0.85; an identical member with signature 5/6 at 0.95; an identical member and signature at 1.0. End to end, `AccountService.createUserAccount(a: string, b: number, c: Date, d: boolean)` moved file and renamed `createUserAccountRecord` with `d: Options` | paired, rationale: "name-signature" — the composite is a fraction compared exactly (§3.4.3); one step below (two of four inputs retyped, a member of 7/11, its only input retyped at 0.95 or 1.0) added: 1, removed: 1 |
 | DF20a | Two bases score the same composite for one head, made of different axes — one renamed its member (3/4, signature 11/12), the other kept it (1, signature 1/2) | the lower base id pairs, whichever of the two it is (§3.8) |
 | DF20b | A Symbol whose name says too little, a Symbol with no signature, and a pair the owner gate refuses after clearing its row, each with a logger | the same result as without one, byte for byte, and one `debug` line per Symbol or refused pair naming the rule (§3.4.7); none for a pair stage 4 made, one that scored below its row, one whose Symbols pair elsewhere, or an owner §3.4.8 paired through its members |
+| DF20c | `diff.nameSignatureThreshold` set: `UserRepo.getUser` → `UserRepo.getUsers`, scoring 2/3, at 0.66 and at 0.67; DF20's three-token pair scoring exactly 0.85 at 0.85 and at 0.86; `UserRepo.get` whose only input changed type at 0.9, and with no threshold set | paired, rationale: "name-signature", at 0.66, 0.85 and 0.9; added: 1, removed: 1 at 0.67, 0.86 and with none — one threshold for every head, whatever its member name's token count (§3.4.4) |
+| DF20d | A threshold of 0.5 and a head `UserRepo.delete`, in a bucket of nine bases: `UserRepo.save` with the head's signature, and eight sharing no token with it and with another signature; the same at 0.51; with a logger, `UserRepo.findUser` and `InvoiceClient.sendReminder`, the same signature, at 0.5 | `UserRepo.save` paired at 0.5, though no token is shared and the index would reach no base, and nothing at 0.51; one `debug` line naming the pair the owner gate refused (§3.4.0, §3.4.7) |
+| DF20e | A threshold of 0, with two top-level `main`s of one signature, or two `OrderService` classes with no signature | Neither pairs: the rules of §3.4.3 come before any threshold |
+| DF20f | `buildDiff` given a threshold of 0.855, -0.01, 1.01 or `NaN` | `DiffError` `invalid-name-signature-threshold` naming the value, and no diff |
+| DF20g | A diff built with a threshold of 0.7; with `null`, or with none | `matching: { nameSignatureThreshold: 0.7 }`, valid against `aburi.diff.v1.json`; no `matching` key (§7.1) |
 
 ## 10.1 Diff schema compatibility policy
 
@@ -1426,6 +1439,7 @@ In particular, because the CI gate (`aburi diff --fail-on`) depends on it:
 - Adding a `summary` field is non-breaking
 - Adding an optional `SymbolDelta` boolean is non-breaking, and the producer emits it unconditionally, `false` included, for the reason the next row gives
 - Adding an optional array is non-breaking on the same terms — to `componentDiff` / `dependencyDiff` or to the document itself — and carries one extra obligation: a reader must be able to tell "the writer had nothing to report" from "the writer predates the field". Where no arithmetic elsewhere in the document supplies that — which is everywhere in a diff — the producer emits the key unconditionally, empty included, and optionality in the schema covers only documents written before it existed. This is where the diff parts company with the IR, whose Class B fields (ir-schema.md §1.1) are omitted when empty: an IR reader can fall back on `totalFiles - parsedFiles`, and a diff reader has nothing to fall back on.
+- Adding an optional object to the document is non-breaking when its absence is unambiguous by construction. `matching` is written only when a caller replaced a default the matcher would otherwise apply (§3.4.4), and a writer that predates it had no way to replace one, so in a document of either age, absence means every default held
 - Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.8).
 
 ## 11. Design decisions
@@ -1440,7 +1454,7 @@ Applying multiple mechanisms sequentially, settling from the most trustworthy st
 3. logic fingerprint match (semantic identity)
 4. name + signature similarity (heuristic)
 
-The stage-4 threshold of 0.85 is provisional; it will be tuned on real projects.
+The stage-4 threshold of 0.85 is provisional; it will be tuned on real projects. Until then a workspace whose names the table does not suit sets its own (§3.4.4).
 
 ### 11.2 Why dropped is excluded from stage 3
 

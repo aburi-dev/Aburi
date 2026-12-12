@@ -6,7 +6,7 @@ import {
   stripUtf8Bom,
 } from "@aburi/plugin-registry/repeated-keys"
 import configSchema from "@aburi/schema/aburi.config.v1.json" with { type: "json" }
-import type { Config } from "@aburi/types"
+import { type Config, thresholdInHundredths } from "@aburi/types"
 import Ajv2020, {
   type ErrorObject,
   type SchemaObject,
@@ -60,6 +60,7 @@ export function parseConfig(text: string, sourcePath: string): Config {
   }
 
   enforceDuplicateRules(parsed, sourcePath)
+  enforceThresholdPrecision(parsed, sourcePath)
   return parsed
 }
 
@@ -121,6 +122,16 @@ function enforceDuplicateRules(config: Config, sourcePath: string): void {
     }
     hintNames.add(h.name)
   }
+}
+
+function enforceThresholdPrecision(config: Config, sourcePath: string): void {
+  const threshold = config.diff?.nameSignatureThreshold
+  if (threshold === undefined || threshold === null) return
+  if (thresholdInHundredths(threshold) !== undefined) return
+  throw new ConfigError(
+    `Config at ${sourcePath} does not conform to aburi.config.v1.json: /diff/nameSignatureThreshold must be in hundredths, at most two decimal places (got ${threshold})`,
+    { code: "config-invalid" },
+  )
 }
 
 function formatAjvErrors(errors: ErrorObject[]): string {

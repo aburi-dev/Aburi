@@ -38,6 +38,10 @@ describe("parseConfig", () => {
       "the $schema of the host the schema was served from before aburi.dev",
       { $schema: "https://aburi.kage1020.com/schema/aburi.config.v1.json" },
     ],
+    ["a name-signature threshold in hundredths", { diff: { nameSignatureThreshold: 0.72 } }],
+    ["the lowest name-signature threshold", { diff: { nameSignatureThreshold: 0 } }],
+    ["the highest name-signature threshold", { diff: { nameSignatureThreshold: 1 } }],
+    ["the automatic name-signature threshold", { diff: { nameSignatureThreshold: null } }],
   ])("accepts %s as written", (_, config) => {
     expect(parseConfig(JSON.stringify(config), "inline")).toEqual(config)
   })
@@ -115,11 +119,28 @@ describe("parseConfig", () => {
       "classifyTimeoutMs above the schema maximum",
       { $schema: CONFIG_SCHEMA_URL, classifyTimeoutMs: 10_000 },
     ],
+    ["a name-signature threshold above 1", { diff: { nameSignatureThreshold: 1.01 } }],
+    ["a name-signature threshold below 0", { diff: { nameSignatureThreshold: -0.01 } }],
+    ["a name-signature threshold written as a string", { diff: { nameSignatureThreshold: "0.8" } }],
+    ["a diff key the schema does not name", { diff: { lineFuzz: 3 } }],
   ])("throws config-invalid on %s", (_label, config) => {
     expect(() => parseConfig(JSON.stringify(config), "inline")).toThrowError(
       expect.objectContaining({ code: "config-invalid" }),
     )
   })
+
+  it.each([0.855, 0.001])(
+    "throws config-invalid naming the key on a name-signature threshold of %d, finer than hundredths",
+    async (threshold) => {
+      const caught = await errorFrom(ConfigError, () =>
+        parseConfig(`{ "diff": { "nameSignatureThreshold": ${threshold} } }`, "inline"),
+      )
+      expect(caught.code).toBe("config-invalid")
+      expect(caught.message).toBe(
+        `Config at inline does not conform to aburi.config.v1.json: /diff/nameSignatureThreshold must be in hundredths, at most two decimal places (got ${threshold})`,
+      )
+    },
+  )
 
   it.each([
     [

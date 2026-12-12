@@ -73,6 +73,11 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
     "dir": ".aburi"
   },
 
+  // How aburi diff pairs renamed Symbols — §9.1
+  "diff": {
+    "nameSignatureThreshold": null    // automatic (default); a number from 0 to 1 in hundredths replaces it
+  },
+
   // Execution mode
   "strict": true,
 
@@ -438,6 +443,38 @@ Future addition candidates:
 
 Currently only `dir` is supported.
 
+## 9.1 `diff`
+
+```jsonc
+{
+  "diff": {
+    "nameSignatureThreshold": 0.75
+  }
+}
+```
+
+- `nameSignatureThreshold` (default `null`): the score a renamed or moved Symbol must reach in
+  stage 4 of the diff, the stage that pairs on name and signature
+  ([`diff-algorithm.md`](./diff-algorithm.md) §3.4.4). `null` keeps the automatic threshold,
+  which follows the head's member name: 1 for one token, 0.95 for two, 0.85 for more. A number
+  replaces it for every name
+- From `0` to `1`, in hundredths: `0.75` and `0.8` load, `0.755` is `config-invalid` naming
+  `/diff/nameSignatureThreshold`. The diff compares scores as exact fractions, and a value it
+  would have to round is refused rather than applied as something else. The schema cannot say
+  it: a `multipleOf: 0.01` is decided by dividing in binary floating point in Ajv and in
+  Python's `jsonschema`, which then reject `0.29`, so the loader checks it after the schema
+- Lower pairs more renames and risks pairing unrelated Symbols; higher does the opposite. At
+  `0.5` or below two members sharing no word can pair, and stage 4 compares every pair of
+  Symbols of a kind to find them
+- Stage 3's bar for logic that names nothing, and the rules that skip a one-word name or a
+  Symbol with no signature, do not move with it
+- `aburi diff` reads it from the config it reads for the scans (the head's, or the one
+  `--config` names), with refs or with `--base` / `--head` files alike, and records it in
+  `diff.json` as `matching.nameSignatureThreshold` and in `diff.md` under the Summary
+
+No CLI flag mirrors it, for `minParsedFileRatio`'s reason (§10.1): how renames are paired is a
+property of the workspace, and a CI run reproduces it only if the config says it.
+
 ## 10. `strict`
 
 ```jsonc
@@ -644,6 +681,8 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C30 | `effects: ["@myorg/aburi-x"]` with the package in the `node_modules` of the workspace root, or of a directory above it, and not beside the CLI; `effects: ["effects-prisma"]` with a copy in each, with none in the workspace or only a directory with no `package.json`, with a workspace copy whose `exports` has no `.` entry, whose `exports` target or `main` (and no `index.js`) is not there, or whose module imports a package not installed; `effects: ["@myorg/aburi-missing"]` with neither; `effects: ["@aburi/schema/aburi.no-such-plugin.json"]`, a module the CLI's copy of the package does not have | The workspace's plugin loads; the workspace's copy; the CLI's; exit 3 with the reason, naming the workspace's copy; exit 3 naming the workspace root and the CLI's location; exit 3 with the import's own reason, naming neither |
 | C31 | `aburi diff main..HEAD` whose head config names a package only the head's `node_modules` holds | The base scan loads it from there |
 | C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
+| C33 | `diff: { "nameSignatureThreshold": 0.72 }`, `0`, `1` and `null` | Valid |
+| C34 | `diff: { "nameSignatureThreshold": 0.755 }`, `0.001`; `1.01`, `-0.01`, `"0.8"`; `diff: { "lineFuzz": 3 }` | `config-invalid`; for the first two, naming `/diff/nameSignatureThreshold` and saying it must be in hundredths |
 
 ## 14.1 Config Schema Compatibility Policy
 

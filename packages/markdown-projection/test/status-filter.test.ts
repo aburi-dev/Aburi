@@ -68,6 +68,20 @@ describe("projectDiff — a status filter", () => {
     ])
   })
 
+  it("puts the note of a configured name-signature threshold ahead of its own", () => {
+    const report = projectDiff(
+      { ...mixedDiff(), matching: { nameSignatureThreshold: 0.7 } },
+      { statuses: ["added"] },
+    )
+
+    expect(report.split("\n").slice(4, 8)).toEqual([
+      "> ℹ **Renames were paired at a name-and-signature threshold of 0.7**, set by `diff.nameSignatureThreshold` in place of the automatic one.",
+      "",
+      "> ℹ **Only `added` changes are listed.** 3 other Symbol changes are left out of this report; the Summary counts them.",
+      "",
+    ])
+  })
+
   it("keeps the Summary's counts and says how many changes it left out, under the Summary", () => {
     const report = filtered(["added"])
 
