@@ -1,12 +1,19 @@
-import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { CACHE_DIRNAME, DEFAULT_OUTPUT_DIRNAME } from "@aburi/cli"
-import { editFile, git, gitTestEnv, linkDirectory, useScratchWorkspace } from "@aburi/test-support"
+import {
+  editFile,
+  git,
+  gitTestEnv,
+  linkDirectory,
+  takenFromExtractionCache,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { Client } from "@modelcontextprotocol/client"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv"
 import { InMemoryTransport } from "@modelcontextprotocol/server"
-import { afterEach, describe, expect, it, onTestFinished } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { type AburiServer, type AburiServerOptions, createAburiServer } from "../src"
 import {
   aburi,
@@ -19,6 +26,12 @@ import {
   writeCli,
   writeRepository,
 } from "./workspace"
+
+// A filesystem that refuses links is not one a test can mount.
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>()
+  return { ...actual, symlink: vi.fn(actual.symlink) }
+})
 
 const workspace = useScratchWorkspace("mcp-server")
 const cli = useScratchWorkspace("mcp-cli")
@@ -109,11 +122,7 @@ async function leftInServer(): Promise<string[]> {
 /** What each scan of the call's runs said it took from the extraction cache, as [taken, files]. */
 function takenFromCache(answer: Answer): [number, number][] {
   return answer.structured.runs.flatMap((run) =>
-    [
-      ...run.stderr.matchAll(
-        /^debug: scan: (\d+) of (\d+) files came from the extraction cache /gm,
-      ),
-    ].map((match): [number, number] => [Number(match[1]), Number(match[2])]),
+    takenFromExtractionCache(run.stderr).map((said): [number, number] => [said.taken, said.files]),
   )
 }
 
@@ -333,6 +342,7 @@ describe("the aburi MCP server", () => {
     const first = await call(client, "scan")
     const second = await call(client, "scan")
     const diffed = await call(client, "diff", { refspec: "HEAD..HEAD" })
+    const third = await call(client, "scan")
     const files = takenFromCache(first)[0]?.[1] ?? 0
 
     expect(files).toBeGreaterThan(0)
@@ -342,7 +352,48 @@ describe("the aburi MCP server", () => {
       [files, files],
       [files, files],
     ])
+    expect(takenFromCache(third)).toEqual([[files, files]])
     expect(await leftInServer()).toEqual([])
+  })
+
+  it("makes the shared cache again for the runs after it was removed", async () => {
+    await writeRepository(workspace)
+    const client = await connected({ ABURI_LOG_LEVEL: "debug" })
+
+    const first = await call(client, "scan")
+    await rm(join(open?.aburi.directory ?? "", CACHE_DIRNAME), { recursive: true })
+    const second = await call(client, "scan")
+    const third = await call(client, "scan")
+    const files = takenFromCache(first)[0]?.[1] ?? 0
+
+    expect(files).toBeGreaterThan(0)
+    expect(takenFromCache(second)).toEqual([[0, files]])
+    expect(takenFromCache(third)).toEqual([[files, files]])
+    expect(open?.warned).toEqual([])
+  })
+
+  it("keeps a cache in each run's own directory when the link to the shared one fails, and says so once", async () => {
+    const refusal = Object.assign(new Error("EPERM: operation not permitted, symlink"), {
+      code: "EPERM",
+    })
+    vi.mocked(symlink).mockRejectedValue(refusal)
+    onTestFinished(() => {
+      vi.mocked(symlink).mockReset()
+    })
+    await writeRepository(workspace)
+    const client = await connected({ ABURI_LOG_LEVEL: "debug" })
+
+    const first = await call(client, "scan")
+    const second = await call(client, "scan")
+    const directory = open?.aburi.directory ?? ""
+    const files = takenFromCache(first)[0]?.[1] ?? 0
+
+    expect(files).toBeGreaterThan(0)
+    expect(takenFromCache(second)).toEqual([[0, files]])
+    expect(await readdir(join(directory, "scan-2", CACHE_DIRNAME))).not.toEqual([])
+    expect(open?.warned).toEqual([
+      `runs keep an extraction cache of their own: could not link ${join(directory, "scan-1", CACHE_DIRNAME)} to ${join(directory, CACHE_DIRNAME)}: ${refusal.message}`,
+    ])
   })
 
   it("answers diff of two scans with the report of the two IRs they wrote, named by their ids", async () => {
@@ -702,6 +753,26 @@ process.stdout.write("1 kept · 0 dropped · 1 files\\ncalls 0\\n→ " + join(ou
     expect(scanned.structured.runs).toEqual([])
     expect(scanned.text).toContain("The workspace's @aburi/cli cannot be run: ")
     for (const part of named(installed)) expect(scanned.text).toContain(part)
+  })
+
+  it("gives the id of a scan whose run could not start to the next scan, leaving nothing of it", async () => {
+    await writeRepository(workspace)
+    const installed = join(workspace.root, "node_modules/@aburi/cli")
+    await mkdir(installed, { recursive: true })
+    await writeFile(join(installed, "package.json"), '{ "name": "@aburi/cli",')
+    const client = await connected()
+    const directory = open?.aburi.directory ?? ""
+
+    const refused = await call(client, "scan")
+    const left = await readdir(directory)
+    await rm(installed, { recursive: true })
+    const next = await call(client, "scan")
+
+    expect(refused.structured.runs).toEqual([])
+    expect(left).toEqual([CACHE_DIRNAME])
+    expect(next.isError).toBe(false)
+    expect(irOf(next)).toBe(join(directory, "scan-1", "aburi.ir.json"))
+    expect((await readdir(directory)).sort()).toEqual([CACHE_DIRNAME, "scan-1"])
   })
 
   it.each<[string, Partial<AburiServerOptions>, string, Record<string, unknown>, string[]]>([

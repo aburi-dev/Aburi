@@ -1,4 +1,4 @@
-import { fp, makeSymbol, useScratchWorkspace } from "@aburi/test-support"
+import { fp, makeSymbol, takenFromExtractionCache, useScratchWorkspace } from "@aburi/test-support"
 import { beforeEach, describe, expect, it } from "vitest"
 import { COMPONENTS_DIRNAME, EXIT, VOCAB_DISCOVERED_FILENAME, WORKSPACE_MD_FILENAME } from "../src"
 import { documentWith } from "./ir-documents"
@@ -13,9 +13,12 @@ const LOGGER_LINE = /^(debug|info|warn|error): /
 const skipped = (file: string): string =>
   `warn: Skipped ${file}: parse reported a non-recoverable error at 12:4 — unterminated string\n`
 const extracted = (file: string): string => `debug: scan/pipeline: ${file} produced 1 symbols\n`
-const cached = (taken: string): unknown =>
-  expect.stringMatching(
-    new RegExp(`^debug: scan: ${taken} of 2 files came from the extraction cache at .+\\n$`),
+const cached = (...taken: number[]): unknown =>
+  expect.toSatisfy(
+    (line: string) =>
+      line.startsWith("debug: ") &&
+      takenFromExtractionCache(line).some((said) => said.files === 2 && taken.includes(said.taken)),
+    `the debug line of ${taken.join(" or ")} of 2 files taken from the extraction cache`,
   )
 
 async function loggedBy(argv: readonly string[], env: NodeJS.ProcessEnv) {
@@ -39,7 +42,7 @@ describe.each<[string, string, Logged]>([
     {
       argv: ["scan"],
       atWarn: [skipped("head-bad.stub")],
-      atDebug: [skipped("head-bad.stub"), extracted("ok.stub"), cached("0")],
+      atDebug: [skipped("head-bad.stub"), extracted("ok.stub"), cached(0)],
     },
   ],
   [
@@ -52,10 +55,10 @@ describe.each<[string, string, Logged]>([
       atDebug: [
         skipped("base-bad.stub"),
         extracted("ok.stub"),
-        cached("[01]"),
+        cached(0, 1),
         skipped("head-bad.stub"),
         extracted("ok.stub"),
-        cached("[01]"),
+        cached(0, 1),
       ],
     },
   ],
@@ -65,7 +68,7 @@ describe.each<[string, string, Logged]>([
     {
       argv: ["explain", "ok_stub"],
       atWarn: [skipped("head-bad.stub")],
-      atDebug: [skipped("head-bad.stub"), extracted("ok.stub"), cached("0")],
+      atDebug: [skipped("head-bad.stub"), extracted("ok.stub"), cached(0)],
     },
   ],
 ])("aburi %s — the per-file log of %s", (_, __, command) => {

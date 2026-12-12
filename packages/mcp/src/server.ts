@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +14,7 @@ import type { DiffResult, IR, SymbolChange } from "@aburi/types"
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import { type AburiRun, runAburi } from "./aburi-run"
-import { isMissing, messageOf } from "./errors"
+import { codeOf, isMissing, messageOf } from "./errors"
 import { removeLeftovers } from "./leftovers"
 
 export interface AburiServerOptions {
@@ -86,7 +86,6 @@ const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const
 export function createAburiServer(options: AburiServerOptions): AburiServer {
   const directory = mkdtempSync(join(tmpdir(), "aburi-mcp-"))
   const cache = join(directory, CACHE_DIRNAME)
-  mkdirSync(cache)
   const env = options.env ?? process.env
   const warn = options.warn ?? ((line: string) => process.stderr.write(`aburi-mcp: ${line}\n`))
   const config = options.configPath === undefined ? [] : ["--config", options.configPath]
@@ -108,12 +107,24 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
       (error: unknown) => warn(`could not remove ${path}: ${messageOf(error)}`),
     )
 
+  let linkRefused = false
+
   // A run keeps its extraction cache in its output directory, so each one's is a link to the
   // server's, and a run takes what an earlier one extracted. One the link fails for keeps its own.
+  // A temporary-files cleaner may take the cache during a long session, and a removal that failed
+  // may leave the directory of a scan whose id the next scan takes.
   const outputDirectory = async (name: string): Promise<string> => {
     const output = join(directory, name)
-    await mkdir(output)
-    await symlink(cache, join(output, CACHE_DIRNAME), "junction").catch(() => {})
+    await mkdir(cache, { recursive: true })
+    await mkdir(output, { recursive: true })
+    const link = join(output, CACHE_DIRNAME)
+    await symlink(cache, link, "junction").catch((error: unknown) => {
+      if (codeOf(error) === "EEXIST" || linkRefused) return
+      linkRefused = true
+      warn(
+        `runs keep an extraction cache of their own: could not link ${link} to ${cache}: ${messageOf(error)}`,
+      )
+    })
     return output
   }
 
@@ -137,15 +148,18 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     // their IRs in its title, which then shows the ids the agent passed.
     const id = `scan-${scans.size + 1}`
     const output = await outputDirectory(id)
-    const scanned = await run(["scan", "--output-dir", output, ...config], signal)
-    const read = await componentsOf(scanned, output, signal)
-    if (!("components" in read)) {
-      await remove(output)
-      return unanswered(scanned, { lack: read.lack })
+    let kept = false
+    try {
+      const scanned = await run(["scan", "--output-dir", output, ...config], signal)
+      const read = await componentsOf(scanned, output, signal)
+      if (!("components" in read)) return unanswered(scanned, { lack: read.lack })
+      const scan: Scan = { id, directory: output, components: read.components, run: scanned }
+      scans.set(scan.id, scan)
+      kept = true
+      return scan
+    } finally {
+      if (!kept) await remove(output)
     }
-    const scan: Scan = { id, directory: output, components: read.components, run: scanned }
-    scans.set(scan.id, scan)
-    return scan
   }
 
   const named = (id: string): Scan | string => {
