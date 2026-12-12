@@ -1,0 +1,217 @@
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { findWorkspaceManifests, resolveMemberPatterns } from "@aburi/core"
+import type {
+  DetectedWorkspace,
+  WorkspaceDetectionContext,
+  WorkspaceDetector,
+  WorkspaceMember,
+} from "@aburi/types"
+import { parse as parseToml } from "smol-toml"
+
+const PYPROJECT = "pyproject.toml"
+const HATCH_CONFIG = "hatch.toml"
+const POETRY_LOCK = "poetry.lock"
+
+export const PYTHON_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
+  { tool: "uv", markers: [PYPROJECT] },
+  { tool: "hatch", markers: [PYPROJECT, HATCH_CONFIG] },
+  { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK] },
+]
+
+type Table = Readonly<Record<string, unknown>>
+
+export async function detectPythonWorkspaces(
+  ctx: WorkspaceDetectionContext,
+): Promise<DetectedWorkspace[]> {
+  const found: DetectedWorkspace[] = []
+  for (const tool of ctx.tools) {
+    if (tool === "uv") found.push(...(await detectUv(ctx.workspaceRoot)))
+    else if (tool === "hatch") found.push(...(await detectHatch(ctx.workspaceRoot)))
+    else if (tool === "poetry") found.push(...(await detectPoetry(ctx)))
+  }
+  return found
+}
+
+// uv's root is a member of its own workspace when it declares a project, and a virtual root when not.
+async function detectUv(workspaceRoot: string): Promise<DetectedWorkspace[]> {
+  const root = await readToml(workspaceRoot, PYPROJECT)
+  const workspace = tableAt(root, ["tool", "uv", "workspace"], PYPROJECT)
+  if (root === null || workspace === null) return []
+  const patterns = stringList(workspace.members, "tool.uv.workspace.members", PYPROJECT)
+  const exclude = stringList(workspace.exclude, "tool.uv.workspace.exclude", PYPROJECT)
+  const members = await named(
+    workspaceRoot,
+    await resolveMemberPatterns(workspaceRoot, patterns, { manifest: PYPROJECT, exclude }),
+  )
+  const own = projectName(root)
+  const rootMember: WorkspaceMember[] =
+    tableAt(root, ["project"], PYPROJECT) === null
+      ? []
+      : [{ root: ".", manifest: PYPROJECT, ...(own === null ? {} : { name: own }) }]
+  return [{ tool: "uv", manifest: PYPROJECT, patterns, members: [...rootMember, ...members] }]
+}
+
+// Hatch declares a workspace per environment, in `pyproject.toml` or in `hatch.toml`.
+async function detectHatch(workspaceRoot: string): Promise<DetectedWorkspace[]> {
+  const found: DetectedWorkspace[] = []
+  for (const [file, path] of [
+    [PYPROJECT, ["tool", "hatch", "envs"]],
+    [HATCH_CONFIG, ["envs"]],
+  ] as const) {
+    const config = await readToml(workspaceRoot, file)
+    const environments = tableAt(config, path, file)
+    if (environments === null) continue
+    const patterns: string[] = []
+    const members = new Map<string, WorkspaceMember>()
+    for (const [env, settings] of Object.entries(environments)) {
+      const workspace = isTable(settings) ? tableAt(settings, ["workspace"], file) : null
+      if (workspace === null) continue
+      const at = `${path.join(".")}.${env}.workspace`
+      const declared = hatchMembers(workspace.members, `${at}.members`, file)
+      const exclude = stringList(workspace.exclude, `${at}.exclude`, file)
+      patterns.push(...declared)
+      const resolved = await resolveMemberPatterns(workspaceRoot, declared, {
+        manifest: PYPROJECT,
+        exclude,
+      })
+      for (const member of resolved) members.set(member.root, member)
+    }
+    if (patterns.length === 0) continue
+    found.push({
+      tool: "hatch",
+      manifest: file,
+      patterns: [...new Set(patterns)],
+      members: await named(workspaceRoot, [...members.values()]),
+    })
+  }
+  return found
+}
+
+function hatchMembers(value: unknown, at: string, file: string): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw malformed(file, at, "is not a list")
+  return value.map((entry, index) => {
+    if (typeof entry === "string") return entry
+    if (isTable(entry) && typeof entry.path === "string") return entry.path
+    throw malformed(file, `${at}[${index}]`, "is neither a path nor a table with one")
+  })
+}
+
+const POETRY_SEARCH_IGNORES: readonly string[] = [
+  "**/node_modules/**",
+  "**/.venv/**",
+  "**/venv/**",
+  "**/.tox/**",
+  "**/.nox/**",
+  "**/site-packages/**",
+]
+
+/**
+ * Poetry has no workspace of its own: a repository holding several Poetry projects is one, each
+ * project a member, found by the `pyproject.toml` that configures Poetry. One project is none.
+ */
+async function detectPoetry(ctx: WorkspaceDetectionContext): Promise<DetectedWorkspace[]> {
+  const { workspaceRoot } = ctx
+  const found = await findWorkspaceManifests(workspaceRoot, PYPROJECT, {
+    respectGitignore: ctx.respectGitignore,
+    ignore: POETRY_SEARCH_IGNORES,
+  })
+  const members: WorkspaceMember[] = []
+  for (const member of found) {
+    // A file elsewhere in the tree that does not parse is no project Poetry would build.
+    const config = await readToml(workspaceRoot, member.manifest).catch(() => null)
+    const tool = config?.tool
+    if (!isTable(tool) || !isTable(tool.poetry)) continue
+    const name = projectName(config)
+    members.push({ ...member, ...(name === null ? {} : { name }) })
+  }
+  if (members.length < 2) return []
+  const rootHolds = found.some((member) => member.root === ".")
+  return [{ tool: "poetry", manifest: rootHolds ? PYPROJECT : POETRY_LOCK, members }]
+}
+
+async function named(
+  workspaceRoot: string,
+  members: readonly WorkspaceMember[],
+): Promise<WorkspaceMember[]> {
+  return Promise.all(
+    members.map(async (member) => {
+      const name = projectName(await readToml(workspaceRoot, member.manifest))
+      return name === null ? member : { ...member, name }
+    }),
+  )
+}
+
+/** PEP 621's `project.name`, or the `tool.poetry.name` Poetry read before it. */
+function projectName(config: Table | null): string | null {
+  const project = config?.project
+  if (isTable(project) && typeof project.name === "string") return project.name
+  const tool = config?.tool
+  const poetry = isTable(tool) ? tool.poetry : undefined
+  return isTable(poetry) && typeof poetry.name === "string" ? poetry.name : null
+}
+
+async function readToml(workspaceRoot: string, file: string): Promise<Table | null> {
+  let text: string
+  try {
+    text = await readFile(join(workspaceRoot, file), "utf8")
+  } catch (error) {
+    if (isMissing(error)) return null
+    throw error
+  }
+  try {
+    return parseToml(text) as Table
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message.split("\n", 1)[0] : String(cause)
+    throw new Error(`${file} is not TOML that parses: ${reason}`, { cause })
+  }
+}
+
+function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
+function tableAt(config: Table | null, path: readonly string[], file: string): Table | null {
+  let current: unknown = config
+  for (const [index, key] of path.entries()) {
+    if (!isTable(current)) return null
+    current = current[key]
+    if (current !== undefined && !isTable(current)) {
+      throw malformed(file, path.slice(0, index + 1).join("."), "is not a table")
+    }
+  }
+  return isTable(current) ? current : null
+}
+
+function stringList(value: unknown, at: string, file: string): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
+    throw malformed(file, at, "is not a list of strings")
+  }
+  return value as string[]
+}
+
+function isTable(value: unknown): value is Table {
+  return (
+    typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date)
+  )
+}
+
+function malformed(file: string, at: string, fault: string): Error {
+  return new Error(`${file}: \`${at}\` ${fault}, so the members it declares cannot be read.`)
+}
+
+/** The directories a workspace's members are, from the workspace root: what imports are resolved from. */
+export async function pythonMemberRoots(
+  workspaceRoot: string,
+  respectGitignore: boolean,
+): Promise<string[]> {
+  const detected = await detectPythonWorkspaces({
+    workspaceRoot,
+    tools: PYTHON_WORKSPACE_DETECTORS.map((detector) => detector.tool),
+    respectGitignore,
+  })
+  return [...new Set(detected.flatMap((workspace) => workspace.members.map((m) => m.root)))]
+}

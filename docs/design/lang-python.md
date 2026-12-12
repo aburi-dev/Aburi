@@ -1,0 +1,232 @@
+# Python Language Plugin
+
+`@aburi/lang-python` reads Python into the IR: modules, classes, functions and methods, their decorators, the imports a call resolves through, the rules a body states, and the uv, Hatch and Poetry workspaces a repository declares. It implements the contract of [lang-plugin.md](./lang-plugin.md); this document says how Python's constructs map onto it, and where Python asks for a reading TypeScript does not.
+
+References:
+
+- [lang-plugin.md](./lang-plugin.md) — the language plugin contract, and the tests every plugin passes (§9).
+- [call-resolution.md](./call-resolution.md) §4.4 — import scope, module layouts and dotted namespace bindings.
+- [fingerprint.md](./fingerprint.md) §5, §7.7.1 — what `normalizeAst` describes, and the syntax contract.
+- [component-detect.md](./component-detect.md) §3.4, §6 — the workspace detectors.
+- [drop-list.md](./drop-list.md) — Category B and C drops.
+
+---
+
+## 1. Scope
+
+| In | Out, for a later plugin or release |
+|---|---|
+| `.py` files, parsed with the tree-sitter Python grammar `@vscode/tree-sitter-wasm` ships | `.pyi` stubs and notebooks |
+| Modules, classes, functions, methods, module-level assignments and type aliases | Framework routing (FastAPI, Django, Flask) and ORM effects (SQLAlchemy, Django ORM) |
+| Decorators, as written | What a decorator does to the function it wraps |
+| Imports, relative and absolute, for call resolution | A module the interpreter finds on a path the workspace does not hold (site-packages) |
+| Rules: `if`/`elif`, `raise`, `return`, loops, `try`, `match`, `assert` | Type inference beyond annotations and constructor calls |
+| uv, Hatch and Poetry workspaces | pip-tools, PDM and Pants workspaces |
+
+The language id is `py`, so a Symbol id reads `py:app/models.py#User.save`. The manifest declares the `derivedBy` prefix `python`; every rationale the plugin writes is a `python:*` token, besides `abstract-declaration`, which the core reads off any language (§3.6).
+
+## 2. Files and parsing
+
+The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file.
+
+A syntax error is reported where tree-sitter placed it, recoverable, so the file's other declarations are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
+
+## 3. Symbols
+
+### 3.1 What is a Symbol
+
+| Python | `kind` | Qualified name | `derivedBy` |
+|---|---|---|---|
+| `def f()` / `async def f()` at module level | `function` | `f` | `python:function-definition` |
+| `class A` | `class` | `A` | `python:class-definition` |
+| `class E(Enum)`, through `enum`'s `Enum`, `IntEnum`, `StrEnum`, `Flag`, `IntFlag` or `ReprEnum` | `enum` | `E` | `python:class-definition`, `python:enum` |
+| `class P(Protocol)` / `class T(TypedDict)`, through `typing` or `typing_extensions` | `interface` | `P` | `python:class-definition`, `python:protocol` / `python:typed-dict` |
+| `def m(self)` in a class body | `method` | `A.m` | `python:method-definition` |
+| `def __init__(self)` | `constructor` | `A.__init__` | `python:method-definition` |
+| `@staticmethod` / `@classmethod` | `method` | `A.m` | adds `python:static-method` / `python:class-method` |
+| `@property` / `@cached_property` | `method` | `A.p` | adds `python:property` |
+| a class in a class body | `class` | `A.B` | `python:class-definition` |
+| `f = lambda x: …` at module level | `function` | `f` | `python:lambda-assignment` |
+| `X = …` / `X: int = …` at module level | `variable` | `X` | `python:assignment` / `python:annotated-assignment` |
+| `X: Final = …` | `const` | `X` | `python:annotated-assignment` |
+| `Ids: TypeAlias = …` / `type Ids = …` | `type` | `Ids` | `python:annotated-assignment` / `python:type-alias` |
+| `a, b = …` at module level | `variable` for each name | `a`, `b` | `python:unpacked-assignment` |
+| a module's top-level statements that declare nothing | `module`, `internal` | `<module>` | `python:module-scope` |
+
+A static or class method is `A.m`, not TypeScript's `A::m` (lang-plugin.md LP4): Python has one attribute namespace, so `A.m`, `self.m` and `cls.m` all name the same attribute, and a call through any of them resolves to the one Symbol (call-resolution.md §4.7.1).
+
+A function or class declared inside a function is no Symbol: nothing outside the function can name it. Its calls and rules are the enclosing Symbol's, as a closure's are in TypeScript. A declaration under `if`, `try`, `with` or a loop at module level is a Symbol, since importers reach it by name whichever branch ran.
+
+`__all__` is never a Symbol: it is read for visibility (§3.3).
+
+### 3.2 One name declared more than once
+
+The declarations of one name in one scope are one Symbol (lang-plugin.md §4.3.1), carrying `python:declaration-merged`. The lead declaration, whose source range and signature the Symbol takes, is:
+
+1. a property's getter (`@property` or `@cached_property`), whatever order its setter and deleter are written in;
+2. otherwise the last declaration that is not an `@overload` stub, which is the one the name ends up bound to;
+3. otherwise the last.
+
+### 3.3 Visibility
+
+| Where | Rule |
+|---|---|
+| Module level, the module assigns `__all__` a list or tuple of strings (also through `+=`, `.extend(...)` and `.append(...)`) | `public` when listed, `internal` otherwise |
+| Module level, no `__all__` the plugin can read | `internal` for `_name`, `public` for any other name, a dunder included |
+| Class member | `public` for a dunder (`__eq__`), `private` for `__name` (mangled), `protected` for `_name`, `public` otherwise |
+
+An `__all__` computed at run time (`__all__ = names()`) cannot be read, so the underscore rule applies.
+
+### 3.4 What a class says about itself
+
+- `superclass` is the first base that is not `object`, `Generic[...]` or `Protocol`, and only where the module binds that name as an import or a module-level declaration: a function's local binding of it says nothing of a class at module level. A class of kind `enum` or `interface` has none.
+- `interfaces` lists every such base, once.
+- `instanceMembers` lists the class body's methods, sorted, where `superclass` is set, for call resolution through an inherited member (call-resolution.md §4.7.1).
+- `fields` lists the class body's annotated and assigned names, then each `self.<name> = …` the methods assign first, in that order. Python has no static fields, so none is marked `static`.
+
+### 3.5 Module-level assignments
+
+A variable's `bodyNode` is its value when the value holds a call, a lambda, an `await` or a `yield`, so the calls it makes at import are the variable's. Otherwise it has no body, and its value is a `value` rule (§5).
+
+`valueType` is the annotation's type, read through `Optional[...]`, `Annotated[...]`, `Final[...]`, `ClassVar[...]` and `X | None`, or the class a CapWords call constructs (`repo = Repository()`). `valueCall` is the call a value holds that constructs nothing. `returns` names the value when it is a name.
+
+### 3.6 Declarations without a body
+
+`@abstractmethod` adds `abstract-declaration`, the core's token: an abstract method is kept though its body is `...`, so a call through the abstract class resolves to it, as through a TypeScript abstract method.
+
+## 4. Imports
+
+### 4.1 Edges
+
+| Python | Edges |
+|---|---|
+| `import os` | `os`, bound whole to `os` |
+| `import a.b` | `a` bound whole to `a`; `a.b` bound whole to `a.b` (a dotted binding, reached through `a`) |
+| `import a.b as m` | `a.b` bound whole to `m` |
+| `from a import b as c` | `a` naming `b as c`; and `a.b` bound whole to `c`, since `b` may be a submodule of the package `a` |
+| `from . import b`, `from ..core.db import save` | the same, with the module written as a path: `.`, `./b`; `../core/db`, `../core/db/save` |
+| `from a import *` | `a`, re-exporting all |
+| `importlib.import_module("a.b")`, `__import__("a.b")` | `a.b`, dynamic |
+| `from __future__ import …` | none |
+
+Which of `from a import b`'s two edges reaches a declaration decides what `b` is (call-resolution.md §4.4). An import at module level re-exports what it binds, so a package's `__init__.py` that imports a name exports it; one in a function or a class binds for that scope alone. An import under `if TYPE_CHECKING:` binds a type alone (`typeOnlyLocals`).
+
+### 4.2 Where a module is
+
+A relative import is a path from the importing file's directory, probed with Python's module layout, `{ extensions: ["py"], directoryModule: "__init__" }`: `./models` reaches `models.py`, then `models/__init__.py`.
+
+An absolute import goes to the plugin's resolver, which maps `a.b` to `<root>/a/b` under each root the interpreter's search path would have, in this order:
+
+1. the directory above the outermost package holding the importing file, a package being a directory with an `__init__.py`; the file's own directory when it is in no package (a script);
+2. the nearest directory at or above the file holding a `pyproject.toml`, `setup.py` or `setup.cfg`, then its `src/`;
+3. each workspace member's directory (§6), then its `src/`;
+4. the workspace root, then its `src/`.
+
+The core probes each path with the module layout against the files the scan read, and the first that names one is the module. A module no root holds, such as one installed in site-packages, is outside the workspace. The resolver reads the members once per scan, honouring `.gitignore`; a workspace declaration it cannot read is warned about once, and imports are resolved without the members.
+
+## 5. Bodies
+
+### 5.1 Calls
+
+A call is recorded under its callee's dotted target, as lang-plugin.md §4.4 normalizes one:
+
+| Call | `target` | Also |
+|---|---|---|
+| `f()`, `a.b.c()` | `f`, `a.b.c` | |
+| `make().run()` | `make.run` | `dynamicReceiver`, `receiverCall` naming `make` |
+| `q.filter(1).order().first()` | `q.filter`, `q.filter.order`, `q.filter.order.first` | `chainedCalls` on each: the members called down the chain past it |
+| `items[0].save()` | `items.<computed>.save` | `dynamicReceiver`: Python's indexing reads no attribute |
+| `(lambda: 1)()` | `<computed>` | |
+| `super().save()` | `super.save` | `receiverType` = the first base of the method's class |
+
+`receiverType` is also set for `self.m()` and `cls.m()` (the method's class), `self.repo.m()` (the type a method of the class assigns or annotates `self.repo` with), and `name.m()` where every binding of `name` in scope agrees on one type: an annotation, or a CapWords constructor call.
+
+`importedReceiver` marks a member call on a name an import binds; `localHead` a call whose head a binding of the function, its parameters, loops, `with … as`, `except … as`, comprehensions, walrus and `match` captures included, shadows; `unboundHead` one whose head nothing in the module binds, a builtin such as `print` among them. `global` and `nonlocal` move a name's bindings to the scope they name, and a class body's names are not visible from its methods, as Python has it.
+
+Keyword arguments are one trailing mapping argument, as a TypeScript options object is: `send("/users", retries=2, body=data)` counts two arguments, the second read into `objectArgs` as `{ retries: "2", body: null }`. A `**` spread leaves the mapping unreadable. `literalArgs` reads strings by value (bytes and t-strings are not read), numbers as written, and `True`, `False` and `None` by name; an f-string's literal pieces go to `templateArgs`.
+
+The calls of a parameter's default are the function's, since they run when it is defined. A decorator written as a call is the decorated Symbol's decorator (lang-plugin.md §4.3), not a call of its body.
+
+### 5.2 Rules
+
+| Python | Rule |
+|---|---|
+| `if c:` whose block leaves (raises, returns, `break`/`continue` outside a loop of its own, or calls `sys.exit`, `os._exit`, `os.abort`, `exit`, `quit`, or what the vocabulary registry marks as exiting) | `guard` on `c` |
+| any other `if c:` / `elif c:` | `branch` on `c` |
+| `raise E(...) from cause` | `throw`, `what` = `E(...)` |
+| `return expr` | `return`, unless `expr` is trivial (a name, a literal without a replacement field, or an attribute of one) or a call, which the calls record |
+| `for x in y:` / `async for` | `loop` `for`, header `x in y` / `async x in y` |
+| `while c:` | `loop` `while` |
+| `try:` | `try`; an `except` block's rules are withheld, its calls kept |
+| `match s:` / `case p if g:` | `match` on `s`; `case` on `p if g` |
+| `assert c` | `guard` on `assert c` |
+| a module variable or constant without a body | `value` on its value |
+| an enum member | `value` on the member's statement |
+
+A definition inside a block runs nothing, so a `raise` in a nested function does not make its `if` a guard.
+
+### 5.3 Signature
+
+`inputs` are the parameters, less the receiver of a method that is not static: `self`, or `cls` for a class method. `*args` and `**kwargs` are `rest`; a parameter with a default is `optional`; a type is the annotation's canonical text, `""` without one. `outputs` is the return annotation. `throws` lists, sorted, every exception the body raises by a name it does not bind itself, and those its docstring documents in a Google (`Raises:`), NumPy (`Raises` underlined) or Sphinx (`:raises X:`) section. `async` and `generator` (a `yield` outside nested functions) are read off the definition, and `typeParameters` are PEP 695's, written out (`T: int`, `*Ts`, `**P`).
+
+`returns` is the annotation's type (`Self` reads as the receiver itself) or, unannotated, what a lone `return` gives: the receiver, a CapWords constructor's class, or another call. An async function, a generator, a property and a constructor have none.
+
+## 6. Workspaces
+
+The manifest declares three detectors (component-detect.md §3.4): `uv` and `hatch` with the marker `pyproject.toml` (Hatch also `hatch.toml`), `poetry` with `pyproject.toml` and `poetry.lock`.
+
+- **uv**: `[tool.uv.workspace]`'s `members` globs, less its `exclude`, each a directory holding a `pyproject.toml`. The root is a member too when it declares `[project]`; a root that only declares the workspace is virtual.
+- **Hatch**: each environment's `workspace.members` in `[tool.hatch.envs.<env>]` of `pyproject.toml` and `[envs.<env>]` of `hatch.toml`, a member written as a path or as a table naming one with `path`, less the environment's `exclude`.
+- **Poetry** has no workspace of its own: a repository holding two or more projects whose `pyproject.toml` has a `[tool.poetry]` table is one, each such project a member, found by the search the nx detector makes, past virtual environments and `node_modules`.
+
+A member is named by its `project.name`, or by `tool.poetry.name`. The globs are resolved as the pnpm detector resolves its own (component-detect.md §3.1.1). A manifest that does not parse as TOML, or whose workspace keys are not tables and lists of strings, ends detection naming the file and the key.
+
+## 7. Data models and drops
+
+| Declaration | Drop hint |
+|---|---|
+| A class whose body declares fields alone (annotated or assigned names, a docstring, `pass`), a `@dataclass` among them | `pure constants` when every value is a literal and none is annotated, `pure DTO` otherwise |
+| A function or method whose body is only `pass`, `...` or a docstring, and whose parameters' defaults call nothing | `empty body`, unless it is abstract (§3.6) |
+
+`describeShape` describes a class the drop reads as data, a protocol and a typed dict: each base (`extends Base`), class keyword (`metaclass=Meta`, `total=False`), field (`name: str = "anon"`) and method head (`def save(self, item: Item) -> None`), and a data class's decorators (`@dataclass(frozen=True)`). A type alias is described by its union's constituents (`| int`), or by its value (`= list[int]`).
+
+## 8. Syntax fingerprint
+
+`normalizeAst` describes a function by its body and its parameter list, a class by its body and its bases, as TypeScript's are; decorators, return type and type parameters are on the api axis. Besides fingerprint.md §7.6–§7.7, Python's reading is:
+
+- A docstring is documentation, as a comment is: rewording one changes nothing. What its Raises section says is on the api axis (§5.3).
+- A string is read by its value, its prefix kept: `'a'` and `"a"` are one string, `b"a"` another.
+- A number is read in canonical form: case, `_` separators, leading zeros of an integer and trailing zeros of a fraction aside.
+- Parentheses that group nothing are left out: around a whole expression in a slot that takes any, and around an operand whose operator binds tighter, or as tightly on the side the operator associates to (`(a * b) + c`, `(a - b) - c`, `-(x ** 2)`). Parentheses that regroup (`(a + b) * c`, `a - (b - c)`, `(-x) ** 2`) or that make something else (a generator, a tuple, a chained comparison's operand) stay.
+- `;`, `,` and the brackets around a list are formatting; a slice's `:` is not.
+
+## 9. Limitations
+
+- A name a star import binds is not resolved, since which names the module exports is decided at run time unless it assigns `__all__`.
+- Only a class's first base is followed for an inherited member: a mixin's methods are not reached through `self`.
+- A package directory beside a module of the same name: the core probes `name.py` before `name/__init__.py`, where the interpreter imports the package.
+- A parameter's keyword-only or positional-only marker, and its name, reach the syntax fingerprint and nothing else of the signature.
+- A conditional import's alternatives (`try: from .fast import run` / `except ImportError: from .slow import run`) are two edges binding one name: a call through it resolves when one of them reaches a declaration, and is `ambiguous` when both do, since which one the interpreter took is decided at run time.
+
+## 10. Verifiable properties
+
+The suites under `packages/lang-python/test` pin each row.
+
+| ID | Input | Expected |
+|---|---|---|
+| PY1 | each row of §3.1's table | the `kind`, qualified name and `derivedBy` it gives; nested functions and classes are no Symbols |
+| PY2 | an overload set, a property's getter and setter, two plain definitions | one Symbol each, led as §3.2 says, carrying `python:declaration-merged` |
+| PY3 | §3.3's visibility cases, `__all__` read through `+=`, `.extend` and `.append`, and one computed at run time | the visibility §3.3 gives |
+| PY4 | `class A(Base, Mixin, Generic[T])`, one whose base a function's local shadows, and fields in the body and assigned to `self` | §3.4's `superclass`, `interfaces`, `instanceMembers` and `fields` |
+| PY5 | §5.1's call shapes, receivers, flags and arguments | the targets and fields §5.1 gives |
+| PY6 | §5.2's statements | the rules §5.2 gives, guards through an exit call included |
+| PY7 | §5.3's parameter kinds, receivers, raises and docstring styles, PEP 695 parameters, and returns | the signature and `returns` §5.3 gives |
+| PY8 | §7's declarations | the drop hint and shape §7 gives; an abstract method is kept |
+| PY9 | §4.1's import forms | the edges §4.1 gives |
+| PY10 | calls through a relative from-import, a relative import of a module, an absolute from-import, an aliased and a dotted absolute import, a function-level import, a package `__init__` re-export, an absolute import from `tests/` through a `src` layout, between two uv members, and through a conditional import one or both of whose alternatives the workspace holds | each resolves to the declaration; a name the function binds and a module outside the workspace resolve to nothing; the conditional import resolves through the one alternative, and is `ambiguous` through two |
+| PY11 | calls through `self`, `super()`, a constructed local, an annotated parameter, and an attribute the constructor assigns | each resolves to the declared or inherited method |
+| PY12 | the resolver asked from a package inside a project, inside a uv workspace, from a script, for a malformed name, and over an unreadable workspace | §4.2's candidate order, none for the malformed name, and one warning |
+| PY13 | §6's workspaces through `detectManagers` | the members and names §6 gives; a malformed manifest ends detection with `workspace-detector-failed` |
+| PY14 | fingerprint.md §7.7.1's rows in Python, and §8's | syntax unchanged or changed as each says |
+| PY15 | a formatter's rewrite, a docstring rewording, a guard's condition, a loop's header, a local renamed, a raised exception changed, a parameter added or retyped, the return type changed, a documented exception added, a name `__all__` stops listing, a dataclass field added | no change; then the axes each moves, as fingerprint.md §3–§6 assign them |
+| PY16 | the manifest, the vendored grammar, a checkout without it, `releaseTree`, a protoc-generated file, and a parse error | `languageId` `py`, `grammarRevision` the installed `@vscode/tree-sitter-wasm`, the grammar copied byte for byte with its NOTICE, a load error naming the build, a freed tree, the file dropped, and a recoverable error at its line |

@@ -182,7 +182,24 @@ async function pyprojectDeclaresWorkspace(path: string): Promise<boolean> {
   const text = stripUtf8Bom(await readFile(path, "utf8"))
   return (
     /^\s*\[tool\.uv\.workspace\]/m.test(text) ||
-    /^\s*\[tool\.hatch\.workspaces\]/m.test(text) ||
-    /^\s*\[tool\.poetry\]/m.test(text)
+    /^\s*\[tool\.poetry\]/m.test(text) ||
+    declaresHatchWorkspace(text)
   )
+}
+
+// Hatch declares a workspace on an environment: a `[tool.hatch.envs.<env>.workspace]` table, or a
+// `workspace` key in `[tool.hatch.envs.<env>]`.
+function declaresHatchWorkspace(text: string): boolean {
+  let inEnvironment = false
+  for (const line of text.split(/\r?\n|\r/)) {
+    const header = /^\s*\[([^\]]*)\]/.exec(line)
+    if (header !== null) {
+      const table = (header[1] ?? "").replace(/\s+/g, "")
+      if (/^tool\.hatch\.envs\.[^.]+\.workspace$/.test(table)) return true
+      inEnvironment = /^tool\.hatch\.envs\.[^.]+$/.test(table)
+    } else if (inEnvironment && /^\s*workspace\s*[.=]/.test(line)) {
+      return true
+    }
+  }
+  return false
 }

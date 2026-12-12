@@ -1,0 +1,531 @@
+import type { Node, Tree } from "web-tree-sitter"
+import { constructedClassOf, namedTypeOf } from "./annotations"
+import { definitionOf, dottedName, throughParentheses, writtenChildren } from "./ast"
+import { fromModuleSpecifier } from "./imports"
+
+/** The module, and the name taken from it, an import binds; `*` where it binds the module itself. */
+export interface ImportedName {
+  /** As the import edge spells its `source`. */
+  readonly module: string
+  readonly name: string
+}
+
+/** One statement or parameter that binds a name in a scope. */
+export interface Binding {
+  readonly by: "parameter" | "import" | "definition" | "assignment" | "other"
+  readonly imported?: ImportedName
+  /** The named type the binding gives the name, as written: its annotation, or the class it constructs. */
+  readonly type?: string
+  /** The call whose result the binding holds, unless that call constructs a class. */
+  readonly call?: Node
+  readonly at: Node
+}
+
+export type ScopeKind = "module" | "class" | "function" | "comprehension"
+
+export interface Scope {
+  readonly node: Node
+  readonly kind: ScopeKind
+  readonly parent: Scope | null
+  readonly bindings: ReadonlyMap<string, readonly Binding[]>
+  readonly globals: ReadonlySet<string>
+  readonly nonlocals: ReadonlySet<string>
+  /** For a method: the class it is defined in, and the name its first parameter gives the receiver. */
+  readonly method: MethodReceiver | null
+}
+
+export interface MethodReceiver {
+  readonly owner: Node
+  readonly receiver: string
+  /** `instance` where the receiver is the instance, `class` in a classmethod and in `__new__`. */
+  readonly binding: "instance" | "class"
+}
+
+interface MutableScope extends Scope {
+  readonly bindings: Map<string, Binding[]>
+  readonly globals: Set<string>
+  readonly nonlocals: Set<string>
+}
+
+/** Every scope of a tree, by the node whose code runs in it: a body, a lambda's body, a comprehension. */
+export interface Scopes {
+  readonly module: Scope
+  /** The innermost scope `node` runs in. */
+  scopeOf(node: Node): Scope
+}
+
+const COMPREHENSION_TYPES: ReadonlySet<string> = new Set([
+  "list_comprehension",
+  "set_comprehension",
+  "dictionary_comprehension",
+  "generator_expression",
+])
+
+const CLASS_RECEIVER_METHODS: ReadonlySet<string> = new Set([
+  "__new__",
+  "__init_subclass__",
+  "__class_getitem__",
+])
+
+const scopesByTree = new WeakMap<Tree, Scopes>()
+
+export function scopesOf(tree: Tree): Scopes {
+  let scopes = scopesByTree.get(tree)
+  if (scopes === undefined) {
+    scopes = buildScopes(tree.rootNode)
+    scopesByTree.set(tree, scopes)
+  }
+  return scopes
+}
+
+function buildScopes(root: Node): Scopes {
+  const regions = new Map<number, Scope>()
+  const module = newScope(root, "module", null, null)
+  regions.set(root.id, module)
+  const builder = new ScopeBuilder(module, regions)
+  builder.visitChildren(root, module)
+  return {
+    module,
+    scopeOf(node: Node): Scope {
+      for (let at: Node | null = node; at !== null; at = at.parent) {
+        const scope = regions.get(at.id)
+        if (scope !== undefined) return scope
+      }
+      return module
+    },
+  }
+}
+
+function newScope(
+  node: Node,
+  kind: ScopeKind,
+  parent: Scope | null,
+  method: MethodReceiver | null,
+): MutableScope {
+  return {
+    node,
+    kind,
+    parent,
+    bindings: new Map(),
+    globals: new Set(),
+    nonlocals: new Set(),
+    method,
+  }
+}
+
+class ScopeBuilder {
+  readonly #module: MutableScope
+  readonly #regions: Map<number, Scope>
+
+  constructor(module: MutableScope, regions: Map<number, Scope>) {
+    this.#module = module
+    this.#regions = regions
+  }
+
+  visitChildren(node: Node, scope: MutableScope): void {
+    for (const child of writtenChildren(node)) this.visit(child, scope)
+  }
+
+  visit(node: Node, scope: MutableScope): void {
+    switch (node.type) {
+      case "decorated_definition":
+        for (const child of writtenChildren(node)) {
+          if (child.type === "decorator") this.visitChildren(child, scope)
+        }
+        this.visit(definitionOf(node), scope)
+        return
+      case "function_definition":
+        this.#function(node, scope)
+        return
+      case "class_definition":
+        this.#class(node, scope)
+        return
+      case "lambda":
+        this.#lambda(node, scope)
+        return
+      case "assignment":
+        this.#assignment(node, scope)
+        return
+      case "augmented_assignment": {
+        const left = node.childForFieldName("left")
+        if (left !== null) this.#bindTarget(left, scope, { by: "other", at: node })
+        const right = node.childForFieldName("right")
+        if (right !== null) this.visit(right, scope)
+        return
+      }
+      case "for_statement":
+      case "for_in_clause": {
+        const left = node.childForFieldName("left")
+        if (left !== null) this.#bindTarget(left, scope, { by: "other", at: node })
+        for (const child of writtenChildren(node))
+          if (child.id !== left?.id) this.visit(child, scope)
+        return
+      }
+      case "as_pattern": {
+        const alias = node.childForFieldName("alias")
+        for (const child of writtenChildren(node)) {
+          if (child.id === alias?.id) this.#bindTarget(child, scope, { by: "other", at: node })
+          else this.visit(child, scope)
+        }
+        return
+      }
+      case "named_expression": {
+        const name = node.childForFieldName("name")
+        if (name !== null) this.#bind(name.text, walrusScope(scope), { by: "other", at: node })
+        const value = node.childForFieldName("value")
+        if (value !== null) this.visit(value, scope)
+        return
+      }
+      case "import_statement":
+      case "import_from_statement":
+        for (const [local, imported] of importedNames(node)) {
+          this.#bind(local, scope, { by: "import", imported, at: node })
+        }
+        return
+      case "global_statement":
+        for (const name of writtenChildren(node)) scope.globals.add(name.text)
+        return
+      case "nonlocal_statement":
+        for (const name of writtenChildren(node)) scope.nonlocals.add(name.text)
+        return
+      case "type_alias_statement": {
+        const name = aliasName(node)
+        if (name !== null) this.#bind(name, scope, { by: "definition", at: node })
+        return
+      }
+      case "case_clause":
+        for (const child of writtenChildren(node)) {
+          if (child.type === "case_pattern") this.#bindCapturesIn(child, scope, node)
+          else this.visit(child, scope)
+        }
+        return
+      default:
+        if (COMPREHENSION_TYPES.has(node.type)) {
+          const inner = newScope(node, "comprehension", scope, null)
+          this.#regions.set(node.id, inner)
+          this.visitChildren(node, inner)
+          return
+        }
+        this.visitChildren(node, scope)
+    }
+  }
+
+  #function(node: Node, scope: MutableScope): void {
+    const name = node.childForFieldName("name")
+    if (name !== null) this.#bind(name.text, scope, { by: "definition", at: node })
+    const parameters = node.childForFieldName("parameters")
+    const returnType = node.childForFieldName("return_type")
+    if (returnType !== null) this.visit(returnType, scope)
+    const body = node.childForFieldName("body")
+    if (body === null) {
+      if (parameters !== null) this.#parameterDefaults(parameters, scope)
+      return
+    }
+    const inner = newScope(node, "function", scope, methodReceiverOf(node, scope))
+    this.#regions.set(body.id, inner)
+    if (parameters !== null) {
+      this.#parameterDefaults(parameters, scope)
+      this.#bindParameters(parameters, inner)
+    }
+    this.visitChildren(body, inner)
+  }
+
+  #lambda(node: Node, scope: MutableScope): void {
+    const parameters = node.childForFieldName("parameters")
+    const body = node.childForFieldName("body")
+    if (parameters !== null) this.#parameterDefaults(parameters, scope)
+    if (body === null) return
+    const inner = newScope(node, "function", scope, null)
+    this.#regions.set(body.id, inner)
+    if (parameters !== null) this.#bindParameters(parameters, inner)
+    this.visit(body, inner)
+  }
+
+  #class(node: Node, scope: MutableScope): void {
+    const name = node.childForFieldName("name")
+    if (name !== null) this.#bind(name.text, scope, { by: "definition", at: node })
+    const superclasses = node.childForFieldName("superclasses")
+    if (superclasses !== null) this.visit(superclasses, scope)
+    const body = node.childForFieldName("body")
+    if (body === null) return
+    const inner = newScope(node, "class", scope, null)
+    this.#regions.set(body.id, inner)
+    this.visitChildren(body, inner)
+  }
+
+  #assignment(node: Node, scope: MutableScope): void {
+    const left = node.childForFieldName("left")
+    const right = node.childForFieldName("right")
+    const annotation = node.childForFieldName("type")
+    const value = right === null ? null : assignedValue(right)
+    const type = annotation === null ? null : namedTypeOf(annotation)
+    const constructed = value === null ? null : constructedClassOf(value)
+    const call = value !== null && constructed === null && value.type === "call" ? value : null
+    if (left !== null) {
+      this.#bindTarget(left, scope, {
+        by: "assignment",
+        at: node,
+        ...(type !== null ? { type } : constructed !== null ? { type: constructed } : {}),
+        ...(call !== null && type === null ? { call } : {}),
+      })
+    }
+    if (annotation !== null) this.visit(annotation, scope)
+    if (right !== null) this.visit(right, scope)
+  }
+
+  // Defaults and annotations run where the function is defined, not in its body.
+  #parameterDefaults(parameters: Node, scope: MutableScope): void {
+    for (const parameter of writtenChildren(parameters)) {
+      for (const part of [
+        parameter.childForFieldName("value"),
+        parameter.childForFieldName("type"),
+      ]) {
+        if (part !== null) this.visit(part, scope)
+      }
+    }
+  }
+
+  #bindParameters(parameters: Node, scope: MutableScope): void {
+    for (const parameter of writtenChildren(parameters)) {
+      const name = parameterName(parameter)
+      if (name === null) continue
+      const annotation = parameter.childForFieldName("type")
+      const type = annotation === null ? null : namedTypeOf(annotation)
+      this.#bind(name, scope, {
+        by: "parameter",
+        at: parameter,
+        ...(type === null ? {} : { type }),
+      })
+    }
+  }
+
+  #bindTarget(target: Node, scope: MutableScope, binding: Binding): void {
+    const written = throughParentheses(target)
+    switch (written.type) {
+      case "identifier":
+        this.#bind(written.text, scope, binding)
+        return
+      case "as_pattern_target":
+      case "pattern_list":
+      case "tuple_pattern":
+      case "list_pattern":
+      case "list_splat_pattern":
+      case "expression_list":
+      case "tuple":
+      case "list": {
+        // Unpacked, each name takes a part of the value, which says nothing of its type.
+        const part: Binding = { by: binding.by, at: binding.at }
+        const many = writtenChildren(written)
+        for (const child of many) {
+          this.#bindTarget(child, scope, written.type === "as_pattern_target" ? binding : part)
+        }
+        return
+      }
+      default:
+        // An attribute or a subscript assigns into a value, which the code reading it runs.
+        this.visit(written, scope)
+    }
+  }
+
+  #bindCapturesIn(pattern: Node, scope: MutableScope, clause: Node): void {
+    for (const node of capturedNames(pattern)) {
+      this.#bind(node.text, scope, { by: "other", at: clause })
+    }
+  }
+
+  #bind(name: string, scope: MutableScope, binding: Binding): void {
+    const target = scope.globals.has(name) ? this.#module : scope
+    const bound = target.bindings.get(name)
+    if (bound === undefined) target.bindings.set(name, [binding])
+    else bound.push(binding)
+  }
+}
+
+// `(x := v)` in a comprehension binds `x` in the function the comprehension is written in.
+function walrusScope(scope: MutableScope): MutableScope {
+  let current: Scope = scope
+  while (current.kind === "comprehension" && current.parent !== null) current = current.parent
+  return current as MutableScope
+}
+
+function methodReceiverOf(node: Node, scope: Scope): MethodReceiver | null {
+  if (scope.kind !== "class") return null
+  const decorators = decoratorNamesOf(node)
+  if (decorators.includes("staticmethod")) return null
+  const parameters = node.childForFieldName("parameters")
+  const first = parameters === null ? undefined : writtenChildren(parameters)[0]
+  const receiver = first === undefined ? null : parameterName(first)
+  if (receiver === null || first?.type === "list_splat_pattern") return null
+  const name = node.childForFieldName("name")?.text ?? ""
+  const binding =
+    decorators.includes("classmethod") || CLASS_RECEIVER_METHODS.has(name) ? "class" : "instance"
+  return { owner: scope.node, receiver, binding }
+}
+
+/** The names the decorators above a definition are written with, each its last segment. */
+export function decoratorNamesOf(definition: Node): string[] {
+  const statement = definition.parent?.type === "decorated_definition" ? definition.parent : null
+  if (statement === null) return []
+  return writtenChildren(statement)
+    .filter((child) => child.type === "decorator")
+    .flatMap((decorator) => {
+      const [written] = writtenChildren(decorator)
+      if (written === undefined) return []
+      const inner = throughParentheses(written)
+      const callee = inner.type === "call" ? inner.childForFieldName("function") : inner
+      const name = callee === null ? null : dottedName(throughParentheses(callee))
+      return name === null ? [] : [name.slice(name.lastIndexOf(".") + 1)]
+    })
+}
+
+/** The name a parameter binds, its `*` or `**` aside; null for a bare `*` or `/`. */
+export function parameterName(parameter: Node): string | null {
+  switch (parameter.type) {
+    case "identifier":
+      return parameter.text
+    case "typed_parameter":
+    case "list_splat_pattern":
+    case "dictionary_splat_pattern": {
+      const name = writtenChildren(parameter).find((child) => child.type === "identifier")
+      if (name !== undefined) return name.text
+      const inner = writtenChildren(parameter)[0]
+      return inner === undefined ? null : parameterName(inner)
+    }
+    case "default_parameter":
+    case "typed_default_parameter":
+      return parameter.childForFieldName("name")?.text ?? null
+    default:
+      return null
+  }
+}
+
+/** `a = b = v` assigns `v` to both. */
+export function assignedValue(right: Node): Node {
+  let value = right
+  while (value.type === "assignment") {
+    const inner = value.childForFieldName("right")
+    if (inner === null) break
+    value = inner
+  }
+  return throughParentheses(value)
+}
+
+function aliasName(statement: Node): string | null {
+  const left = statement.childForFieldName("left")
+  const [written] = left === null ? [] : writtenChildren(left)
+  if (written === undefined) return null
+  if (written.type === "identifier") return written.text
+  if (written.type === "generic_type") return writtenChildren(written)[0]?.text ?? null
+  return null
+}
+
+// A name alone in a pattern captures; a dotted one reads a value.
+function capturedNames(pattern: Node): Node[] {
+  const out: Node[] = []
+  const visit = (node: Node, parent: Node | null): void => {
+    if (node.type === "dotted_name") {
+      const parts = writtenChildren(node)
+      const [only] = parts
+      const classOfPattern =
+        parent?.type === "class_pattern" && parent.namedChild(0)?.id === node.id
+      if (parts.length === 1 && only !== undefined && only.text !== "_" && !classOfPattern) {
+        out.push(only)
+      }
+      return
+    }
+    if (node.type === "identifier") {
+      // The name after `as`, after `*` or `**`, and a keyword pattern's own name, which it does not bind.
+      if (parent?.type === "keyword_pattern" && parent.namedChild(0)?.id === node.id) return
+      if (node.text !== "_") out.push(node)
+      return
+    }
+    for (const child of writtenChildren(node)) visit(child, node)
+  }
+  visit(pattern, null)
+  return out
+}
+
+/** Each local name an import statement binds, with the module and name it takes. */
+export function importedNames(statement: Node): [string, ImportedName][] {
+  if (statement.type === "import_statement") {
+    return statement.childrenForFieldName("name").flatMap((name): [string, ImportedName][] => {
+      if (name.type === "aliased_import") {
+        const module = dottedName(name.childForFieldName("name") ?? name)
+        const alias = name.childForFieldName("alias")?.text
+        return module === null || alias === undefined ? [] : [[alias, { module, name: "*" }]]
+      }
+      const module = dottedName(name)
+      const head = module?.split(".")[0]
+      return head === undefined ? [] : [[head, { module: head, name: "*" }]]
+    })
+  }
+  const module = fromModuleSpecifier(statement.childForFieldName("module_name"))
+  if (module === null) return []
+  return statement.childrenForFieldName("name").flatMap((name): [string, ImportedName][] => {
+    const written = name.type === "aliased_import" ? name.childForFieldName("name") : name
+    const imported = written === null ? null : dottedName(written)
+    const local = name.type === "aliased_import" ? name.childForFieldName("alias")?.text : imported
+    if (imported === null || local === undefined || local === null) return []
+    return [[local, { module, name: imported }]]
+  })
+}
+
+/** What a name means where `at` reads it: a scope nearer than the module, the module, or nothing. */
+export type NameLookup =
+  | { readonly where: "local"; readonly scope: Scope; readonly bindings: readonly Binding[] }
+  | { readonly where: "module"; readonly bindings: readonly Binding[] }
+  | { readonly where: "unbound" }
+
+export function lookupName(scopes: Scopes, at: Node, name: string): NameLookup {
+  let first = true
+  for (let scope: Scope | null = scopes.scopeOf(at); scope !== null; scope = scope.parent) {
+    if (scope.kind === "module") break
+    // A class body's names are seen by the code written in the body itself, and by nothing it nests.
+    if (scope.kind === "class" && !first) continue
+    first = false
+    if (scope.globals.has(name)) break
+    const bound = scope.bindings.get(name)
+    if (bound !== undefined) return { where: "local", scope, bindings: bound }
+    if (scope.nonlocals.has(name)) return { where: "local", scope, bindings: [] }
+  }
+  const bound = scopes.module.bindings.get(name)
+  return bound === undefined ? { where: "unbound" } : { where: "module", bindings: bound }
+}
+
+/** The one type every binding gives a name, or null where one gives none or two disagree. */
+export function agreedType(bindings: readonly Binding[]): string | null {
+  const [first, ...rest] = bindings
+  const type = first?.type
+  if (type === undefined) return null
+  return rest.every((binding) => binding.type === type) ? type : null
+}
+
+/** The one call a name's only binding holds the result of. */
+export function heldCallOf(bindings: readonly Binding[]): Node | null {
+  const [only, ...more] = bindings
+  return more.length === 0 && only?.call !== undefined ? only.call : null
+}
+
+/** The import a name's bindings all come from, or null where anything else binds it. */
+export function importOf(bindings: readonly Binding[]): ImportedName | null {
+  const [first] = bindings
+  const imported = first?.imported
+  if (imported === undefined) return null
+  const same = bindings.every(
+    (binding) =>
+      binding.imported?.module === imported.module && binding.imported.name === imported.name,
+  )
+  return same ? imported : null
+}
+
+/**
+ * `name` as `at` reads it, where the module reads it alike: what a scope between them declares,
+ * an import aside, means something else there. Null where it does not.
+ */
+export function boundAsAtModule(scopes: Scopes, at: Node, name: string | null): string | null {
+  if (name === null) return null
+  const head = name.split(".")[0] ?? name
+  const found = lookupName(scopes, at, head)
+  if (found.where !== "local") return name
+  return importOf(found.bindings) === null ? null : name
+}

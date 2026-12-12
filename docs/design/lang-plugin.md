@@ -134,6 +134,9 @@ interface LanguagePlugin {
   // the members of the Symbol's data shapes (optional, §4.6a)
   describeShape?(symbol: SymbolCandidate, ctx: ExtractionContext): readonly ShapeMember[] | null
 
+  // how a path-relative specifier is probed (optional; the ECMAScript layout when absent)
+  moduleLayout?: ModuleLayout
+
   // where a non-relative specifier points in the workspace (optional, §4.8)
   createImportResolver?(ctx: ImportResolverContext): ImportResolver
 
@@ -144,6 +147,15 @@ interface LanguagePlugin {
 ```
 
 The `LanguageId` a plugin owns is its manifest's `languageId` ([`extension-vocab.md`](./extension-vocab.md) §3.1). It is the prefix on every Symbol id the plugin produces and what the core projects into `IR.workspace.languages`, and it matches `^[a-z][a-z0-9]*$`, so it is not the manifest name: `lang-typescript` is a plugin ref, `ts` is its language. It is a manifest field and not a field of the plugin object so that the registry checks it with the rest of the manifest, whatever language the plugin is written in. The registry refuses a lang manifest that declares none, one outside that grammar, the reserved `slice`, and a token another loaded plugin declared ([`multi-language-id.md`](./multi-language-id.md) Rules L-1, L-3, L-11). The core then refuses a Symbol id that opens with any other language (`scan-plugin-misconfigured`, §7.2), so the token a plugin declares and the token it writes are the same. `scan` checks the token's type itself as well, before it parses any file: a caller that hands plugins to `scan` without registering their manifests would otherwise get a message about `"undefined"` from the first Symbol id, or, with no file of that language, a Document that lists `undefined` among `workspace.languages`. A manifest with no string `languageId` ends the run with `scan-plugin-misconfigured`, naming the plugin (ML2e).
+
+```ts
+interface ModuleLayout {
+  extensions: readonly string[]                // dot-less, in the order a path written without one tries them
+  directoryModule: string                      // the file a directory's module is, its extension aside
+}
+```
+
+`moduleLayout` is how the language lays its modules out as files, which the core probes a path-relative specifier of its import edges with ([call-resolution.md](./call-resolution.md) §4.4.1): Python's is `{ extensions: ["py"], directoryModule: "__init__" }`, so `./models` reaches `models.py`, then `models/__init__.py`, and `.` reaches the package's `__init__.py`. A plugin that leaves it out has the ECMAScript layout, TypeScript's and JavaScript's extensions and a directory's `index`. A path the plugin's `ImportResolver` maps a bare specifier to is probed with the same layout. `scan` refuses a layout whose extensions are not non-empty strings written without their dot, or whose directory module is empty or holds a `/`, before it parses any file, with `scan-plugin-misconfigured`, naming the plugin.
 
 A plugin's grammar is a manifest field as well, `grammarRevision`, so the registry checks it with the rest of the manifest; the scan records it in `IR.generator.plugins[]`, and two IRs can say whether their syntax fingerprints were computed over one grammar only if each plugin names its own ([`fingerprint.md`](./fingerprint.md) §5.6). A plugin that declares none is recorded as `<name>@<version>` without build metadata. `scan` refuses a revision that is not `<grammar-package>@<MAJOR.MINOR.PATCH>`, declared or fallen back to, before it parses any file, with `scan-plugin-misconfigured`, since writing it would leave the Document off its schema.
 
@@ -169,11 +181,11 @@ interface ParseError {
 }
 
 interface ImportEdge {
-  source: string                               // verbatim string (e.g. "@billing/domain", "./util")
+  source: string                               // e.g. "@billing/domain", "./util"; see below
   symbols: string[] | '*'                      // imported bindings ("X", "X as Y", "default as Y"), or "*"
   line: number
   dynamic: boolean                             // true for import()
-  namespaceBinding?: string                    // the local name bound to the whole module, when there is one
+  namespaceBinding?: string                    // the name bound to the whole module, when there is one; may be dotted
   typeOnlyLocals?: string[]                    // the local names it binds as a type alone
   reexports?: Reexport[]                       // what the module exports through this edge
   reexportsAll?: true                          // `export * from` alone
@@ -193,6 +205,10 @@ interface Reexport {
   exported: string                             // the name the module exports it under
 }
 ```
+
+`source` is read two ways. A specifier that starts `./` or `../`, or is `.` or `..`, is a path from the importing file's directory, probed with the language's `moduleLayout` (§4.1); any other is bare, mapped by the plugin's `ImportResolver` (§4.8). A language whose own spelling of a relative import reads otherwise writes the path it names: Python's `from .models import x` is `./models`, `from .. import x` is `..`, and `from ...core import x` is `../../core`, while `from app.models import x` stays `app.models`, which the resolver maps.
+
+`namespaceBinding` may be dotted, as Python's `import a.b` binds `a` and reaches `a.b` through it: a target reads the module when it starts with every segment of the binding ([call-resolution.md](./call-resolution.md) §4.4), and the edge binds the local its first segment names. Such a language writes one edge per prefix, `a` bound to `a` and `a.b` to `a.b`, so `a.f()` and `a.b.g()` each reach their own module.
 
 `reexports` is the only part of an edge that says what the module exports. `symbols` lists what an edge takes from its source, which for `export { A as B } from "m"` is `A`, and an import the module only uses lists its names the same way as one it republishes. A re-export carries an entry for each value it exports — `export { A as B } from "m"` gives `{ imported: "A", exported: "B" }`, `export * as ns from "m"` gives `{ imported: "*", exported: "ns" }` — and so does an import that an export clause, `export default` or `export =` in the same module republishes: `import { A as L } from "m"` with `export { L as B }` gives `{ imported: "A", exported: "B" }`, and `import h = require("m")` with `export = h` gives `{ imported: "*", exported: "export=" }`, `export=` being TypeScript's own name for the value `export =` makes the module. A type-only clause or specifier exports nothing a decorator or call can name and adds no entry, and `export * from` names nothing, so it adds none either: its edge sets `reexportsAll` instead, since the module exports every name of `source` but `default` that it does not declare or re-export by name itself. `export type * from` exports no value and sets neither. A plugin for a language without re-exports leaves both fields out.
 
@@ -1472,6 +1488,8 @@ parameter (`x => …` → `() => …`) reads as no change at all, and adding the
 | LP47d | a call whose `receiverType` is a class the file imports or declares, which declares the called member itself or through a workspace class it extends, imported under another name or as the module's default, exported under an export clause's name, the class `export =` makes its module bound whole or imported as its default, re-exports and `export *` followed, and a module whose `export =` names a module it binds whole | no effect plugin is asked about it; one whose member comes from a package class it extends, or whose type is no class, is asked |
 | LP47e | an effect plugin loaded, a module a receiver's class is read from, and an `export *` target the chain asks for a name | each is parsed once for the chain, its edges and declarations read from the one tree, and once more in its own turn |
 | LP47f | an effect plugin that sets `readsImportedValues`, and `api.get()` beside `import { api } from "./api"`, where `./api` holds `api` in `axios.create(…)` after `import axios from "axios"`, in the same through a barrel's re-export or `export *`, through a workspace module that re-exports `axios`'s default as `http`, and through `lib.api.get()` over `import * as lib from "./api"`; then `user.save()` whose receiver is declared `User`, or `posts.Post` over `import * as posts`, beside an import of `User` from a module that holds it in `odm.model(…)` or declares `Post: Model`; then `api.get()` where `./api` holds it in `createApi()` it declares or `makeDb()` a workspace module declares, `api()` and a call through a name with no member, and a scan whose effect plugins set no `readsImportedValues` | in the first five the edge carries `values` `{ api: { call: { written, source: "axios", imported: "default" } } }`, `written` being the text the declaring module writes: `axios.create`, or `http.create` through the re-export; the type a declaration names is read the same way (`{ type: { written: "h.Client", source: "@vendor/http", imported: "*" } }` after `import * as h`); the receivers' types carry `{ User: { call: { written: "odm.model", … } } }` and `{ Post: { type: { written: "Model", … } } }`; the rest carry no `values` (§5.1) |
+| LP47g | a plugin declaring `moduleLayout: { extensions: ["py"], directoryModule: "__init__" }`, its edges `./models` and `.`, and a bare specifier its resolver maps to `app/models` | `models.py` before `models/__init__.py`, the directory's `__init__.py`, and the same probe from the workspace root for the mapped path; a plugin declaring no layout keeps `.ts`…`.cjs` and `index` |
+| LP47h | `moduleLayout` of `{ extensions: [".py"], directoryModule: "__init__" }`, `{ extensions: [""], … }`, one with no extensions list, `{ extensions: ["py"], directoryModule: "" }`, one whose directory module holds a `/`, or one that is not an object | the scan ends before parsing with `scan-plugin-misconfigured`, naming the plugin |
 
 ### 9.12 Framework plugins and the file's Component (§5.2.1)
 

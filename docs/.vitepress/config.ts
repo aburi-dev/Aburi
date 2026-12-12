@@ -101,6 +101,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
           { text: "IR schema", link: "/design/ir-schema" },
           { text: "Multi-language ids", link: "/design/multi-language-id" },
           { text: "Language plugins", link: "/design/lang-plugin" },
+          { text: "Python plugin", link: "/design/lang-python" },
           { text: "Plugin processes", link: "/design/plugin-process" },
           { text: "Effect plugins", link: "/design/effect-plugin" },
           { text: "Extension vocabulary", link: "/design/extension-vocab" },

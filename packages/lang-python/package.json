@@ -1,0 +1,58 @@
+{
+  "name": "@aburi/lang-python",
+  "version": "0.0.0",
+  "description": "Aburi Python language plugin: tree-sitter WASM-based modules, classes, functions and methods, decorators, imports for call resolution, rules, and uv / hatch / poetry workspace detection",
+  "license": "Apache-2.0",
+  "author": "kage1020",
+  "homepage": "https://github.com/aburi-dev/Aburi/tree/main/packages/lang-python#readme",
+  "bugs": {
+    "url": "https://github.com/aburi-dev/Aburi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aburi-dev/Aburi.git",
+    "directory": "packages/lang-python"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "wasm",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node scripts/copy-grammars.mjs && tsdown",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aburi/core": "workspace:*",
+    "@aburi/types": "workspace:*",
+    "smol-toml": "^1.9.1",
+    "web-tree-sitter": "catalog:"
+  },
+  "devDependencies": {
+    "@aburi/test-harness": "workspace:*",
+    "@aburi/test-support": "workspace:*",
+    "@types/node": "catalog:",
+    "@vscode/tree-sitter-wasm": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

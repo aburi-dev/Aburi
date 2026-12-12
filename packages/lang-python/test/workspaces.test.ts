@@ -1,0 +1,114 @@
+import { CoreError, detectManagers } from "@aburi/core"
+import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
+import { describe, expect, it } from "vitest"
+import { langPythonPlugin } from "../src/index"
+import { py } from "./fixtures/python"
+
+const workspace = useScratchWorkspace("python-workspaces")
+
+const project = (name: string) => py("[project]", `name = "${name}"`)
+const poetryProject = (name: string) => py("[tool.poetry]", `name = "${name}"`)
+
+async function detected(files: Record<string, string>) {
+  for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
+  const { managers, workspaces } = await detectManagers(workspace.root, {
+    languages: [langPythonPlugin],
+  })
+  return {
+    managers,
+    members: workspaces
+      .map((member) => `${member.managerTool} ${member.relativeRoot} ${member.name ?? "-"}`)
+      .sort(),
+  }
+}
+
+describe("a uv workspace", () => {
+  it("lists the members its patterns match, less the ones it excludes, and a root that is a project", async () => {
+    const found = await detected({
+      "pyproject.toml": py(
+        project("root").trimEnd(),
+        "[tool.uv.workspace]",
+        'members = ["packages/*"]',
+        'exclude = ["packages/legacy"]',
+      ),
+      "packages/api/pyproject.toml": project("api"),
+      "packages/core/pyproject.toml": project("core"),
+      "packages/legacy/pyproject.toml": project("legacy"),
+      "packages/notes/README.md": "",
+    })
+
+    expect(found.members).toEqual(["uv . root", "uv packages/api api", "uv packages/core core"])
+  })
+
+  it("leaves out a root that only declares the workspace", async () => {
+    const found = await detected({
+      "pyproject.toml": py("[tool.uv.workspace]", 'members = ["libs/*"]'),
+      "libs/one/pyproject.toml": project("one"),
+    })
+
+    expect(found.members).toEqual(["uv libs/one one"])
+  })
+})
+
+describe("a hatch workspace", () => {
+  it("lists the members every environment declares, in pyproject.toml or hatch.toml", async () => {
+    const found = await detected({
+      "pyproject.toml": py(
+        project("root").trimEnd(),
+        "[tool.hatch.envs.default]",
+        'workspace.members = ["libs/*", { path = "tools/cli", features = ["dev"] }]',
+      ),
+      "hatch.toml": py("[envs.docs.workspace]", 'members = ["docs"]'),
+      "libs/a/pyproject.toml": project("a"),
+      "tools/cli/pyproject.toml": project("cli"),
+      "docs/pyproject.toml": project("docs"),
+    })
+
+    expect(found.members).toEqual(["hatch docs docs", "hatch libs/a a", "hatch tools/cli cli"])
+  })
+})
+
+describe("several Poetry projects in one repository", () => {
+  it("are one workspace of every project that configures Poetry, outside virtual environments", async () => {
+    const found = await detected({
+      "pyproject.toml": poetryProject("root"),
+      "poetry.lock": "",
+      "services/billing/pyproject.toml": poetryProject("billing"),
+      "services/other/pyproject.toml": project("other"),
+      ".venv/lib/site/pyproject.toml": poetryProject("vendored"),
+    })
+
+    expect(found.members).toEqual(["poetry . root", "poetry services/billing billing"])
+  })
+
+  it("are no workspace when there is one", async () => {
+    const found = await detected({ "pyproject.toml": poetryProject("only"), "poetry.lock": "" })
+
+    expect(found.members).toEqual([])
+  })
+})
+
+describe("a workspace declaration that cannot be read", () => {
+  it.each([
+    ["TOML that does not parse", "[tool.uv.workspace\n", /pyproject\.toml is not TOML that parses/],
+    [
+      "members that are not a list",
+      '[tool.uv.workspace]\nmembers = "packages/*"\n',
+      /`tool\.uv\.workspace\.members` is not a list of strings/,
+    ],
+    [
+      "a workspace that is not a table",
+      "[tool.uv]\nworkspace = 1\n",
+      /`tool\.uv\.workspace` is not a table/,
+    ],
+  ])("fails detection naming the file and the key for %s", async (_label, text, message) => {
+    await workspace.writeSource("pyproject.toml", text)
+
+    const error = await errorFrom(CoreError, () =>
+      detectManagers(workspace.root, { languages: [langPythonPlugin] }),
+    )
+
+    expect(error.code).toBe("workspace-detector-failed")
+    expect(error.message).toMatch(message)
+  })
+})

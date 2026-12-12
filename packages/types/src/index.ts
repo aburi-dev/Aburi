@@ -128,6 +128,7 @@ export type {
   LanguagePlugin,
   Logger,
   MergedDeclaration,
+  ModuleLayout,
   OpaqueAstNode,
   OwnerDecorator,
   OwnerSummary,

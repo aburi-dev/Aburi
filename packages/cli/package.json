@@ -75,6 +75,7 @@
     "@aburi/framework-next": "workspace:*",
     "@aburi/framework-react": "workspace:*",
     "@aburi/framework-trpc": "workspace:*",
+    "@aburi/lang-python": "workspace:*",
     "@aburi/lang-typescript": "workspace:*",
     "@aburi/schema": "workspace:*",
     "@aburi/test-harness": "workspace:*",

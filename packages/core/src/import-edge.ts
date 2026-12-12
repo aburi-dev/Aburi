@@ -22,8 +22,24 @@ export function splitAliasedImportName(raw: string): ImportBinding {
 /** Whether a static edge binds `local`: as a named or default import's name, or a whole module's. */
 export function importBindsLocal(edge: ImportEdge, local: string): boolean {
   if (edge.dynamic) return false
-  if (edge.symbols === "*") return edge.namespaceBinding === local
+  if (edge.symbols === "*") return edge.namespaceBinding?.split(".")[0] === local
   return edge.symbols.some((raw) => splitAliasedImportName(raw).local === local)
+}
+
+/**
+ * For a whole-module edge, the segments of a dotted path read past its binding, none for the
+ * binding itself; null where the path does not start with the binding. A binding of several
+ * segments, as Python's `import a.b` writes, is reached through the local its first one binds.
+ */
+export function pastNamespaceBinding(
+  edge: ImportEdge,
+  segments: readonly string[],
+): readonly string[] | null {
+  if (edge.symbols !== "*" || edge.namespaceBinding === undefined) return null
+  const bound = edge.namespaceBinding.split(".")
+  if (bound.length > segments.length) return null
+  if (bound.some((segment, index) => segments[index] !== segment)) return null
+  return segments.slice(bound.length)
 }
 
 export function reexportsAny(edge: ImportEdge): boolean {

@@ -5,14 +5,15 @@ import type {
   ImportedValue,
   ImportResolver,
   LanguagePlugin,
+  ModuleLayout,
   OpaqueAstNode,
   PackageReference,
   SourceFile,
   SymbolCandidate,
 } from "@aburi/types"
 import {
-  DEFAULT_EXTENSIONS,
   dirname,
+  ECMASCRIPT_MODULE_LAYOUT,
   isRelativeSpecifier,
   type MappedSpecifier,
   resolveRelativeSpecifier,
@@ -25,6 +26,7 @@ import {
   DEFAULT_EXPORT_NAME,
   decoratorReference,
   EXPORT_ASSIGNMENT_NAME,
+  pastNamespaceBinding,
   splitAliasedImportName,
 } from "../import-edge"
 import { compareCodeUnit } from "../order"
@@ -246,7 +248,10 @@ export class ImportOrigins {
       case "source":
         return (await this.#digestOf(fact.path)) === fact.digest
       case "probe":
-        return this.#probe(fact.from, fact.specifier) === fact.found
+        return (
+          this.#probe(fact.from, fact.specifier, fact.layout ?? ECMASCRIPT_MODULE_LAYOUT) ===
+          fact.found
+        )
       case "resolver": {
         const language = this.#languageNamed(fact.plugin)
         if (language === null) return false
@@ -719,7 +724,7 @@ export class ImportOrigins {
       if (target !== "outside" || isRelativeSpecifier(specifier)) return target
       const { paths, guessed } = await this.#packageMapping(fromFile, specifier)
       for (const path of [...paths, ...guessed]) {
-        const found = this.#probe("", path)
+        const found = this.#probe("", path, this.#input.router.layoutOf(fromFile))
         if (found !== null) return { file: found }
       }
       return target
@@ -789,7 +794,8 @@ export class ImportOrigins {
       const pkg = name === null ? null : this.#workspacePackages.get(name)
       if (pkg == null) return NO_PACKAGE_MAPPING
       const outputs = packageEntryPaths(pkg, specifier)
-      const built = outputs.filter((output) => this.#probe("", output) === null)
+      const layout = this.#input.router.layoutOf(fromFile)
+      const built = outputs.filter((output) => this.#probe("", output, layout) === null)
       const sources: string[] = []
       for (const output of built) sources.push(...(await this.#builtSourcesOf(language, output)))
       return {
@@ -845,11 +851,14 @@ export class ImportOrigins {
   }
 
   async #resolveTarget(fromFile: string, specifier: string): Promise<Target> {
-    if (isRelativeSpecifier(specifier)) return this.#fileOrOutside(dirname(fromFile), specifier)
+    const layout = this.#input.router.layoutOf(fromFile)
+    if (isRelativeSpecifier(specifier)) {
+      return this.#fileOrOutside(dirname(fromFile), specifier, layout)
+    }
     const paths = await this.#mappedPaths(fromFile, specifier)
     if (paths === "fault") return "fault"
     for (const path of paths) {
-      const found = this.#probe("", path)
+      const found = this.#probe("", path, layout)
       if (found !== null) return { file: found }
     }
     return "outside"
@@ -893,8 +902,8 @@ export class ImportOrigins {
     }
   }
 
-  #fileOrOutside(fromDirectory: string, specifier: string): Target {
-    const found = this.#probe(fromDirectory, specifier)
+  #fileOrOutside(fromDirectory: string, specifier: string, layout: ModuleLayout): Target {
+    const found = this.#probe(fromDirectory, specifier, layout)
     return found === null ? "outside" : { file: found }
   }
 
@@ -956,14 +965,20 @@ export class ImportOrigins {
     return "fault"
   }
 
-  #probe(fromDirectory: string, specifier: string): string | null {
+  #probe(fromDirectory: string, specifier: string, layout: ModuleLayout): string | null {
     const found = resolveRelativeSpecifier({
       fromDirectory,
       specifier,
-      extensions: DEFAULT_EXTENSIONS,
+      layout,
       knownFiles: this.#knownFiles,
     })
-    this.#learn({ kind: "probe", from: fromDirectory, specifier, found })
+    this.#learn({
+      kind: "probe",
+      from: fromDirectory,
+      specifier,
+      ...(layout === ECMASCRIPT_MODULE_LAYOUT ? {} : { layout }),
+      found,
+    })
     return found
   }
 
@@ -1004,13 +1019,15 @@ function decoratorBindings(
   }
   for (const candidate of candidates) {
     for (const decorator of candidate.decorators) {
-      const { head, member } = decoratorReference(decorator)
+      const { head } = decoratorReference(decorator)
+      // A decorator written as a bare name reads nothing off a module bound whole.
+      const path =
+        decorator.qualifier === undefined ? [] : [...decorator.qualifier.split("."), decorator.name]
       for (const edge of imports) {
         if (edge.dynamic) continue
         if (edge.symbols === "*") {
-          if (decorator.qualifier !== undefined && edge.namespaceBinding === head) {
-            want(edge, member)
-          }
+          const [read] = pastNamespaceBinding(edge, path) ?? []
+          if (read !== undefined) want(edge, read)
           continue
         }
         for (const raw of edge.symbols) {
@@ -1152,46 +1169,45 @@ class PackageOrigins {
 // The import that binds `local`, or for `<namespace>.<name>` the namespace import, as a hop. A
 // module bound whole is, by its name alone, the value its `export =` makes it.
 function importedAs(edges: readonly ImportEdge[], local: string): Hop | null {
-  const dot = local.indexOf(".")
-  const head = dot < 0 ? local : local.slice(0, dot)
-  const rest = dot < 0 ? null : local.slice(dot + 1)
-  let hop: Hop | null = null
-  for (const edge of edges) {
-    if (edge.dynamic) continue
-    if (edge.symbols === "*") {
-      if (edge.namespaceBinding !== head || rest?.includes(".") === true) continue
-      hop = { source: edge.source, imported: rest ?? EXPORT_ASSIGNMENT_NAME }
-      continue
-    }
-    if (rest !== null) continue
-    for (const raw of edge.symbols) {
-      const binding = splitAliasedImportName(raw)
-      if (binding.local === head) hop = { source: edge.source, imported: binding.imported }
-    }
-  }
-  return hop
+  const bound = importOfPath(edges, local.split("."))
+  if (bound === null) return null
+  const { edge, imported, past } = bound
+  if (imported !== NAMESPACE) return past.length === 0 ? { source: edge.source, imported } : null
+  const [member, ...more] = past
+  if (more.length > 0) return null
+  return { source: edge.source, imported: member ?? EXPORT_ASSIGNMENT_NAME }
 }
 
 // The import that binds a leading name, a namespace import's taking the whole module as `*`.
 function headImport(edges: readonly ImportEdge[], head: string): Hop | null {
-  const bound = importOfHead(edges, head)
+  const bound = importOfPath(edges, [head])
   return bound === null ? null : { source: bound.edge.source, imported: bound.imported }
 }
 
-function importOfHead(
-  edges: readonly ImportEdge[],
-  head: string,
-): { readonly edge: ImportEdge; readonly imported: string } | null {
-  let bound: { readonly edge: ImportEdge; readonly imported: string } | null = null
+interface BoundPath {
+  readonly edge: ImportEdge
+  /** The export the edge binds the path's head to, `*` for a module bound whole. */
+  readonly imported: string
+  /** The segments of the path read past what the edge binds. */
+  readonly past: readonly string[]
+}
+
+// Of the modules bound whole, the one whose binding takes the most of the path: `a.b` for
+// `a.b.c` where Python binds both `a` and `a.b`.
+function importOfPath(edges: readonly ImportEdge[], path: readonly string[]): BoundPath | null {
+  const [head, ...tail] = path
+  let bound: BoundPath | null = null
   for (const edge of edges) {
     if (edge.dynamic) continue
     if (edge.symbols === "*") {
-      if (edge.namespaceBinding === head) bound = { edge, imported: NAMESPACE }
+      const past = pastNamespaceBinding(edge, path)
+      if (past === null || (bound !== null && bound.past.length < past.length)) continue
+      bound = { edge, imported: NAMESPACE, past }
       continue
     }
     for (const raw of edge.symbols) {
       const binding = splitAliasedImportName(raw)
-      if (binding.local === head) bound = { edge, imported: binding.imported }
+      if (binding.local === head) bound = { edge, imported: binding.imported, past: tail }
     }
   }
   return bound
@@ -1203,9 +1219,9 @@ function exportReadBy(
   edges: readonly ImportEdge[],
   target: string,
 ): { readonly edge: ImportEdge; readonly imported: string } | null {
-  const [head = target, member, ...rest] = target.split(".")
-  const bound = importOfHead(edges, head)
+  const bound = importOfPath(edges, target.split("."))
   if (bound === null || bound.imported !== NAMESPACE) return bound
+  const [member, ...rest] = bound.past
   return member === undefined || rest.length === 0 ? null : { edge: bound.edge, imported: member }
 }
 
@@ -1214,9 +1230,9 @@ function exportNamedBy(
   edges: readonly ImportEdge[],
   written: string,
 ): { readonly edge: ImportEdge; readonly imported: string } | null {
-  const [head = written, member] = written.split(".")
-  const bound = importOfHead(edges, head)
+  const bound = importOfPath(edges, written.split("."))
   if (bound === null || bound.imported !== NAMESPACE) return bound
+  const [member] = bound.past
   return member === undefined ? null : { edge: bound.edge, imported: member }
 }
 
