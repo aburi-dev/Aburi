@@ -114,6 +114,16 @@ describe("the call a tagged template with type arguments makes", () => {
       [call("sql.mapWith", { dynamic: true }), call("sql")],
     ],
     [
+      "a chain an `await` waits on, which sets `inAwait` on the call that ends it",
+      "const n = await sql<number>`count(*)`.mapWith(Number)",
+      [call("sql.mapWith", { dynamic: true, inAwait: true }), call("sql")],
+    ],
+    [
+      "an `await` in parentheses, whose value a member is called on",
+      "const n = (await sql<number>`count(*)`).at(0)",
+      [call("<computed>.at", { dynamic: true }), call("sql", { inAwait: true })],
+    ],
+    [
       "a call in a substitution, after the tag",
       `return sql<number>\`select \${pick(id)}\``,
       [call("sql"), call("pick")],
@@ -139,7 +149,7 @@ describe("the call a tagged template with type arguments makes", () => {
 })
 
 describe("a tagged template reads the same with type arguments as without", () => {
-  const TYPE_ARGUMENTS = ["<Row[]>", "<number>"]
+  const TYPE_ARGUMENTS = ["<Row[]>", "<number>", "<A | B>", "<A, B>", "<Array<{ id: number }>>"]
 
   // Rule texts quote the source, which differs by the type arguments alone.
   const readingOf = async (source: string, typeArguments = "") => {
@@ -156,6 +166,7 @@ describe("a tagged template reads the same with type arguments as without", () =
           dynamic: c.dynamicReceiver === true,
           inAwait: c.inAwait,
           receiverCall: c.receiverCall?.target ?? null,
+          chainedCalls: c.chainedCalls ?? null,
           localHead: c.localHead === true,
           unboundHead: c.unboundHead === true,
         })),
@@ -178,6 +189,120 @@ describe("a tagged template reads the same with type arguments as without", () =
     [
       "the receiver of a call",
       (tag: string) => `export function f() {\n  return ${tag}.mapWith(Number)\n}\n`,
+    ],
+    [
+      "the receiver of a chain",
+      (tag: string) => `export function f() {\n  return ${tag}.mapWith(Number).as("n")\n}\n`,
+    ],
+    [
+      "the receiver of a call through a `!`",
+      (tag: string) => `export function f() {\n  return ${tag}!.mapWith(Number)\n}\n`,
+    ],
+    [
+      "the receiver of a chain with a `!` inside it",
+      (tag: string) => `export function f() {\n  return ${tag}.mapWith(Number)!.as("n")\n}\n`,
+    ],
+    [
+      "the receiver of a chain with a `!` inside it and after it",
+      (tag: string) => `export function f() {\n  return ${tag}.mapWith(Number)!.as("n")!\n}\n`,
+    ],
+    [
+      "asserted in parentheses, the receiver of a call",
+      (tag: string) => `export function f() {\n  return (${tag} as Q).mapWith(Number)\n}\n`,
+    ],
+    [
+      "in parentheses, the receiver of a call",
+      (tag: string) => `export function f() {\n  return ((${tag})).mapWith(Number)\n}\n`,
+    ],
+    [
+      "the right operand of `||` in parentheses, with a call made on what it gives",
+      (tag: string) => `export function f() {\n  return (x || ${tag}.y()).at(0)\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain",
+      (tag: string) => `export async function f() {\n  return await ${tag}.mapWith(Number)\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain a const holds",
+      (tag: string) =>
+        `export async function f() {\n  const n = await ${tag}.mapWith(Number).as("n")\n  return n\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain with a `!` inside it",
+      (tag: string) =>
+        `export async function f() {\n  return await ${tag}.mapWith(Number)!.as("n")\n}\n`,
+    ],
+    [
+      "awaited through a `!`, the receiver of a call",
+      (tag: string) => `export async function f() {\n  return await ${tag}!.mapWith(Number)\n}\n`,
+    ],
+    [
+      "awaited, the receiver of a chain asserted in parentheses",
+      (tag: string) =>
+        `export async function f() {\n  return await (${tag}.mapWith(Number) as Q).as("n")\n}\n`,
+    ],
+    [
+      "awaited in parentheses as the receiver of a call",
+      (tag: string) => `export async function f() {\n  return await (${tag}).mapWith(Number)\n}\n`,
+    ],
+    [
+      "awaited with a member read off it",
+      (tag: string) => `export async function f() {\n  return await ${tag}.rows\n}\n`,
+    ],
+    [
+      "awaited with a subscript read off it",
+      (tag: string) => `export async function f() {\n  return await ${tag}[0]\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain an exported const holds",
+      (tag: string) => `export const n = await ${tag}.mapWith(Number)\n`,
+    ],
+    [
+      "the receiver of an awaited chain the default export holds",
+      (tag: string) => `export default await ${tag}.mapWith(Number)\n`,
+    ],
+    [
+      "the receiver of an awaited chain at the top level",
+      (tag: string) => `await ${tag}.mapWith(Number)\n`,
+    ],
+    [
+      "awaited in parentheses, with a call made on what it gives back",
+      (tag: string) => `export async function f() {\n  return (await ${tag}).at(0)\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain in parentheses, with a call made on what it gives back",
+      (tag: string) =>
+        `export async function f() {\n  return (await ${tag}.mapWith(Number)).at(0)\n}\n`,
+    ],
+    [
+      "awaited with a member read off it, in parentheses",
+      (tag: string) => `export async function f() {\n  return (await ${tag}.rows).at(0)\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain ending in a `!`, in parentheses, with a call made on what it gives back",
+      (tag: string) =>
+        `export async function f() {\n  return (await ${tag}.mapWith(Number)!).at(0)\n}\n`,
+    ],
+    [
+      "the receiver of a chain in a concise arrow body",
+      (tag: string) => `export const f = (db: Db) => db.${tag}.mapWith(Number)\n`,
+    ],
+    [
+      "the receiver of a chain ending in a `!`, in a concise arrow body",
+      (tag: string) => `export const f = (db: Db) => db.${tag}.mapWith(Number)!\n`,
+    ],
+    [
+      "the receiver of an awaited chain in a concise arrow body",
+      (tag: string) => `export const f = async (db: Db) => await db.${tag}.mapWith(Number)\n`,
+    ],
+    [
+      "the receiver of a chain in a concise arrow a function returns",
+      (tag: string) => `export function f() {\n  return (db: Db) => db.${tag}.mapWith(Number)\n}\n`,
+    ],
+    [
+      "the receiver of an awaited chain in a concise arrow a function returns",
+      (tag: string) =>
+        `export function f() {\n  return async (db: Db) => await db.${tag}.mapWith(Number)\n}\n`,
     ],
     [
       "the value of a name a call is made on",

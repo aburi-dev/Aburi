@@ -13,7 +13,10 @@ export interface TypedTag {
   /** The `<` the type arguments open with. */
   readonly opening: Node
   readonly template: Node
-  /** Whether the call is awaited: the grammar puts an `await` written before the tag on the tag. */
+  /**
+   * Whether TypeScript awaits the call itself, not a member, subscript, call or `!` written on its
+   * result: the grammar binds an `await` written before the tag to the tag alone.
+   */
   readonly awaited: boolean
   /** The concise arrow the grammar ended before the template, whose body TypeScript runs it in. */
   readonly arrow: Node | null
@@ -53,13 +56,29 @@ type Span = readonly [from: number, to: number]
  */
 interface Readings {
   readonly byTemplate: ReadonlyMap<number, TypedTag>
+  /** By a typed tag's template's id, the chain written on the tag's result. */
+  readonly chains: ReadonlyMap<number, Chain>
   /** By the id of a call the grammar made of a typed tag's template, the typed tag. */
   readonly byCall: ReadonlyMap<number, TypedTag>
   readonly splitSpans: readonly Span[]
   /** By the id of each node of a chain the grammar built around a concise arrow, that arrow. */
   readonly arrowOnChain: ReadonlyMap<number, Node>
-  /** By a concise arrow's id, the top of the chain its body runs to. */
-  readonly chainTopOfArrow: ReadonlyMap<number, Node>
+  /** By a concise arrow's id, the chain its body runs to the end of. */
+  readonly chainOfArrow: ReadonlyMap<number, Chain>
+  /**
+   * The ids of the ends of the chains written on typed tags the grammar bound an `await` to: the
+   * last link or `!` of each, or the tag's result where nothing is written on it.
+   */
+  readonly awaitedChainTops: ReadonlySet<number>
+  /**
+   * By the id of a node that ends a chain written on a typed tag, the expression written before the
+   * tag that the grammar bound into it, which TypeScript applies to the whole chain.
+   */
+  readonly boundBefore: ReadonlyMap<number, Node>
+  /** By the id of a node the grammar split a typed tag's type arguments into, what it reads as. */
+  readonly readingOfSplit: ReadonlyMap<number, Node>
+  /** By the id of what a split reads as, the outermost split that reads as it. */
+  readonly splitOfReading: ReadonlyMap<number, Node>
 }
 
 const READINGS = new WeakMap<Tree, Readings>()
@@ -68,28 +87,52 @@ function readingsOf(tree: Tree): Readings {
   const cached = READINGS.get(tree)
   if (cached !== undefined) return cached
   const byTemplate = new Map<number, TypedTag>()
+  const chains = new Map<number, Chain>()
   const byCall = new Map<number, TypedTag>()
   const splitSpans: Span[] = []
   const arrowOnChain = new Map<number, Node>()
-  const chainTopOfArrow = new Map<number, Node>()
+  const chainOfArrow = new Map<number, Chain>()
+  const awaitedChainTops = new Set<number>()
+  const boundBefore = new Map<number, Node>()
+  const readingOfSplit = new Map<number, Node>()
+  const splitOfReading = new Map<number, Node>()
   for (const template of tree.rootNode.descendantsOfType("template_string")) {
-    const typed = template === null ? null : readTypedTag(template)
-    if (typed === null) continue
+    const reading = template === null ? null : readTypedTag(template)
+    if (reading === null) continue
+    const { typed, chain } = reading
+    for (const { split, reading } of chain.splits) {
+      readingOfSplit.set(split.id, reading)
+      splitOfReading.set(reading.id, split)
+    }
+    if (tagAwait(typed) !== null) awaitedChainTops.add(chain.end.id)
+    const around = boundBeforeTag(typed)
+    if (around !== null) boundBefore.set(chain.end.id, around)
     byTemplate.set(template.id, typed)
+    chains.set(template.id, chain)
     const call = template.parent
     if (call !== null && calleeCalledWith(call, template) !== null) byCall.set(call.id, typed)
     if (typed.opening.parent?.type !== "type_arguments") {
       splitSpans.push([typed.opening.startIndex, typed.template.startIndex])
     }
     if (typed.arrow === null) continue
-    const top = typedTagChainTop(typed)
-    chainTopOfArrow.set(typed.arrow.id, top)
+    chainOfArrow.set(typed.arrow.id, chain)
     for (let node = template.parent; node !== null; node = node.parent) {
       arrowOnChain.set(node.id, typed.arrow)
-      if (node.id === top.id) break
+      if (node.id === chain.end.id) break
     }
   }
-  const readings = { byTemplate, byCall, splitSpans, arrowOnChain, chainTopOfArrow }
+  const readings = {
+    byTemplate,
+    chains,
+    byCall,
+    splitSpans,
+    arrowOnChain,
+    chainOfArrow,
+    awaitedChainTops,
+    boundBefore,
+    readingOfSplit,
+    splitOfReading,
+  }
   READINGS.set(tree, readings)
   return readings
 }
@@ -103,7 +146,44 @@ export function typedTagCalledBy(call: Node): TypedTag | null {
   return readingsOf(call.tree).byCall.get(call.id) ?? null
 }
 
-function readTypedTag(template: Node): TypedTag | null {
+/**
+ * Whether TypeScript awaits `node`, the end of the chain written on a typed tag's result or that
+ * result itself, where the grammar bound the `await` written before the tag to the tag alone.
+ */
+export function isAwaitedTypedTagChain(node: Node): boolean {
+  return readingsOf(node.tree).awaitedChainTops.has(node.id)
+}
+
+/**
+ * The `await` or operator written before a typed tag that the grammar bound into the instantiation
+ * it completed with a `!`, where `node` ends the chain on the tag's result: TypeScript applies it to
+ * the whole chain, so `node` spans it.
+ */
+export function boundBeforeTypedTagChain(node: Node): Node | null {
+  return readingsOf(node.tree).boundBefore.get(node.id) ?? null
+}
+
+/** Whether TypeScript reads `node`, the end of a chain on a typed tag, inside what precedes the tag. */
+export function endsTypedTagChainInside(node: Node): boolean {
+  const readings = readingsOf(node.tree)
+  return readings.awaitedChainTops.has(node.id) || readings.boundBefore.has(node.id)
+}
+
+/**
+ * What TypeScript reads `node` as, where `node` is part of the grouping the grammar split a typed
+ * tag's type arguments into: the chain on the tag's result as far as `node` holds it, or the `as` or
+ * `satisfies` the grammar bound inside it.
+ */
+export function typedTagSplitReading(node: Node): Node | null {
+  return readingsOf(node.tree).readingOfSplit.get(node.id) ?? null
+}
+
+/** The outermost node of the grouping split from a typed tag's type arguments that reads as `node`. */
+export function typedTagSplitAround(node: Node): Node | null {
+  return readingsOf(node.tree).splitOfReading.get(node.id) ?? null
+}
+
+function readTypedTag(template: Node): { typed: TypedTag; chain: Chain } | null {
   if (JAVASCRIPT_TREES.has(template.tree)) return null
   const opening = typeArgumentsOpening(template)
   const tag = opening === null ? null : tagBefore(opening)
@@ -112,21 +192,75 @@ function readTypedTag(template: Node): TypedTag | null {
   const callee = call === null ? null : calleeCalledWith(call, template)
   const arrow = callee?.type === "arrow_function" ? callee : null
   const typed = { tag, opening, template, awaited: false, arrow }
+  const chain = chainOf(typed)
   const awaitsCall = callee !== null && arrow === null && call?.parent?.type === "await_expression"
-  return { ...typed, awaited: tagAwait(typed) !== null || awaitsCall }
+  // An `await` the grammar bound to the tag waits on the chain written on the tag's result, if any.
+  const awaitsTag = tagAwait(typed) !== null && chain.end.equals(typedTagResult(typed))
+  return { typed: { ...typed, awaited: awaitsTag || awaitsCall }, chain }
 }
 
-/** The last node of the chain written on the typed tag's result, or what stands for the call. */
-export function typedTagChainTop(typed: TypedTag): Node {
-  const { template } = typed
-  const call = template.parent
-  let node = call !== null && calleeCalledWith(call, template) !== null ? call : template
-  for (let parent = node.parent; parent !== null; node = parent, parent = parent.parent) {
-    const field = CHAIN_FIELDS.get(parent.type)
-    if (field === undefined || parent.childForFieldName(field)?.equals(node) !== true) break
-  }
-  return node
+function chainFor(typed: TypedTag): Chain {
+  return readingsOf(typed.template.tree).chains.get(typed.template.id) ?? chainOf(typed)
 }
+
+/**
+ * The node that stands for the typed tag's result: the call the grammar made of its template, or
+ * the template.
+ */
+export function typedTagResult({ template }: TypedTag): Node {
+  const call = template.parent
+  return call !== null && calleeCalledWith(call, template) !== null ? call : template
+}
+
+/**
+ * The chain TypeScript reads written on a typed tag's result: its members, subscripts and calls and
+ * the `!`s between and after them, seen through the grouping the grammar split the tag's type
+ * arguments into, which only ever holds the chain as far as it has gone.
+ */
+interface Chain {
+  /** The last member, subscript or call, or the result where none is written on it. */
+  readonly lastLink: Node
+  /** The last `!` written after `lastLink`, or `lastLink`. */
+  readonly end: Node
+  readonly splits: readonly Split[]
+}
+
+interface Split {
+  readonly split: Node
+  readonly reading: Node
+}
+
+function chainOf(typed: TypedTag): Chain {
+  const start = (tagAwait(typed) ?? typed.tag).startIndex
+  const splits: Split[] = []
+  let lastLink = typedTagResult(typed)
+  let end = lastLink
+  // A `,` binds looser than `as` and `satisfies`, so the grammar puts one written after the template
+  // inside the sequence it split `<A, B>` into, where it asserts the call and ends the chain.
+  let assertion: Node | null = null
+  for (let node = end, parent = node.parent; parent !== null; node = parent, parent = node.parent) {
+    if (
+      assertion === null &&
+      ASSERTIONS.has(parent.type) &&
+      firstWrittenChild(parent)?.equals(node)
+    ) {
+      assertion = parent
+    } else if (chainedFrom(parent)?.equals(node) !== true) {
+      break
+    } else if (SPLITTING_TYPES.has(parent.type)) {
+      if (parent.startIndex < start) break
+      splits.push({ split: parent, reading: assertion ?? end })
+    } else if (assertion !== null) {
+      break
+    } else {
+      end = parent
+      if (parent.type !== "non_null_expression") lastLink = parent
+    }
+  }
+  return { lastLink, end, splits }
+}
+
+const ASSERTIONS: ReadonlySet<string> = new Set(["as_expression", "satisfies_expression"])
 
 /**
  * The node standing for the call TypeScript reads `value` as: a call, the template of a typed tag
@@ -134,9 +268,9 @@ export function typedTagChainTop(typed: TypedTag): Node {
  */
 export function callOf(value: Node): Node | null {
   if (arrowReadingOf(value) !== null) return null
-  const typed = typedTagBelow(lastOfSplit(value))
+  const typed = typedTagBelow(value)
   if (typed === null) return value.type === "call_expression" ? value : null
-  return spans(value, typed) && tagAwait(typed) === null ? chainCall(typed) : null
+  return spans(value, typed) && tagAwait(typed) === null ? lastCall(typed) : null
 }
 
 /** The call an `await` waits on, as `callOf` reads it. */
@@ -145,13 +279,26 @@ export function awaitedCallOf(value: Node): Node | null {
     const operand = firstWrittenChild(value)
     return operand === null ? null : callOf(unwrapValue(operand))
   }
-  const typed = typedTagBelow(lastOfSplit(value))
-  return typed !== null && spans(value, typed) && tagAwait(typed) !== null ? chainCall(typed) : null
+  const typed = typedTagBelow(value)
+  return typed !== null && spans(value, typed) && tagAwait(typed) !== null ? lastCall(typed) : null
 }
 
-function chainCall(typed: TypedTag): Node | null {
-  const top = typedTagChainTop(typed)
-  return top.type === "call_expression" || top.type === "template_string" ? top : null
+function lastCall(typed: TypedTag): Node | null {
+  const { lastLink } = chainFor(typed)
+  return lastLink.type === "call_expression" || lastLink.type === "template_string"
+    ? lastLink
+    : null
+}
+
+// The expression inside the instantiation the grammar completed with a `!`, other than the tag.
+function boundBeforeTag(typed: TypedTag): Node | null {
+  const call = typed.template.parent
+  const callee = call === null ? null : calleeCalledWith(call, typed.template)
+  if (callee?.type !== "non_null_expression" || callee.lastChild?.isMissing !== true) return null
+  const written = firstWrittenChild(callee)
+  if (written?.type !== "instantiation_expression") return written
+  const expression = firstWrittenChild(written)
+  return expression === null || expression.equals(typed.tag) ? null : expression
 }
 
 // The grammar binds an `await` written before the tag to the tag alone.
@@ -165,43 +312,44 @@ function tagAwait({ tag }: TypedTag): Node | null {
 // Where the grammar bound an operator into the tag (`a + sql<T>\`…\``), no node is the call.
 function spans(node: Node, typed: TypedTag): boolean {
   const start = tagAwait(typed) ?? typed.tag
-  const top = typedTagChainTop(typed)
-  return node.startIndex === start.startIndex && node.endIndex === top.endIndex
-}
-
-// The right operand the grammar read a typed tag's template into, through a union or a sequence.
-function lastOfSplit(node: Node): Node {
-  let last = node
-  while (SPLITTING_TYPES.has(last.type)) {
-    const next = lastWrittenChild(last)
-    if (next === null) return last
-    last = next
-  }
-  return last
+  return node.startIndex === start.startIndex && node.endIndex === chainFor(typed).lastLink.endIndex
 }
 
 function typedTagBelow(node: Node): TypedTag | null {
-  for (let at: Node | null = node; at !== null; ) {
+  for (let at: Node | null = node; at !== null; at = chainedFrom(at)) {
     if (at.type === "template_string") return typedTagOf(at)
     const typed = typedTagCalledBy(at)
     if (typed !== null) return typed
-    const field = CHAIN_FIELDS.get(at.type)
-    at = field === undefined ? null : at.childForFieldName(field)
   }
   return null
+}
+
+// The node a chain on a typed tag's result goes on from to `node`: the object of a member or a
+// subscript, the callee of a call, what a written `!` asserts, or the right operand the grammar read
+// the template into when it split the type arguments, through a union or a sequence.
+function chainedFrom(node: Node): Node | null {
+  if (SPLITTING_TYPES.has(node.type)) return lastWrittenChild(node)
+  if (node.type === "non_null_expression") {
+    return node.lastChild?.isMissing === true ? null : firstWrittenChild(node)
+  }
+  const field = CHAIN_FIELDS.get(node.type)
+  return field === undefined ? null : node.childForFieldName(field)
 }
 
 /** The concise arrow `node` is, where the grammar ended its body before a typed tag's template. */
 export function arrowReadingOf(node: Node): Node | null {
   const readings = readingsOf(node.tree)
   const arrow = readings.arrowOnChain.get(node.id)
-  if (arrow === undefined) return null
-  return readings.chainTopOfArrow.get(arrow.id)?.id === node.id ? arrow : null
+  const chain = arrow === undefined ? undefined : readings.chainOfArrow.get(arrow.id)
+  // The `!`s that end the body are the arrow's, so the arrow is also what they assert.
+  return chain !== undefined && (chain.end.equals(node) || chain.lastLink.equals(node))
+    ? (arrow ?? null)
+    : null
 }
 
 /** The node that spans an arrow's body, through a typed tag's template the grammar left outside. */
 export function arrowBodyTop(arrow: Node): Node | null {
-  return readingsOf(arrow.tree).chainTopOfArrow.get(arrow.id) ?? null
+  return readingsOf(arrow.tree).chainOfArrow.get(arrow.id)?.end ?? null
 }
 
 /**
