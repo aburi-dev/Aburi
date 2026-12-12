@@ -339,13 +339,13 @@ label too.
 The `pluginOptions` line follows them, one per key that names no loaded plugin or the plugin of a
 `frameworkHints` entry ([config.md](./config.md) §5.4), for the same reason: the IR records the
 plugins that loaded but not the options the config gave. Of the `⚠` lines a scan reports it is
-the only one that never carries a scan's label, and a command says it once however many scans it
-runs. The `frameworks` line keeps its label, and under `aburi diff` is said by each scan, because
+the only one that carries no scan's label while the scans read one config, and a command says it
+once however many such scans it runs. The `frameworks` line keeps its label, and under `aburi diff` is said by each scan, because
 the value it names lands in that scan's IR (`components[].frameworks` carries it as written), so
 each copy describes something its side's artifact holds. A `pluginOptions` key reaches no
-artifact at all, and `aburi diff`'s two scans read the same config and load the same plugins
-(§6.4 step 3, §6.4.1.5), so a label would pin it on one side and a second copy would say nothing
-new. The scans of one command share the set of lines already said, which `runScan` takes as
+artifact at all, and by default `aburi diff`'s two scans read the same config and load the same
+plugins (§6.4 step 3, §6.4.1.5), so a label would pin it on one side and a second copy would say
+nothing new. The scans of one command share the set of lines already said, which `runScan` takes as
 `incidents.said`. Under `--base-config`, when the two configs differ, each scan's line is its own
 config's: it is said by that scan, labelled like the rest of its lines.
 
@@ -749,9 +749,9 @@ With refs (every git command these steps run gets the caller's environment as §
 3. Run `aburi scan` on the base and store the IR temporarily
    - **Config used**: apply the **head-side `aburi.json`** to the base scan as well (the base is interpreted through the head's view; a stale config remaining in the base is ignored). It is the config discovery finds from the working directory, or the one `--config` names, so a head checked out apart (§6.3) is scanned with the working tree's config too, not with the one its revision holds
    - Rationale: using the config as of the base ref would make "config change = the entire IR changes", breaking the diff. Fixing the view to the head automatically resolves config differences
-   - `--base-config <path>` gives the base scan a config of its own, for the question the head's view cannot answer: what a branch changed, its `aburi.json` edits included. A path names a config file. `base` names the base revision's copy of the file the head reads, at the same place in the repository: the head's discovered `aburi.json`, or the file `--config` names. It is refused (exit 2), before any worktree is made, when the head reads no config file, when that file is outside the repository, and when the base revision holds no file there; a config file that does not load is refused as `--config`'s is. One the base revision holds that does not load fails the base scan, said as the revision's (`base ref "main" (<sha>): … main:aburi.json …`)
+   - `--base-config <path>` gives the base scan a config of its own, for the question the head's view cannot answer: what a branch changed, its `aburi.json` edits included. A path names a config file. `base` names the base revision's copy of the file the head reads, at the same place in the repository: the head's discovered `aburi.json`, or the file `--config` names. It is refused (exit 2), before the temporary directory or any worktree is made, when the head reads no config file, when that file is outside the repository, and when the base revision holds no file there, or holds a directory, a submodule or a symbolic link (which a checkout writes as a link the scan would follow, or as a file holding its target); a git that cannot list or read the base revision is exit 1 with git's message. The base revision's copy is read as a checkout writes it (git's eol and smudge filters applied) and parsed then, so one that does not parse or is invalid is refused too, as the revision's (`base ref "main" (<sha>): Failed to load Aburi config: Config at main:aburi.json …`); a config file that does not load is refused as `--config`'s is. When the two configs differ, the head's plugins are loaded before the temporary directory is made, so a head that cannot load its own (a head with no config file, which loads no language plugin, among them) fails before either scan as `aburi scan` would. A base scan failure after that is the revision's (§6.6)
    - Only the config is the base's. Its plugin refs still resolve as the head's do (§6.4.1.5): a relative one against the head's workspace root, a package from the head's `node_modules`. So a branch that lists another plugin is scanned with that plugin missing from, or added to, the base, but a branch that edits a plugin's code is not seen as one
-   - The two configs are compared as read, not as written: a copy apart from the head's only in comments, layout or line endings is the same config, and the run is one with no `--base-config`. Otherwise each scan says its own `pluginOptions` line, labelled by side (§5.6), `diff.json` records each side's config as `base.config` and `head.config` (`main:aburi.json` for the base revision's copy, a path from the working directory otherwise; [`diff-algorithm.md`](./diff-algorithm.md) §7.1), and `diff.md` says under the Summary that the two sides were scanned with different configs ([`markdown-projection.md`](./markdown-projection.md) §6.1)
+   - The two configs are compared as read, not as written: a copy apart from the head's only in comments, layout, key order, line endings or a byte-order mark is the same config, and the run is one with no `--base-config`. Otherwise each scan says its own `pluginOptions` line, labelled by side (§5.6), `diff.json` records each side's config as `base.config` and `head.config` (`main:aburi.json` for the base revision's copy, a path from the working directory otherwise; [`diff-algorithm.md`](./diff-algorithm.md) §7.1), and `diff.md` says under the Summary that the two sides were scanned with different configs ([`markdown-projection.md`](./markdown-projection.md) §6.1)
    - A Symbol whose change comes from the config — a file the base's `ignore` left out read as added, a `frameworkHints` rule the branch added read as an API change — is reported as the change it is, in the section its delta puts it in. Telling it from a change in the code would take a third scan, of the base with the head's config, and a diff of that against each side; the note under the Summary is what says to read the report with the config's diff beside it
 4. Run `aburi scan` on the head: the original cwd when the head is the working tree, and otherwise the head's worktree (step 2)
    - Steps 3 and 4 run at the same time unless `--no-parallel-scans` or a single CPU says otherwise (§14.1), and what the run says, writes and exits is what it would have been with the two one after the other, save for a failure of the base scan's thread itself
@@ -793,7 +793,7 @@ When scanning a revision it checked out for `aburi diff <base>..<head>` — the 
 - **Known limitation**: when the base ref's sources cannot be extracted with the head's plugins (e.g. the base uses syntax from an older framework version and the head's framework plugin only supports the newer one), parsing/extraction may fail
   - This is a consequence of the "IR generator is pinned to the head environment" design
   - A file the head's language plugin refuses to parse is withdrawn with a `warn:` line and leaves the exit code alone; one whose extraction throws is withdrawn as `extraction-failed`, which makes the base scan exit `3` and so gates the diff (§5.4, §6.5)
-- The base ref's own plugin code — the versions its lockfile installed — is not something a ref diff can load: its worktree has no dependencies, and installing them is the cost this section avoids. The comparison it asks for is two IR files: scan a checkout of the base with its dependencies installed (`aburi scan`, its own config and plugins), and `aburi diff --base <that IR> --head <this one>`. `aburi diff` warns of every plugin the two IRs record at different versions (§6.4, file mode). `--base-config` (§6.4 step 3) changes which plugins the base scan lists, not their code
+- The base ref's own plugin code — the versions its lockfile installed — is not something a ref diff can load: its worktree has no dependencies, and installing them is the cost this section avoids. The comparison it asks for is two IR files: scan a checkout of the base with its dependencies installed (`aburi scan`, its own config and plugins), and `aburi diff --base <that IR> --head <this one>`. `aburi diff` warns of every plugin the two IRs record at different versions (§6.6). `--base-config` (§6.4 step 3) changes which plugins the base scan lists, not their code
 
 #### 6.4.2 GitHub Actions Guidance
 
@@ -917,10 +917,13 @@ case, that git does not read as a branch or tag. A failure of the base's thread 
 scan (§14.1) is said the same way. An error from a scan on the main thread keeps its class and
 fields for a `runDiff` caller; one from the base's thread is rebuilt from what the thread sent.
 
-Both scans read the working tree's config and load the plugins it lists from the working tree (§6.4
-step 3), so when a revision's scan fails the run loads them once more, on the main thread. A failure
-that repeats there is no revision's: it is said as `aburi scan` says it, with no side's label, as the
-working tree's own scan says its errors, its paths still there.
+Both scans load the plugins their config lists from the working tree, and by default both read the
+working tree's config (§6.4 step 3), so when a revision's scan fails the run loads them once more,
+on the main thread. A failure that repeats there is no revision's: it is said as `aburi scan` says
+it, with no side's label, as the working tree's own scan says its errors, its paths still there.
+Under `--base-config base` the base scan reads the base revision's own copy, and the run has loaded
+the head's plugins before either scan began (§6.4 step 3), so a base scan failure is the revision's
+whatever failed: a plugin only its config lists, as much as a file of its tree.
 
 A file lost on **both** sides therefore produces each scan's account of it and then the diff's:
 each scan saying what it failed to read, and the diff saying the comparison never happened. That
@@ -962,8 +965,10 @@ differ, the line adds that every Symbol parsed by that plugin can read as a synt
 under the other grammar, naming each such plugin once, since the syntax fingerprint is computed over
 the grammar's tree ([`fingerprint.md`](./fingerprint.md) §5.6). A plugin recorded as a language on
 one side only is named among the differences but not in that sentence. It is a warning, not a
-gate, and `diff.json` holds nothing of it. Ref
-mode never says it: both scans load the head's plugins (§6.4 step 3). A `frameworkHints` entry
+gate, and `diff.json` holds nothing of it. Ref mode says it only under `--base-config`, when the two
+configs list different plugins: both scans load their plugins from the working tree (§6.4 step 3),
+so only the lists can differ, and the line ends `List the same plugins in both configs, or diff
+without --base-config, which scans both with the head's config.` in place of file mode's remedy. A `frameworkHints` entry
 records its `hint-<name>` plugin at version `0.0.0` whatever its rules say, so the line names an
 entry added or removed but not one whose rules were edited.
 
@@ -1675,7 +1680,7 @@ Passing `--cwd` (planned, §3) will change the cwd and therefore the search orig
 
 `aburi diff` in ref mode runs this list **once**, against the invoking cwd, before it
 materialises either worktree — and hands the single answer (an absolute path, or "nothing
-found") to both scans. Re-running it from inside the worktree would resolve steps
+found") to both scans, or to the head's alone under `--base-config` (§6.4 step 3). Re-running it from inside the worktree would resolve steps
 1-5 against the base revision instead of the head — a relative `ABURI_CONFIG` relocates
 exactly like a relative `--config`, since both arrive as the same value — and would turn a
 head-side step 6 into a step 3-5 hit whenever the base ref still carries a config the head
@@ -1687,7 +1692,7 @@ A config found anywhere but at the workspace root is named in the scan's inciden
 shared across repositories or one named by `--config ../shared.json` is. Both go on: `Paths inside
 it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the
 config's own directory, and the scan covers the whole workspace.` Neither is said for a config the
-caller pinned, as `aburi diff <base>..<head>` pins one for both its scans.
+caller pinned, as `aburi diff <base>..<head>` pins one for each of its scans.
 
 ## 14. Concurrency
 
@@ -1988,7 +1993,7 @@ a command's option, not a global one (§3).
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
-| CL104 | `aburi diff main..HEAD` over a base whose `aburi.json` ignores `src/b.ts` and a working tree whose config does not, with `--base-config base`; the same over `custom.json` named by `--config`; with `--base-config configs/base.json` holding the base's config, and holding it with a `pluginOptions` key no plugin takes; with `--base-config base` where the base's copy differs from the head's only in a comment and line endings; with `--base-config base` where the base holds no copy of `--config`'s file, where that file is outside the repository, and where the base's copy does not load; with `--base-config` a file that does not parse; `aburi diff --base <ir> --head <ir> --base-config base` | `beta` added, `diff.json`'s `base.config` `main:aburi.json` and `head.config` `aburi.json`, and the configs' note under the Summary; the same with `main:custom.json` and `custom.json`; `beta` added with `configs/base.json`, and the key's line said once, labelled `base ref "main"`; no change, no `config` on either side and no note; exit 2 before any worktree is made, naming `custom.json` and the base; exit 2 before any worktree is made, naming the repository; exit 2 labelled `base ref "main" (<sha>)`, naming `main:aburi.json`; exit 2 before any worktree is made, naming the file; exit 2 naming `--base-config` |
+| CL104 | `aburi diff main..HEAD` over a base whose `aburi.json` ignores `src/b.ts` and a working tree whose config does not, with `--base-config base`, from the command line under `--parallel-scans` and `--no-parallel-scans`; the same over `custom.json` and over `configs/aburi.json` named by `--config`; with `--base-config configs/base.json` holding the base's config, and holding it with a `pluginOptions` key no plugin takes, in the base's config alone and in both; with `--base-config configs/base.json` listing an effects plugin the head's does not; with `--base-config base` where the base's copy differs from the head's only in a byte-order mark, a comment, key order and line endings; with `--base-config base` where the base holds no copy of `--config`'s file, holds a directory there, holds a symbolic link there, where that file is outside the repository, where the head reads no config file, where the base's copy does not parse or is invalid, where both configs list a plugin the working tree cannot load, and where git cannot list the base revision; with `--base-config base` where only the base's copy lists a plugin the working tree cannot load; with `--base-config` a file that does not parse, and a file under a head that reads no config file; `aburi diff --base <ir> --head <ir> --base-config base` | `beta` added, `diff.json`'s `base.config` `main:aburi.json` and `head.config` `aburi.json`, and the configs' note under the Summary, exit 3 from the command line in either mode; the same with `main:custom.json` and `custom.json`, and `main:configs/aburi.json` and `configs/aburi.json`; `beta` added with `configs/base.json`, and the key's line labelled `base ref "main"`, then labelled by each side; the plugin-set warning naming the plugin only in base and ending `List the same plugins in both configs, or diff without --base-config, which scans both with the head's config.`; no change, no `config` on either side and no note; each refused before the temporary directory or any worktree is made: exit 2 naming the path and what the base holds there, exit 2 naming the repository, exit 2 naming the head's missing config, exit 2 labelled `base ref "main" (<sha>)` naming `main:aburi.json`, the plugin's failure unlabelled as `aburi scan` says it, exit 1 with git's message; the plugin's failure labelled `base ref "main" (<sha>)`; refused before any worktree, naming the file, and naming the missing language plugin; exit 2 naming `--base-config` |
 
 ## 18. Design Decisions
 

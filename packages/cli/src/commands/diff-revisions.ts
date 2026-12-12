@@ -8,7 +8,7 @@ import { parseConfig } from "@aburi/config"
 import type { ScanProgress } from "@aburi/core"
 import type { GitRenameMap } from "@aburi/diff"
 import type { IR } from "@aburi/types"
-import { loadPinnedConfig, type PinnedConfig } from "../config-load"
+import { classifyConfigError, loadPinnedConfig, type PinnedConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault } from "../errors"
 import { listIndex } from "../git/index-listing"
@@ -69,7 +69,7 @@ export interface RevisionScanContext {
 }
 
 /** The `--base-config` value that names the base revision's copy of the head's config. */
-export const BASE_REVISION_CONFIG = "base"
+const BASE_REVISION_CONFIG = "base"
 
 /** A side's revision, checked out in a worktree of its own at `dir`. */
 interface Checkout {
@@ -93,19 +93,6 @@ export async function scanRevisions(
   const headIsWorkingTree = commits.head === (await checkedOutCommit(git, cwd))
   const pinnedConfig = await context.pinConfigOnce()
   const headWorkspaceRoot = await resolveWorkspaceRoot(cwd)
-  // Read before either worktree exists, as every other check is, unless the head has an index
-  // only once it is checked out.
-  const workingTreeListing = headIsWorkingTree ? await listHead(git, headWorkspaceRoot, warn) : null
-  const tempParent = await mkdtemp(resolve(tmpdir(), "aburi-worktree-"))
-  // Each side's checkout under a level of its own, so the leaf is free to be any name the workspace has.
-  const checkoutOf = (side: DiffSide, ref: string): Checkout => ({
-    dir: resolve(tempParent, side, checkoutLeaf(headWorkspaceRoot)),
-    ref,
-  })
-  const checkouts: Record<DiffSide, Checkout | null> = {
-    base: checkoutOf("base", spec.base),
-    head: headIsWorkingTree ? null : checkoutOf("head", spec.head),
-  }
   const labels: Record<DiffSide, string> = {
     base: labelFor("base", spec.base),
     head: labelFor("head", headIsWorkingTree ? null : spec.head),
@@ -121,10 +108,29 @@ export async function scanRevisions(
     headWorkspaceRoot,
     ref: spec.base,
     commit: commits.base,
-    checkout: checkoutOf("base", spec.base).dir,
+    said: `${labels.base}${shownCommits.base === null ? "" : ` (${shownCommits.base})`}`,
   })
-  const pinnedFor = (side: DiffSide): PinnedConfig =>
-    side === "base" ? baseConfig.pinned : pinnedConfig
+  // A base scan under a config of its own could read the whole revision before a head that cannot
+  // load its plugins fails, where under one config both fail before reading a file.
+  if (baseConfig.shown !== null) await loadScanSetup(pinnedConfig, {}, headWorkspaceRoot)
+  // Read before either worktree exists, as every other check is, unless the head has an index
+  // only once it is checked out.
+  const workingTreeListing = headIsWorkingTree ? await listHead(git, headWorkspaceRoot, warn) : null
+  const tempParent = await mkdtemp(resolve(tmpdir(), "aburi-worktree-"))
+  // Each side's checkout under a level of its own, so the leaf is free to be any name the workspace has.
+  const checkoutOf = (side: DiffSide, ref: string): Checkout => ({
+    dir: resolve(tempParent, side, checkoutLeaf(headWorkspaceRoot)),
+    ref,
+  })
+  const checkouts: Record<DiffSide, Checkout | null> = {
+    base: checkoutOf("base", spec.base),
+    head: headIsWorkingTree ? null : checkoutOf("head", spec.head),
+  }
+  const basePinned: PinnedConfig =
+    baseConfig.inRevision === null
+      ? baseConfig.pinned
+      : { kind: "file", path: resolve(checkoutOf("base", spec.base).dir, baseConfig.inRevision) }
+  const pinnedFor = (side: DiffSide): PinnedConfig => (side === "base" ? basePinned : pinnedConfig)
   const planned = SIDES.flatMap((side) => checkouts[side] ?? [])
   const added: string[] = []
 
@@ -158,9 +164,11 @@ export async function scanRevisions(
       return sayPlainFileLinks(side, await readIR(report.irPath))
     }
   // A scan loads its plugins from the working tree, so a failure that loading them here repeats is
-  // no revision's, and is said as `aburi scan` says it. A config the base revision holds is its own.
+  // no revision's, and is said as `aburi scan` says it. The working tree loaded the head's plugins
+  // before either scan began, so one that a config the base revision holds alone fails to load is
+  // that revision's.
   const failsWithoutRevision = async (side: DiffSide): Promise<boolean> => {
-    if (side === "base" && baseConfig.ownedByRevision) return false
+    if (side === "base" && baseConfig.inRevision !== null) return false
     try {
       await loadScanSetup(pinnedFor(side), {}, headWorkspaceRoot)
       return false
@@ -265,8 +273,11 @@ export async function scanRevisions(
 /** The config the base scan reads, and how the report names each side's when they differ. */
 interface BaseConfig {
   readonly pinned: PinnedConfig
-  /** Whether it is the base revision's own copy, so that a failure to load it is the revision's. */
-  readonly ownedByRevision: boolean
+  /**
+   * The workspace-relative path of the base revision's own copy, which the base scan reads from its
+   * checkout in place of `pinned`; `null` for a config read from the working tree.
+   */
+  readonly inRevision: string | null
   readonly shown: Partial<Record<DiffSide, string>> | null
 }
 
@@ -279,15 +290,16 @@ async function baseConfigFor(
     readonly headWorkspaceRoot: string
     readonly ref: string
     readonly commit: string
-    /** Where the base revision will be checked out. */
-    readonly checkout: string
+    /** The base revision as its scan's failures name it: `base ref "main" (abc1234)`. */
+    readonly said: string
   },
 ): Promise<BaseConfig> {
   const { git, cwd, head } = context
-  const shared: BaseConfig = { pinned: head, ownedByRevision: false, shown: null }
+  const shared: BaseConfig = { pinned: head, inRevision: null, shown: null }
   if (requested === undefined) return shared
   const headPath = head.kind === "file" ? head.path : null
-  // Compared as read, so that two copies apart only in comments, layout or line endings are one.
+  // Compared as read, so that two copies apart only in comments, layout, key order, line endings or
+  // a byte-order mark are one.
   const headConfig = (await loadPinnedConfig(head)).config
   const shownHead = headPath === null ? {} : { head: shownPath(cwd, headPath) }
   if (requested === BASE_REVISION_CONFIG) {
@@ -297,44 +309,33 @@ async function baseConfigFor(
         "input-error",
       )
     }
-    const inRepository = relative(context.headWorkspaceRoot, headPath)
-    if (inRepository === ".." || inRepository.startsWith(`..${sep}`) || isAbsolute(inRepository)) {
+    const inRevision = relative(context.headWorkspaceRoot, headPath)
+    if (inRevision === ".." || inRevision.startsWith(`..${sep}`) || isAbsolute(inRevision)) {
       throw new CliError(
         `--base-config base reads the base revision's copy of ${headPath}, which is outside the repository at ${context.headWorkspaceRoot}: name a config file instead.`,
         "input-error",
       )
     }
-    const spelled = inRepository.split(sep).join("/")
-    const baseText = await revisionFile(git, cwd, context.commit, spelled)
-    if (baseText === null) {
-      throw new CliError(
-        `The base revision ${context.ref} holds no ${spelled}, so --base-config base has no config to read: name a config file instead.`,
-        "input-error",
-      )
+    const spelled = inRevision.split(sep).join("/")
+    const source = `${context.ref}:${spelled}`
+    const text = await revisionConfigText(git, cwd, context.commit, spelled, context.ref)
+    let baseConfig: unknown
+    try {
+      baseConfig = parseConfig(text, source)
+    } catch (error) {
+      const refused = classifyConfigError(error)
+      throw new CliError(`${context.said}: ${refused.message}`, refused.code, { cause: error })
     }
-    if (isDeepStrictEqual(parsedOrNull(baseText, spelled), headConfig)) return shared
-    return {
-      pinned: { kind: "file", path: resolve(context.checkout, inRepository) },
-      ownedByRevision: true,
-      shown: { base: `${context.ref}:${spelled}`, ...shownHead },
-    }
+    if (isDeepStrictEqual(baseConfig, headConfig)) return shared
+    return { pinned: head, inRevision, shown: { base: source, ...shownHead } }
   }
   const pinned: PinnedConfig = { kind: "file", path: resolve(cwd, requested) }
   // Refused here as `--config` would refuse it, before any worktree is made.
   if (isDeepStrictEqual((await loadPinnedConfig(pinned)).config, headConfig)) return shared
   return {
     pinned,
-    ownedByRevision: false,
+    inRevision: null,
     shown: { base: shownPath(cwd, pinned.path), ...shownHead },
-  }
-}
-
-/** The config `text` holds; `null` for one that does not load, which its scan then reports. */
-function parsedOrNull(text: string, source: string): unknown {
-  try {
-    return parseConfig(text, source)
-  } catch {
-    return null
   }
 }
 
@@ -344,22 +345,48 @@ function shownPath(cwd: string, path: string): string {
   return (isAbsolute(fromCwd) ? path : fromCwd).split(sep).join("/")
 }
 
-/** The text of `path` at `commit`; `null` when the commit holds no file there. */
-async function revisionFile(
+/**
+ * The text a checkout of `commit` writes at `path`, a file the base revision holds as one. Anything
+ * else there is refused by what it is, and a git that will not answer with what it said.
+ */
+async function revisionConfigText(
   git: GitRunner,
   cwd: string,
   commit: string,
   path: string,
-): Promise<string | null> {
-  let type: string
+  ref: string,
+): Promise<string> {
+  const refused = (held: string) =>
+    new CliError(
+      `The base revision ${ref} holds ${held}, so --base-config base has no config to read: name a config file instead.`,
+      "input-error",
+    )
+  const unanswered = (step: string, error: unknown) =>
+    new CliError(
+      `git could not ${step} ${path} in the base revision ${ref}: ${errorMessage(error).trim()}`,
+      "runtime-error",
+      { cause: error },
+    )
+  let listing: string
   try {
-    type = (await git.run(["cat-file", "-t", `${commit}:${path}`], { cwd })).stdout.trim()
-  } catch {
-    return null
+    listing = (await git.run(["ls-tree", "-z", "--full-tree", commit, "--", path], { cwd })).stdout
+  } catch (error) {
+    throw unanswered("list", error)
   }
-  if (type !== "blob") return null
-  const { stdout } = await git.run(["cat-file", "blob", `${commit}:${path}`], { cwd })
-  return stdout
+  const entry = listing
+    .split("\0")
+    .map((line) => /^(\d+) (\w+) \w+\t(.*)$/s.exec(line))
+    .find((match) => match?.[3] === path)
+  if (entry === undefined || entry === null) throw refused(`no ${path}`)
+  const [, mode, type] = entry
+  if (mode === "120000") throw refused(`${path} as a symbolic link, which it does not follow`)
+  if (type === "tree") throw refused(`${path} as a directory`)
+  if (type === "commit") throw refused(`${path} as a submodule`)
+  try {
+    return (await git.run(["cat-file", "--filters", `${commit}:${path}`], { cwd })).stdout
+  } catch (error) {
+    throw unanswered("read", error)
+  }
 }
 
 /** The commit the working tree at `cwd` stands for, when it has one. */

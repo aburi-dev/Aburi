@@ -80,8 +80,9 @@ Paths you give to `--config` resolve against the working directory. Paths
 same directory. `aburi scan` warns you when the two differ.
 
 `aburi diff` in ref mode settles *which config file to read* once, before it
-checks the base revision out, and scans **both** revisions with it. The workspace
-root stays per-scan. See [`aburi diff`](#aburi-diff) below.
+checks the base revision out, and by default scans **both** revisions with it;
+`--base-config` gives the base scan one of its own. The workspace root stays
+per-scan. See [`aburi diff`](#aburi-diff) below.
 
 ---
 
@@ -213,7 +214,8 @@ labels each one's `⚠` lines: the base by its ref, and the head as `head (worki
 or by its ref when Aburi checked it out apart (see [`aburi diff`](#aburi-diff)).
 A `pluginOptions` key that names no loaded plugin, or the plugin of a
 `frameworkHints` entry, is about the config both scans read, so `aburi diff`
-says it once, with no label.
+says it once, with no label, unless `--base-config` gave the two scans different
+configs: then each scan's line carries its label.
 
 ---
 
@@ -237,11 +239,12 @@ head is checked out into a temporary worktree of its own, so
 `v1.3.0` checked out: then the head is your working tree, uncommitted changes
 included. A ref that names no commit, such as `HEAD^{tree}`, exits `2`.
 
-Both scans read your working tree's config — the one discovery finds from your
-working directory, or the one `--config` names there — even when the head is
-checked out apart. The base revision's own
-`aburi.json` is ignored, even when the base ref carries a different one, and a
-head with no config at all exits `2` without scanning either. Otherwise editing
+By default both scans read your working tree's config — the one discovery finds
+from your working directory, or the one `--config` names there — even when the
+head is checked out apart. The base revision's own
+`aburi.json` is ignored unless `--base-config base` asks for it, even when the base
+ref carries a different one, and a head with no config at all exits `2` without
+scanning either, with or without `--base-config`. Otherwise editing
 `ignore` would count as a change to every Symbol the setting covers, and
 `aburi diff HEAD~1..HEAD --fail-on added` would fail a pull request that
 touched no source.
@@ -255,11 +258,15 @@ aburi diff main..HEAD --base-config base
 ```
 
 The base scan then reads `main:aburi.json`. When the two configs differ (as
-read: comments and layout do not count), `diff.json` names each side's config
-under `base.config` and `head.config`, `diff.md` says so under its Summary, and
-a change the config made, such as a file the base's `ignore` left out showing up
-as added, is listed like any other. The plugins it lists still load from your
-working tree. `base` exits `2` when the base revision has no copy of the file.
+read: comments, layout, key order, line endings and a byte-order mark do not
+count), `diff.json` names each side's config under `base.config` and
+`head.config`, `diff.md` says so under its Summary, and a change the config made,
+such as a file the base's `ignore` left out showing up as added, is listed like
+any other. The plugins it lists still load from your working tree, and when the
+two configs list different ones, a warning names each difference. `base` exits
+`2`, before either side is checked out, when the base revision has no file at
+that path (or holds a directory, a submodule or a symbolic link there) and when
+its copy does not parse or is invalid.
 
 The paths *inside* that config still resolve per scan: `ignore` and
 `components[].roots` are matched against each revision's own workspace root, so

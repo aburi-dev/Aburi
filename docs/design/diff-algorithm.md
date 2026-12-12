@@ -1238,8 +1238,9 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
 `base.config` and `head.config` name the config each side was scanned with, and are written only
 when the two differ, which `aburi diff --base-config` can make them ([`cli-spec.md`](./cli-spec.md)
 §6.4 step 3): `<ref>:<path>` for a revision's own copy, as `git show` spells it, and otherwise the
-file's path from the working directory. A side scanned with no config file has none while the other
-has one. Absent from both, the two sides read one config, or the IRs came from files and the diff
+file's path from the working directory. The schema lets a side scanned with no config file go
+unnamed beside one that has a name, but `aburi diff` never writes that: a head with no config file
+loads no language plugin and is refused before either scan. Absent from both, the two sides read one config, or the IRs came from files and the diff
 cannot say. The matcher reads neither: it compares what the scans wrote, whichever config wrote it.
 
 ### 7.2 Markdown projection (`.aburi/diff.md`)

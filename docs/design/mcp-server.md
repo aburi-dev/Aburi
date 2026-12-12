@@ -112,7 +112,7 @@ during a long session among them. The cache goes with the server's directory.
 | `workspace` | `scan`? | A `scan`, when no `scan` is named | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | Likewise | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
 | `explain` | `target`, `scan`? | Likewise, then `aburi explain <target> --ir <that scan's IR>` | The run's stdout: the Symbol's, or the file's, Markdown, or the candidates an ambiguous `target` matches |
-| `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
+| `diff` | `refspec`, or `base` and `head`; `baseConfig`?, `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
 
 - `scan` names a scan an earlier call made, `scan-1` and so on in the order they were made, so
   that several questions are asked of one scan. Without it, `workspace`, `component` and `explain`
@@ -125,6 +125,10 @@ during a long session among them. The cache goes with the server's directory.
   and `head: "scan-2"` is what changed between two scans of the tree, committed or not. A scan's
   files are kept in a directory named after its id, so the report's title, which names the two IR
   files, and the run's arguments show the ids the call passed.
+- `baseConfig` is `--base-config` ([`cli-spec.md`](./cli-spec.md) §6.2): with a `refspec`, `base`
+  scans the base with its own copy of the config the head reads, or a path names a config file.
+  The diff then names each side's config. With `base` and `head` the run refuses it, as
+  `aburi diff` refuses the flag for IR files.
 - `failOn` is a list of `--fail-on` values ([`cli-spec.md`](./cli-spec.md) §6.7), `failOnScope` is
   `--fail-on-scope` (`all`, `non-test`, `exported` or `non-test,exported`), and `maxBytes` is `--max-bytes`, capping `diff.md`. The uncapped
   `diff.full.md` a capped report points to is not returned, since the server removes the run's
@@ -192,6 +196,7 @@ naming that Symbol alone.
 | MC26 | `scan`, then the server's `cache/` removed, then `scan` twice, under `ABURI_LOG_LEVEL=debug` | The second scan extracts every file, and the third takes every file from the cache the second made again; nothing is reported |
 | MC27 | Two `scan`s where the link to the server's cache cannot be made, under `ABURI_LOG_LEVEL=debug` | Each run keeps a cache in its own directory, so the second extracts every file again; the server reports the first link it could not make on its stderr, once |
 | MC28 | A `scan` that fails before its run starts (the workspace's `@aburi/cli` has a `package.json` that does not parse), then `scan` once that `@aburi/cli` is removed | The server's directory holds nothing but the cache after the first; the second is `scan-1` |
+| MC31 | `diff` of `HEAD..HEAD` with `baseConfig: "base"` and `format: "json"`, where the committed config ignores a package the working tree's does not | The run is given `--base-config base`; the answer names `HEAD:aburi.json` and `aburi.json` under `base.config` and `head.config`, and counts the package's Symbols as added |
 
 ## 5. Design Decisions
 

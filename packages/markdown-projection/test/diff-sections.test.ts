@@ -408,6 +408,26 @@ describe("projectDiff — Summary lines", () => {
     expect(md.includes("different configs")).toBe(note.length > 0)
   })
 
+  it("puts the configs' note ahead of the filter's", () => {
+    const md = projectDiff(
+      makeDiff({
+        base: { ref: "main", irSchema: "aburi.ir.v1.json", config: "main:aburi.json" },
+        head: { ref: "HEAD", irSchema: "aburi.ir.v1.json", config: "aburi.json" },
+        symbols: [
+          { status: "added", symbol: namedSymbol("added") },
+          { status: "removed", symbol: namedSymbol("removed") },
+        ],
+      }),
+      { statuses: ["added"] },
+    )
+
+    const notes = md.split("\n").filter((line) => line.startsWith("> ℹ"))
+    expect(notes).toEqual([
+      expect.stringContaining("**The two sides were scanned with different configs**"),
+      "> ℹ **Only `added` changes are listed.** 1 other Symbol change is left out of this report; the Summary counts it.",
+    ])
+  })
+
   it("qualifies both with the unknown count, so the counts beside it are not read as complete", () => {
     const diff = makeDiff({ summary: { ...summary, unknown: 4 } })
     expect(projectDiffSummaryLine(diff)).toBe("+5 -3 ~12 ↔2 ⤴1 · ?4 unknown")

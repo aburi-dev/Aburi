@@ -39,8 +39,8 @@ export function reportScanIncidents(
   warn: WarnFn,
   label: string | null,
   /**
-   * A set: the pluginOptions lines already said by the command's scans that read this same config,
-   * each said once and unlabelled. "labelled": this scan read a config of its own.
+   * A set: the pluginOptions lines already said by the command's scans, which read one config, so
+   * each is said once and unlabelled. "labelled": the command's scans read different configs.
    */
   pluginOptions: Set<string> | "labelled" = new Set(),
 ): void {
