@@ -208,6 +208,11 @@ export {
 export type { UnreadLanguage } from "./scan/unread-languages"
 export { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./scan/vocab"
 export {
+  type WorkspaceFilter,
+  type WorkspaceFilterOptions,
+  workspaceFilter,
+} from "./scan/workspace-filter"
+export {
   type DecodedLiteral,
   decodeEscapeSequence,
   decodeStringLiteral,

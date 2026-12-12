@@ -5,6 +5,7 @@ import { dirname, extname, isAbsolute, join, relative, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { compareCodeUnit, errorCode } from "@aburi/core"
 import { moduleResolve } from "import-meta-resolve"
+import { CliError } from "./errors"
 import { readGeneratorInfo } from "./generator-info"
 import { importConditions, installedPackage } from "./plugin-loader"
 
@@ -27,6 +28,33 @@ export function codeIdentity(pluginModules: Iterable<string>): Promise<string> {
     void identity.catch(() => identities.delete(key))
   }
   return identity
+}
+
+/**
+ * Whether the code {@link codeIdentity} named for these modules in this process reads otherwise on
+ * disk now. The first ask names it, so the answer is `false`.
+ */
+export async function codeChangedSinceLoaded(pluginModules: Iterable<string>): Promise<boolean> {
+  const modules = [...pluginModules]
+  const loaded = identities.get(JSON.stringify(modules))
+  if (loaded === undefined) {
+    await codeIdentity(modules)
+    return false
+  }
+  const [then, now] = await Promise.all([loaded, identify(modules)])
+  return then !== now
+}
+
+export class CodeChangedError extends CliError {
+  constructor() {
+    super(
+      "The code that extracts the files changed since aburi watch loaded it: a plugin, or Aburi " +
+        "itself, was edited, rebuilt or reinstalled, and a running process cannot load it again. " +
+        "Start aburi watch again to scan with it.",
+      "runtime-error",
+    )
+    this.name = "CodeChangedError"
+  }
 }
 
 async function identify(pluginModules: readonly string[]): Promise<string> {
