@@ -153,6 +153,29 @@ describe("a manifest whose shape register cannot read", () => {
     )
   })
 
+  it.each([
+    ["workspaceDetectors", "string", "cargo", "an array"],
+    ["workspaceDetectors[0]", "string", ["cargo"], "an object"],
+    ["workspaceDetectors[0].tool", "undefined", [{ markers: ["Cargo.toml"] }], "a string"],
+    [
+      "workspaceDetectors[0].markers",
+      "string",
+      [{ tool: "cargo", markers: "Cargo.toml" }],
+      "an array",
+    ],
+    [
+      "workspaceDetectors[0].markers[1]",
+      "null",
+      [{ tool: "cargo", markers: ["Cargo.toml", null] }],
+      "a string",
+    ],
+  ] as const)("refuses provides.%s that is a %s", async (at, got, workspaceDetectors, expected) => {
+    const m = langManifest({ name: "lang-demo" })
+    const err = await refusal({ ...m, provides: { ...m.provides, workspaceDetectors } })
+    expect(err).toMatchObject({ code: "manifest-invalid", plugins: ["lang-demo"] })
+    expect(err.message).toBe(`Plugin "lang-demo" provides.${at} must be ${expected} (got ${got}).`)
+  })
+
   it.each(["toString", "constructor", "__proto__"])(
     "refuses type %s rather than reading Object.prototype",
     async (type) => {

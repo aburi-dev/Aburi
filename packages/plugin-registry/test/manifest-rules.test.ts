@@ -361,6 +361,100 @@ describe("a manifest's frameworkDetection", () => {
   })
 })
 
+describe("a manifest's workspaceDetectors", () => {
+  const cargo = (markers: string[] = ["Cargo.toml"], tool = "cargo") => ({
+    workspaceDetectors: [{ tool, markers }],
+  })
+  const badMarker = (marker: string) =>
+    `Plugin "lang-foo" declares marker "${marker}" for workspace tool "cargo": a marker is a ` +
+    `file name in the workspace root, once each, with no "/", "\\" or glob metacharacter, and ` +
+    `not "." or "..".`
+
+  it("registers a lang plugin detecting two tools", () => {
+    const m = langManifest({
+      provides: {
+        workspaceDetectors: [
+          { tool: "cargo", markers: ["Cargo.toml"] },
+          { tool: "go-work", markers: ["go.work", "go.mod"] },
+        ],
+      },
+    })
+    const reg = new VocabRegistry()
+    reg.register(m)
+    expect(reg.listPlugins()).toEqual([m])
+  })
+
+  it.each<[string, PluginManifest, string, string, string | undefined]>([
+    [
+      "from a framework plugin",
+      frameworkManifest({ provides: cargo() }),
+      "namespace-type-mismatch",
+      'Plugin "framework-foo" (type framework) declares workspaceDetectors but only lang-type ' +
+        "plugins read a language's workspace manifests.",
+      undefined,
+    ],
+    [
+      "from an effects plugin",
+      effectsManifest({ provides: cargo() }),
+      "namespace-type-mismatch",
+      'Plugin "effects-foo" (type effects) declares workspaceDetectors but only lang-type ' +
+        "plugins read a language's workspace manifests.",
+      undefined,
+    ],
+    [
+      "naming a tool outside the id grammar",
+      langManifest({ provides: cargo(["Cargo.toml"], "Cargo") }),
+      "manifest-invalid",
+      'Plugin "lang-foo" declares workspace tool "Cargo", which is not ^[a-z][a-z0-9-]*$.',
+      "Cargo",
+    ],
+    [
+      "naming one tool twice",
+      langManifest({
+        provides: {
+          workspaceDetectors: [
+            { tool: "cargo", markers: ["Cargo.toml"] },
+            { tool: "cargo", markers: ["Cargo.lock"] },
+          ],
+        },
+      }),
+      "duplicate-id",
+      'Workspace tool "cargo" is declared twice by plugin "lang-foo".',
+      "cargo",
+    ],
+    [
+      "with no markers",
+      langManifest({ provides: cargo([]) }),
+      "manifest-invalid",
+      'Plugin "lang-foo" declares workspace tool "cargo" with no markers, so it would never be ' +
+        "asked.",
+      "cargo",
+    ],
+    ...["crates/Cargo.toml", "crates\\Cargo.toml", "*.toml", "Cargo.{toml,lock}", ".", ".."].map(
+      (marker): [string, PluginManifest, string, string, string] => [
+        `with the marker ${JSON.stringify(marker)}`,
+        langManifest({ provides: cargo([marker]) }),
+        "manifest-invalid",
+        badMarker(marker),
+        marker,
+      ],
+    ),
+    [
+      "naming one marker twice",
+      langManifest({ provides: cargo(["Cargo.toml", "Cargo.lock", "Cargo.toml"]) }),
+      "manifest-invalid",
+      badMarker("Cargo.toml"),
+      "Cargo.toml",
+    ],
+  ])("refuses one %s, registering nothing", async (_, manifest, code, message, value) => {
+    const reg = new VocabRegistry()
+    const err = await errorFrom(RegistryError, () => reg.register(manifest))
+    expect(err).toMatchObject({ code, plugins: [manifest.name], value })
+    expect(err.message).toBe(message)
+    expect(reg.listPlugins()).toEqual([])
+  })
+})
+
 describe("one manifest declaring prefixes that nest", () => {
   it.each([
     ["the shorter first", ["fp:pipe", "fp:pipe:async"], "fp:pipe:async", "fp:pipe"],

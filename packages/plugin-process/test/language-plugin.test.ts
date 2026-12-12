@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url"
-import { makeLanguageId, makeSymbolId, serializeCanonical } from "@aburi/core"
+import { detectManagers, makeLanguageId, makeSymbolId, serializeCanonical } from "@aburi/core"
 import { scanWith } from "@aburi/test-harness"
 import { NO_LANGUAGE_CAPABILITIES, useScratchWorkspace } from "@aburi/test-support"
 import {
+  type DetectedWorkspace,
   type LanguagePlugin,
   type ParseResult,
   PLUGIN_SCHEMA_URL,
@@ -27,9 +28,17 @@ interface ToyTree {
   functions: ToyFunction[]
 }
 
-/** A language plugin whose parser is another process, as one for Python or Go would be. */
-function toyLanguage(): { plugin: LanguagePlugin<ToyTree, ToyFunction>; trees: ToyTree[] } {
+/**
+ * A language plugin whose parser is another process, as one for Python or Go would be. `detectors`
+ * holds the process each workspace detection asked.
+ */
+function toyLanguage(): {
+  plugin: LanguagePlugin<ToyTree, ToyFunction>
+  trees: ToyTree[]
+  detectors: number[]
+} {
   const trees: ToyTree[] = []
+  const detectors: number[] = []
   let parser: PluginProcess | null = null
   const plugin: LanguagePlugin<ToyTree, ToyFunction> = {
     manifest: {
@@ -46,10 +55,28 @@ function toyLanguage(): { plugin: LanguagePlugin<ToyTree, ToyFunction>; trees: T
         extKindPrefixes: [],
         derivedByPrefixes: [],
         frameworks: [],
+        workspaceDetectors: [{ tool: "toy", markers: ["toy.workspace"] }],
       },
     },
     fileExtensions: [".toy"],
     capabilities: NO_LANGUAGE_CAPABILITIES,
+    async detectWorkspaces(ctx) {
+      const detector = createPluginProcess({
+        command: process.execPath,
+        args: [TOY_PARSER],
+        cwd: ctx.workspaceRoot,
+      })
+      try {
+        const { pid, workspaces } = (await detector.request("detectWorkspaces", ctx)) as {
+          pid: number
+          workspaces: DetectedWorkspace[]
+        }
+        detectors.push(pid)
+        return workspaces
+      } finally {
+        await detector.close()
+      }
+    },
     async init(ctx) {
       parser = createPluginProcess({
         command: process.execPath,
@@ -101,7 +128,7 @@ function toyLanguage(): { plugin: LanguagePlugin<ToyTree, ToyFunction>; trees: T
     }),
     normalizeAst: (symbol) => symbol.fullNode.text,
   }
-  return { plugin, trees }
+  return { plugin, trees, detectors }
 }
 
 const workspace = useScratchWorkspace("plugin-process-language")
@@ -148,5 +175,30 @@ describe("a language plugin whose parser is another process", () => {
       },
     ])
     expect(toy.trees[1]?.pid).not.toBe(toy.trees[0]?.pid)
+  })
+})
+
+describe("a language plugin whose workspace detector asks a process of its own", () => {
+  it("answers with what the process read, the process ended by the time detection returns", async () => {
+    await workspace.writeSource("toy.workspace", "member libs/core\nmember apps/web\n")
+    const toy = toyLanguage()
+
+    const { managers, workspaces } = await detectManagers(workspace.root, {
+      languages: [toy.plugin],
+    })
+
+    expect(managers).toEqual([{ tool: "toy", roots: ["apps/web", "libs/core"] }])
+    expect(workspaces.map((candidate) => candidate.relativeRoot)).toEqual(["apps/web", "libs/core"])
+    expect(toy.detectors).toHaveLength(1)
+    expect(toy.detectors.map(isRunning)).toEqual([false])
+  })
+
+  it("starts no process for a workspace root without its marker", async () => {
+    await workspace.writeSource("a.toy", "def create\n")
+    const toy = toyLanguage()
+
+    const { managers } = await detectManagers(workspace.root, { languages: [toy.plugin] })
+
+    expect([managers, toy.detectors]).toEqual([[], []])
   })
 })

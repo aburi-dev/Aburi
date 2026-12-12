@@ -246,7 +246,7 @@ Opaque per-plugin configuration. No plugin that ships with Aburi reads options, 
 ## 6. `components`
 
 Overrides the logical component boundaries of a monorepo.
-When not specified explicitly, the core Component autodetect infers them from `pnpm-workspace.yaml`, `package.json` `workspaces` and nx's `project.json` files, with `turbo.json` as a hint ([`component-detect.md`](./component-detect.md) §3; the Go, Rust and Python detectors are planned).
+When not specified explicitly, the core Component autodetect infers them from `pnpm-workspace.yaml`, `package.json` `workspaces` and nx's `project.json` files, with `turbo.json` as a hint ([`component-detect.md`](./component-detect.md) §3), and from the workspaces each loaded language plugin's detectors find, such as a Cargo or uv workspace (component-detect.md §6).
 
 ```jsonc
 {

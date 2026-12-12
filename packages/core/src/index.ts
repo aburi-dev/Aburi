@@ -17,6 +17,7 @@ export { type SerializeOptions, serializeCanonical, writeCanonical } from "./can
 export { describeCodePoints, stripUtf8Bom } from "./codepoints"
 export { countBy, groupBy } from "./collections"
 export {
+  CORE_DETECTION_VOCAB,
   type DetectComponentsOptions,
   type DetectComponentsResult,
   detectComponents,
@@ -239,6 +240,7 @@ export {
 } from "./syntax-node"
 export { computeWeaklyConnectedComponents } from "./wcc"
 export {
+  CORE_WORKSPACE_TOOLS,
   type DetectManagersOptions,
   type DetectManagersResult,
   detectJsPackageManagerTool,
@@ -246,6 +248,7 @@ export {
   type UnnameableRoot,
   type UnresolvedDeclaration,
   type WorkspaceCandidate,
+  type WorkspaceDetectingPlugin,
 } from "./workspace"
 export {
   type DetectWorkspaceRootOptions,

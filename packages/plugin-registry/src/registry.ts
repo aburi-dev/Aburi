@@ -10,7 +10,12 @@ import type {
 import { HINT_NAMESPACE, isUnderPrefix } from "./constants"
 import { type RegistryErrorCode, raise } from "./errors"
 import { validateManifestRules } from "./manifest-rules"
-import { assertProvidesShape, ownExitCalls, ownFrameworkDetection } from "./provides-shape"
+import {
+  assertProvidesShape,
+  ownExitCalls,
+  ownFrameworkDetection,
+  ownWorkspaceDetectors,
+} from "./provides-shape"
 import { stableStringify } from "./stable-stringify"
 
 interface Owned {
@@ -122,10 +127,13 @@ export interface VocabRegistryOptions {
    * a plugin that detects one of its dependencies as another framework is refused.
    */
   readonly coreFrameworkDetection?: ReadonlyMap<string, string>
+  /** The workspace tools Component detection records itself, which no plugin may declare. */
+  readonly coreWorkspaceTools?: ReadonlySet<string>
 }
 
 export class VocabRegistry implements VocabRegistryContract {
   readonly #coreFrameworkDetection: ReadonlyMap<string, string>
+  readonly #coreWorkspaceTools: ReadonlySet<string>
   readonly #pluginsByName = new Map<string, PluginManifest>()
   readonly #pluginsStable = new Map<string, string>()
   readonly #effects = new Map<string, OwnedEffect>()
@@ -138,10 +146,12 @@ export class VocabRegistry implements VocabRegistryContract {
   // Two plugins may both declare that an export never returns: neither owns the module.
   readonly #exitCalls = new Map<string, Set<string>>()
   readonly #frameworkDetection = new Map<string, FrameworkDetectionVocab>()
+  readonly #workspaceTools = new Map<string, PluginManifest>()
   readonly #hints = new Set<string>()
 
   constructor(options: VocabRegistryOptions = {}) {
     this.#coreFrameworkDetection = options.coreFrameworkDetection ?? new Map()
+    this.#coreWorkspaceTools = options.coreWorkspaceTools ?? new Set()
   }
 
   register(manifest: PluginManifest): void {
@@ -204,6 +214,9 @@ export class VocabRegistry implements VocabRegistryContract {
     for (const { dependency, framework } of ownFrameworkDetection(manifest.provides)) {
       this.#frameworkDetection.set(dependency, { dependency, framework, owner: manifest })
     }
+    for (const { tool } of ownWorkspaceDetectors(manifest.provides)) {
+      this.#workspaceTools.set(tool, manifest)
+    }
     if (manifest.languageId !== undefined) this.#languages.set(manifest.languageId, manifest)
   }
 
@@ -251,6 +264,7 @@ export class VocabRegistry implements VocabRegistryContract {
       }
     }
     this.#refuseTakenDetection(m)
+    this.#refuseTakenWorkspaceTools(m)
     refuseTakenPrefixes(
       DERIVED_BY,
       m,
@@ -289,6 +303,29 @@ export class VocabRegistry implements VocabRegistryContract {
           "detection-conflict",
           [taken.owner.name, m.name],
           dependency,
+        )
+      }
+    }
+  }
+
+  #refuseTakenWorkspaceTools(m: PluginManifest): void {
+    for (const { tool } of ownWorkspaceDetectors(m.provides)) {
+      if (this.#coreWorkspaceTools.has(tool)) {
+        raise(
+          `Workspace tool "${tool}" is detected by Aburi's own detectors, so plugin "${m.name}" ` +
+            `cannot declare it.`,
+          "duplicate-id",
+          [m.name],
+          tool,
+        )
+      }
+      const owner = this.#workspaceTools.get(tool)
+      if (owner !== undefined) {
+        raise(
+          `Workspace tool "${tool}" is already declared by plugin "${owner.name}".`,
+          "duplicate-id",
+          [owner.name, m.name],
+          tool,
         )
       }
     }

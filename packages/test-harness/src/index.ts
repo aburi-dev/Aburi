@@ -1,6 +1,6 @@
 import {
   CLASSIFY_TIMEOUT_MAX_MS,
-  CORE_FRAMEWORK_DETECTION,
+  CORE_DETECTION_VOCAB,
   type ScanInput,
   type ScanResult,
   scan,
@@ -49,7 +49,7 @@ export async function scanWith(
   const frameworks = lineup.frameworks ?? []
   const effects = lineup.effects ?? []
 
-  const registry = new VocabRegistry({ coreFrameworkDetection: CORE_FRAMEWORK_DETECTION })
+  const registry = new VocabRegistry(CORE_DETECTION_VOCAB)
   for (const plugin of [...languages, ...frameworks, ...effects]) registry.register(plugin.manifest)
 
   return scan({
@@ -110,7 +110,7 @@ export async function extractFile<TTree, TNode>(
   const file = { path: toDocumentPath(path), content }
   const { tree, imports } = await language.parseFile(file)
   if (tree === null) throw new Error(`${language.manifest.name} could not parse ${path}`)
-  const registry = new VocabRegistry({ coreFrameworkDetection: CORE_FRAMEWORK_DETECTION })
+  const registry = new VocabRegistry(CORE_DETECTION_VOCAB)
   registry.register(language.manifest)
   const ctx: FrameworkClassifyContext = {
     file,

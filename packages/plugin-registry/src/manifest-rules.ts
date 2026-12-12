@@ -13,7 +13,7 @@ import {
   TYPE_NAMESPACE_RULES,
 } from "./constants"
 import { type RegistryErrorCode, raise } from "./errors"
-import { ownFrameworkDetection } from "./provides-shape"
+import { ownFrameworkDetection, ownWorkspaceDetectors } from "./provides-shape"
 
 /**
  * The rules a manifest meets or breaks on its own, whatever else is registered. `granted` is a
@@ -27,6 +27,7 @@ export function validateManifestRules(m: PluginManifest, granted: string | null)
   validateGrammarRevision(m)
   validateOwnDuplicates(m)
   validateFrameworkDetection(m)
+  validateWorkspaceDetectors(m)
 }
 
 function validateReserved(m: PluginManifest, granted: string | null): void {
@@ -276,5 +277,64 @@ function validateFrameworkDetection(m: PluginManifest): void {
       )
     }
     seen.add(dependency)
+  }
+}
+
+const WORKSPACE_TOOL = /^[a-z][a-z0-9-]*$/
+// A name in the workspace root: no path, no glob, and neither of the names a directory has for itself.
+const WORKSPACE_MARKER = /^(?!\.{1,2}$)[^/\\*?[\]{}]+$/
+
+function validateWorkspaceDetectors(m: PluginManifest): void {
+  const detectors = ownWorkspaceDetectors(m.provides)
+  if (detectors.length === 0) return
+  if (m.type !== "lang") {
+    raise(
+      `Plugin "${m.name}" (type ${m.type}) declares workspaceDetectors but only lang-type ` +
+        `plugins read a language's workspace manifests.`,
+      "namespace-type-mismatch",
+      [m.name],
+    )
+  }
+  const seen = new Set<string>()
+  for (const { tool, markers } of detectors) {
+    if (!WORKSPACE_TOOL.test(tool)) {
+      raise(
+        `Plugin "${m.name}" declares workspace tool "${tool}", which is not ${WORKSPACE_TOOL.source}.`,
+        "manifest-invalid",
+        [m.name],
+        tool,
+      )
+    }
+    if (seen.has(tool)) {
+      raise(
+        `Workspace tool "${tool}" is declared twice by plugin "${m.name}".`,
+        "duplicate-id",
+        [m.name],
+        tool,
+      )
+    }
+    seen.add(tool)
+    if (markers.length === 0) {
+      raise(
+        `Plugin "${m.name}" declares workspace tool "${tool}" with no markers, so it would never be asked.`,
+        "manifest-invalid",
+        [m.name],
+        tool,
+      )
+    }
+    const named = new Set<string>()
+    for (const marker of markers) {
+      if (!WORKSPACE_MARKER.test(marker) || named.has(marker)) {
+        raise(
+          `Plugin "${m.name}" declares marker "${marker}" for workspace tool "${tool}": a marker ` +
+            `is a file name in the workspace root, once each, with no "/", "\\" or glob ` +
+            `metacharacter, and not "." or "..".`,
+          "manifest-invalid",
+          [m.name],
+          marker,
+        )
+      }
+      named.add(marker)
+    }
   }
 }

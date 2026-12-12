@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
-import type { ExitCall, FrameworkDetection, PluginManifest } from "@aburi/types"
+import type { ExitCall, FrameworkDetection, PluginManifest, WorkspaceDetector } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { loadPluginManifest, parsePluginManifest, RegistryError } from "../src/index"
 import { effectsManifest, frameworkManifest, langManifest } from "./fixtures/manifests"
@@ -42,6 +42,12 @@ function withDetection(entry: object, over: Parameters<typeof frameworkManifest>
       frameworkDetection: [entry as FrameworkDetection],
     },
   }
+}
+
+/** A lang manifest holding `entry` as its one workspaceDetectors entry, whatever its shape. */
+function withWorkspaceDetector(entry: object): PluginManifest {
+  const m = langManifest()
+  return { ...m, provides: { ...m.provides, workspaceDetectors: [entry as WorkspaceDetector] } }
 }
 
 function refusalOf(text: string): Promise<RegistryError> {
@@ -89,6 +95,14 @@ describe("parsePluginManifest", () => {
       ])
     },
   )
+
+  it("accepts a lang manifest declaring workspaceDetectors", () => {
+    const workspaceDetectors = [{ tool: "go-work", markers: ["go.work", ".go-workspace"] }]
+    const written = JSON.stringify(langManifest({ provides: { workspaceDetectors } }))
+    expect(parsePluginManifest(written, "inline").provides.workspaceDetectors).toEqual(
+      workspaceDetectors,
+    )
+  })
 
   it("accepts a manifest naming the host the schema was served from before aburi.dev", () => {
     const earlier = "https://aburi.kage1020.com/schema/aburi.plugin.v1.json"
@@ -166,6 +180,31 @@ describe("parsePluginManifest", () => {
     [
       "a detection entry with a key the schema does not name",
       withDetection({ dependency: "elysia", framework: "elysia", implies: ["bun"] }),
+    ],
+    [
+      "an effects plugin declaring workspaceDetectors",
+      effectsManifest({ provides: { workspaceDetectors: [{ tool: "a", markers: ["a"] }] } }),
+    ],
+    [
+      "a framework plugin declaring workspaceDetectors",
+      frameworkManifest({ provides: { workspaceDetectors: [{ tool: "a", markers: ["a"] }] } }),
+    ],
+    [
+      "a workspace tool outside the id grammar",
+      withWorkspaceDetector({ tool: "Cargo", markers: ["Cargo.toml"] }),
+    ],
+    ["a workspace detector with no markers", withWorkspaceDetector({ tool: "cargo", markers: [] })],
+    ["a marker with a slash", withWorkspaceDetector({ tool: "c", markers: ["crates/Cargo.toml"] })],
+    ["a marker with a backslash", withWorkspaceDetector({ tool: "c", markers: ["crates\\c"] })],
+    ["a marker that is a glob", withWorkspaceDetector({ tool: "cargo", markers: ["*.toml"] })],
+    ["a marker that is ..", withWorkspaceDetector({ tool: "cargo", markers: [".."] })],
+    [
+      "a marker named twice",
+      withWorkspaceDetector({ tool: "cargo", markers: ["Cargo.toml", "Cargo.toml"] }),
+    ],
+    [
+      "a workspace detector with a key the schema does not name",
+      withWorkspaceDetector({ tool: "cargo", markers: ["Cargo.toml"], depth: 1 }),
     ],
   ])("refuses %s against the schema, naming the plugin and carrying ajv's errors", async (_, m) => {
     const caught = await refusalOf(JSON.stringify(m))

@@ -1,7 +1,13 @@
-import type { ExitCall, FrameworkDetection, PluginManifest, Provides } from "@aburi/types"
+import type {
+  ExitCall,
+  FrameworkDetection,
+  PluginManifest,
+  Provides,
+  WorkspaceDetector,
+} from "@aburi/types"
 import { raise } from "./errors"
 
-type OptionalEntries = "exitCalls" | "frameworkDetection"
+type OptionalEntries = "exitCalls" | "frameworkDetection" | "workspaceDetectors"
 
 const PROVIDES_ENTRIES = {
   effects: ["id", "description"],
@@ -80,6 +86,22 @@ export function assertProvidesShape(m: PluginManifest): void {
   if (Object.hasOwn(provides, "frameworkDetection")) {
     checkEntries("frameworkDetection", provides.frameworkDetection, FRAMEWORK_DETECTION_FIELDS)
   }
+  const checkStrings = (at: string, value: unknown): void => {
+    if (!Array.isArray(value)) refuse(at, "an array", value)
+    for (const [j, entry] of (value as unknown[]).entries()) {
+      if (typeof entry !== "string") refuse(`${at}[${j}]`, "a string", entry)
+    }
+  }
+  if (Object.hasOwn(provides, "workspaceDetectors")) {
+    const detectors = provides.workspaceDetectors
+    if (!Array.isArray(detectors)) refuse("workspaceDetectors", "an array", detectors)
+    for (const [i, entry] of (detectors as unknown[]).entries()) {
+      const object = objectAt(`workspaceDetectors[${i}]`, entry)
+      const tool = own(object, "tool")
+      if (typeof tool !== "string") refuse(`workspaceDetectors[${i}].tool`, "a string", tool)
+      checkStrings(`workspaceDetectors[${i}].markers`, own(object, "markers"))
+    }
+  }
   if (!Object.hasOwn(provides, "exitCalls")) return
   const exitCalls = provides.exitCalls
   if (!Array.isArray(exitCalls)) refuse("exitCalls", "an array", exitCalls)
@@ -87,11 +109,7 @@ export function assertProvidesShape(m: PluginManifest): void {
     const object = objectAt(`exitCalls[${i}]`, entry)
     const module = own(object, "module")
     if (typeof module !== "string") refuse(`exitCalls[${i}].module`, "a string", module)
-    const exports = own(object, "exports")
-    if (!Array.isArray(exports)) refuse(`exitCalls[${i}].exports`, "an array", exports)
-    for (const [j, name] of (exports as unknown[]).entries()) {
-      if (typeof name !== "string") refuse(`exitCalls[${i}].exports[${j}]`, "a string", name)
-    }
+    checkStrings(`exitCalls[${i}].exports`, own(object, "exports"))
   }
 }
 
@@ -103,4 +121,9 @@ export function ownExitCalls(provides: Provides): readonly ExitCall[] {
 /** The `frameworkDetection` the gate checked, as `ownExitCalls` reads `exitCalls`. */
 export function ownFrameworkDetection(provides: Provides): readonly FrameworkDetection[] {
   return Object.hasOwn(provides, "frameworkDetection") ? (provides.frameworkDetection ?? []) : []
+}
+
+/** The `workspaceDetectors` the gate checked, as `ownExitCalls` reads `exitCalls`. */
+export function ownWorkspaceDetectors(provides: Provides): readonly WorkspaceDetector[] {
+  return Object.hasOwn(provides, "workspaceDetectors") ? (provides.workspaceDetectors ?? []) : []
 }

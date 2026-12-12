@@ -1,28 +1,39 @@
-import { basename } from "node:path"
 import type { Component, ComponentId, LanguageId, RelativePath } from "@aburi/types"
-import {
-  type CandidateRoot,
-  decideId,
-  decideName,
-  declaredNames,
-  resolveIdCollisions,
-} from "./component-id"
+import { type CandidateRoot, decideId, decideName, resolveIdCollisions } from "./component-id"
 import { countLanguagesPerRoot } from "./component-languages"
 import {
   CORE_FRAMEWORK_DETECTION,
   collectFrameworks,
   collectPublicApi,
+  declaredNamesOf,
   dependencyNamesOf,
   type FrameworkDetectionTable,
   type IgnoredPublicApiValue,
+  type ManifestSource,
   NPM_MANIFEST,
-  type NpmManifest,
-  type ReadManifest,
-  readCandidateManifests,
+  readNpmManifest,
 } from "./component-manifest"
 import { makeLanguageId, toDocumentPath } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
-import { type DetectManagersOptions, detectManagers, type WorkspaceCandidate } from "./workspace"
+import {
+  CORE_WORKSPACE_TOOLS,
+  type DetectManagersOptions,
+  type DetectManagersResult,
+  detectManagers,
+  type WorkspaceCandidate,
+} from "./workspace"
+
+/**
+ * What Aburi's own Component detection records, as a vocabulary registry's options: a plugin that
+ * would contradict it is refused when it registers.
+ */
+export const CORE_DETECTION_VOCAB: {
+  readonly coreFrameworkDetection: FrameworkDetectionTable
+  readonly coreWorkspaceTools: ReadonlySet<string>
+} = {
+  coreFrameworkDetection: CORE_FRAMEWORK_DETECTION,
+  coreWorkspaceTools: CORE_WORKSPACE_TOOLS,
+}
 
 const FALLBACK_LANGUAGE: LanguageId = makeLanguageId("ts")
 
@@ -32,6 +43,8 @@ export interface DetectComponentsOptions extends DetectManagersOptions {
   ignore?: readonly string[]
   /** What a Component's dependencies record as its frameworks; Aburi's own table when absent. */
   frameworkDetection?: FrameworkDetectionTable
+  /** What `detectManagers` found for the caller already, so no detector is asked twice. */
+  managers?: Pick<DetectManagersResult, "workspaces">
 }
 
 /** A string `package.json` value of a detected Component that gave its `publicApi` no entry. */
@@ -55,9 +68,12 @@ export interface DetectComponentsResult {
 export async function detectComponents(
   options: DetectComponentsOptions,
 ): Promise<DetectComponentsResult> {
-  const { workspaces } = await detectManagers(options.workspaceRoot, {
-    respectGitignore: options.respectGitignore,
-  })
+  const { workspaces } =
+    options.managers ??
+    (await detectManagers(options.workspaceRoot, {
+      respectGitignore: options.respectGitignore,
+      languages: options.languages,
+    }))
   const mergedCandidates =
     workspaces.length === 0
       ? [rootCandidate(options.workspaceRoot)]
@@ -79,7 +95,7 @@ export async function detectComponents(
     ),
     mergedCandidates.some((entry) => entry.relativeRoot === ".")
       ? new Set<string>()
-      : manifestDependencies(rootCandidate(options.workspaceRoot)),
+      : readNpmManifest(options.workspaceRoot).then(dependencyNamesOf),
   ])
   // Collision resolution renames in place, so each ignored value is labelled after it.
   const components = resolveIdCollisions(built.map(({ component }) => component)).sort(
@@ -105,26 +121,41 @@ export async function detectComponents(
 
 interface MergedCandidate extends CandidateRoot {
   readonly relativeRoot: RelativePath
-  manifests: Map<string, string>
+  readonly sources: ManifestSource[]
+  /** What language plugins' detectors handed over for the directory, beside its `package.json`. */
+  readonly publicApi: Set<string>
+  readonly frameworks: Set<string>
 }
 
 function rootCandidate(workspaceRoot: string): MergedCandidate {
-  return { relativeRoot: toDocumentPath("."), absoluteRoot: workspaceRoot, manifests: new Map() }
+  return {
+    relativeRoot: toDocumentPath("."),
+    absoluteRoot: workspaceRoot,
+    sources: [],
+    publicApi: new Set(),
+    frameworks: new Set(),
+  }
 }
 
 function mergeCandidatesByPath(candidates: readonly WorkspaceCandidate[]): MergedCandidate[] {
   const byPath = new Map<string, MergedCandidate>()
   for (const candidate of candidates) {
-    const existing = byPath.get(candidate.relativeRoot)
-    if (existing === undefined) {
-      byPath.set(candidate.relativeRoot, {
+    let merged = byPath.get(candidate.relativeRoot)
+    if (merged === undefined) {
+      merged = {
         relativeRoot: candidate.relativeRoot,
         absoluteRoot: candidate.absoluteRoot,
-        manifests: new Map([[basename(candidate.manifestPath), candidate.manifestPath]]),
-      })
-      continue
+        sources: [],
+        publicApi: new Set(),
+        frameworks: new Set(),
+      }
+      byPath.set(candidate.relativeRoot, merged)
     }
-    existing.manifests.set(basename(candidate.manifestPath), candidate.manifestPath)
+    const source: ManifestSource = { path: candidate.manifestPath, tool: candidate.managerTool }
+    if (candidate.name !== undefined) source.name = candidate.name
+    merged.sources.push(source)
+    for (const entry of candidate.publicApi ?? []) merged.publicApi.add(entry)
+    for (const framework of candidate.frameworks ?? []) merged.frameworks.add(framework)
   }
   return [...byPath.values()]
 }
@@ -136,27 +167,21 @@ interface BuiltComponent {
   dependencies: ReadonlySet<string>
 }
 
-async function manifestDependencies(entry: MergedCandidate): Promise<Set<string>> {
-  return dependencyNamesOf(npmManifestOf(await readCandidateManifests(entry)))
-}
-
-// The one place a parse is read as an `NpmManifest`: it came from the `package.json` slot.
-function npmManifestOf(manifests: readonly ReadManifest[]): NpmManifest | null {
-  return manifests.find((read) => read.kind === NPM_MANIFEST)?.manifest ?? null
-}
-
 async function buildComponent(
   entry: MergedCandidate,
   languages: readonly LanguageId[],
   frameworkDetection: FrameworkDetectionTable,
 ): Promise<BuiltComponent> {
-  const manifests = await readCandidateManifests(entry)
-  const npmManifest = npmManifestOf(manifests)
-  const declared = declaredNames(manifests.map((read) => read.manifest))
+  const npmManifest = await readNpmManifest(entry.absoluteRoot)
+  const declared = await declaredNamesOf(entry.absoluteRoot, npmManifest, entry.sources)
   const id = decideId(entry, declared)
   const name = decideName(entry, declared)
-  const frameworks = collectFrameworks(npmManifest, frameworkDetection)
+  const frameworks = sortedUnion(
+    collectFrameworks(npmManifest, frameworkDetection),
+    entry.frameworks,
+  )
   const publicApi = collectPublicApi(npmManifest, entry.relativeRoot)
+  const publicApiEntries = sortedUnion(publicApi.entries, entry.publicApi)
   const component: Component = {
     id,
     name,
@@ -164,7 +189,7 @@ async function buildComponent(
     languages: languages.length > 0 ? [...languages] : [FALLBACK_LANGUAGE],
     description: null,
   }
-  if (publicApi.entries.length > 0) component.publicApi = publicApi.entries
+  if (publicApiEntries.length > 0) component.publicApi = publicApiEntries
   if (frameworks.length > 0) component.frameworks = frameworks
   return {
     component,
@@ -172,4 +197,8 @@ async function buildComponent(
     ignored: publicApi.ignored,
     dependencies: dependencyNamesOf(npmManifest),
   }
+}
+
+function sortedUnion(first: Iterable<string>, second: Iterable<string>): string[] {
+  return [...new Set([...first, ...second])].sort(compareCodeUnit)
 }

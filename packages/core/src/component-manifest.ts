@@ -1,7 +1,8 @@
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import type { VocabRegistry } from "@aburi/types"
 import { toNfc } from "./codepoints"
 import { isRecord } from "./collections"
+import { declaredNames } from "./component-id"
 import { unnameableSite } from "./id"
 import { compareCodeUnit } from "./order"
 import { parseManifestJson, readManifestText } from "./workspace-fs"
@@ -49,41 +50,76 @@ export const IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Ma
 
 export const NPM_MANIFEST = "package.json"
 
+const NX_MANIFEST = "project.json"
+
 const MANIFEST_PRIORITY: readonly string[] = [
   NPM_MANIFEST,
-  "project.json",
+  NX_MANIFEST,
   "Cargo.toml",
   "pyproject.toml",
   "go.mod",
 ]
 
-function orderedManifests(manifests: ReadonlyMap<string, string>): [string, string][] {
-  const ranked = [...manifests].filter(([kind]) => MANIFEST_PRIORITY.includes(kind))
-  ranked.sort(([a], [b]) => MANIFEST_PRIORITY.indexOf(a) - MANIFEST_PRIORITY.indexOf(b))
-  const unranked = [...manifests].filter(([kind]) => !MANIFEST_PRIORITY.includes(kind))
-  unranked.sort(([a], [b]) => compareCodeUnit(a, b))
-  return [...ranked, ...unranked]
+/** The manifests whose name Aburi reads itself: the JSON its own detectors report. */
+const SELF_READ_MANIFESTS: ReadonlySet<string> = new Set([NPM_MANIFEST, NX_MANIFEST])
+
+/** A manifest a detector reported for a candidate directory. */
+export interface ManifestSource {
+  /** Absolute. */
+  path: string
+  /** The tool whose detector reported it. */
+  tool: string
+  /** The name the detector read from it; absent where it read none. */
+  name?: string
 }
 
-export interface ReadManifest {
-  kind: string
-  manifest: ManifestIdentity | null
-}
-
-export async function readCandidateManifests(entry: {
-  readonly absoluteRoot: string
-  readonly manifests: ReadonlyMap<string, string>
-}): Promise<ReadManifest[]> {
-  const paths = new Map(entry.manifests)
-  if (!paths.has(NPM_MANIFEST)) {
-    paths.set(NPM_MANIFEST, join(entry.absoluteRoot, NPM_MANIFEST))
-  }
-  return Promise.all(
-    orderedManifests(paths).map(async ([kind, path]) => ({
-      kind,
-      manifest: await readJsonManifest(path),
-    })),
+function compareSources(a: ManifestSource, b: ManifestSource): number {
+  const kindA = basename(a.path)
+  const kindB = basename(b.path)
+  return (
+    manifestRank(kindA) - manifestRank(kindB) ||
+    compareCodeUnit(kindA, kindB) ||
+    compareCodeUnit(a.path, b.path) ||
+    compareCodeUnit(a.tool, b.tool) ||
+    compareCodeUnit(a.name ?? "", b.name ?? "")
   )
+}
+
+function manifestRank(kind: string): number {
+  const rank = MANIFEST_PRIORITY.indexOf(kind)
+  return rank < 0 ? MANIFEST_PRIORITY.length : rank
+}
+
+/** The `package.json` directly in `absoluteRoot`, read whether or not a detector reported it. */
+export async function readNpmManifest(absoluteRoot: string): Promise<NpmManifest | null> {
+  // Its fields are read as unknown wherever they are used, so the parse is typed as the npm shape.
+  return readJsonManifest(join(absoluteRoot, NPM_MANIFEST))
+}
+
+/**
+ * The names a candidate directory's manifests declare, in the order its id and name are taken from:
+ * its own `package.json` first, then each source by file name, path and tool.
+ */
+export async function declaredNamesOf(
+  absoluteRoot: string,
+  npmManifest: ManifestIdentity | null,
+  sources: readonly ManifestSource[],
+): Promise<string[]> {
+  const ownManifest = join(absoluteRoot, NPM_MANIFEST)
+  const ordered = [...sources].sort(compareSources)
+  // Which read fails first is timing, so the failure reported is the first source's.
+  const settled = await Promise.allSettled(
+    ordered.map(async (source): Promise<ManifestIdentity | null> => {
+      if (source.name !== undefined) return { name: source.name }
+      if (source.path === ownManifest) return npmManifest
+      return SELF_READ_MANIFESTS.has(basename(source.path)) ? readJsonManifest(source.path) : null
+    }),
+  )
+  const identities = settled.map((outcome) => {
+    if (outcome.status === "rejected") throw outcome.reason
+    return outcome.value
+  })
+  return declaredNames([npmManifest, ...identities])
 }
 
 /** A `package.json#name` and the workspace-relative root whose manifest declares it. */

@@ -102,10 +102,16 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 ### 4.3 Behavior
 
 1. Detect the workspace root ([`component-detect.md`](./component-detect.md) §2.1)
-2. Run each detector (§3)
-3. Convert results into Component candidates
-4. Generate JSON and write it to `--output`, creating the directories that path names
-5. Print a summary to stdout
+2. Load the language plugins of the catalog `init` writes `languages` from that are installed at the
+   workspace root, found as a scan finds a plugin ref, for their workspace detectors alone: none is
+   initialized, and no other plugin is loaded. A broken install is the scan's to refuse, so when
+   they cannot be loaded or registered together, no plugin's detector is asked and a warning names
+   the failure: `⚠ No language plugin's workspace detector was asked, so a workspace only one
+   detects is not among the components written: <reason>`
+3. Run each detector, Aburi's own and those plugins' ([`component-detect.md`](./component-detect.md) §3, §6)
+4. Convert results into Component candidates
+5. Generate JSON and write it to `--output`, creating the directories that path names
+6. Print a summary to stdout
 
 ### 4.4 When the File Already Exists
 
@@ -121,6 +127,7 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 |---|---|
 | 0 | Generation succeeded |
 | 1 | Autodetect failure (permissions, etc.) |
+| 3 | The workspace detector of a language plugin step 2 loaded fails or answers something Aburi cannot use ([`component-detect.md`](./component-detect.md) §6.2) |
 | 2 | Existing file present without `--force`, an `--output` that cannot hold a file — it names a directory, or a file stands on its parent path — or `--output` given twice or empty (§3) |
 
 ### 4.6 stdout Example
@@ -148,7 +155,8 @@ found: it installs the server's package (`typescript-language-server`, or `types
 even one that is installed without its command, with the package manager command of the table
 below. Warnings go to
 stderr: a `--force` that replaced a file (`⚠ Overwrote /repo/aburi.json; the config that was there
-is gone.`), and a detected language or framework no first-party plugin covers.
+is gone.`), installed language plugins that could not be loaded for their workspace detectors
+(§4.3), and a detected language or framework no first-party plugin covers.
 
 `languages`, `frameworks` and `effects` always name the first-party plugins for what was detected,
 installed or not, because a scan loads nothing it is not told to. `effects` comes from the
@@ -246,7 +254,7 @@ aburi scan [--output-dir <path>] [--format <json|md|both>] [--no-md|--no-json]
 | 0 | Extraction succeeded |
 | 1 | Extraction error — a file or directory the scan could not read. A source file that stopped being one by the time the scan reached it is skipped rather than fatal, and a directory gone by then is passed over — a concurrent build can do that, and a rerun is the fix — but a permission, descriptor or IO failure still ends the run, because absorbing it would let the same commit produce a different Document on a different day. Three calls read the tree — the walk's listing of each directory, discovery's `stat` and the read before extraction — and one predicate decides all three: which of them a failure lands on is an accident of timing and must not change the outcome. Resolving a link component detection follows is decided the same way, except that a link that loops is passed over as one that dangles is, since the commit holds both (component-detect.md §8). Beyond a vanished one, the directory a failed listing does not end the run for is one `.gitignore` excludes, while it is respected: none of its files can reach the Document (drop-list.md §3). A file the language plugin *could* read and refused to parse is not this: it is withdrawn and the code stays `0` (lang-plugin.md §7.1) — unless it took every file the scan found, or crossed `minParsedFileRatio`, which is a coverage gate rather than a read failure (§5.7) |
 | 2 | Config error (schema violation, resolution failure, a `--config` path that names nothing), format flags that contradict each other or leave nothing to write (§5.2), an option that takes one value given twice or a path given empty (§3), or an `--output-dir` that cannot hold the outputs because a file stands where the directory would go. A config that exists and cannot be read is `1` — see §9; so is an output directory the process may not write to, since no edit to what was typed changes that |
-| 3 | Gate — the run finished and produced something the caller must not accept silently: a plugin load failure or manifest violation, a fault in the plugin set that ends extraction, a file withdrawn during extraction, undeclared vocab detected in strict mode, a scan whose coverage collapsed (§5.7), or a file or a workspace package the Document has no way to name (§5.8). Named by outcome rather than by cause because an empty scan caused by an `ignore` glob is not a plugin fault |
+| 3 | Gate — the run finished and produced something the caller must not accept silently: a plugin load failure or manifest violation, a language plugin's workspace detector that fails or answers something Aburi cannot use ([`component-detect.md`](./component-detect.md) §6.2), a fault in the plugin set that ends extraction, a file withdrawn during extraction, undeclared vocab detected in strict mode, a scan whose coverage collapsed (§5.7), or a file or a workspace package the Document has no way to name (§5.8). Named by outcome rather than by cause because an empty scan caused by an `ignore` glob is not a plugin fault |
 
 A manifest violation is any refusal by the registry while the configured plugins are registered
 ([`extension-vocab.md`](./extension-vocab.md) §6.1–§6.2): an id, prefix or name another configured
