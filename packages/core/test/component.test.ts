@@ -1,7 +1,7 @@
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { collectFrameworks, collectPublicApi } from "../src/component-manifest"
-import { detectComponents, type IgnoredPublicApiReason } from "../src/index"
+import { detectComponents, detectDependencyNames, type IgnoredPublicApiReason } from "../src/index"
 import { useWorkspaceTree } from "./fixtures/workspace"
 
 const tree = useWorkspaceTree("core-component")
@@ -53,12 +53,31 @@ describe("detectComponents", () => {
       () => tree.writePackage(".", { name: "solo", dependencies: { "drizzle-orm": "^0.30.0" } }),
       ["drizzle-orm"],
     ],
-  ])("names, once each and sorted, the packages %s depends on", async (_, write, names) => {
-    await write()
+  ])(
+    "names, once each and sorted, the packages %s depends on, with the language census and without it",
+    async (_, write, names) => {
+      await write()
 
-    const { dependencyNames } = await detectComponents({ workspaceRoot: tree.root })
+      const { dependencyNames } = await detectComponents({ workspaceRoot: tree.root })
 
-    expect(dependencyNames).toEqual(names)
+      expect(dependencyNames).toEqual(names)
+      expect(await detectDependencyNames({ workspaceRoot: tree.root })).toEqual(names)
+    },
+  )
+
+  it("lists the Components the language census named no language for, which fell back to ts", async () => {
+    await tree.writePnpmWorkspace("packages/*")
+    await tree.writePackage("packages/api", { name: "api" })
+    await tree.writePackage("packages/docs", { name: "docs" })
+    await tree.writeLanguageFiles("packages/api/src", ".py")
+
+    const { components, languageFallbacks } = await detectComponents({ workspaceRoot: tree.root })
+
+    expect(components.map((c) => [c.id, c.languages])).toEqual([
+      ["api", ["py"]],
+      ["docs", ["ts"]],
+    ])
+    expect(languageFallbacks).toEqual(["docs"])
   })
 
   it("names a root that holds no manifest after its directory, kebab-cased", async () => {

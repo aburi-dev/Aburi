@@ -1,5 +1,5 @@
 ---
-description: "Every aburi command and flag: init, scan, diff, explain, vocab, exit codes and the --fail-on grammar."
+description: "Every aburi command and flag: init, scan, diff, explain, vocab, doctor, exit codes and the --fail-on grammar."
 ---
 
 # CLI reference
@@ -15,6 +15,7 @@ aburi <command> [flags]
 | [`diff`](#aburi-diff) | Compare two revisions; write the review report. |
 | [`explain`](#aburi-explain) | Print the detail for one symbol. |
 | [`vocab`](#aburi-vocab) | List the effect ids and extension kinds your plugins declare, and who owns each. |
+| [`doctor`](#aburi-doctor) | Check the config, the plugins, the language servers and git before a scan or diff needs them. |
 
 `-v` / `--version` and `-h` / `--help` work anywhere and exit `0`.
 
@@ -49,7 +50,7 @@ working directory.
 | Code | Meaning |
 |---|---|
 | `0` | Success, no gate tripped. |
-| `1` | Runtime failure: an I/O error (a write the disk refused to an output file says which command and which output; one refused on stdout or stderr lets the run finish and clean up, then names the stream on the other: `aburi: could not write to stdout: EBADF: bad file descriptor, write`; a file or directory the scan may not read is named), an unexpected exception, `explain` found no match, or `vocab who-owns` found no owner. |
+| `1` | Runtime failure: an I/O error (a write the disk refused to an output file says which command and which output; one refused on stdout or stderr lets the run finish and clean up, then names the stream on the other: `aburi: could not write to stdout: EBADF: bad file descriptor, write`; a file or directory the scan may not read is named), an unexpected exception, `explain` found no match, `vocab who-owns` found no owner, or a `doctor` check failed. |
 | `2` | Bad invocation: an unknown flag, an option that takes one value given twice, an empty path, a missing input file, a malformed IR file, a malformed `--fail-on`, an ambiguous `explain` target, a ref `diff` cannot resolve, an output path a file already stands on, a config that loads no language plugin. |
 | `3` | **Gate.** A `--fail-on` clause tripped, a plugin failed, or the scan read too little of the workspace to be trusted. `vocab` exits `3` for a plugin that fails to load too. |
 
@@ -560,13 +561,57 @@ the lists hold the core effect ids alone, and stderr says so. A plugin that fail
 
 ---
 
+## `aburi doctor`
+
+```
+aburi doctor [--json] [--config <path>]
+```
+
+Checks what `aburi scan` and `aburi diff` depend on, without scanning. A scan stops at the first
+problem it meets; `doctor` reports every one it can reach, one line each, then counts them.
+
+```
+$ aburi doctor
+pass  config      /work/app/aburi.json
+pass  plugin      languages "lang-typescript": lang-typescript 0.10.0, from /work/app/node_modules/@aburi/lang-typescript/dist/index.mjs
+fail  plugin      effects "effects-prsima": Failed to import plugin "effects-prsima" (resolved to "@aburi/effects-prsima"): …
+skip  components  not checked: a scan stops at the failure above
+…
+warn  git         Repository is shallow. aburi diff requires base ref history. Run: git fetch --unshallow
+2 passed, 1 warning(s), 1 failed, 5 skipped
+```
+
+| Check | What it looks at |
+|---|---|
+| `config` | Which config file a scan would read, and that it loads. A config outside the workspace root or below it warns. |
+| `plugin` | Every entry of `languages`, `frameworks`, `effects` and `frameworkHints`, loaded and initialized one at a time, so one that fails does not hide the next. Warns of an entry that loads a plugin an earlier one loaded, of an `engines.aburi` range this CLI's version is outside, and of a `pluginOptions` key no plugin answers to. |
+| `components` | That the components resolve, as declared or as detected. |
+| `languages` | A language your components hold that no listed language plugin reads. |
+| `frameworks` | A framework a component records that no listed plugin provides, and a framework plugin nothing in the workspace uses. |
+| `effects` | A library your `package.json` files depend on that a first-party effects plugin reads, the plugin not listed. |
+| `lsp` | With `lsp.enabled`, that each server starts and answers `initialize` within its `initializeTimeoutMs`. |
+| `git` | What `aburi diff <base>..<head>` needs: git on `PATH`, a repository with a commit, neither shallow nor sparse. Only a ref diff needs it, so it only warns. |
+
+A warning names the first-party plugin to add where there is one. A failure in `config` or
+`plugin` skips the checks that need them, as a scan would stop there; `git` always runs.
+
+| Flag | Effect |
+|---|---|
+| `--json` | Print one JSON object instead: `results`, each `{ "check", "status", "message" }`, then `passed`, `warnings`, `failed` and `skipped`. |
+| `--config <path>` | Check a different config file. |
+
+It exits `1` when a check fails and `0` otherwise, warnings included: a config or plugin that
+fails, which ends `aburi scan` with `2` or `3`, is a line here, not a reason to stop.
+
+---
+
 ## Programmatic use
 
 `@aburi/cli` exports every command as a function, so your tests and tooling can
 drive it without spawning a process:
 
 ```ts
-import { runCli, runInit, runScan, runDiff, runExplain, runVocab } from "@aburi/cli"
+import { runCli, runInit, runScan, runDiff, runExplain, runVocab, runDoctor } from "@aburi/cli"
 import { parseFailOn, evaluateFailOn, EXIT } from "@aburi/cli"
 
 const code = await runCli({ argv, stdout, stderr, env, cwd })

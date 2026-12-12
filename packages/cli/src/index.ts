@@ -20,6 +20,14 @@ export {
 } from "./commands/diff"
 export type { DiffProgress, DiffSide } from "./commands/diff-revisions"
 export {
+  type DoctorCheck,
+  type DoctorOptions,
+  type DoctorOutcome,
+  type DoctorResult,
+  type DoctorStatus,
+  runDoctor,
+} from "./commands/doctor"
+export {
   type CoverageDoubt,
   type ExplainOptions,
   type ExplainOutcome,

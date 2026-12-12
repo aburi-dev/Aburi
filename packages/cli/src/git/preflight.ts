@@ -3,6 +3,9 @@ import { CliError, errorCode, errorMessage } from "../errors"
 import { pathExists } from "../fs-probe"
 import type { GitRunner } from "./runner"
 
+export const GIT_NOT_FOUND =
+  "git executable not found in PATH. aburi diff <base>..<head> requires a working git installation. Install git or use --base/--head with pre-generated IR files."
+
 /** The commit `ref` names, a tag peeled to the commit it tags. */
 export async function assertRefResolvable(
   git: GitRunner,
@@ -15,11 +18,7 @@ export async function assertRefResolvable(
     object = (await git.run(["rev-parse", "--verify", ref], { cwd })).stdout.trim()
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
-      throw new CliError(
-        "git executable not found in PATH. aburi diff <base>..<head> requires a working git installation. Install git or use --base/--head with pre-generated IR files.",
-        "runtime-error",
-        { cause: error },
-      )
+      throw new CliError(GIT_NOT_FOUND, "runtime-error", { cause: error })
     }
     throw await diagnoseUnresolvedRef(git, cwd, ref, role, error)
   }
@@ -98,7 +97,7 @@ async function isInsideWorkTree(git: GitRunner, cwd: string): Promise<boolean | 
   }
 }
 
-async function hasCommits(git: GitRunner, cwd: string): Promise<boolean | null> {
+export async function hasCommits(git: GitRunner, cwd: string): Promise<boolean | null> {
   try {
     const { stdout } = await git.run(["rev-list", "--all", "--max-count=1"], { cwd })
     return stdout.trim().length > 0
@@ -107,7 +106,7 @@ async function hasCommits(git: GitRunner, cwd: string): Promise<boolean | null> 
   }
 }
 
-async function gitRepositoryAbove(cwd: string): Promise<boolean> {
+export async function gitRepositoryAbove(cwd: string): Promise<boolean> {
   if (process.env.GIT_DIR !== undefined) return true
   let directory = resolve(cwd)
   for (;;) {

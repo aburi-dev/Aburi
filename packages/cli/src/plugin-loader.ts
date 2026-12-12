@@ -51,6 +51,49 @@ export interface LoadPluginsOptions {
 }
 
 export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPlugins> {
+  const loader = pluginLoader(options)
+  // Every ref is resolved before any is imported, so a ref that names no plugin is refused as the
+  // config error it is, whatever a ref before it would fail with.
+  const entries = configuredPlugins(options.config).map((listing) => ({
+    listing,
+    specifier: loader.specifierOf(listing),
+  }))
+  for (const { listing, specifier } of entries) await loader.load(listing, specifier)
+  for (const plugin of options.syntheticPlugins ?? []) loader.loadHint(plugin)
+  return loader.loaded
+}
+
+/** A plugin ref of `languages`, `frameworks` or `effects`. */
+export interface PluginRefListing extends PluginListing {
+  readonly field: PluginField
+}
+
+/** The plugin refs of `config`, in the order a scan loads them. */
+export function configuredPlugins(config: Config): PluginRefListing[] {
+  return (Object.keys(PLUGIN_FIELDS) as PluginField[]).flatMap((field) =>
+    (config[field] ?? []).map((ref) => ({ field, ref })),
+  )
+}
+
+/** What loading one config entry added. */
+export interface LoadedEntry {
+  readonly manifest: PluginManifest
+  /** The entry that loaded the same plugin before this one, which this one adds nothing to. */
+  readonly repeats: PluginListing | null
+}
+
+/** Loads plugins into one registry an entry at a time, each step failing as `loadPlugins` fails. */
+export interface PluginLoader {
+  readonly loaded: LoadedPlugins
+  /** The module `listing` imports; throws for a ref that names no plugin. */
+  specifierOf(listing: PluginRefListing): string
+  load(listing: PluginRefListing, specifier: string): Promise<LoadedEntry>
+  loadHint(plugin: FrameworkPlugin): void
+}
+
+export function pluginLoader(
+  options: Omit<LoadPluginsOptions, "config" | "syntheticPlugins">,
+): PluginLoader {
   const registry = new VocabRegistry()
   const listedIn = new Map<string, PluginListing>()
   const modules = new Map<string, string | null>()
@@ -65,43 +108,46 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
   const list = (name: string, listing: PluginListing) => {
     if (!listedIn.has(name)) listedIn.set(name, listing)
   }
-  const loadedFrom = new Map<string, { plugin: AnyPlugin; ref: string }>()
+  const loadedFrom = new Map<string, { plugin: AnyPlugin; listing: PluginListing }>()
   const pluginRefRoot = options.pluginRefRoot ?? options.workspaceRoot
   const importedFrom = new Map<string, string>()
   const importFn =
     options.importModule ??
     ((specifier: string) => defaultImport(specifier, pluginRefRoot, importedFrom))
-  const refs = (Object.keys(PLUGIN_FIELDS) as PluginField[]).flatMap((field) =>
-    (options.config[field] ?? []).map((ref) => ({
-      field,
-      ref,
-      specifier: resolveSpecifier(ref, field, pluginRefRoot),
-    })),
-  )
-  for (const { field, ref, specifier } of refs) {
-    const module = await tryImport(importFn, specifier, ref)
-    const plugin = pickPlugin(module, ref)
-    registerManifest(registry, plugin.manifest, ref)
-    assertListedUnderItsType(plugin, field, ref)
-    const first = loadedFrom.get(plugin.manifest.name)
-    if (first !== undefined) {
-      if (first.plugin !== plugin) throw twoModulesUnderOneManifest(plugin.manifest, first.ref, ref)
-      // The same plugin again: routed twice, it would run twice and repeat in `generator.plugins`
-      // and in the calls it declines.
-      continue
-    }
-    loadedFrom.set(plugin.manifest.name, { plugin, ref })
-    const url = importedFrom.get(specifier)
-    modules.set(plugin.manifest.name, url?.startsWith("file:") === true ? fileURLToPath(url) : null)
-    routePlugin(plugin, field, loaded)
-    list(plugin.manifest.name, { field, ref })
+  return {
+    loaded,
+    specifierOf: ({ field, ref }) => resolveSpecifier(ref, field, pluginRefRoot),
+    async load(listing, specifier) {
+      const { field, ref } = listing
+      const module = await tryImport(importFn, specifier, ref)
+      const plugin = pickPlugin(module, ref)
+      registerManifest(registry, plugin.manifest, ref)
+      assertListedUnderItsType(plugin, field, ref)
+      const first = loadedFrom.get(plugin.manifest.name)
+      if (first !== undefined) {
+        if (first.plugin !== plugin) {
+          throw twoModulesUnderOneManifest(plugin.manifest, first.listing.ref, ref)
+        }
+        // The same plugin again: routed twice, it would run twice and repeat in
+        // `generator.plugins` and in the calls it declines.
+        return { manifest: plugin.manifest, repeats: first.listing }
+      }
+      loadedFrom.set(plugin.manifest.name, { plugin, listing })
+      const url = importedFrom.get(specifier)
+      modules.set(
+        plugin.manifest.name,
+        url?.startsWith("file:") === true ? fileURLToPath(url) : null,
+      )
+      routePlugin(plugin, field, loaded)
+      list(plugin.manifest.name, listing)
+      return { manifest: plugin.manifest, repeats: null }
+    },
+    loadHint(plugin) {
+      registerHint(registry, plugin.manifest)
+      loaded.frameworks.push(plugin)
+      list(plugin.manifest.name, hintListing(plugin.manifest))
+    },
   }
-  for (const plugin of options.syntheticPlugins ?? []) {
-    registerHint(registry, plugin.manifest)
-    loaded.frameworks.push(plugin)
-    list(plugin.manifest.name, { field: "frameworkHints", ref: hintName(plugin.manifest) })
-  }
-  return loaded
 }
 
 function resolveSpecifier(ref: string, field: PluginField, pluginRefRoot: string): string {
@@ -157,6 +203,10 @@ export function windowsDriveRefusal(
 /** A hint's synthesised manifest names the framework the `frameworkHints` entry is named after. */
 function hintName(manifest: PluginManifest): string {
   return manifest.provides.frameworks[0] ?? manifest.name
+}
+
+export function hintListing(manifest: PluginManifest): PluginListing {
+  return { field: "frameworkHints", ref: hintName(manifest) }
 }
 
 function registerHint(registry: VocabRegistry, manifest: PluginManifest): void {

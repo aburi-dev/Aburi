@@ -103,6 +103,10 @@ describe("an option that takes one value, given twice", () => {
       repeated("--config", "a.json", "b.json"),
     ],
     [
+      ["doctor", "--config", "a.json", "--config", "b.json"],
+      repeated("--config", "a.json", "b.json"),
+    ],
+    [
       ["--log-level", "debug", "--log-level", "info", "scan"],
       repeated("--log-level", "debug", "info"),
     ],

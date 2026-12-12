@@ -4,7 +4,7 @@ The `aburi` command-line entry — wires
 [`@aburi/config`](../config) +
 [`@aburi/core`](../core) +
 [`@aburi/diff`](../diff) +
-[`@aburi/markdown-projection`](../markdown-projection) into the five subcommands
+[`@aburi/markdown-projection`](../markdown-projection) into the six subcommands
 defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 ## Subcommands
@@ -49,6 +49,10 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   configured plugins and `frameworkHints` without scanning, and list the core effect ids
   beside what each manifest declares, or name what owns one value in each vocabulary it is
   in (exit 1 when nothing does). `--json` writes one JSON object instead of the table.
+- **`aburi doctor`** — check the config, each plugin entry (loaded and initialized one at a
+  time), how the plugins fit the workspace's languages, frameworks and dependencies, the
+  language servers `lsp.enabled` starts, and what a ref diff needs from git, without scanning.
+  One `pass` / `warn` / `fail` / `skip` line per finding, or `--json`; exit 1 when a check fails.
 
 ## `--max-bytes`
 

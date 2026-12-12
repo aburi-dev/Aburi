@@ -45,7 +45,7 @@ Private packages:
 - `@aburi/test-support` — helpers every suite may use: IR and diff builders (`makeIR`, `makeSymbol`,
   `makeDiff`, `changed`, …), plugin contexts and candidates (`makeCtx`, `makeCandidate`, `importEdge`),
   `noopRegistry`, `recordingLogger`, `useScratchWorkspace`, `linkDirectory`, `errorFrom`,
-  `symbolById`, `irSchemaViolations`, and scratch git repositories (`git`, `gitTestEnv`,
+  `symbolById`, `irSchemaViolations`, `fakeLanguageServer`, and scratch git repositories (`git`, `gitTestEnv`,
   `initRepository`, `commitAll`). `initRepository` creates `main` (`-b main`), and its callers depend
   on that name. Depends on nothing above `@aburi/types`.
 - `@aburi/test-harness` — the real pipeline for suites: `scanWith` (scan over a plugin lineup), `diffIRs`,

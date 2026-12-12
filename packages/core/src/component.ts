@@ -46,18 +46,14 @@ export interface DetectComponentsResult {
    * in `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, sorted.
    */
   dependencyNames: string[]
+  /** The Components the language census named no language for, whose `languages` fell back to `ts`. */
+  languageFallbacks: ComponentId[]
 }
 
 export async function detectComponents(
   options: DetectComponentsOptions,
 ): Promise<DetectComponentsResult> {
-  const { workspaces } = await detectManagers(options.workspaceRoot, {
-    respectGitignore: options.respectGitignore,
-  })
-  const mergedCandidates =
-    workspaces.length === 0
-      ? [rootCandidate(options.workspaceRoot)]
-      : mergeCandidatesByPath(workspaces)
+  const mergedCandidates = await componentCandidates(options)
   const languages = await countLanguagesPerRoot(
     options.workspaceRoot,
     mergedCandidates.map((entry) => entry.relativeRoot),
@@ -92,7 +88,40 @@ export async function detectComponents(
     components,
     ignoredPublicApi,
     dependencyNames: [...dependencyNames].sort(compareCodeUnit),
+    languageFallbacks: built
+      .filter(({ languageFallback }) => languageFallback)
+      .map(({ component }) => component.id)
+      .sort(compareCodeUnit),
   }
+}
+
+/**
+ * The `dependencyNames` `detectComponents` reports, read from the same manifests without the
+ * language census.
+ */
+export async function detectDependencyNames(
+  options: Pick<DetectComponentsOptions, "workspaceRoot" | "respectGitignore">,
+): Promise<string[]> {
+  const candidates = await componentCandidates(options)
+  if (!candidates.some((entry) => entry.relativeRoot === ".")) {
+    candidates.push(rootCandidate(options.workspaceRoot))
+  }
+  const names = new Set<string>()
+  for (const dependencies of await Promise.all(candidates.map(manifestDependencies))) {
+    for (const name of dependencies) names.add(name)
+  }
+  return [...names].sort(compareCodeUnit)
+}
+
+async function componentCandidates(
+  options: Pick<DetectComponentsOptions, "workspaceRoot" | "respectGitignore">,
+): Promise<MergedCandidate[]> {
+  const { workspaces } = await detectManagers(options.workspaceRoot, {
+    respectGitignore: options.respectGitignore,
+  })
+  return workspaces.length === 0
+    ? [rootCandidate(options.workspaceRoot)]
+    : mergeCandidatesByPath(workspaces)
 }
 
 interface MergedCandidate extends CandidateRoot {
@@ -126,6 +155,7 @@ interface BuiltComponent {
   root: string
   ignored: IgnoredPublicApiValue[]
   dependencies: ReadonlySet<string>
+  languageFallback: boolean
 }
 
 async function manifestDependencies(entry: MergedCandidate): Promise<Set<string>> {
@@ -162,5 +192,6 @@ async function buildComponent(
     root: entry.relativeRoot,
     ignored: publicApi.ignored,
     dependencies: dependencyNamesOf(npmManifest),
+    languageFallback: languages.length === 0,
   }
 }
