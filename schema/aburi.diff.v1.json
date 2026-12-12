@@ -71,6 +71,11 @@
           "type": "string",
           "minLength": 1,
           "description": "The input IR's $schema, as that IR names it. Base and head are of one IR schema version, but may name it by different hosts: the IR schema accepts two URLs for v1."
+        },
+        "config": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The config file this side was scanned with, present only when the two sides were scanned with different configs (aburi diff --base-config): <ref>:<path> for the copy a revision holds, as git show spells it, otherwise the file's path relative to the working directory, /-separated. Absent from both sides, the two read one config, or the IRs came from files."
         }
       }
     },

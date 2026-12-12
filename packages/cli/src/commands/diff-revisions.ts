@@ -2,11 +2,13 @@ import { spawnSync } from "node:child_process"
 import { existsSync, rmSync, writeSync } from "node:fs"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { availableParallelism, tmpdir } from "node:os"
-import { basename, dirname, resolve } from "node:path"
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
+import { isDeepStrictEqual } from "node:util"
+import { parseConfig } from "@aburi/config"
 import type { ScanProgress } from "@aburi/core"
 import type { GitRenameMap } from "@aburi/diff"
 import type { IR } from "@aburi/types"
-import type { PinnedConfig } from "../config-load"
+import { loadPinnedConfig, type PinnedConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault } from "../errors"
 import { listIndex } from "../git/index-listing"
@@ -46,6 +48,8 @@ export interface ScannedRevisions {
   scans: ScanPair
   /** The commit each side's ref names; a head read from the working tree is the one checked out. */
   commits: Record<DiffSide, string>
+  /** How each side's config is named when the two read different ones; `null` when they read one. */
+  configs: Partial<Record<DiffSide, string>> | null
 }
 
 export interface RevisionScanContext {
@@ -60,7 +64,12 @@ export interface RevisionScanContext {
   concurrency: number | undefined
   /** The extraction cache both scans share, outside the directories they write into; `null` for none. */
   cacheDirectory: string | null
+  /** The `--base-config` value: a config file, or `base` for the base revision's own copy. */
+  baseConfig: string | undefined
 }
+
+/** The `--base-config` value that names the base revision's copy of the head's config. */
+export const BASE_REVISION_CONFIG = "base"
 
 /** A side's revision, checked out in a worktree of its own at `dir`. */
 interface Checkout {
@@ -105,6 +114,17 @@ export async function scanRevisions(
     base: await commitBesideRef(git, cwd, spec.base, commits.base),
     head: headIsWorkingTree ? null : await commitBesideRef(git, cwd, spec.head, commits.head),
   }
+  const baseConfig = await baseConfigFor(context.baseConfig, {
+    git,
+    cwd,
+    head: pinnedConfig,
+    headWorkspaceRoot,
+    ref: spec.base,
+    commit: commits.base,
+    checkout: checkoutOf("base", spec.base).dir,
+  })
+  const pinnedFor = (side: DiffSide): PinnedConfig =>
+    side === "base" ? baseConfig.pinned : pinnedConfig
   const planned = SIDES.flatMap((side) => checkouts[side] ?? [])
   const added: string[] = []
 
@@ -123,7 +143,7 @@ export async function scanRevisions(
     (side: DiffSide) =>
     async (report: ScanReport): Promise<IR> => {
       const label = labels[side]
-      reportScanIncidents(report, warn, label, said)
+      reportScanIncidents(report, warn, label, baseConfig.shown === null ? said : "labelled")
       const checkout = checkouts[side]
       if (checkout !== null && report.workspaceRoot !== checkout.dir) {
         throw internalFault(
@@ -137,11 +157,12 @@ export async function scanRevisions(
       }
       return sayPlainFileLinks(side, await readIR(report.irPath))
     }
-  // Both scans read the working tree's config and load their plugins from it, so a failure that
-  // loading them here repeats is no revision's, and is said as `aburi scan` says it.
-  const failsWithoutRevision = async (): Promise<boolean> => {
+  // A scan loads its plugins from the working tree, so a failure that loading them here repeats is
+  // no revision's, and is said as `aburi scan` says it. A config the base revision holds is its own.
+  const failsWithoutRevision = async (side: DiffSide): Promise<boolean> => {
+    if (side === "base" && baseConfig.ownedByRevision) return false
     try {
-      await loadScanSetup(pinnedConfig, {}, headWorkspaceRoot)
+      await loadScanSetup(pinnedFor(side), {}, headWorkspaceRoot)
       return false
     } catch {
       return true
@@ -151,7 +172,7 @@ export async function scanRevisions(
     (side: DiffSide) =>
     async (error: unknown): Promise<unknown> => {
       const checkout = checkouts[side]
-      if (checkout === null || (await failsWithoutRevision())) return error
+      if (checkout === null || (await failsWithoutRevision(side))) return error
       return thrownByRevision(error, {
         label: labels[side],
         ref: checkout.ref,
@@ -192,7 +213,7 @@ export async function scanRevisions(
           command: "diff",
           outputDir: resolve(tempParent, `${side}-out`),
           format: "json",
-          pinnedConfig,
+          pinnedConfig: pinnedFor(side),
           pluginRefRoot: headWorkspaceRoot,
           // A worktree is made without dependencies, so the working tree's installed ones stand in for them.
           ...(checkout === null ? {} : { installedRoot: headWorkspaceRoot }),
@@ -218,7 +239,7 @@ export async function scanRevisions(
           warn,
         })
       : await scanInTurn(base, head, context.log)
-    return { ...scanned, gitRenames, commits }
+    return { ...scanned, gitRenames, commits, configs: baseConfig.shown }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
     for (const checkout of added) {
@@ -239,6 +260,106 @@ export async function scanRevisions(
     }
     releaseSignals()
   }
+}
+
+/** The config the base scan reads, and how the report names each side's when they differ. */
+interface BaseConfig {
+  readonly pinned: PinnedConfig
+  /** Whether it is the base revision's own copy, so that a failure to load it is the revision's. */
+  readonly ownedByRevision: boolean
+  readonly shown: Partial<Record<DiffSide, string>> | null
+}
+
+async function baseConfigFor(
+  requested: string | undefined,
+  context: {
+    readonly git: GitRunner
+    readonly cwd: string
+    readonly head: PinnedConfig
+    readonly headWorkspaceRoot: string
+    readonly ref: string
+    readonly commit: string
+    /** Where the base revision will be checked out. */
+    readonly checkout: string
+  },
+): Promise<BaseConfig> {
+  const { git, cwd, head } = context
+  const shared: BaseConfig = { pinned: head, ownedByRevision: false, shown: null }
+  if (requested === undefined) return shared
+  const headPath = head.kind === "file" ? head.path : null
+  // Compared as read, so that two copies apart only in comments, layout or line endings are one.
+  const headConfig = (await loadPinnedConfig(head)).config
+  const shownHead = headPath === null ? {} : { head: shownPath(cwd, headPath) }
+  if (requested === BASE_REVISION_CONFIG) {
+    if (headPath === null) {
+      throw new CliError(
+        "--base-config base reads the base revision's copy of the head's config, and the head reads no config file: name a config file instead.",
+        "input-error",
+      )
+    }
+    const inRepository = relative(context.headWorkspaceRoot, headPath)
+    if (inRepository === ".." || inRepository.startsWith(`..${sep}`) || isAbsolute(inRepository)) {
+      throw new CliError(
+        `--base-config base reads the base revision's copy of ${headPath}, which is outside the repository at ${context.headWorkspaceRoot}: name a config file instead.`,
+        "input-error",
+      )
+    }
+    const spelled = inRepository.split(sep).join("/")
+    const baseText = await revisionFile(git, cwd, context.commit, spelled)
+    if (baseText === null) {
+      throw new CliError(
+        `The base revision ${context.ref} holds no ${spelled}, so --base-config base has no config to read: name a config file instead.`,
+        "input-error",
+      )
+    }
+    if (isDeepStrictEqual(parsedOrNull(baseText, spelled), headConfig)) return shared
+    return {
+      pinned: { kind: "file", path: resolve(context.checkout, inRepository) },
+      ownedByRevision: true,
+      shown: { base: `${context.ref}:${spelled}`, ...shownHead },
+    }
+  }
+  const pinned: PinnedConfig = { kind: "file", path: resolve(cwd, requested) }
+  // Refused here as `--config` would refuse it, before any worktree is made.
+  if (isDeepStrictEqual((await loadPinnedConfig(pinned)).config, headConfig)) return shared
+  return {
+    pinned,
+    ownedByRevision: false,
+    shown: { base: shownPath(cwd, pinned.path), ...shownHead },
+  }
+}
+
+/** The config `text` holds; `null` for one that does not load, which its scan then reports. */
+function parsedOrNull(text: string, source: string): unknown {
+  try {
+    return parseConfig(text, source)
+  } catch {
+    return null
+  }
+}
+
+/** `path` from `cwd`, `/`-separated, or whole where no relative path reaches it. */
+function shownPath(cwd: string, path: string): string {
+  const fromCwd = relative(cwd, path)
+  return (isAbsolute(fromCwd) ? path : fromCwd).split(sep).join("/")
+}
+
+/** The text of `path` at `commit`; `null` when the commit holds no file there. */
+async function revisionFile(
+  git: GitRunner,
+  cwd: string,
+  commit: string,
+  path: string,
+): Promise<string | null> {
+  let type: string
+  try {
+    type = (await git.run(["cat-file", "-t", `${commit}:${path}`], { cwd })).stdout.trim()
+  } catch {
+    return null
+  }
+  if (type !== "blob") return null
+  const { stdout } = await git.run(["cat-file", "blob", `${commit}:${path}`], { cwd })
+  return stdout
 }
 
 /** The commit the working tree at `cwd` stands for, when it has one. */
@@ -280,7 +401,7 @@ interface SideReport {
   scanned: () => void
 }
 
-type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits">
+type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits" | "configs">
 
 function reportOf(
   side: DiffSide,

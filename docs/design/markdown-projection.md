@@ -607,6 +607,19 @@ test code. The counts before it still count every change, test code too, and the
 files` follows it on the same terms, and a change in a generated test file is counted there and
 not in N, as it is listed there.
 
+When `diff.json` names the config each side was scanned with (`base.config`, `head.config`, set
+when `aburi diff --base-config` gave them different ones — [`diff-algorithm.md`](./diff-algorithm.md)
+§7.1), a note directly under the Summary says so, ahead of the filter's and the size cap's:
+
+```md
+> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. A change below may come from the config rather than the code.
+```
+
+A side with no `config` is named as having no config file. The note is the report's whole account
+of the configs: an entry is written as its delta says whichever config made it, since telling the
+config's changes from the code's would take a third scan (`cli-spec.md` §6.4 step 3), and the
+reader holding the two configs' diff is the one who can.
+
 `-N removed` reads `-N removed (M duplicates)` when `summary.removedDuplicates` is non-zero, `(1 duplicate)` for one: M of the N removals duplicated a head Symbol that holds their body ([`diff-algorithm.md`](./diff-algorithm.md) §3.5.2), and `--fail-on removed` counts only the other N−M. The CLI's glyph line (`+A -R ~C ↔M ⤴MC`) is left as it is: it is read by scripts, and `-R` stays the count of `removed` entries.
 
 ### 6.2 Display form of each section
@@ -1708,6 +1721,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP34d | a pair with `delta.shapeChanged` true and every bucket of `delta.shape` empty | its entry's block holds the one note line `members fingerprint changed; no field-level detail was recorded` |
 | MP34e | a pair whose base records no members and whose head records one, and the reverse | the member's `+` line followed by `the base records no members, so each shows as added`; its `-` line followed by `the head records no members, so each shows as removed` |
 | MP34f | a kept namespace whose merged interface's member was edited, with `delta.syntaxChanged` and `delta.shapeChanged` true | a Type changes entry holding the two `member` lines and no note: they explain both flags |
+| MP38 | diff whose `base.config` is `main:aburi.json` and `head.config` `aburi.json`; one with `base.config` alone; one with neither | ``> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. …`` directly under the Summary; the same naming the head as having no config file; no note |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |

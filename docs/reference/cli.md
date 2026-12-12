@@ -246,6 +246,21 @@ head with no config at all exits `2` without scanning either. Otherwise editing
 `aburi diff HEAD~1..HEAD --fail-on added` would fail a pull request that
 touched no source.
 
+To see what a branch changed *including* its config edits, give the base scan a
+config of its own with `--base-config`: `base` for the base revision's copy of
+the file the head reads, or the path of a config file.
+
+```bash
+aburi diff main..HEAD --base-config base
+```
+
+The base scan then reads `main:aburi.json`. When the two configs differ (as
+read: comments and layout do not count), `diff.json` names each side's config
+under `base.config` and `head.config`, `diff.md` says so under its Summary, and
+a change the config made, such as a file the base's `ignore` left out showing up
+as added, is listed like any other. The plugins it lists still load from your
+working tree. `base` exits `2` when the base revision has no copy of the file.
+
 The paths *inside* that config still resolve per scan: `ignore` and
 `components[].roots` are matched against each revision's own workspace root, so
 for a revision checked out apart that is its temporary worktree. Plugin refs are the
@@ -261,12 +276,15 @@ differ, `aburi diff` names each difference in one warning on stderr: a plugin
 only one side loaded, or one loaded at another version. An effect plugin only
 the base loaded leaves its effects on the base side alone, so every Symbol that
 carried one reads as changed. Rescan both with one plugin set, or diff the refs,
-whose two scans load your working tree's plugins.
+whose two scans load your working tree's plugins. File mode is also how to
+compare against the plugin versions the base had: scan a checkout of the base
+with its dependencies installed, and diff that IR against yours.
 
 | Flag | Effect |
 |---|---|
 | `<base>..<head>` | Ref-spec dispatch. A ref git cannot resolve exits `2`, and the message says whether that is because the directory is not a repository, the repository has no commits, or the name is unknown. |
 | `--base <path>` `--head <path>` | File-mode dispatch. Mutually exclusive with the ref-spec. |
+| `--base-config <path>` | Ref spec only: the config the base scan reads, a file or `base` for the base revision's own copy (`./base` for a file named `base`). See above. |
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
 | `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test files, and those no other module can reach. See below. |
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |

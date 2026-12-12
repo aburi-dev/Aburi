@@ -1181,11 +1181,13 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
   "generator": { "name": "aburi", "version": "1.0.0" },
   "base": {
     "ref": "main",                                   // git ref or "ir-base.json"
-    "irSchema": "https://aburi.dev/schema/aburi.ir.v1.json"   // the IR's own $schema
+    "irSchema": "https://aburi.dev/schema/aburi.ir.v1.json",  // the IR's own $schema
+    "config": "main:aburi.json"                      // only when the sides read different configs
   },
   "head": {
     "ref": "HEAD",
-    "irSchema": "https://aburi.dev/schema/aburi.ir.v1.json"
+    "irSchema": "https://aburi.dev/schema/aburi.ir.v1.json",
+    "config": "aburi.json"
   },
   "summary": {
     "added":           5,
@@ -1232,6 +1234,13 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
 ```
 
 `status: "unchanged"` is not included in the output (counted in the summary only).
+
+`base.config` and `head.config` name the config each side was scanned with, and are written only
+when the two differ, which `aburi diff --base-config` can make them ([`cli-spec.md`](./cli-spec.md)
+§6.4 step 3): `<ref>:<path>` for a revision's own copy, as `git show` spells it, and otherwise the
+file's path from the working directory. A side scanned with no config file has none while the other
+has one. Absent from both, the two sides read one config, or the IRs came from files and the diff
+cannot say. The matcher reads neither: it compares what the scans wrote, whichever config wrote it.
 
 ### 7.2 Markdown projection (`.aburi/diff.md`)
 
