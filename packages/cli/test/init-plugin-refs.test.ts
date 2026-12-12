@@ -54,6 +54,7 @@ describe("aburi init — the plugins it writes", () => {
   it.each([
     ["@nestjs/core", "nestjs", "framework-nestjs"],
     ["@trpc/server", "trpc", "framework-trpc"],
+    ["@sveltejs/kit", "sveltekit", "framework-sveltekit"],
   ])(
     "writes the plugin for %s at the top level and its detector id inside components[]",
     async (dependency, framework, plugin) => {
