@@ -584,7 +584,8 @@ async function checkGit(git: GitRunner, cwd: string): Promise<DoctorResult[]> {
     if (stdout.trim() !== "true") {
       return [warn("git", `${cwd} is inside a git directory, not a working tree, ${stops}.`)]
     }
-    top = (await git.run(["rev-parse", "--show-toplevel"], { cwd })).stdout.trim()
+    // git spells the path with `/` on Windows too.
+    top = resolve((await git.run(["rev-parse", "--show-toplevel"], { cwd })).stdout.trim())
   } catch (error) {
     return [
       warn(
