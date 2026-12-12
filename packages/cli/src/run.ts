@@ -13,12 +13,14 @@ import {
   parseLogLevel,
   parseMaxBytes,
   parsePath,
+  parseRef,
   refuseRepeatedValues,
 } from "./cli-options"
 import { runDiff } from "./commands/diff"
 import { type CoverageDoubt, runExplain } from "./commands/explain"
 import { runInit } from "./commands/init"
 import { runScan } from "./commands/scan"
+import { runServe } from "./commands/serve"
 import { runVocab, type VocabQuery } from "./commands/vocab"
 import { resolveConfigPath } from "./config-path"
 import { type LogLevel, readEnv } from "./env"
@@ -28,6 +30,7 @@ import { FailOnParseError, type FailOnScope, formatTriggered } from "./fail-on"
 import { readGeneratorInfo } from "./generator-info"
 import type { LogWrite } from "./logger"
 import { showDiffProgress, showScanProgress } from "./progress"
+import { reserveStdout } from "./serve/stdout-guard"
 import { parseSourceUrl } from "./source-url"
 import {
   createTerminal,
@@ -41,6 +44,8 @@ import { VOCAB_DISCOVERED_FILENAME } from "./vocab-discovered"
 
 export interface RunCliOptions {
   argv: readonly string[]
+  /** What `aburi serve` reads its client's messages from. */
+  stdin?: NodeJS.ReadableStream
   stdout?: NodeJS.WritableStream
   stderr?: NodeJS.WritableStream
   env?: NodeJS.ProcessEnv
@@ -500,6 +505,50 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               return assertNever(outcome, "explain outcome")
           }
           return outcome.exitCode
+        })(),
+    )
+
+  program
+    .command("serve")
+    .description("Run a language server for editors")
+    .option("--stdio", "speak the protocol on stdin and stdout, as the server always does")
+    .option(
+      "--base <ref>",
+      "the revision the working tree is compared with (default: HEAD)",
+      parseRef,
+    )
+    .option(
+      "--concurrency <n>",
+      "parser workers each scan extracts files on (default: one fewer than the processors; 1: none)",
+      parseConcurrency,
+    )
+    .option("--no-cache", "the scans neither read nor write the extraction cache")
+    .option("--config <path>", "config file path", parsePath)
+    .action(
+      (cmdOptions: { base?: string; concurrency?: number; cache?: boolean; config?: string }) =>
+        runCommand(async () => {
+          // Only the process's own stdout is shared with code the server does not control.
+          const reserved =
+            stdout === process.stdout ? reserveStdout(process.stdout, process.stderr) : null
+          try {
+            return await runServe({
+              cwd,
+              input: options.stdin ?? process.stdin,
+              output: reserved?.protocol ?? stdout,
+              ...definedOnly({
+                base: cmdOptions.base,
+                concurrency: cmdOptions.concurrency,
+                cache: cmdOptions.cache,
+                logLevel: logLevel(),
+                configPath: resolveConfigPath(cmdOptions.config, env),
+              }),
+              log,
+              warn,
+              version,
+            })
+          } finally {
+            reserved?.release()
+          }
         })(),
     )
 

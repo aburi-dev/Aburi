@@ -38,8 +38,10 @@ controller, service, and repository reads as one section.
 honouring `NO_COLOR`, `FORCE_COLOR` and CI, with stdout left plain for pipes.
 
 **Delivery.** `@aburi/cli` on npm, `@aburi/github-action` for pull request
-comments, and `@aburi/mcp`, an MCP server through which an AI coding agent asks
-what its edits did, what a component exposes, or what one symbol reaches.
+comments, `@aburi/mcp`, an MCP server through which an AI coding agent asks
+what its edits did, what a component exposes, or what one symbol reaches, and
+`aburi serve`, a language server that shows the same in an editor as the code is
+written.
 
 **Performance.** Measured monthly against nine public repositories at pinned
 commits, from `zustand`'s 49 files to `cal-com`'s 5,003. In the [2026-11-01

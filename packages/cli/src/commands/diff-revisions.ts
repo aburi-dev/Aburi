@@ -25,7 +25,12 @@ import { thrownByRevision } from "./revision-errors"
 import { loadScanSetup, runScan } from "./scan"
 import { reportScanIncidents } from "./scan-incidents"
 import type { ScanReport } from "./scan-report"
-import { type PortableScanOptions, scanInThread, type ThreadedScan } from "./scan-thread"
+import {
+  type PortableScanOptions,
+  SCAN_ON_THE_MAIN_THREAD,
+  scanInThread,
+  type ThreadedScan,
+} from "./scan-thread"
 
 export type DiffSide = "base" | "head"
 
@@ -60,6 +65,11 @@ export interface RevisionScanContext {
   concurrency: number | undefined
   /** The extraction cache both scans share, outside the directories they write into; `null` for none. */
   cacheDirectory: string | null
+  /**
+   * Each side scans on a worker thread of its own, so this thread loads no plugin: a process that
+   * outlives the run keeps no plugin's module state, and loads a plugin rebuilt since afresh.
+   */
+  scansOffThread?: boolean
 }
 
 /** A side's revision, checked out in a worktree of its own at `dir`. */
@@ -137,9 +147,12 @@ export async function scanRevisions(
       }
       return sayPlainFileLinks(side, await readIR(report.irPath))
     }
+  const offThread = context.scansOffThread === true
   // Both scans read the working tree's config and load their plugins from it, so a failure that
-  // loading them here repeats is no revision's, and is said as `aburi scan` says it.
+  // loading them here repeats is no revision's, and is said as `aburi scan` says it. Off the
+  // thread, loading them here is what the run must not do, so the revision is named.
   const failsWithoutRevision = async (): Promise<boolean> => {
+    if (offThread) return false
     try {
       await loadScanSetup(pinnedConfig, {}, headWorkspaceRoot)
       return false
@@ -186,7 +199,15 @@ export async function scanRevisions(
 
     const sideScan = (side: DiffSide): SideScan => {
       const checkout = checkouts[side]
+      const onThread = offThread || (together && side === "base")
       return {
+        thread: onThread
+          ? {
+              name: labels[side],
+              warn,
+              mainThreadHint: offThread ? null : SCAN_ON_THE_MAIN_THREAD,
+            }
+          : null,
         options: {
           cwd: checkout?.dir ?? cwd,
           command: "diff",
@@ -212,11 +233,7 @@ export async function scanRevisions(
     const base = sideScan("base")
     const head = sideScan("head")
     const scanned = together
-      ? await scanTogether(base, head, context.log, {
-          name: labels.base,
-          log: context.log,
-          warn,
-        })
+      ? await scanTogether(base, head, context.log)
       : await scanInTurn(base, head, context.log)
     return { ...scanned, gitRenames, commits }
   } finally {
@@ -268,6 +285,8 @@ async function listHead(git: GitRunner, root: string, warn: WarnFn): Promise<Hea
 
 interface SideScan {
   options: PortableScanOptions
+  /** Where the side scans when not on this thread; null for this thread. */
+  thread: Pick<ThreadedScan, "name" | "warn" | "mainThreadHint"> | null
   read: (report: ScanReport) => Promise<IR>
   /** What the side's scan, wherever it ran, fails with in place of what it threw. */
   failed: (error: unknown) => Promise<unknown>
@@ -295,15 +314,17 @@ function reportOf(
   }
 }
 
-/** `runScan` for one side on this thread, its end reported however it ended. */
-async function scanHere(side: SideScan, log: LogWrite, signal?: AbortSignal): Promise<ScanReport> {
+/** `runScan` for one side, on the thread it scans on, its end reported however it ended. */
+async function scanSide(side: SideScan, log: LogWrite, signal?: AbortSignal): Promise<ScanReport> {
+  const reporting = {
+    log,
+    ...(side.report === undefined ? {} : { progress: side.report.progress }),
+    ...(signal === undefined ? {} : { signal }),
+  }
   try {
-    return await runScan({
-      ...side.options,
-      log,
-      ...(side.report === undefined ? {} : { progress: side.report.progress }),
-      ...(signal === undefined ? {} : { signal }),
-    })
+    return side.thread === null
+      ? await runScan({ ...side.options, ...reporting })
+      : await scanInThread(side.options, { ...side.thread, ...reporting })
   } catch (error) {
     // A scan stopped for the other side's failure is discarded unread.
     throw signal?.aborted === true ? error : await side.failed(error)
@@ -313,28 +334,24 @@ async function scanHere(side: SideScan, log: LogWrite, signal?: AbortSignal): Pr
 }
 
 async function scanInTurn(base: SideScan, head: SideScan, log: LogWrite): Promise<ScannedSides> {
-  const baseScan = await scanHere(base, log)
+  const baseScan = await scanSide(base, log)
   const baseIR = await base.read(baseScan)
-  const headScan = await scanHere(head, log)
+  const headScan = await scanSide(head, log)
   const headIR = await head.read(headScan)
   return { baseIR, headIR, scans: { base: baseScan, head: headScan } }
 }
 
 /**
- * The base on a thread of its own while the head runs here. What the run says, and which failure
- * ends it, is what `scanInTurn` would have: the head's log is held until the base is through, and
- * a base that fails stops the head and discards it, as the head would never have started. The head
- * still writes under the run's temporary directory until it stops, so the cleanup waits for it.
+ * The base on a thread of its own while the head runs beside it. What the run says, and which
+ * failure ends it, is what `scanInTurn` would have: the head's log is held until the base is
+ * through, and a base that fails stops the head and discards it, as the head would never have
+ * started. The head still writes under the run's temporary directory until it stops, so the
+ * cleanup waits for it.
  */
-async function scanTogether(
-  base: SideScan,
-  head: SideScan,
-  log: LogWrite,
-  baseThread: Omit<ThreadedScan, "progress">,
-): Promise<ScannedSides> {
+async function scanTogether(base: SideScan, head: SideScan, log: LogWrite): Promise<ScannedSides> {
   const headLog = heldLog(log)
   const stopHead = new AbortController()
-  const headScan = scanHere(head, headLog.write, stopHead.signal)
+  const headScan = scanSide(head, headLog.write, stopHead.signal)
   const headStopped = headScan.then(
     () => undefined,
     () => undefined,
@@ -343,22 +360,10 @@ async function scanTogether(
     stopHead.abort()
     await headStopped
   }
+  let baseIR: IR
   let baseScan: ScanReport
   try {
-    try {
-      baseScan = await scanInThread(base.options, {
-        ...baseThread,
-        ...(base.report === undefined ? {} : { progress: base.report.progress }),
-      })
-    } finally {
-      base.report?.scanned()
-    }
-  } catch (error) {
-    await stopped()
-    throw await base.failed(error)
-  }
-  let baseIR: IR
-  try {
+    baseScan = await scanSide(base, log)
     baseIR = await base.read(baseScan)
   } catch (error) {
     await stopped()

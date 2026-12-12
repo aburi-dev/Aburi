@@ -102,11 +102,7 @@ async function locate(
   options: ExplainOptions,
 ): Promise<ExplainOutcome> {
   const ir = resolved.ir
-  const explainContext: ProjectSymbolExplainContext = {
-    dependencies: ir.dependencies,
-    ...(resolved.unresolvedCalls === null ? {} : { unresolvedCalls: resolved.unresolvedCalls }),
-    ...(ir.stats.declinedCalls === undefined ? {} : { declinedCalls: ir.stats.declinedCalls }),
-  }
+  const explainContext = explainContextOf(ir, resolved.unresolvedCalls)
 
   const arg = options.argument
   const outputPath = options.outputPath === undefined ? null : resolve(cwd, options.outputPath)
@@ -176,6 +172,18 @@ async function locate(
     symbol: only,
     exitCode: EXIT.SUCCESS,
     writtenTo: outputPath,
+  }
+}
+
+/** What a Symbol's explanation reads from the rest of `ir`, and from the scan that wrote it. */
+export function explainContextOf(
+  ir: IR,
+  unresolvedCalls: readonly UnresolvedCallDiagnostic[] | null,
+): ProjectSymbolExplainContext {
+  return {
+    dependencies: ir.dependencies,
+    ...(unresolvedCalls === null ? {} : { unresolvedCalls }),
+    ...(ir.stats.declinedCalls === undefined ? {} : { declinedCalls: ir.stats.declinedCalls }),
   }
 }
 

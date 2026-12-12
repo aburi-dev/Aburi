@@ -30,6 +30,9 @@ catalogs:
     vitest:
       specifier: ^5.1.0
       version: 5.1.0
+    vscode-languageserver-protocol:
+      specifier: ^3.18.5
+      version: 3.18.5
 
 overrides:
   fast-uri@3: ^3.1.9
@@ -228,6 +231,9 @@ importers:
       import-meta-resolve:
         specifier: ^4.2.0
         version: 4.2.0
+      vscode-languageserver-protocol:
+        specifier: 'catalog:'
+        version: 3.18.5
     devDependencies:
       '@aburi/effects-axios':
         specifier: workspace:*
@@ -360,7 +366,7 @@ importers:
         specifier: ^10.0.0
         version: 10.0.0
       vscode-languageserver-protocol:
-        specifier: ^3.18.5
+        specifier: 'catalog:'
         version: 3.18.5
       yaml:
         specifier: ^2.9.1
@@ -2561,6 +2567,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:

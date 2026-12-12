@@ -14,7 +14,7 @@ import {
   type PluginCleanup,
 } from "@aburi/core"
 import type { Config, Logger } from "@aburi/types"
-import { CliError, errorCode, errorMessage, internalFault } from "./errors"
+import { CliError, errorCode, errorMessage, internalFault, withoutFullStop } from "./errors"
 import { loadPlugins } from "./plugin-loader"
 import {
   describedForThread,
@@ -490,10 +490,6 @@ export function describeWorkerError(error: unknown): string {
   }
   const thrown = error instanceof Error ? (error.stack ?? error.message) : String(error)
   return `threw outside the scan's own error handling: ${thrown}`
-}
-
-function withoutFullStop(text: string): string {
-  return text.endsWith(".") ? text.slice(0, -1) : text
 }
 
 function parserWorkerPath(): string {
