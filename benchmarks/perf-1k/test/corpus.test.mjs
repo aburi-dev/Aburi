@@ -6,6 +6,7 @@ import { scanWith } from "@aburi/test-harness"
 import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { componentSizes, DEFAULT_FILES, generateCorpus, writeCorpus } from "../corpus.mjs"
+import { measurementFaults, readOutcome } from "../report.mjs"
 
 const corpus = generateCorpus()
 const sources = corpus.files.filter((file) => /\.tsx?$/.test(file.path))
@@ -31,34 +32,29 @@ function leaves(tree) {
   }
 }
 
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b)
-  const mid = sorted.length / 2
-  return (sorted[Math.floor(mid - 0.5)] + sorted[Math.ceil(mid - 0.5)]) / 2
-}
-
 describe("the reference corpus", () => {
   it("is the same bytes for the same seed, and other bytes for another", () => {
     expect(generateCorpus()).toEqual(corpus)
     expect(generateCorpus({ seed: 2 }).files).not.toEqual(corpus.files)
   })
 
-  it("holds 1,200 TypeScript sources in eight Components, the largest three times the median", () => {
+  it("holds 1,200 TypeScript sources in Components of 400, 190, 150, 140, 120, 90, 60 and 50", () => {
     expect(sources).toHaveLength(DEFAULT_FILES)
-    const sizes = corpus.components.map((component) => component.files)
-    expect(sizes).toHaveLength(8)
-    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(DEFAULT_FILES)
-    expect(Math.max(...sizes) / median(sizes)).toBeCloseTo(3, 0)
+    expect(componentSizes(DEFAULT_FILES)).toEqual([400, 190, 150, 140, 120, 90, 60, 50])
+    expect(corpus.components.map((component) => component.files)).toEqual(
+      componentSizes(DEFAULT_FILES),
+    )
     for (const { root, files } of corpus.components) {
       expect(sources.filter((file) => file.path.startsWith(`${root}/`))).toHaveLength(files)
     }
   })
 
   it("splits each Component into controllers, React components and plain modules, 3:3:4", () => {
-    for (const { root, files } of corpus.components) {
+    for (const { root, files, features } of corpus.components) {
       const roles = { controller: 0, react: 0, plain: 0 }
       for (const file of sources) if (file.path.startsWith(`${root}/`)) roles[roleOf(file.path)]++
       expect(roles).toEqual({ controller: files * 0.3, react: files * 0.3, plain: files * 0.4 })
+      expect(features).toBe(roles.controller)
     }
   })
 
@@ -78,7 +74,7 @@ describe("the reference corpus", () => {
 
   // Parsing all 1,200 files takes a few seconds alone, and several times the default budget on a
   // CI runner that runs every package's suite at once.
-  it("parses clean, at about 800 tokens a file", { timeout: 180_000 }, async () => {
+  it("parses clean, at 815 tokens a file", { timeout: 180_000 }, async () => {
     let tokens = 0
     for (const file of sources) {
       const { tree, errors } = await parseTypescriptFile(file)
@@ -86,11 +82,11 @@ describe("the reference corpus", () => {
       tokens += leaves(tree)
       tree.delete()
     }
-    expect(Math.abs(tokens / sources.length - 800)).toBeLessThan(40)
+    expect(Math.round(tokens / sources.length)).toBe(815)
   })
 })
 
-describe("a scan of the corpus", () => {
+describe("a scan of a smaller corpus of the same shape", () => {
   const workspace = useScratchWorkspace("perf-1k")
 
   it("finds every Component, with NestJS and React in each, and classifies both", async () => {
@@ -119,5 +115,8 @@ describe("a scan of the corpus", () => {
       expect(classified("framework:nestjs:controller")).toContain(id)
       expect(classified("framework:react:component")).toContain(id)
     }
+    const clean = { runs: 1, exitCodes: [0], deterministic: null, recoverableParseErrors: 0 }
+    const shape = { files: 80, components: small.components, declarations: small.declarations }
+    expect(measurementFaults(clean, readOutcome(ir), shape)).toEqual([])
   })
 })

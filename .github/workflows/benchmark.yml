@@ -207,8 +207,9 @@ jobs:
           report="$(git status --porcelain benchmarks/public-repos/results | awk '$NF ~ /[0-9]\.md$/ { print $NF }' | sort | tail -1)"
           if [ -n "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
 
-  # The jobs above gate on growth against another build; this one gates on the numbers themselves,
-  # so a scan that was already over them, or crept past them a few percent at a time, fails here.
+  # The jobs above hold wall time only to growth against another build; this one holds it to the
+  # threshold itself, on a workload whose shape is fixed, so a scan that was already over it, or crept
+  # past it a few percent at a time, fails here.
   reference-corpus:
     name: reference corpus thresholds
     runs-on: ubuntu-latest

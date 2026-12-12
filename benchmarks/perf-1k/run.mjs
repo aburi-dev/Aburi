@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { cpus, totalmem } from "node:os"
@@ -11,19 +10,30 @@ import {
   bench,
   CAPTURED_OUTPUT_BYTES,
   cliEntry,
+  hashFile,
   pluginRef,
+  progressLine,
 } from "@aburi/benchmark-public-repos/checkout.mjs"
-import { scrubPaths, summariseScans } from "@aburi/benchmark-public-repos/report.mjs"
+import {
+  countRecoverableParseErrors,
+  scanRunFault,
+  scrubPaths,
+  summariseScans,
+} from "@aburi/benchmark-public-repos/report.mjs"
 import { generateCorpus, writeCorpus } from "./corpus.mjs"
-import { measurementFaults, parseArgs, readOutcome, renderReport, slaBreaches } from "./report.mjs"
+import {
+  exitCodeOf,
+  measurementFaults,
+  parseArgs,
+  readOutcome,
+  renderReport,
+  SLA,
+  slaBreaches,
+} from "./report.mjs"
 
-const SCAN_TIMEOUT_MS = 600_000
-
-async function hashFile(path) {
-  return createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex")
-}
+// Four times the threshold: a hang ends its run, and the report is written, well inside the job's
+// own time limit.
+const SCAN_TIMEOUT_MS = 4 * SLA.wallMs
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
@@ -32,6 +42,7 @@ async function main() {
   // Outside the corpus, and emptied before every run, so no run reads what an earlier one wrote.
   const outputDir = resolve(options.workDir, "out")
   const irPath = resolve(outputDir, "aburi.ir.json")
+  const capture = (text) => scrubPaths(text, options.workDir).slice(0, CAPTURED_OUTPUT_BYTES)
 
   const corpus = generateCorpus()
   await rm(corpusDir, { recursive: true, force: true })
@@ -53,24 +64,41 @@ async function main() {
     outputDir,
   ]
   const runs = []
-  let warnings = ""
-  for (let round = 0; round < options.warmup + options.runs; round++) {
+  let failed = null
+  for (let round = 0; round < options.warmup + options.runs && failed === null; round++) {
     const warm = round < options.warmup
     await rm(outputDir, { recursive: true, force: true })
     const measurement = await bench(cli, corpusDir, args, SCAN_TIMEOUT_MS)
-    process.stderr.write(
-      `scan${warm ? " (warmup)" : ""} ${measurement.wallMs?.toFixed(0)} ms · ` +
-        `${(measurement.maxRssKb / 1024).toFixed(0)} MiB (exit ${measurement.exitCode})\n`,
-    )
-    warnings = scrubPaths(measurement.stderr, options.workDir).slice(0, CAPTURED_OUTPUT_BYTES)
-    if (warm) continue
+    process.stderr.write(`${progressLine(`scan${warm ? " (warmup)" : ""}`, measurement)}\n`)
     const irWritten = existsSync(irPath)
-    runs.push({ measurement, irWritten, hash: irWritten ? await hashFile(irPath) : null })
+    const fault = scanRunFault(measurement, irWritten)
+    if (fault !== null) {
+      const [index, of] = warm ? [round, options.warmup] : [round - options.warmup, options.runs]
+      failed = {
+        failed: warm ? "warmup" : "scan",
+        fault: `run ${index + 1} of ${of}: ${fault}`,
+        stderr: capture(measurement.stderr),
+        ...(measurement.thrown == null ? {} : { thrown: capture(measurement.thrown) }),
+      }
+    } else if (!warm) {
+      runs.push({ measurement, irWritten, hash: await hashFile(irPath) })
+    }
   }
 
-  const scan = summariseScans(runs, { totalFiles: sourceFiles, warnings })
+  const stderrs = runs.map((entry) => entry.measurement.stderr)
+  const scan = failed ?? {
+    ...summariseScans(runs, {
+      totalFiles: sourceFiles,
+      warnings: capture(stderrs.find((text) => text.trim() !== "") ?? ""),
+    }),
+    recoverableParseErrors: Math.max(...stderrs.map(countRecoverableParseErrors)),
+  }
   const outcome = scan.failed ? null : readOutcome(JSON.parse(await readFile(irPath, "utf8")))
-  const corpusShape = { files: sourceFiles, components: corpus.components }
+  const corpusShape = {
+    files: sourceFiles,
+    components: corpus.components,
+    declarations: corpus.declarations,
+  }
   const report = {
     startedAt: new Date().toISOString(),
     options: { runs: options.runs, warmup: options.warmup, concurrency: options.concurrency },
@@ -95,10 +123,7 @@ async function main() {
   await writeFile(resolve(options.workDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`)
   await writeFile(resolve(options.workDir, "report.md"), markdown)
   process.stdout.write(markdown)
-
-  if (report.faults.length > 0 || (options.failOnSla && report.breaches.length > 0)) {
-    process.exitCode = 1
-  }
+  process.exitCode = exitCodeOf(report, options)
 }
 
 await main()

@@ -143,8 +143,10 @@ describe("scanRunFault", () => {
     expect(scanRunFault(measurement({ exitCode: 3 }), true)).toBeNull()
   })
 
-  it("rejects a run with no measurement, a runtime or input failure, and a missing IR", () => {
+  it("rejects a run with no measurement, one killed after it, a runtime or input failure, and a missing IR", () => {
     expect(scanRunFault(measurement({ wallMs: null, failure: "killed" }), true)).toBe("killed")
+    const killed = "timed out after 5 ms, after its measurement line"
+    expect(scanRunFault(measurement({ exitCode: null, failure: killed }), true)).toBe(killed)
     expect(scanRunFault(measurement({ exitCode: 1 }), true)).toBe("exit 1")
     expect(scanRunFault(measurement({ exitCode: 2 }), true)).toBe("exit 2")
     expect(scanRunFault(measurement(), false)).toBe("no IR was written")

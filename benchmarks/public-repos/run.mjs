@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { cpus, totalmem } from "node:os"
@@ -14,7 +13,9 @@ import {
   CAPTURED_OUTPUT_BYTES,
   cliEntry,
   git,
+  hashFile,
   pluginRef,
+  progressLine,
   REPO_ROOT,
 } from "./checkout.mjs"
 import {
@@ -45,12 +46,6 @@ async function ensureClone(repo, workDir) {
   await git(["checkout", "--force", "--detach", repo.head], dir)
   await git(["clean", "-xfd", "--exclude=.aburi", "--exclude=aburi.json"], dir)
   return dir
-}
-
-async function hashFile(path) {
-  return createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex")
 }
 
 function readIrMetrics(ir, irBytes) {
@@ -84,7 +79,7 @@ function readIrMetrics(ir, irBytes) {
 
 async function initialise(cli, root, dir, configPath, label) {
   const init = await bench(cli, dir, ["init", "--force"], 300_000)
-  process.stderr.write(`  init${label} ${init.wallMs?.toFixed(0)} ms (exit ${init.exitCode})\n`)
+  process.stderr.write(`  ${progressLine(`init${label}`, init)}\n`)
   if (init.exitCode !== 0) return { init, detected: null }
   const config = JSON.parse(await readFile(resolve(dir, "aburi.json"), "utf8"))
   const detected = {
@@ -109,8 +104,7 @@ async function measureScan(build, dir, warm) {
     1_800_000,
   )
   process.stderr.write(
-    `  scan${build.label}${warm ? " (warmup)" : ""} ${measurement.wallMs?.toFixed(0)} ms · ` +
-      `${(measurement.maxRssKb / 1024).toFixed(0)} MiB (exit ${measurement.exitCode})\n`,
+    `  ${progressLine(`scan${build.label}${warm ? " (warmup)" : ""}`, measurement)}\n`,
   )
   build.stderr = measurement.stderr
   if (warm) return
@@ -126,10 +120,7 @@ async function measureDiff(build, dir, repo, outputDir, capture) {
     ["diff", `${repo.base}..${repo.head}`, "--output-dir", outputDir, "--config", build.config],
     1_800_000,
   )
-  process.stderr.write(
-    `  diff${build.label} ${measurement.wallMs?.toFixed(0)} ms · ` +
-      `${(measurement.maxRssKb / 1024).toFixed(0)} MiB (exit ${measurement.exitCode})\n`,
-  )
+  process.stderr.write(`  ${progressLine(`diff${build.label}`, measurement)}\n`)
   const diffPath = resolve(dir, outputDir, "diff.json")
   const reportPath = resolve(dir, outputDir, "diff.md")
   return {

@@ -136,7 +136,7 @@ const UTILITY_KINDS = ["pagination", "money", "dates", "validation", "retry", "t
 
 /**
  * @param {{ files?: number, seed?: number }} [options]
- * @returns {{ files: { path: string, content: string }[], components: CorpusComponent[], config: object }}
+ * @returns {{ files: { path: string, content: string }[], components: CorpusComponent[], declarations: number, config: object }}
  */
 export function generateCorpus(options = {}) {
   const total = options.files ?? DEFAULT_FILES
@@ -150,15 +150,32 @@ export function generateCorpus(options = {}) {
   const components = []
   for (const [index, size] of componentSizes(total).entries()) {
     const name = COMPONENT_NAMES[index]
-    const sources = generateComponent(name, size, random)
-    components.push({ id: `perf-${name}`, root: `packages/${name}`, files: sources.length })
+    const { sources, features } = generateComponent(name, size, random)
+    components.push({
+      id: `perf-${name}`,
+      root: `packages/${name}`,
+      files: sources.length,
+      features,
+    })
     files.push(componentManifest(name), ...sources)
   }
-  return { files, components, config: corpusConfig() }
+  return { files, components, declarations: exportedDeclarations(files), config: corpusConfig() }
 }
 
+// Each is a Symbol of the scan whatever else it keeps, so their count bounds the Symbols from below.
+function exportedDeclarations(files) {
+  let count = 0
+  for (const { path, content } of files) {
+    if (/\.tsx?$/.test(path)) count += content.match(EXPORTED_DECLARATION)?.length ?? 0
+  }
+  return count
+}
+
+const EXPORTED_DECLARATION =
+  /^export (?:async )?(?:abstract )?(?:function|class|const|let|interface|type|enum) /gm
+
 /**
- * @typedef {{ id: string, root: string, files: number }} CorpusComponent
+ * @typedef {{ id: string, root: string, files: number, features: number }} CorpusComponent
  */
 
 export async function writeCorpus(dir, files, config) {
@@ -172,7 +189,10 @@ export async function writeCorpus(dir, files, config) {
   }
 }
 
-/** Sizes in tens, so that every Component splits three, three and four to the file. */
+/**
+ * Sizes in tens, the remainder going to the largest Component as utilities, so that every other
+ * Component splits three, three and four to the file.
+ */
 export function componentSizes(total) {
   const shares = Math.floor(total / FILES_PER_SHARE)
   const weight = COMPONENT_WEIGHTS.reduce((sum, w) => sum + w, 0)
@@ -209,7 +229,7 @@ function generateComponent(component, size, random) {
       content: utilityModule(utility, index, random),
     })
   }
-  return files
+  return { sources: files, features: features.length }
 }
 
 function pickFeatures(count, random) {

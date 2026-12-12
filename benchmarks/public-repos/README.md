@@ -129,8 +129,9 @@ child process contains a crash inside a measured invocation, and the sweep catch
 everything around it — a clone that will not check out, an IR that will not parse
 — as a fault against that repository alone.
 
-A run counts as a measurement only if it produced a measurement line, exited 0 or
-3, and wrote an IR of its own. Exit 3 is a *completed* run whose workspace was not
+A run counts as a measurement only if it produced a measurement line, its process
+then exited 0 or 3 rather than crashing, hanging or being killed after the line,
+and it wrote an IR of its own. Exit 3 is a *completed* run whose workspace was not
 clean (`cli-spec.md`) and its numbers are real, so the report prints the exit
 code rather than a verdict, and every run's (`0/3/0`) when the runs disagree. Anything else has no number to record, and reporting
 it as one is the failure mode the removal of the IR before each run exists to
