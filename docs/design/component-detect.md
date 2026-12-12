@@ -22,7 +22,7 @@ This enables:
 
 ```
 1. Workspace root detection
-   - Walk upward from the CLI execution cwd
+   - Walk upward from the working directory (`--cwd`, when given)
    - Take the first `.git` as root, or the outermost workspace marker when there is none
 
 2. Component extraction

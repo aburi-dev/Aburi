@@ -20,10 +20,13 @@ aburi <command> [flags]
 
 `--cwd <path>` runs any command as if you had started it in `<path>`, before the
 command or after it: the config is looked for from there, a relative path in
-another flag or in `ABURI_CONFIG` resolves against it, and `aburi diff` reads
-that directory's git repository. A relative `<path>` resolves against the
-directory you are in. One that does not exist, is not a directory, or cannot be
-entered exits `2` before anything is read or written:
+another flag or argument, or in `ABURI_CONFIG`, resolves against it, and
+`aburi diff` reads the git repository that directory is in. A relative `<path>`
+resolves against the directory you are in, and a link is followed as `cd`
+follows one. One that does not exist, is not a directory, or cannot be read or
+entered exits `2` before anything is read or written; `--help` and `--version`
+do not check it. Below, *the working directory* is `<path>` when `--cwd` is
+given.
 
 ```bash
 aburi --cwd packages/billing scan
@@ -62,7 +65,7 @@ working directory.
 |---|---|
 | `0` | Success, no gate tripped. |
 | `1` | Runtime failure: an I/O error (a write the disk refused to an output file says which command and which output; one refused on stdout or stderr lets the run finish and clean up, then names the stream on the other: `aburi: could not write to stdout: EBADF: bad file descriptor, write`; a file or directory the scan may not read is named), an unexpected exception, `explain` found no match, or `vocab who-owns` found no owner. |
-| `2` | Bad invocation: an unknown flag, an option that takes one value given twice, an empty path, a `--cwd` that names no directory it can enter, a missing input file, a malformed IR file, a malformed `--fail-on`, an ambiguous `explain` target, a ref `diff` cannot resolve, an output path a file already stands on, a config that loads no language plugin. |
+| `2` | Bad invocation: an unknown flag, an option that takes one value given twice, an empty path, a `--cwd` that names no directory it can read and enter, a missing input file, a malformed IR file, a malformed `--fail-on`, an ambiguous `explain` target, a ref `diff` cannot resolve, an output path a file already stands on, a config that loads no language plugin. |
 | `3` | **Gate.** A `--fail-on` clause tripped, a plugin failed, or the scan read too little of the workspace to be trusted. `vocab` exits `3` for a plugin that fails to load too. |
 
 CI gates on `3`. A reader that stops early does not change the code:
@@ -83,7 +86,7 @@ CI gates on `3`. A reader that stops early does not change the code:
 
 1. `--config <path>`
 2. `ABURI_CONFIG`
-3. `aburi.jsonc` / `aburi.json`, walking up from the working directory (`--cwd`, when given)
+3. `aburi.jsonc` / `aburi.json`, walking up from the working directory
 4. Built-in defaults. They load no plugin, so a command that scans exits `2` and asks for a
    language plugin or `aburi init`.
 

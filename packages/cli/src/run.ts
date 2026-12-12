@@ -103,9 +103,9 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     })
     // Commander copies help settings into a subcommand when `.command()` creates it.
     .configureHelp({ showGlobalOptions: true })
-    .hook("preAction", async () => {
+    .hook("preAction", () => {
       const requested = globals().cwd
-      if (requested !== undefined) cwd = await workingDirectory(startedIn, requested)
+      if (requested !== undefined) cwd = workingDirectory(startedIn, requested)
     })
 
   const warn = (message: string): void => {
