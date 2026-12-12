@@ -58,16 +58,15 @@ A working tree whose repository is kept elsewhere, under `GIT_DIR` or with `GIT_
 
 ### 2.2 Component extraction
 
-Each detector receives the workspace root and determines whether a marker it can handle exists. If so, it returns zero or more "workspace candidates".
+Each detector declares the tools it records and the marker files that mean one of them is in use. It is asked only when the workspace root holds one of its markers, and answers with the workspaces it found, each with the members its manifest declares (§6):
 
 ```
-detector.detect(workspaceRoot) → {
-  manager: WorkspaceManager  // tool name + roots
-  workspaces: Workspace[]
-} | null
+detector.detect({ workspaceRoot, tools }) → [
+  { tool, manifest, patterns?, members: [{ root, manifest, name?, publicApi?, frameworks? }] }
+]
 ```
 
-All detector results are merged, duplicates with the same path are removed, and each workspace is then converted into a Component.
+Aburi's own detectors (§3.1) and those a language plugin adds answer through the same contract. All answers are merged, one candidate per directory (§7), and each candidate is then converted into a Component.
 
 ## 3. Detectors
 
@@ -100,6 +99,8 @@ All detector results are merged, duplicates with the same path are removed, and 
 - A path matching multiple globs counts as a single entry
 - Anything under `node_modules/` is always excluded
 
+Aburi's own detectors are these. Those of §3.2–§3.5 are a language plugin's to add, through the contract of §6, beside the plugin that reads the language; the tables say what such a detector is expected to read.
+
 ### 3.2 Go ecosystem
 
 | Detector | Marker | Workspace extraction method |
@@ -126,7 +127,7 @@ If there is a standalone `Cargo.toml` without `[workspace]`, the root is a singl
 
 Python workspace standards are fragmented, so multiple detectors exist.
 
-### 3.5 Others (planned)
+### 3.5 Others
 
 | Manager | Marker | Notes |
 |---|---|---|
@@ -137,7 +138,7 @@ Python workspace standards are fragmented, so multiple detectors exist.
 | Elixir | `mix.exs` umbrella project | Everything under `apps_path` |
 | Composer | `composer.json` (when using composer/installers) | Not generalized; deferred |
 
-Currently only JS/TS detectors are implemented. For the others, the detector plugin interface is defined so that each language plugin can add detectors in a future release (§7; see the [roadmap](../roadmap.md)).
+Aburi itself implements the JS/TS detectors of §3.1 and no other. A workspace of another manager is detected once a loaded language plugin declares a detector for it (§6); until then its directories are no candidates, and the workspace reaches §5's fallback unless a JS/TS manifest declares packages in it.
 
 ## 4. Inference of Component fields
 
@@ -155,7 +156,7 @@ Priority order:
 
 This is a priority over **sources**, not a single source: neither a manifest that carries no `name` nor one whose `name` yields no id is an answer, and the next source is asked before the directory name is. `@scope/` is a name §4.2 can use and §4.1 cannot, so a Component can take its `id` and its `name` from different manifests.
 
-A directory that several detectors claim is described by all of their manifests at once (§7), and they are read in this order — by filename, so the order the detectors happened to run in cannot move an id. The `package.json` under a candidate's root is read whether or not a detector reported it: a directory holding one is an npm package however it was found, and nx reports only `project.json`.
+A directory that several detectors claim is described by all of their manifests at once (§7), and they are read in this order — by filename, so the order the detectors happened to run in cannot move an id. Two manifests of one filename, which only detectors reporting different files for one directory give, are read in the order of their paths, then of the tools that reported them. The `package.json` under a candidate's root is read whether or not a detector reported it: a directory holding one is an npm package however it was found, and nx reports only `project.json`. Aburi reads the name of a `package.json` or `project.json` itself; the name in any other manifest is the one the language plugin's detector read from it and handed over with the member (§6.2), since only the plugin parses its language's manifests. A member handed over with no name gives none, and the next source is asked.
 
 The scope is folded in rather than discarded because it is the part of a published name that already tells two same-named packages apart, and the collision rule below cannot: in the usual layout every package sits directly under `packages/`, so `@alpha/utils` and `@beta/utils` collide on `utils` and suffix alike to `utils-packages`.
 
@@ -246,9 +247,9 @@ Detect known frameworks from dependency manifests:
 | Same as above | `fastapi` → `fastapi` |
 | Same as above | `flask` → `flask` |
 
-The list is owned by the Aburi core, but a mechanism is planned whereby a framework plugin, once it declares its name in `manifest.provides.frameworks[]`, can extend the "detection pattern → name" mapping on the plugin side (see the [roadmap](../roadmap.md)). Today the fixed core list is used.
+The list is owned by the Aburi core, and a framework plugin extends it with `provides.frameworkDetection` ([`extension-vocab.md`](./extension-vocab.md) §3.6): each entry maps a `package.json` dependency to one of the plugin's own `provides.frameworks[]` (`elysia` → `elysia`). The core's entries are read first and a plugin's never replace them: an entry for a dependency the core maps to the same id adds nothing, and one for a dependency the core, or another loaded plugin, maps to another id refuses the plugin at startup, naming both. The table holds only the plugins the config loads, so `aburi init`, which runs before any plugin is configured, reads the core's entries alone, and a Component declared in `aburi.json` records the `frameworks` it lists, whatever its dependencies ([`config.md`](./config.md) §6.1).
 
-Detected frameworks are **only recorded in `Component.frameworks[]`**; the corresponding plugin is not auto-enabled ([`config.md`](./config.md) §15.1). What is recorded limits the plugins that are enabled: a file of a Component that records frameworks is not handed to a framework plugin that provides only frameworks this table maps to and none the Component records (`nextjs` implying `react`), so a monorepo's API package is not classified by the React plugin its front end needs ([`lang-plugin.md`](./lang-plugin.md) §5.2.1). Under a `package.json` nested below the Component's root, one no workspace lists, the frameworks this table maps that manifest's dependencies to decide instead. The ids from `go.mod` and `pyproject.toml` are not read today (frameworks come from the `package.json` alone, §7), so a plugin providing one of them is never left out by this rule.
+Detected frameworks are **only recorded in `Component.frameworks[]`**; the corresponding plugin is not auto-enabled ([`config.md`](./config.md) §15.1). What is recorded limits the plugins that are enabled: a file of a Component that records frameworks is not handed to a framework plugin that provides only frameworks this table, with the loaded plugins' entries, maps to and none the Component records (`nextjs` implying `react`), so a monorepo's API package is not classified by the React plugin its front end needs ([`lang-plugin.md`](./lang-plugin.md) §5.2.1). Under a `package.json` nested below the Component's root, one no workspace lists, the frameworks this table maps that manifest's dependencies to decide instead. The rows for `go.mod` and `pyproject.toml` are the language plugins' to record: a detector hands each member's frameworks over with it (§6.2), and they are recorded beside the ones its `package.json` gives. Those ids are not in this table, so a plugin providing one of them is never left out by this rule; a Component that records one still leaves out a plugin whose frameworks the table maps and the Component does not record, as any other recorded framework does.
 
 ### 4.6 `publicApi`
 
@@ -291,7 +292,7 @@ An entry names what the manifest writes, which is often built output the workspa
 
 If no value gives an entry, the `publicApi` key is **omitted** — it is Class B under [`ir-schema.md`](./ir-schema.md) §1.1, so "no public surface declared" is spelled as an absent key, never as `[]`. `frameworks` follows the same rule; `description` is Class A and is written as an explicit `null` when detection has nothing to put there.
 
-For Python / Go / Rust, each language plugin will provide "public API file" inference logic in a future release (see the [roadmap](../roadmap.md)). Today only JS/TS is covered.
+Every other language's public API is its language plugin's to infer, since only the plugin knows what its language exports: a detector hands each member's entries over with it (§6.2) — globs or Symbol ids, written from the workspace root as these are — and they are added to the entries read here, the union written sorted and once. An entry a plugin hands over is none of the values above, so it is never reported as one that gives no entry; one the IR could not hold fails the detection instead (§6.2).
 
 ## 5. Single project (non-monorepo)
 
@@ -316,29 +317,91 @@ A workspace whose only packages sit in directories with no Document spelling (§
 
 A third shape does not reach the fallback at all. A `packages:` or `workspaces` that is present and is **not a list of strings** — a trailing colon making the entry a map, a bare scalar, a number in the list — is refused with `workspace-manifest-malformed` naming the manifest and the entry. pnpm refuses all three itself, the remedy differs from a dead pattern's (write it as a list, rather than fix the pattern), and filtering the element away quietly would put every package the manifest meant to declare on the fallback with nothing said. A `pnpm-workspace.yaml` that holds a list or a scalar where its mapping of settings belongs is refused the same way, naming the manifest and what it holds, as pnpm refuses it; an empty one declares no package, for pnpm as here. A misspelt key (`package:`) is read as pnpm reads it, as a setting neither knows, so it declares nothing either.
 
-## 6. Detector extension mechanism
+## 6. Detector contract
 
-Language plugins can provide additional detectors:
+Every detector, Aburi's own (§6.3) and a language plugin's, is declared by the tools it records and the markers that mean one of them is in use, asked only when the workspace root holds a marker, and answers with plain data that Aburi checks and merges. Detection is the same pipeline whoever answers.
 
-```ts
-interface ComponentDetector {
-  id: string                                 // "uv", "cargo", "go-work", etc.
-  detect(workspaceRoot: string): DetectorResult | null
-}
+### 6.1 Declaring a detector
 
-interface DetectorResult {
-  manager: WorkspaceManager                  // an element of workspace.managers[] per ir-schema §2
-  workspaces: WorkspaceCandidate[]
-}
+A language plugin declares its detectors in its manifest ([`extension-vocab.md`](./extension-vocab.md) §3.7):
 
-interface WorkspaceCandidate {
-  root: string                               // path relative to workspace root
-  manifestPath: string                       // path to package.json, etc.
-  rawMetadata: unknown                       // raw parse result of the manifest (aids Component inference)
+```jsonc
+"provides": {
+  // …
+  "workspaceDetectors": [
+    { "tool": "uv", "markers": ["pyproject.toml"] },
+    { "tool": "poetry", "markers": ["poetry.lock", "pyproject.toml"] }
+  ]
 }
 ```
 
-Allowing each language plugin's `manifest.provides` to include a detector is a planned extension (see the [roadmap](../roadmap.md)); today the fixed core detector set is used.
+- `tool` is what `workspace.managers[].tool` records for the workspaces the detector finds, matching `^[a-z][a-z0-9-]*$` as that field does.
+- `markers` are file names, at least one: the detector is asked about the tool only while the workspace root holds an entry by one of them. A marker is a name in the root directory, not a path or a glob, so it holds no `/`, `\` or glob metacharacter (`*`, `?`, `[`, `]`, `{`, `}`) and is not `.` or `..`. What the file says is the detector's to read: `pyproject.toml` marks a uv workspace only when it holds `[tool.uv.workspace]`, and the detector answers no workspace when it does not.
+- Only a `type: lang` manifest declares detectors. A workspace is the unit a language's own toolchain builds, and the plugin that parses the language is the one that can read its manifests.
+- One source records each tool. Aburi's own detectors record `bun`, `npm`, `nx`, `pnpm`, `turbo` and `yarn`, and a plugin declaring one of those is refused at startup, as is a plugin declaring a tool another loaded plugin declares, and a manifest declaring one tool twice. Which plugin's answer a tool's roots come from is then never a question of load order.
+- Markers do not move the workspace root. §2.1's walk runs before the config that loads plugins is read, so it knows only the markers it lists.
+
+### 6.2 Asking a detector
+
+```ts
+interface LanguagePlugin {
+  // …
+  detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
+}
+
+interface WorkspaceDetectionContext {
+  workspaceRoot: string            // absolute
+  tools: readonly string[]         // the declared tools whose markers the root holds, in the manifest's order
+  respectGitignore: boolean        // config.respectGitignore, true when absent (§8)
+}
+
+interface DetectedWorkspace {
+  tool: string                     // one of ctx.tools
+  manifest: string                 // the file declaring the members, from the workspace root: "Cargo.toml"
+  patterns?: readonly string[]     // the member patterns that file declares, as written (§5)
+  members: readonly WorkspaceMember[]
+}
+
+interface WorkspaceMember {
+  root: string                     // the member's directory from the workspace root; "." for the root itself
+  manifest: string                 // the member's own manifest from the workspace root: "crates/core/Cargo.toml"
+  name?: string                    // the name that manifest declares (§4.1, §4.2)
+  publicApi?: readonly string[]    // globs or Symbol ids, written from the workspace root (§4.6)
+  frameworks?: readonly string[]   // the framework ids its dependencies record (§4.5)
+}
+```
+
+A plugin is asked once per detection, with every tool whose markers the root holds, and answers with each workspace it found: none, for a marker whose contents declare no workspace. Detection runs whenever a command needs `workspace.managers[]`, so `aburi scan` asks whether or not the config declares `components[]`. It runs before any plugin's `init`, and `aburi init` asks with no `init` at all, so a detector depends on nothing `init` sets up and releases whatever it opens before it returns (§6.4). Every detector of a run is asked at once.
+
+`aburi init` runs no scan and loads no config, so it asks the language plugins its catalog names that are installed at the workspace root, where a scan would load them from ([`cli-spec.md`](./cli-spec.md) §4.3). The Components it writes into `components[]` are the ones every later scan reads, so a workspace only a plugin's detector knows has to be found there. An install it cannot load is the scan's to refuse: `aburi init` asks no plugin's detector then, and warns that the Components it writes may leave such a workspace out.
+
+`name`, `publicApi` and `frameworks` are what Aburi cannot read itself (§4.1, §4.5, §4.6): only the plugin parses its language's manifests. Everything else about a member is Aburi's to decide, as it is for its own: `languages` from the census (§4.4), and the id and the name in §4.1's order across every manifest at the directory.
+
+A member is a candidate on the terms of §3.1.1:
+
+- Its `root` is spelled as the IR spells a root: `.` and empty segments are dropped, so `./crates/core/` is `crates/core` and `./` is `.`, and it is written in NFC.
+- A root outside the workspace, absolute or holding a `..` segment, ends detection with `workspace-root-outside`. One no Document can spell, holding a backslash or opening with a drive-shaped segment, is left out of the candidates and of `managers[].roots` and reported with the workspace's `manifest`, as a package a pattern declares is.
+- A workspace whose `patterns` named no member is reported by its `manifest`, as §5 reports a JS/TS manifest's.
+- Members at one directory are one candidate, whatever order the detectors, or one detector, listed them in (§7).
+
+The answer is JSON data, so a plugin whose parser runs as a process hands on its process's answer as it stands (§6.4). Aburi checks it rather than trusting it, and a fault ends detection with `workspace-detector-invalid`, naming the plugin and the fault: an answer that is no list; a workspace that is no object or whose `tool` is not one of `ctx.tools`; a `manifest` that is no path from the workspace root (empty once spelled, absolute, holding `..` or a backslash); `patterns` that are no list of strings; a member that is no object; a `root` or a `name` that is no string; a `publicApi` entry that is empty or holds a backslash, which the IR could not hold ([`ir-schema.md`](./ir-schema.md) §14 #10); or a framework id outside `^[a-z][a-z0-9-]*$`. A detector that throws or rejects ends detection with `workspace-detector-failed`, reading `Language plugin "<name>" failed to detect workspaces: <reason>`. A plugin that declares detectors and has no `detectWorkspaces` function ends detection with `workspace-detector-invalid` before it would be asked; one with the function and no declared detector is never asked. Each is a fault of the plugin, so `aburi scan` and `aburi init` exit `3` ([`cli-spec.md`](./cli-spec.md) §9): carried on without the detector, the run would describe the workspace's Components without that tool's, and a diff against an earlier run would read every one of them as gone.
+
+### 6.3 Aburi's own detectors
+
+The JS/TS detectors of §3.1 answer through the same contract, so their answers are spelled, checked and merged as a plugin's are:
+
+| Detector | Tools | Markers | Members |
+|---|---|---|---|
+| pnpm | `pnpm` | `pnpm-workspace.yaml` | Each `package.json` its `packages:` patterns match (§3.1.1) |
+| `package.json` workspaces | `npm`, `yarn`, `bun` or `pnpm`, by the lockfile beside it | `package.json` | Each `package.json` its `workspaces` patterns match |
+| turbo | `turbo` | `turbo.json` | None: `turbo.json` is a hint |
+| nx | `nx` | `nx.json` | Each `project.json` the search of §3.1 finds |
+
+Their members carry no `name`, `publicApi` or `frameworks`: Aburi reads the `package.json` under every candidate's root, and the `project.json` the nx detector reports, itself.
+
+### 6.4 A detector whose parser is a process
+
+A plugin that drives a parser as a process of its own ([`plugin-process.md`](./plugin-process.md)) asks it through a process it starts for the question and closes before it answers, since detection comes before `init` and may come without one (plugin-process.md §2.1). The process's answer is the plugin's answer, checked as §6.2 says.
 
 ## 6.5 Handling mixed languages/runtimes
 
@@ -347,7 +410,7 @@ A monorepo mixing multiple managers, such as `apps/web` (pnpm) + `apps/api` (car
 - Record all detected tools in `workspace.managers[]` (e.g. `[{tool:"pnpm",...}, {tool:"cargo",...}, {tool:"uv",...}]`)
 - Each workspace becomes a Component under its own manager's naming conventions
 - Each Component's `languages` is determined automatically by scanning its subtree (§4.4)
-- Since **only TS is supported today**, when a non-TS workspace is detected:
+- When no loaded language plugin reads a workspace's language:
   - The Component is still created (to preserve the full architectural picture)
   - The language is included in `languages`, but Symbol extraction is skipped
   - Its files are counted nowhere in the Document. Discovery lists no file whose extension no loaded plugin claims, as it lists no `README.md`, so they are in neither `stats.totalFiles` nor `stats.skippedFiles[]` (to be revisited when more languages land — see the [roadmap](../roadmap.md))
@@ -364,7 +427,8 @@ When multiple detectors return the same path (e.g., both pnpm and turbo detect `
 - Keep **every** manifest the detectors found for that directory, plus the `package.json` under its root whether or not one of them reported it, and read them in §4.1's order for `id` and `name`. A directory claimed by pnpm and nx at once has a `package.json` and a `project.json`, and they routinely name it differently: the first is the published npm name the rest of the Document is written against, the second an nx project name
 - A manifest that is present and does not parse — bad JSON, or a `pnpm-workspace.yaml` that is not YAML — aborts detection with `workspace-manifest-malformed` naming the file and the parser's reason, a YAML parser's with the line and column it stopped at. One that is present and cannot be read — an IO failure that is not "no such file", such as a permission or a directory of that name — aborts with `workspace-manifest-unreadable` naming the file and the errno: the first is the reader's to fix, the second the machine's ([`cli-spec.md`](./cli-spec.md) §9). Absent is the ordinary case and says nothing; unreadable is an identity this run cannot see, and answering with the next manifest's name would hide it
 - One byte order mark (U+FEFF) opening a manifest is read past, in every manifest detection reads — a candidate's `package.json` or `project.json`, the root `package.json` and `pnpm-workspace.yaml`, and the markers §2.1's walk opens, `Cargo.toml` and `pyproject.toml` included. PowerShell 5's `Out-File` and `Set-Content` write one under `-Encoding utf8`, and in a JSON manifest Node's `require()`, npm and pnpm read past it, as RFC 8259 §8.1 allows. In a JSON manifest, a second one or one after the first character is bad JSON, and the message names the parser's detail, or says the file opens with more than one mark: an editor that hides them shows valid JSON
-- `frameworks` (§4.5) and `publicApi` (§4.6) are read from the `package.json` alone. They are defined over `dependencies` and `exports`, which are npm's fields; an nx `project.json` holds targets whose options are arbitrary JSON, so a key of either name in one is not the npm field it resembles
+- `frameworks` (§4.5) and `publicApi` (§4.6) are read from the `package.json`, and joined by what each language plugin's detector handed over with a member at that directory (§6.2): the union of them all, written sorted and once, whichever detector answered first. Aburi reads neither from any other manifest. They are defined over `dependencies` and `exports`, which are npm's fields; an nx `project.json` holds targets whose options are arbitrary JSON, so a key of either name in one is not the npm field it resembles
+- Each tool has one source: Aburi's own detectors, or the one loaded plugin that declares it (§6.1). Two plugins never answer for one tool, so a tool's `managers[]` entry holds one detector's roots, apart from Aburi's two manifests that spell `pnpm` above
 
 When multiple detectors generate the same id with different paths (§4.1):
 - Append suffixes per the collision-avoidance convention in §4.1
@@ -455,6 +519,14 @@ Implementation guidance:
 | CD51 | A value of CD47 and one of CD48 in the `package.json` of two components whose id collision resolution renames (`apps/web`, `libs/web`), beside a component whose root sorts first and whose id sorts last (`aaa/zed`); and a manifest whose ignored values come in another order than `exports` then `main`, `module`, `types`, `typings` | Each value is reported with its component's final id, its manifest's path, its place in the manifest (`main`, `exports["."]`), the value and its case, ordered by component id and, within one manifest, as the manifest holds them. Every value CD47 and CD48 name is reported with its own place and case, `exports["./lib/"]` among them |
 | CD52 | `exports: {"./internal/*": null}`, or `main: 42` | No entry and nothing reported |
 | CD53 | A pnpm workspace whose `packages/web` holds one file a loaded plugin claims, and whose `packages/ml` holds ten `.py` and twelve `.go` files, scanned with no plugin for either; then, beside the claimed file in `packages/web`, three `.ts` files with no TypeScript plugin loaded, or nine `.py` files; then ten `.py` files beside 200 claimed ones; then ten `.py` files four levels into `packages/ml`; then a Component nested in `packages/ml`, each holding `.py` files of its own; then ten `.py` files under `scripts/`, which no Component holds; then `packages/ml` with ten of its twenty `.py` files in a git-ignored directory | `ml` has `languages: ["go", "py"]`, `stats.totalFiles` is 1, `stats.skippedFiles` is empty, and one warning names `ml` with `12 go, 10 py`. The three `.ts`, the nine `.py` and the ten beside 200 warn of nothing. The deep files name `10 py` for `ml`, whose `languages` is `["ts"]`; each nested Component names its own files; `scripts/` names nothing; and the git-ignored case names `10 py` (§6.5) |
+| CD54 | A loaded language plugin declaring `{ tool: "cargo", markers: ["Cargo.toml"] }` and `{ tool: "go", markers: ["go.work", "go.mod"] }`, over a workspace whose root holds `go.mod` alone, then `Cargo.toml` and `go.mod`, then neither | Asked with `tools: ["go"]`, then `["cargo", "go"]`; not asked when neither is there, and the workspace reaches §5's fallback. Aburi's own detectors are asked as their markers say (§6.3) |
+| CD55 | The plugin answering `cargo` from `Cargo.toml` with members `crates/core` (`name: "core-lib"`, `publicApi: ["crates/core/src/lib.rs"]`, `frameworks: ["axum"]`) and `./crates/cli/` (no name) | `managers[]` holds `{ tool: "cargo", roots: ["crates/cli", "crates/core"] }`; Components `cli`, named after its directory, and `core-lib`, with that `publicApi` and `frameworks` |
+| CD56 | `apps/web` claimed by pnpm (`package.json#name = "@acme/web"`, `exports: {".": "./src/index.ts"}`, depending on `react`) and by the plugin (`apps/web/Cargo.toml`, `name: "web-wasm"`, `publicApi: ["apps/web/src/lib.rs"]`, `frameworks: ["axum"]`) | One Component, id `acme-web`, name `@acme/web`, `publicApi` `["apps/web/src/index.ts", "apps/web/src/lib.rs"]`, `frameworks` `["axum", "react"]`; `managers[]` records `cargo` and `pnpm` with `apps/web` |
+| CD57 | Two plugins whose members share a directory, one from `pyproject.toml` (`name: "ml-py"`), the other from `Cargo.toml` (`name: "ml-rs"`), loaded in either order, each listing its workspaces and members in either order | Id `ml-rs` and name `ml-rs` every time, and the Document byte-identical |
+| CD58 | Members rooted at `../shared`; at `x\pkg`; and a workspace declaring `patterns: ["crates/*"]` with no member | `workspace-root-outside`; `x\pkg` left out of the candidates and of `managers[].roots` and reported with the workspace's `manifest`; the patterns reported as naming no package |
+| CD59 | A detector that rejects; one answering a tool it was not asked about, a `publicApi` entry holding a backslash, a framework `Axum`, a member `root` of `42`, or no list; a plugin declaring a detector and no `detectWorkspaces` | `workspace-detector-failed`, then `workspace-detector-invalid`, each naming the plugin and the fault; `aburi scan` and `aburi init` exit `3` |
+| CD60 | `aburi init` with a language plugin of its catalog installed at the workspace root, whose detector answers two members; then with the plugin not installed; then installed with nothing to import | The written `components[]` holds both members; without the plugin, the one Component of §5; unloadable, that Component too, and a warning naming the import failure, exit `0` |
+| CD61 | A plugin declaring `tool: "pnpm"`, two plugins declaring `cargo`, or one declaring `cargo` twice; a framework or effects manifest declaring a detector; a marker `src/Cargo.toml` or `*.toml` | A startup error naming the plugin, and for a taken tool its holder ([`extension-vocab.md`](./extension-vocab.md) §3.7) |
 
 ## 11. Design decisions
 
@@ -488,9 +560,11 @@ The package.json name in a monorepo is an identifier deliberately chosen by a hu
 
 Allowing a "zero Components" state breaks the structure of the whole IR (Symbols would have `component: null`). Guaranteeing at least one Component simplifies Markdown projection / diff.
 
-### 11.5 Why per-language detectors are deferred
+### 11.5 Why a language plugin brings its own detectors
 
-Only TS is supported today. Building multi-language detectors when no plugin other than lang-typescript exists would leave them unused. Providing the corresponding detector at the same time each language plugin is added keeps responsibilities clear.
+Reading a workspace means parsing its manifests: TOML for Cargo and uv, `go.work`'s own syntax, Gradle's Kotlin or Groovy, Maven's XML. The core would carry a parser for each and follow every toolchain's changes, while the language plugin parses its language's files anyway and is released with what it reads. So the core keeps the npm family, whose manifests are the JSON it already reads, and a language plugin answers for its own, handing over the names, public API and frameworks only it can read. Aburi's own detectors answer through the same contract (§6.3), so a plugin's answer is spelled, checked and merged as theirs is, and the contract is known to carry everything a working set of detectors needs.
+
+Markers are declared in the manifest rather than looked for by the plugin, so that a workspace holding none of them costs no plugin call: a plugin whose parser is a process would otherwise start it for every scan of an unrelated repository. They also put what a plugin looks at where the registry, and a reader of the manifest, can see it.
 
 ### 11.6 Limits of publicApi auto-inference
 

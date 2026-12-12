@@ -1,6 +1,7 @@
 import { type Stats, statSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve, win32 } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { CORE_DETECTION_VOCAB } from "@aburi/core"
 import { RegistryError, VocabRegistry } from "@aburi/plugin-registry"
 import type {
   Config,
@@ -51,7 +52,7 @@ export interface LoadPluginsOptions {
 }
 
 export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPlugins> {
-  const registry = new VocabRegistry()
+  const registry = new VocabRegistry(CORE_DETECTION_VOCAB)
   const listedIn = new Map<string, PluginListing>()
   const modules = new Map<string, string | null>()
   const loaded: LoadedPlugins = {

@@ -246,7 +246,7 @@ Opaque per-plugin configuration. No plugin that ships with Aburi reads options, 
 ## 6. `components`
 
 Overrides the logical component boundaries of a monorepo.
-When not specified explicitly, the core Component autodetect infers them from `pnpm-workspace.yaml`, `package.json` `workspaces` and nx's `project.json` files, with `turbo.json` as a hint ([`component-detect.md`](./component-detect.md) §3; the Go, Rust and Python detectors are planned).
+When not specified explicitly, the core Component autodetect infers them from `pnpm-workspace.yaml`, `package.json` `workspaces` and nx's `project.json` files, with `turbo.json` as a hint ([`component-detect.md`](./component-detect.md) §3), and from the workspaces each loaded language plugin's detectors find, such as a Cargo or uv workspace (component-detect.md §6).
 
 ```jsonc
 {
@@ -277,7 +277,8 @@ schema admits it, since a framework hint's name is an id that may carry a hyphen
 
 A non-empty list also decides which framework plugins read the Component's files
 (lang-plugin.md §5.2.1). A plugin is left out when every framework it provides is one the
-detector records, none of them is in the list or implied by a value that is (`nextjs` implies
+detector records (Aburi's own table, or a loaded plugin's `frameworkDetection`, extension-vocab
+§3.6), none of them is in the list or implied by a value that is (`nextjs` implies
 `react`), and the list does not name the plugin itself. A plugin providing no framework, or any
 id the detector never records, and every `frameworkHints` entry, still read every file. Leaving
 `frameworks` out, or empty, leaves every configured plugin on. Under a `package.json` nested below

@@ -186,6 +186,12 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
             out(`  lsp install: ${report.languageServerInstallCommand}\n`)
           }
           for (const line of describeWorkspaceDetection(report)) warn(`⚠ ${line}`)
+          if (report.languagePluginFailure !== null) {
+            warn(
+              "⚠ No language plugin's workspace detector was asked, so a workspace only one " +
+                `detects is not among the components written: ${report.languagePluginFailure}`,
+            )
+          }
           if (report.unmappedLanguages.length > 0) {
             warn(
               `⚠ No language plugin ships for: ${report.unmappedLanguages.join(", ")}. ` +

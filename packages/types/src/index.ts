@@ -85,8 +85,10 @@ export type {
   EffectVocab as ManifestEffectVocab,
   ExitCall,
   ExtKindVocab as ManifestExtKindVocab,
+  FrameworkDetection,
   PluginManifest,
   Provides,
+  WorkspaceDetector,
 } from "./generated/plugin"
 export { GRAMMAR_REVISION_PATTERN } from "./grammar-revision"
 export { LANGUAGE_ID_GRAMMAR, LANGUAGE_ID_PATTERN, RESERVED_LANGUAGE_IDS } from "./language-id"
@@ -96,6 +98,7 @@ export type {
   CallCandidate,
   CallSiteRef,
   ClassifyContext,
+  DetectedWorkspace,
   DropHint,
   EffectClassification,
   EffectDecline,
@@ -109,6 +112,7 @@ export type {
   FileSummary,
   FrameworkCall,
   FrameworkClassifyContext,
+  FrameworkDetectionVocab,
   FrameworkManifest,
   FrameworkPlugin,
   FrameworkVocab,
@@ -141,6 +145,8 @@ export type {
   ThisBinding,
   VocabRegistry,
   WalkContext,
+  WorkspaceDetectionContext,
+  WorkspaceMember,
   WrittenImportEdge,
   WrittenSourceRange,
 } from "./plugins"

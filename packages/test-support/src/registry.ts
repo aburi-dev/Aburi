@@ -11,6 +11,7 @@ export const noopRegistry: VocabRegistry = {
   listEffects: () => [],
   listExtKinds: () => [],
   listFrameworks: () => [],
+  listFrameworkDetection: () => [],
   listPlugins: () => [],
   isHint: () => false,
   isExitCall: () => false,

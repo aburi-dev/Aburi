@@ -1,7 +1,15 @@
 import { join } from "node:path"
+import { noopRegistry } from "@aburi/test-support"
+import type { FrameworkDetectionVocab } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { collectFrameworks, collectPublicApi } from "../src/component-manifest"
+import {
+  CORE_FRAMEWORK_DETECTION,
+  collectFrameworks,
+  collectPublicApi,
+  frameworkDetectionTable,
+} from "../src/component-manifest"
 import { detectComponents, type IgnoredPublicApiReason } from "../src/index"
+import { stubFrameworkPlugin } from "./fixtures/plugins"
 import { useWorkspaceTree } from "./fixtures/workspace"
 
 const tree = useWorkspaceTree("core-component")
@@ -20,6 +28,17 @@ describe("detectComponents", () => {
       "packages/beta=beta",
       "packages/gamma=gamma",
     ])
+  })
+
+  it("records the frameworks the table it is given detects", async () => {
+    await tree.writePackage(".", { name: "api", dependencies: { elysia: "^1.0.0" } })
+    const frameworkDetection = new Map([...CORE_FRAMEWORK_DETECTION, ["elysia", "elysia"]])
+
+    const detected = await detectComponents({ workspaceRoot: tree.root, frameworkDetection })
+    const core = await detectComponents({ workspaceRoot: tree.root })
+
+    expect(detected.components[0]?.frameworks).toEqual(["elysia"])
+    expect(core.components[0]).not.toHaveProperty("frameworks")
   })
 
   it("returns the workspace root as the one Component when no manager fires", async () => {
@@ -170,6 +189,37 @@ describe("frameworks from package.json dependencies", () => {
     ["no dependency blocks", {}, []],
   ])("reads %s", (_case, manifest, frameworks) => {
     expect(collectFrameworks({ name: "pkg", ...manifest })).toEqual(frameworks)
+  })
+})
+
+describe("the dependencies registered plugins add to detection", () => {
+  const owner = stubFrameworkPlugin("framework-elysia").manifest
+  const registry = (...entries: [string, string][]) => ({
+    ...noopRegistry,
+    listFrameworkDetection: (): FrameworkDetectionVocab[] =>
+      entries.map(([dependency, framework]) => ({ dependency, framework, owner })),
+  })
+
+  it("reads Aburi's own entries first, then each plugin's in registration order", () => {
+    const table = frameworkDetectionTable(
+      registry(["elysia", "elysia"], ["@adonisjs/core", "adonis"]),
+    )
+    expect([...table]).toEqual([
+      ...CORE_FRAMEWORK_DETECTION,
+      ["elysia", "elysia"],
+      ["@adonisjs/core", "adonis"],
+    ])
+  })
+
+  it("keeps Aburi's own entry for a dependency a plugin also detects", () => {
+    expect(frameworkDetectionTable(registry(["express", "bun"])).get("express")).toBe("express")
+  })
+
+  it("records a plugin's framework for a package depending on it, beside Aburi's own", () => {
+    const table = frameworkDetectionTable(registry(["elysia", "elysia"]))
+    const manifest = { name: "api", dependencies: { elysia: "^1.0.0", react: "^19.0.0" } }
+    expect(collectFrameworks(manifest, table)).toEqual(["elysia", "react"])
+    expect(collectFrameworks(manifest)).toEqual(["react"])
   })
 })
 

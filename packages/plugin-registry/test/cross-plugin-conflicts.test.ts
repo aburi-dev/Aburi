@@ -253,3 +253,114 @@ describe("a manifest that claims what another plugin already owns", () => {
     expect(reg.listPlugins()).toEqual([good])
   })
 })
+
+describe("a dependency two sources detect as different frameworks", () => {
+  const elysia = frameworkManifest({
+    name: "framework-elysia",
+    provides: {
+      frameworks: ["elysia"],
+      frameworkDetection: [{ dependency: "elysia", framework: "elysia" }],
+    },
+  })
+  const bun = frameworkManifest({
+    name: "framework-bun",
+    provides: {
+      frameworks: ["bun"],
+      frameworkDetection: [{ dependency: "elysia", framework: "bun" }],
+    },
+  })
+  const core = new Map([
+    ["express", "express"],
+    ["elysia", "elysia"],
+  ])
+
+  it("refuses the second plugin, naming the plugin that detects it first", async () => {
+    const reg = new VocabRegistry()
+    reg.register(elysia)
+    const err = await errorFrom(RegistryError, () => reg.register(bun))
+    expect(err).toMatchObject({
+      code: "detection-conflict",
+      value: "elysia",
+      plugins: ["framework-elysia", "framework-bun"],
+    })
+    expect(err.message).toBe(
+      'Dependency "elysia" is already detected as framework "elysia" by plugin "framework-elysia", ' +
+        'so plugin "framework-bun" cannot detect it as "bun".',
+    )
+    expect(reg.listPlugins()).toEqual([elysia])
+  })
+
+  it("refuses a plugin detecting one of Aburi's own dependencies as another framework", async () => {
+    const reg = new VocabRegistry({ coreFrameworkDetection: core })
+    const err = await errorFrom(RegistryError, () => reg.register(bun))
+    expect(err).toMatchObject({
+      code: "detection-conflict",
+      value: "elysia",
+      plugins: ["framework-bun"],
+    })
+    expect(err.message).toBe(
+      'Dependency "elysia" is detected as framework "elysia" by Aburi\'s own table, so plugin ' +
+        '"framework-bun" cannot detect it as "bun".',
+    )
+  })
+
+  it("takes a plugin detecting one of Aburi's own dependencies as the same framework", () => {
+    const reg = new VocabRegistry({ coreFrameworkDetection: core })
+    reg.register(elysia)
+    expect(reg.listFrameworkDetection()).toEqual([
+      { dependency: "elysia", framework: "elysia", owner: elysia },
+    ])
+  })
+})
+
+describe("a workspace tool two sources declare", () => {
+  const detecting = (name: string, languageId: string, tool: string) =>
+    langManifest({
+      name,
+      languageId,
+      provides: { workspaceDetectors: [{ tool, markers: ["Cargo.toml"] }] },
+    })
+  const rust = detecting("lang-rust", "rust", "cargo")
+
+  it("refuses the second plugin, naming the plugin that declares it first", async () => {
+    const reg = new VocabRegistry()
+    reg.register(rust)
+    const err = await errorFrom(RegistryError, () =>
+      reg.register(detecting("lang-ferrous", "ferrous", "cargo")),
+    )
+    expect(err).toMatchObject({
+      code: "duplicate-id",
+      value: "cargo",
+      plugins: ["lang-rust", "lang-ferrous"],
+    })
+    expect(err.message).toBe('Workspace tool "cargo" is already declared by plugin "lang-rust".')
+    expect(reg.listPlugins()).toEqual([rust])
+  })
+
+  it("refuses a plugin declaring one of Aburi's own tools", async () => {
+    const reg = new VocabRegistry({ coreWorkspaceTools: new Set(["pnpm", "npm"]) })
+    const err = await errorFrom(RegistryError, () =>
+      reg.register(detecting("lang-pnpm", "pnpm", "pnpm")),
+    )
+    expect(err).toMatchObject({ code: "duplicate-id", value: "pnpm", plugins: ["lang-pnpm"] })
+    expect(err.message).toBe(
+      'Workspace tool "pnpm" is detected by Aburi\'s own detectors, so plugin "lang-pnpm" ' +
+        "cannot declare it.",
+    )
+    expect(reg.listPlugins()).toEqual([])
+  })
+
+  it("takes a tool its own options do not reserve", () => {
+    const m = detecting("lang-pnpm", "pnpm", "pnpm")
+    const reg = new VocabRegistry()
+    reg.register(m)
+    expect(reg.listPlugins()).toEqual([m])
+  })
+
+  it("takes the same manifest again", () => {
+    const reg = new VocabRegistry()
+    reg.register(rust)
+    reg.register(structuredClone(rust))
+    expect(reg.listPlugins()).toEqual([rust])
+  })
+})

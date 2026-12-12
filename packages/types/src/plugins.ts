@@ -580,6 +580,46 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
 
   /** Called at most once per scan; the resolver may cache what it reads for that scan's length. */
   createImportResolver?(ctx: ImportResolverContext): ImportResolver
+
+  /**
+   * The workspaces of the tools `manifest.provides.workspaceDetectors` declares, asked once per
+   * Component detection when the workspace root holds one of their markers. Asked before `init`, and
+   * by `aburi init` without it, so it releases whatever it opens before it returns.
+   */
+  detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
+}
+
+export interface WorkspaceDetectionContext {
+  /** Absolute. */
+  workspaceRoot: string
+  /** The declared tools whose markers the workspace root holds, in the manifest's order. */
+  tools: readonly string[]
+  /** `config.respectGitignore`: whether a search for members passes over what `.gitignore` excludes. */
+  respectGitignore: boolean
+}
+
+/** One workspace a detector found: the file declaring it, and the members it declares. */
+export interface DetectedWorkspace {
+  /** One of `WorkspaceDetectionContext.tools`, recorded as `workspace.managers[].tool`. */
+  tool: string
+  /** Workspace-relative POSIX path of the file declaring the members, e.g. `Cargo.toml`. */
+  manifest: string
+  /** The patterns that file declares members with, as written; reported when none names a member. */
+  patterns?: readonly string[]
+  members: readonly WorkspaceMember[]
+}
+
+export interface WorkspaceMember {
+  /** Workspace-relative POSIX path of the member's directory; `.` for the workspace root. */
+  root: string
+  /** Workspace-relative POSIX path of the member's own manifest, e.g. `crates/core/Cargo.toml`. */
+  manifest: string
+  /** The name that manifest declares, which the Component's id and name are derived from. */
+  name?: string
+  /** The member's public surface, globs or Symbol ids written from the workspace root. */
+  publicApi?: readonly string[]
+  /** The framework ids its dependencies record. */
+  frameworks?: readonly string[]
 }
 
 export interface EffectPlugin {
@@ -636,6 +676,13 @@ export interface FrameworkVocab {
   owner: PluginManifest
 }
 
+/** A dependency a registered plugin says records one of its frameworks. */
+export interface FrameworkDetectionVocab {
+  dependency: string
+  framework: string
+  owner: PluginManifest
+}
+
 export interface VocabRegistry {
   findEffect(id: string): EffectVocab | null
   findExtKind(id: string): ExtKindVocab | null
@@ -654,6 +701,9 @@ export interface VocabRegistry {
 
   /** Whether a registered plugin declares that `module`'s `exported` never returns to its caller. */
   isExitCall(module: string, exported: string): boolean
+
+  /** The dependencies registered plugins add to Component detection, in registration order. */
+  listFrameworkDetection(): FrameworkDetectionVocab[]
 
   /** Throws if `id` is not owned by `byPlugin` (or its prefixes). */
   assertEffectDeclared(id: string, byPlugin: string): void

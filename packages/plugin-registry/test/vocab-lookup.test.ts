@@ -136,6 +136,53 @@ describe("VocabRegistry exit calls", () => {
   })
 })
 
+describe("VocabRegistry framework detection", () => {
+  it("lists every plugin's entries in registration order", () => {
+    const elysia = frameworkManifest({
+      name: "framework-elysia",
+      provides: {
+        frameworks: ["elysia"],
+        frameworkDetection: [
+          { dependency: "elysia", framework: "elysia" },
+          { dependency: "@elysiajs/eden", framework: "elysia" },
+        ],
+      },
+    })
+    const adonis = frameworkManifest({
+      name: "framework-adonis",
+      provides: {
+        frameworks: ["adonis"],
+        frameworkDetection: [{ dependency: "@adonisjs/core", framework: "adonis" }],
+      },
+    })
+    const reg = new VocabRegistry()
+    for (const m of [elysia, nest, adonis]) reg.register(m)
+    expect(reg.listFrameworkDetection()).toEqual([
+      { dependency: "elysia", framework: "elysia", owner: elysia },
+      { dependency: "@elysiajs/eden", framework: "elysia", owner: elysia },
+      { dependency: "@adonisjs/core", framework: "adonis", owner: adonis },
+    ])
+  })
+
+  // As with exitCalls, Object.prototype is the one place a manifest can inherit it from.
+  it("detects nothing through a frameworkDetection a manifest inherits", () => {
+    const frameworkDetection = [{ dependency: "elysia", framework: "elysia" }]
+    Object.defineProperty(Object.prototype, "frameworkDetection", {
+      value: frameworkDetection,
+      configurable: true,
+    })
+    try {
+      const reg = new VocabRegistry()
+      reg.register(
+        frameworkManifest({ name: "framework-demo", provides: { frameworks: ["elysia"] } }),
+      )
+      expect(reg.listFrameworkDetection()).toEqual([])
+    } finally {
+      Reflect.deleteProperty(Object.prototype, "frameworkDetection")
+    }
+  })
+})
+
 describe("isUnderPrefix", () => {
   it.each([
     ["x-acme", "x-acme", true],

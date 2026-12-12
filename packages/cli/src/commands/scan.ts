@@ -129,11 +129,12 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const pluginRefRoot = options.pluginRefRoot ?? workspaceRoot
   const { loaded, config, plugins } = await loadScanSetup(pinnedConfig, options, pluginRefRoot)
 
-  const managers = await resolveManagers(config, workspaceRoot)
+  const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
   const { components, ignoredPublicApi } = await resolveComponents(
     config,
     workspaceRoot,
-    plugins.languages,
+    plugins,
+    managers,
   )
   const {
     packages: workspacePackages,

@@ -9,6 +9,7 @@ import {
   describeThrown,
   detectComponents,
   detectManagers,
+  frameworkDetectionTable,
   isRuledOut,
   languageFileDropPatterns,
   makeComponentId,
@@ -19,8 +20,8 @@ import {
   toDocumentPath,
   type WorkspacePackage,
 } from "@aburi/core"
-import type { Component, Config, IR, LanguagePlugin } from "@aburi/types"
-import { CliError, errorCode, errorMessage, internalFault } from "../errors"
+import type { Component, Config, IR } from "@aburi/types"
+import { CliError, type CliErrorCode, errorCode, errorMessage, internalFault } from "../errors"
 import { frameworkIdForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
 import type {
@@ -38,9 +39,13 @@ export function declaredComponents(config: Partial<Config>): Config["components"
 export async function resolveManagers(
   config: Partial<Config>,
   workspaceRoot: string,
+  languages: LoadedPlugins["languages"] = [],
 ): Promise<DetectManagersResult> {
   try {
-    return await detectManagers(workspaceRoot, { respectGitignore: config.respectGitignore })
+    return await detectManagers(workspaceRoot, {
+      respectGitignore: config.respectGitignore,
+      languages,
+    })
   } catch (error) {
     throw componentResolutionFailure(error)
   }
@@ -60,18 +65,25 @@ export function componentSearchFailure(
     const phase = verb === "resolve" ? " while resolving components" : " while detecting components"
     return internalFault(phase, errorMessage(error), error)
   }
-  const configFault = error instanceof CoreError && CONFIG_COMPONENT_ERROR_CODES.has(error.code)
   return new CliError(
     `Failed to ${verb} components: ${errorMessage(error)}${hint}`,
-    configFault ? "config-error" : "runtime-error",
+    componentFaultClass(error),
     { cause: error },
   )
 }
 
+function componentFaultClass(error: unknown): CliErrorCode {
+  if (!(error instanceof CoreError)) return "runtime-error"
+  if (PLUGIN_COMPONENT_ERROR_CODES.has(error.code)) return "plugin-error"
+  return CONFIG_COMPONENT_ERROR_CODES.has(error.code) ? "config-error" : "runtime-error"
+}
+
+/** `managers` is what `resolveManagers` found, so no workspace detector is asked twice. */
 export async function resolveComponents(
   config: Partial<Config>,
   workspaceRoot: string,
-  languages: readonly LanguagePlugin[],
+  plugins: Pick<LoadedPlugins, "languages" | "registry">,
+  managers: Pick<DetectManagersResult, "workspaces">,
 ): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi">> {
   const declared = declaredComponents(config)
   try {
@@ -80,8 +92,10 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ignore: [...(config.ignore ?? []), ...languageFileDropPatterns(languages)],
+      ignore: [...(config.ignore ?? []), ...languageFileDropPatterns(plugins.languages)],
       respectGitignore: config.respectGitignore,
+      frameworkDetection: frameworkDetectionTable(plugins.registry),
+      managers,
     })
   } catch (error) {
     throw componentResolutionFailure(error)
@@ -214,6 +228,11 @@ function componentResolutionFailure(error: unknown): CliError {
 const UNHELD_MANIFEST_FAULTS: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
   "workspace-manifest-malformed",
   "workspace-manifest-unreadable",
+])
+
+const PLUGIN_COMPONENT_ERROR_CODES: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
+  "workspace-detector-failed",
+  "workspace-detector-invalid",
 ])
 
 const CONFIG_COMPONENT_ERROR_CODES: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([

@@ -102,10 +102,16 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 ### 4.3 Behavior
 
 1. Detect the workspace root ([`component-detect.md`](./component-detect.md) §2.1)
-2. Run each detector (§3)
-3. Convert results into Component candidates
-4. Generate JSON and write it to `--output`, creating the directories that path names
-5. Print a summary to stdout
+2. Load the language plugins of the catalog `init` writes `languages` from that are installed at the
+   workspace root, found as a scan finds a plugin ref, for their workspace detectors alone: none is
+   initialized, and no other plugin is loaded. A broken install is the scan's to refuse, so when
+   they cannot be loaded or registered together, no plugin's detector is asked and a warning names
+   the failure: `⚠ No language plugin's workspace detector was asked, so a workspace only one
+   detects is not among the components written: <reason>`
+3. Run each detector, Aburi's own and those plugins' ([`component-detect.md`](./component-detect.md) §3, §6)
+4. Convert results into Component candidates
+5. Generate JSON and write it to `--output`, creating the directories that path names
+6. Print a summary to stdout
 
 ### 4.4 When the File Already Exists
 
@@ -121,6 +127,7 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 |---|---|
 | 0 | Generation succeeded |
 | 1 | Autodetect failure (permissions, etc.) |
+| 3 | The workspace detector of a language plugin step 2 loaded fails or answers something Aburi cannot use ([`component-detect.md`](./component-detect.md) §6.2) |
 | 2 | Existing file present without `--force`, an `--output` that cannot hold a file — it names a directory, or a file stands on its parent path — or `--output` given twice or empty (§3) |
 
 ### 4.6 stdout Example
@@ -148,7 +155,8 @@ found: it installs the server's package (`typescript-language-server`, or `types
 even one that is installed without its command, with the package manager command of the table
 below. Warnings go to
 stderr: a `--force` that replaced a file (`⚠ Overwrote /repo/aburi.json; the config that was there
-is gone.`), and a detected language or framework no first-party plugin covers.
+is gone.`), installed language plugins that could not be loaded for their workspace detectors
+(§4.3), and a detected language or framework no first-party plugin covers.
 
 `languages`, `frameworks` and `effects` always name the first-party plugins for what was detected,
 installed or not, because a scan loads nothing it is not told to. `effects` comes from the
@@ -246,7 +254,7 @@ aburi scan [--output-dir <path>] [--format <json|md|both>] [--no-md|--no-json]
 | 0 | Extraction succeeded |
 | 1 | Extraction error — a file or directory the scan could not read. A source file that stopped being one by the time the scan reached it is skipped rather than fatal, and a directory gone by then is passed over — a concurrent build can do that, and a rerun is the fix — but a permission, descriptor or IO failure still ends the run, because absorbing it would let the same commit produce a different Document on a different day. Three calls read the tree — the walk's listing of each directory, discovery's `stat` and the read before extraction — and one predicate decides all three: which of them a failure lands on is an accident of timing and must not change the outcome. Resolving a link component detection follows is decided the same way, except that a link that loops is passed over as one that dangles is, since the commit holds both (component-detect.md §8). Beyond a vanished one, the directory a failed listing does not end the run for is one `.gitignore` excludes, while it is respected: none of its files can reach the Document (drop-list.md §3). A file the language plugin *could* read and refused to parse is not this: it is withdrawn and the code stays `0` (lang-plugin.md §7.1) — unless it took every file the scan found, or crossed `minParsedFileRatio`, which is a coverage gate rather than a read failure (§5.7) |
 | 2 | Config error (schema violation, resolution failure, a `--config` path that names nothing), format flags that contradict each other or leave nothing to write (§5.2), an option that takes one value given twice or a path given empty (§3), or an `--output-dir` that cannot hold the outputs because a file stands where the directory would go. A config that exists and cannot be read is `1` — see §9; so is an output directory the process may not write to, since no edit to what was typed changes that |
-| 3 | Gate — the run finished and produced something the caller must not accept silently: a plugin load failure or manifest violation, a fault in the plugin set that ends extraction, a file withdrawn during extraction, undeclared vocab detected in strict mode, a scan whose coverage collapsed (§5.7), or a file or a workspace package the Document has no way to name (§5.8). Named by outcome rather than by cause because an empty scan caused by an `ignore` glob is not a plugin fault |
+| 3 | Gate — the run finished and produced something the caller must not accept silently: a plugin load failure or manifest violation, a language plugin's workspace detector that fails or answers something Aburi cannot use ([`component-detect.md`](./component-detect.md) §6.2), a fault in the plugin set that ends extraction, a file withdrawn during extraction, undeclared vocab detected in strict mode, a scan whose coverage collapsed (§5.7), or a file or a workspace package the Document has no way to name (§5.8). Named by outcome rather than by cause because an empty scan caused by an `ignore` glob is not a plugin fault |
 
 A manifest violation is any refusal by the registry while the configured plugins are registered
 ([`extension-vocab.md`](./extension-vocab.md) §6.1–§6.2): an id, prefix or name another configured
@@ -1925,7 +1933,7 @@ a command's option, not a global one (§3).
 | CL46 | A strict `aburi scan` stopping at an undeclared value (exit 3) after one that completed, or an `aburi scan --format md` stopping at a directory where `workspace.md` would go (exit 2) after an `aburi scan --format json` | The earlier run's IR, `workspace.md` and component pages are left as they were |
 | CL47 | `aburi explain <name>` with no IR on disk, after `aburi scan --format md`; `runScan` with `command: "explain"` or `"diff"` and `format: "md"`, after an `aburi scan` that wrote both beside a stale page | The scan it runs writes the IR beside the pages and removes none of them; the `runScan` call removes nothing, neither the IR nor the stale page |
 | CL48 | `aburi diff … --format json` or `--format md` after an `aburi diff --max-bytes` that wrote `diff.full.md` | Only the files that run writes are left of the report: no `diff.md` naming a `diff.full.md` that is gone, no earlier `diff.json`. The caller's own file in the output directory stays |
-| CL49 | `aburi scan` with a configured plugin that fails to import, or whose manifest the registry refuses (§5.4): a prefix another configured plugin declared, another configured plugin's name with a different manifest, a reserved namespace, a namespace its type may not own, a value JSON cannot carry, a `version` that is not a string, or a language plugin's manifest that declares no `languageId` (one set on the plugin object instead is not read), one outside `[a-z][a-z0-9]*`, the reserved `slice`, or a token another configured plugin declared; or a second entry that loads a different module under a manifest an earlier entry registered | exit 3 before anything is written, stderr naming the config entry that loaded the plugin, and for the last the entry that loaded the first module too. A `frameworkHints` entry the registry refuses is exit 2, naming the entry |
+| CL49 | `aburi scan` with a configured plugin that fails to import, or whose manifest the registry refuses (§5.4): a prefix another configured plugin declared, another configured plugin's name with a different manifest, a reserved namespace, a namespace its type may not own, a value JSON cannot carry, a `version` that is not a string, a `frameworkDetection` dependency Aburi's own table detects as another framework, or a language plugin's manifest that declares no `languageId` (one set on the plugin object instead is not read), one outside `[a-z][a-z0-9]*`, the reserved `slice`, or a token another configured plugin declared; or a second entry that loads a different module under a manifest an earlier entry registered | exit 3 before anything is written, stderr naming the config entry that loaded the plugin, and for the last the entry that loaded the first module too. A `frameworkHints` entry the registry refuses is exit 2, naming the entry |
 | CL50 | `aburi scan` where an effect plugin's `classify` refuses a value through `ctx.registry.assertEffectDeclared`, or returns a Promise | exit 3 with that error's message, nothing on stdout and no IR written, though the first is the registry's error and the second the core's. The first exits 3 under `--discover` too, since the registry does not read `strict`. `aburi explain` and `aburi diff` exit 3 for both, since they run the same scan, and `aburi diff` writes no report |
 | CL51 | `aburi scan` in a workspace holding a directory the process may not list, whether the census, a manifest search or discovery meets it, or `aburi init` there | exit 1, with `Directory "<path>" could not be listed` and the errno on stderr, after `Failed to resolve components: ` (scan) or `Failed to detect components: ` (init) when a component search meets it. With `.gitignore` excluding that directory and no declared package pattern reaching it, `aburi scan` exits 0 and the IR holds the rest of the workspace, and with `--no-respect-gitignore` it exits 1 |
 | CL51a | `aburi scan` or `aburi init` with a workspace manifest at fault: a `pnpm-workspace.yaml` that is not YAML, holds a list or a scalar rather than a mapping, has a `packages:` entry that is not a string, or declares `../outside/*`; a root `package.json` that is not JSON; a `package.json` or `project.json` that is not JSON, of a package a Component holds | exit 2 (§9), with `Failed to resolve components: ` (scan) or `Failed to detect components: ` (init) on stderr ahead of the reason: the manifest's path and the parser's reason for one that does not parse, the YAML's with the line and column it stopped at; the manifest's path and the shape it holds for one that is no mapping; the key, the manifest's path and the entry for a list that is not one of strings; the package's root for one outside the workspace root. A `pnpm-workspace.yaml` that is a directory is exit 1 after the same prefix, `Manifest at <path> could not be read:` and the errno |

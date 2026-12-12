@@ -96,6 +96,38 @@ start at once, with what ended it.
 Both numbers must be positive integers; anything else is a `RangeError` from
 `createPluginProcess`, or from the `request` that passed it.
 
+### 2.1 Workspace detection
+
+A language plugin's workspace detector ([`component-detect.md`](./component-detect.md) §6) is asked
+before `init`, and `aburi init` asks it with no `init` at all, so it cannot use the process `init`
+starts. It starts a process of its own for the question and closes it before it answers:
+
+```ts
+async detectWorkspaces(ctx) {
+  const detector = createPluginProcess({
+    command: "python3",
+    args: ["-m", "aburi_python"],
+    cwd: ctx.workspaceRoot,
+  })
+  try {
+    return (await detector.request("detectWorkspaces", {
+      workspaceRoot: ctx.workspaceRoot,
+      tools: ctx.tools,
+      respectGitignore: ctx.respectGitignore,
+    })) as DetectedWorkspace[]
+  } finally {
+    await detector.close()
+  }
+}
+```
+
+The answer is the detector's to give: Aburi checks it as it checks any detector's, so a process that
+answers something other than a list of workspaces fails the detection with
+`workspace-detector-invalid`, and a request that fails (PP-1) fails it with
+`workspace-detector-failed`, naming the plugin, rather than withdrawing a file. Only a plugin whose
+manifest declares a detector, and whose markers the workspace root holds, is asked, so a scan of a
+repository with none of its markers starts no process for it.
+
 ## 3. Protocol
 
 JSON-RPC 2.0 messages, one per line, UTF-8, each ending in `\n`:
@@ -206,6 +238,7 @@ stdin and exits too.
 | PP28 | An `onStart` that the process answers, then four requests it exits on | `exited` three times, from three processes, then `abandoned` |
 | PP29 | `start` with no `onStart`, then a request; `start` of a process that exits as it starts, with no `onStart`, with one that sends a request, and with one that waits on something else | The request answered by the process `start` started; `start` resolves, then rejects twice with `start-failed` quoting the exit, the second at once |
 | PP30 | An `onStart` that sends nothing and never finishes, or that waits on the helper's own `request` after its last answer, with `timeoutMs` 300 | `start-failed` `Could not start <command>: onStart failed: it neither sent a request nor finished for 300ms` |
+| PP31 | A language plugin whose `detectWorkspaces` asks its own process, over a workspace holding its marker, then over one holding none | The process's answer is the detection's, and the process has exited when detection returns; no process is started for the second |
 
 ## 7. Design Decisions
 

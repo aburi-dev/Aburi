@@ -69,6 +69,14 @@ Key rules:
   values a component's `frameworks` in `aburi.json` holds. Two plugins claiming
   one id are refused at load time. `aburi init` does not read it: it detects
   the first-party frameworks alone.
+- `frameworkDetection` (optional) names the npm dependencies that mean a package
+  uses one of your `frameworks`, such as `{ dependency: "mytool", framework:
+  "mytool" }`. Component detection then records `mytool` for every package that
+  depends on it, and a file whose package records other frameworks but not
+  `mytool` is not handed to your plugin, as a NestJS API's files are kept from
+  the React plugin. Without it your framework is never recorded, so your plugin
+  reads every file. A dependency Aburi already maps to another framework, or
+  another plugin maps first, is refused at load time.
 - `exitCalls` (optional) names functions a library exports that never return to
   their caller, such as `{ module: "next/navigation", exports: ["redirect"] }`.
   An `if` whose consequence calls one, through its import, is recorded as a
@@ -275,6 +283,51 @@ as broken instead of the plugin. The code decides, not the class: a refusal from
 the same way.
 :::
 
+### Workspaces it detects
+
+Aburi detects the npm family of workspaces itself: pnpm, npm, Yarn and Bun
+workspaces, and nx projects. A language plugin adds its own language's, such as
+Cargo or uv workspaces, so each of their members becomes a Component. Declare the
+tool and the files at the workspace root that mean it is in use, and answer
+`detectWorkspaces`:
+
+```ts
+// in the manifest's provides
+workspaceDetectors: [{ tool: "cargo", markers: ["Cargo.toml"] }],
+
+// in the plugin object
+async detectWorkspaces(ctx) {
+  // ctx.tools lists the declared tools whose markers the workspace root holds.
+  const root = await readCargoToml(join(ctx.workspaceRoot, "Cargo.toml"))
+  if (root.workspace === undefined) return []
+  const members = await expandMembers(ctx.workspaceRoot, root.workspace.members)
+  return [
+    {
+      tool: "cargo",
+      manifest: "Cargo.toml",
+      patterns: root.workspace.members,
+      members: members.map((member) => ({
+        root: member.dir, // from the workspace root: "crates/core"
+        manifest: `${member.dir}/Cargo.toml`,
+        name: member.package.name,
+        publicApi: [`${member.dir}/src/lib.rs`],
+      })),
+    },
+  ]
+},
+```
+
+`detectWorkspaces` is asked before `init`, and `aburi init` asks it without
+calling `init` at all, so read the files you need there and release what you open
+before you return. Hand over what only your plugin can read: each member's
+`name`, its `publicApi` (globs or Symbol ids from the workspace root) and the
+`frameworks` its dependencies record. Aburi spells the roots, works out ids and
+languages, and merges your members with its own and other plugins' at the same
+directory. A tool Aburi detects itself, or another plugin declares, is refused at
+load time, and an answer Aburi cannot use ends the scan with exit `3`, naming
+your plugin. The [detector contract](../design/component-detect.md) has every
+rule.
+
 ### A parser in another language
 
 `init` and `cleanup` bracket each scan: every plugin's `init` is awaited before
@@ -335,6 +388,10 @@ way a request can fail.
 A parser that loads the whole workspace, as the `initialize` above suggests,
 answers for one file from what it read of others. Declare
 [`capabilities.readsWorkspace`](#what-a-file-s-extraction-may-depend-on) then.
+
+A workspace detector that asks the process starts one of its own for the
+question, as `init` has not run yet, and closes it before it answers
+([plugin process contract](../design/plugin-process.md), Workspace detection).
 
 ## Framework plugin
 

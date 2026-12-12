@@ -13,6 +13,8 @@ export type CoreErrorCode =
   | "workspace-manifest-unreadable"
   | "workspace-root-outside"
   | "workspace-git-file-refused"
+  | "workspace-detector-failed"
+  | "workspace-detector-invalid"
   | "language-routing-collision"
   | "scan-plugin-misconfigured"
   | "scan-gitignore-unreadable"

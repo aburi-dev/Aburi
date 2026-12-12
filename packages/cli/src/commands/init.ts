@@ -13,7 +13,7 @@ import {
   type UnnameableRoot,
   type UnresolvedDeclaration,
 } from "@aburi/core"
-import { CONFIG_SCHEMA_URL, type Config } from "@aburi/types"
+import { CONFIG_SCHEMA_URL, type Config, type LanguagePlugin } from "@aburi/types"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import { pathKind } from "../fs-probe"
@@ -25,7 +25,7 @@ import {
   type LanguageServer,
   languageServerOf,
 } from "../plugin-catalog"
-import { installedPackage } from "../plugin-loader"
+import { installedPackage, loadPlugins } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
 import { componentSearchFailure } from "./scan-components"
 
@@ -76,6 +76,11 @@ export interface InitReport {
   unmappedLanguages: readonly string[]
   unresolvedDeclarations: readonly UnresolvedDeclaration[]
   unnameableRoots: readonly UnnameableRoot[]
+  /**
+   * Why the installed language plugins could not be loaded, so that none of their workspace
+   * detectors was asked; `null` when each was, or none is installed.
+   */
+  languagePluginFailure: string | null
   fellBackToSingleComponent: boolean
   unmappedFrameworks: readonly string[]
   overwrote: boolean
@@ -99,14 +104,17 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   }
 
   const { respectGitignore } = options
-  const managers = await detectManagers(workspaceRoot, { respectGitignore }).catch(
-    (error: unknown) => {
-      throw detectionFailure(error)
-    },
-  )
+  const languagePlugins = await installedLanguagePlugins(workspaceRoot)
+  const managers = await detectManagers(workspaceRoot, {
+    respectGitignore,
+    languages: languagePlugins.languages,
+  }).catch((error: unknown) => {
+    throw detectionFailure(error)
+  })
   const { components, dependencyNames } = await detectComponents({
     workspaceRoot,
     respectGitignore,
+    managers,
   }).catch((error: unknown) => {
     throw detectionFailure(error)
   })
@@ -180,9 +188,32 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     unmappedFrameworks: unmappedIds(frameworkSet, FRAMEWORK_TO_PLUGIN),
     unresolvedDeclarations: managers.unresolved,
     unnameableRoots: managers.unnameableRoots,
+    languagePluginFailure: languagePlugins.failure,
     fellBackToSingleComponent: managers.workspaces.length === 0,
     overwrote: existing === "file",
     exitCode: EXIT.SUCCESS,
+  }
+}
+
+/**
+ * The catalog's language plugins installed where a scan of the workspace would load them from,
+ * loaded for their workspace detectors alone: a member only a plugin detects has to be among the
+ * Components written, since every later scan reads those. A broken install is the scan's to
+ * refuse, so here it costs the detectors and a warning.
+ */
+async function installedLanguagePlugins(
+  workspaceRoot: string,
+): Promise<{ languages: LanguagePlugin[]; failure: string | null }> {
+  const installed = [...new Set(LANGUAGE_TO_PLUGIN.values())]
+    .sort()
+    .filter((plugin) => installedFrom(workspaceRoot, `@aburi/${plugin}`))
+  if (installed.length === 0) return { languages: [], failure: null }
+  try {
+    const { languages } = await loadPlugins({ config: { languages: installed }, workspaceRoot })
+    return { languages, failure: null }
+  } catch (error) {
+    if (!(error instanceof CliError)) throw error
+    return { languages: [], failure: error.message }
   }
 }
 
