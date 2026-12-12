@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { classOf, walkOf } from "./fixtures/ctx"
+import { readCall } from "../src/callee"
+import { classOf, parseSource, requireTree, walkOf } from "./fixtures/ctx"
 
 async function receiverTypeOfCall(
   source: string,
@@ -955,5 +956,33 @@ describe("a call whose result is called on in place names the members called dow
     ["an awaited result", "export async function f() {\n  (await make()).run()\n}", "make"],
   ])("is absent for %s", async (_label, source, target) => {
     expect(await chainedOf(source, target)).toBeUndefined()
+  })
+})
+
+describe("the members chained on each call of one chain", () => {
+  const CHAINED = {
+    a: ["b", "c", "d"],
+    "a.b": ["c", "d"],
+    "a.b.c": ["d"],
+    "a.b.c.d": undefined,
+  }
+
+  it.each([
+    ["the innermost", ["a()", "a().b()", "a().b().c()", "a().b().c().d()"]],
+    ["one in the middle", ["a().b()", "a()", "a().b().c().d()", "a().b().c()"]],
+    [
+      "the outermost, as a walk of the body does",
+      ["a().b().c().d()", "a().b().c()", "a().b()", "a()"],
+    ],
+  ])("are the same when %s is read first", async (_label, order) => {
+    const { tree } = await parseSource("export function f() {\n  a().b().c().d()\n}\n")
+    const calls = requireTree(tree).rootNode.descendantsOfType("call_expression")
+    const read = order.map((text) => {
+      const node = calls.find((call) => call.text === text)
+      if (node === undefined) throw new Error(`no call is written ${text}`)
+      const call = readCall(node)
+      return [call?.target, call?.chainedCalls]
+    })
+    expect(Object.fromEntries(read)).toStrictEqual(CHAINED)
   })
 })
