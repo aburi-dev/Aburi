@@ -137,14 +137,13 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
 
 const CHAINED = new WeakMap<Tree, Map<number, readonly string[]>>()
 
-// The members called on what `call` gives back, down the chain it starts.
 function chainedCallsOf(call: Node): { chainedCalls?: string[] } {
   const members = membersChainedOn(call)
   return members.length === 0 ? {} : { chainedCalls: [...members] }
 }
 
-// Every call of a chain asks for the members called above it, so each answer is kept for the
-// calls below: a chain's walk up costs its length once rather than once for each of its calls.
+// Each call of a chain asks for every member chained after it, so the answers are kept per tree:
+// the calls of a chain together take one step each rather than one walk to its end each.
 function membersChainedOn(call: Node): readonly string[] {
   let known = CHAINED.get(call.tree)
   if (known === undefined) {
@@ -153,27 +152,27 @@ function membersChainedOn(call: Node): readonly string[] {
   }
   const walked: { readonly id: number; readonly member: string }[] = []
   let at = call
-  let above = known.get(at.id)
-  while (above === undefined) {
+  let after = known.get(at.id)
+  while (after === undefined) {
     const step = chainStep(at)
     if (step === null) {
-      above = []
-      known.set(at.id, above)
+      after = []
+      known.set(at.id, after)
     } else {
       walked.push({ id: at.id, member: step.member })
       at = step.next
-      above = known.get(at.id)
+      after = known.get(at.id)
     }
   }
   for (const { id, member } of walked.reverse()) {
-    above = [member, ...above]
-    known.set(id, above)
+    after = [member, ...after]
+    known.set(id, after)
   }
-  return above
+  return after
 }
 
-// The member `call`'s result is called on next, read through the parentheses, assertions and
-// non-null assertions that name no other value, and the call that makes.
+// The next link of `call`'s chain: the member called on its result and the call of that member,
+// seen through the parentheses and assertions that name no other value.
 function chainStep(call: Node): { readonly member: string; readonly next: Node } | null {
   const read = outermostOf(call)
   const member = read.parent
