@@ -51,7 +51,6 @@ export interface ScannedRevisions {
 export interface RevisionScanContext {
   cwd: string
   git: GitRunner | undefined
-  compact: boolean | undefined
   logLevel: LogLevel | undefined
   pinConfigOnce: () => Promise<PinnedConfig>
   warn: WarnFn
@@ -198,7 +197,8 @@ export async function scanRevisions(
           // A worktree is made without dependencies, so the working tree's installed ones stand in for them.
           ...(checkout === null ? {} : { installedRoot: headWorkspaceRoot }),
           ...(submoduleIgnore.length === 0 ? {} : { ignore: submoduleIgnore }),
-          ...(context.compact === undefined ? {} : { compact: context.compact }),
+          // Only this run reads it back, from a directory it deletes.
+          compact: true,
           ...(context.logLevel === undefined ? {} : { logLevel: context.logLevel }),
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),
           cacheDirectory: context.cacheDirectory,

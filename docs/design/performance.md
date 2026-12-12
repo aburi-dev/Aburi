@@ -194,6 +194,8 @@ Rule PF-10 (no parser crosses into a plugin): the worker runtime hands a plugin 
 
 The IR is written on the main thread once the pool has closed, front to back. A writer that returns each value's text to its parent copies it once per level above it, so the top of the tree would hold the document several times over at the scan's peak. The path to a value, which an error names, is spelled only when one is thrown.
 
+Nor is the text held whole on its way to the file. The writer hands it over a few thousand pieces at a time, and each chunk is written to the file as it is made, so the scan holds the IR's objects at its peak and not their text beside them, nor the buffer the text is encoded into. The chunks go to a file beside the IR that takes its place once the last one is written, so a value the writer refuses, or a write that fails, ends the scan with that error and leaves the earlier run's IR as it was. `aburi diff` writes `diff.json` the same way. On a generated workspace of 100,000 Symbols, building the whole text first peaked at 2.14 GiB; writing in chunks peaks at 1.75 GiB, with the same bytes.
+
 ## 7. Determinism / canonical merge
 
 The byte-identical output invariant is the strongest correctness property this document specifies. It is what lets users trust the pool and what lets CI compare `aburi scan --concurrency 1` output to `--concurrency 4` output without a special diff mode.

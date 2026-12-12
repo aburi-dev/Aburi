@@ -32,7 +32,12 @@ import { readGeneratorInfo } from "../generator-info"
 import type { GitRunner } from "../git/runner"
 import { readIR } from "../ir-io"
 import { createLogger, type LogWrite, writeToStderr } from "../logger"
-import { createOutputDir, removeOutputFile, writeOutputFile } from "../output-file"
+import {
+  createOutputDir,
+  removeOutputFile,
+  writeOutputFile,
+  writeOutputFileInChunks,
+} from "../output-file"
 import { requireWorkerCount } from "../parser-concurrency"
 import { refuseCommitWithoutRefs, requireSourceUrl, sourceUrlFrom } from "../source-url"
 import { parseFilter, unlistedTripped } from "../status-filter"
@@ -142,7 +147,6 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   const compared = await readSides(inputs, {
     cwd,
     git: options.git,
-    compact: options.compact,
     logLevel: options.logLevel,
     pinConfigOnce,
     warn,
@@ -276,20 +280,20 @@ async function writeReport(
   const written: WrittenReport = { diffJsonPath: null, diffMdPath: null, diffFullMdPath: null }
   if (format !== "md") {
     const diffJsonPath = resolve(outputDir, DIFF_JSON_FILENAME)
-    let serialized: string
+    const serialization = { format: options.compact ? "compact" : "pretty" } as const
     try {
-      serialized = writeCanonicalDiff(diff, { format: options.compact ? "compact" : "pretty" })
+      await writeOutputFileInChunks(
+        { command: "diff", artefact: "the diff JSON", path: diffJsonPath },
+        (write) => writeCanonicalDiff(diff, write, serialization),
+      )
     } catch (error) {
+      if (error instanceof CliError) throw error
       throw new CliError(
         `Failed to serialize the diff for ${diffJsonPath}: ${errorMessage(error)}`,
         "config-error",
         { cause: error },
       )
     }
-    await writeOutputFile(
-      { command: "diff", artefact: "the diff JSON", path: diffJsonPath },
-      serialized,
-    )
     written.diffJsonPath = diffJsonPath
   }
   if (format === "json") {

@@ -10,7 +10,8 @@ vi.mock("@aburi/core", async (importOriginal) => {
   const core = await importOriginal<typeof import("@aburi/core")>()
   return {
     ...core,
-    serializeCanonical: () => {
+    writeCanonical: (_value: unknown, write: (chunk: string) => void) => {
+      write("{")
       throw new core.CoreError(REFUSAL, { code: "canonical-key-collision" })
     },
   }
@@ -20,7 +21,8 @@ vi.mock("@aburi/diff", async (importOriginal) => {
   const diff = await importOriginal<typeof import("@aburi/diff")>()
   return {
     ...diff,
-    writeCanonicalDiff: () => {
+    writeCanonicalDiff: (_diff: unknown, write: unknown) => {
+      if (typeof write === "function") write("{")
       throw new Error(REFUSAL)
     },
   }
@@ -48,7 +50,7 @@ describe("a document the serializer refuses", () => {
     expect(await listArtefacts(defaultOutput(workspace.root))).toEqual([".gitignore"])
   })
 
-  it("is aburi diff's input error the same way", async () => {
+  it("is aburi diff's input error the same way, and leaves no part of diff.json behind", async () => {
     const empty = documentWith({ symbols: [] })
     const { base, head } = await writeIRs(workspace.root, empty, empty)
 
@@ -60,5 +62,6 @@ describe("a document the serializer refuses", () => {
     expect(error.message).toBe(
       `Failed to serialize the diff for ${defaultOutput(workspace.root, "diff.json")}: ${REFUSAL}`,
     )
+    expect(await listArtefacts(defaultOutput(workspace.root))).toEqual([".gitignore"])
   })
 })

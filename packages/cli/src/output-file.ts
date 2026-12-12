@@ -1,5 +1,16 @@
-import { mkdir, open, readdir, rm, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { randomUUID } from "node:crypto"
+import { writeFileSync } from "node:fs"
+import {
+  type FileHandle,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
+import { basename, dirname, join } from "node:path"
 import { OUTPUT_DIR_GITIGNORE, OUTPUT_DIR_SOURCES, resolveOutputDir } from "./artifact-paths"
 import { CliError, errorCode, errorMessage } from "./errors"
 import { ABSENT_ERRNOS, samePlace } from "./fs-probe"
@@ -27,6 +38,49 @@ export async function writeOutputFile(output: OutputArtefact, contents: string):
     await writeFile(output.path, contents, "utf8")
   } catch (error) {
     throw cannot("write", output, error)
+  }
+}
+
+/**
+ * Writes the chunks `produce` hands over as it makes them, so a document is never held whole. They
+ * go to a file beside `output.path` that takes its place once `produce` returns, so a run that fails
+ * part way leaves an earlier run's file as it was. What `produce` throws is rethrown as it is; a
+ * failure to write is the output's, worded as `writeOutputFile` words it.
+ */
+export async function writeOutputFileInChunks(
+  output: OutputArtefact,
+  produce: (write: (chunk: string) => void) => void,
+): Promise<void> {
+  const staging = join(dirname(output.path), `.${basename(output.path)}.${randomUUID()}.partial`)
+  let handle: FileHandle
+  try {
+    await mkdir(dirname(output.path), { recursive: true })
+    if ((await stat(output.path).catch(() => null))?.isDirectory()) {
+      throw outputIsADirectory(output)
+    }
+    handle = await open(staging, "wx")
+  } catch (error) {
+    throw error instanceof CliError ? error : cannot("write", output, error)
+  }
+  const failedWrites: unknown[] = []
+  let produced = false
+  try {
+    produce((chunk) => {
+      try {
+        writeFileSync(handle.fd, chunk)
+      } catch (error) {
+        failedWrites.push(error)
+        throw error
+      }
+    })
+    produced = true
+    await handle.close()
+    await rename(staging, output.path)
+  } catch (error) {
+    if (!produced) await handle.close().catch(() => undefined)
+    await rm(staging, { force: true }).catch(() => undefined)
+    if (failedWrites.length > 0) throw cannot("write", output, failedWrites[0])
+    throw produced ? cannot("write", output, error) : error
   }
 }
 

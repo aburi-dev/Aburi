@@ -13,7 +13,7 @@ export {
   reconstructCallEdgesFromIR,
   resolveCallGraph,
 } from "./callgraph"
-export { type SerializeOptions, serializeCanonical } from "./canonical"
+export { type SerializeOptions, serializeCanonical, writeCanonical } from "./canonical"
 export { describeCodePoints, stripUtf8Bom } from "./codepoints"
 export { countBy, groupBy } from "./collections"
 export {
