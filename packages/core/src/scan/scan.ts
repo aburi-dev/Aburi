@@ -17,7 +17,7 @@ import {
 import { resolveCallGraph } from "../callgraph"
 import { type SerializeOptions, serializeCanonical } from "../canonical"
 import { groupBy } from "../collections"
-import type { WorkspacePackage } from "../component-manifest"
+import { frameworkDetectionTable, type WorkspacePackage } from "../component-manifest"
 import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
 import { assertIRIntegrity } from "../integrity"
@@ -153,7 +153,11 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   }
   progress({ phase: "discovering" })
   const discovered = await discoverFiles(discoverOptions)
-  const packages = await readFilePackages(input.workspaceRoot, discovered.packageManifests)
+  const packages = await readFilePackages(
+    input.workspaceRoot,
+    discovered.packageManifests,
+    frameworkDetectionTable(input.registry),
+  )
 
   signal?.throwIfAborted()
   const extracted = await extractFiles({

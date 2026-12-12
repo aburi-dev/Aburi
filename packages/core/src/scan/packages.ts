@@ -2,7 +2,7 @@ import { resolve } from "node:path"
 import type { FilePackage, RelativePath } from "@aburi/types"
 import { stripUtf8Bom } from "../codepoints"
 import { isRecord } from "../collections"
-import { collectFrameworks } from "../component-manifest"
+import { collectFrameworks, type FrameworkDetectionTable } from "../component-manifest"
 import { readManifestText } from "../workspace-fs"
 
 /** A `package.json` discovery reached. */
@@ -19,6 +19,7 @@ const READS_IN_FLIGHT = 32
 export async function readFilePackages(
   workspaceRoot: string,
   manifests: readonly PackageManifestFile[],
+  table: FrameworkDetectionTable,
 ): Promise<FilePackage[]> {
   const packages: FilePackage[] = []
   for (let start = 0; start < manifests.length; start += READS_IN_FLIGHT) {
@@ -26,7 +27,7 @@ export async function readFilePackages(
     const read = await Promise.all(
       batch.map(async ({ root, fsPath }) => ({
         root,
-        frameworks: await frameworksIn(resolve(workspaceRoot, fsPath)),
+        frameworks: await frameworksIn(resolve(workspaceRoot, fsPath), table),
       })),
     )
     packages.push(...read)
@@ -36,7 +37,7 @@ export async function readFilePackages(
 
 // Unlike a Component's, this manifest is only evidence, so one that does not parse gives none
 // rather than ending the run.
-async function frameworksIn(path: string): Promise<string[]> {
+async function frameworksIn(path: string, table: FrameworkDetectionTable): Promise<string[]> {
   const text = await readManifestText(path)
   if (text === null) return []
   let parsed: unknown
@@ -45,5 +46,5 @@ async function frameworksIn(path: string): Promise<string[]> {
   } catch {
     return []
   }
-  return isRecord(parsed) ? collectFrameworks(parsed) : []
+  return isRecord(parsed) ? collectFrameworks(parsed, table) : []
 }

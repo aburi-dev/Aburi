@@ -67,6 +67,7 @@ describe("a manifest whose shape register cannot read", () => {
     ["effects", "array", []],
     ["effects", "string", "x-prisma:read"],
     ["extKinds", "string", "framework:demo:thing"],
+    ["frameworkDetection", "string", "elysia"],
   ] as const)("refuses a provides.%s entry that is a %s", async (key, got, entry) => {
     const m = effectsManifest({ name: "effects-prisma" })
     const err = await refusal({ ...m, provides: { ...m.provides, [key]: [entry] } })
@@ -96,6 +97,8 @@ describe("a manifest whose shape register cannot read", () => {
       { id: "framework:demo:thing", baseKind: "class", description: 1 },
       "number",
     ],
+    ["frameworkDetection", "dependency", { framework: "elysia" }, "undefined"],
+    ["frameworkDetection", "framework", { dependency: "elysia", framework: 1 }, "number"],
   ] as const)(
     "refuses a provides.%s entry whose own %s is not a string",
     async (key, field, entry, got) => {
@@ -138,6 +141,15 @@ describe("a manifest whose shape register cannot read", () => {
     expect(err).toMatchObject({ code: "manifest-invalid", plugins: ["framework-demo"] })
     expect(err.message).toBe(
       `Plugin "framework-demo" provides.${at} must be ${expected} (got ${got}).`,
+    )
+  })
+
+  it("refuses a provides.frameworkDetection that is not an array", async () => {
+    const m = frameworkManifest({ name: "framework-demo" })
+    const err = await refusal({ ...m, provides: { ...m.provides, frameworkDetection: "elysia" } })
+    expect(err).toMatchObject({ code: "manifest-invalid", plugins: ["framework-demo"] })
+    expect(err.message).toBe(
+      'Plugin "framework-demo" provides.frameworkDetection must be an array (got string).',
     )
   })
 

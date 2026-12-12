@@ -6,6 +6,7 @@ import type {
   FrameworkPlugin,
   ImportEdge,
   SymbolCandidate,
+  VocabRegistry,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
@@ -353,6 +354,28 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
       registry: { ...noopRegistry, isHint: (name) => name === "hint-express" },
     })
     expect(symbols[0]?.extKind).toBe("framework:hint-express:role")
+  })
+
+  describe("for a framework left out of the record", () => {
+    const elysia = providing("elysia-plugin", ["elysia"])
+    const detecting: VocabRegistry = {
+      ...noopRegistry,
+      listFrameworkDetection: () => [
+        { dependency: "elysia", framework: "elysia", owner: elysia.manifest },
+      ],
+    }
+
+    it.each<[string, VocabRegistry, boolean]>([
+      ["no registered plugin detects", noopRegistry, true],
+      ["a registered plugin detects through a dependency", detecting, false],
+    ])("that %s, the plugin classifies: %s", async (_case, registry, runs) => {
+      const { symbols } = await extractOneSymbol({
+        frameworks: [elysia],
+        component: inComponent(["react"]),
+        registry,
+      })
+      expect(symbols[0]?.extKind ?? null).toBe(runs ? "framework:elysia-plugin:role" : null)
+    })
   })
 
   it("passes a ruled-out plugin by for the next one, and hands each the file's Component and package", async () => {

@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
-import type { ExitCall, PluginManifest } from "@aburi/types"
+import type { ExitCall, FrameworkDetection, PluginManifest } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { loadPluginManifest, parsePluginManifest, RegistryError } from "../src/index"
 import { effectsManifest, frameworkManifest, langManifest } from "./fixtures/manifests"
@@ -29,6 +29,19 @@ const VALID_MANIFEST = `{
 function withExitCall(entry: object): PluginManifest {
   const m = frameworkManifest()
   return { ...m, provides: { ...m.provides, exitCalls: [entry as ExitCall] } }
+}
+
+/** A framework manifest providing `elysia` and detecting it through `entry`, whatever its shape. */
+function withDetection(entry: object, over: Parameters<typeof frameworkManifest>[0] = {}) {
+  const m = frameworkManifest(over)
+  return {
+    ...m,
+    provides: {
+      ...m.provides,
+      frameworks: ["elysia"],
+      frameworkDetection: [entry as FrameworkDetection],
+    },
+  }
 }
 
 function refusalOf(text: string): Promise<RegistryError> {
@@ -66,6 +79,16 @@ describe("parsePluginManifest", () => {
     const written = JSON.stringify(manifest({ provides: { exitCalls } }))
     expect(parsePluginManifest(written, "inline").provides.exitCalls).toEqual(exitCalls)
   })
+
+  it.each(["elysia", "@elysiajs/eden", "JSONStream"])(
+    "accepts a framework manifest detecting its framework through %s",
+    (dependency) => {
+      const written = JSON.stringify(withDetection({ dependency, framework: "elysia" }))
+      expect(parsePluginManifest(written, "inline").provides.frameworkDetection).toEqual([
+        { dependency, framework: "elysia" },
+      ])
+    },
+  )
 
   it("accepts a manifest naming the host the schema was served from before aburi.dev", () => {
     const earlier = "https://aburi.kage1020.com/schema/aburi.plugin.v1.json"
@@ -114,6 +137,35 @@ describe("parsePluginManifest", () => {
     [
       "an exitCalls entry with a key the schema does not name",
       withExitCall({ module: "m", exports: ["a"], returns: false }),
+    ],
+    [
+      "a lang plugin declaring frameworkDetection",
+      langManifest({ provides: { frameworkDetection: [{ dependency: "a", framework: "a" }] } }),
+    ],
+    [
+      "an effects plugin declaring frameworkDetection",
+      effectsManifest({ provides: { frameworkDetection: [{ dependency: "a", framework: "a" }] } }),
+    ],
+    [
+      "a detected dependency with a space",
+      withDetection({ dependency: "my app", framework: "elysia" }),
+    ],
+    [
+      "a detected dependency that is a bare scope",
+      withDetection({ dependency: "@elysiajs", framework: "elysia" }),
+    ],
+    [
+      "a detected dependency with a subpath",
+      withDetection({ dependency: "elysia/ws", framework: "elysia" }),
+    ],
+    ["a detection entry with no framework", withDetection({ dependency: "elysia" })],
+    [
+      "a detected framework outside the id grammar",
+      withDetection({ dependency: "elysia", framework: "Elysia" }),
+    ],
+    [
+      "a detection entry with a key the schema does not name",
+      withDetection({ dependency: "elysia", framework: "elysia", implies: ["bun"] }),
     ],
   ])("refuses %s against the schema, naming the plugin and carrying ajv's errors", async (_, m) => {
     const caught = await refusalOf(JSON.stringify(m))

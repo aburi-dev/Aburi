@@ -23,7 +23,10 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  CORE_FRAMEWORK_DETECTION,
   DETECTED_FRAMEWORKS,
+  type FrameworkDetectionTable,
+  frameworkDetectionTable,
   type IgnoredPublicApiReason,
   NPM_MANIFEST,
   readWorkspacePackages,

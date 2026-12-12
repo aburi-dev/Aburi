@@ -75,7 +75,8 @@
             "properties": {
               "extKinds": { "maxItems": 0 },
               "extKindPrefixes": { "maxItems": 0 },
-              "frameworks": { "maxItems": 0 }
+              "frameworks": { "maxItems": 0 },
+              "frameworkDetection": { "maxItems": 0 }
             }
           },
           "capabilities": {
@@ -127,6 +128,7 @@
               "effects": { "maxItems": 0 },
               "effectPrefixes": { "maxItems": 0 },
               "frameworks": { "maxItems": 0 },
+              "frameworkDetection": { "maxItems": 0 },
               "extKinds": {
                 "items": { "properties": { "id": { "pattern": "^(fp|oop|meta):" } } }
               },
@@ -201,10 +203,34 @@
             "$ref": "#/$defs/ExitCall"
           },
           "description": "Functions a module exports that never return to their caller: each throws, or ends the process, on every call. A call to one, read through the import that binds it, leaves the flow as a throw does, so an if whose consequence makes one is a guard. Optional; absent declares none."
+        },
+        "frameworkDetection": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameworkDetection"
+          },
+          "description": "The npm packages whose presence among a package.json's dependencies records one of this plugin's frameworks in Component detection, beside the core's own table. Optional; absent declares none."
         }
       }
     },
 
+    "FrameworkDetection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dependency", "framework"],
+      "properties": {
+        "dependency": {
+          "type": "string",
+          "pattern": "^(@[^/@\\s]+/)?[^/@\\s][^/\\s]*$",
+          "description": "An npm package name a package.json lists under dependencies, devDependencies, peerDependencies or optionalDependencies, e.g. elysia."
+        },
+        "framework": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "The framework id Component detection records for a package that depends on it: one of the plugin's own frameworks."
+        }
+      }
+    },
     "ExitCall": {
       "type": "object",
       "additionalProperties": false,

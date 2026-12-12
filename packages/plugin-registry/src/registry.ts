@@ -1,6 +1,7 @@
 import type {
   EffectVocab,
   ExtKindVocab,
+  FrameworkDetectionVocab,
   FrameworkVocab,
   PluginManifest,
   SymbolKind,
@@ -9,7 +10,7 @@ import type {
 import { HINT_NAMESPACE, isUnderPrefix } from "./constants"
 import { type RegistryErrorCode, raise } from "./errors"
 import { validateManifestRules } from "./manifest-rules"
-import { assertProvidesShape, ownExitCalls } from "./provides-shape"
+import { assertProvidesShape, ownExitCalls, ownFrameworkDetection } from "./provides-shape"
 import { stableStringify } from "./stable-stringify"
 
 interface Owned {
@@ -115,7 +116,16 @@ function refuseTakenPrefixes(
   }
 }
 
+export interface VocabRegistryOptions {
+  /**
+   * The dependency → framework id table Component detection reads before any plugin's entries:
+   * a plugin that detects one of its dependencies as another framework is refused.
+   */
+  readonly coreFrameworkDetection?: ReadonlyMap<string, string>
+}
+
 export class VocabRegistry implements VocabRegistryContract {
+  readonly #coreFrameworkDetection: ReadonlyMap<string, string>
   readonly #pluginsByName = new Map<string, PluginManifest>()
   readonly #pluginsStable = new Map<string, string>()
   readonly #effects = new Map<string, OwnedEffect>()
@@ -127,7 +137,12 @@ export class VocabRegistry implements VocabRegistryContract {
   readonly #languages = new Map<string, PluginManifest>()
   // Two plugins may both declare that an export never returns: neither owns the module.
   readonly #exitCalls = new Map<string, Set<string>>()
+  readonly #frameworkDetection = new Map<string, FrameworkDetectionVocab>()
   readonly #hints = new Set<string>()
+
+  constructor(options: VocabRegistryOptions = {}) {
+    this.#coreFrameworkDetection = options.coreFrameworkDetection ?? new Map()
+  }
 
   register(manifest: PluginManifest): void {
     this.#register(manifest, null)
@@ -186,6 +201,9 @@ export class VocabRegistry implements VocabRegistryContract {
       if (known === undefined) this.#exitCalls.set(module, new Set(exports))
       else for (const name of exports) known.add(name)
     }
+    for (const { dependency, framework } of ownFrameworkDetection(manifest.provides)) {
+      this.#frameworkDetection.set(dependency, { dependency, framework, owner: manifest })
+    }
     if (manifest.languageId !== undefined) this.#languages.set(manifest.languageId, manifest)
   }
 
@@ -232,6 +250,7 @@ export class VocabRegistry implements VocabRegistryContract {
         )
       }
     }
+    this.#refuseTakenDetection(m)
     refuseTakenPrefixes(
       DERIVED_BY,
       m,
@@ -247,6 +266,31 @@ export class VocabRegistry implements VocabRegistryContract {
         [owner.name, m.name],
         owner.languageId,
       )
+    }
+  }
+
+  #refuseTakenDetection(m: PluginManifest): void {
+    for (const { dependency, framework } of ownFrameworkDetection(m.provides)) {
+      const core = this.#coreFrameworkDetection.get(dependency)
+      if (core !== undefined && core !== framework) {
+        raise(
+          `Dependency "${dependency}" is detected as framework "${core}" by Aburi's own table, ` +
+            `so plugin "${m.name}" cannot detect it as "${framework}".`,
+          "detection-conflict",
+          [m.name],
+          dependency,
+        )
+      }
+      const taken = this.#frameworkDetection.get(dependency)
+      if (taken !== undefined) {
+        raise(
+          `Dependency "${dependency}" is already detected as framework "${taken.framework}" by ` +
+            `plugin "${taken.owner.name}", so plugin "${m.name}" cannot detect it as "${framework}".`,
+          "detection-conflict",
+          [taken.owner.name, m.name],
+          dependency,
+        )
+      }
     }
   }
 
@@ -345,6 +389,10 @@ export class VocabRegistry implements VocabRegistryContract {
 
   listFrameworks(): FrameworkVocab[] {
     return [...this.#frameworks.values()]
+  }
+
+  listFrameworkDetection(): FrameworkDetectionVocab[] {
+    return [...this.#frameworkDetection.values()]
   }
 
   isHint(pluginName: string): boolean {

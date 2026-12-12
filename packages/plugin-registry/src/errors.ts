@@ -18,6 +18,8 @@ export type RegistryErrorCode =
   | "prefix-prefix-overlap"
   /** Two derivedByPrefixes nest, the same way and with the same one-plugin case. */
   | "derivedby-prefix-overlap"
+  /** A plugin detects a dependency that Aburi's own table or another plugin detects as another framework. */
+  | "detection-conflict"
   /** Two plugins with the same name were registered with non-identical manifests. */
   | "name-collision"
   /** assertEffectDeclared / assertExtKindDeclared called for an unowned or wrong-owner id. */

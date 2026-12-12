@@ -636,6 +636,13 @@ export interface FrameworkVocab {
   owner: PluginManifest
 }
 
+/** A dependency a registered plugin says records one of its frameworks. */
+export interface FrameworkDetectionVocab {
+  dependency: string
+  framework: string
+  owner: PluginManifest
+}
+
 export interface VocabRegistry {
   findEffect(id: string): EffectVocab | null
   findExtKind(id: string): ExtKindVocab | null
@@ -654,6 +661,9 @@ export interface VocabRegistry {
 
   /** Whether a registered plugin declares that `module`'s `exported` never returns to its caller. */
   isExitCall(module: string, exported: string): boolean
+
+  /** The dependencies registered plugins add to Component detection, in registration order. */
+  listFrameworkDetection(): FrameworkDetectionVocab[]
 
   /** Throws if `id` is not owned by `byPlugin` (or its prefixes). */
   assertEffectDeclared(id: string, byPlugin: string): void

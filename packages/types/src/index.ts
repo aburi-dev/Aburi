@@ -85,6 +85,7 @@ export type {
   EffectVocab as ManifestEffectVocab,
   ExitCall,
   ExtKindVocab as ManifestExtKindVocab,
+  FrameworkDetection,
   PluginManifest,
   Provides,
 } from "./generated/plugin"
@@ -109,6 +110,7 @@ export type {
   FileSummary,
   FrameworkCall,
   FrameworkClassifyContext,
+  FrameworkDetectionVocab,
   FrameworkManifest,
   FrameworkPlugin,
   FrameworkVocab,
