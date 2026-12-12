@@ -39,6 +39,7 @@ export type {
   ScanReport,
   StrayPluginOptions,
 } from "./commands/scan-report"
+export { runServe, type ServeOptions } from "./commands/serve"
 export {
   runVocab,
   type VocabEffect,

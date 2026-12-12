@@ -61,6 +61,11 @@ export function parsePath(value: string): string {
   return value
 }
 
+export function parseRef(value: string): string {
+  if (value.length === 0) throw new InvalidArgumentError("a ref must not be empty")
+  return value
+}
+
 export function collect(value: string, accumulator: string[]): string[] {
   return [...accumulator, value]
 }

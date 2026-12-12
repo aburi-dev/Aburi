@@ -14,6 +14,11 @@ export function errorMessage(error: unknown): string {
   return String(error)
 }
 
+/** `text` without its closing full stop, to go before more of a sentence. */
+export function withoutFullStop(text: string): string {
+  return text.endsWith(".") ? text.slice(0, -1) : text
+}
+
 export function errorCode(error: unknown): string | null {
   if (typeof error !== "object" || error === null) return null
   const code = (error as { code?: unknown }).code

@@ -1,0 +1,95 @@
+---
+description: "aburi serve: a language server that shows in your editor what Aburi sees, the effects each function reaches, who calls it, and what your change did."
+---
+
+# Editor integration
+
+`aburi serve` is a language server. Started by your editor in the workspace, it puts what the
+review report will say beside the code while you write it:
+
+- **Hover** over a function or class: what [`aburi explain`](../reference/cli.md#aburi-explain)
+  prints for it, what changed in it since `HEAD`, and the [Slice](./reading-the-report.md#a-slice)
+  it belongs to.
+- **Code lens** above each function that reaches an effect: `effects: db.write, network.http`.
+- **Call hierarchy**: who calls a function and what it calls, as Aburi resolved the calls.
+- **Diagnostics**: a note on each function your uncommitted edits did more than reformat, such as
+  `cancelOrder: new function with network.http`, with the lines its report entry will show.
+
+It scans when the editor connects and again each time you save, taking every file you did not
+change from the extraction cache, so a scan after a save reads only what the save touched. It
+answers about saved files: an unsaved edit shows once it is saved.
+
+## Set it up
+
+Install the CLI and the plugins your `aburi.json` names in the workspace, as for
+[getting started](./getting-started.md). The editor then runs `npx aburi serve --stdio` from the
+workspace root.
+
+### Neovim
+
+Neovim 0.11 or later:
+
+```lua
+vim.lsp.config("aburi", {
+  cmd = { "npx", "aburi", "serve", "--stdio" },
+  filetypes = { "typescript", "typescriptreact", "javascript", "javascriptreact" },
+  root_markers = { "aburi.json" },
+})
+vim.lsp.enable("aburi")
+
+-- Code lenses are drawn on request.
+vim.api.nvim_create_autocmd({ "LspAttach", "BufWritePost" }, {
+  callback = function(args)
+    vim.lsp.codelens.refresh({ bufnr = args.buf })
+  end,
+})
+```
+
+`vim.lsp.buf.hover()`, `vim.lsp.buf.incoming_calls()` and `vim.lsp.buf.outgoing_calls()` ask the
+other questions. The server runs beside your TypeScript server, not instead of it.
+
+### Helix
+
+In `languages.toml`, define the server and add it to each language, after the servers the
+language already uses:
+
+```toml
+[language-server.aburi]
+command = "npx"
+args = ["aburi", "serve", "--stdio"]
+
+[[language]]
+name = "typescript"
+language-servers = ["typescript-language-server", "aburi"]
+```
+
+### Other editors
+
+Any editor that can start a language server from a command works the same way: the command is
+`npx aburi serve --stdio`, run in the workspace root. VS Code starts one through an extension;
+Aburi does not publish its own yet.
+
+## Compare with your branch's base
+
+By default the changes are your uncommitted edits, compared with `HEAD`. To see what the whole
+branch does, as its pull request's report will show it, pass the base:
+
+```
+npx aburi serve --stdio --base main
+```
+
+The server notices a commit, a checkout or a fetch and scans again, so the changes it shows follow
+the branch.
+
+## When something is missing
+
+- **No diagnostics, and a message that Aburi compares nothing.** The workspace has no commit to
+  compare with, `--base` names no commit, or the clone is shallow or sparse. Every other answer
+  still works.
+- **A message that the scan failed.** The answers are those of the last scan that worked, and the
+  next save scans again. The message says what failed: often a config that does not parse, or a
+  plugin that cannot be loaded.
+- **Nothing at all.** The editor's log for the server shows its stderr: the scans' warnings, and
+  anything a plugin prints. `--log-level info` adds more.
+
+The [design document](../design/language-server.md) has the full contract.

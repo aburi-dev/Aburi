@@ -27,6 +27,7 @@ aburi scan                                  # generate IR
 aburi diff <base>..<head>                   # compute diff
 aburi explain <id-or-pattern>               # show a single symbol/file
 aburi vocab list|effects|extkinds|plugins|who-owns   # list the vocabulary the plugins declare
+aburi serve                                 # answer an editor over the Language Server Protocol
 aburi --version / aburi -v                  # version
 aburi --help / aburi -h                     # global help
 ```
@@ -38,7 +39,7 @@ Available on every command, unless the row says otherwise:
 | Option | Short | Meaning |
 |---|---|---|
 | `--cwd <path>` | — | (planned) Change the working directory (origin for config resolution) |
-| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `diff` and `explain` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
+| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `diff`, `explain` and `serve` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
 | `--log-level <level>` | — | `debug` / `info` / `warn` / `error`: the lowest level of the run's `Logger` lines (§5.6) that reach stderr. Written before the command or after it, and listed in every command's `--help` among the global options |
 | `--no-color` | — | Write no colour on stderr, whatever `FORCE_COLOR` says (§10.1). Global, like `--log-level` |
 | `--ci` | — | CI mode (§12) where the `CI` env is not set. Global, like `--log-level` |
@@ -61,7 +62,7 @@ Global as well, before the command or after it:
 | `--version` | `-v` | Show version |
 
 Of the options the CLI declares, the global `--log-level` and those of `init`, `scan`, `diff`,
-`explain` and `vocab`, one that takes a value takes one. Given
+`explain`, `vocab` and `serve`, one that takes a value takes one. Given
 twice — `--config a.json --config b.json`, or `--format json --format=md` — the command exits 2
 before it reads or writes anything, naming the option and both values (`--config is given more than
 once ("a.json", then "b.json"): pass one`), the same value twice included, and a second value the
@@ -1481,6 +1482,34 @@ still on stderr:
 
 An extKind entry also carries `baseKind`, `null` when a prefix covers the value.
 
+## 8b. `aburi serve`
+
+A [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) server on stdin
+and stdout, for an editor to start in the workspace: hovers with `aburi explain`'s answer and what
+changed since a base revision, a code lens naming each Symbol's effects, the call hierarchy, and a
+diagnostic at each Symbol the change since the base did more than reformat. It scans as
+`aburi diff <base>..HEAD` does on each save, on worker threads, and answers from the last scan that
+completed. Its contract is [`language-server.md`](./language-server.md).
+
+### 8b.1 Signature
+
+```
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+```
+
+`--base` names the revision the working tree is compared with, `HEAD` unless given. The other
+options mean what they mean for `aburi diff` (§6.2); `--stdio` is accepted and changes nothing.
+
+### 8b.2 Exit Codes
+
+| code | Meaning |
+|---|---|
+| 0 | The session ended after `shutdown`: the client sent `exit`, or closed the connection |
+| 1 | The session ended without `shutdown` |
+| 2 | Before the server starts: an unknown option, an option given twice or a value given empty (§3), a `--concurrency` that is not a positive integer, or a workspace manifest that does not parse (§9) |
+
+A scan that fails ends nothing: the client is told, and the answers stay those of the scan before.
+
 ## 9. Exit Code Conventions (All Commands)
 
 | code | Use |
@@ -1551,6 +1580,9 @@ which is `1`; the other stream carries one more line, naming the refused stream 
 
 `aburi vocab --json` dedicates stdout to one JSON document (§8.6): what it says beside the
 answer, the note that no config was found included, goes to stderr.
+
+`aburi serve` dedicates stdout to the protocol (§8b). What anything else in the process writes
+there, a plugin's `console.log` on any thread included, goes to stderr.
 
 ### 10.1 Colour
 
@@ -1823,7 +1855,6 @@ lookup names.
 |---|---|
 | `aburi watch` | Watch file changes and regenerate the IR |
 | `aburi doctor` | Consistency check of config / plugins |
-| `aburi serve` | LSP-like local server (IDE integration) |
 | `aburi vocab list --json` extension | merged with discoverer output |
 
 None of these are implemented yet; see the [roadmap](../roadmap.md). The signatures are reserved to avoid future compatibility breaks.
@@ -1857,6 +1888,7 @@ Commands:
   scan [options]                     Generate IR from the current workspace
   diff [options] [refspec]           Compute the semantic diff between two IRs
   explain [options] <id-or-pattern>  Show a single Symbol's details
+  serve [options]                    Run a language server for editors
   vocab [options]                    List the extension vocabulary and owners
   help [command]                     display help for command
 ```
@@ -2019,7 +2051,7 @@ In CI / Docker / Makefiles, configuring via env is easier than threading flags t
 
 ### 18.8 Why Planned Features Are Reserved
 
-Reserving the names `aburi watch` / `aburi doctor` / `aburi serve` and the flags of §15 today prevents name collisions and compatibility breaks when they are added later. They are not implemented, but are documented.
+Reserving the names `aburi watch` / `aburi doctor` and the flags of §15 today prevents name collisions and compatibility breaks when they are added later. They are not implemented, but are documented. `aburi serve`, reserved the same way, now runs under the name it was given.
 
 ### 18.9 Why the Default Output Directory Is `.aburi/`, and Ignores Itself
 

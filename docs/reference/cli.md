@@ -1,5 +1,5 @@
 ---
-description: "Every aburi command and flag: init, scan, diff, explain, vocab, exit codes and the --fail-on grammar."
+description: "Every aburi command and flag: init, scan, diff, explain, vocab, serve, exit codes and the --fail-on grammar."
 ---
 
 # CLI reference
@@ -15,6 +15,7 @@ aburi <command> [flags]
 | [`diff`](#aburi-diff) | Compare two revisions; write the review report. |
 | [`explain`](#aburi-explain) | Print the detail for one symbol. |
 | [`vocab`](#aburi-vocab) | List the effect ids and extension kinds your plugins declare, and who owns each. |
+| [`serve`](#aburi-serve) | Run a language server, so your editor shows what Aburi sees as you edit. |
 
 `-v` / `--version` and `-h` / `--help` work anywhere and exit `0`.
 
@@ -560,13 +561,47 @@ the lists hold the core effect ids alone, and stderr says so. A plugin that fail
 
 ---
 
+## `aburi serve`
+
+```
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+```
+
+A [language server](https://microsoft.github.io/language-server-protocol/) on stdin and stdout, for
+your editor to start in the workspace. [Editor integration](../guide/editors.md) shows how to set
+one up. It scans as `aburi diff <base>..HEAD` does, the head read from your working tree, once when
+the editor connects and again on each save, and answers from the last scan that completed:
+
+| Ask | Answer |
+|---|---|
+| Hover | What `aburi explain` prints for the function or class under the cursor, what changed in it since the base, and the Slice it belongs to. |
+| Code lens | `effects: db.write, network.http` above each Symbol that reaches an effect. |
+| Call hierarchy | Who calls a function, and what it calls, as Aburi resolved the calls. |
+| Diagnostics | An Information on each Symbol the change since the base did more than reformat: `cancelOrder: new function with network.http`, then the lines of its report entry. |
+
+| Flag | Effect |
+|---|---|
+| `--base <ref>` | The revision to compare with. Default `HEAD`, so you see what your uncommitted edits do; `main` shows what the whole branch does. |
+| `--concurrency <n>` | How many worker threads each scan extracts its files on, as for `aburi scan`. |
+| `--no-cache` | The scans neither read nor write the extraction cache. |
+| `--config <path>` | Use a different config file. |
+| `--stdio` | Accepted, since editors pass it; the server always speaks on stdin and stdout. |
+
+With no commit to compare with, it tells the editor once and answers everything but the changes.
+A scan that fails is reported to the editor, and the answers stay those of the scan before.
+stdout carries the protocol alone: anything a plugin prints goes to stderr, which the editor shows
+as the server's log. It exits `0` once the editor has sent `shutdown` and `exit`, and `1` if the
+editor leaves without `shutdown`.
+
+---
+
 ## Programmatic use
 
 `@aburi/cli` exports every command as a function, so your tests and tooling can
 drive it without spawning a process:
 
 ```ts
-import { runCli, runInit, runScan, runDiff, runExplain, runVocab } from "@aburi/cli"
+import { runCli, runInit, runScan, runDiff, runExplain, runVocab, runServe } from "@aburi/cli"
 import { parseFailOn, evaluateFailOn, EXIT } from "@aburi/cli"
 
 const code = await runCli({ argv, stdout, stderr, env, cwd })
