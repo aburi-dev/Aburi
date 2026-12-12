@@ -1150,7 +1150,7 @@ revision itself is not. The GitHub Action passes one for the repository it runs 
 
 ## 7. `aburi explain`
 
-Shows details of a single Symbol / file / pattern match.
+Shows details of a single Symbol, of a file's Symbols, or of the Symbols a pattern matches.
 
 ### 7.1 Signature
 
@@ -1164,7 +1164,8 @@ aburi explain <id-or-pattern> [--output <path>] [--ir <path>] [--no-rescan] [--d
 `<id-or-pattern>` is one of:
 - **Full Symbol id** — the string contains `#` and matches the `<language>:<path>#<qname>` form → direct lookup
 - **File path** — the string contains `/` and either is an existing file or is a path the IR names in `stats.skippedFiles` (§7.6) → show all Symbols in that file. A `#` in it does not disqualify it: the id form above is checked first and only claims the argument when it *is* one, and a file whose name holds an id separator is recorded in `stats.skippedFiles` precisely because no Symbol in it could be named
-- **Partial-match pattern** — anything not matching the above → collect candidates by **case-sensitive substring match** against each Symbol's qualified name (`Symbol.name`)
+- **Glob** — anything not matching the above that holds `*` or `?` → every Symbol whose whole qualified name the glob spells (§7.2.2)
+- **Partial-match pattern** — anything else → collect candidates by **case-sensitive substring match** against each Symbol's qualified name (`Symbol.name`)
 
 A file path whose workspace-relative path holds a **backslash**, or whose first segment reads as
 a **drive** (`d:data/x.ts`, `./a:notes.ts`), is answered without consulting the document at all,
@@ -1186,8 +1187,23 @@ than a name, and is looked up as any other path.
 
 - **case-sensitive** (`getUser` and `getuser` are distinct)
 - **substring match** on `Symbol.name` only (= a partial match against the whole qualified name; `Service.create` hits `InvoiceService.createInvoice`)
-- **no glob support** (patterns like `*Service` are under consideration for a future release — see the [roadmap](../roadmap.md))
 - If multiple candidates match, exit 2 + candidate list on stdout
+
+#### 7.2.2 Globs
+
+- `*` stands for any run of characters, none included, and `?` for exactly one character (a code
+  point, so `?` covers one character outside the Basic Multilingual Plane too). Every other
+  character stands for itself, case-sensitively: there are no character classes, braces or
+  escapes, since a qualified name holds none of `*` and `?` to escape
+- Matched against the **whole** qualified name, anchored at both ends: `*Service.create*` hits
+  `InvoiceService.createInvoice` and `OrderService.create`, not `OrderServiceFactory.create`;
+  `*.create` hits `OrderService.create`, not `UserRepo.createdAt`
+- Every Symbol it matches is printed, in the document's order (by id), each as a single match
+  would be, separated by a `---` line, at exit 0. A glob is asked for every match, so several are an
+  answer, not an ambiguity to resolve
+- None is the diffuse miss of §7.6, exit 1
+- Only the qualified name is matched. An argument that is a full id or a path is read as one first
+  (§7.2), so a `*` there globs nothing
 
 ### 7.3 Options
 
@@ -1207,6 +1223,7 @@ than a name, and is looked up as any other path.
 2. Resolve the argument:
    - Full id → direct lookup
    - File → all Symbols in that file
+   - Glob → every Symbol whose qualified name it spells (§7.2.2)
    - Pattern → collect candidates by partial name match
 3. Generate the Markdown projection ([`markdown-projection.md`](./markdown-projection.md) §7)
 4. Emit to stdout (or `--output`)
@@ -1243,7 +1260,7 @@ qualified, when the doubt is diffuse.**
 |---|---|---|
 | Full id | yes — the `<path>` segment of the id | `unknown` when that path is in `stats.skippedFiles`; otherwise the diffuse answer below |
 | File path | yes — the argument | `unknown` when that path is in `stats.skippedFiles`; otherwise the diffuse answer below |
-| Pattern | no | always the diffuse answer below |
+| Glob, pattern | no | always the diffuse answer below |
 
 The diffuse answer is `not found` (exit 1) with a line counting the files the document says it
 never analysed, and it attaches to **every** miss the document could not tie to the file the
@@ -1981,6 +1998,7 @@ a command's option, not a global one (§3).
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
+| CL102 | `aburi explain` over a document holding `InvoiceService.createInvoice`, `InvoiceService.voidInvoice`, `OrderService.create`, `OrderServiceFactory.create`, `UserRepo.create` and `UserRepo.createdAt`, of `*Service.create*`, `*.create`, `UserRepo.create???`, `OrderService*.create` and `*Invoice`; of `Repo.*` and `UserRepo.create????`; `kept*` beside `kept` and `keptTwice` | Exit 0 with the first two, the three ending in `.create`, `UserRepo.createdAt`, the two `OrderService` ones, and the two `InvoiceService` ones; `No matches`, exit 1, with the count of files the document lost; both Symbols on stdout, separated by `---`, where `kept` alone is ambiguous (§7.2.2) |
 
 ## 18. Design Decisions
 

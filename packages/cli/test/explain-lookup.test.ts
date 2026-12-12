@@ -295,6 +295,67 @@ describe("runExplain — any other argument is a substring of Symbol names", () 
   })
 })
 
+describe("runExplain — an argument holding `*` or `?` is a glob over whole Symbol names", () => {
+  const SERVICES = [
+    symbolFor("ts:src/invoice.ts#InvoiceService.createInvoice"),
+    symbolFor("ts:src/invoice.ts#InvoiceService.voidInvoice"),
+    symbolFor("ts:src/order.ts#OrderService.create"),
+    symbolFor("ts:src/order.ts#OrderServiceFactory.create"),
+    symbolFor("ts:src/user.ts#UserRepo.create"),
+    symbolFor("ts:src/user.ts#UserRepo.createdAt"),
+  ]
+
+  it.each<[string, string, string[]]>([
+    [
+      "every Symbol it spells, in the document's order",
+      "*Service.create*",
+      ["InvoiceService.createInvoice", "OrderService.create"],
+    ],
+    [
+      "only names that end where it does",
+      "*.create",
+      ["OrderService.create", "OrderServiceFactory.create", "UserRepo.create"],
+    ],
+    ["one character for each `?`", "UserRepo.create???", ["UserRepo.createdAt"]],
+    [
+      "nothing, or any run of characters, for a `*`",
+      "OrderService*.create",
+      ["OrderService.create", "OrderServiceFactory.create"],
+    ],
+    [
+      "a name whose first match of the text after a `*` is not the one that ends it",
+      "*Invoice",
+      ["InvoiceService.createInvoice", "InvoiceService.voidInvoice"],
+    ],
+  ])("answers %s: %s", async (_, argument, expected) => {
+    const outcome = await lookUp({ document: { symbols: SERVICES }, argument, answer: {} })
+    expect(outcome).toMatchObject({ kind: "glob", exitCode: EXIT.SUCCESS })
+    expect("symbols" in outcome ? outcome.symbols.map((symbol) => symbol.name) : []).toEqual(
+      expected,
+    )
+  })
+
+  it("takes one character outside the Basic Multilingual Plane for one `?`", async () => {
+    const scaled = symbolFor("ts:src/math.ts#𝑓Scaled")
+    expect(
+      await lookUp({ document: { symbols: [scaled] }, argument: "?Scaled", answer: {} }),
+    ).toMatchObject({ kind: "glob", symbols: [scaled] })
+  })
+
+  it.each([
+    ["a name that does not open with its text", "Repo.*"],
+    ["one character too few for its `?`s", "UserRepo.create????"],
+  ])("answers no match for %s: %s", async (_, argument) => {
+    expect(
+      await lookUp({
+        document: { symbols: SERVICES, skipped: [ROUTE_LOST] },
+        argument,
+        answer: {},
+      }),
+    ).toMatchObject({ kind: "not-found", exitCode: EXIT.RUNTIME, coverage: NAMED_LOSS })
+  })
+})
+
 const onPosix = it.skipIf(process.platform === "win32")
 
 describe("runExplain — a path no Document can name", () => {

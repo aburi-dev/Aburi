@@ -45,7 +45,7 @@ export type ExplainOutcome =
       writtenTo: string | null
     }
   | {
-      kind: "file"
+      kind: "file" | "glob"
       markdown: string
       symbols: readonly IRSymbol[]
       exitCode: ExitCode
@@ -162,6 +162,19 @@ async function locate(
     }
   }
 
+  if (isGlob(arg)) {
+    const matching = globMatcher(arg)
+    const matched = ir.symbols.filter((s) => matching(s.name))
+    if (matched.length === 0) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
+    return {
+      kind: "glob",
+      markdown: matched.map((s) => projectSymbolExplain(s, explainContext)).join("\n---\n\n"),
+      symbols: matched,
+      exitCode: EXIT.SUCCESS,
+      writtenTo: outputPath,
+    }
+  }
+
   const matches = ir.symbols.filter((s) => s.name.includes(arg))
   if (matches.length === 0) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
   if (matches.length > 1) {
@@ -176,6 +189,40 @@ async function locate(
     symbol: only,
     exitCode: EXIT.SUCCESS,
     writtenTo: outputPath,
+  }
+}
+
+function isGlob(argument: string): boolean {
+  return argument.includes("*") || argument.includes("?")
+}
+
+/** Whether a whole name is spelled by `pattern`: `*` for any run of characters, `?` for one. */
+function globMatcher(pattern: string): (name: string) => boolean {
+  const wanted = Array.from(pattern)
+  return (name) => {
+    const spelled = Array.from(name)
+    let at = 0
+    let read = 0
+    // The last `*` read, and where in the name the pattern after it is tried next.
+    let star = -1
+    let retryAt = 0
+    while (read < spelled.length) {
+      const next = wanted[at]
+      if (next === "*") {
+        star = at++
+        retryAt = read
+      } else if (next !== undefined && (next === "?" || next === spelled[read])) {
+        at++
+        read++
+      } else if (star !== -1) {
+        at = star + 1
+        read = ++retryAt
+      } else {
+        return false
+      }
+    }
+    while (wanted[at] === "*") at++
+    return at === wanted.length
   }
 }
 

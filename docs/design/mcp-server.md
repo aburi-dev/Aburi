@@ -111,7 +111,7 @@ during a long session among them. The cache goes with the server's directory.
 | `scan` | — | `aburi scan --output-dir <a directory of its own>` | The run's stdout (the census lines, §5.5 of cli-spec), the id of the scan, and its Components' ids |
 | `workspace` | `scan`? | A `scan`, when no `scan` is named | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | Likewise | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
-| `explain` | `target`, `scan`? | Likewise, then `aburi explain <target> --ir <that scan's IR>` | The run's stdout: the Symbol's, or the file's, Markdown, or the candidates an ambiguous `target` matches |
+| `explain` | `target`, `scan`? | Likewise, then `aburi explain <target> --ir <that scan's IR>` | The run's stdout: the Markdown of the Symbol, of the file's Symbols or of every Symbol a glob `target` matches, or the candidates an ambiguous `target` matches |
 | `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
 
 - `scan` names a scan an earlier call made, `scan-1` and so on in the order they were made, so
@@ -164,7 +164,7 @@ naming that Symbol alone.
 |---|---|---|
 | MC1 | `tools/list` | The five tools of §3, each with an input and an output schema |
 | MC2 | `scan` over a TypeScript workspace, then `workspace` and `component` naming that scan | The census lines of `aburi scan` over the same tree; `workspace.md` and every `components/<id>.md` that run writes, byte for byte |
-| MC3 | `explain` of a full Symbol id, of a file, and of a pattern several Symbols match | The stdout of `aburi explain <target> --ir <the scan's IR>`, with exit `0`, `0` and `2`; a `target` nothing matches fails with `No matches` |
+| MC3 | `explain` of a full Symbol id, of a file, of a pattern several Symbols match, and of a glob they all match | The stdout of `aburi explain <target> --ir <the scan's IR>`, with exit `0`, `0`, `2` and `0`; a `target` nothing matches fails with `No matches` |
 | MC4 | `workspace`, `component` or `explain` naming no scan, twice | Each scans afresh and says which scan it read, `scan-1` then `scan-2` |
 | MC5 | `diff` with `refspec: "HEAD..HEAD"` over an uncommitted edit, as Markdown and as JSON | `diff.md` and `diff.json` of `aburi diff HEAD..HEAD`; nothing written in the workspace |
 | MC6 | `diff` with `base` and `head` naming two scans, before and after an edit, with another `diff` between the scans | The report of `aburi diff --base <first IR> --head <second IR>`, its title naming `scan-1/aburi.ir.json` and `scan-2/aburi.ir.json` |

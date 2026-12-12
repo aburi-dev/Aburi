@@ -472,12 +472,13 @@ aburi explain <target> [--ir <path>] [--output <path>] [--no-rescan] [--debug-re
               [--concurrency <n>] [--no-cache] [--config <path>]
 ```
 
-Prints the full detail for one symbol. The target can be:
+Prints the full detail for one symbol, or for every symbol a file or a glob holds. The target can be:
 
 | Form | Example |
 |---|---|
 | A full symbol id | `ts:src/app/orders/actions.ts#submitOrder` |
 | A file path | `src/app/orders/actions.ts`, giving you every symbol in that file |
+| A glob | `*Service.create*`, giving you every symbol whose whole qualified name it spells: `*` is any run of characters, `?` one character, case-sensitive |
 | A name fragment | `submitOrder`, matched as a case-sensitive substring |
 
 | Flag | Effect |
@@ -494,7 +495,8 @@ Without `--ir`, Aburi looks for `aburi.ir.json` in the output directory, walking
 up from the working directory to the workspace root. It scans when it finds
 nothing.
 
-Several matches exit `2` and print the candidates so you can requalify. No match
+Several matches of a name fragment exit `2` and print the candidates so you can
+requalify; a glob prints every match, one after another, and exits `0`. No match
 exits `1`, and names how many files the analysis never read, since your match may
 sit in one of them. Ask about a file the analysis skipped and you get `3`
 instead. There is no answer to give, and "no matches" would claim more than the
@@ -505,6 +507,7 @@ gets `3`, with the name to change.
 aburi explain submitOrder
 aburi explain src/app/orders/actions.ts
 aburi explain submitOrder --output docs/submitOrder.md
+aburi explain '*Service.create*'
 ```
 
 ---
