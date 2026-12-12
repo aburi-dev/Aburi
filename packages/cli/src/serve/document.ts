@@ -1,11 +1,12 @@
 import { projectSymbolChanges, type SymbolChangeProjection } from "@aburi/markdown-projection"
-import type {
-  DiffResult,
-  IR,
-  Symbol as IRSymbol,
-  SliceRecord,
-  SymbolChange,
-  SymbolId,
+import {
+  type DiffResult,
+  headSymbolOf,
+  type IR,
+  type Symbol as IRSymbol,
+  type SliceRecord,
+  type SymbolChange,
+  type SymbolId,
 } from "@aburi/types"
 
 /** A Symbol's change since HEAD, with what the diff report says about it. */
@@ -121,23 +122,6 @@ export class ServedDocument {
   /** The Slice the diff placed the Symbol `id` in. */
   sliceOf(id: string): SliceRecord | undefined {
     return this.#slices.get(id)
-  }
-}
-
-/** The working tree's side of a change: null for one it no longer holds. */
-function headSymbolOf(change: SymbolChange): IRSymbol | null {
-  switch (change.status) {
-    case "added":
-      return change.symbol
-    case "changed":
-    case "moved":
-    case "moved+changed":
-    case "dropped-toggled":
-      return change.after
-    case "removed":
-      return null
-    case "unknown":
-      return change.absentFrom === "head" ? null : change.symbol
   }
 }
 

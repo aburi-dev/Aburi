@@ -222,6 +222,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .option("--respect-gitignore", "honour .gitignore patterns (overrides config)")
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
     .option("--compact", "compact JSON output")
+    .option(
+      "--graph",
+      "also write a graph view to browse, at graph/index.html in the output directory",
+    )
     .option("--quiet", "print the census lines alone, not the path of each artefact")
     .option(
       "--no-timestamp",
@@ -251,6 +255,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         ignore?: string[]
         respectGitignore?: boolean
         compact?: boolean
+        graph?: boolean
         quiet?: boolean
         timestamp?: boolean
         config?: string
@@ -272,6 +277,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                   : undefined,
               respectGitignore: cmdOptions.respectGitignore,
               compact: cmdOptions.compact,
+              graph: cmdOptions.graph,
               suppressTimestamp: cmdOptions.timestamp === false || ciMode() ? true : undefined,
               lsp: cmdOptions.lsp,
               strict: deriveStrict(cmdOptions),
@@ -293,6 +299,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           if (cmdOptions.quiet !== true) {
             if (report.irPath !== null) out(`→ ${report.irPath}\n`)
             if (report.workspaceMdPath !== null) out(`→ ${report.workspaceMdPath}\n`)
+            if (report.graphPath !== null) out(`→ ${report.graphPath}\n`)
           }
           return report.exitCode
         })(),
@@ -329,6 +336,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       `list only these statuses' changes in diff.md, comma-separated: ${SYMBOL_CHANGE_STATUSES.join(", ")} (diff.json and --fail-on still read every change)`,
     )
     .option("--compact", "compact JSON output")
+    .option(
+      "--graph",
+      "also write a graph view of the head, the changes laid over it, at graph/index.html in the output directory",
+    )
     .option("--quiet", "print the glyph line alone")
     .option(
       "--max-bytes <n>",
@@ -363,6 +374,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           failOn?: string[]
           failOnScope?: FailOnScope
           compact?: boolean
+          graph?: boolean
           quiet?: boolean
           maxBytes?: number
           sourceUrl?: string
@@ -388,6 +400,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                   : undefined,
               failOnScope: cmdOptions.failOnScope,
               compact: cmdOptions.compact,
+              graph: cmdOptions.graph,
               maxBytes: cmdOptions.maxBytes,
               sourceUrl: cmdOptions.sourceUrl,
               filter: cmdOptions.filter,
@@ -407,6 +420,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               out(`${report.callResolutionLine}\n`)
             }
             if (report.diffMdPath !== null) out(`→ ${report.diffMdPath}\n`)
+            if (report.graphPath !== null) out(`→ ${report.graphPath}\n`)
           }
           if (report.triggered !== null) {
             terminal.say(formatTriggered(report.triggered), "error")

@@ -31,8 +31,8 @@ A suite imports its own package's `src`, every other published `@aburi/*` packag
               │               ├─ @aburi/framework-*   (framework-nestjs also uses plugin-registry)
               │               └─ @aburi/diff
               ├─ @aburi/effects-*            (types + plugin-registry)
-              └─ @aburi/markdown-projection
-@aburi/cli ── types, config, core, diff, markdown-projection, plugin-registry   (loads plugins at runtime)
+              └─ @aburi/markdown-projection ── @aburi/graph-view
+@aburi/cli ── types, config, core, diff, markdown-projection, graph-view, plugin-registry   (loads plugins at runtime)
 @aburi/github-action ── runs the CLI
 @aburi/mcp ── cli                           (runs the CLI, the workspace's own first)
 @aburi/plugin-process                       (no dependencies; drives a plugin's parser process)

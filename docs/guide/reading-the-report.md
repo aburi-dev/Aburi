@@ -323,3 +323,10 @@ To look at one symbol, skip the file and ask for it:
 ```bash
 aburi explain submitOrder
 ```
+
+To browse all of it, add `--graph` to `aburi scan` or `aburi diff` and open
+`.aburi/graph/index.html` in a browser. It draws the components and their dependencies, lists
+each component's routes with the effects they reach, walks callers and calls a level at a time,
+and traces an effect from a route down to the code that performs it. After `aburi diff --graph`
+every changed symbol is marked, and the slices are listed with each member's status. See
+[the graph view](../reference/cli.md#the-graph-view).

@@ -62,6 +62,7 @@ import {
 } from "../vocab-discovered"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
+import { writeGraphView } from "./graph"
 import {
   declaredComponents,
   packagesInNoComponent,
@@ -85,6 +86,8 @@ export interface ScanOptions {
   installedRoot?: string
   outputDir?: string
   format?: "json" | "md" | "both"
+  /** Also write the graph view of the IR to `graph/` under the output directory. */
+  graph?: boolean
   ignore?: readonly string[]
   respectGitignore?: boolean
   compact?: boolean
@@ -212,6 +215,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     irPath,
     workspaceMdPath: null,
     componentMdPaths: [],
+    graphPath: null,
     totalFiles: scanResult.ir.stats.totalFiles,
     parsedFiles: scanResult.ir.stats.parsedFiles,
     keptSymbols: scanResult.ir.stats.keptSymbols,
@@ -263,6 +267,9 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     if (format !== "json") {
       report.workspaceMdPath = await writeWorkspaceMd(command, outputDir, scanResult.ir, options)
       report.componentMdPaths = await writeComponentMds(command, outputDir, scanResult.ir)
+    }
+    if (options.graph === true) {
+      report.graphPath = await writeGraphView(command, outputDir, { ir: scanResult.ir, diff: null })
     }
     if (command === "scan") {
       report.vocabDiscoveredPath = await updateVocabRecord(

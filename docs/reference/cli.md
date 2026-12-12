@@ -120,7 +120,7 @@ aburi init --with-suggestions --output config/aburi.jsonc
 aburi scan [--output-dir <dir>] [--format json|md|both] [--no-md|--no-json]
            [--ignore <glob>]... [--respect-gitignore | --no-respect-gitignore]
            [--strict | --no-strict | --discover] [--lsp | --no-lsp]
-           [--compact] [--quiet] [--no-timestamp] [--concurrency <n>]
+           [--compact] [--graph] [--quiet] [--no-timestamp] [--concurrency <n>]
            [--no-cache] [--config <path>]
 ```
 
@@ -144,6 +144,7 @@ file removed.
 | `--discover` | The same as `--no-strict`. With `--strict`, exits `2`. |
 | `--lsp` / `--no-lsp` | Override `lsp.enabled` for this run. `--lsp` still needs a server under `lsp.servers` to talk to. |
 | `--compact` | JSON without indentation. |
+| `--graph` | Also write the [graph view](#the-graph-view) to `graph/` in the output directory, in place of an earlier one. A scan without it leaves an earlier view as it was. |
 | `--quiet` | Print the two census lines alone on stdout, not the path of each file written. stderr is unchanged. |
 | `--concurrency <n>` | How many worker threads extract the files. By default one fewer than the processors, fewer when free memory or a small workspace calls for it; `1` extracts every file on the main thread. The output is the same at any value. |
 | `--no-cache` | Neither read nor write the extraction cache (below). The output is the same either way. |
@@ -155,7 +156,28 @@ aburi scan
 aburi scan --format json --compact --output-dir dist/aburi
 aburi scan --ignore 'src/generated/**'
 aburi scan --quiet
+aburi scan --graph
 ```
+
+### The graph view
+
+`--graph` writes a set of static files to `graph/` in the output directory. Open
+`graph/index.html` in a browser, straight from disk: it needs no server and makes no network
+request, so a view of private code can be attached to a CI run or shared as a zip.
+
+- **Components** draws each component above the ones it depends on, with its symbol count, how
+  many of them changed and the effects they perform. The table under it lists every dependency.
+- **A component** lists its dependencies, its boundaries (the routes, handlers and jobs it is
+  entered by, with every effect each reaches) and its symbols by file.
+- **A symbol** shows its callers and its calls as trees you open a level at a time, and, for an
+  effect it reaches through other functions, a **Trace** from it down to the code that performs
+  it: from `POST /orders` to the `prisma.order.create` behind it.
+- **Changes**, on a view `aburi diff --graph` wrote, lists the counts, the slices with each
+  member's status and the removed symbols. Every changed symbol carries its status and the lines
+  `diff.md` shows for it.
+
+The search box (`/` focuses it) finds a symbol by name. The view loads a component's symbols when
+you open it, so a large workspace opens as fast as a small one.
 
 ### The extraction cache
 
@@ -273,6 +295,7 @@ whose two scans load your working tree's plugins.
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
 | `--format <fmt>` | `json`, `md`, or `both`. |
 | `--compact` | JSON without indentation. |
+| `--graph` | Also write the [graph view](#the-graph-view) of the head, each change marked on its symbol, to `graph/` in the output directory. An earlier view goes with the earlier report before the comparison starts; a diff without the flag leaves one as it was. |
 | `--filter <statuses>` | List only these statuses' changes in `diff.md`. See below. |
 | `--quiet` | Print the glyph line (`+5 -3 ~12 ↔2 ⤴1`) alone on stdout. stderr, the files written and the exit code are unchanged. |
 | `--max-bytes <n>` | Cap `diff.md` at n bytes. See below. |
@@ -290,6 +313,7 @@ here instead.
 aburi diff main..HEAD
 aburi diff main..HEAD --fail-on 'removed,dropped-toggled:to-dropped:>10'
 aburi diff --base ir-main.json --head ir-branch.json --format md
+aburi diff main..HEAD --graph
 ```
 
 ### `--max-bytes`

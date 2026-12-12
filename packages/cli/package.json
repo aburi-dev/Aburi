@@ -50,6 +50,7 @@
     "@aburi/config": "workspace:*",
     "@aburi/core": "workspace:*",
     "@aburi/diff": "workspace:*",
+    "@aburi/graph-view": "workspace:*",
     "@aburi/markdown-projection": "workspace:*",
     "@aburi/plugin-registry": "workspace:*",
     "@aburi/types": "workspace:*",

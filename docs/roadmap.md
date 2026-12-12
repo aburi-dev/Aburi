@@ -32,7 +32,7 @@ statuses, and Slice View, which
 clusters changed symbols along the call graph so a feature cutting through
 controller, service, and repository reads as one section.
 
-**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, and per-symbol explain views. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each.
+**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, per-symbol explain views, and, with `--graph`, a [graph view](./design/graph-view.md) that opens from disk in a browser to browse the components, the call graph, the path from a route to the effects it reaches, and what a diff changed. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each.
 
 **Terminal.** Coloured warnings and errors and a progress line on an interactive terminal,
 honouring `NO_COLOR`, `FORCE_COLOR` and CI, with stdout left plain for pipes.
@@ -68,7 +68,6 @@ thread.
 |---|---|
 | TypeScript and JavaScript only | Other languages planned below |
 | Call resolution is syntactic unless a language server is configured — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls; interface-typed receivers are not resolved yet |
-| No graph visualisation beyond the workspace overview and Slice View | No design yet |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
 
 ## Next
@@ -107,7 +106,6 @@ Nothing here is committed.
 - `aburi review`, feeding the diff to a model for automated review comments.
 - Name Slice View clusters automatically. The report heads each with the
   members its calls start from today.
-- Browse the analysis in a web UI.
 
 ---
 
