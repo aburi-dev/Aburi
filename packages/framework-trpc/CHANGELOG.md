@@ -1,5 +1,12 @@
 # @aburi/framework-trpc
 
+## 0.4.1
+
+### Patch Changes
+
+- bcc3d2a: The READMEs quote a removed middleware as `diff.md` now writes it, `- middleware requireAdmin`.
+- Updated dependencies: `@aburi/core@0.11.0`, `@aburi/types@0.11.0`
+
 ## 0.4.0
 
 ### Minor Changes

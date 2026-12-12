@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-typeorm",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi TypeORM effects plugin: classifies Repository, EntityManager, DataSource, QueryRunner and query-builder calls into the core db.read, db.write, db.transaction and db.migration effects",
   "license": "Apache-2.0",
   "author": "kage1020",

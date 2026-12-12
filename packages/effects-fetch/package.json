@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-fetch",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi fetch effects plugin: classifies the global fetch() and the request functions of undici, node-fetch and cross-fetch into the core network.http effect, with the request's method and URL",
   "license": "Apache-2.0",
   "author": "kage1020",
