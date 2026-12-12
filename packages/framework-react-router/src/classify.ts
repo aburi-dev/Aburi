@@ -1,0 +1,112 @@
+import { asSyntaxNode, exportNames, recordedFrameworks } from "@aburi/core"
+import {
+  CALL_ARGUMENT_FUNCTION_DERIVED_BY,
+  type FrameworkClassifyContext,
+  type FrameworkFileContext,
+  type OpaqueAstNode,
+  type SymbolCandidate,
+  type SymbolClassification,
+} from "@aburi/types"
+import {
+  frameworkReactRouterManifest,
+  REACT_ROUTER_DERIVED_BY_PREFIX,
+  type ReactRouterExtKind,
+} from "./manifest"
+import { type ModuleMiddleware, routeMiddlewareOf } from "./middleware"
+import {
+  COMPONENT_ROLES,
+  MIDDLEWARE_OF,
+  MIDDLEWARE_ROLES,
+  ROUTE_EXPORTS,
+  type RouteExportRole,
+} from "./roles"
+import { type RouteModule, routeConfigsFor, routeModuleOf } from "./route-module"
+import { programOf } from "./syntax"
+
+/** The route configs a file's classification reads, for a file of a React Router or Remix app. */
+export function reactRouterCompanions(ctx: FrameworkFileContext): string[] {
+  return buildsOnReactRouter(ctx) ? routeConfigsFor(ctx) : []
+}
+
+export function classifyReactRouterSymbol(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): SymbolClassification | null {
+  const names = new Set(exportNames(symbol))
+  const written = [...ROUTE_EXPORTS].filter(([name]) => names.has(name)).map(([, role]) => role)
+  if (written.length === 0 || !buildsOnReactRouter(ctx)) return null
+  const module = routeModuleOf(ctx)
+  if (module === null) return null
+  const roles = [...new Set(written)].filter((role) => takes(role, symbol, module))
+  const [role] = roles
+  if (role === undefined) return null
+  const middleware = middlewareFor(role, symbol, ctx)
+  return {
+    extKind: `${REACT_ROUTER_DERIVED_BY_PREFIX}:${role}` satisfies ReactRouterExtKind,
+    derivedBy: [
+      ...roles.map((taken) => `${REACT_ROUTER_DERIVED_BY_PREFIX}:${taken}`),
+      `${REACT_ROUTER_DERIVED_BY_PREFIX}:${module.evidence}`,
+      ...routeDetails(module),
+    ].join(";"),
+    ...(middleware.names.length > 0 ? { middleware: middleware.names } : {}),
+    ...(middleware.calls.length > 0 ? { calls: middleware.calls } : {}),
+  }
+}
+
+// A route module's file name is common outside the framework, so the path alone is no evidence.
+function buildsOnReactRouter(ctx: FrameworkFileContext): boolean {
+  const { name, provides } = frameworkReactRouterManifest
+  const recorded = recordedFrameworks(ctx.component, ctx.nearestPackage)
+  if (recorded.some((framework) => framework === name || provides.frameworks.includes(framework))) {
+    return true
+  }
+  return ctx.imports.some(({ source }) => isReactRouterSource(source))
+}
+
+function isReactRouterSource(source: string): boolean {
+  return (
+    source === "react-router" ||
+    source.startsWith("@react-router/") ||
+    source.startsWith("@remix-run/") ||
+    source.startsWith("./+types/")
+  )
+}
+
+function takes(role: RouteExportRole, symbol: SymbolCandidate<OpaqueAstNode>, module: RouteModule) {
+  if (role === "layout" && module.evidence !== "root") return false
+  if (MIDDLEWARE_ROLES.has(role)) return symbol.kind === "const"
+  if (COMPONENT_ROLES.has(role)) return isComponentValue(symbol)
+  return symbol.kind === "function" || symbol.kind === "const"
+}
+
+/** `withAuth(function Page() {…})` is a `const` the language plugin cannot see to be a function; the function it is handed is the evidence. */
+function isComponentValue(symbol: SymbolCandidate<OpaqueAstNode>): boolean {
+  if (symbol.kind === "function") return true
+  return symbol.kind === "const" && symbol.derivedBy.includes(CALL_ARGUMENT_FUNCTION_DERIVED_BY)
+}
+
+const NO_MIDDLEWARE: ModuleMiddleware = { names: [], calls: [] }
+
+function middlewareFor(
+  role: RouteExportRole,
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): ModuleMiddleware {
+  const side = MIDDLEWARE_OF.get(role)
+  const node = asSyntaxNode(symbol.fullNode)
+  const program = side === undefined || node === null ? null : programOf(node)
+  if (side === undefined || program === null) return NO_MIDDLEWARE
+  return routeMiddlewareOf(program, ctx)[side]
+}
+
+/** Each route path the module is at, and whether one of its routes is an index or a pathless layout. */
+function routeDetails(module: RouteModule): string[] {
+  const paths = [
+    ...new Set(module.routes.flatMap(({ path }) => (path === null ? [] : [`route-path:${path}`]))),
+  ].sort()
+  return [
+    ...paths,
+    ...(module.routes.some(({ index }) => index) ? ["index-route"] : []),
+    ...(module.routes.some(({ pathless }) => pathless) ? ["pathless-route"] : []),
+  ]
+}

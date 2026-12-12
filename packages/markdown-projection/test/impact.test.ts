@@ -277,6 +277,12 @@ describe("the walk up to the entry points", () => {
       at("listPosts", { kind: "const", extKind: "framework:trpc:procedure" }),
       true,
     ],
+    ["a React Router loader", at("loader", { extKind: "framework:react-router:loader" }), true],
+    [
+      "a React Router route component",
+      at("Home", { extKind: "framework:react-router:component" }),
+      true,
+    ],
     [
       "a @Cron job",
       at("Jobs.nightly", {

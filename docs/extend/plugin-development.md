@@ -101,6 +101,11 @@ capabilities: { readsWorkspace: true },
 A scan that loads such a plugin keeps no cache, and says so at debug level.
 Leave it out otherwise: it costs every scan that loads your plugin its cache.
 
+A framework plugin that needs another file of the workspace to classify one,
+such as the route table that says which modules are routes, names it in
+`companionFiles` instead (see [Framework plugin](#framework-plugin)): the core
+reads it, and an entry is checked against what it held, so the cache stays on.
+
 ## Language plugin
 
 Parses a file, extracts Symbols, walks bodies to collect Rules + Calls, and
@@ -526,6 +531,20 @@ Contracts:
   the same call returns the statement's value, read through the same wrappers.
   All three come from `@aburi/core`. Searching the whole statement for its first call finds one
   that may belong to another name.
+- A plugin whose answer for a file depends on another file of the workspace,
+  such as a route table, returns that file's workspace-relative path from an
+  optional `companionFiles(ctx)`, asked once per file before any of its Symbols
+  is classified, with the context `classifySymbol` gets less `companions`. The
+  core reads each path once however many plugins name it and hands it on
+  `ctx.companions`: `{ file, tree }`, `file` being its source and `tree` what
+  the language that reads it gave from `parseFile`, or `null` where the scan
+  discovered no file there that a language reads. The core releases the tree
+  after the file's last Symbol is classified, so keep nothing of it past that
+  call but what you read from it, and memoize that on the `file` object, which
+  is the same for every file a thread extracts. A cached extraction of the file
+  is taken again only while each companion still holds what it held, or is
+  still absent, so a companion costs the cache nothing; name only the files you
+  read, since a change to any of them extracts the file again.
 - An optional `symbolDropHint(symbol, ctx)` drops a Symbol the way a language
   plugin's does. Every framework plugin is asked, not only the one that
   classified the Symbol, and the Symbol already carries the winning

@@ -7,6 +7,7 @@ import type {
   LanguagePlugin,
   OpaqueAstNode,
   PackageReference,
+  ParsedTree,
   SourceFile,
   SymbolCandidate,
 } from "@aburi/types"
@@ -31,6 +32,7 @@ import { compareCodeUnit } from "../order"
 import { withoutQuery } from "./component-edges"
 import type { DiscoveredFile } from "./discover"
 import {
+  companionReadOnce,
   type ExtractionEvent,
   edgesReadOnce,
   eventLogger,
@@ -136,6 +138,14 @@ interface ModuleRead {
   readonly declarations: ModuleDeclarations | null
 }
 
+/** A file a framework plugin reads beside the one being extracted, parsed by its language. */
+export interface OpenedCompanion {
+  readonly file: SourceFile
+  readonly language: LanguagePlugin<unknown, unknown>
+  /** Null where the language gave none; the reader releases it. */
+  readonly tree: ParsedTree | null
+}
+
 /** A bare specifier a file imports through and the paths it maps to. */
 export type SpecifierPaths = readonly [specifier: string, mapped: MappedSpecifier]
 
@@ -180,6 +190,7 @@ export class ImportOrigins {
   readonly #declarations: LearningMemo<string, ModuleDeclarations>
   readonly #values: LearningMemo<string, ImportedValue | null>
   readonly #reads: LearningMemo<string, ModuleRead>
+  readonly #companions: LearningMemo<string, SourceFile | null>
   readonly #digests = new Map<string, Promise<string | null>>()
   readonly #unreadable = new Set<string>()
 
@@ -198,6 +209,7 @@ export class ImportOrigins {
     this.#declarations = new LearningMemo(this.#learning)
     this.#values = new LearningMemo(this.#learning)
     this.#reads = new LearningMemo(this.#learning)
+    this.#companions = new LearningMemo(this.#learning)
   }
 
   /** Runs one file's extraction, saying what it reads as it goes, and gives what it learned. */
@@ -226,6 +238,54 @@ export class ImportOrigins {
 
   remember(file: SourceFile, edges: readonly ImportEdge[]): void {
     this.#edges.prime(file.path, edges, this.#readFrom(file))
+  }
+
+  /**
+   * The file at `path` a framework plugin reads beside the one being extracted, parsed afresh for
+   * each reader, so each releases its own tree; null where the scan discovered no file a language
+   * reads there, or could not read it. What it holds is learned as a module's content is.
+   */
+  async companion(path: string): Promise<OpenedCompanion | null> {
+    const file = await this.#companions.get(path, () => this.#loadCompanion(path))
+    const language = this.#input.router.route(path)
+    if (file === null || language === null) return null
+    try {
+      const parsed = await language.parseFile(file)
+      return { file, language, tree: parsed.tree }
+    } catch (error) {
+      this.#record({
+        kind: "log",
+        level: "debug",
+        message: `scan: ${path}, which a framework plugin reads, did not parse: ${describeThrown(error)}`,
+        once: companionReadOnce(path),
+      })
+      return { file, language, tree: null }
+    }
+  }
+
+  async #loadCompanion(path: string): Promise<SourceFile | null> {
+    const discovered = this.#files.get(path)
+    if (discovered === undefined || this.#input.router.route(path) === null) {
+      this.#learn({ kind: "source", path, digest: null })
+      return null
+    }
+    let digest: string | null = null
+    try {
+      const file = await this.#input.loadSource(discovered)
+      digest = sha256Hex(file.content)
+      if (!this.#digests.has(path)) this.#digests.set(path, Promise.resolve(digest))
+      return file
+    } catch (error) {
+      this.#record({
+        kind: "log",
+        level: "debug",
+        message: `scan: ${path}, which a framework plugin reads, could not be read: ${describeThrown(error)}`,
+        once: companionReadOnce(path),
+      })
+      return null
+    } finally {
+      this.#learn({ kind: "source", path, digest })
+    }
   }
 
   rememberDeclarations(file: SourceFile, declarations: ModuleDeclarations): void {

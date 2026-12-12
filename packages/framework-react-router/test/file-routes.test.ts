@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest"
+import { type FileRoute, fileRouteOf } from "../src/flat-routes"
+import { ignoredPatterns } from "../src/route-config"
+
+const ROUTES = { directory: "routes", ignored: ignoredPatterns([]) ?? [] }
+
+const route = (path: string, flags: Partial<FileRoute> = {}): FileRoute => ({
+  path,
+  index: false,
+  pathless: false,
+  ...flags,
+})
+
+describe("fileRouteOf — the route a module under the file-route directory is", () => {
+  it.each<[string, FileRoute | null]>([
+    ["routes/_index.tsx", route("/", { index: true })],
+    ["routes/about.tsx", route("/about")],
+    ["routes/concerts.trending.ts", route("/concerts/trending")],
+    ["routes/concerts.$city.tsx", route("/concerts/:city")],
+    ["routes/concerts._index.tsx", route("/concerts", { index: true })],
+    ["routes/concerts_.mine.jsx", route("/concerts/mine")],
+    ["routes/_auth.tsx", route("/", { pathless: true })],
+    ["routes/_auth.login.tsx", route("/login")],
+    ["routes/($lang).categories.tsx", route("/:lang?/categories")],
+    ["routes/($lang)._index.tsx", route("/:lang?", { index: true })],
+    ["routes/$.tsx", route("/*")],
+    ["routes/files.$.js", route("/files/*")],
+    ["routes/sitemap[.]xml.tsx", route("/sitemap.xml")],
+    ["routes/[sitemap.xml].tsx", route("/sitemap.xml")],
+    ["routes/weird-url.[_index].tsx", route("/weird-url/_index")],
+    ["routes/dolla-bills-[$].tsx", route("/dolla-bills-$")],
+    ["routes/reports.$id[.pdf].ts", route("/reports/:id.pdf")],
+    ["routes/app/route.tsx", route("/app")],
+    ["routes/app._index/index.tsx", route("/app", { index: true })],
+    ["routes/app/helpers.ts", null],
+    ["routes/app/nested/route.tsx", null],
+    ["routes/notes.md", null],
+    ["routes/.prettierrc.js", null],
+    ["routes/.drafts/route.tsx", null],
+    ["routes/a:b.tsx", null],
+    ["components/Button.tsx", null],
+  ])("%s", (relative, expected) => {
+    expect(fileRouteOf(relative, ROUTES)).toEqual(expected)
+  })
+
+  it.each<[string, string[], string, boolean]>([
+    ["a file", ["routes/home.tsx"], "routes/home.tsx", false],
+    ["a folder route by its folder", ["routes/staff"], "routes/staff/route.tsx", false],
+    ["every match of a star", ["**/*.css.ts"], "routes/theme.css.ts", false],
+    ["one of a brace's names", ["routes/{a,b}.tsx"], "routes/b.tsx", false],
+    ["no other file", ["routes/home.tsx"], "routes/about.tsx", true],
+  ])("leaves out what ignoredRouteFiles names: %s", (_case, globs, relative, routed) => {
+    const routes = { directory: "routes", ignored: ignoredPatterns(globs) ?? [] }
+    expect(fileRouteOf(relative, routes) !== null).toBe(routed)
+  })
+})

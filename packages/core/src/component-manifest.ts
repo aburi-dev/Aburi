@@ -8,6 +8,8 @@ import { parseManifestJson, readManifestText } from "./workspace-fs"
 const NPM_DEP_TO_FRAMEWORK: ReadonlyArray<readonly [string, string]> = [
   ["@nestjs/core", "nestjs"],
   ["next", "nextjs"],
+  ["@react-router/dev", "react-router"],
+  ["@remix-run/dev", "remix"],
   ["react", "react"],
   ["vue", "vue"],
   ["express", "express"],
@@ -29,6 +31,8 @@ export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(
 /** The frameworks a recorded one is built on, which a package may get from a manifest above it. */
 export const IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
   ["nextjs", ["react"]],
+  ["react-router", ["react"]],
+  ["remix", ["react"]],
 ])
 
 export const NPM_MANIFEST = "package.json"

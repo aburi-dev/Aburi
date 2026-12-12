@@ -13,6 +13,7 @@ import {
   findNamedChildOfType,
   receiverChain,
   type SyntaxNode,
+  syntaxTreeRoot,
   unwrapValue,
   walkReceiverChain,
   writtenChildren,
@@ -58,6 +59,22 @@ describe("calleeText", () => {
 
   it("returns null for a `function` field whose text is empty", () => {
     expect(calleeText(callWith(node({ type: "identifier", text: "" })))).toBeNull()
+  })
+})
+
+describe("syntaxTreeRoot", () => {
+  it("hands back a tree's root node", () => {
+    const root = node({ type: "program" })
+    expect(syntaxTreeRoot({ rootNode: root })).toBe(root)
+  })
+
+  it.each<[string, unknown]>([
+    ["null", null],
+    ["a string", "program"],
+    ["a tree without a root", {}],
+    ["a tree whose root is no node", { rootNode: { type: "program" } }],
+  ])("returns null for %s", (_label, tree) => {
+    expect(syntaxTreeRoot(tree)).toBeNull()
   })
 })
 

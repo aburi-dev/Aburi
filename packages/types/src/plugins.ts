@@ -408,12 +408,31 @@ export interface FileComponent {
   frameworks: readonly string[]
 }
 
-export interface FrameworkClassifyContext extends ExtractionContext {
+/** What a framework plugin is told of a file before any of its Symbols is classified. */
+export interface FrameworkFileContext extends ExtractionContext {
   imports: readonly ImportEdge[]
   /** Null for a file no Component holds. */
   component: FileComponent | null
   /** Null when no directory at or above the file holds a `package.json` the scan walked. */
   nearestPackage: FilePackage | null
+}
+
+export interface FrameworkClassifyContext extends FrameworkFileContext {
+  /**
+   * Each path a plugin asked to classify this file's Symbols named in `companionFiles`: the file,
+   * or null where the scan discovered no file a language reads at that path, or could not read it.
+   */
+  companions: ReadonlyMap<string, CompanionFile | null>
+}
+
+/** A file a framework plugin reads beside the one it classifies. */
+export interface CompanionFile {
+  file: SourceFile
+  /**
+   * What the language that reads the file gave from `parseFile`, released once the file being
+   * classified is; null where it gave none.
+   */
+  tree: ParsedTree | null
 }
 
 /** The nearest `package.json` at or above a file, as the framework plugins classifying it see it. */
@@ -609,6 +628,14 @@ export interface FrameworkPlugin<TNode = OpaqueAstNode> {
   manifest: FrameworkManifest
   init?(ctx: PluginContext): Promise<void>
   cleanup?(): Promise<void>
+
+  /**
+   * The workspace-relative paths of other files the plugin's answers for this file depend on, such
+   * as a route table that says which modules are routes. The core reads and parses each before it
+   * classifies any of the file's Symbols, hands them on `FrameworkClassifyContext.companions`, and
+   * keeps what they held among what a cached extraction of the file is checked against.
+   */
+  companionFiles?(ctx: FrameworkFileContext): readonly string[]
 
   classifySymbol(
     symbol: SymbolCandidate<TNode>,
