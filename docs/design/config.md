@@ -584,6 +584,7 @@ classifies, to the first-party plugin for it (§13).
 |---|---|
 | `@prisma/client` | `effects-prisma` |
 | `drizzle-orm` | `effects-drizzle` |
+| `kysely` | `effects-kysely` |
 | `typeorm`, `@nestjs/typeorm` | `effects-typeorm` |
 | `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose` | `effects-mongoose` |
 | `bullmq`, `@taskforcesh/bullmq-pro` | `effects-bullmq` |

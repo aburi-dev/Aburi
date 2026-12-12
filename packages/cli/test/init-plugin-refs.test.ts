@@ -3,6 +3,7 @@ import { AXIOS_MODULES_LIST } from "@aburi/effects-axios"
 import { BULLMQ_MODULES_LIST } from "@aburi/effects-bullmq"
 import { DRIZZLE_MODULES_LIST } from "@aburi/effects-drizzle"
 import { FETCH_CLIENT_EXPORTS } from "@aburi/effects-fetch"
+import { KYSELY_MODULES_LIST } from "@aburi/effects-kysely"
 import { MONGOOSE_MODULES_LIST } from "@aburi/effects-mongoose"
 import { NEST_CQRS_MODULE, NEST_EMITTER_MODULES_LIST } from "@aburi/effects-nest"
 import { OTEL_MODULES_LIST } from "@aburi/effects-otel"
@@ -73,6 +74,7 @@ describe("aburi init — the plugins it writes", () => {
   it.each([
     ["@prisma/client", "effects-prisma"],
     ["drizzle-orm", "effects-drizzle"],
+    ["kysely", "effects-kysely"],
     ["@nestjs/event-emitter", "effects-nest"],
     ["eventemitter2", "effects-nest"],
     ["@nestjs/cqrs", "effects-nest"],
@@ -209,6 +211,7 @@ describe("the dependencies aburi init writes an effects plugin for", () => {
   it.each<[string, readonly string[]]>([
     ["effects-prisma", PRISMA_CLIENT_MODULES_LIST],
     ["effects-drizzle", DRIZZLE_MODULES_LIST],
+    ["effects-kysely", KYSELY_MODULES_LIST],
     ["effects-nest", [...NEST_EMITTER_MODULES_LIST, NEST_CQRS_MODULE]],
     ["effects-trpc", TRPC_CLIENT_MODULES_LIST],
     ["effects-fetch", [...FETCH_CLIENT_EXPORTS.keys()]],

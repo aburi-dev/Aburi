@@ -61,6 +61,7 @@
     "@aburi/effects-bullmq": "workspace:*",
     "@aburi/effects-drizzle": "workspace:*",
     "@aburi/effects-fetch": "workspace:*",
+    "@aburi/effects-kysely": "workspace:*",
     "@aburi/effects-mongoose": "workspace:*",
     "@aburi/effects-nest": "workspace:*",
     "@aburi/effects-otel": "workspace:*",
