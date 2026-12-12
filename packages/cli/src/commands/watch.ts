@@ -283,13 +283,13 @@ async function openRootWatcher(shape: WatchShape, changes: ChangeBatches): Promi
   return ready(
     watch(shape.root, {
       ...WATCH_OPTIONS,
-      ignored: (path) => {
+      ignored: nativeMatcher((path) => {
         if (isWritten(shape, path)) return true
         const inRoot = relativeTo(shape.root, path)
         // Above the root: watched for what lies below alone.
         if (inRoot === null) return !within(path, shape.root)
         return inRoot !== "" && passesOver(inRoot)
-      },
+      }),
     }),
     shape.root,
     changes,
@@ -307,12 +307,20 @@ async function openConfigWatcher(configFile: string, changes: ChangeBatches): Pr
     watch(directory, {
       ...WATCH_OPTIONS,
       depth: 0,
-      ignored: (path) => path !== directory && path !== configFile,
+      ignored: nativeMatcher((path) => path !== directory && path !== configFile),
     }),
     directory,
     changes,
     (path) => path === configFile,
   )
+}
+
+/**
+ * chokidar hands a matcher the path with forward slashes, on Windows too, while it emits the path
+ * as the platform writes it.
+ */
+function nativeMatcher(ignores: (path: string) => boolean): (path: string) => boolean {
+  return (path) => ignores(resolve(path))
 }
 
 const WATCH_OPTIONS = {
