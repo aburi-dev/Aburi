@@ -21,7 +21,7 @@ import {
 } from "@aburi/core"
 import type { Component, Config, IR, LanguagePlugin } from "@aburi/types"
 import { CliError, errorCode, errorMessage, internalFault } from "../errors"
-import { frameworkIdForPlugin } from "../plugin-catalog"
+import { frameworkIdsForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
 import type {
   PackageInNoComponent,
@@ -233,15 +233,15 @@ export function pluginNamedFrameworks(
     for (const value of component.frameworks ?? []) {
       if (registry.findFramework(value) !== null) continue
       const manifest = registry.listPlugins().find((plugin) => plugin.name === value)
-      const firstParty = frameworkIdForPlugin(value)
+      const firstParty = frameworkIdsForPlugin(value)
       if (manifest !== undefined) {
         found.push({
           component: component.id,
           value,
           frameworkIds: [...manifest.provides.frameworks],
         })
-      } else if (firstParty !== undefined) {
-        found.push({ component: component.id, value, frameworkIds: [firstParty] })
+      } else if (firstParty.length > 0) {
+        found.push({ component: component.id, value, frameworkIds: firstParty })
       }
     }
   }
@@ -268,7 +268,7 @@ export function unmatchedFrameworks(
     if (leftOut.length === 0) continue
     for (const value of listed) {
       if (DETECTED_FRAMEWORKS.has(value) || registry.findFramework(value) !== null) continue
-      if (pluginNames.has(value) || frameworkIdForPlugin(value) !== undefined) continue
+      if (pluginNames.has(value) || frameworkIdsForPlugin(value).length > 0) continue
       found.push({ component: component.id, value, leftOut })
     }
   }

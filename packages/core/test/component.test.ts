@@ -167,6 +167,13 @@ describe("frameworks from package.json dependencies", () => {
       { dependencies: { svelte: "^4.0.0", "@sveltejs/kit": "^2.0.0" } },
       ["svelte"],
     ],
+    [
+      "Nuxt apart from the Vue it builds on",
+      { dependencies: { nuxt: "^4.0.0", vue: "^3.5.0" } },
+      ["nuxt", "vue"],
+    ],
+    ["Nitro 2", { dependencies: { nitropack: "^2.12.0" } }, ["nitro"]],
+    ["Nitro 3", { dependencies: { nitro: "^3.0.0" } }, ["nitro"]],
     ["no dependency blocks", {}, []],
   ])("reads %s", (_case, manifest, frameworks) => {
     expect(collectFrameworks({ name: "pkg", ...manifest })).toEqual(frameworks)
