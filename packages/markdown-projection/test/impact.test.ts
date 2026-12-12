@@ -440,6 +440,20 @@ describe("the overview table", () => {
     ])
   })
 
+  it("names the section each row comes from when emoji are off", () => {
+    const moved = movedChanged(symbolAt("src/cents.ts", "roundCents", 1), helper, {
+      syntaxChanged: true,
+    })
+    const md = projectDiff(makeDiff({ symbols: [...THREE, moved] }), { emoji: false })
+    const rows = sectionOf(md, "## Overview").slice(4, 8)
+    expect(rows.map((row) => row.split(" | ").slice(0, 2).join(" | "))).toEqual([
+      "| API changes | `InvoiceController.create`",
+      "| Logic changes | `roundCents`",
+      "| Moved + Changed | `roundCents`",
+      "| Confidence changes | `formatTotal`",
+    ])
+  })
+
   it("is left out for fewer than three entries, whose headings say as much", () => {
     expect(project(THREE.slice(0, 2))).not.toContain("## 📋 Overview")
   })

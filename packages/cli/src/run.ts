@@ -210,13 +210,18 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "output directory (default: config.output.dir, or .aburi)",
       parsePath,
     )
-    .option("--format <format>", "json | md | both (default: both)", parseFormat)
+    .option(
+      "--format <format>",
+      "json | md | both (default: config.output.format, or both)",
+      parseFormat,
+    )
     .option("--no-md", "drop the Markdown output (conflicts with --format both/md)")
     .option("--no-json", "drop the IR JSON output (conflicts with --format both/json)")
     .option("--ignore <glob>", "additional ignore glob (repeatable)", collect, [])
     .option("--respect-gitignore", "honour .gitignore patterns (overrides config)")
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
-    .option("--compact", "compact JSON output")
+    .option("--compact", "compact JSON output (overrides config output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config output.compact)")
     .option("--quiet", "print the census lines alone, not the path of each artefact")
     .option(
       "--no-timestamp",
@@ -258,8 +263,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         runCommand(async () => {
           const report = await runScan({
             cwd,
-            format: deriveFormat(cmdOptions),
             ...definedOnly({
+              format: deriveFormat(cmdOptions),
               outputDir: cmdOptions.outputDir,
               ignore:
                 cmdOptions.ignore !== undefined && cmdOptions.ignore.length > 0
@@ -307,7 +312,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "output directory (default: config.output.dir, or .aburi)",
       parsePath,
     )
-    .option("--format <format>", "json | md | both", parseFormat, "both")
+    .option(
+      "--format <format>",
+      "json | md | both (default: config.output.format, or both)",
+      parseFormat,
+    )
     .option(
       "--fail-on <spec>",
       "comma-separated CI gate spec (e.g. changed,removed:>10), repeatable",
@@ -323,7 +332,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "--filter <statuses>",
       `list only these statuses' changes in diff.md, comma-separated: ${SYMBOL_CHANGE_STATUSES.join(", ")} (diff.json and --fail-on still read every change)`,
     )
-    .option("--compact", "compact JSON output")
+    .option("--compact", "compact JSON output (overrides config output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config output.compact)")
     .option("--quiet", "print the glyph line alone")
     .option(
       "--max-bytes <n>",

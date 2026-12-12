@@ -73,32 +73,46 @@ describe("projectDiff — the changes of generated files", () => {
     expect(headings(projectChanges([moved(parse, after)]))).toEqual([section])
   })
 
-  it("count each file's changes by status, and an unknown one by the skip that made it", () => {
-    const toggled = generatedAt("src/gen/b.ts", "toggled", 5)
-    const skipped = ["first", "second", "third"].map(
-      (name): SymbolChange => ({
-        status: "unknown",
-        symbol: generatedAt("src/gen/a.ts", name),
-        absentFrom: "head",
-        reason: "over-size",
-      }),
-    )
-    const counted = projectChanges([
-      ...skipped,
-      removed(generatedAt("src/gen/b.ts", "gone", 1)),
-      changed(generatedAt("src/gen/b.ts", "kept", 3), { logicChanged: true }),
-      {
-        status: "dropped-toggled",
-        before: toggled,
-        after: { ...toggled, dropped: true, dropReason: "pure DTO" },
-        direction: "to-dropped",
-      },
-    ])
-    expect(headings(counted)).toEqual([HEADING])
-    expect(sectionOf(counted, HEADING)).toContain(
-      "6 Symbol changes in 2 generated files: `src/gen/a.ts` (?3 skipped at head: over-size), `src/gen/b.ts` (-1 ~1 💧1)",
-    )
-  })
+  it.each<[string, boolean, string, string]>([
+    ["", true, HEADING, "(-1 ~1 💧1)"],
+    [
+      ", in words for a dropped one when emoji are off",
+      false,
+      "## Generated files",
+      "(-1 ~1, 1 dropped change)",
+    ],
+  ])(
+    "count each file's changes by status, and an unknown one by the skip that made it%s",
+    (_, emoji, heading, tally) => {
+      const toggled = generatedAt("src/gen/b.ts", "toggled", 5)
+      const skipped = ["first", "second", "third"].map(
+        (name): SymbolChange => ({
+          status: "unknown",
+          symbol: generatedAt("src/gen/a.ts", name),
+          absentFrom: "head",
+          reason: "over-size",
+        }),
+      )
+      const counted = projectChanges(
+        [
+          ...skipped,
+          removed(generatedAt("src/gen/b.ts", "gone", 1)),
+          changed(generatedAt("src/gen/b.ts", "kept", 3), { logicChanged: true }),
+          {
+            status: "dropped-toggled",
+            before: toggled,
+            after: { ...toggled, dropped: true, dropReason: "pure DTO" },
+            direction: "to-dropped",
+          },
+        ],
+        { emoji },
+      )
+      expect(headings(counted)).toEqual([heading])
+      expect(sectionOf(counted, heading)).toContain(
+        `6 Symbol changes in 2 generated files: \`src/gen/a.ts\` (?3 skipped at head: over-size), \`src/gen/b.ts\` ${tally}`,
+      )
+    },
+  )
 
   it("are counted on the Summary line, and not as test files", () => {
     expect(report).toContain(

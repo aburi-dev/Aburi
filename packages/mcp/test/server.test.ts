@@ -230,6 +230,21 @@ describe("the aburi MCP server", () => {
     }
   })
 
+  it.each(["json", "md"])(
+    "answers scan and workspace whatever the config's output.format, here %s, leaves out",
+    async (format) => {
+      await writeRepository(workspace, { output: { format } })
+      const client = await connected()
+
+      const scanned = await call(client, "scan")
+      expect(scanned.isError).toBe(false)
+      expect(scanned.structured.components).toEqual(["api", "web"])
+      const overview = await call(client, "workspace", { scan: "scan-1" })
+      expect(overview.isError).toBe(false)
+      expect(overview.text.split("\n", 1)[0]).toBe("# Workspace")
+    },
+  )
+
   it.each([
     [ID, 0],
     ["pkgs/api/src/invoice.service.ts", 0],

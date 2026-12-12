@@ -119,7 +119,7 @@ aburi init --with-suggestions --output config/aburi.jsonc
 aburi scan [--output-dir <dir>] [--format json|md|both] [--no-md|--no-json]
            [--ignore <glob>]... [--respect-gitignore | --no-respect-gitignore]
            [--strict | --no-strict | --discover] [--lsp | --no-lsp]
-           [--compact] [--quiet] [--no-timestamp] [--concurrency <n>]
+           [--compact | --no-compact] [--quiet] [--no-timestamp] [--concurrency <n>]
            [--no-cache] [--config <path>]
 ```
 
@@ -136,13 +136,13 @@ file removed.
 | Flag | Effect |
 |---|---|
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir` in the config, then `.aburi`. Created if missing; a path a file already stands on exits `2` and names it. A `.aburi` the run creates directly in the working directory gets a `.gitignore` that ignores all of it, so git passes over it; a directory that was already there, or one anywhere else, is left as it is. |
-| `--format <fmt>` | `json`, `md`, or `both` (default). Without `--format`, `--no-md` and `--no-json` each drop one output. With it, a `--no-*` that would drop an output `--format` includes exits `2`, and so does dropping both. |
+| `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format` in the config, then `both`. Without `--format`, `--no-md` and `--no-json` each drop one output. With it, a `--no-*` that would drop an output `--format` includes exits `2`, and so does dropping both. Any of the three replaces `output.format` for the run: `--no-json` writes the Markdown alone whatever the config says. |
 | `--ignore <glob>` | An extra exclusion for this run. Repeatable. |
 | `--respect-gitignore` / `--no-respect-gitignore` | Override the config for this run. |
 | `--strict` / `--no-strict` | Override `strict` for this run. Strict stops at a value a plugin emits without its manifest declaring it; off, the scan keeps it and records it in `aburi-vocab-discovered.json`, which a strict scan that completes removes again. |
 | `--discover` | The same as `--no-strict`. With `--strict`, exits `2`. |
 | `--lsp` / `--no-lsp` | Override `lsp.enabled` for this run. `--lsp` still needs a server under `lsp.servers` to talk to. |
-| `--compact` | JSON without indentation. |
+| `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
 | `--quiet` | Print the two census lines alone on stdout, not the path of each file written. stderr is unchanged. |
 | `--concurrency <n>` | How many worker threads extract the files. By default one fewer than the processors, fewer when free memory or a small workspace calls for it; `1` extracts every file on the main thread. The output is the same at any value. |
 | `--no-cache` | Neither read nor write the extraction cache (below). The output is the same either way. |
@@ -270,8 +270,8 @@ whose two scans load your working tree's plugins.
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
 | `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test files, and those no other module can reach. See below. |
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
-| `--format <fmt>` | `json`, `md`, or `both`. |
-| `--compact` | JSON without indentation. |
+| `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format`, then `both`. |
+| `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
 | `--filter <statuses>` | List only these statuses' changes in `diff.md`. See below. |
 | `--quiet` | Print the glyph line (`+5 -3 ~12 ↔2 ⤴1`) alone on stdout. stderr, the files written and the exit code are unchanged. |
 | `--max-bytes <n>` | Cap `diff.md` at n bytes. See below. |

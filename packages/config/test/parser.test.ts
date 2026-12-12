@@ -38,6 +38,10 @@ describe("parseConfig", () => {
       "the $schema of the host the schema was served from before aburi.dev",
       { $schema: "https://aburi.kage1020.com/schema/aburi.config.v1.json" },
     ],
+    [
+      "every output field",
+      { output: { dir: "out", format: "md", compact: true, mermaid: false, emoji: false } },
+    ],
   ])("accepts %s as written", (_, config) => {
     expect(parseConfig(JSON.stringify(config), "inline")).toEqual(config)
   })
@@ -115,6 +119,10 @@ describe("parseConfig", () => {
       "classifyTimeoutMs above the schema maximum",
       { $schema: CONFIG_SCHEMA_URL, classifyTimeoutMs: 10_000 },
     ],
+    ["an output.format no command writes", { output: { format: "yaml" } }],
+    ["an output.compact that is not a boolean", { output: { compact: "yes" } }],
+    ["an output.mermaid that is not a boolean", { output: { mermaid: 0 } }],
+    ["an output.emoji that is not a boolean", { output: { emoji: null } }],
   ])("throws config-invalid on %s", (_label, config) => {
     expect(() => parseConfig(JSON.stringify(config), "inline")).toThrowError(
       expect.objectContaining({ code: "config-invalid" }),

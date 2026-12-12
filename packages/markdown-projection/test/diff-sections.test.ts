@@ -31,71 +31,97 @@ const FIELD_RENAMED: LogicRename = {
 }
 
 describe("projectDiff — section order", () => {
-  it("writes every section in importance order", () => {
-    const movedOne = namedSymbol("movedOne")
-    const movedTwo = namedSymbol("movedTwo")
-    const toggled = namedSymbol("toggled")
-    const md = projectDiff(
-      makeDiff({
-        symbols: [
-          changed(namedSymbol("syntax"), { syntaxChanged: true }),
-          changed(namedSymbol("renamed"), {
-            logicChanged: true,
-            syntaxChanged: true,
-            logicRenames: [FIELD_RENAMED],
-          }),
-          changed(namedSymbol("unsure"), { confidenceChanged: true }, { confidence: "low" }),
-          {
-            status: "dropped-toggled",
-            before: toggled,
-            after: { ...toggled, dropped: true, dropReason: "pure DTO" },
-            direction: "to-dropped",
-          },
-          moved(movedOne, relocated(movedOne, "src/elsewhere/movedOne.ts")),
-          movedChanged(movedTwo, relocated(movedTwo, "src/elsewhere/movedTwo.ts")),
-          {
-            status: "unknown",
-            symbol: namedSymbol("lost"),
-            absentFrom: "head",
-            reason: "over-size",
-          },
-          { status: "removed", symbol: namedSymbol("removed") },
-          { status: "added", symbol: namedSymbol("added") },
-          { status: "added", symbol: namedSymbol("fixture", { inTestFile: true }) },
-          changed(namedSymbol("logic"), { logicChanged: true }),
-          changed(namedSymbol("api"), { apiChanged: true }),
-        ],
-        slices: [
-          { id: sliceId("slice:ts:src/api.ts#api"), members: [symbolId("ts:src/api.ts#api")] },
-        ],
-        notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
-        components: {
-          added: [component({ id: "billing", name: "Billing" })],
-          removed: [],
-          changed: [],
-        },
-        dependencies: { added: [dependency({ from: "billing", to: "payments" })], removed: [] },
+  const movedOne = namedSymbol("movedOne")
+  const movedTwo = namedSymbol("movedTwo")
+  const toggled = namedSymbol("toggled")
+  const everySection = makeDiff({
+    symbols: [
+      changed(namedSymbol("syntax"), { syntaxChanged: true }),
+      changed(namedSymbol("renamed"), {
+        logicChanged: true,
+        syntaxChanged: true,
+        logicRenames: [FIELD_RENAMED],
       }),
-    )
-    expect(headings(md)).toEqual([
-      "## 📋 Overview",
-      "## ⚠ API changes",
-      "## 🔧 Logic changes",
-      "## 🧵 Slice View",
-      "## ➕ Added",
-      "## ➖ Removed",
-      "## ❔ Unknown",
-      "## 🚫 Not compared",
-      "## 🔀 Moved + Changed",
-      "## 🔀 Moved",
-      "## 🧱 Component changes",
-      "## 🔗 Dependency changes",
-      "## 💧 Dropped changes",
-      "## 🎚 Confidence changes",
-      "## 🏷 Rename-only changes",
-      "## 🎨 Syntax-only changes",
-      "## 🧪 Test files",
-    ])
+      changed(namedSymbol("unsure"), { confidenceChanged: true }, { confidence: "low" }),
+      {
+        status: "dropped-toggled",
+        before: toggled,
+        after: { ...toggled, dropped: true, dropReason: "pure DTO" },
+        direction: "to-dropped",
+      },
+      moved(movedOne, relocated(movedOne, "src/elsewhere/movedOne.ts")),
+      movedChanged(movedTwo, relocated(movedTwo, "src/elsewhere/movedTwo.ts")),
+      {
+        status: "unknown",
+        symbol: namedSymbol("lost"),
+        absentFrom: "head",
+        reason: "over-size",
+      },
+      { status: "removed", symbol: namedSymbol("removed") },
+      { status: "added", symbol: namedSymbol("added") },
+      { status: "added", symbol: namedSymbol("fixture", { inTestFile: true }) },
+      changed(namedSymbol("logic"), { logicChanged: true }),
+      changed(namedSymbol("api"), { apiChanged: true }),
+    ],
+    slices: [{ id: sliceId("slice:ts:src/api.ts#api"), members: [symbolId("ts:src/api.ts#api")] }],
+    notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
+    components: {
+      added: [component({ id: "billing", name: "Billing" })],
+      removed: [],
+      changed: [],
+    },
+    dependencies: { added: [dependency({ from: "billing", to: "payments" })], removed: [] },
+  })
+
+  it.each<[string, boolean, string[]]>([
+    [
+      "each opening with its emoji",
+      true,
+      [
+        "## 📋 Overview",
+        "## ⚠ API changes",
+        "## 🔧 Logic changes",
+        "## 🧵 Slice View",
+        "## ➕ Added",
+        "## ➖ Removed",
+        "## ❔ Unknown",
+        "## 🚫 Not compared",
+        "## 🔀 Moved + Changed",
+        "## 🔀 Moved",
+        "## 🧱 Component changes",
+        "## 🔗 Dependency changes",
+        "## 💧 Dropped changes",
+        "## 🎚 Confidence changes",
+        "## 🏷 Rename-only changes",
+        "## 🎨 Syntax-only changes",
+        "## 🧪 Test files",
+      ],
+    ],
+    [
+      "in words alone when emoji are off",
+      false,
+      [
+        "## Overview",
+        "## API changes",
+        "## Logic changes",
+        "## Slice View",
+        "## Added",
+        "## Removed",
+        "## Unknown",
+        "## Not compared",
+        "## Moved + Changed",
+        "## Moved",
+        "## Component changes",
+        "## Dependency changes",
+        "## Dropped changes",
+        "## Confidence changes",
+        "## Rename-only changes",
+        "## Syntax-only changes",
+        "## Test files",
+      ],
+    ],
+  ])("writes every section in importance order, %s", (_, emoji, expected) => {
+    expect(headings(projectDiff(everySection, { emoji }))).toEqual(expected)
   })
 
   it("writes no section for a diff with nothing in it", () => {
@@ -304,34 +330,49 @@ describe("projectDiff — folded sections", () => {
     },
   )
 
-  it("names under Moved + Changed the moved Symbols another section writes in full, after its own", () => {
-    const md = projectChanges([
-      movedChanged(symbolAt("src/old.ts", "Foo", 5), symbolAt("src/new.ts", "Foo", 5), {
-        apiChanged: true,
-      }),
-      movedChanged(symbolAt("src/a.ts", "bar", 3), symbolAt("src/a.ts", "baz", 9), {
-        logicChanged: true,
-      }),
-      movedChanged(symbolAt("src/a.ts", "qux", 1), symbolAt("src/b.ts", "qux", 2), {
-        syntaxChanged: true,
-      }),
-    ])
-    expect(sectionOf(md, "## 🔀 Moved + Changed").slice(2)).toEqual([
-      "### `qux` *(function)*",
-      "**File**: `src/b.ts:2`",
-      "**Moved**: from `src/a.ts` to `src/b.ts` (`git-rename`)",
-      "",
-      "```diff",
-      "  syntax fingerprint changed; no field-level detail was recorded",
-      "```",
-      "",
-      "_Also moved, with the entry in the section named:_",
-      "",
-      "- `baz` *(function)* — `src/a.ts:9` (from `bar` at base L3) · 🔧 Logic changes",
-      "- `Foo` *(function)* — `src/new.ts:5` (from `src/old.ts`) · ⚠ API changes",
-      "",
-    ])
-  })
+  it.each<[string, boolean, string, string, string]>([
+    ["", true, "## 🔀 Moved + Changed", "🔧 Logic changes", "⚠ API changes"],
+    [
+      ", by their names alone when emoji are off",
+      false,
+      "## Moved + Changed",
+      "Logic changes",
+      "API changes",
+    ],
+  ])(
+    "names under Moved + Changed the moved Symbols another section writes in full, after its own%s",
+    (_, emoji, heading, logic, api) => {
+      const md = projectChanges(
+        [
+          movedChanged(symbolAt("src/old.ts", "Foo", 5), symbolAt("src/new.ts", "Foo", 5), {
+            apiChanged: true,
+          }),
+          movedChanged(symbolAt("src/a.ts", "bar", 3), symbolAt("src/a.ts", "baz", 9), {
+            logicChanged: true,
+          }),
+          movedChanged(symbolAt("src/a.ts", "qux", 1), symbolAt("src/b.ts", "qux", 2), {
+            syntaxChanged: true,
+          }),
+        ],
+        { emoji },
+      )
+      expect(sectionOf(md, heading).slice(2)).toEqual([
+        "### `qux` *(function)*",
+        "**File**: `src/b.ts:2`",
+        "**Moved**: from `src/a.ts` to `src/b.ts` (`git-rename`)",
+        "",
+        "```diff",
+        "  syntax fingerprint changed; no field-level detail was recorded",
+        "```",
+        "",
+        "_Also moved, with the entry in the section named:_",
+        "",
+        `- \`baz\` *(function)* — \`src/a.ts:9\` (from \`bar\` at base L3) · ${logic}`,
+        `- \`Foo\` *(function)* — \`src/new.ts:5\` (from \`src/old.ts\`) · ${api}`,
+        "",
+      ])
+    },
+  )
 })
 
 describe("projectDiff — Summary lines", () => {
