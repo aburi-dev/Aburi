@@ -18,8 +18,13 @@ export interface SpawnedServer {
   connection: MessageConnection
   exited: Promise<number | null>
   spawnError: Promise<Error | null>
+  /** What the server has written to stderr so far, up to its first few kilobytes. */
+  stderrHead(): string
   killAfter(graceMs: number): Promise<void>
 }
+
+// A server that fails at start says why first; what follows is a stack, or a stream of log lines.
+const STDERR_HEAD_BYTES = 4096
 
 /**
  * A bare `command` is looked for in `cwd`'s installed commands, then on `PATH`, and spawned from
@@ -51,7 +56,13 @@ export function spawnStdioServer(
   const writer = new StreamMessageWriter(child.stdin)
   const connection = createMessageConnection(reader, writer)
 
-  child.stderr?.on("data", () => {})
+  const stderrChunks: Buffer[] = []
+  let stderrBytes = 0
+  child.stderr?.on("data", (chunk: Buffer) => {
+    if (stderrBytes >= STDERR_HEAD_BYTES) return
+    stderrChunks.push(chunk)
+    stderrBytes += chunk.length
+  })
 
   let resolveSpawnError: (value: Error | null) => void = () => {}
   const spawnError = new Promise<Error | null>((resolvePromise) => {
@@ -79,6 +90,7 @@ export function spawnStdioServer(
     connection,
     exited,
     spawnError,
+    stderrHead: () => Buffer.concat(stderrChunks).subarray(0, STDERR_HEAD_BYTES).toString("utf8"),
     async killAfter(graceMs) {
       if (child.exitCode !== null) return
       await raceExit(exited, graceMs)

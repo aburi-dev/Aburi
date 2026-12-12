@@ -16,7 +16,13 @@ import { joinCapped, writeFullListing, writeListing } from "../listing"
 import { describeWorkspaceDetection } from "../unresolved-report"
 import type { WarnFn } from "../warn"
 import { SKIP_REASON_RANK } from "./scan-coverage"
-import type { CoverageFault, ScanReport } from "./scan-report"
+import type {
+  CoverageFault,
+  PluginNamedFramework,
+  ScanReport,
+  StrayPluginOptions,
+  UnmatchedFramework,
+} from "./scan-report"
 
 const SKIP_REASON_ADVICE: Record<SkippedFile["reason"], string> = {
   "over-size": "larger than maxFileSizeBytes. Raise the budget, or leave them out with ignore.",
@@ -214,26 +220,30 @@ function reportPluginNamedFrameworks(
   found: ScanReport["pluginNamedFrameworks"],
   sayIncident: SayIncident,
 ): void {
-  for (const { component, value, frameworkIds } of found) {
-    const fix =
-      frameworkIds.length === 0
-        ? "That plugin provides no framework: remove it, or write the framework id the component is built on."
-        : `Write ${frameworkIds.map((id) => `"${id}"`).join(" or ")}.`
-    sayIncident(
-      `Component "${component}" lists "${value}" in frameworks, which names a plugin, not a framework; the IR carries it as written. ${fix}`,
-    )
-  }
+  for (const entry of found) sayIncident(pluginNamedFrameworkLine(entry))
+}
+
+export function pluginNamedFrameworkLine({
+  component,
+  value,
+  frameworkIds,
+}: PluginNamedFramework): string {
+  const fix =
+    frameworkIds.length === 0
+      ? "That plugin provides no framework: remove it, or write the framework id the component is built on."
+      : `Write ${frameworkIds.map((id) => `"${id}"`).join(" or ")}.`
+  return `Component "${component}" lists "${value}" in frameworks, which names a plugin, not a framework; the IR carries it as written. ${fix}`
 }
 
 function reportUnmatchedFrameworks(
   found: ScanReport["unmatchedFrameworks"],
   sayIncident: SayIncident,
 ): void {
-  for (const { component, value, leftOut } of found) {
-    sayIncident(
-      `Component "${component}" lists "${value}" in frameworks, which no loaded plugin provides and detection never records, and the list leaves these plugins out of its files: ${joinCapped(leftOut)}. Write the id the framework's plugin provides, or remove the value.`,
-    )
-  }
+  for (const entry of found) sayIncident(unmatchedFrameworkLine(entry))
+}
+
+export function unmatchedFrameworkLine({ component, value, leftOut }: UnmatchedFramework): string {
+  return `Component "${component}" lists "${value}" in frameworks, which no loaded plugin provides and detection never records, and the list leaves these plugins out of its files: ${joinCapped(leftOut)}. Write the id the framework's plugin provides, or remove the value.`
 }
 
 const IGNORED_PUBLIC_API_BECAUSE: Record<IgnoredPublicApiReason, string> = {
@@ -295,28 +305,39 @@ function reportPackagesInNoComponent(
 
 /** Not labelled: a pluginOptions key reaches no artifact, and every scan of one command reads the same config. */
 function reportStrayPluginOptions(report: ScanReport, warn: WarnFn, said: Set<string>): void {
-  const loaded = report.loadedPlugins.join(", ")
-  for (const { key, hintEntry } of report.strayPluginOptions) {
-    const line =
-      hintEntry === null
-        ? `⚠ pluginOptions["${key}"] names no loaded plugin (loaded: ${loaded}).`
-        : `⚠ pluginOptions["${key}"] names the plugin built from the frameworkHints entry "${hintEntry}", which takes no options; write its rules in that entry.`
+  for (const stray of report.strayPluginOptions) {
+    const line = `⚠ ${strayPluginOptionsLine(stray, report.loadedPlugins)}`
     if (said.has(line)) continue
     said.add(line)
     warn(line)
   }
 }
 
+export function strayPluginOptionsLine(
+  { key, hintEntry }: StrayPluginOptions,
+  loadedPlugins: readonly string[],
+): string {
+  return hintEntry === null
+    ? `pluginOptions["${key}"] names no loaded plugin (loaded: ${loadedPlugins.join(", ")}).`
+    : `pluginOptions["${key}"] names the plugin built from the frameworkHints entry "${hintEntry}", which takes no options; write its rules in that entry.`
+}
+
 function reportConfigOutsideWorkspaceRoot(report: ScanReport, sayIncident: SayIncident): void {
   if (report.configSource === null) return
   if (report.configPinnedByCaller) return
-  const fromRoot = relative(report.workspaceRoot, dirname(report.configSource))
-  if (fromRoot === "") return
+  const line = configPlacementLine(report.configSource, report.workspaceRoot)
+  if (line !== null) sayIncident(line)
+}
+
+/** What a config found away from the workspace root means for the paths it holds. */
+export function configPlacementLine(configSource: string, workspaceRoot: string): string | null {
+  const fromRoot = relative(workspaceRoot, dirname(configSource))
+  if (fromRoot === "") return null
   const outside = fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)
-  sayIncident(
-    `Config ${report.configSource} ${outside ? "is outside" : "sits below"} the workspace root ${report.workspaceRoot}. ` +
-      `Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the config's own directory, ` +
-      `and the scan covers the whole workspace.`,
+  return (
+    `Config ${configSource} ${outside ? "is outside" : "sits below"} the workspace root ${workspaceRoot}. ` +
+    `Paths inside it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the config's own directory, ` +
+    `and the scan covers the whole workspace.`
   )
 }
 

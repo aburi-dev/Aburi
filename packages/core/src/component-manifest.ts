@@ -174,10 +174,14 @@ export function dependencyNamesOf(manifest: NpmManifest | null): Set<string> {
 }
 
 export function collectFrameworks(manifest: NpmManifest | null): string[] {
-  const depKeys = dependencyNamesOf(manifest)
+  return frameworksSignalledBy(dependencyNamesOf(manifest))
+}
+
+/** The frameworks detection records for a package that depends on `names`, sorted. */
+export function frameworksSignalledBy(names: ReadonlySet<string>): string[] {
   const out = new Set<string>()
   for (const [dep, framework] of NPM_DEP_TO_FRAMEWORK) {
-    if (depKeys.has(dep)) out.add(framework)
+    if (names.has(dep)) out.add(framework)
   }
   return [...out].sort(compareCodeUnit)
 }

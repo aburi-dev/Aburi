@@ -16,6 +16,7 @@ import {
   refuseRepeatedValues,
 } from "./cli-options"
 import { runDiff } from "./commands/diff"
+import { runDoctor } from "./commands/doctor"
 import { type CoverageDoubt, runExplain } from "./commands/explain"
 import { runInit } from "./commands/init"
 import { runScan } from "./commands/scan"
@@ -541,6 +542,27 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .description("what owns a value, in each vocabulary it is in (exit 1 when nothing does)")
     .argument("<value>", "an effect id, extKind, framework name or derivedBy value")
     .action((value: string) => runVocabQuery({ kind: "who-owns", value }))
+
+  program
+    .command("doctor")
+    .description("Check the setup scan and diff depend on")
+    .option("--json", "write JSON to stdout instead of one line per finding")
+    .option("--config <path>", "config file path", parsePath)
+    .action((cmdOptions: { json?: boolean; config?: string }) =>
+      runCommand(async () => {
+        const outcome = await runDoctor({
+          cwd,
+          ...definedOnly({
+            json: cmdOptions.json,
+            configPath: resolveConfigPath(cmdOptions.config, env),
+            logLevel: logLevel(),
+          }),
+          log,
+        })
+        stdout.write(outcome.stdout)
+        return outcome.exitCode
+      })(),
+    )
 
   for (const command of [program, ...program.commands]) refuseRepeatedValues(command)
 

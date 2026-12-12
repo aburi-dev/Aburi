@@ -27,6 +27,7 @@ aburi scan                                  # generate IR
 aburi diff <base>..<head>                   # compute diff
 aburi explain <id-or-pattern>               # show a single symbol/file
 aburi vocab list|effects|extkinds|plugins|who-owns   # list the vocabulary the plugins declare
+aburi doctor                                # check the setup scan and diff depend on
 aburi --version / aburi -v                  # version
 aburi --help / aburi -h                     # global help
 ```
@@ -38,7 +39,7 @@ Available on every command, unless the row says otherwise:
 | Option | Short | Meaning |
 |---|---|---|
 | `--cwd <path>` | — | (planned) Change the working directory (origin for config resolution) |
-| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `diff` and `explain` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
+| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `diff`, `explain` and `doctor` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
 | `--log-level <level>` | — | `debug` / `info` / `warn` / `error`: the lowest level of the run's `Logger` lines (§5.6) that reach stderr. Written before the command or after it, and listed in every command's `--help` among the global options |
 | `--no-color` | — | Write no colour on stderr, whatever `FORCE_COLOR` says (§10.1). Global, like `--log-level` |
 | `--ci` | — | CI mode (§12) where the `CI` env is not set. Global, like `--log-level` |
@@ -61,7 +62,7 @@ Global as well, before the command or after it:
 | `--version` | `-v` | Show version |
 
 Of the options the CLI declares, the global `--log-level` and those of `init`, `scan`, `diff`,
-`explain` and `vocab`, one that takes a value takes one. Given
+`explain`, `vocab` and `doctor`, one that takes a value takes one. Given
 twice — `--config a.json --config b.json`, or `--format json --format=md` — the command exits 2
 before it reads or writes anything, naming the option and both values (`--config is given more than
 once ("a.json", then "b.json"): pass one`), the same value twice included, and a second value the
@@ -1481,6 +1482,160 @@ still on stderr:
 
 An extKind entry also carries `baseKind`, `null` when a prefix covers the value.
 
+## 8a. `aburi doctor`
+
+Checks what `aburi scan` and `aburi diff <base>..<head>` depend on, without scanning: the config, the
+plugins it lists, how they fit the workspace's components, the language servers `lsp` starts, and
+git. A scan stops at the first of these problems it meets and names that one alone; `doctor`
+reports every one it can reach in one run. It reads no source file and writes no file.
+
+### 8a.1 Signature
+
+```
+aburi doctor [--json] [--config <path>]
+```
+
+### 8a.2 Options
+
+| Option | Meaning |
+|---|---|
+| `--json` | Write one JSON document to stdout instead of the lines (§8a.5) |
+| `--config <path>` | The config file to check (§13) |
+
+### 8a.3 Checks
+
+The checks run in this order. Each writes one line per finding, or, having found nothing, one
+`pass` line saying what it checked. A line has one of four statuses:
+
+| Status | Meaning |
+|---|---|
+| `pass` | Checked, and nothing found |
+| `warn` | A scan runs, but not as the config reads: it leaves something out, or loads something nothing uses. Every finding of `git` is one too, since only a ref diff needs git |
+| `fail` | A scan stops on it (§5.4), or a language server `lsp.enabled` turns on does not answer |
+| `skip` | Not checked: a check it needs failed, or the config turns the feature off |
+
+1. **`config`** finds the workspace root and the config as `aburi scan` does (§13), from the working
+   directory, and loads the config. `pass` names the file. Finding none is `fail`, since a scan then
+   has no language plugin (CL6); so is a config that does not load — not where `--config` or
+   `ABURI_CONFIG` points, unparseable, against the schema, a component id or hint name given twice,
+   unreadable — with the loader's message, and a workspace root that cannot be determined. A config
+   outside the workspace root or below it is `warn`, with the line `aburi scan` writes for it (§5.6).
+2. **`plugin`** loads the plugins as `aburi scan` does (§5.3 steps 1–2), one config entry at a time,
+   so that an entry that fails does not hide the next: each ref of `languages`, `frameworks` and
+   `effects` in config order, then each `frameworkHints` entry. Each line names its entry
+   (`effects "./plugins/acme.mjs"`). Every plugin that loaded is then initialized, each on its own, as
+   a scan initializes it before its first file, and cleaned up.
+   - `pass`: the manifest's name and version, and the file the module was loaded from.
+   - `fail`: the ref names no plugin (a bare framework id, a Windows drive this platform lacks), does
+     not import, exports no plugin, is listed under another type than its manifest's, loads other
+     code than an earlier entry under the same manifest, or its manifest is refused by the registry —
+     a vocabulary an earlier entry's plugin owns included ([`extension-vocab.md`](./extension-vocab.md)
+     V2–V5, V11, V13a); or its `init` throws. The message is the one `aburi scan` exits `3` with
+     (§5.4, CL49).
+   - `warn`: the entry loads a plugin an earlier entry loaded, so it adds nothing; or the manifest's
+     `engines.aburi` is not a semver range, or is one this CLI's version is outside. A scan holds no
+     plugin to `engines.aburi` and loads such a plugin all the same, so this is the only place that
+     says it was not written for this version.
+   - `warn`: a `pluginOptions` key that names no loaded plugin, or a `frameworkHints` entry's plugin,
+     with the line `aburi scan` writes for it (§5.6).
+   - `fail`: no language plugin is listed, with the message `aburi scan` exits `2` with (CL6).
+3. **`components`** resolves the components a scan attributes Symbols to: `components` as the config
+   declares them, or as detection finds them ([`component-detect.md`](./component-detect.md)).
+   `pass` counts them and names their ids; what makes a scan fail to resolve them is `fail`, with its
+   message.
+4. **`languages`**: a language a component holds that no loaded language plugin claims an extension
+   of is `warn`, naming the plugin Aburi ships for it where there is one, since a scan reads none of
+   those files. A component's languages are the ones the config declares, or the ones the language
+   census names ([`component-detect.md`](./component-detect.md) §4.4); the `ts` a detected component
+   is given when the census names none says nothing of its files and is not checked. No line says a
+   language plugin goes unused: below the census's threshold a component's few files of a language
+   are still read.
+5. **`frameworks`**:
+   - `warn`: a framework a component records that no loaded plugin provides and Aburi ships a plugin
+     for, naming the plugin, as `aburi init --with-suggestions` names it (§4.2).
+   - `warn`: a declared component's value that names a plugin rather than a framework, or nothing,
+     with the line `aburi scan` writes for it (§5.6).
+   - `warn`: a framework plugin whose frameworks are all ones detection records, when no component
+     records one of them (or the plugin's name), and no workspace manifest depends on a package that
+     signals one: it can classify only the files of a component or package that records no framework.
+   - `pass` names the recorded frameworks a loaded plugin provides, and those Aburi ships no plugin
+     for.
+6. **`effects`**: a package the workspace's manifests depend on — the root `package.json`, and each
+   workspace package's — that an effects plugin Aburi ships reads, the config not listing that plugin,
+   is `warn`, naming the plugin. No line says a listed effects plugin goes unused: an import gate may
+   open on a module no manifest names, as `effects-fetch`'s does on the global `fetch`.
+7. **`lsp`**, when `lsp.enabled` is `true`, starts each server `lsp.servers` names for a loaded
+   language plugin as a scan starts it ([`lsp-enrichment.md`](./lsp-enrichment.md) §4.1), sends
+   `initialize` with the entry's `initializationOptions`, waits up to its `initializeTimeoutMs`, and
+   shuts it down. The servers are taken in the order of their keys.
+   - `pass`: the server answered, naming the `serverInfo` its answer gave.
+   - `fail`: its bare command is neither among the workspace root's installed commands
+     (`node_modules/.bin`) nor on `PATH`, or it does not start, exits before it answers (with the
+     first line it wrote to stderr), answers with an error, or does not answer in time. A scan goes on
+     without the server and reads the language's calls syntactically, which is what turning `lsp` on
+     was meant to avoid.
+   - `warn`: a key that names no loaded language plugin, whose server a scan never starts;
+     `lsp.enabled` with no server under `lsp.servers`; a server that answered and did not shut down
+     when asked.
+   - `skip`: `lsp.enabled` is not `true`.
+8. **`git`** asks, from the working directory, what `aburi diff <base>..<head>` asks before it makes a
+   worktree (§6.4.1): that `git` runs, that the directory is in the working tree of a repository with
+   a commit, and that the repository is neither shallow nor sparse. Each answer that would stop a ref
+   diff is `warn`, with the message that diff stops with where it has one; `pass` names git's version
+   and the top of the working tree. A scan, and a diff of IR files, need none of it.
+
+A `fail` in `config` or `plugin` is where a scan would stop, so checks 3 to 7 are each one `skip`
+line after it. A `fail` in `components` skips checks 4 to 6. `git` needs none of the others, and
+always runs.
+
+### 8a.4 Output
+
+One line per finding on stdout, in the order of §8a.3: the status, the check padded to the longest
+check's name, and the message, two spaces apart. A line of counts ends it.
+
+```
+pass  config      /work/app/aburi.json
+pass  plugin      languages "lang-typescript": lang-typescript 0.10.0, from /work/app/node_modules/@aburi/lang-typescript/dist/index.mjs
+fail  plugin      effects "effects-prsima": Failed to import plugin "effects-prsima" (resolved to "@aburi/effects-prsima"): Cannot find package '@aburi/effects-prsima' …
+skip  components  not checked: a scan stops at the failure above
+skip  languages   not checked: a scan stops at the failure above
+skip  frameworks  not checked: a scan stops at the failure above
+skip  effects     not checked: a scan stops at the failure above
+skip  lsp         not checked: a scan stops at the failure above
+warn  git         Repository is shallow. aburi diff requires base ref history. Run: git fetch --unshallow
+2 passed, 1 warning(s), 1 failed, 5 skipped
+```
+
+stderr carries only the run's log (§5.6), which a plugin's `init` may write to, and the errors that
+end the command before any check runs (§8a.6).
+
+### 8a.5 JSON Output
+
+`--json` writes one JSON object to stdout, indented by two spaces and ending in a newline: the lines
+as `results`, in the same order and with the same messages, then the counts.
+
+```jsonc
+{
+  "results": [
+    { "check": "config", "status": "pass", "message": "/work/app/aburi.json" },
+    { "check": "plugin", "status": "fail", "message": "effects \"effects-prsima\": Failed to import plugin …" }
+  ],
+  "passed": 2, "warnings": 1, "failed": 1, "skipped": 5
+}
+```
+
+### 8a.6 Exit Codes
+
+| code | Meaning |
+|---|---|
+| 0 | No check failed; warnings and skips leave it at 0 |
+| 1 | A check failed |
+| 2 | An unknown option, an option given twice, or a path given empty (§3) |
+
+What `doctor` finds is its answer rather than a reason to stop. A config that does not load, which
+ends every other command at `2`, and a plugin that fails, which ends a scan at `3`, are each a `fail`
+line, and the run goes on to the checks that do not need them.
+
 ## 9. Exit Code Conventions (All Commands)
 
 | code | Use |
@@ -1524,7 +1679,9 @@ bug in Aburi, since `2` is a sentence about the reader's file and would send the
 something that is not in it.
 
 A plugin error means the same thing in every command that scans. `scan`, `diff` and `explain` all
-exit `3` when the scan they ran did not exit clean, whichever of them ran it.
+exit `3` when the scan they ran did not exit clean, whichever of them ran it. `aburi doctor` scans
+nothing: what it finds is its answer, so a failed check is its `1`, whatever a scan would exit with
+(§8a.6).
 
 Code `3` also covers the narrower statement "this answer would not be safe", which a command can
 reach without having scanned anything. `aburi explain` does when the document it read names the
@@ -1822,7 +1979,6 @@ lookup names.
 | Feature | Summary |
 |---|---|
 | `aburi watch` | Watch file changes and regenerate the IR |
-| `aburi doctor` | Consistency check of config / plugins |
 | `aburi serve` | LSP-like local server (IDE integration) |
 | `aburi vocab list --json` extension | merged with discoverer output |
 
@@ -1858,6 +2014,7 @@ Commands:
   diff [options] [refspec]           Compute the semantic diff between two IRs
   explain [options] <id-or-pattern>  Show a single Symbol's details
   vocab [options]                    List the extension vocabulary and owners
+  doctor [options]                   Check the setup scan and diff depend on
   help [command]                     display help for command
 ```
 
@@ -1981,6 +2138,12 @@ a command's option, not a global one (§3).
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
+| CL105 | `aburi doctor` in a git repository with a commit whose `aburi.json` lists `lang-typescript` alone, over TypeScript files, with no `lsp` block; then the same with `--json` | exit 0; stdout is one `pass` line each for `config`, `plugin`, `components`, `languages`, `frameworks` and `effects`, `skip  lsp`, and `pass  git` naming git's version and the working tree, each as `<status>  <check padded>  <message>`, and `7 passed, 0 warning(s), 0 failed, 1 skipped`; under `--json`, one object holding those lines as `results` of `check`, `status` and `message`, and `passed`, `warnings`, `failed` and `skipped` |
+| CL106 | `aburi doctor` with no config above the working directory; with an unparseable `aburi.json`; with `--config` naming no file; with a config in a directory below the workspace root | exit 1 for the first three, each one `fail  config` line with the message the loader gives and one `skip` line each for `components` to `lsp`; exit 0 for the last, with a `warn  config` line saying what `aburi scan` says of it |
+| CL107 | `aburi doctor` whose config lists `languages: ["lang-typescript"]`, the framework `"nestjs"`, `effects: ["effects-prsima"]`, two effects plugins that claim one vocabulary, and a plugin whose `init` throws; then one listing no language plugin; then one listing a plugin twice, a plugin whose `engines.aburi` is `>=99.0.0`, one whose `engines.aburi` is no range, and a `pluginOptions` key that names no plugin | exit 1 the first time, with a `fail  plugin` line for each of the four, each naming its config entry, and the loaded plugins' `pass` lines among them; exit 1 the second, with a `fail  plugin` line carrying CL6's message; exit 0 the third, with one `warn  plugin` line for each of the four |
+| CL108 | `aburi doctor` over a workspace holding Python files beside its TypeScript, a component recording `nestjs` with no plugin listed for it, `framework-next` listed with no component or manifest signalling Next.js, and a manifest depending on `@prisma/client` with `effects-prisma` not listed; then a config declaring a component with the language `py` and a framework that names a plugin; then a `pnpm-workspace.yaml` the components do not resolve from | exit 0 the first two times, with a `warn` line for each finding naming the plugin Aburi ships for it, and the line `aburi scan` writes for the plugin named as a framework; exit 1 the third, with `fail  components` and a `skip` line each for `languages`, `frameworks` and `effects` |
+| CL109 | `aburi doctor` with `lsp.enabled` `true` and a server that answers `initialize`, one that answers with an error, one that never answers within `initializeTimeoutMs`, one that exits first, one whose command is found nowhere, a key no loaded language plugin claims, and no server at all | exit 0 for the first, a `pass  lsp` line naming the server's `serverInfo`; exit 1 for each of the next four, one `fail  lsp` line saying why, the exit with the first line of its stderr; `warn  lsp` for the last two |
+| CL110 | `aburi doctor` outside a git repository, in a repository with no commit, in a sparse checkout, and in a shallow clone | Each exit 0, with one `warn  git` line saying what would stop `aburi diff <base>..<head>`: for the last two, the message it stops with |
 
 ## 18. Design Decisions
 
@@ -2019,7 +2182,7 @@ In CI / Docker / Makefiles, configuring via env is easier than threading flags t
 
 ### 18.8 Why Planned Features Are Reserved
 
-Reserving the names `aburi watch` / `aburi doctor` / `aburi serve` and the flags of §15 today prevents name collisions and compatibility breaks when they are added later. They are not implemented, but are documented.
+Reserving the names `aburi watch` / `aburi serve` and the flags of §15 today prevents name collisions and compatibility breaks when they are added later. They are not implemented, but are documented.
 
 ### 18.9 Why the Default Output Directory Is `.aburi/`, and Ignores Itself
 

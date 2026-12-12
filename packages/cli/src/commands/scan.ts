@@ -339,7 +339,7 @@ function describeParseErrors(errors: readonly ParseError[]): string {
   return errors.length === 1 ? where : `${errors.length} errors, first at ${where}`
 }
 
-function strayPluginOptions(
+export function strayPluginOptions(
   config: Config,
   loadedPlugins: readonly string[],
   hintPlugins: readonly FrameworkPlugin[],
@@ -400,7 +400,7 @@ export async function loadScanSetup(
   return { loaded, config, plugins }
 }
 
-function requireLanguagePlugin(count: number, configSource: string | null): void {
+export function requireLanguagePlugin(count: number, configSource: string | null): void {
   if (count > 0) return
   const where = configSource === null ? "no aburi.json was found" : `config: ${configSource}`
   throw new CliError(
