@@ -40,6 +40,11 @@ const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
   "set",
   "enable",
   "disable",
+  // Fastify's: a plugin, a hook and the handlers for an error and an unmatched route.
+  "register",
+  "addHook",
+  "setErrorHandler",
+  "setNotFoundHandler",
 ])
 
 interface RunnerSpelling {
