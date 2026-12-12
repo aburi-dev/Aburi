@@ -469,10 +469,10 @@ A module that exports through `module.exports` marks nothing exported that Aburi
 
 ```
 aburi explain <target> [--ir <path>] [--output <path>] [--no-rescan] [--debug-resolution]
-              [--concurrency <n>] [--no-cache] [--config <path>]
+              [--concurrency <n>] [--no-cache] [--max-bytes <n>] [--config <path>]
 ```
 
-Prints the full detail for one symbol, or for every symbol a file or a glob holds. The target can be:
+Prints the full detail for one symbol, or for every symbol in a file or every symbol a glob matches. The target can be:
 
 | Form | Example |
 |---|---|
@@ -488,6 +488,7 @@ Prints the full detail for one symbol, or for every symbol a file or a glob hold
 | `--no-rescan` | Fail rather than scanning when no analysis file is found. |
 | `--concurrency <n>` | How many worker threads the scan extracts its files on, as for `aburi scan`. No effect when an analysis file is read. |
 | `--no-cache` | The scan neither reads nor writes the extraction cache. No effect when an analysis file is read. |
+| `--max-bytes <n>` | Cap the answer for a file or a glob at `n` bytes: its symbols are kept in order while they fit, under a first line saying how many are shown (`> ⚠ **The first 2 of 40 Symbols that match "*Service*" are shown**, …). The first is kept however large. A single symbol is never cut. |
 | `--debug-resolution` | Append a `## Call resolution` table: each call site, what it resolved to, and for an unresolved one the reason and the candidates. The analysis file does not keep the reasons, so it always scans, and with `--ir` or `--no-rescan` it exits `2`. |
 | `--config <path>` | Use a different config file. |
 

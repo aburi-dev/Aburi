@@ -49,7 +49,7 @@ run, as `aburi --config` takes it.
 | `scan` | — | The census lines of `aburi scan`, the scan's id (`scan-1`, …) and its Components' ids |
 | `workspace` | `scan`? | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
-| `explain` | `target`, `scan`? | `aburi explain <target>` over that scan: a Symbol, every Symbol of a file, or the candidates a name matches |
+| `explain` | `target`, `scan`?, `maxBytes`? | `aburi explain <target>` over that scan: a Symbol, every Symbol of a file, every Symbol a glob (`*Service.create*`) matches, or the candidates a name matches. A file's or a glob's answer is capped at `maxBytes`, 65536 unless given |
 | `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `diff.md`, `diff.json` under `format: "json"`, or the Slice holding `symbol` with its members' changes |
 
 - `workspace`, `component` and `explain` scan the working tree first unless `scan` names an

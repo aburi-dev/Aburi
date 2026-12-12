@@ -43,7 +43,7 @@ that is missing, not a directory, or cannot be read makes `aburi-mcp` exit 2 at 
 | `scan` | The census of a fresh scan, and an id for it (`scan-1`, `scan-2`, …) |
 | `workspace` | The workspace overview: Components, the dependencies between them, the effects they reach |
 | `component` | One Component's page: its public API, its Symbols, and the effects each reaches |
-| `explain` | One Symbol, every Symbol of a file, or the candidates a name matches |
+| `explain` | One Symbol, every Symbol of a file, every Symbol a glob (`*Service.create*`) matches, or the candidates a name matches; a file's or a glob's answer is capped at 64 KiB unless `maxBytes` says otherwise |
 | `diff` | The report of a change, as Markdown or JSON, or the one Slice holding a given Symbol |
 
 `workspace`, `component` and `explain` scan the working tree first, since the agent is the one

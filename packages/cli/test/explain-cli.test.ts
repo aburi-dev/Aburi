@@ -6,10 +6,13 @@ import { describe, expect, it } from "vitest"
 import { EXIT } from "../src"
 import { type DocumentShape, symbolFor, writeScannedWorkspace } from "./ir-documents"
 import { runCliIn } from "./run-cli"
+import { writeFileAt } from "./workspace"
 
 const workspace = useScratchWorkspace("explain-cli")
 
 const KEPT = symbolFor("ts:src/kept.ts#kept")
+const TWICE = symbolFor("ts:src/kept2.ts#keptTwice")
+const SYMBOL_BREAK = "\n---\n\n"
 const ROUTE_LOST: SkippedFile = { path: "src/route.ts", reason: "parse-failed" }
 
 async function explain(document: DocumentShape, ...argv: string[]) {
@@ -26,27 +29,37 @@ describe("aburi explain — what the user reads", () => {
     expect(stderr).toBe("")
   })
 
-  it("prints where it wrote the answer instead of the answer, under --output", async () => {
-    const { code, stdout } = await explain({ symbols: [KEPT] }, "kept", "--output", "answer.md")
-    const written = resolve(workspace.root, "answer.md")
-    expect(code).toBe(EXIT.SUCCESS)
-    expect(stdout).toBe(`→ ${written}\n`)
-    expect(await readFile(written, "utf8")).toContain("kept")
-  })
+  it.each([
+    ["a Symbol", KEPT.id, 1],
+    ["a glob's Symbols", "kept*", 2],
+  ])(
+    "writes %s to --output as it would print them, saying where instead",
+    async (_, argument, pages) => {
+      const document = { symbols: [KEPT, TWICE] }
+      const printed = await explain(document, argument)
+
+      const { code, stdout } = await explain(document, argument, "--output", "answer.md")
+
+      const written = resolve(workspace.root, "answer.md")
+      expect(code).toBe(EXIT.SUCCESS)
+      expect(stdout).toBe(`→ ${written}\n`)
+      const markdown = await readFile(written, "utf8")
+      expect(markdown).toBe(printed.stdout)
+      expect(markdown.split(SYMBOL_BREAK)).toHaveLength(pages)
+    },
+  )
 
   it("lists the candidates of an ambiguous pattern and asks for the full id", async () => {
-    const twice = symbolFor("ts:src/kept2.ts#keptTwice")
-    const { code, stdout } = await explain({ symbols: [KEPT, twice] }, "kept")
+    const { code, stdout } = await explain({ symbols: [KEPT, TWICE] }, "kept")
     expect(code).toBe(EXIT.INPUT_ERROR)
     expect(stdout).toBe(
-      `Multiple matches for "kept":\n  ${KEPT.id}\n  ${twice.id}\n\nSpecify the full id to disambiguate.\n`,
+      `Multiple matches for "kept":\n  ${KEPT.id}\n  ${TWICE.id}\n\nSpecify the full id to disambiguate.\n`,
     )
   })
 
   it("prints every Symbol a glob spells, one after another, where a substring would be ambiguous", async () => {
-    const twice = symbolFor("ts:src/kept2.ts#keptTwice")
-    const { code, stdout } = await explain({ symbols: [KEPT, twice] }, "kept*")
-    const sections = stdout.split("\n---\n\n")
+    const { code, stdout } = await explain({ symbols: [KEPT, TWICE] }, "kept*")
+    const sections = stdout.split(SYMBOL_BREAK)
     expect(code).toBe(EXIT.SUCCESS)
     expect(sections).toHaveLength(2)
     expect(sections[0]).toContain("`kept`")
@@ -120,6 +133,81 @@ describe("aburi explain — what the user reads", () => {
       expect(stderr).toContain("1 file(s)")
       expect(stderr).toContain(says)
       expect(stderr).not.toContain(doesNotSay)
+    },
+  )
+})
+
+describe("aburi explain --max-bytes", () => {
+  const THRICE = symbolFor("ts:src/kept3.ts#keptThrice")
+  const GLOBBED = { symbols: [KEPT, TWICE, THRICE] }
+  const bytes = (text: string) => Buffer.byteLength(text, "utf8")
+
+  /** The pages `aburi explain <argument>` prints uncapped, one per Symbol. */
+  async function pagesOf(document: DocumentShape, argument: string): Promise<string[]> {
+    return (await explain(document, argument)).stdout.split(SYMBOL_BREAK)
+  }
+
+  /** The cap at which `body` under the note `noteAt(cap)` takes exactly `cap` bytes. */
+  function capFitting(body: string, noteAt: (cap: number) => string): number {
+    let cap = bytes(body) + bytes(noteAt(0))
+    while (bytes(body) + bytes(noteAt(cap)) !== cap) cap = bytes(body) + bytes(noteAt(cap))
+    return cap
+  }
+
+  it("keeps a glob's Symbols in order while they fit, under a note saying how many are shown", async () => {
+    const [first = "", second = ""] = await pagesOf(GLOBBED, "kept*")
+    const twoOf = (cap: number) =>
+      `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within ${cap} bytes: narrow the pattern, or raise --max-bytes.\n\n`
+    const body = first + SYMBOL_BREAK + second
+    const cap = capFitting(body, twoOf)
+
+    const fitting = await explain(GLOBBED, "kept*", "--max-bytes", String(cap))
+    const short = await explain(GLOBBED, "kept*", "--max-bytes", String(cap - 1))
+
+    expect(fitting.code).toBe(EXIT.SUCCESS)
+    expect(fitting.stdout).toBe(twoOf(cap) + body)
+    expect(short.stdout).toBe(
+      `> ⚠ **The first of 3 Symbols that match "kept*" is shown**, to keep this answer within ${cap - 1} bytes: narrow the pattern, or raise --max-bytes.\n\n${first}`,
+    )
+  })
+
+  it("keeps the first of a file's Symbols even when it alone is over the cap", async () => {
+    const many = {
+      symbols: [
+        symbolFor("ts:src/many.ts#alpha", "src/many.ts"),
+        symbolFor("ts:src/many.ts#beta", "src/many.ts"),
+      ],
+    }
+    await writeFileAt(workspace.root, "src/many.ts", "export const x = 1\n")
+    const [first = ""] = await pagesOf(many, "src/many.ts")
+
+    const { code, stdout } = await explain(many, "src/many.ts", "--max-bytes", "10")
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(stdout).toBe(
+      `> ⚠ **The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, or raise --max-bytes.\n\n${first}`,
+    )
+  })
+
+  it.each([
+    ["a single Symbol, however large", [KEPT], KEPT.id, "10"],
+    ["a glob's Symbols within the cap", [KEPT, TWICE, THRICE], "kept*", "1000000"],
+  ])("leaves %s as it is", async (_, symbols, argument, cap) => {
+    const uncapped = await explain({ symbols }, argument)
+
+    const capped = await explain({ symbols }, argument, "--max-bytes", cap)
+
+    expect(capped).toEqual(uncapped)
+  })
+
+  it.each(["0", "64kb"])(
+    "refuses %j, which is not a plain byte count, at exit 2",
+    async (value) => {
+      const { code, stdout, stderr } = await explain(GLOBBED, "kept*", "--max-bytes", value)
+
+      expect(code).toBe(EXIT.INPUT_ERROR)
+      expect(stdout).toBe("")
+      expect(stderr).toContain(`--max-bytes must be a positive integer (got "${value}")`)
     },
   )
 })

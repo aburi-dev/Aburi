@@ -111,7 +111,7 @@ during a long session among them. The cache goes with the server's directory.
 | `scan` | — | `aburi scan --output-dir <a directory of its own>` | The run's stdout (the census lines, §5.5 of cli-spec), the id of the scan, and its Components' ids |
 | `workspace` | `scan`? | A `scan`, when no `scan` is named | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | Likewise | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
-| `explain` | `target`, `scan`? | Likewise, then `aburi explain <target> --ir <that scan's IR>` | The run's stdout: the Markdown of the Symbol, of the file's Symbols or of every Symbol a glob `target` matches, or the candidates an ambiguous `target` matches |
+| `explain` | `target`, `scan`?, `maxBytes`? | Likewise, then `aburi explain <target> --ir <that scan's IR> --max-bytes <maxBytes, 65536 unless given>`; a workspace CLI that refuses `--max-bytes` (`unknown option`, exit `2`) is run again without it | The run's stdout: the Markdown of the Symbol, of the file's Symbols or of every Symbol a glob `target` matches, capped as [`cli-spec.md`](./cli-spec.md) §7.3 says, or the candidates an ambiguous `target` matches |
 | `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
 
 - `scan` names a scan an earlier call made, `scan-1` and so on in the order they were made, so
@@ -192,6 +192,7 @@ naming that Symbol alone.
 | MC26 | `scan`, then the server's `cache/` removed, then `scan` twice, under `ABURI_LOG_LEVEL=debug` | The second scan extracts every file, and the third takes every file from the cache the second made again; nothing is reported |
 | MC27 | Two `scan`s where the link to the server's cache cannot be made, under `ABURI_LOG_LEVEL=debug` | Each run keeps a cache in its own directory, so the second extracts every file again; the server reports the first link it could not make on its stderr, once |
 | MC28 | A `scan` that fails before its run starts (the workspace's `@aburi/cli` has a `package.json` that does not parse), then `scan` once that `@aburi/cli` is removed | The server's directory holds nothing but the cache after the first; the second is `scan-1` |
+| MC30 | `explain` of `*` with no `maxBytes`, and with `maxBytes: 300`; `explain` of `*` where the workspace's CLI refuses `--max-bytes` | The run given `--max-bytes 65536`; the stdout of `aburi explain '*' --ir <the scan's IR> --max-bytes 300`, opening with `> ⚠ **The first`; the stdout of the run made again without it, uncapped, after the refused one |
 
 ## 5. Design Decisions
 

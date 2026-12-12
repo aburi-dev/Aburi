@@ -1156,7 +1156,7 @@ Shows details of a single Symbol, of a file's Symbols, or of the Symbols a patte
 
 ```
 aburi explain <id-or-pattern> [--output <path>] [--ir <path>] [--no-rescan] [--debug-resolution]
-              [--concurrency <n>] [--no-cache] [--config <path>]
+              [--concurrency <n>] [--no-cache] [--max-bytes <n>] [--config <path>]
 ```
 
 ### 7.2 Arguments
@@ -1200,7 +1200,9 @@ than a name, and is looked up as any other path.
   `*.create` hits `OrderService.create`, not `UserRepo.createdAt`
 - Every Symbol it matches is printed, in the document's order (by id), each as a single match
   would be, separated by a `---` line, at exit 0. A glob is asked for every match, so several are an
-  answer, not an ambiguity to resolve
+  answer, not an ambiguity to resolve. `*` alone matches every Symbol, so the answer is as long as
+  the workspace is wide unless `--max-bytes` (§7.3) caps it, as the MCP server's `explain` does by
+  default ([`mcp-server.md`](./mcp-server.md))
 - None is the diffuse miss of §7.6, exit 1
 - Only the qualified name is matched. An argument that is a full id or a path is read as one first
   (§7.2), so a `*` there globs nothing
@@ -1214,6 +1216,7 @@ than a name, and is looked up as any other path.
 | `--no-rescan` | Exit `2` when the lookup above finds no IR, instead of scanning. Staleness is not examined: an IR that is found is read whatever its age. An `aburi scan --format md` removes the IR an earlier run left in its output directory (§5.3), so a scan that wrote only pages leaves none to be read in its place |
 | `--concurrency <n>` | How many parser workers the scan of §7.4 step 1 extracts its files on (§14.2), with `aburi scan`'s default. No effect when an IR is read, though anything but a positive integer is exit 2 there too |
 | `--no-cache` | The scan of §7.4 step 1 neither reads nor writes the extraction cache in the output directory the lookup above names (§14.3). No effect when an IR is read |
+| `--max-bytes <n>` | Cap the Markdown of a file's or a glob's Symbols at `n` UTF-8 bytes. Their pages are kept in the document's order while they fit, under a first line saying how many are shown and how to see the rest: `> ⚠ **The first 2 of 40 Symbols that match "*Service*" are shown**, to keep this answer within 4096 bytes: narrow the pattern, or raise --max-bytes.`, or for a file `… Symbols in "src/big.ts" are shown**, … explain the others by id, or raise --max-bytes.`. The first page is kept whatever its size, and the line then says `and it alone is over <n> bytes`. An answer within the cap, and a single Symbol's however large, are printed as they are. Anything but a positive integer is exit 2 |
 | `--config <path>` | The config file the rescan reads, and where `config.output.dir` comes from for the lookup above (§13) |
 | `--debug-resolution` | Append a `## Call resolution` table: one row per call site with the resolved callee, or the [`call-resolution.md`](./call-resolution.md) §8.1 bucket that explains the `null`, plus the competing candidates for `ambiguous`. Those buckets are per-run diagnostics that the IR deliberately does not persist, so the flag **always rescans** and is rejected (exit 2) alongside `--no-rescan` or `--ir`. It is a reporting flag, not a tuning knob — no IR or diff content changes |
 
@@ -1873,7 +1876,9 @@ Commands:
   init [options]                     Generate aburi.json from autodetect
   scan [options]                     Generate IR from the current workspace
   diff [options] [refspec]           Compute the semantic diff between two IRs
-  explain [options] <id-or-pattern>  Show a single Symbol's details
+  explain [options] <id-or-pattern>  Show details of a single Symbol, of a
+                                     file's Symbols, or of the Symbols a pattern
+                                     matches
   vocab [options]                    List the extension vocabulary and owners
   help [command]                     display help for command
 ```
@@ -1998,7 +2003,8 @@ a command's option, not a global one (§3).
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
-| CL102 | `aburi explain` over a document holding `InvoiceService.createInvoice`, `InvoiceService.voidInvoice`, `OrderService.create`, `OrderServiceFactory.create`, `UserRepo.create` and `UserRepo.createdAt`, of `*Service.create*`, `*.create`, `UserRepo.create???`, `OrderService*.create` and `*Invoice`; of `Repo.*` and `UserRepo.create????`; `kept*` beside `kept` and `keptTwice` | Exit 0 with the first two, the three ending in `.create`, `UserRepo.createdAt`, the two `OrderService` ones, and the two `InvoiceService` ones; `No matches`, exit 1, with the count of files the document lost; both Symbols on stdout, separated by `---`, where `kept` alone is ambiguous (§7.2.2) |
+| CL102 | `aburi explain` over a document holding `InvoiceService.createInvoice`, `InvoiceService.voidInvoice`, `ZebraService.create` (in `src/legacy.ts`, so its id sorts between theirs), `OrderService.create`, the static `OrderService::create`, `OrderServiceFactory.create`, `UserRepo.create` and `UserRepo.createdAt`, of `*Service.create*`, `*.create`, `UserRepo.create???`, `OrderService*.create` and `*Invoice`; of `Repo.*`, `UserRepo.create????` and `*service.create*`; of `?Scaled` over `𝑓Scaled`; `kept*` beside `kept` and `keptTwice`, printed and under `--output`; `ts:src/what?.ts#handle` over a document holding it, and `src/what?.ts` and `ts:src/what?.ts#gone` over one that skipped that file | Exit 0 with `InvoiceService.createInvoice`, `ZebraService.create` and `OrderService.create` in that order, the four ending in `.create` but not `OrderService::create`, `UserRepo.createdAt`, the two `OrderService*.create` ones but not the static one, and the two `InvoiceService` ones; `No matches`, exit 1, with the count of files the document lost; `𝑓Scaled`; both Symbols, separated by `---`, where `kept` alone is ambiguous, on stdout or in the file with `→ <path>` on stdout (§7.2.2); the Symbol, and `unknown` at exit 3 named by the path and by the id, since an id or a path is read as one before any glob (§7.2) |
+| CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
 
 ## 18. Design Decisions
 

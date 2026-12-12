@@ -13,6 +13,9 @@ const KEPT = symbolFor("ts:src/kept.ts#kept")
 const ROUTE_LOST: SkippedFile = { path: "src/route.ts", reason: "parse-failed" }
 const LOST_ROUTE: DocumentShape = { symbols: [KEPT], skipped: [ROUTE_LOST] }
 const NAMED_LOSS = { kind: "named-losses", files: [ROUTE_LOST] }
+const WHAT = symbolFor("ts:src/what?.ts#handle")
+const WHAT_LOST: SkippedFile = { path: "src/what?.ts", reason: "parse-failed" }
+const LOST_WHAT: DocumentShape = { symbols: [KEPT], skipped: [WHAT_LOST] }
 const COMPOSED = "src/café.ts"
 const DECOMPOSED = "src/café.ts"
 
@@ -88,6 +91,22 @@ describe("runExplain — an argument holding `#` is looked up as a Symbol id", (
           skipped: { path: "src/od#d.ts", reason: "unroutable" },
           namedBy: "path",
         },
+      },
+    ],
+    [
+      "answers a Symbol whose file name holds a glob character, by its id",
+      {
+        document: { symbols: [WHAT] },
+        argument: "ts:src/what?.ts#handle",
+        answer: { kind: "single", exitCode: EXIT.SUCCESS, symbol: WHAT },
+      },
+    ],
+    [
+      "answers unknown for an id naming a skipped file whose name holds a glob character",
+      {
+        document: LOST_WHAT,
+        argument: "ts:src/what?.ts#gone",
+        answer: { kind: "unknown", exitCode: EXIT.GATE, skipped: WHAT_LOST, namedBy: "id" },
       },
     ],
     [
@@ -175,6 +194,14 @@ describe("runExplain — an argument holding `/` is looked up as a file", () => 
         argument: DECOMPOSED,
         onDisk: [DECOMPOSED],
         answer: { kind: "file", symbols: [symbolFor(`ts:${COMPOSED}#read`)] },
+      },
+    ],
+    [
+      "answers unknown for a skipped file whose name holds a glob character",
+      {
+        document: LOST_WHAT,
+        argument: "src/what?.ts",
+        answer: { kind: "unknown", exitCode: EXIT.GATE, skipped: WHAT_LOST, namedBy: "path" },
       },
     ],
     [
@@ -299,7 +326,11 @@ describe("runExplain — an argument holding `*` or `?` is a glob over whole Sym
   const SERVICES = [
     symbolFor("ts:src/invoice.ts#InvoiceService.createInvoice"),
     symbolFor("ts:src/invoice.ts#InvoiceService.voidInvoice"),
+    // Its id sorts between the others' and its name after them: the order is the document's.
+    symbolFor("ts:src/legacy.ts#ZebraService.create"),
     symbolFor("ts:src/order.ts#OrderService.create"),
+    // A `.` in a glob is itself, never any character.
+    symbolFor("ts:src/order.ts#OrderService::create"),
     symbolFor("ts:src/order.ts#OrderServiceFactory.create"),
     symbolFor("ts:src/user.ts#UserRepo.create"),
     symbolFor("ts:src/user.ts#UserRepo.createdAt"),
@@ -309,12 +340,17 @@ describe("runExplain — an argument holding `*` or `?` is a glob over whole Sym
     [
       "every Symbol it spells, in the document's order",
       "*Service.create*",
-      ["InvoiceService.createInvoice", "OrderService.create"],
+      ["InvoiceService.createInvoice", "ZebraService.create", "OrderService.create"],
     ],
     [
       "only names that end where it does",
       "*.create",
-      ["OrderService.create", "OrderServiceFactory.create", "UserRepo.create"],
+      [
+        "ZebraService.create",
+        "OrderService.create",
+        "OrderServiceFactory.create",
+        "UserRepo.create",
+      ],
     ],
     ["one character for each `?`", "UserRepo.create???", ["UserRepo.createdAt"]],
     [
@@ -335,6 +371,22 @@ describe("runExplain — an argument holding `*` or `?` is a glob over whole Sym
     )
   })
 
+  it("says how many Symbols --max-bytes left out after those it shows", async () => {
+    await writeScannedWorkspace(workspace.root, { symbols: SERVICES })
+
+    const outcome = await runExplain({
+      cwd: workspace.root,
+      argument: "*Service.create*",
+      noRescan: true,
+      maxBytes: 1,
+    })
+
+    expect(outcome).toMatchObject({ kind: "glob", leftOut: 2, exitCode: EXIT.SUCCESS })
+    expect("symbols" in outcome ? outcome.symbols.map((symbol) => symbol.name) : []).toEqual([
+      "InvoiceService.createInvoice",
+    ])
+  })
+
   it("takes one character outside the Basic Multilingual Plane for one `?`", async () => {
     const scaled = symbolFor("ts:src/math.ts#𝑓Scaled")
     expect(
@@ -345,6 +397,7 @@ describe("runExplain — an argument holding `*` or `?` is a glob over whole Sym
   it.each([
     ["a name that does not open with its text", "Repo.*"],
     ["one character too few for its `?`s", "UserRepo.create????"],
+    ["a name that differs from it in case alone", "*service.create*"],
   ])("answers no match for %s: %s", async (_, argument) => {
     expect(
       await lookUp({
