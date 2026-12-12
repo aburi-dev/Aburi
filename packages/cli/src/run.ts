@@ -38,6 +38,7 @@ import {
 } from "./terminal"
 import { describeWorkspaceDetection, UNNAMEABLE_BECAUSE } from "./unresolved-report"
 import { VOCAB_DISCOVERED_FILENAME } from "./vocab-discovered"
+import { workingDirectory } from "./working-directory"
 
 export interface RunCliOptions {
   argv: readonly string[]
@@ -51,11 +52,13 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
   const stdout = options.stdout ?? process.stdout
   const stderr = options.stderr ?? process.stderr
   const env = readEnv(options.env ?? process.env)
-  const cwd = options.cwd ?? process.cwd()
+  const startedIn = options.cwd ?? process.cwd()
+  // Settled by the preAction hook below, before any command reads it.
+  let cwd = startedIn
 
   const { version } = await readGeneratorInfo()
   const program = new Command()
-  const globals = () => program.opts<{ logLevel?: LogLevel; ci?: boolean }>()
+  const globals = () => program.opts<{ cwd?: string; logLevel?: LogLevel; ci?: boolean }>()
   const ciMode = (): boolean => env.ci || globals().ci === true
   // From argv, not Commander: an argument error before `--no-color` ends the parse before it is set.
   const colorOption = !optionsBeforeOperands(options.argv).includes("--no-color")
@@ -71,6 +74,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .name("aburi")
     .description("Render meaningful code structure as IR for review")
     .version(version, "-v, --version")
+    .option(
+      "--cwd <path>",
+      "run as if started in this directory: the config is looked for from there, and relative paths and git are read there",
+      parsePath,
+    )
     .option(
       "--log-level <level>",
       "the run's log on stderr: debug | info | warn | error (default: ABURI_LOG_LEVEL, or warn); info adds the files scan removes, debug each file extracted and why diff left a Symbol unpaired, and error shows none of it",
@@ -95,6 +103,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     })
     // Commander copies help settings into a subcommand when `.command()` creates it.
     .configureHelp({ showGlobalOptions: true })
+    .hook("preAction", async () => {
+      const requested = globals().cwd
+      if (requested !== undefined) cwd = await workingDirectory(startedIn, requested)
+    })
 
   const warn = (message: string): void => {
     terminal.say(message, "warning")
