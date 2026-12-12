@@ -45,6 +45,19 @@ describe("a call's arguments", () => {
       4,
       ["/a", "/b", "c", "1"],
     ],
+    ["a tagged template, as its tag is handed the text", "sql`select 1`", 1, ["select 1"]],
+    [
+      "a tagged template with substitutions, as the strings and then each value",
+      `sql\`delete from person where id = \${id} and kind = \${"guest"}\``,
+      3,
+      [null, null, "guest"],
+    ],
+    [
+      "a substitution's value past a comment",
+      `sql\`select \${/* the column */ name}\``,
+      2,
+      [null, null],
+    ],
   ])("reads %s", async (_label, body, argumentCount, literalArgs) => {
     expect(await callsIn(body)).toMatchObject([{ argumentCount, literalArgs }])
   })
@@ -73,6 +86,11 @@ describe("a call's template and object arguments", () => {
       "an escape in a template, as the character it names",
       `get(\`a${BACKSLASH}t\${b}\`)`,
       [["a\t", ""]],
+    ],
+    [
+      "a tagged template's strings, ahead of its substitutions",
+      `sql\`delete from person where id = \${id}\``,
+      [["delete from person where id = ", ""], null],
     ],
   ])("reads %s", async (_label, body, templateArgs) => {
     expect(await callsIn(body)).toMatchObject([{ templateArgs }])

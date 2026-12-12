@@ -1,4 +1,5 @@
 import { drizzleEffectsPlugin } from "@aburi/effects-drizzle"
+import { kyselyEffectsPlugin } from "@aburi/effects-kysely"
 import { prismaEffectsPlugin } from "@aburi/effects-prisma"
 import { typeormEffectsPlugin } from "@aburi/effects-typeorm"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
@@ -110,4 +111,55 @@ describe("scan — a service that reaches Prisma, Drizzle and TypeORM", () => {
       ["this.mongoManager.delete", "effects-typeorm", "high"],
     ])
   })
+})
+
+describe("scan — a file that copies rows from Drizzle into Kysely", () => {
+  beforeEach(async () => {
+    await workspace.writeSource(
+      "src/copy.ts",
+      [
+        `import { drizzle } from "drizzle-orm/node-postgres"`,
+        `import { integer, pgTable } from "drizzle-orm/pg-core"`,
+        `import { Kysely } from "kysely"`,
+        ``,
+        `const users = pgTable("users", { id: integer("id") })`,
+        `const orm = drizzle(process.env.DATABASE_URL ?? "")`,
+        `const db = new Kysely<Database>({ dialect })`,
+        ``,
+        `export async function copyUsers() {`,
+        `  await orm.transaction(async (tx) => {`,
+        `    const rows = await tx.select().from(users)`,
+        `    await db.transaction().execute(async (trx) => {`,
+        `      await trx.insertInto("users").values(rows).execute()`,
+        `    })`,
+        `  })`,
+        `}`,
+        ``,
+      ].join("\n"),
+    )
+  })
+
+  it.each([
+    ["Drizzle", [drizzleEffectsPlugin, kyselyEffectsPlugin]],
+    ["Kysely", [kyselyEffectsPlugin, drizzleEffectsPlugin]],
+  ])(
+    "gives each transaction to its own library, with %s's plugin asked first",
+    async (_, effects) => {
+      const result = await scanWith(workspace.root, { languages: [langTypescriptPlugin], effects })
+
+      expect(
+        symbolNamed(result, "copyUsers").effects.map((e) => [
+          e.id,
+          e.target,
+          e.plugin,
+          e.confidence,
+        ]),
+      ).toEqual([
+        ["db.transaction", "orm.transaction", "effects-drizzle", "high"],
+        ["db.read", "tx.select", "effects-drizzle", "high"],
+        ["db.transaction", "db.transaction", "effects-kysely", "high"],
+        ["db.write", "trx.insertInto", "effects-kysely", "high"],
+      ])
+    },
+  )
 })

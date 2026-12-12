@@ -17,6 +17,7 @@ const BUNDLED_EFFECTS = [
   "effects-bullmq",
   "effects-drizzle",
   "effects-fetch",
+  "effects-kysely",
   "effects-mongoose",
   "effects-nest",
   "effects-otel",

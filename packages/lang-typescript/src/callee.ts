@@ -115,9 +115,7 @@ export function readCall(node: Node): CallCandidate | null {
   const { callee, argsNode } = parts
   const shape = describeCallee(callee)
   if (shape === null) return null
-  const args = (argsNode?.namedChildren ?? []).filter(
-    (arg): arg is Node => arg !== null && arg.type !== "comment",
-  )
+  const args = writtenArguments(argsNode)
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
   const called = withoutNonNullAssertion(callee) ?? callee
   const receiverType = receiverTypeOf(called)
@@ -314,6 +312,21 @@ function literalOf(node: Node): string | null {
 
 function stringValueOf(node: Node): string | null {
   return node.type === "string" || node.type === "template_string" ? readStaticString(node) : null
+}
+
+/** A tagged template hands its tag the template's strings, then each substitution's value. */
+function writtenArguments(argsNode: Node | null): Node[] {
+  if (argsNode?.type !== "template_string") {
+    return (argsNode?.namedChildren ?? []).filter(
+      (arg): arg is Node => arg !== null && arg.type !== "comment",
+    )
+  }
+  const values = argsNode.namedChildren.flatMap((child) => {
+    if (child?.type !== "template_substitution") return []
+    const value = child.namedChildren.find((each) => each !== null && each.type !== "comment")
+    return value === undefined || value === null ? [] : [value]
+  })
+  return [argsNode, ...values]
 }
 
 function argumentReadings(

@@ -90,6 +90,10 @@ describe("aburi scan — a project that calls into every shipped effects plugin"
       "InventoryService.lowStock: db.read `query.getMany` (L25) [effects-typeorm] high effects-plugin:typeorm:read",
       "InventoryService.reserve: db.transaction `this.dataSource.transaction` (L18) [effects-typeorm] high effects-plugin:typeorm:tx",
       "InventoryService.reserve: db.write `manager.decrement` (L19) [effects-typeorm] high effects-plugin:typeorm:write",
+      "LoyaltyLedger.award: db.transaction `loyalty.transaction` (L10) [effects-kysely] high effects-plugin:kysely:tx",
+      "LoyaltyLedger.award: db.write `trx.insertInto` (L11) [effects-kysely] high effects-plugin:kysely:write:points",
+      "LoyaltyLedger.balance: db.read `loyalty.selectFrom` (L6) [effects-kysely] high effects-plugin:kysely:read:points",
+      "LoyaltyLedger.expire: db.write `sql` (L16) [effects-kysely] high effects-plugin:kysely:write:*",
       "OrderWebhook.notify: network.http `fetch` (L7) [effects-fetch] high effects-plugin:fetch:POST:https://hooks.example.com/orders/*",
       "OrderWebhook.reachable: network.http `request` (L14) [effects-fetch] high effects-plugin:fetch:HEAD:https://hooks.example.com/health",
       "ReceiptMailer.send: queue.publish `this.receipts.add` (L10) [effects-bullmq] high effects-plugin:bullmq:publish:*:receipt",
@@ -155,6 +159,11 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "this.items.exists({ where: { sku } })",
     )
     await rewrite(
+      "src/loyalty/loyalty.ledger.ts",
+      'trx.insertInto("points").values({ order_id: orderId, amount, created_at: new Date() })',
+      'trx.updateTable("points").set({ amount }).where("order_id", "=", orderId)',
+    )
+    await rewrite(
       "src/reviews/reviews.service.ts",
       "this.reviews.deleteMany({ orderId })",
       "this.reviews.updateMany({ orderId }, { stars: 0 })",
@@ -212,6 +221,10 @@ describe("aburi diff — one edited call per effects plugin", () => {
       "InventoryService.available": [
         "- db.read this.items.findOneBy  base L14 [effects-typeorm]",
         "+ db.read this.items.exists  L14 [effects-typeorm]",
+      ],
+      "LoyaltyLedger.award": [
+        "- db.write trx.insertInto  base L11 [effects-kysely]",
+        "+ db.write trx.updateTable  L11 [effects-kysely]",
       ],
       "OrderWebhook.reachable": [
         "- network.http request  base L14 [effects-fetch]",
