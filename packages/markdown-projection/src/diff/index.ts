@@ -116,6 +116,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     "",
     `**Summary**: ${summaryLine(diff, every.test.length, every.generated.length)}`,
     "",
+    ...matchingNote(diff),
     ...filterNote(options.statuses, diff.symbols.length - listed.length, {
       tests: fromTests.leftOut,
       generated: fromGenerated.leftOut,
@@ -319,6 +320,15 @@ function listedChanges(
   }
   const kept = new Set(statuses)
   return symbols.filter((change) => kept.has(change.status))
+}
+
+function matchingNote(diff: DiffResult): string[] {
+  const threshold = diff.matching?.nameSignatureThreshold
+  if (threshold === undefined) return []
+  return [
+    `> ℹ **Renames were paired at a name-and-signature threshold of ${threshold}**, set by \`diff.nameSignatureThreshold\` in place of the automatic one.`,
+    "",
+  ]
 }
 
 function filterNote(

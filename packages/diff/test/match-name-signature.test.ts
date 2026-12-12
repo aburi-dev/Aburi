@@ -1,11 +1,15 @@
-import { fp, makeSymbol, sig } from "@aburi/test-support"
+import { errorFrom, fp, makeSymbol, sig } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { matchStageNameSignature } from "../src"
-import { changesBetween, method, stagePairNames } from "./helpers"
+import { DiffError, matchStageNameSignature } from "../src"
+import { changesBetween, diffSymbols, fn, method, stagePairNames } from "./helpers"
 
-function stage4(base: readonly IRSymbol[], head: readonly IRSymbol[]): string[] {
-  return stagePairNames(matchStageNameSignature(base, head, { paired: [] }).matched)
+function stage4(
+  base: readonly IRSymbol[],
+  head: readonly IRSymbol[],
+  threshold: number | null = null,
+): string[] {
+  return stagePairNames(matchStageNameSignature(base, head, { paired: [], threshold }).matched)
 }
 
 const withInput = (type: string, throws: string[] = []) =>
@@ -288,5 +292,95 @@ describe("stage 4 reads only the bases that share a member token with the head",
     ]
     const head = members.map((m, i) => method(`src/new/m${i}.ts`, `Store.${m}`, `b${i}`))
     expect(stage4(base, head).sort()).toEqual(members.map((m) => `Store.${m} -> Store.${m}`).sort())
+  })
+})
+
+describe("a configured threshold replaces the one the head's member name chooses", () => {
+  const plural = [
+    method("src/a.ts", "UserRepo.getUser", "a"),
+    method("src/b.ts", "UserRepo.getUsers", "b"),
+  ] as const
+  const recordRename = [
+    method("src/a.ts", "AccountService.createUserAccount", "a", {
+      signature: withInputs(CREATE_INPUTS),
+    }),
+    method("src/b.ts", "AccountService.createUserAccountRecord", "b", {
+      signature: withInputs(["string", "number", "Date", "Options"]),
+    }),
+  ] as const
+  const oneTokenRetyped = [
+    method("src/a.ts", "UserRepo.get", "a"),
+    method("src/b.ts", "UserRepo.get", "b", { signature: withInput("number") }),
+  ] as const
+
+  it.each([
+    ["a two-token member that turned plural, scoring 2/3, at 0.66", plural, 0.66, true],
+    ["the same pair at 0.67", plural, 0.67, false],
+    ["a three-token member scoring exactly 0.85, at 0.85", recordRename, 0.85, true],
+    ["the same pair at 0.86", recordRename, 0.86, false],
+    ["a one-token member whose input changed type, at 0.9", oneTokenRetyped, 0.9, true],
+    [
+      "the same pair, which the automatic threshold of 1 refuses, with none",
+      oneTokenRetyped,
+      null,
+      false,
+    ],
+  ])("decides %s", (_, [base, head], threshold, pairs) => {
+    expect(stage4([base], [head], threshold)).toEqual(pairs ? [`${base.name} -> ${head.name}`] : [])
+  })
+
+  it.each([
+    [0.5, ["UserRepo.save -> UserRepo.delete"]],
+    [0.51, []],
+  ])(
+    "at %d pairs two members sharing no token when nothing else reaches the head, however wide the bucket",
+    (threshold, expected) => {
+      const otherSignature = { signature: withInput("number") }
+      const bases = [
+        ...Array.from({ length: 8 }, (_, i) =>
+          method(`src/f${i}.ts`, `UserRepo.zeta${i}Alpha`, `f${i}`, otherSignature),
+        ),
+        method("src/a.ts", "UserRepo.save", "a"),
+      ]
+      expect(stage4(bases, [method("src/b.ts", "UserRepo.delete", "b")], threshold)).toEqual(
+        expected,
+      )
+    },
+  )
+
+  it.each([
+    [
+      "a Symbol without a signature",
+      makeSymbol({ id: "ts:src/a.ts#OrderService", name: "OrderService", kind: "class" }),
+      makeSymbol({ id: "ts:src/b.ts#OrderService", name: "OrderService", kind: "class" }),
+    ],
+    ["a name that says one word", fn("src/a.ts", "main", "a"), fn("src/b.ts", "main", "b")],
+  ])("still skips %s, at a threshold of 0", (_, base, head) => {
+    expect(stage4([base], [head], 0)).toEqual([])
+  })
+
+  it.each([0.855, -0.01, 1.01, Number.NaN])(
+    "refuses a threshold of %d rather than rounding it",
+    async (nameSignatureThreshold) => {
+      const [base, head] = plural
+      expect(
+        await errorFrom(DiffError, () => diffSymbols([base], [head], { nameSignatureThreshold })),
+      ).toMatchObject({
+        code: "invalid-name-signature-threshold",
+        value: String(nameSignatureThreshold),
+        message: `nameSignatureThreshold must be a number from 0 to 1 in hundredths, at most two decimal places; got ${String(nameSignatureThreshold)}.`,
+      })
+    },
+  )
+
+  it("records the threshold in the diff it paired under, and nothing when none was configured", () => {
+    const [base, head] = plural
+    expect(diffSymbols([base], [head], { nameSignatureThreshold: 0.66 }).matching).toEqual({
+      nameSignatureThreshold: 0.66,
+    })
+    expect(diffSymbols([base], [head], { nameSignatureThreshold: null })).not.toHaveProperty(
+      "matching",
+    )
+    expect(diffSymbols([base], [head])).not.toHaveProperty("matching")
   })
 })

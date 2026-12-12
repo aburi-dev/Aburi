@@ -14,7 +14,7 @@ import {
   extractionCacheDir,
   resolveOutputDir,
 } from "../artifact-paths"
-import { configuredOutputDir, type PinnedConfig, pinConfig } from "../config-load"
+import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, unplacedErrorCode } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
@@ -61,6 +61,7 @@ export function classifyDiffError(error: DiffError): CliError {
   switch (error.code) {
     case "schema-mismatch":
     case "invalid-line-fuzz":
+    case "invalid-name-signature-threshold":
     case "ir-shape-invalid":
     case "ir-identity-collision":
       return new CliError(error.message, "config-error", { cause: error })
@@ -137,10 +138,11 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   if (options.sourceUrl !== undefined && inputs.kind !== "refs") {
     refuseCommitWithoutRefs(options.sourceUrl)
   }
+  const { config } = await loadPinnedConfig(await pinConfigOnce())
   const outputDir = resolveOutputDir(
     cwd,
     options.outputDir,
-    options.outputDir === undefined ? await configuredOutputDir(await pinConfigOnce()) : undefined,
+    options.outputDir === undefined ? config.output?.dir : undefined,
   )
   await createOutputDir("diff", outputDir, cwd)
   await removeEarlierReport(outputDir)
@@ -168,6 +170,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       head: irRef(compared.headRef, compared.headIR),
       generator,
       ...(compared.gitRenames === null ? {} : { gitRenames: compared.gitRenames }),
+      nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
       // The matcher writes only debug lines, and tracing them walks what it left unpaired, so a run
       // at any other level is spared the walk.
       ...(options.logLevel === "debug"
@@ -332,7 +335,7 @@ async function writeReport(
     const bytes = Buffer.byteLength(markdown, "utf8")
     if (bytes > options.maxBytes) {
       warn(
-        `⚠ ${DIFF_MD_FILENAME} is ${bytes} bytes, over the ${options.maxBytes} requested: every section was dropped and ${projection.statuses === undefined ? "the title and summary" : "the title, the summary and the filter's note"} alone exceed it. Raise --max-bytes.`,
+        `⚠ ${DIFF_MD_FILENAME} is ${bytes} bytes, over the ${options.maxBytes} requested: every section was dropped and ${headingParts(diff, projection)} alone exceed it. Raise --max-bytes.`,
       )
     }
   }
@@ -342,6 +345,16 @@ async function writeReport(
   )
   written.diffMdPath = diffMdPath
   return written
+}
+
+function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "statuses">): string {
+  const parts = [
+    "the title",
+    "the summary",
+    ...(diff.matching === undefined ? [] : ["the threshold's note"]),
+    ...(projection.statuses === undefined ? [] : ["the filter's note"]),
+  ]
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }
 
 function irRef(refName: string, ir: IR): IRRef {

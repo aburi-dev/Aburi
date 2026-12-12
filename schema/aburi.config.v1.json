@@ -98,6 +98,20 @@
         }
       }
     },
+    "diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How aburi diff pairs a base Symbol with a head Symbol.",
+      "properties": {
+        "nameSignatureThreshold": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null,
+          "description": "The score a pair must reach in the diff's name-and-signature stage, the last stage that pairs a renamed or moved Symbol, in place of the automatic threshold (1 for a one-token member name, 0.95 for two tokens, 0.85 otherwise). In hundredths: at most two decimal places. Lower pairs more renames and risks pairing unrelated Symbols; at 0.5 or below the stage compares every pair of Symbols of a kind, since no shared word is needed to reach it. null, the default, keeps the automatic threshold. diff.json records a value set here as matching.nameSignatureThreshold."
+        }
+      }
+    },
     "strict": {
       "type": "boolean",
       "default": true,

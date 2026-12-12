@@ -66,6 +66,12 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
     },
   )
 
+  it("with the name-signature threshold it paired under", () => {
+    const diff = diffSymbols([kept], [kept], { nameSignatureThreshold: 0.7 })
+    expect(diff.matching).toEqual({ nameSignatureThreshold: 0.7 })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
   it("with no Slice Node, and so an empty slices[]", () => {
     const diff = diffSymbols([kept], [kept])
     expect(diff.slices).toEqual([])
