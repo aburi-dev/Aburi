@@ -1,7 +1,7 @@
 {
   "name": "@aburi/cli",
   "version": "0.10.0",
-  "description": "Aburi CLI: `aburi init | scan | diff | explain | vocab`. Wires @aburi/config + @aburi/core + @aburi/diff + @aburi/markdown-projection into those commands, with commander-driven subcommands, git-worktree-backed ref diff, stable exit codes (0/1/2/3), and a --fail-on gate parser for CI enforcement.",
+  "description": "Aburi CLI: `aburi init | scan | watch | diff | explain | vocab`. Wires @aburi/config + @aburi/core + @aburi/diff + @aburi/markdown-projection into those commands, with commander-driven subcommands, git-worktree-backed ref diff, stable exit codes (0/1/2/3), and a --fail-on gate parser for CI enforcement.",
   "license": "Apache-2.0",
   "author": "kage1020",
   "homepage": "https://github.com/aburi-dev/Aburi/tree/main/packages/cli#readme",
@@ -53,6 +53,7 @@
     "@aburi/markdown-projection": "workspace:*",
     "@aburi/plugin-registry": "workspace:*",
     "@aburi/types": "workspace:*",
+    "chokidar": "^6.0.1",
     "commander": "^15.1.0",
     "import-meta-resolve": "^4.2.0"
   },

@@ -4,7 +4,7 @@ The `aburi` command-line entry — wires
 [`@aburi/config`](../config) +
 [`@aburi/core`](../core) +
 [`@aburi/diff`](../diff) +
-[`@aburi/markdown-projection`](../markdown-projection) into the five subcommands
+[`@aburi/markdown-projection`](../markdown-projection) into the six subcommands
 defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 ## Subcommands
@@ -26,6 +26,12 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   threads extracting the files: one fewer than the processors by default, fewer for
   a small workspace or little free memory, `1` for none; the output is the same at
   any value). A config that loads no language plugin exits 2.
+- **`aburi watch`** — `aburi scan`, then again each time a file the scan reads changes (a
+  batch closes 200 ms after its first change; the scans' own outputs, `ignore`, the drop
+  patterns and `.gitignore` start none), naming the change on stderr. A failed scan is said and
+  the watch goes on. `--diff` writes the changes since the scan before as `diff.md` /
+  `diff.json` and prints their glyph line. Runs until a signal; plugins load once, and a change
+  to their code ends it with exit 1.
 - **`aburi diff`** — two dispatch paths:
   - `<base>..<head>` — `git rev-parse --verify` on both refs, shallow-repo
     guard, `git worktree add --detach` to materialise base, scan both sides,

@@ -27,6 +27,8 @@ describe("an option that takes one value, given twice", () => {
       repeated("--config", "a.json", "b.json"),
     ],
     [["scan", "--concurrency", "2", "--concurrency", "0"], repeated("--concurrency", "2", "0")],
+    [["watch", "--output-dir", "a", "--output-dir", "b"], repeated("--output-dir", "a", "b")],
+    [["watch", "--format", "json", "--format", "md"], repeated("--format", "json", "md")],
     [
       ["diff", "main..HEAD", "--concurrency", "2", "--concurrency", "3"],
       repeated("--concurrency", "2", "3"),

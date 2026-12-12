@@ -32,7 +32,7 @@ statuses, and Slice View, which
 clusters changed symbols along the call graph so a feature cutting through
 controller, service, and repository reads as one section.
 
-**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, and per-symbol explain views. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each.
+**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, and per-symbol explain views. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each. `aburi watch` keeps all of it current while you edit, rescanning on each change and taking the files that did not change from the extraction cache.
 
 **Terminal.** Coloured warnings and errors and a progress line on an interactive terminal,
 honouring `NO_COLOR`, `FORCE_COLOR` and CI, with stdout left plain for pipes.

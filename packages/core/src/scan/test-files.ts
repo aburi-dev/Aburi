@@ -1,7 +1,6 @@
-import { posix } from "node:path"
 import type { Config, Symbol as IRSymbol } from "@aburi/types"
 import picomatch from "picomatch"
-import { toNfc } from "../codepoints"
+import { asTheWalkReads, isNegated } from "./workspace-filter"
 
 export const DEFAULT_TEST_FILES: readonly string[] = [
   "**/*.test.*",
@@ -57,8 +56,7 @@ function testFileMatcher(patterns: readonly string[]): ((file: string) => boolea
   const included: string[] = []
   const excluded: string[] = []
   for (const pattern of patterns) {
-    const negated = pattern.startsWith("!") && !pattern.startsWith("!(")
-    if (negated) excluded.push(asTheWalkReads(pattern.slice(1)))
+    if (isNegated(pattern)) excluded.push(asTheWalkReads(pattern.slice(1)))
     else included.push(asTheWalkReads(pattern))
   }
   if (included.length === 0) return null
@@ -67,9 +65,4 @@ function testFileMatcher(patterns: readonly string[]): ((file: string) => boolea
   if (excluded.length === 0) return isIncluded
   const isExcluded = picomatch(excluded, options)
   return (file) => isIncluded(file) && !isExcluded(file)
-}
-
-/** The walk reads an `ignore` entry that does not end in `*` as a directory too; the IR spells every path in NFC. */
-function asTheWalkReads(pattern: string): string {
-  return posix.normalize(toNfc(pattern.endsWith("*") ? pattern : `${pattern}/**`))
 }
