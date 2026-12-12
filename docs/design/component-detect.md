@@ -532,6 +532,7 @@ Implementation guidance:
 | CD64 | `[tool.hatch.envs.default]` with `workspace.members = ["libs/*", { path = "tools/cli", features = ["dev"] }]` in `pyproject.toml` and `[envs.docs.workspace]` with `members = ["docs"]` in `hatch.toml`; two Poetry projects, a third `pyproject.toml` without `[tool.poetry]` and one under `.venv`; a single Poetry project | `hatch` members `libs/a`, `tools/cli` and `docs`; `poetry` members the two projects alone; no `poetry` workspace for the last |
 | CD65 | A root `pyproject.toml` that is not TOML that parses; one whose `tool.uv.workspace.members` is a string; one whose `tool.uv.workspace` is not a table | Detection ends with `workspace-detector-failed`, the reason naming the file and, for the last two, the key |
 | CD66 | A Component of three `.py` files; of four `.py` and two `.ts`; of two `.ts` and two `.py`; of no file in §4.4's table | `languages` is `["py"]`, `["py"]`, `["py"]` and `["ts"]` (§4.4) |
+| CD67 | `@aburi/lang-python` over uv members depending on `FastAPI[all]>=0.110` and, optionally, on `Django ; python_version >= '3.11'`; on `flask` in a Poetry group; on neither | `frameworks` `["django", "fastapi"]`, `["flask"]`, and none (§4.5) |
 
 ## 11. Design decisions
 

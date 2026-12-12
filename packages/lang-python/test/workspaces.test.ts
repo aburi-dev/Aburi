@@ -68,6 +68,36 @@ describe("a hatch workspace", () => {
   })
 })
 
+describe("a member's frameworks", () => {
+  it("are read from every list its dependencies are declared in, by their normalized names", async () => {
+    await workspace.writeSource(
+      "pyproject.toml",
+      py("[tool.uv.workspace]", 'members = ["services/*"]'),
+    )
+    await workspace.writeSource(
+      "services/api/pyproject.toml",
+      py(
+        "[project]",
+        'name = "api"',
+        'dependencies = ["FastAPI[all]>=0.110", "uvicorn"]',
+        "[project.optional-dependencies]",
+        "admin = [\"Django ; python_version >= '3.11'\"]",
+      ),
+    )
+    await workspace.writeSource(
+      "services/web/pyproject.toml",
+      py("[tool.poetry]", 'name = "web"', "[tool.poetry.group.dev.dependencies]", 'flask = "^3"'),
+    )
+    await workspace.writeSource("services/jobs/pyproject.toml", project("jobs"))
+
+    const { workspaces } = await detectManagers(workspace.root, { languages: [langPythonPlugin] })
+
+    expect(
+      Object.fromEntries(workspaces.map((member) => [member.name, member.frameworks ?? []])),
+    ).toEqual({ api: ["django", "fastapi"], web: ["flask"], jobs: [] })
+  })
+})
+
 describe("several Poetry projects in one repository", () => {
   it("are one workspace of every project that configures Poetry, outside virtual environments", async () => {
     const found = await detected({

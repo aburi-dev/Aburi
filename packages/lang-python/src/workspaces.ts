@@ -40,15 +40,14 @@ async function detectUv(workspaceRoot: string): Promise<DetectedWorkspace[]> {
   if (root === null || workspace === null) return []
   const patterns = stringList(workspace.members, "tool.uv.workspace.members", PYPROJECT)
   const exclude = stringList(workspace.exclude, "tool.uv.workspace.exclude", PYPROJECT)
-  const members = await named(
+  const members = await described(
     workspaceRoot,
     await resolveMemberPatterns(workspaceRoot, patterns, { manifest: PYPROJECT, exclude }),
   )
-  const own = projectName(root)
   const rootMember: WorkspaceMember[] =
     tableAt(root, ["project"], PYPROJECT) === null
       ? []
-      : [{ root: ".", manifest: PYPROJECT, ...(own === null ? {} : { name: own }) }]
+      : [describedBy(root, { root: ".", manifest: PYPROJECT })]
   return [{ tool: "uv", manifest: PYPROJECT, patterns, members: [...rootMember, ...members] }]
 }
 
@@ -82,7 +81,7 @@ async function detectHatch(workspaceRoot: string): Promise<DetectedWorkspace[]> 
       tool: "hatch",
       manifest: file,
       patterns: [...new Set(patterns)],
-      members: await named(workspaceRoot, [...members.values()]),
+      members: await described(workspaceRoot, [...members.values()]),
     })
   }
   return found
@@ -123,24 +122,96 @@ async function detectPoetry(ctx: WorkspaceDetectionContext): Promise<DetectedWor
     const config = await readToml(workspaceRoot, member.manifest).catch(() => null)
     const tool = config?.tool
     if (!isTable(tool) || !isTable(tool.poetry)) continue
-    const name = projectName(config)
-    members.push({ ...member, ...(name === null ? {} : { name }) })
+    members.push(describedBy(config, member))
   }
   if (members.length < 2) return []
   const rootHolds = found.some((member) => member.root === ".")
   return [{ tool: "poetry", manifest: rootHolds ? PYPROJECT : POETRY_LOCK, members }]
 }
 
-async function named(
+async function described(
   workspaceRoot: string,
   members: readonly WorkspaceMember[],
 ): Promise<WorkspaceMember[]> {
   return Promise.all(
-    members.map(async (member) => {
-      const name = projectName(await readToml(workspaceRoot, member.manifest))
-      return name === null ? member : { ...member, name }
-    }),
+    members.map(async (member) =>
+      describedBy(await readToml(workspaceRoot, member.manifest), member),
+    ),
   )
+}
+
+function describedBy(config: Table | null, member: WorkspaceMember): WorkspaceMember {
+  const name = projectName(config)
+  const frameworks = frameworksOf(config)
+  return {
+    ...member,
+    ...(name === null ? {} : { name }),
+    ...(frameworks.length === 0 ? {} : { frameworks }),
+  }
+}
+
+/** The framework ids the distributions a project depends on record, by their normalized names. */
+const FRAMEWORK_OF_DISTRIBUTION: ReadonlyMap<string, string> = new Map([
+  ["django", "django"],
+  ["fastapi", "fastapi"],
+  ["flask", "flask"],
+])
+
+function frameworksOf(config: Table | null): string[] {
+  const frameworks = new Set<string>()
+  for (const name of dependencyNames(config)) {
+    const framework = FRAMEWORK_OF_DISTRIBUTION.get(name)
+    if (framework !== undefined) frameworks.add(framework)
+  }
+  return [...frameworks].sort()
+}
+
+// Every list a project's dependencies are declared in, runtime, optional and development alike, as
+// npm's dependencies, devDependencies and peerDependencies all count. A list of another shape
+// declares nothing read here: it says nothing of which members the workspace has.
+function dependencyNames(config: Table | null): string[] {
+  const project = tableIn(config, "project")
+  const tool = tableIn(config, "tool")
+  const poetry = tableIn(tool, "poetry")
+  const requirements = [
+    project?.dependencies,
+    ...tableValues(project?.["optional-dependencies"]),
+    ...tableValues(config?.["dependency-groups"]),
+    tableIn(tool, "uv")?.["dev-dependencies"],
+  ].flatMap((list) => (Array.isArray(list) ? list : []))
+  const poetryTables = [
+    poetry?.dependencies,
+    poetry?.["dev-dependencies"],
+    ...tableValues(poetry?.group).map((group) => (isTable(group) ? group.dependencies : undefined)),
+  ]
+  return [
+    ...requirements.flatMap((requirement) =>
+      typeof requirement === "string" ? (distributionName(requirement) ?? []) : [],
+    ),
+    ...poetryTables.flatMap((table) => (isTable(table) ? Object.keys(table) : [])).map(normalized),
+  ]
+}
+
+function tableIn(table: Table | null, key: string): Table | null {
+  const value = table?.[key]
+  return isTable(value) ? value : null
+}
+
+function tableValues(value: unknown): unknown[] {
+  return isTable(value) ? Object.values(value) : []
+}
+
+// A PEP 508 requirement opens with the distribution's name, before any extras, version or marker.
+const REQUIREMENT_NAME = /^\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)/
+
+function distributionName(requirement: string): string | null {
+  const name = REQUIREMENT_NAME.exec(requirement)?.[1]
+  return name === undefined ? null : normalized(name)
+}
+
+// PEP 503: names compare case-insensitively, with each run of `-`, `_` and `.` read as one `-`.
+function normalized(name: string): string {
+  return name.toLowerCase().replace(/[-_.]+/g, "-")
 }
 
 /** PEP 621's `project.name`, or the `tool.poetry.name` Poetry read before it. */
