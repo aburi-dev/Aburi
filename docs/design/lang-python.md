@@ -25,6 +25,8 @@ References:
 
 The language id is `py`, so a Symbol id reads `py:app/models.py#User.save`. The manifest declares the `derivedBy` prefix `python`; every rationale the plugin writes is a `python:*` token, besides `abstract-declaration`, which the core reads off any language (§3.6).
 
+Types beyond annotations and constructor calls are the LSP enrichment's to add: a project that installs a Python language server names it under `lsp.servers.py` ([lsp-enrichment.md](./lsp-enrichment.md) §12), and `.py` files are opened under the LSP language id `python` (LE29).
+
 ## 2. Files and parsing
 
 The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file.

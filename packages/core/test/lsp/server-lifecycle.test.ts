@@ -191,6 +191,7 @@ describe("the server's lifecycle", () => {
 
   it.each([
     ["go", "src/a.go", "go"],
+    ["py", "src/a.py", "python"],
     ["go", "src/a.ts", "typescript"],
   ])("opens a file of language %s at %s as %s", async (language, file, lspLanguageId) => {
     const factory = mockServerFactory()
