@@ -277,6 +277,12 @@ describe("the walk up to the entry points", () => {
       at("listPosts", { kind: "const", extKind: "framework:trpc:procedure" }),
       true,
     ],
+    ["a SvelteKit endpoint", at("GET", { extKind: "framework:sveltekit:endpoint" }), true],
+    [
+      "a SvelteKit form action",
+      at("actions.default", { kind: "method", extKind: "framework:sveltekit:action" }),
+      true,
+    ],
     [
       "a @Cron job",
       at("Jobs.nightly", {
@@ -304,6 +310,11 @@ describe("the walk up to the entry points", () => {
         extKind: "framework:nestjs:provider",
         decorators: [decorator({ name: "Injectable", boundary: true })],
       }),
+      false,
+    ],
+    [
+      "a SvelteKit page option",
+      at("prerender", { kind: "const", extKind: "framework:sveltekit:page-option" }),
       false,
     ],
     [

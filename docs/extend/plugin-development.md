@@ -526,6 +526,10 @@ Contracts:
   the same call returns the statement's value, read through the same wrappers.
   All three come from `@aburi/core`. Searching the whole statement for its first call finds one
   that may belong to another name.
+- To read past the Symbol's own declaration, `@aburi/core` gives `parentNode(node)` and
+  `moduleRoot(node)` (the node a node is written in, and the module), `moduleExportNames(program)`
+  (the names each top-level binding is exported under, by the `export` keyword or a clause) and
+  `propertyKeyName(key)` (the property an object key makes, `"by-id"` and `["by-id"]` alike).
 - An optional `symbolDropHint(symbol, ctx)` drops a Symbol the way a language
   plugin's does. Every framework plugin is asked, not only the one that
   classified the Symbol, and the Symbol already carries the winning

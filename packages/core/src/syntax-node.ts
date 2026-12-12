@@ -192,3 +192,17 @@ export function anyCallCalleeMatches(
   }
   return false
 }
+
+/** The node `node` is written in; null at the root of its tree. */
+export function parentNode(node: SyntaxNode): SyntaxNode | null {
+  return "parent" in node ? asSyntaxNode(node.parent) : null
+}
+
+/** The root of the tree `node` is written in: the module, for a node of a parsed file. */
+export function moduleRoot(node: SyntaxNode): SyntaxNode {
+  let cursor = node
+  for (let parent = parentNode(cursor); parent !== null; parent = parentNode(cursor)) {
+    cursor = parent
+  }
+  return cursor
+}
