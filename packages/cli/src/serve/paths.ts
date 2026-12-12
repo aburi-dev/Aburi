@@ -1,0 +1,85 @@
+import { realpathSync } from "node:fs"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { toDocumentPath } from "@aburi/core"
+
+/** `path` relative to `directory`, in native separators; null when it is not below it. */
+function below(directory: string, path: string): string | null {
+  const within = relative(directory, path)
+  if (within === "" || within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within)) {
+    return null
+  }
+  return within
+}
+
+function realpathOf(path: string): string | null {
+  try {
+    return realpathSync(path)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Translates between the client's `file:` URIs and the IR's workspace-relative paths. The root is
+ * the physical directory the scan reads; a client that opened the workspace through a symlink keeps
+ * its own spelling of it, so diagnostics land on the documents it has open.
+ */
+export class WorkspacePaths {
+  #spelling: string
+
+  constructor(readonly root: string) {
+    this.#spelling = root
+  }
+
+  /** Adopts the first folder the client names that reaches the root through a symlink. */
+  adoptClientFolders(uris: readonly string[]): void {
+    for (const uri of uris) {
+      const folder = pathOfUri(uri)
+      if (folder === null) continue
+      const physical = realpathOf(folder)
+      if (physical === null || physical === folder) continue
+      const step = relative(physical, this.root)
+      if (isAbsolute(step)) continue
+      const spelling = resolve(folder, step)
+      if (realpathOf(spelling) === this.root) {
+        this.#spelling = spelling
+        return
+      }
+    }
+  }
+
+  /** The file `uri` names, relative to the root in native separators; null outside it. */
+  relativePathOf(uri: string): string | null {
+    const path = pathOfUri(uri)
+    if (path === null) return null
+    const spelled = below(this.#spelling, path) ?? below(this.root, path)
+    if (spelled !== null) return spelled
+    const physical = realpathOf(path)
+    return physical === null ? null : below(this.root, physical)
+  }
+
+  /** The IR path of the file `uri` names; null for one outside the workspace or no file. */
+  fileOf(uri: string): string | null {
+    const within = this.relativePathOf(uri)
+    if (within === null) return null
+    try {
+      return toDocumentPath(within.split(sep).join("/"))
+    } catch {
+      return null
+    }
+  }
+
+  uriOf(file: string): string {
+    return pathToFileURL(join(this.#spelling, file)).href
+  }
+}
+
+function pathOfUri(uri: string): string | null {
+  if (!uri.startsWith("file:")) return null
+  try {
+    return fileURLToPath(uri)
+  } catch {
+    return null
+  }
+}

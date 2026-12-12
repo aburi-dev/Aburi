@@ -84,6 +84,51 @@ export async function writeOutputFileInChunks(
   }
 }
 
+/**
+ * Writes `files`, each at its path relative to `output.path`, into a directory beside it that takes
+ * its place once every one is written, so a run that fails part way leaves an earlier run's
+ * directory as it was. What `files` throws is rethrown as it is; a failure to write is the
+ * output's, worded as `writeOutputFile` words it.
+ */
+export async function writeOutputDirectory(
+  output: OutputArtefact,
+  files: Iterable<{ readonly path: string; readonly contents: string }>,
+): Promise<void> {
+  const staging = join(dirname(output.path), `.${basename(output.path)}.${randomUUID()}.partial`)
+  const written = async (step: () => Promise<unknown>) => {
+    try {
+      await step()
+    } catch (error) {
+      throw cannot("write", output, error)
+    }
+  }
+  try {
+    await written(() => mkdir(staging, { recursive: true }))
+    for (const file of files) {
+      const path = join(staging, ...file.path.split("/"))
+      await written(async () => {
+        await mkdir(dirname(path), { recursive: true })
+        await writeFile(path, file.contents, "utf8")
+      })
+    }
+    await written(async () => {
+      await rm(output.path, { recursive: true, force: true })
+      await rename(staging, output.path)
+    })
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    throw error
+  }
+}
+
+export async function removeOutputDirectory(output: OutputArtefact): Promise<void> {
+  try {
+    await rm(output.path, { recursive: true, force: true })
+  } catch (error) {
+    throw cannot("remove", output, error)
+  }
+}
+
 export async function removeOutputFile(output: OutputArtefact): Promise<boolean> {
   return unlessAbsent("remove", output, false, async () => {
     await rm(output.path)

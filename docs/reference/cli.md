@@ -1,5 +1,5 @@
 ---
-description: "Every aburi command and flag: init, scan, diff, explain, vocab, exit codes and the --fail-on grammar."
+description: "Every aburi command and flag: init, scan, diff, explain, vocab, serve, exit codes and the --fail-on grammar."
 ---
 
 # CLI reference
@@ -15,6 +15,7 @@ aburi <command> [flags]
 | [`diff`](#aburi-diff) | Compare two revisions; write the review report. |
 | [`explain`](#aburi-explain) | Print the detail for one symbol. |
 | [`vocab`](#aburi-vocab) | List the effect ids and extension kinds your plugins declare, and who owns each. |
+| [`serve`](#aburi-serve) | Run a language server, so your editor shows what Aburi sees as you edit. |
 
 `-v` / `--version` and `-h` / `--help` work anywhere and exit `0`.
 
@@ -119,7 +120,7 @@ aburi init --with-suggestions --output config/aburi.jsonc
 aburi scan [--output-dir <dir>] [--format json|md|both] [--no-md|--no-json]
            [--ignore <glob>]... [--respect-gitignore | --no-respect-gitignore]
            [--strict | --no-strict | --discover] [--lsp | --no-lsp]
-           [--compact] [--quiet] [--no-timestamp] [--concurrency <n>]
+           [--compact] [--graph] [--quiet] [--no-timestamp] [--concurrency <n>]
            [--no-cache] [--config <path>]
 ```
 
@@ -143,6 +144,7 @@ file removed.
 | `--discover` | The same as `--no-strict`. With `--strict`, exits `2`. |
 | `--lsp` / `--no-lsp` | Override `lsp.enabled` for this run. `--lsp` still needs a server under `lsp.servers` to talk to. |
 | `--compact` | JSON without indentation. |
+| `--graph` | Also write the [graph view](#the-graph-view) to `graph/` in the output directory, in place of an earlier one. A scan without it leaves an earlier view as it was. |
 | `--quiet` | Print the two census lines alone on stdout, not the path of each file written. stderr is unchanged. |
 | `--concurrency <n>` | How many worker threads extract the files. By default one fewer than the processors, fewer when free memory or a small workspace calls for it; `1` extracts every file on the main thread. The output is the same at any value. |
 | `--no-cache` | Neither read nor write the extraction cache (below). The output is the same either way. |
@@ -154,7 +156,28 @@ aburi scan
 aburi scan --format json --compact --output-dir dist/aburi
 aburi scan --ignore 'src/generated/**'
 aburi scan --quiet
+aburi scan --graph
 ```
+
+### The graph view
+
+`--graph` writes a set of static files to `graph/` in the output directory. Open
+`graph/index.html` in a browser, straight from disk: it needs no server and makes no network
+request, so a view of private code can be attached to a CI run or shared as a zip.
+
+- **Components** draws each component above the ones it depends on, with its symbol count, how
+  many of them changed and the effects they perform. The table under it lists every dependency.
+- **A component** lists its dependencies, its boundaries (the routes, handlers and jobs it is
+  entered by, with every effect each reaches) and its symbols by file.
+- **A symbol** shows its callers and its calls as trees you open a level at a time, and, for an
+  effect it reaches through other functions, a **Trace** from it down to the code that performs
+  it: from `POST /orders` to the `prisma.order.create` behind it.
+- **Changes**, on a view `aburi diff --graph` wrote, lists the counts, the slices with each
+  member's status and the removed symbols. Every changed symbol carries its status and the lines
+  `diff.md` shows for it.
+
+The search box (`/` focuses it) finds a symbol by name. The view loads a component's symbols when
+you open it, so a large workspace opens as fast as a small one.
 
 ### The extraction cache
 
@@ -272,6 +295,7 @@ whose two scans load your working tree's plugins.
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
 | `--format <fmt>` | `json`, `md`, or `both`. |
 | `--compact` | JSON without indentation. |
+| `--graph` | Also write the [graph view](#the-graph-view) of the head, each change marked on its symbol, to `graph/` in the output directory. An earlier view goes with the earlier report before the comparison starts; a diff without the flag leaves one as it was. |
 | `--filter <statuses>` | List only these statuses' changes in `diff.md`. See below. |
 | `--quiet` | Print the glyph line (`+5 -3 ~12 ↔2 ⤴1`) alone on stdout. stderr, the files written and the exit code are unchanged. |
 | `--max-bytes <n>` | Cap `diff.md` at n bytes. See below. |
@@ -289,6 +313,7 @@ here instead.
 aburi diff main..HEAD
 aburi diff main..HEAD --fail-on 'removed,dropped-toggled:to-dropped:>10'
 aburi diff --base ir-main.json --head ir-branch.json --format md
+aburi diff main..HEAD --graph
 ```
 
 ### `--max-bytes`
@@ -560,13 +585,47 @@ the lists hold the core effect ids alone, and stderr says so. A plugin that fail
 
 ---
 
+## `aburi serve`
+
+```
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+```
+
+A [language server](https://microsoft.github.io/language-server-protocol/) on stdin and stdout, for
+your editor to start in the workspace. [Editor integration](../guide/editors.md) shows how to set
+one up. It scans as `aburi diff <base>..HEAD` does, the head read from your working tree, once when
+the editor connects and again on each save, and answers from the last scan that completed:
+
+| Ask | Answer |
+|---|---|
+| Hover | What `aburi explain` prints for the function or class under the cursor, what changed in it since the base, and the Slice it belongs to. |
+| Code lens | `effects: db.write, network.http` above each Symbol that reaches an effect. |
+| Call hierarchy | Who calls a function, and what it calls, as Aburi resolved the calls. |
+| Diagnostics | An Information on each Symbol the change since the base did more than reformat: `cancelOrder: new function with network.http`, then the lines of its report entry. |
+
+| Flag | Effect |
+|---|---|
+| `--base <ref>` | The revision to compare with. Default `HEAD`, so you see what your uncommitted edits do; `main` shows what the whole branch does. |
+| `--concurrency <n>` | How many worker threads each scan extracts its files on, as for `aburi scan`. |
+| `--no-cache` | The scans neither read nor write the extraction cache. |
+| `--config <path>` | Use a different config file. |
+| `--stdio` | Accepted, since editors pass it; the server always speaks on stdin and stdout. |
+
+With no commit to compare with, it tells the editor once and answers everything but the changes.
+A scan that fails is reported to the editor, and the answers stay those of the scan before.
+stdout carries the protocol alone: anything a plugin prints goes to stderr, which the editor shows
+as the server's log. It exits `0` once the editor has sent `shutdown` and `exit`, and `1` if the
+editor leaves without `shutdown`.
+
+---
+
 ## Programmatic use
 
 `@aburi/cli` exports every command as a function, so your tests and tooling can
 drive it without spawning a process:
 
 ```ts
-import { runCli, runInit, runScan, runDiff, runExplain, runVocab } from "@aburi/cli"
+import { runCli, runInit, runScan, runDiff, runExplain, runVocab, runServe } from "@aburi/cli"
 import { parseFailOn, evaluateFailOn, EXIT } from "@aburi/cli"
 
 const code = await runCli({ argv, stdout, stderr, env, cwd })

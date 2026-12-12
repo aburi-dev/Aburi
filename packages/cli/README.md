@@ -4,7 +4,8 @@ The `aburi` command-line entry — wires
 [`@aburi/config`](../config) +
 [`@aburi/core`](../core) +
 [`@aburi/diff`](../diff) +
-[`@aburi/markdown-projection`](../markdown-projection) into the five subcommands
+[`@aburi/markdown-projection`](../markdown-projection) +
+[`@aburi/graph-view`](../graph-view) into the subcommands
 defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 ## Subcommands
@@ -25,7 +26,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   `--lsp` / `--no-lsp` (override `lsp.enabled`), `--concurrency <n>` (worker
   threads extracting the files: one fewer than the processors by default, fewer for
   a small workspace or little free memory, `1` for none; the output is the same at
-  any value). A config that loads no language plugin exits 2.
+  any value), `--graph` (also write the graph view, static files a browser opens from disk, to
+  `graph/` in the output directory). A config that loads no language plugin exits 2.
 - **`aburi diff`** — two dispatch paths:
   - `<base>..<head>` — `git rev-parse --verify` on both refs, shallow-repo
     guard, `git worktree add --detach` to materialise base, scan both sides,
@@ -40,7 +42,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   `--fail-on <spec>` supports the full grammar (see below) and returns
   `EXIT.GATE = 3` when a clause trips. `--filter <statuses>` lists only those statuses'
   changes in `diff.md`, with a note saying how many it left out; `diff.json`, the glyph line
-  and `--fail-on` still read every change. `--quiet` prints the glyph line alone.
+  and `--fail-on` still read every change. `--quiet` prints the glyph line alone. `--graph`
+  writes the graph view of the head with each change marked on its Symbol.
 - **`aburi explain`** — three-arm dispatch: full Symbol id (`ts:src/foo.ts#Foo.bar`),
   file path (all Symbols in the file, workspace-root-relative), or case-sensitive
   substring on `Symbol.name`. Ambiguous substring hits exit 2 with the candidate
@@ -49,6 +52,12 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   configured plugins and `frameworkHints` without scanning, and list the core effect ids
   beside what each manifest declares, or name what owns one value in each vocabulary it is
   in (exit 1 when nothing does). `--json` writes one JSON object instead of the table.
+- **`aburi serve`** — a Language Server Protocol server on stdin and stdout
+  ([`docs/design/language-server.md`](../../docs/design/language-server.md)): hovers with the
+  `aburi explain` answer and what changed since `--base` (default `HEAD`), a code lens naming
+  each Symbol's effects, the call hierarchy, and an Information diagnostic on each Symbol the
+  change did more than reformat. It scans as `aburi diff <base>..HEAD` does on each save, every
+  side on worker threads, sharing the extraction cache; stdout carries the protocol alone.
 
 ## `--max-bytes`
 

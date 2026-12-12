@@ -56,6 +56,7 @@ import {
   warnOnUncountedDuplicates,
   warnOnUncountedRenames,
 } from "./diff-warnings"
+import { removeGraphView, writeGraphView } from "./graph"
 
 export function classifyDiffError(error: DiffError): CliError {
   switch (error.code) {
@@ -78,6 +79,8 @@ export interface DiffOptions {
   head?: string | null
   outputDir?: string
   format?: "json" | "md" | "both"
+  /** Also write the graph view of the head, the diff laid over it, to `graph/` under the output directory. */
+  graph?: boolean
   failOn?: string | readonly string[]
   failOnScope?: FailOnScope
   configPath?: string
@@ -104,6 +107,8 @@ export interface DiffReport {
   diffJsonPath: string | null
   diffMdPath: string | null
   diffFullMdPath: string | null
+  /** The page that opens the graph view, when the run wrote one. */
+  graphPath: string | null
   summaryLine: string
   callResolutionLine: string | null
   triggered: TrippedClause | null
@@ -144,6 +149,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   )
   await createOutputDir("diff", outputDir, cwd)
   await removeEarlierReport(outputDir)
+  if (options.graph === true) await removeGraphView("diff", outputDir)
   const compared = await readSides(inputs, {
     cwd,
     git: options.git,
@@ -193,6 +199,10 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     },
     warn,
   )
+  const graphPath =
+    options.graph === true
+      ? await writeGraphView("diff", outputDir, { ir: compared.headIR, diff })
+      : null
   const scope =
     options.failOnScope === undefined
       ? undefined
@@ -214,6 +224,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   const callResolution = compared.headIR.stats.callResolution
   return {
     ...written,
+    graphPath,
     summaryLine: projectDiffSummaryLine(diff),
     callResolutionLine:
       callResolution === undefined ? null : formatCallResolutionLine(callResolution),

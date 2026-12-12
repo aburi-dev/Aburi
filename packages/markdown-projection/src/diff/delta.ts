@@ -55,7 +55,7 @@ export function renderDeltaBody(change: ChangedEntry, notes: CalleeNotes): strin
   return renderDiffBlock(deltaLines(change, notes))
 }
 
-function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
+export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
   const { delta, before, after } = change
   const lines: DiffLine[] = []
   const explained = new Set<FingerprintAxis>()

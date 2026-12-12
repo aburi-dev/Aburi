@@ -7,6 +7,7 @@ export {
   DIFF_JSON_FILENAME,
   DIFF_MD_FILENAME,
   extractionCacheDir,
+  GRAPH_DIRNAME,
   IR_JSON_FILENAME,
   OUTPUT_DIR_GITIGNORE,
   resolveOutputDir,
@@ -39,6 +40,7 @@ export type {
   ScanReport,
   StrayPluginOptions,
 } from "./commands/scan-report"
+export { runServe, type ServeOptions } from "./commands/serve"
 export {
   runVocab,
   type VocabEffect,
