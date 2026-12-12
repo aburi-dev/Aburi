@@ -55,6 +55,8 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:express:error-middleware",
   "framework:nestjs:route",
   "framework:trpc:procedure",
+  "framework:nitro:route",
+  "framework:nitro:middleware",
 ])
 
 /** Null where the head resolved no call, which would have every entry read `none resolved`. */

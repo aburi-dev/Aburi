@@ -239,6 +239,8 @@ Detect known frameworks from dependency manifests:
 | Same as above | `svelte` (kit/dev) → `svelte` |
 | Same as above | `solid-js` → `solid` |
 | Same as above | `@trpc/server` → `trpc` |
+| Same as above | `nuxt` → `nuxt` |
+| Same as above | `nitropack`, `nitro` → `nitro` |
 | `go.mod` | `github.com/gin-gonic/gin` → `gin` |
 | Same as above | `github.com/labstack/echo` → `echo` |
 | Same as above | `github.com/gofiber/fiber` → `fiber` |
@@ -248,7 +250,7 @@ Detect known frameworks from dependency manifests:
 
 The list is owned by the Aburi core, but a mechanism is planned whereby a framework plugin, once it declares its name in `manifest.provides.frameworks[]`, can extend the "detection pattern → name" mapping on the plugin side (see the [roadmap](../roadmap.md)). Today the fixed core list is used.
 
-Detected frameworks are **only recorded in `Component.frameworks[]`**; the corresponding plugin is not auto-enabled ([`config.md`](./config.md) §15.1). What is recorded limits the plugins that are enabled: a file of a Component that records frameworks is not handed to a framework plugin that provides only frameworks this table maps to and none the Component records (`nextjs` implying `react`), so a monorepo's API package is not classified by the React plugin its front end needs ([`lang-plugin.md`](./lang-plugin.md) §5.2.1). Under a `package.json` nested below the Component's root, one no workspace lists, the frameworks this table maps that manifest's dependencies to decide instead. The ids from `go.mod` and `pyproject.toml` are not read today (frameworks come from the `package.json` alone, §7), so a plugin providing one of them is never left out by this rule.
+Detected frameworks are **only recorded in `Component.frameworks[]`**; the corresponding plugin is not auto-enabled ([`config.md`](./config.md) §15.1). What is recorded limits the plugins that are enabled: a file of a Component that records frameworks is not handed to a framework plugin that provides only frameworks this table maps to and none the Component records (`nextjs` implying `react`, and `nuxt` `vue` and `nitro`), so a monorepo's API package is not classified by the React plugin its front end needs ([`lang-plugin.md`](./lang-plugin.md) §5.2.1). Under a `package.json` nested below the Component's root, one no workspace lists, the frameworks this table maps that manifest's dependencies to decide instead. The ids from `go.mod` and `pyproject.toml` are not read today (frameworks come from the `package.json` alone, §7), so a plugin providing one of them is never left out by this rule.
 
 ### 4.6 `publicApi`
 

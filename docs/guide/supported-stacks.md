@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Nuxt and Nitro, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -40,6 +40,7 @@ front end needs leaves the API package's `useDatabase` alone.
 |---|---|
 | `@aburi/framework-nestjs` | `@Module`, `@Controller`, `@Injectable`, `@Catch`, GraphQL resolvers and WebSocket gateways; HTTP (`@Sse` included), microservice, WebSocket, gRPC and GraphQL handlers; `@Cron` / `@Interval` / `@Timeout` / `@OnEvent` handlers; guards, interceptors, pipes and filters on a handler, or on a controller, resolver or gateway class; which class `@Inject` and a module's `providers` hand a constructor, so `this.repo.save()` reaches the class the container constructs |
 | `@aburi/framework-next` | App Router files (`page`, `layout`, `route`, `template`, `loading`, `error`, `not-found`), noting a `"use client"` / `"use server"` directive at the top of one; server actions, the exports of any `"use server"` module; `middleware.ts` / `proxy.ts`; an `if` whose consequence calls `redirect()`, `notFound()` or another function of `next/navigation` that never returns is a guard |
+| `@aburi/framework-nitro` | Nuxt's and Nitro's server routes and server middleware: the default export of each file under `server/api` (served under `/api`), `server/routes` and `server/middleware` (and a Nitro project's own `api/`, `routes/` and `middleware/`), with the route's URL path and the method a `.get` / `.post` / … suffix names kept in the IR's `derivedBy`; what an object handler runs ahead of it (`onRequest`, h3 2's `middleware`); an `if` that throws `createError()` or returns `sendRedirect()` is a guard |
 | `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
 | `@aburi/framework-trpc` | The tRPC server: the `initTRPC` instance, routers, `query` / `mutation` / `subscription` procedures, base procedures, middleware |
@@ -107,6 +108,10 @@ propagated effect. A Prisma client generated to `generated/prisma` is recognised
 
 ```bash [Next.js + Drizzle]
 pnpm add -D @aburi/cli @aburi/lang-typescript @aburi/framework-next @aburi/framework-react @aburi/effects-drizzle
+```
+
+```bash [Nuxt + Prisma]
+pnpm add -D @aburi/cli @aburi/lang-typescript @aburi/framework-nitro @aburi/effects-prisma
 ```
 
 ```bash [NestJS + Prisma]

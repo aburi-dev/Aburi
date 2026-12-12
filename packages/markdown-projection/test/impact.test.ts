@@ -278,6 +278,16 @@ describe("the walk up to the entry points", () => {
       true,
     ],
     [
+      "a Nitro server route",
+      at("<default>", { kind: "const", extKind: "framework:nitro:route" }),
+      true,
+    ],
+    [
+      "a Nitro server middleware",
+      at("<default>", { kind: "const", extKind: "framework:nitro:middleware" }),
+      true,
+    ],
+    [
       "a @Cron job",
       at("Jobs.nightly", {
         kind: "method",
