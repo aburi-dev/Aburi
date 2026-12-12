@@ -139,6 +139,23 @@ A declaration owns nothing. Two plugins may name the same module, or the same ex
 
 `isExitCall` is the one registry method `@aburi/lang-typescript` calls, so a host whose registry predates it cannot run that plugin: the plugin's `init` refuses such a registry, and the scan ends with `plugin-init-failed` naming the host to update ([`lang-plugin.md`](./lang-plugin.md) LP16e), rather than failing the walk of every file that calls an import.
 
+### 3.6 Framework detection
+
+`provides.frameworkDetection` is optional. It adds rows to the table Component detection reads a package's frameworks from ([`component-detect.md`](./component-detect.md) §4.5), so a framework Aburi's own table does not know is recorded in `Component.frameworks[]` and in a file's nearest package like the frameworks it does.
+
+```jsonc
+"frameworks": ["elysia"],
+"frameworkDetection": [
+  { "dependency": "elysia", "framework": "elysia" }
+]
+```
+
+`dependency` is an npm package name, matched against the keys of a `package.json`'s `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`. `framework` is one of the plugin's own `provides.frameworks[]`, so only a `type: framework` manifest declares one, and a recorded id always names a framework its plugin owns. A framework read from several packages takes one entry for each; one manifest names a dependency once.
+
+A recorded framework rules plugins in and out as Aburi's own do ([`lang-plugin.md`](./lang-plugin.md) §5.2.1): where a file's record is not empty and leaves `elysia` out, a plugin providing only `elysia` does not classify it. That is what the declaration buys. A plugin that declares none for its framework is never ruled out, since detection can never record it, and so classifies every package's files.
+
+Aburi's own rows come first and a plugin's never replace them. A row for a dependency Aburi's own table maps to the same id adds nothing, and one Aburi's table, or another registered plugin, maps to a different id is a startup error naming both sources (§6.1). The registry learns Aburi's table from its host: `aburi` constructs it as `new VocabRegistry({ coreFrameworkDetection })`, and a registry built without the option refuses only a dependency two plugins claim, leaving Aburi's row the one that counts. As with `exitCalls`, only an own key of `provides` is read.
+
 ## 4. Registration lifecycle
 
 ```
@@ -221,6 +238,11 @@ The same applies to `fp:` / `oop:` / `meta:`: each sub-namespace is owned by exa
 | A `type: lang` plugin declares `effects` / `effectPrefixes` / `frameworks`, or declares extKinds outside `(fp\|oop\|meta):` | **manifest validation error** |
 | A manifest holding a value JSON cannot carry (such as `undefined`) | **manifest validation error** |
 | Two plugins declare the same `exitCalls[]` module, or the same export of it | accepted: an exit call has no owner (§3.5) |
+| Two plugins declare `frameworkDetection[]` for the same `dependency` | **startup error** (`detection-conflict`) naming both plugins |
+| A plugin declares `frameworkDetection[]` for a `dependency` Aburi's own table maps to another framework id | **startup error** (`detection-conflict`) naming the plugin and Aburi's table. One mapping it to the same id is accepted and adds nothing (§3.6) |
+| One plugin declares the same `frameworkDetection[].dependency` twice | **startup error** |
+| A `frameworkDetection[].framework` that is not in the plugin's own `frameworks[]` | **startup error** |
+| A `type` other than `framework` declares `frameworkDetection` | **manifest validation error** (schema if/then), and a startup error from `register` |
 
 Mitigation: forcing the plugin namespace via `x-<plugin-name>:` naturally resolves effect-id conflicts between third parties.
 
@@ -261,6 +283,9 @@ interface VocabRegistry {
 
   // a library's control flow (§3.5)
   isExitCall(module: string, exported: string): boolean
+
+  // Component detection (§3.6): { dependency, framework, owner }, in registration order
+  listFrameworkDetection(): FrameworkDetectionVocab[]
 
   // validation (at extraction time)
   assertEffectDeclared(id: string, byPlugin: string): void
@@ -315,6 +340,7 @@ description.
 | V13a | Two lang manifests declare the same `languageId`; a lang manifest declares none, one outside `[a-z][a-z0-9]*`, or `slice`; an effects or framework manifest declares one | startup error naming the plugin (and, for a duplicate, the plugin that declared it first) |
 | V13b | A lang manifest declares `grammarRevision` `tree-sitter-typescript`, `tree-sitter-typescript@^0.23.0`, a number or `null`; an effects or framework manifest declares one; a lang manifest declares `@vscode/tree-sitter-wasm@0.3.1`, or none | startup error naming the plugin for the first five, and `scan` handed one of the first four without the registry ends with `scan-plugin-misconfigured` before parsing a file; the last two register, and a scan records `@vscode/tree-sitter-wasm@0.3.1`, or `<name>@<version>` without build metadata, ending with `scan-plugin-misconfigured` instead when that would be off the form (version `1.0.0-rc~1`) |
 | V13c | Two manifests declare `exitCalls` for `next/navigation`, one `redirect` and `notFound`, the other `forbidden`; a lang, an effects and a framework manifest each declaring one; `Object.prototype` carrying an `exitCalls`; a manifest whose `exitCalls` is not an array, or holds an entry that is not an object, lacks a string `module`, or has `exports` that is not an array of strings; a JSON manifest whose entry has an empty `module`, no `exports`, an empty or repeated export, or a key the schema does not name | `isExitCall` answers true for the three exports and false for any other export or module, and for every call when no manifest declares one; each type's declaration registers; the inherited one declares nothing; each malformed manifest is a startup error naming the field, and each malformed JSON manifest fails the schema |
+| V13d | A framework manifest detecting `elysia` and `@elysiajs/eden` as its own `elysia`, and another `@adonisjs/core`; a second plugin detecting `elysia` as its `bun`; against Aburi's table, a plugin detecting `elysia` as `bun` and one detecting `elysia` as `elysia` where the table holds the same; a plugin detecting a framework it does not provide, or one dependency twice; a lang or effects manifest declaring one; `Object.prototype` carrying a `frameworkDetection`; a manifest whose `frameworkDetection` is not an array or holds an entry without a string `dependency` or `framework`; a JSON manifest whose entry names a dependency with a space, a bare scope or a subpath, no framework, a framework outside `[a-z][a-z0-9-]*`, or a key the schema does not name | `listFrameworkDetection` lists the three entries in registration order; the second plugin and the first plugin against Aburi's table are startup errors (`detection-conflict`) naming both sources, and the same-id one registers; the next two are startup errors naming the plugin; the lang and effects manifests fail the schema and `register`; the inherited one detects nothing; each malformed manifest is a startup error naming the field, and each malformed JSON manifest fails the schema. `aburi scan` of a pnpm workspace whose `apps/api` depends on `elysia` and `apps/web` on `react`, with the plugin declaring the entry, records `elysia` for `api` and does not hand `apps/web`'s files to it; without the entry it records nothing for `api` and classifies both |
 | V14 | `aburi scan` with a plugin listed in `aburi.json` whose manifest the registry refuses at startup (§6.1–§6.2), for any of the refusals [`cli-spec.md`](./cli-spec.md) CL49 lists | exit 3 before extraction, stderr naming the config entry that loaded the plugin ahead of the registry's reason |
 
 ## 9.5 Manifest schema compatibility policy

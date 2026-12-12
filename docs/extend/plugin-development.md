@@ -69,6 +69,14 @@ Key rules:
   values a component's `frameworks` in `aburi.json` holds. Two plugins claiming
   one id are refused at load time. `aburi init` does not read it: it detects
   the first-party frameworks alone.
+- `frameworkDetection` (optional) names the npm dependencies that mean a package
+  uses one of your `frameworks`, such as `{ dependency: "mytool", framework:
+  "mytool" }`. Component detection then records `mytool` for every package that
+  depends on it, and a file whose package records other frameworks but not
+  `mytool` is not handed to your plugin, as a NestJS API's files are kept from
+  the React plugin. Without it your framework is never recorded, so your plugin
+  reads every file. A dependency Aburi already maps to another framework, or
+  another plugin maps first, is refused at load time.
 - `exitCalls` (optional) names functions a library exports that never return to
   their caller, such as `{ module: "next/navigation", exports: ["redirect"] }`.
   An `if` whose consequence calls one, through its import, is recorded as a

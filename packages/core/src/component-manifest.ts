@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import type { VocabRegistry } from "@aburi/types"
 import { toNfc } from "./codepoints"
 import { isRecord } from "./collections"
 import { unnameableSite } from "./id"
@@ -21,10 +22,25 @@ const NPM_DEP_TO_FRAMEWORK: ReadonlyArray<readonly [string, string]> = [
   ["@trpc/server", "trpc"],
 ]
 
-/** Every framework id a detected Component can record. */
-export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(
-  NPM_DEP_TO_FRAMEWORK.map(([, framework]) => framework),
-)
+/** A dependency a `package.json` names → the framework id detection records for that package. */
+export type FrameworkDetectionTable = ReadonlyMap<string, string>
+
+/** Aburi's own table, which registered plugins extend and never override. */
+export const CORE_FRAMEWORK_DETECTION: FrameworkDetectionTable = new Map(NPM_DEP_TO_FRAMEWORK)
+
+/** Every framework id Aburi's own table can record. */
+export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(CORE_FRAMEWORK_DETECTION.values())
+
+/** Aburi's own table, then each dependency a registered plugin adds, in registration order. */
+export function frameworkDetectionTable(
+  registry: Pick<VocabRegistry, "listFrameworkDetection">,
+): FrameworkDetectionTable {
+  const table = new Map(CORE_FRAMEWORK_DETECTION)
+  for (const { dependency, framework } of registry.listFrameworkDetection()) {
+    if (!table.has(dependency)) table.set(dependency, framework)
+  }
+  return table
+}
 
 /** The frameworks a recorded one is built on, which a package may get from a manifest above it. */
 export const IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -173,10 +189,13 @@ export function dependencyNamesOf(manifest: NpmManifest | null): Set<string> {
   return names
 }
 
-export function collectFrameworks(manifest: NpmManifest | null): string[] {
+export function collectFrameworks(
+  manifest: NpmManifest | null,
+  table: FrameworkDetectionTable = CORE_FRAMEWORK_DETECTION,
+): string[] {
   const depKeys = dependencyNamesOf(manifest)
   const out = new Set<string>()
-  for (const [dep, framework] of NPM_DEP_TO_FRAMEWORK) {
+  for (const [dep, framework] of table) {
     if (depKeys.has(dep)) out.add(framework)
   }
   return [...out].sort(compareCodeUnit)
