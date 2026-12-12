@@ -43,6 +43,16 @@ describe("aburi explain — what the user reads", () => {
     )
   })
 
+  it("prints every Symbol a glob spells, one after another, where a substring would be ambiguous", async () => {
+    const twice = symbolFor("ts:src/kept2.ts#keptTwice")
+    const { code, stdout } = await explain({ symbols: [KEPT, twice] }, "kept*")
+    const sections = stdout.split("\n---\n\n")
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(sections).toHaveLength(2)
+    expect(sections[0]).toContain("`kept`")
+    expect(sections[1]).toContain("`keptTwice`")
+  })
+
   it("names the file a path asked about and why it was never analysed, with stdout empty", async () => {
     const { code, stdout, stderr } = await explain(
       { symbols: [KEPT], skipped: [ROUTE_LOST] },

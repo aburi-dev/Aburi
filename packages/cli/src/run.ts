@@ -463,6 +463,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           switch (outcome.kind) {
             case "single":
             case "file":
+            case "glob":
               if (outcome.writtenTo === null) {
                 out(outcome.markdown)
                 if (!outcome.markdown.endsWith("\n")) out("\n")

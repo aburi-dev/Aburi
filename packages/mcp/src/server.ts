@@ -270,9 +270,13 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
       {
         title: "Explain a Symbol, a file or a name",
         description:
-          "Runs `aburi explain`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, and any other text with the Symbol whose qualified name holds it, or with the candidates when several do.",
+          "Runs `aburi explain`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, a pattern holding `*` or `?` (*Service.create*) with every Symbol whose whole qualified name it spells, and any other text with the Symbol whose qualified name holds it, or with the candidates when several do.",
         inputSchema: z.object({
-          target: z.string().describe("A full Symbol id, a file path, or part of a qualified name"),
+          target: z
+            .string()
+            .describe(
+              "A full Symbol id, a file path, a glob over qualified names (* for any run, ? for one character), or part of a qualified name",
+            ),
           scan: SCAN_INPUT,
         }),
         outputSchema: z.object({ ...ANSWER, scan: SCAN_READ }),
