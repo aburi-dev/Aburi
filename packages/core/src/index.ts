@@ -25,6 +25,7 @@ export {
 export {
   DETECTED_FRAMEWORKS,
   type IgnoredPublicApiReason,
+  IMPLIED_FRAMEWORKS,
   NPM_MANIFEST,
   readWorkspacePackages,
   type WorkspacePackage,
@@ -230,6 +231,7 @@ export {
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
+  syntaxTreeRoot,
   unwrapValue,
   walkReceiverChain,
   writtenChildren,

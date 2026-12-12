@@ -107,6 +107,12 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 4. Generate JSON and write it to `--output`, creating the directories that path names
 5. Print a summary to stdout
 
+The plugins of each field are written in name order, except that the plugin of a framework built
+on another that detection records comes before the other's (`framework-next` and
+`framework-react-router` before `framework-react`): the first framework plugin to classify a
+Symbol decides it ([`lang-plugin.md`](./lang-plugin.md) §5.2.1), and React's would take a page's
+or a route module's component.
+
 ### 4.4 When the File Already Exists
 
 - Without `--force` → exit with an error (exit 2): `<path> already exists. Use --force to overwrite or pass --output <path> to write elsewhere.`
@@ -1969,6 +1975,7 @@ a command's option, not a global one (§3).
 | CL85 | `aburi diff HEAD..HEAD --fail-on removed` after `git mv src/a.ts src/b.ts`, or after a plain `mv` git was not told of; `aburi diff HEAD..main` with the rename committed on `main` and the commit before it checked out | exit 0, every Symbol of the file moved by `git-rename` and none removed, and the caller's index as it was ([`diff-algorithm.md`](./diff-algorithm.md) §3.2) |
 | CL86 | `aburi diff main..HEAD^{tree}`; `aburi diff <tag>..HEAD` where the annotated tag names a tree | exit 2, `Head ref 'HEAD^{tree}' names no commit` (`Base ref '<tag>'` for the second) with git's own report appended, before anything is checked out |
 | CL87 | `aburi init` in a workspace whose manifests depend, in any of the four dependency fields, on a package of the table in [`config.md`](./config.md) §13 (`@prisma/client`, `drizzle-orm`, `typeorm`, `@nestjs/typeorm`, `mongoose`, `@nestjs/mongoose`, `@typegoose/typegoose`, `bullmq`, `@taskforcesh/bullmq-pro`, `ioredis`, `iovalkey`, `redis`, `@redis/client`, `@upstash/redis`, `@nestjs/event-emitter`, `eventemitter2`, `@nestjs/cqrs`, `@trpc/client`, `@trpc/react-query`, `@trpc/next`, `@trpc/tanstack-react-query`, `axios`, `@nestjs/axios`, `undici`, `node-fetch`, `cross-fetch`, `pino`, `pino-http`, `nestjs-pino`, `winston`, `logform`, `winston-transport`, `winston-daily-rotate-file`, `nest-winston`, `@opentelemetry/api`, `@opentelemetry/api-logs`), in the root manifest alone or in a workspace package's, a manifest that opens with a byte order mark included; with `--with-suggestions` and none installed | `effects` names that package's plugin, each plugin once and sorted, and the `suggested:` line and the `install:` command name each after the language and framework plugins; a workspace depending on none gets `"effects": []` |
+| CL87a | `aburi init` in a package depending on `next` and `react`; on `@react-router/dev`, `react-router` and `react`; on `@remix-run/dev`, `@remix-run/react` and `react`; and on `react-router` and `react` alone | `frameworks` is `["framework-next", "framework-react"]`, `["framework-react-router", "framework-react"]` twice, then `["framework-react"]`; the component records `["nextjs", "react"]`, `["react", "react-router"]`, `["react", "remix"]` and `["react"]` |
 | CL88 | `aburi scan` after `aburi init` wrote the components of two packages and a third, `c`, was added; the same scan with the components detected, with all three declared, with `c`'s files under `ignore`, or with a declared root inside `c` | One warning naming `c`'s root and its Symbol count; none in the other four |
 | CL89 | `aburi init --with-suggestions` with nothing installed, at a root holding `pnpm-workspace.yaml`; `pnpm-lock.yaml`; a Yarn 1 `yarn.lock` with and without `workspaces` in `package.json`; a later Yarn's `yarn.lock` with `workspaces`; `bun.lock`; `bun.lockb`; `package-lock.json`; no lockfile | `install:` reads `pnpm add -D -w`, `pnpm add -D`, `yarn add -D -W`, `yarn add -D`, `yarn add -D`, `bun add -d`, `bun add -d`, `npm install -D`, `npm install -D`, then the packages |
 | CL90 | `aburi init --with-suggestions` writing `aburi.json`, then `--output aburi.jsonc` | The first file parses as JSON, the command on stdout alone; the second opens with `// Suggested install: <command>` and loads as the config |

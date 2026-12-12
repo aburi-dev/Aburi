@@ -55,6 +55,20 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:express:error-middleware",
   "framework:nestjs:route",
   "framework:trpc:procedure",
+  "framework:react-router:loader",
+  "framework:react-router:action",
+  "framework:react-router:client-loader",
+  "framework:react-router:client-action",
+  "framework:react-router:middleware",
+  "framework:react-router:client-middleware",
+  "framework:react-router:component",
+  "framework:react-router:layout",
+  "framework:react-router:error-boundary",
+  "framework:react-router:hydrate-fallback",
+  "framework:react-router:meta",
+  "framework:react-router:links",
+  "framework:react-router:headers",
+  "framework:react-router:should-revalidate",
 ])
 
 /** Null where the head resolved no call, which would have every entry read `none resolved`. */

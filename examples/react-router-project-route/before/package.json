@@ -1,0 +1,13 @@
+{
+  "name": "projects-app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "^7.10.1",
+    "react": "^19.2.0",
+    "react-router": "^7.10.0"
+  },
+  "devDependencies": {
+    "@react-router/dev": "^7.10.0"
+  }
+}

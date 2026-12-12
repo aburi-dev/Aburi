@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, NestJS, Next.js, React Router and Remix, Express, React, tRPC, Prisma, Drizzle, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -33,13 +33,16 @@ Python, Go, and a functional language are planned. See the [roadmap](../roadmap.
 A framework plugin is what turns a class into "an HTTP endpoint" in the report.
 Install as many as apply. They do not conflict. In a monorepo, a package whose `package.json`
 depends on a framework Aburi detects is not read by the plugins of the other frameworks
-Aburi detects (a Next.js package counts as depending on React), so the React plugin your
-front end needs leaves the API package's `useDatabase` alone.
+Aburi detects (a Next.js, React Router or Remix package counts as depending on React), so the
+React plugin your front end needs leaves the API package's `useDatabase` alone. Where two plugins
+recognise one function, the first in `aburi.json` decides what it is, so the plugin of a framework
+built on React goes before `@aburi/framework-react`, as `aburi init` writes them.
 
 | Package | Recognises |
 |---|---|
 | `@aburi/framework-nestjs` | `@Module`, `@Controller`, `@Injectable`, `@Catch`, GraphQL resolvers and WebSocket gateways; HTTP (`@Sse` included), microservice, WebSocket, gRPC and GraphQL handlers; `@Cron` / `@Interval` / `@Timeout` / `@OnEvent` handlers; guards, interceptors, pipes and filters on a handler, or on a controller, resolver or gateway class; which class `@Inject` and a module's `providers` hand a constructor, so `this.repo.save()` reaches the class the container constructs |
 | `@aburi/framework-next` | App Router files (`page`, `layout`, `route`, `template`, `loading`, `error`, `not-found`), noting a `"use client"` / `"use server"` directive at the top of one; server actions, the exports of any `"use server"` module; `middleware.ts` / `proxy.ts`; an `if` whose consequence calls `redirect()`, `notFound()` or another function of `next/navigation` that never returns is a guard |
+| `@aburi/framework-react-router` | React Router's framework mode and Remix: a route module's `loader`, `action`, `clientLoader`, `clientAction`, `middleware`, `clientMiddleware`, component, `ErrorBoundary`, `HydrateFallback`, `meta`, `links`, `headers` and `shouldRevalidate`, and the root module's `Layout`; a route module is one `app/routes.ts` names, a file route of the directory `flatRoutes()` reads, or one that imports its generated `./+types/` types, its URL path kept in the IR's `derivedBy`; the middleware a route's server and browser functions run behind |
 | `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
 | `@aburi/framework-trpc` | The tRPC server: the `initTRPC` instance, routers, `query` / `mutation` / `subscription` procedures, base procedures, middleware |
@@ -107,6 +110,10 @@ propagated effect. A Prisma client generated to `generated/prisma` is recognised
 
 ```bash [Next.js + Drizzle]
 pnpm add -D @aburi/cli @aburi/lang-typescript @aburi/framework-next @aburi/framework-react @aburi/effects-drizzle
+```
+
+```bash [React Router + Prisma]
+pnpm add -D @aburi/cli @aburi/lang-typescript @aburi/framework-react-router @aburi/framework-react @aburi/effects-prisma
 ```
 
 ```bash [NestJS + Prisma]

@@ -44,6 +44,8 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["nestjs", "framework-nestjs"],
   ["nextjs", "framework-next"],
   ["react", "framework-react"],
+  ["react-router", "framework-react-router"],
+  ["remix", "framework-react-router"],
   ["express", "framework-express"],
   ["trpc", "framework-trpc"],
 ])
@@ -98,7 +100,6 @@ export function pluginForDetectorId(
   return (field === "languages" ? LANGUAGE_TO_PLUGIN : FRAMEWORK_TO_PLUGIN).get(id)
 }
 
-export function frameworkIdForPlugin(name: string): string | undefined {
-  for (const [id, plugin] of FRAMEWORK_TO_PLUGIN) if (plugin === name) return id
-  return undefined
+export function frameworkIdsForPlugin(name: string): string[] {
+  return [...FRAMEWORK_TO_PLUGIN].flatMap(([id, plugin]) => (plugin === name ? [id] : []))
 }

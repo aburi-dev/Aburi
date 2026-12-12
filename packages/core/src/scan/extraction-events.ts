@@ -41,6 +41,11 @@ export function edgesReadOnce(path: string): string {
   return `edges\0${path}`
 }
 
+/** The `once` of what reading a file a framework plugin classifies another beside said. */
+export function companionReadOnce(path: string): string {
+  return `companion\0${path}`
+}
+
 /** The `once` of what creating a language's import resolver said. */
 export function resolverCreatedOnce(plugin: string): string {
   return `resolver\0${plugin}`

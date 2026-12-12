@@ -8,6 +8,7 @@ import type {
   FileComponent,
   FilePackage,
   FrameworkClassifyContext,
+  FrameworkFileContext,
   FrameworkPlugin,
   ImportEdge,
   ImportedValue,
@@ -45,6 +46,7 @@ import {
   mergeFrameworkClassification,
   recordedFrameworks,
 } from "./classify-symbol"
+import { NO_COMPANIONS, openCompanions } from "./companions"
 import type { DropCFilter } from "./drop-c"
 import { describeJsonType, describeThrown } from "./faults"
 import {
@@ -132,6 +134,7 @@ export interface FilePipelineInput {
   log: Logger
   treeReleaseFailures: TreeReleaseFailure[]
   vocab: VocabCheck
+  /** What other files are read through; without it, a framework plugin's companions read as none. */
   origins?: ImportOrigins
 }
 
@@ -173,6 +176,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
   const parseErrors = parseResult.errors
   const timeoutEvents: ClassifyTimeoutEvent[] = []
   const classifyFailures: ClassifyFailure[] = []
+  let companions = NO_COMPANIONS
 
   try {
     const writtenImports = parseResult.imports.map(normalizeImportEdge)
@@ -244,7 +248,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const injections: InjectionsEntry[] = []
     const providers: ProvidersEntry[] = []
 
-    const frameworkCtx: FrameworkClassifyContext = {
+    const fileCtx: FrameworkFileContext = {
       ...extractCtx,
       imports,
       component: placement,
@@ -255,6 +259,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       recordedFrameworks(placement, nearestPackage),
       registry,
     )
+    companions = await deadline.excluding(() => openCompanions(classifying, fileCtx, origins))
+    const frameworkCtx: FrameworkClassifyContext = { ...fileCtx, companions: companions.files }
     // What a client imported from another file is reaches the effect plugins only, and only
     // through the edges they are handed: the Document and call resolution read the file's own.
     // Following an edge parses the module it leads to, so a file whose bodies make no call
@@ -446,6 +452,15 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
   } finally {
     if (parseResult.tree !== null) {
       releaseParsedTree(language, parseResult.tree, file, input.treeReleaseFailures)
+    }
+    for (const companion of companions.opened) {
+      if (companion.tree === null) continue
+      releaseParsedTree(
+        companion.language,
+        companion.tree,
+        companion.file,
+        input.treeReleaseFailures,
+      )
     }
   }
 }

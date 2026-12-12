@@ -1,0 +1,55 @@
+{
+  "name": "@aburi/framework-react-router",
+  "version": "0.0.0",
+  "description": "Aburi React Router framework plugin: recognizes the route modules of React Router's framework mode and of Remix (app/root, the route config in app/routes.ts, and the flat file routes under app/routes) and their loader, action, client data functions, middleware and route component, emitting framework:react-router:* extKinds with the route path",
+  "license": "Apache-2.0",
+  "author": "kage1020",
+  "homepage": "https://github.com/aburi-dev/Aburi/tree/main/packages/framework-react-router#readme",
+  "bugs": {
+    "url": "https://github.com/aburi-dev/Aburi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aburi-dev/Aburi.git",
+    "directory": "packages/framework-react-router"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aburi/core": "workspace:*",
+    "@aburi/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@aburi/lang-typescript": "workspace:*",
+    "@aburi/test-harness": "workspace:*",
+    "@aburi/test-support": "workspace:*",
+    "@types/node": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -79,6 +79,23 @@ const originFramework = (): FrameworkPlugin =>
     },
   })
 
+const TABLE = "src/routes.stub"
+
+/** Gives the consumer's Symbols an extKind named after the first name the table beside it exports. */
+const tableFramework = (): FrameworkPlugin =>
+  stubFrameworkPlugin("framework-table", {
+    companionFiles: (ctx) => (ctx.file.path === CONSUMER ? [TABLE] : []),
+    classifySymbol: (_symbol, ctx) => {
+      if (ctx.file.path !== CONSUMER) return null
+      const table = ctx.companions.get(TABLE)
+      const first =
+        table === null || table === undefined
+          ? "none"
+          : ((JSON.parse(table.file.content) as { exports?: string[] }).exports?.[0] ?? "empty")
+      return { extKind: `framework:table:${first}` as ExtKind, derivedBy: "framework-table:table" }
+    },
+  })
+
 /** Reads a call through an imported name as a read or a write by the package the name holds. */
 const valueEffects = (): EffectPlugin => ({
   ...stubEffectsPlugin("effects-stub", (_call, ctx) => {
@@ -306,6 +323,23 @@ describe("scan — the extraction cache", () => {
           [CONSUMER]: { ...MODULES[CONSUMER], imports: [named("./local.stub", "Decorate")] },
         },
         edits: { "src/local.stub": { imports: [reexportEdge("@vendor/other", "Decorate")] } },
+      },
+    ],
+    [
+      "a file a framework plugin reads beside it",
+      {
+        before: { [TABLE]: { exports: ["home"] } },
+        edits: { [TABLE]: { exports: ["about"] } },
+        was: { frameworks: [tableFramework()] },
+        now: { frameworks: [tableFramework()] },
+      },
+    ],
+    [
+      "whether a file a framework plugin reads beside it is there",
+      {
+        edits: { [TABLE]: { exports: ["home"] } },
+        was: { frameworks: [tableFramework()] },
+        now: { frameworks: [tableFramework()] },
       },
     ],
   ])(

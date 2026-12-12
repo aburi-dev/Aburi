@@ -1,4 +1,5 @@
 import type {
+  CompanionFile,
   ExtractionContext,
   FileComponent,
   FilePackage,
@@ -35,7 +36,7 @@ export function makeExtractionCtx(path = "src/a.ts", content = ""): ExtractionCo
 
 /**
  * A framework plugin's context over one in-memory file, by default of no Component, under no
- * `package.json` and importing nothing.
+ * `package.json`, importing nothing and reading no other file.
  */
 export function makeFrameworkCtx({
   path = "src/a.ts",
@@ -43,14 +44,16 @@ export function makeFrameworkCtx({
   imports = [],
   component = null,
   nearestPackage = null,
+  companions = new Map(),
 }: {
   path?: string
   content?: string
   imports?: readonly ImportEdge[]
   component?: FileComponent | null
   nearestPackage?: FilePackage | null
+  companions?: ReadonlyMap<string, CompanionFile | null>
 } = {}): FrameworkClassifyContext {
-  return { ...makeExtractionCtx(path, content), imports, component, nearestPackage }
+  return { ...makeExtractionCtx(path, content), imports, component, nearestPackage, companions }
 }
 
 /** `id` and `source.file` are widened back to `string` so cases keep writing literals; the branding happens in `makeCandidate`, once. */
