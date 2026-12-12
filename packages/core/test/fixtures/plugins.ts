@@ -33,6 +33,7 @@ import {
 } from "@aburi/types"
 import { beforeEach, expect } from "vitest"
 import {
+  CLASSIFY_TIMEOUT_MAX_MS,
   createFileExtractor,
   type ExtractedFile,
   type ExtractionPlugins,
@@ -296,20 +297,24 @@ export async function extractOneSymbol(file: OneSymbolFile = {}): Promise<Extrac
   return expectExtracted(result)
 }
 
-/** `scan` over `workspaceRoot` with an empty `.stub` language and nothing else loaded. */
+/**
+ * `scan` over `workspaceRoot` with an empty `.stub` language and nothing else loaded. Classification
+ * gets the ceiling budget unless `overrides.config` sets one: on a slow CI runner the first
+ * classification in a process overruns the default, and `stats.effectClassifyTimeouts` lists it.
+ */
 export function scanStubs(
   workspaceRoot: string,
   overrides: Partial<ScanInput> = {},
 ): Promise<ScanResult> {
   return scan({
     workspaceRoot,
-    config: {},
     languages: [stubLanguagePlugin()],
     frameworks: [],
     effects: [],
     registry: noopRegistry,
     components: [],
     ...overrides,
+    config: { classifyTimeoutMs: CLASSIFY_TIMEOUT_MAX_MS, ...overrides.config },
   })
 }
 
