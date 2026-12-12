@@ -68,9 +68,13 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
     }
   ],
 
-  // Output destination
+  // Output destination and form
   "output": {
-    "dir": ".aburi"
+    "dir": ".aburi",
+    "format": "both",
+    "compact": false,
+    "mermaid": true,
+    "emoji": true
   },
 
   // Execution mode
@@ -419,7 +423,11 @@ A refused entry is a config error (exit 2) naming the entry, since the entry is 
 ```jsonc
 {
   "output": {
-    "dir": ".aburi"
+    "dir": ".aburi",
+    "format": "both",
+    "compact": false,
+    "mermaid": true,
+    "emoji": true
   }
 }
 ```
@@ -432,11 +440,30 @@ A refused entry is a config error (exit 2) naming the entry, since the entry is 
   not by whether the config spelled it out. An absolute value names one
   directory from wherever the command is run.
 
-Future addition candidates:
-- `format`: `"json"` / `"md"` / `"both"` (default `"both"`)
-- `compact`: `true` for single-line JSON
+- `format` (default `"both"`): what `aburi scan` and `aburi diff` write — `"json"` the IR and
+  `diff.json`, `"md"` `workspace.md`, the component pages and `diff.md`, `"both"` all of them. It
+  stands in for the format flags when the command line gives none of them: `--format`, and
+  `aburi scan`'s `--no-md` and `--no-json`, decide on their own whenever any of them is given,
+  so `"format": "json"` with `--no-json` writes the Markdown alone rather than nothing. A scan the
+  CLI runs for its own reading — each side of `aburi diff <base>..<head>`, the one `aburi explain`
+  runs when it finds no IR — writes the IR whatever this says, and so does each scan the MCP
+  server runs ([`mcp-server.md`](./mcp-server.md)), which writes both.
+- `compact` (default `false`): `true` writes the IR and `diff.json` on one line, without
+  indentation. The keys are in the same canonical order either way, so the two forms hold the same
+  document and differ only in whitespace. `--compact` and `--no-compact` win over it.
+- `mermaid` (default `true`): `false` leaves the Mermaid graph out of `workspace.md`'s Component
+  dependencies, which then holds the list of dependencies alone, without the `Fallback list:`
+  label that introduces it beside a graph ([`markdown-projection.md`](./markdown-projection.md)
+  §4.2). For a renderer that shows a Mermaid block as raw text. No other page draws a graph.
+- `emoji` (default `true`): `false` writes each section heading of `diff.md` in words alone
+  (`## API changes` for `## ⚠ API changes`), and every place the report stands a section's emoji
+  for the section names it instead: the Overview's first column, and the count of dropped changes
+  in Generated files ([`markdown-projection.md`](./markdown-projection.md) §6.1). The ⚠ of a
+  confidence badge and of a warning note, the ℹ of a note and the ⚡ of `⚡async` stay: they are
+  marks that say something, not a section's emoji.
 
-Currently only `dir` is supported.
+No flag stands for `mermaid` or `emoji`: they are a choice about where the Markdown is read,
+which is the project's, not the run's.
 
 ## 10. `strict`
 
@@ -644,6 +671,9 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C30 | `effects: ["@myorg/aburi-x"]` with the package in the `node_modules` of the workspace root, or of a directory above it, and not beside the CLI; `effects: ["effects-prisma"]` with a copy in each, with none in the workspace or only a directory with no `package.json`, with a workspace copy whose `exports` has no `.` entry, whose `exports` target or `main` (and no `index.js`) is not there, or whose module imports a package not installed; `effects: ["@myorg/aburi-missing"]` with neither; `effects: ["@aburi/schema/aburi.no-such-plugin.json"]`, a module the CLI's copy of the package does not have | The workspace's plugin loads; the workspace's copy; the CLI's; exit 3 with the reason, naming the workspace's copy; exit 3 naming the workspace root and the CLI's location; exit 3 with the import's own reason, naming neither |
 | C31 | `aburi diff main..HEAD` whose head config names a package only the head's `node_modules` holds | The base scan loads it from there |
 | C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
+| C35 | `output.format` `"json"`, `"md"` and `"both"` under `aburi scan` and `aburi diff` with no format flag; `"json"` with `scan --format both` and with `scan --no-json`; `"md"` with `scan --no-md` and with `diff --format both` | The IR and `diff.json` alone; the Markdown alone; both; both; `workspace.md` and the pages alone; the IR alone; `diff.json` and `diff.md` |
+| C36 | `output.compact: true` with no flag, and with `--no-compact`; `output.compact: false` with `--compact` | The IR and `diff.json` on one line; indented by two spaces; on one line |
+| C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
 
 ## 14.1 Config Schema Compatibility Policy
 

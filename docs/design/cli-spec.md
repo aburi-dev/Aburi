@@ -199,7 +199,7 @@ Scans the workspace and generates the IR.
 ```
 aburi scan [--output-dir <path>] [--format <json|md|both>] [--no-md|--no-json]
            [--strict|--no-strict] [--discover]
-           [--compact] [--no-timestamp] [--quiet]
+           [--compact|--no-compact] [--no-timestamp] [--quiet]
            [--lsp|--no-lsp] [--concurrency <n>] [--no-cache]
            [--respect-gitignore|--no-respect-gitignore]
            [--ignore <glob>] [--config <path>]
@@ -210,13 +210,13 @@ aburi scan [--output-dir <path>] [--format <json|md|both>] [--no-md|--no-json]
 | Option | Meaning |
 |---|---|
 | `--output-dir <path>` | Output directory (default: `config.output.dir`, then `.aburi`). Resolved against the working directory, as the config value is. The default directory, when the run creates it, ignores itself (§5.3) |
-| `--format <json\|md\|both>` | Output format (default: `both`). What the format leaves out is removed from the output directory, not left from an earlier run (§5.3) |
+| `--format <json\|md\|both>` | Output format (default: `config.output.format`, then `both`). What the format leaves out is removed from the output directory, not left from an earlier run (§5.3). `--format`, `--no-md` and `--no-json` decide on their own whenever any of them is given: the config's format is then not read, so `--no-json` over a config's `"json"` writes the Markdown alone ([`config.md`](./config.md) §9) |
 | `--no-md` | Drops the Markdown output. Alone, equivalent to `--format json`. With `--no-json`, or with any `--format` that would have written Markdown (`md`, `both`), exit 2 |
 | `--no-json` | Drops the IR JSON output. Alone, equivalent to `--format md`. With `--no-md`, or with any `--format` that would have written JSON (`json`, `both`), exit 2 |
 | `--strict` / `--no-strict` | Override `config.strict` ([`config.md`](./config.md) §10). Strict stops at the first undeclared value with exit 3; off, the scan keeps every such value and writes `aburi-vocab-discovered.json` into the output directory ([`extension-vocab.md`](./extension-vocab.md) §11.5.1), an empty list included. A strict scan that completes removes a record an earlier run left, so no completed `scan` leaves one naming values that are declared now. `aburi diff` has neither flag: its scans take strictness from `config.strict` alone (CL8b) |
 | `--discover` | The same as `--no-strict`, named for the workflow it serves. With `--strict`, exit 2 |
 | `--quiet` | Limit stdout to the census lines, leaving out the `→` line of each artefact (§5.5). stderr is unchanged: the warnings say what the census cannot, and `--log-level` (§3) is what quiets the run's log |
-| `--compact` | Compact the JSON to a single line |
+| `--compact` / `--no-compact` | Write the IR on one line, or indented by two spaces, in the same canonical key order either way. Override `config.output.compact`; neither, and no config value: indented |
 | `--no-timestamp` | Omit `discoveredAt` from `aburi-vocab-discovered.json`. Implied by CI mode (§12). The IR carries no timestamp to omit ([`ir-schema.md`](./ir-schema.md) §1.1) |
 | `--lsp` / `--no-lsp` | Override `config.lsp.enabled` ([`lsp-enrichment.md`](./lsp-enrichment.md)). `--lsp` with no `lsp.servers` entry for a loaded language starts no server, and says so on stderr |
 | `--concurrency <n>` | How many parser workers extract the files (§14.2), `1` extracting every file on the main thread. Default: one fewer than the processors, clamped by free memory, by the size of the source and by the file count. What the run writes, prints and exits with is the same at any value. Anything but a positive integer is exit 2 before anything is read |
@@ -694,13 +694,13 @@ aburi diff --base <ir.json> --head <ir.json>               # specify existing IR
 | `--base <path>` | Base IR file path (instead of a ref) |
 | `--head <path>` | Head IR file path (instead of a ref) |
 | `--output-dir <path>` | Destination for diff.json / diff.md / diff.full.md (default: `config.output.dir`, then `.aburi`, ignoring itself when the run creates it directly in the working directory, as `aburi scan`'s does — §5.3) |
-| `--format <json\|md\|both>` | Output format |
+| `--format <json\|md\|both>` | Output format (default: `config.output.format`, then `both`) |
 | `--filter <statuses>` | List only the Symbol changes of these statuses in `diff.md`, comma-separated from `added`, `removed`, `changed`, `moved`, `moved+changed`, `dropped-toggled` and `unknown` (§6.8). `diff.json`, the glyph line and `--fail-on` still read every change |
 | `--fail-on <kinds>` | Exit 3 if even one change of the given kinds (status granularity) exists (for CI gates). Repeatable: each occurrence adds its clauses after the earlier ones' (§6.7) |
 | `--fail-on-scope <scope>` | Which changes every `--fail-on` clause counts: `all` of them (default), or, comma-separated, those whose Symbol is not test code (`non-test`), those whose Symbol its module exports (`exported`), or both (§6.7) |
 | `--max-bytes <n>` | Cap `diff.md` at n UTF-8 bytes, keeping sections most important first at their smallest (names only for a section of whole Symbols), growing the name lists back to full entries from the top, and listing as many names as the room left holds of a list too long to fit even as names ([`markdown-projection.md`](./markdown-projection.md) §6.4). `diff.json` is never capped, and when the cap changed the report the uncapped one is written as `diff.full.md` beside it. Absent: no cap — `0` is exit 2 here, not the opt-out it is on the action input. Warns when `--format json` leaves it nothing to cap, and when the budget could not be met |
 | `--source-url <template>` | Link each `file:line` in `diff.md` to the URL the template gives for it, `{commit}`, `{path}` and `{line}` filled in for the side the location is read in (§6.9). Warned about under `--format json`, which writes no `diff.md` |
-| `--compact` | Compact `diff.json` to a single line |
+| `--compact` / `--no-compact` | Write `diff.json` on one line, or indented by two spaces. Override `config.output.compact`; neither, and no config value: indented |
 | `--parallel-scans` / `--no-parallel-scans` | Whether the two scans run at once (§14.1). `--no-parallel-scans` runs the base and then the head, which uses less memory; `--parallel-scans` runs both at once even on one CPU. Neither: at once when the machine has two or more CPUs, one after the other on one. No effect with `--base/--head`, which scans nothing |
 | `--no-cache` | Neither scan reads or writes the extraction cache, which the two otherwise share in `<output-dir>/cache/extraction/` (§14.3). No effect with `--base/--head`, which scans nothing |
 | `--concurrency <n>` | How many parser workers each of the two scans extracts its files on (§14.2). Default: `aburi scan`'s, with the spare processors halved between the two scans when they run at once (§14.1). The free memory is halved between them then at any value. No effect with `--base/--head`, which scans nothing, though anything but a positive integer is exit 2 there too |
@@ -757,6 +757,13 @@ With refs (every git command these steps run gets the caller's environment as §
 8. Clean up the worktrees. This holds for a run stopped by `SIGINT`, `SIGTERM` or `SIGHUP` too: from just after the temporary directory is created until this cleanup has finished, a listener for each removes the worktrees and the temporary directory synchronously, then raises the same signal again, so on POSIX the exit status stays 128+N. On Windows a signal cannot be raised against the process again; the run exits with that same 128+N instead. A failed removal on this path is reported on stderr. The listener narrows the window rather than closing it: a signal sent to this process alone (not to its process group, as a terminal's Ctrl-C is) does not reach a `git worktree add` still running, and that child can finish registering its worktree after the cleanup has run, leaving it behind. `SIGKILL` cannot be caught, and leaves both behind; `SIGQUIT` and `SIGBREAK` are not handled either
 
 With file inputs: skip steps 1-3 and start at step 5.
+
+The config is read either way, before the output directory is created: it says where the report
+goes unless `--output-dir` does, and what step 6 writes and how unless a flag does
+(`output.format`, `output.compact`, and `output.emoji`, which no flag sets — [`config.md`](./config.md)
+§9). So a config that cannot be loaded is exit 2 with `--output-dir` and IR files too. Under a
+format of `json` the warnings for `--max-bytes`, `--filter` and `--source-url` name what set it:
+`under --format json`, or `under the config's output.format "json"`.
 
 ### 6.4.1 Git Pre-Validation (Ref Form)
 
@@ -1692,8 +1699,8 @@ tree and writes its own IR, and the comparison starts once both exist — so thi
 work partitioning the parser pool does (§14.2, [`performance.md`](./performance.md) §4–§7), and the
 IRs the comparison reads are the ones the scans would write one after the other. The run then takes
 about as long as its slower scan rather than both, and holds two scans in memory at once. The two
-IRs are written unindented whatever `--compact` says, since only the run reads them back, from a
-directory it deletes.
+IRs are written unindented whatever `--compact` or `output.compact` says, and as JSON whatever
+`output.format` says, since only the run reads them back, from a directory it deletes.
 
 `--no-parallel-scans` runs the base and then the head, and stays the reference the concurrent run
 is held to; `--parallel-scans` runs them at once on any machine. With neither, they run at once
@@ -1981,6 +1988,7 @@ a command's option, not a global one (§3).
 | CL97 | `aburi scan`, at `--concurrency 1` and `2`, where `<output-dir>/cache` is a file; where the code that extracts cannot be read; with a framework plugin loaded from a `data:` URL; after an edit to one file and a week with no scan, and where the prune marker is a directory | Exit 0 each time; the IR and pages of `aburi scan --no-cache`, and `The extraction cache at <directory> could not be written (<code>), so a later scan extracts these files again.` once on stderr; the same IR, `The extraction cache at <directory> is not used: …` once, and no cache written; no cache, and `scan: no extraction cache, as plugin <name> was not loaded from a file whose code can be identified` at debug level; `scan: removed 1 unused entries from <directory>`; `scan: could not prune the extraction cache at <directory>: …` (§14.3) |
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
+| CL103 | `aburi scan` and `aburi diff --base <ir> --head <ir>` under a config whose `output` sets `format` (`json`, `md`), `compact: true`, `mermaid: false` or `emoji: false`, with and without the flags that override them; `aburi diff --filter added` under `output.format` `json`; a config that does not parse, with `--output-dir` | What C35–C37 ([`config.md`](./config.md)) list; the warning `⚠ --filter has no effect under the config's output.format "json": …`; exit 2 with no output directory created |
 
 ## 18. Design Decisions
 

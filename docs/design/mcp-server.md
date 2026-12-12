@@ -108,12 +108,16 @@ during a long session among them. The cache goes with the server's directory.
 
 | Tool | Input | Runs | Answers with |
 |---|---|---|---|
-| `scan` | — | `aburi scan --output-dir <a directory of its own>` | The run's stdout (the census lines, §5.5 of cli-spec), the id of the scan, and its Components' ids |
+| `scan` | — | `aburi scan --output-dir <a directory of its own> --format both` | The run's stdout (the census lines, §5.5 of cli-spec), the id of the scan, and its Components' ids |
 | `workspace` | `scan`? | A `scan`, when no `scan` is named | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | Likewise | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
 | `explain` | `target`, `scan`? | Likewise, then `aburi explain <target> --ir <that scan's IR>` | The run's stdout: the Symbol's, or the file's, Markdown, or the candidates an ambiguous `target` matches |
 | `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
 
+- Every run asks for both formats, since a scan's IR answers `explain` and `diff` and its pages
+  answer `workspace` and `component`: a config whose `output.format` leaves one out
+  ([`config.md`](./config.md) §9) would otherwise leave a later call without its answer. The rest
+  of the config's `output` still applies, so the pages are drawn as the project draws them.
 - `scan` names a scan an earlier call made, `scan-1` and so on in the order they were made, so
   that several questions are asked of one scan. Without it, `workspace`, `component` and `explain`
   scan first and answer from that scan, whose id their answer carries for the next call. A scan is
@@ -192,6 +196,7 @@ naming that Symbol alone.
 | MC26 | `scan`, then the server's `cache/` removed, then `scan` twice, under `ABURI_LOG_LEVEL=debug` | The second scan extracts every file, and the third takes every file from the cache the second made again; nothing is reported |
 | MC27 | Two `scan`s where the link to the server's cache cannot be made, under `ABURI_LOG_LEVEL=debug` | Each run keeps a cache in its own directory, so the second extracts every file again; the server reports the first link it could not make on its stderr, once |
 | MC28 | A `scan` that fails before its run starts (the workspace's `@aburi/cli` has a `package.json` that does not parse), then `scan` once that `@aburi/cli` is removed | The server's directory holds nothing but the cache after the first; the second is `scan-1` |
+| MC29 | `scan`, then `workspace` naming it, over a workspace whose config sets `output.format` to `json`, and to `md` | Each scan answers with its Components, and `workspace` with the scan's `workspace.md` |
 
 ## 5. Design Decisions
 

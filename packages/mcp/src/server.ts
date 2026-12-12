@@ -150,7 +150,10 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     const output = await outputDirectory(id)
     let kept = false
     try {
-      const scanned = await run(["scan", "--output-dir", output, ...config], signal)
+      const scanned = await run(
+        ["scan", "--output-dir", output, "--format", "both", ...config],
+        signal,
+      )
       const read = await componentsOf(scanned, output, signal)
       if (!("components" in read)) return unanswered(scanned, { lack: read.lack })
       const scan: Scan = { id, directory: output, components: read.components, run: scanned }

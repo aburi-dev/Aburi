@@ -1,4 +1,4 @@
-import type { IR } from "@aburi/types"
+import type { Dependency, IR } from "@aburi/types"
 import {
   appendAll,
   compareStrings,
@@ -22,6 +22,8 @@ const NO_COMPONENT_EDGES = "_No Component edges recorded._"
 
 export interface ProjectWorkspaceOptions {
   suppressTimestamp?: boolean
+  /** `false` lists the Component dependencies without drawing them as a Mermaid graph. */
+  mermaid?: boolean
 }
 
 export function projectWorkspace(ir: IR, options: ProjectWorkspaceOptions = {}): string {
@@ -46,7 +48,7 @@ export function projectWorkspace(ir: IR, options: ProjectWorkspaceOptions = {}):
 
   lines.push("## Component dependencies")
   lines.push("")
-  appendAll(lines, renderDependencies(ir))
+  appendAll(lines, renderDependencies(ir, options.mermaid ?? true))
   lines.push("")
 
   const skipped = renderSkippedFiles(ir)
@@ -132,7 +134,7 @@ function countSymbolsPerComponent(ir: IR): Map<string, number> {
   return counts
 }
 
-function renderDependencies(ir: IR): string[] {
+function renderDependencies(ir: IR, mermaid: boolean): string[] {
   const componentDeps = ir.dependencies.filter((d) => !isSymbolEdge(d))
   const sortedComponents = [...ir.components].sort((a, b) => compareStrings(a.id, b.id))
   const edgeNodes = new Set<string>()
@@ -142,6 +144,7 @@ function renderDependencies(ir: IR): string[] {
   }
   const unionNodeCount = new Set<string>([...sortedComponents.map((c) => c.id), ...edgeNodes]).size
   if (unionNodeCount === 0) return [NO_COMPONENT_EDGES]
+  if (!mermaid) return dependencyList(componentDeps)
 
   const rows: string[] = []
   if (unionNodeCount <= MERMAID_NODE_LIMIT) {
@@ -163,14 +166,14 @@ function renderDependencies(ir: IR): string[] {
       `_Component graph omitted: ${unionNodeCount} nodes exceeds the render limit (${MERMAID_NODE_LIMIT}). See list below._`,
     )
   }
-  rows.push("")
-  rows.push("Fallback list:")
-  rows.push("")
-  if (componentDeps.length === 0) rows.push(NO_COMPONENT_EDGES)
-  for (const d of sortDependencies(componentDeps)) {
-    rows.push(`- ${inlineCode(d.from)} → ${inlineCode(d.to)} (via ${inlineCode(d.via)})`)
-  }
-  return rows
+  return [...rows, "", "Fallback list:", "", ...dependencyList(componentDeps)]
+}
+
+function dependencyList(componentDeps: readonly Dependency[]): string[] {
+  if (componentDeps.length === 0) return [NO_COMPONENT_EDGES]
+  return sortDependencies(componentDeps).map(
+    (d) => `- ${inlineCode(d.from)} → ${inlineCode(d.to)} (via ${inlineCode(d.via)})`,
+  )
 }
 
 /** Prefixed rather than checked against a keyword list, which changes with mermaid releases. */

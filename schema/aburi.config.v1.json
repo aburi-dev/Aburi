@@ -95,6 +95,26 @@
           "minLength": 1,
           "default": ".aburi",
           "description": "Where scan and diff write their artifacts, and where explain reads the IR back from. Resolved against the working directory, as --output-dir is; --output-dir wins when both are given. May be absolute, which is why this is not a RelativePath."
+        },
+        "format": {
+          "enum": ["json", "md", "both"],
+          "default": "both",
+          "description": "What scan and diff write: the JSON (the IR, diff.json), the Markdown (workspace.md and the component pages, diff.md), or both. Stands in for --format when no format flag is given: --format, and scan's --no-md and --no-json, decide alone when any of them is."
+        },
+        "compact": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write the IR and diff.json without indentation or line breaks, in the same canonical key order. Stands in for --compact; --compact and --no-compact win."
+        },
+        "mermaid": {
+          "type": "boolean",
+          "default": true,
+          "description": "Draw the Component dependency graph of workspace.md as a Mermaid block. false writes the list of dependencies alone, for a renderer that shows Mermaid as raw text."
+        },
+        "emoji": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open each section heading of diff.md with its emoji. false writes the headings as plain words, and the Overview names the section a row comes from where it would show the emoji."
         }
       }
     },

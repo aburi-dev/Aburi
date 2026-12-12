@@ -154,19 +154,16 @@ describe("aburi diff — where it writes", () => {
     expect(await pathExists(under(DEFAULT_OUTPUT_DIRNAME))).toBe(false)
   })
 
-  it("does not read the config when the flag already answered", async () => {
+  it("refuses a config it cannot read when the flag named the directory, as the config also says what to write", async () => {
     await writeBrokenConfig()
     const { base, head } = await writeIRs(workspace.root, EMPTY, EMPTY)
 
-    const report = await runDiff({
-      cwd: workspace.root,
-      base,
-      head,
-      outputDir: "dist",
-      warn: () => {},
-    })
+    const error = await errorFrom(CliError, () =>
+      runDiff({ cwd: workspace.root, base, head, outputDir: "dist" }),
+    )
 
-    expect(report.diffJsonPath).toBe(under("dist", DIFF_JSON_FILENAME))
+    expect(error.code).toBe("config-error")
+    expect(await pathExists(under("dist"))).toBe(false)
   })
 
   it("places diff.json by the config --config names, not the discovered one", async () => {

@@ -319,6 +319,11 @@ so two components that reach each other only through a call matched by name
 have no edge. A workspace with no component and no Component edge has no
 diagram, and the section is that sentence alone.
 
+With `mermaid: false` (the config's `output.mermaid`, [`config.md`](./config.md) §9) there is no
+diagram at all: the section is the list alone, or the sentence, with neither the block, nor the
+note past 100 nodes, nor the `Fallback list:` label, which names the list as what stands in for a
+graph that is not there.
+
 ### 4.3 generation metadata
 
 The `**Generated**` line names the generator. Its ` at <time>` tail is displayed only when `generatedAt` is present in the IR, which no writer emits today ([`ir-schema.md`](./ir-schema.md) §2), and omitted under `--no-timestamp`.
@@ -571,6 +576,15 @@ Each ref of the title is in a span (§3.4.2), unless it is a commit SHA, which i
 admits no Markdown, and GitHub links a bare SHA, which it does not inside a span. The GitHub
 Action passes the two SHAs it resolved, so on its default path the title keeps both commit links.
 
+With `emoji: false` (the config's `output.emoji`, [`config.md`](./config.md) §9) each heading is
+the words alone — `## Overview`, `## API changes`, `## Moved + Changed` — and so is every reference
+to a section the report makes: the size cap's note (§6.4), the section named beside a pair written
+in full elsewhere (Moved + Changed, Confidence changes), the Overview's first column and the count
+of dropped changes in Generated files (§6.2). The order is the same, and so are the marks that are
+not a section's: the ⚠ of a confidence badge (§3.5) and of a warning note, the ℹ of a note,
+`⚡async` (§5.5). The anchor GitHub derives from a heading changes with it (`#-api-changes` becomes
+`#api-changes`), so a link into the report is written for one setting.
+
 The section order is fixed, **highest importance first**, and this list is the order: §6.4 drops
 sections from the bottom of it, the Overview aside, which goes first of all (§6.2), and MP13 is stated against it, so a list that has drifted from the
 projection is a size cap that drops the wrong thing.
@@ -629,7 +643,8 @@ that order and in each section's order:
 ```
 
 The first cell is the heading glyph of the section the row comes from (🔀 for a Moved + Changed
-pair). Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
+pair), and with `emoji: false` that section's name: `API changes`, `Logic changes`,
+`Moved + Changed`, `Confidence changes`. Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
 are empty where the array did not move. Callers and Entry points are §6.2.2's, the callers as
 `N (F files)`, `—` for none resolved, and the first entry point with a count of the rest, followed
 by `(partial)` where the walk stopped at its limit. Without the head's call graph, or with one
@@ -1270,6 +1285,8 @@ A file is named by its Symbol's `source.file`, the head's for a pair, in code-un
 counts use the glyphs of the one-line summary (§6.3) — `+` added, `-` removed, `~` changed, `↔`
 moved, `⤴` moved+changed — and `💧` for a dropped change, in that order, leaving out a status the
 file has none of: a `--fail-on removed` gate that tripped on a regeneration is read off the line.
+`💧` is the Dropped changes emoji, so with `emoji: false` the dropped changes are counted in words
+after the glyphs instead, `(-1 ~1, 1 dropped change)`.
 Its `unknown` changes come last, counted by the skip that made them, in the words the **Unknown**
 index uses:
 
@@ -1636,7 +1653,7 @@ Emitted in the L0 `workspace.md` `## Component dependencies` section (see §4.2)
 - omitted above 100 nodes measured against the union of declared components and edge endpoints (falls back to the `Fallback list:`)
 - the `Fallback list:` follows every mermaid block and every omission note, with one bullet per Component edge or `_No Component edges recorded._`, so reviewers still see the dependency inventory, empty or not, whenever GitHub's mermaid fails to render
 
-Turning mermaid output off entirely via config (e.g. `output.mermaid: false`) is planned; the config-schema decision is pending.
+`output.mermaid: false` in the config turns the graph off: the section is the list alone (§4.2).
 
 ## 10. Localization
 
@@ -1728,6 +1745,8 @@ All Markdown projection output is **English, with fixed wording**.
 | MP27a | the same diff projected with `statuses: ["removed"]` | The added test Symbol's edge is in neither `## 🧪 Test files` nor `## 🔗 Dependency changes`, and the note reads ``… 3 other Symbol changes and 1 dependency change from test code are left out of this report; the Summary counts the Symbol changes.`` |
 | MP27b | `statuses` naming every status the diff holds; `statuses` empty, or holding a value that is no status; a Slice naming a member no change holds, under a filter that lists none of its other members | The document written without `statuses`; `RangeError`; `ProjectionInvariantError`, as without a filter |
 | MP27c | diff with a removed change, and an added change in a generated file whose call edge was added, projected with `statuses: ["removed"]`; the same with a test change's edge added beside it | The note reads ``… 1 other Symbol change and 1 dependency change from generated files are left out of this report; the Summary counts the Symbol change.``; for the second, ``… 2 other Symbol changes and 2 dependency changes from test code and generated files …`` |
+| MP36 | `projectWorkspace` with `mermaid: false`, over two components with an edge between them, over one with no Component edge, and over 100 components with an edge to an endpoint none declares | `## Component dependencies` holds the bullet list alone; `_No Component edges recorded._` alone; the bullet list alone, with no omission note. None has a Mermaid block or `Fallback list:` |
+| MP37 | `projectDiff` with `emoji: false` over a diff holding every section; over three changes and a moved pair whose syntax alone changed; over moved pairs whose API and logic changed beside one whose syntax did; over a generated file with a removed, a changed and a dropped change | Every heading without its emoji, in the same order; the Overview's first column reads `API changes`, `Logic changes`, `Moved + Changed`, `Confidence changes`; the pairs written elsewhere are named `· Logic changes` and `· API changes`; `(-1 ~1, 1 dropped change)` |
 
 ## 12. Design decisions
 
@@ -1766,7 +1785,7 @@ cap. The component pages keep it, and the IR keeps every hash.
 
 ### 12.8 Whether to use emoji
 
-Emoji in section headings (⚠ / 🔧 / ➕ etc.) serve visibility. Only emoji that are CommonMark-compatible and render stably on GitHub are used. A config to disable them by preference (`output.emoji: false`) will be considered for a future release (see the [roadmap](../roadmap.md)).
+Emoji in section headings (⚠ / 🔧 / ➕ etc.) serve visibility. Only emoji that are CommonMark-compatible and render stably on GitHub are used. `output.emoji: false` in the config writes the headings in words for a reader or a tool that wants them plain (§6.1). It is the project's setting and not a flag, since where the report is read does not change from one run to the next. The marks that carry a meaning, the ⚠ of a badge or a warning and the ℹ of a note, are kept under it: they are what says the line is a warning, which the words around them do not.
 
 ### 12.9 An entry is a diff block, with who it reaches above it
 

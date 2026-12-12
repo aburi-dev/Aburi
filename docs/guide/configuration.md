@@ -278,6 +278,27 @@ write a [plugin](../extend/plugin-development.md) instead.
 `scan` and `diff` write there, and `explain` reads the analysis back from there.
 The `--output-dir` flag beats this setting when you pass both.
 
+## Shape the output
+
+```jsonc
+{
+  "output": {
+    "format": "md",     // what to write: "json", "md" or "both" (default)
+    "compact": true,    // JSON on one line
+    "mermaid": false,   // no Mermaid graph in workspace.md
+    "emoji": false      // diff.md headings without their emoji
+  }
+}
+```
+
+`format` and `compact` are what `--format` and `--compact` would say when you pass
+neither; a flag on the command line still wins, and `--no-compact` undoes a
+`compact: true` for one run. Turn `mermaid` off where the Markdown is read by
+something that shows a Mermaid block as raw text: `workspace.md` then lists the
+Component dependencies alone. Turn `emoji` off for plain headings in `diff.md`,
+`## API changes` rather than `## ⚠ API changes`. The ⚠ that marks a low
+confidence or a warning stays, as it is what says so.
+
 ## Limits
 
 The defaults suit a normal repository. Reach for these when a scan drags, or
@@ -313,6 +334,10 @@ setting in CI.
 | `keep` | `[]` | Exceptions to `suppress` and to the built-in drop rules. |
 | `frameworkHints` | `[]` | Decorator and class-name rules for an in-house framework. |
 | `output.dir` | `.aburi` | Where Aburi writes artifacts and reads them back. |
+| `output.format` | `both` | What `scan` and `diff` write: `json`, `md` or `both`, unless a format flag says. |
+| `output.compact` | `false` | Write the IR and `diff.json` on one line, unless `--compact` or `--no-compact` says. |
+| `output.mermaid` | `true` | Draw the Component dependencies of `workspace.md` as a Mermaid graph. |
+| `output.emoji` | `true` | Open each `diff.md` section heading with its emoji. |
 | `strict` | `true` | Abort when a plugin emits vocabulary it never declared. `false` keeps it and lists it in `aburi-vocab-discovered.json`. |
 | `maxFileSizeBytes` | `2097152` | Aburi skips files above this size. |
 | `parseTimeoutMs` | `5000` | Per-file budget for parse, extract, and walk. |

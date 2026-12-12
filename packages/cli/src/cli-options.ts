@@ -102,11 +102,12 @@ export function deriveStrict(cmdOptions: {
   return false
 }
 
+/** The format the flags ask for; undefined when none of them is given, leaving it to the config. */
 export function deriveFormat(cmdOptions: {
   format?: OutputFormat
   md?: boolean
   json?: boolean
-}): OutputFormat {
+}): OutputFormat | undefined {
   const dropped = [
     ...(cmdOptions.md === false ? ["--no-md"] : []),
     ...(cmdOptions.json === false ? ["--no-json"] : []),
@@ -133,5 +134,5 @@ export function deriveFormat(cmdOptions: {
   if (dropped.length === 2) {
     throw new CliError("--no-md and --no-json leave scan nothing to write", "input-error")
   }
-  return cmdOptions.md === false ? "json" : cmdOptions.json === false ? "md" : "both"
+  return cmdOptions.md === false ? "json" : cmdOptions.json === false ? "md" : undefined
 }
