@@ -47,6 +47,15 @@ reaches them through `export *` and an import of a workspace package's name,
 which the scan does not follow: a barrel that re-exports them by name
 (`export { Cron } from "@nestjs/schedule"`) keeps them.
 
+## Routes
+
+A route method declares the endpoints it serves, which the scan writes to its `routes` and
+matches requests to: each path of its class's `@Controller` joined with each path of its route
+decorator, behind `*/`, since a global prefix and URI versioning are set where the app is
+created. `@Controller("billing")` and `@Get(":id")` serve `GET */billing/{id}`, `@All()` every
+method, `@Sse()` `GET`. A path held in a variable, or one with an optional or a pattern-checked
+parameter, declares no route. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ## Install
 
 ```bash

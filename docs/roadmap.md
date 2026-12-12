@@ -20,7 +20,9 @@ the report.
 **Dependencies.** Aburi resolves calls to the symbols they reach within a file,
 an import, a component, or the workspace, and builds a symbol-level dependency
 graph from them. It draws an edge between two components wherever a file of one
-imports a module of the other. It counts and buckets the calls it could not resolve, so you
+imports a module of the other, and from a `fetch`, axios or tRPC client request
+to the NestJS, Express, Next.js or tRPC route that serves it, across components
+and, once other languages land, across languages. It counts and buckets the calls it could not resolve, so you
 can see what the graph is missing. Effects propagate along that graph, so a
 controller that reaches `prisma.invoice.create` through a service carries the
 `db.write` too.

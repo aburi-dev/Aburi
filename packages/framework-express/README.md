@@ -184,6 +184,16 @@ Not classified today (documented for completeness):
   (`app.route(USERS_PATH).get(h)`) — `route` is shared vocabulary too, and a
   builder's `db.route("users").delete(id)` has the same shape.
 
+## Routes
+
+A registration declares the endpoints it serves on the app or router its chain starts from,
+which the scan writes to its `routes` and matches requests to: `router.get("/:id", h)` serves
+`GET /{id}`, `app.all("/health", h)` every method, and `router.route("/").get(a).post(b)` both
+verbs. `app.use("/api", users)` serves what `users` serves under `/api`, where the call to
+`users` resolves to the router: a router mounted twice is served at both prefixes. A path
+written as a regular expression or with an optional parameter declares no route.
+[`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ## Install
 
 ```bash

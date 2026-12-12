@@ -50,6 +50,11 @@ await carrier.get(`/shipments/${id}`)
 // network.http `carrier.get`, effects-plugin:axios:GET:/shipments/*
 ```
 
+The classification also declares the request, its method and URL as above, which the scan
+matches to the routes the workspace serves, as `effects-fetch` describes. An instance's
+`baseURL` is not part of the URL, so a request through one matches routes as if sent from the
+root. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ## Known limitations
 
 - **The method and the URL are evidence, not identity.** `Effect.target` is the

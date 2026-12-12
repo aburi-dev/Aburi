@@ -3,11 +3,12 @@ import {
   importGate,
   type PluginInputOrigin,
 } from "@aburi/plugin-registry/plugin-input"
-import type {
-  CallCandidate,
-  ClassifyContext,
-  EffectClassification,
-  EffectDecline,
+import {
+  type CallCandidate,
+  type ClassifyContext,
+  COMPUTED_TARGET_SEGMENT,
+  type EffectClassification,
+  type EffectDecline,
 } from "@aburi/types"
 import { EFFECTS_TRPC_DERIVED_BY_PREFIX, EFFECTS_TRPC_PLUGIN_NAME } from "./constants"
 import { isTrpcClientModule } from "./imports"
@@ -51,7 +52,8 @@ export function classifyTrpcCall(
   const family = terminalFamily(terminal)
   if (family === null) return null
 
-  const procedurePath = clientPath.slice(1, -1).join(".")
+  const keys = clientPath.slice(1, -1)
+  const procedurePath = keys.join(".")
 
   return {
     effectId: "network.rpc",
@@ -59,6 +61,10 @@ export function classifyTrpcCall(
     confidence:
       call.dynamicReceiver === true || TRPC_OPTIONS_TERMINALS.has(terminal) ? "medium" : "high",
     derivedBy: `${EFFECTS_TRPC_DERIVED_BY_PREFIX}:${family}:${procedurePath}`,
+    // A key the call does not spell names no one procedure.
+    ...(keys.includes(COMPUTED_TARGET_SEGMENT)
+      ? {}
+      : { request: { protocol: "trpc", method: family, path: procedurePath } }),
   }
 }
 

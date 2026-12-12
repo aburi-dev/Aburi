@@ -7,7 +7,7 @@ import {
   type SymbolChangeStatus,
   type SymbolMovedChanged,
 } from "@aburi/types"
-import { counted, inlineCode } from "../format"
+import { counted, inlineCode, joinWithAnd } from "../format"
 import { renderComponentChanges } from "./component-changes"
 import { renderDependencyChanges } from "./dependency-changes"
 import { calleeNotesOf } from "./diff-block"
@@ -328,8 +328,7 @@ function filterNote(
 ): string[] {
   if (statuses === undefined || leftOut === 0) return []
   const names = SYMBOL_CHANGE_STATUSES.filter((status) => statuses.includes(status)).map(inlineCode)
-  const listed =
-    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+  const listed = joinWithAnd(names)
   const changes = counted(leftOut, "other Symbol change", "other Symbol changes")
   const edges = edgesLeftOut.tests + edgesLeftOut.generated
   const origin = [

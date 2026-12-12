@@ -34,6 +34,7 @@ import {
   resolveDecoratorName,
 } from "./imports"
 import { NESTJS_DERIVED_BY_PREFIX } from "./manifest"
+import { routesOfMethod } from "./routes"
 
 /** One extKind for every way a request reaches a method; a trigger is not reached by one, so it stays unkinded. */
 const ROUTE_EXT_KIND = "framework:nestjs:route"
@@ -134,11 +135,13 @@ function classifyMethod(
   for (const role of NESTJS_METHOD_ROLES) {
     const winner = firstOfRole.get(role)
     if (winner === undefined) continue
+    const routes = role === "route" ? routesOfMethod(symbol, names) : []
     return {
       ...(role === "route" ? { extKind: ROUTE_EXT_KIND } : {}),
       decoratorBoundaries: boundaries,
       derivedBy: `${NESTJS_DERIVED_BY_PREFIX}:${role}:${winner.canonical}`,
       ...confidenceOverride(winner.confidence),
+      ...(routes.length === 0 ? {} : { routes }),
     }
   }
   return null

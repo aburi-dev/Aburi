@@ -127,6 +127,11 @@ recorded: those of the file's nearest `package.json` below its Component's root,
 Component's `frameworks`. So a `"use server"` module in a package with no Next.js dependency is
 left alone.
 
+A route handler declares, for each verb it is exported as, the path its `app/` directories
+spell, which the scan writes to its `routes` and matches requests to: route groups `(name)` and
+slots `@name` add no segment, `[id]` is `{id}`, `[...slug]` and `[[...slug]]` are `{slug...}`. A
+handler below an intercepting route declares none. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ## Install
 
 ```bash

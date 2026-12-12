@@ -21,6 +21,7 @@ import {
   checkCallGraphProjectionAgrees,
   checkDependencyEndpoints,
   checkDependencyTupleUniqueness,
+  checkRequestsAndRoutes,
 } from "./integrity-dependencies"
 import { checkArraySortOrder } from "./integrity-order"
 import { checkDocumentShape } from "./integrity-shape"
@@ -78,6 +79,7 @@ export function checkIRIntegrity(document: unknown): IntegrityViolation[] {
   checkFileMarksAgree(ir, violations)
   checkShapeBesideItsHash(ir, violations)
   checkFieldsOnKeptClasses(ir, violations)
+  checkRequestsAndRoutes(ir, violations)
 
   return violations
 }
@@ -205,6 +207,15 @@ function checkUnicodeNormalization(ir: IR, out: IntegrityViolation[]): void {
     for (const [index, member] of (symbol.fields ?? []).entries()) {
       reportUnnormalized(member.name, symbol.id, `fields[${index}].name`, out)
       reportUnnormalized(member.text, symbol.id, `fields[${index}].text`, out)
+    }
+    for (const [index, route] of (symbol.routes ?? []).entries()) {
+      reportUnnormalized(route.method, symbol.id, `routes[${index}].method`, out)
+      reportUnnormalized(route.path, symbol.id, `routes[${index}].path`, out)
+    }
+    for (const [index, { request }] of symbol.effects.entries()) {
+      if (request === undefined) continue
+      reportUnnormalized(request.method, symbol.id, `effects[${index}].request.method`, out)
+      reportUnnormalized(request.path, symbol.id, `effects[${index}].request.path`, out)
     }
   }
   for (const dep of ir.dependencies) {

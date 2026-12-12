@@ -1,4 +1,4 @@
-import { renderDocument } from "../format"
+import { joinWithAnd, renderDocument } from "../format"
 
 export interface Section {
   readonly title: string
@@ -361,9 +361,4 @@ function omissionNote(
 function countSections(count: number, passive = false): string {
   if (passive) return count === 1 ? "1 section was" : `${count} sections were`
   return count === 1 ? "1 section lists" : `${count} sections list`
-}
-
-function joinWithAnd(parts: readonly string[]): string {
-  if (parts.length <= 2) return parts.join(" and ")
-  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }

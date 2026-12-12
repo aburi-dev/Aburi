@@ -1,0 +1,160 @@
+import { writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { axiosEffectsPlugin } from "@aburi/effects-axios"
+import { fetchEffectsPlugin } from "@aburi/effects-fetch"
+import { trpcEffectsPlugin } from "@aburi/effects-trpc"
+import { expressFrameworkPlugin } from "@aburi/framework-express"
+import { nestjsFrameworkPlugin } from "@aburi/framework-nestjs"
+import { nextFrameworkPlugin } from "@aburi/framework-next"
+import { trpcFrameworkPlugin } from "@aburi/framework-trpc"
+import { langTypescriptPlugin } from "@aburi/lang-typescript"
+import { projectDiff } from "@aburi/markdown-projection"
+import { diffIRs, scanWith } from "@aburi/test-harness"
+import { irSchemaViolations, sectionOf, symbolById, useScratchWorkspace } from "@aburi/test-support"
+import type { Config } from "@aburi/types"
+import { beforeEach, describe, expect, it } from "vitest"
+
+const workspace = useScratchWorkspace("endpoint-matching")
+
+const lineup = {
+  languages: [langTypescriptPlugin],
+  frameworks: [
+    nextFrameworkPlugin,
+    nestjsFrameworkPlugin,
+    expressFrameworkPlugin,
+    trpcFrameworkPlugin,
+  ],
+  effects: [fetchEffectsPlugin, axiosEffectsPlugin, trpcEffectsPlugin],
+}
+
+const scanWorkspace = (config: Config = {}) => scanWith(workspace.root, lineup, config)
+
+const CLIENT = "src/client.ts"
+const CLIENT_SOURCE = [
+  `import axios from "axios"`,
+  `const API = process.env.API_URL`,
+  `export async function loadInvoice(id: string) { return fetch(\`/api/invoices/\${id}\`) }`,
+  `export async function createInvoice() { return fetch("/api/invoices", { method: "POST" }) }`,
+  `export async function loadBilling(id: string) { return axios.get(\`\${API}/billing/\${id}\`) }`,
+  `export async function ping() { return fetch("http://localhost:3000/health") }`,
+  `export async function charge() { return fetch("https://api.stripe.com/v1/charges") }`,
+  ``,
+].join("\n")
+
+const CREATE_ROUTE = "app/api/invoices/route.ts"
+const CREATE_ROUTE_SOURCE = "export async function POST() { return Response.json({}) }\n"
+
+const SERVERS = {
+  "app/api/invoices/[id]/route.ts": "export async function GET() { return Response.json({}) }\n",
+  "api/billing.controller.ts": [
+    `import { Controller, Get } from "@nestjs/common"`,
+    `@Controller("billing")`,
+    `export class BillingController {`,
+    `  @Get(":id")`,
+    `  find() { return 1 }`,
+    `}`,
+    ``,
+  ].join("\n"),
+  "server/app.ts": [
+    `import express from "express"`,
+    `const app = express()`,
+    `app.all("/health", (req, res) => res.end())`,
+    ``,
+  ].join("\n"),
+  "server/router.ts": [
+    `import { initTRPC } from "@trpc/server"`,
+    `const t = initTRPC.create()`,
+    `export const postRouter = t.router({ byId: t.procedure.query(() => 1) })`,
+    `export const appRouter = t.router({ post: postRouter })`,
+    ``,
+  ].join("\n"),
+  "src/post.ts": [
+    `import { createTRPCReact } from "@trpc/react-query"`,
+    `const trpc = createTRPCReact()`,
+    `export function usePost() { return trpc.post.byId.useQuery({ id: 1 }) }`,
+    ``,
+  ].join("\n"),
+}
+
+const SERVED = {
+  "ts:src/client.ts#loadInvoice": "ts:app/api/invoices/[id]/route.ts#GET",
+  "ts:src/client.ts#createInvoice": "ts:app/api/invoices/route.ts#POST",
+  "ts:src/client.ts#loadBilling": "ts:api/billing.controller.ts#BillingController.find",
+  "ts:src/client.ts#ping": "ts:server/app.ts#app__all__$health__d0",
+  "ts:src/post.ts#usePost": "ts:server/router.ts#postRouter",
+}
+
+describe("e2e — requests matched to the routes that serve them", () => {
+  beforeEach(async () => {
+    for (const [file, source] of Object.entries(SERVERS)) await workspace.writeSource(file, source)
+    await workspace.writeSource(CREATE_ROUTE, CREATE_ROUTE_SOURCE)
+    await workspace.writeSource(CLIENT, CLIENT_SOURCE)
+  })
+
+  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express and tRPC", async () => {
+    const result = await scanWorkspace()
+
+    const servedBy = Object.fromEntries(
+      Object.keys(SERVED).map((id) => [
+        id,
+        symbolById(result, id).effects.flatMap((effect) => effect.request?.servedBy ?? []),
+      ]),
+    )
+    expect(servedBy).toEqual(
+      Object.fromEntries(Object.entries(SERVED).map(([id, server]) => [id, [server]])),
+    )
+    expect(
+      result.ir.dependencies
+        .filter((dependency) => dependency.via === "http")
+        .map(({ from, to, effect }) => [from, to, effect]),
+    ).toEqual(
+      Object.entries(SERVED)
+        .map(
+          ([from, to]) =>
+            [from, to, from.endsWith("usePost") ? "network.rpc" : "network.http"] as const,
+        )
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    )
+    expect(symbolById(result, "ts:src/client.ts#charge").effects[0]?.request).toBeUndefined()
+    expect(irSchemaViolations(result.ir)).toEqual([])
+  })
+
+  it("records routes and requests but matches none with matchEndpoints off", async () => {
+    const result = await scanWorkspace({ matchEndpoints: false })
+
+    expect(result.ir.dependencies.filter((dependency) => dependency.via === "http")).toEqual([])
+    expect(symbolById(result, "ts:src/client.ts#createInvoice").effects[0]?.request).toEqual({
+      protocol: "http",
+      method: "POST",
+      path: "/api/invoices",
+    })
+    expect(symbolById(result, "ts:app/api/invoices/route.ts#POST").routes).toEqual([
+      { protocol: "http", method: "POST", path: "/api/invoices" },
+    ])
+  })
+
+  it("draws a request and the handler serving it as one Slice when both change", async () => {
+    const base = await scanWorkspace()
+    await writeFile(
+      join(workspace.root, CLIENT),
+      CLIENT_SOURCE.replace(`{ method: "POST" }`, `{ method: "POST", body: "{}" }`),
+    )
+    await writeFile(
+      join(workspace.root, CREATE_ROUTE),
+      "export async function POST() { return Response.json({ ok: true }) }\n",
+    )
+    const head = await scanWorkspace()
+
+    const markdown = projectDiff(diffIRs(base.ir, head.ir))
+    expect(sectionOf(markdown, "## 🧵 Slice View").filter((line) => line.startsWith("#"))).toEqual([
+      "## 🧵 Slice View",
+      "### From `createInvoice` (2 symbols)",
+    ])
+    expect(markdown).toContain(
+      [
+        "- `createInvoice` — syntax only · `client.ts:4`",
+        "  - `POST` *(request)* — syntax only · `route.ts:1`",
+      ].join("\n"),
+    )
+  })
+})

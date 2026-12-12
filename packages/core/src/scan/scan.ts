@@ -18,6 +18,7 @@ import { resolveCallGraph } from "../callgraph"
 import { type SerializeOptions, serializeCanonical } from "../canonical"
 import { groupBy } from "../collections"
 import type { WorkspacePackage } from "../component-manifest"
+import { matchEndpoints } from "../endpoints/endpoints"
 import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
 import { assertIRIntegrity } from "../integrity"
@@ -245,9 +246,14 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     symbols: callGraph.symbols,
     edges: callGraph.edges,
   })
+  const endpoints = matchEndpoints({
+    symbols: propagation.symbols,
+    routeDeclarations: extracted.routeDeclarations,
+    match: input.config.matchEndpoints !== false,
+  })
   const propagatedSymbols = markGeneratedFiles(
     markTestFiles(
-      propagation.symbols.map((s) =>
+      endpoints.symbols.map((s) =>
         s.dropped
           ? s
           : {
@@ -310,7 +316,9 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
       }),
     ),
     symbols: propagatedSymbols,
-    dependencies: [...symbolEdges, ...componentEdges.dependencies].sort(compareDependencies),
+    dependencies: [...symbolEdges, ...endpoints.dependencies, ...componentEdges.dependencies].sort(
+      compareDependencies,
+    ),
     stats,
   }
 

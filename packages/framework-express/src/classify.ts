@@ -4,9 +4,11 @@ import type {
   FrameworkCall,
   FrameworkClassifyContext,
   OpaqueAstNode,
+  RouteDeclaration,
   SymbolCandidate,
   SymbolClassification,
 } from "@aburi/types"
+import { routesOf } from "./endpoints"
 import type { ExpressExtKind } from "./ext-kinds"
 import { EXPRESS_DERIVED_BY_PREFIX } from "./ext-kinds"
 import { hasExpressImport } from "./imports"
@@ -32,6 +34,7 @@ interface ExpressClassification {
   confidence: Confidence
   middleware?: readonly string[]
   calls?: readonly FrameworkCall[]
+  routes?: readonly RouteDeclaration[]
 }
 
 export function classifyExpressSymbol(
@@ -42,12 +45,14 @@ export function classifyExpressSymbol(
   if (result === null) return null
   const middleware = result.middleware ?? []
   const calls = result.calls ?? []
+  const routes = result.routes ?? []
   return {
     extKind: result.extKind,
     derivedBy: result.derivedBy,
     confidence: result.confidence,
     ...(middleware.length > 0 ? { middleware } : {}),
     ...(calls.length > 0 ? { calls } : {}),
+    ...(routes.length > 0 ? { routes } : {}),
   }
 }
 
@@ -91,6 +96,7 @@ function classifyCallSymbol(
     ...registration,
     middleware: registrationMiddleware(registrations),
     calls: referenceCalls(handlers),
+    routes: routesOf(registrations),
   }
 }
 

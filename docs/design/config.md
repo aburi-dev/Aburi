@@ -84,6 +84,9 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
   // Optional LSP enrichment, off by default — §10.3
   "lsp": { "enabled": false },
 
+  // Join requests to the routes that serve them, on by default — §10.4
+  "matchEndpoints": true,
+
   // Coverage floor — absent by default
   "minParsedFileRatio": 0.9           // exit 3 when fewer than 90% of discovered files were parsed — cli-spec.md §5.7
 }
@@ -515,6 +518,20 @@ invocation, and a flag would need the key in the config anyway for the CI run to
 [`lsp-enrichment.md`](./lsp-enrichment.md) §12 is the full reference: the defaults, what each
 budget bounds and how a missing or failing server falls back.
 
+## 10.4 `matchEndpoints`
+
+```jsonc
+{ "matchEndpoints": false }
+```
+
+- Default `true`
+- Whether the scan matches the requests effect plugins report to the routes framework plugins
+  declare, recording on each request the Symbols that serve it and drawing a `via: "http"`
+  Dependency to each ([`endpoint-matching.md`](./endpoint-matching.md) §6). `false` matches
+  nothing; the routes and the requests themselves are recorded either way
+- Turn it off for a workspace of services whose paths overlap without one calling the other, where
+  every `/health` would otherwise reach every other
+
 ## 11. Overrides from the CLI
 
 Config values can be overridden by CLI flags:
@@ -644,6 +661,7 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C30 | `effects: ["@myorg/aburi-x"]` with the package in the `node_modules` of the workspace root, or of a directory above it, and not beside the CLI; `effects: ["effects-prisma"]` with a copy in each, with none in the workspace or only a directory with no `package.json`, with a workspace copy whose `exports` has no `.` entry, whose `exports` target or `main` (and no `index.js`) is not there, or whose module imports a package not installed; `effects: ["@myorg/aburi-missing"]` with neither; `effects: ["@aburi/schema/aburi.no-such-plugin.json"]`, a module the CLI's copy of the package does not have | The workspace's plugin loads; the workspace's copy; the CLI's; exit 3 with the reason, naming the workspace's copy; exit 3 naming the workspace root and the CLI's location; exit 3 with the import's own reason, naming neither |
 | C31 | `aburi diff main..HEAD` whose head config names a package only the head's `node_modules` holds | The base scan loads it from there |
 | C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
+| C33 | `matchEndpoints: false`, and a request a route in the workspace matches | No `via: "http"` Dependency and no `servedBy`; the route and the request are recorded |
 
 ## 14.1 Config Schema Compatibility Policy
 

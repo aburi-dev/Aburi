@@ -1,5 +1,5 @@
 import { PluginInputError } from "@aburi/plugin-registry/plugin-input"
-import { importEdge, makeCall, makeCtx } from "@aburi/test-support"
+import { httpRequestClassification, importEdge, makeCall, makeCtx } from "@aburi/test-support"
 import type { CallCandidate, ImportEdge } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyFetchCall } from "../src/index"
@@ -214,7 +214,9 @@ describe("classifyFetchCall — the request's method and URL", () => {
       "DELETE:*",
     ],
   ])("reads fetch's %s", (_, overrides, request) => {
-    expect(derivedBy(globalCall(overrides))).toBe(`effects-plugin:fetch:${request}`)
+    expect(classifyFetchCall(globalCall(overrides), makeCtx())).toMatchObject(
+      httpRequestClassification("effects-plugin:fetch", request),
+    )
   })
 
   it.each<[string, Partial<CallCandidate>, string]>([
@@ -273,7 +275,9 @@ describe("classifyFetchCall — the request's method and URL", () => {
     ],
   ])("reads undici's request's %s", (_, overrides, request) => {
     const call = makeCall({ target: "request", ...overrides })
-    expect(derivedBy(call, [UNDICI_REQUEST])).toBe(`effects-plugin:fetch:${request}`)
+    expect(classifyFetchCall(call, makeCtx({ imports: [UNDICI_REQUEST] }))).toMatchObject(
+      httpRequestClassification("effects-plugin:fetch", request),
+    )
   })
 
   it("reads a function a barrel renames as the function the package exports", () => {

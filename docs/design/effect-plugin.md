@@ -153,8 +153,13 @@ interface EffectClassification {
   effectId: string                           // a core id from ir-schema §9.1 or x-<plugin>:<action>
   confidence: 'high' | 'medium' | 'low'      // ir-schema §5.4
   derivedBy: string                          // e.g. "effects-plugin:prisma:create"
+  request?:                                  // what a request the call sends asks for, endpoint-matching.md §3
+    | { protocol: 'http'; method: string; url: string }
+    | { protocol: 'trpc'; method: string; path: string }
 }
 ```
+
+`request` says what endpoint the call reaches, for a plugin whose effect is a request: an HTTP method and the URL as the source spells it, or a tRPC procedure's family (`query`, `mutation`, `subscription`) and path, `*` where the source leaves either open. The core reads a path from the URL, leaves out a request to a named host and one whose method or path is outside its protocol's grammar, records the rest on the Effect (ir-schema.md §9.5), and matches it to the routes framework plugins declare ([`endpoint-matching.md`](./endpoint-matching.md) §3–§6). It is read from the classification that won (§5.1), as the effect is.
 
 The returned `effectId` must fall under **the manifest's `provides.effects[].id` or `provides.effectPrefixes[]`**. The registry detects violations at extraction time and raises an error.
 
@@ -364,6 +369,8 @@ A drop leaves no trace: a call wrongly dropped is in neither `effects[]` nor `ca
 | `@aburi/effects-winston` | `winston.createLogger(…)`, the loggers it and `winston.loggers` make, the default logger, formats and transports, and `nest-winston`'s logger (§8.6) | none: drops the calls (§7) |
 | `@aburi/effects-otel` | `@opentelemetry/api`'s `trace`, `metrics`, `context`, `propagation` and `diag`, `@opentelemetry/api-logs`' `logs`, and the tracers, spans, meters, instruments and loggers they hand out (§8.6) | none: drops the calls (§7) |
 
+`@aburi/effects-trpc` answers each call's `request` as `{ protocol: "trpc", method, path }`: the procedure family its terminal sends (`query` for a query, its hooks and its options, `mutation`, `subscription`) and the procedure's path, the keys between the client and the terminal joined by `.` (`api.post.byId.useQuery()` → `post.byId`). A path holding a key the call does not spell (`api[name].list.query()`) leaves the request out, since it names no one procedure.
+
 Implementation details of each plugin live in their respective READMEs. Every plugin in the table is implemented.
 
 ### 8.1 `effects-fetch`
@@ -382,11 +389,11 @@ Implementation details of each plugin live in their respective READMEs. Every pl
 - undici's `request` takes its options second, or alone in place of the URL, and sends `PUT` for options with a `body` and no `method`, `GET` for options with neither. Its method is kept as written. A `path` option replaces the URL's path, so the URL is then `*`, and a lone options object's URL is its `origin` and `path` when both are strings.
 - The method is `*` where the source does not say it: a `method` that is not a string or is empty, and an init or options that are not an object literal or that a spread, a computed key or a `__proto__` can add members to (lang-plugin.md §4.4).
 
-`Effect.target` stays the callee, `fetch` or `request` as the call spells it, because it is the string `calls[]` records for the call the effect replaces (ir-schema.md §10). The method and the URL therefore ride in `derivedBy`, which neither the `logic` fingerprint (fingerprint.md §4.1) nor the diff's effect delta (diff-algorithm.md §5.2) reads: an edit to the URL or the method alone moves `syntax` alone where the call sits outside every rule, as an edit to a Prisma call's `where` does, and moves `logic` inside one, such as `return await fetch(…)`, whose text carries it. A request added, removed or sent through another function is an effect added or removed. The IR carries them in each Effect's `derivedBy` for a reader, and for the cross-language HTTP matching `multi-language-id.md` describes.
+`Effect.target` stays the callee, `fetch` or `request` as the call spells it, because it is the string `calls[]` records for the call the effect replaces (ir-schema.md §10). The method and the URL therefore ride in `derivedBy`, which neither the `logic` fingerprint (fingerprint.md §4.1) nor the diff's effect delta (diff-algorithm.md §5.2) reads: an edit to the URL or the method alone moves `syntax` alone where the call sits outside every rule, as an edit to a Prisma call's `where` does, and moves `logic` inside one, such as `return await fetch(…)`, whose text carries it. A request added, removed or sent through another function is an effect added or removed. The IR carries them in each Effect's `derivedBy` for a reader, and in its `request`, `{ protocol: "http", method, url }` with the method and the URL spelled as above, for the matcher ([`endpoint-matching.md`](./endpoint-matching.md)), which neither reads either.
 
 ### 8.2 `effects-axios`
 
-`effects-axios` classifies an axios request as `network.http`, `derivedBy` `effects-plugin:axios:<METHOD>:<url>` spelled as §8.1 spells fetch's. The receiver is placed by what the source says it is, never by its name:
+`effects-axios` classifies an axios request as `network.http`, `derivedBy` `effects-plugin:axios:<METHOD>:<url>` spelled as §8.1 spells fetch's, and its `request` the same method and URL. The receiver is placed by what the source says it is, never by its name:
 
 | receiver | read from |
 |---|---|
@@ -747,6 +754,7 @@ export const plugin: EffectPlugin = {
 | EP25 | with `effects-otel` (§8.6): `trace.getTracer("a").startSpan("x")`, `span.setAttribute(…)` and `span.end()` in the callback `tracer.startActiveSpan("x", (span) => …)` hands its span, `counter.add(1)` beside `const counter = meter.createCounter("c")`, `context.with(ctx, run)`; `order.save()` beside `const order = tracer.startActiveSpan("x", () => newOrder())`, and `span.add(x)` | every call is dropped but `order.save` and `span.add`, which stay in `calls[]` |
 | EP26 | with `effects-mongoose` (§8.7): `this.catModel.find()` and `this.catModel.findByIdAndUpdate(…)` beside `catModel: Model<Cat>`; `this.connection.transaction(cb)` beside `connection: Connection`; `user.save()` beside `const user = new User(input)`, where `./models` writes `export const User = mongoose.model("User", schema)`; `createdCat.save()` beside `const createdCat = new this.catModel(dto)` and an import of `Cat` from a schema module that imports `@nestjs/mongoose`, and `createdSession.save()` beside an import of `SessionSchemaClass`; `this.catModel.find().sort(…).exec()`; `kitty.save()` beside `const kitty = new Cat({ name })` and `const Cat = mongoose.model("Cat", schema)` in the same file; `User.find(filter).countDocuments()` beside `import { User } from "./models"`; `UserModel.findOne(…)` beside an import of `UserModel`, whose module writes `export const UserModel = getModelForClass(User)` | `db.read`, `db.write`, `db.transaction` and `db.write` at `high`; the two `save`s `db.write` at `medium`; the chain one `db.read` at `find`, its `sort` and `exec` left in `calls[]`; `kitty.save()` `db.write` at `high`; the count one `db.read`, at `countDocuments`, `medium` through the call it is read off, its `find` left in `calls[]`; the Typegoose model's `db.read` at `high` |
 | EP27 | with `effects-mongoose`: `this.cache.delete(k)` beside `cache: Map<…>`; `query.exists("field")` beside `query: Query`; `this.catModel.where(…)`; `session.commitTransaction()`; `this.catModel.find(…)` in a file that reaches no Mongoose module; `cats.find(…)` beside an import of `Cat`; `catsService.remove(id)` beside an import of `CatsService` from a module that imports Mongoose; `session.startTransaction()` beside an import of `session` from another package; `new this.catModel(dto)`; in a file that imports `pdf-lib` and a schema module of Mongoose's, `doc.save()` beside `const doc = await PDFDocument.create()` and `vm.update(…)` beside `vm: ViewModel` and an interface `ViewModel` of the file's own | every one stays in `calls[]` |
+| EP28 | with `effects-fetch`, `effects-axios` and `effects-trpc`: `fetch("/a", { method: "post" })`, `` axios.get(`${base}/a/${id}`) ``, `api.post.byId.useQuery()`, `client.post.create.mutate(x)` and `api[name].list.query()` | `request` `{ http, POST, /a }` beside the effect, `{ http, GET, */a/* }`, `{ trpc, query, post.byId }`, `{ trpc, mutation, post.create }`, and none for the computed key; each Effect's `request` in the IR as ir-schema.md §9.5 records it |
 
 ## 11. Design Decisions
 

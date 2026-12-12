@@ -48,6 +48,11 @@ await fetch(`https://api.example.com/v1/charges/${id}`, { method: "POST", body }
 // network.http `fetch`, effects-plugin:fetch:POST:https://api.example.com/v1/charges/*
 ```
 
+The classification also declares the request, its method and URL as above, which the scan reads
+a path from and matches to the routes the workspace serves: a relative URL, a base left to a
+substitution (`*/v1/charges`) or a URL to `localhost` can be served in the workspace, a URL to a
+named host is not. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ### Wrappers
 
 A function that wraps `fetch` in `lib/http.ts` is classified at the `fetch` it

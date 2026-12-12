@@ -1,4 +1,4 @@
-import { type CallEdge, computeWeaklyConnectedComponents } from "@aburi/core"
+import { type CallEdge, computeWeaklyConnectedComponents, type RequestEdge } from "@aburi/core"
 import {
   RESERVED_LANGUAGE_IDS,
   representativeSymbol,
@@ -14,6 +14,8 @@ export interface SliceInput {
   changes: readonly SymbolChange[]
   baseCallEdges: readonly CallEdge[]
   headCallEdges: readonly CallEdge[]
+  baseRequestEdges?: readonly RequestEdge[]
+  headRequestEdges?: readonly RequestEdge[]
 }
 
 export function computeSlices(input: SliceInput): SliceRecord[] {
@@ -22,8 +24,8 @@ export function computeSlices(input: SliceInput): SliceRecord[] {
 
   const nodeIdSet = new Set<SymbolId>(nodeIds)
   const edges = collectEdges(
-    input.baseCallEdges,
-    input.headCallEdges,
+    [...input.baseCallEdges, ...(input.baseRequestEdges ?? [])],
+    [...input.headCallEdges, ...(input.headRequestEdges ?? [])],
     nodeIdSet,
     headIdsByBaseId(input.changes),
   )
@@ -192,9 +194,11 @@ function assertNeverChange(change: never): never {
   )
 }
 
+type Edge = Pick<CallEdge, "from" | "to">
+
 function collectEdges(
-  baseEdges: readonly CallEdge[],
-  headEdges: readonly CallEdge[],
+  baseEdges: readonly Edge[],
+  headEdges: readonly Edge[],
   nodeIds: ReadonlySet<SymbolId>,
   pairedHeadIds: ReadonlyMap<SymbolId, SymbolId>,
 ): [SymbolId, SymbolId][] {

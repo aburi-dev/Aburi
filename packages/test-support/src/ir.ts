@@ -80,6 +80,7 @@ export function makeSymbol(
     effects: overrides.effects ?? [],
     calls: overrides.calls ?? [],
     ...(overrides.middleware === undefined ? {} : { middleware: overrides.middleware }),
+    ...(overrides.routes === undefined ? {} : { routes: overrides.routes }),
     source:
       overrides.source === undefined
         ? {
@@ -124,6 +125,25 @@ export function withCallsTo(
     ...caller,
     calls: callees.map(([callee, line]) =>
       call({ target: callee.name, line, resolved: callee.id }),
+    ),
+  }
+}
+
+/** `sender` sending an HTTP request, on the line given beside each server, that the server serves. */
+export function withRequestsTo(
+  sender: IRSymbol,
+  ...servers: ReadonlyArray<readonly [IRSymbol, number]>
+): IRSymbol {
+  return {
+    ...sender,
+    effects: servers.map(([server, line]) =>
+      effect({
+        id: "network.http",
+        target: "fetch",
+        plugin: "effects-fetch",
+        line,
+        request: { protocol: "http", method: "GET", path: "/", servedBy: [server.id] },
+      }),
     ),
   }
 }
@@ -229,6 +249,7 @@ export function effect(
   if (overrides.propagated !== true) base.line = overrides.line ?? 1
   if (overrides.propagated !== undefined) base.propagated = overrides.propagated
   if (overrides.derivedFrom !== undefined) base.derivedFrom = overrides.derivedFrom.map(symbolId)
+  if (overrides.request !== undefined) base.request = overrides.request
   return base
 }
 

@@ -29,6 +29,7 @@ export function classifyAxiosCall(
     effectId: "network.http",
     confidence: call.argumentCount > shape.maxArguments ? "medium" : "high",
     derivedBy: `${EFFECTS_AXIOS_DERIVED_BY_PREFIX}:${method}:${url}`,
+    request: { protocol: "http", method, url },
   }
 }
 

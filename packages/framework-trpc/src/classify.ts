@@ -16,6 +16,7 @@ import {
   type FrameworkCall,
   type FrameworkClassifyContext,
   type OpaqueAstNode,
+  type RouteDeclaration,
   type SymbolCandidate,
   type SymbolClassification,
 } from "@aburi/types"
@@ -55,11 +56,11 @@ export function classifyTrpcSymbol(
   const importsTrpc = hasTrpcServerImport(ctx.imports)
   const role = chain === null ? null : roleOf(chain, importsTrpc)
   if (chain === null || role === null) return null
-  const { middleware, calls } = BUILDS_A_PROCEDURE.has(role)
-    ? builtOn(chain)
+  const { middleware, calls, routes } = BUILDS_A_PROCEDURE.has(role)
+    ? { ...builtOn(chain), routes: ownRoute(role, chain) }
     : role === "router"
       ? servedBy(chain, importsTrpc)
-      : { middleware: [], calls: [] }
+      : { middleware: [], calls: [], routes: [] }
   return {
     extKind: `${TRPC_DERIVED_BY_PREFIX}:${role}` satisfies TrpcExtKind,
     derivedBy: `${TRPC_DERIVED_BY_PREFIX}:${role}:${chain.name}`,
@@ -68,7 +69,13 @@ export function classifyTrpcSymbol(
     confidence: importsTrpc ? "high" : "medium",
     ...(middleware.length > 0 ? { middleware } : {}),
     ...(calls.length > 0 ? { calls } : {}),
+    ...(routes.length > 0 ? { routes } : {}),
   }
+}
+
+// A procedure declared on its own is served where a router mounts it, at the router's key.
+function ownRoute(role: TrpcRole, chain: Chain): RouteDeclaration[] {
+  return role === "procedure" ? [{ protocol: "trpc", method: chain.leaf, path: "" }] : []
 }
 
 interface BuiltOn {
@@ -95,58 +102,82 @@ function builtOn(chain: Chain): BuiltOn {
   }
 }
 
-/** A procedure a router's object writes in place, and the path a client calls it by. */
-interface Served {
-  readonly path: string
-  readonly built: BuiltOn
+/**
+ * What a router's object holds at a path a client calls: a procedure written in place, or a name
+ * whose router or procedure tRPC serves there.
+ */
+type Served =
+  | { readonly path: string; readonly family: string; readonly built: BuiltOn }
+  | { readonly path: string; readonly mounted: FrameworkCall }
+
+interface RouterServes extends BuiltOn {
+  readonly routes: readonly RouteDeclaration[]
 }
 
-// Such a procedure is no Symbol, so the router names what each is built on under its path, two on
-// one base staying apart. tRPC looks a procedure up by its path, so key order is not named.
-function servedBy(router: Chain, importsTrpc: boolean): BuiltOn {
-  const served = routerProcedures(router, importsTrpc, "").toSorted((a, b) =>
+// A procedure written in place is no Symbol, so the router names what each is built on under its
+// path, two on one base staying apart, and serves it. tRPC looks a procedure up by its path, so key
+// order is not named.
+function servedBy(router: Chain, importsTrpc: boolean): RouterServes {
+  const served = routerServes(router, importsTrpc, []).toSorted((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   )
   return {
-    middleware: served.flatMap(({ path, built }) =>
-      built.middleware.map((name) => `${path}:${name}`),
+    middleware: served.flatMap((entry) =>
+      "built" in entry ? entry.built.middleware.map((name) => `${entry.path}:${name}`) : [],
     ),
-    calls: served.flatMap(({ built }) => built.calls),
+    calls: served.flatMap((entry) => ("built" in entry ? entry.built.calls : [entry.mounted])),
+    routes: served.map((entry) =>
+      "built" in entry
+        ? { protocol: "trpc", method: entry.family, path: entry.path }
+        : { protocol: "trpc", method: "*", path: entry.path, mount: entry.mounted.target },
+    ),
   }
 }
 
-function routerProcedures(router: Chain, importsTrpc: boolean, prefix: string): Served[] {
+function routerServes(router: Chain, importsTrpc: boolean, keys: readonly string[]): Served[] {
   const args = router.call === null ? [] : argumentsOf(router.call)
   if (router.leaf !== "mergeRouters") {
     const [procedures] = args
-    return procedures === undefined
-      ? []
-      : objectProcedures(unwrapValue(procedures), importsTrpc, prefix)
+    return procedures === undefined ? [] : objectServes(unwrapValue(procedures), importsTrpc, keys)
   }
   // A merged router's procedures are served at the paths it gives them.
   return args.flatMap((merged) => {
-    const chain = readChain(unwrapValue(merged))
-    return chain !== null && roleOf(chain, importsTrpc) === "router"
-      ? routerProcedures(chain, importsTrpc, prefix)
+    const written = unwrapValue(merged)
+    const chain = readChain(written)
+    if (chain !== null && roleOf(chain, importsTrpc) === "router") {
+      return routerServes(chain, importsTrpc, keys)
+    }
+    return mountOf(written, keys)
+  })
+}
+
+function objectServes(object: SyntaxNode, importsTrpc: boolean, keys: readonly string[]): Served[] {
+  if (object.type !== "object") return []
+  return writtenChildren(object).flatMap((entry) => {
+    if (entry.type === "shorthand_property_identifier") return mountOf(entry, [...keys, entry.text])
+    const value = entry.type === "pair" ? entry.childForFieldName("value") : null
+    if (value === null) return []
+    const at = [...keys, propertyKey(entry)]
+    const written = unwrapValue(value)
+    // tRPC reads a plain object as a router written in place.
+    if (written.type === "object") return objectServes(written, importsTrpc, at)
+    const chain = readChain(written)
+    const role = chain === null ? null : roleOf(chain, importsTrpc)
+    if (chain === null || role === null) return mountOf(written, at)
+    if (role === "router") return routerServes(chain, importsTrpc, at)
+    return role === "procedure"
+      ? [{ path: at.join("."), family: chain.leaf, built: builtOn(chain) }]
       : []
   })
 }
 
-function objectProcedures(object: SyntaxNode, importsTrpc: boolean, prefix: string): Served[] {
-  if (object.type !== "object") return []
-  return writtenChildren(object).flatMap((entry) => {
-    const value = entry.type === "pair" ? entry.childForFieldName("value") : null
-    if (value === null) return []
-    const path = `${prefix}${propertyKey(entry)}`
-    const written = unwrapValue(value)
-    // tRPC reads a plain object as a router written in place.
-    if (written.type === "object") return objectProcedures(written, importsTrpc, `${path}.`)
-    const chain = readChain(written)
-    const role = chain === null ? null : roleOf(chain, importsTrpc)
-    if (chain === null || role === null) return []
-    if (role === "router") return routerProcedures(chain, importsTrpc, `${path}.`)
-    return role === "procedure" ? [{ path, built: builtOn(chain) }] : []
-  })
+// A name or member path tRPC is handed serves the router or procedure it holds at the path.
+function mountOf(written: SyntaxNode, keys: readonly string[]): Served[] {
+  const reference =
+    written.type === "shorthand_property_identifier"
+      ? [{ target: written.text, line: written.startPosition.row + 1 }]
+      : referenceCalls([written])
+  return reference.map((mounted) => ({ path: keys.join("."), mounted }))
 }
 
 // A call target names what it cannot read `<computed>`, and so does a key.

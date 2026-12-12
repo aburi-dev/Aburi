@@ -31,6 +31,14 @@ export {
 } from "./component-manifest"
 export { CORE_EFFECTS, type CoreEffect, type CoreEffectId, isCoreEffectId } from "./core-effects"
 export {
+  type MatchEndpointsInput,
+  type MatchEndpointsResult,
+  matchEndpoints,
+  type RequestEdge,
+  reconstructRequestEdgesFromIR,
+} from "./endpoints/endpoints"
+export { routePathOfPattern } from "./endpoints/route-pattern"
+export {
   CoreError,
   type CoreErrorCode,
   type CoreErrorDetail,
