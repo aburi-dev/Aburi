@@ -365,7 +365,7 @@ Files: `apps/billing/src/RefundController.ts`, `apps/billing/src/RefundRepo.ts`,
   - `RefundRepo.saveRefund` *(see above)*
 ```
 
-- The heading names the members the trees start from, up to three and then `and N more`, and counts the members. A tree starts at each member no other member of the Slice calls, and at each ring of members calling one another that no member outside the ring calls, opening at the ring's first member in `members[]` order. Every member is reached from one of these, and no start is called from outside its own ring: a ring that calls out to `helper` opens at the ring, with `helper` under it, never at `helper`. The heading writes no Slice id: `slice:` and the anchor's id reads as a key rather than as code, and the anchor is the least id, not where the code starts.
+- The heading counts the members and names the Slice after the entry points it holds or is reached from (§12.7). A Slice with none is named by the members the trees start from, up to three and then `and N more`. A tree starts at each member no other member of the Slice calls, and at each ring of members calling one another that no member outside the ring calls, opening at the ring's first member in `members[]` order. Every member is reached from one of these, and no start is called from outside its own ring: a ring that calls out to `helper` opens at the ring, with `helper` under it, never at `helper`. The heading writes no Slice id: `slice:` and the anchor's id reads as a key rather than as code, and the anchor is the least id, not where the code starts.
 - The `Files` line lists each file the Slice touches by its full path, in ascending order (`File` for one). The rows below write a file by the fewest trailing path segments that tell it apart from the others on that line (`RefundService.ts`; `a/index.ts` beside `b/index.ts`), so a long path is read once per Slice rather than once per member.
 - Each member is a row: its name, then what changed about it in words, then `file:line`, in the revision the member was read in: the base's, marked `(base)`, for a removed member and for an unknown one the head skipped ([`markdown-projection.md`](./markdown-projection.md) §3.3). A name that does not tell its member apart within the Slice is written with its file's label in the same span, `` `init.test.ts <module>` ``: every file has a `<module>` and may have a `<default>`, so those two always are, and so is any name two members in two files share. The heading, the `(see above)` rows and the `(continued)` rows name a member the same way, so two starts read ``From `cli.ts <module>`, `init.test.ts <module>` `` rather than the same name twice:
   - a `changed` member names the delta axes that tripped, in the order API, logic, syntax, members, component, visibility, confidence: `API and logic changed`, `logic, syntax and visibility changed`, and `syntax and members changed` for a class an interface is merged into whose interface's members changed, the interface's text being in the class's syntax string ([`diff-algorithm.md`](./diff-algorithm.md) §5.7). A pair whose only change is its members is a Type change ([`markdown-projection.md`](./markdown-projection.md) §6.2), and a Slice of nothing else is not drawn: a dropped data model makes no call and no call resolves to one, so only a kept Symbol a member calls reaches a Slice beside other changes. A member whose only axis is syntax reads `syntax only`, the reading [`markdown-projection.md`](./markdown-projection.md) §6.2 gives the section such a change lands in. A member whose logic change renames alone account for ([`diff-algorithm.md`](./diff-algorithm.md) §5.8) leaves logic out of its axes, and reads `renames only` where syntax or nothing is all that is left, the Rename-only changes section's reading, or names the rest with `; logic only by renames` after them: `API and syntax changed; logic only by renames`;
@@ -447,6 +447,52 @@ The name match is the over-approximation that stays useful. It flags a call that
 
 **Why reading only the members is enough.** §5.1 draws an edge only when *both* endpoints are Nodes, and the edge originates at the caller. Any edge that would have merged two Slices therefore starts at one of the members rendered here and ends at another — an unresolved call on some unrelated unchanged Symbol could never have bridged them, and neither could one whose target names no member.
 
+### 12.7 Naming a Slice after its entry points
+
+A reader handed a list of member names still has to work out that it is "the refund flow". Most Slices hold or are reached from a Symbol a framework calls a request or an event into, and the framework plugins already recorded how that Symbol is reached. So such a Slice is headed by it:
+
+```md
+### `POST /invoices/:id/refund` (4 symbols)
+```
+
+**Entry points.** An entry point is a handler in the sense of [`markdown-projection.md`](./markdown-projection.md) §6.2.2: a Symbol other than a class that carries a boundary decorator, or one whose `extKind` names a handler. Each is written by a label read from what its plugin recorded:
+
+| Entry point | Label | Read from |
+|---|---|---|
+| An Express route registering one method | `POST /invoices/:id/refund` | the method of its `framework:express:route:<receiver>.<method>` entry in `derivedBy`, in capitals, and its `path-literal:` entry |
+| A NestJS handler decorated `@Get`, `@Post`, `@Put`, `@Delete`, `@Patch`, `@Options`, `@Head`, `@Search` or `@All` | `POST /invoices/:id/refund` | the decorator its `framework:nestjs:route:<decorator>` entry names and the `@Controller` decorator of the class declaring it, each taking a string literal or nothing as its first argument, joined by single `/`s |
+| Any other NestJS route or trigger | `@OnEvent invoice.paid`, `@Cron ReminderService.sendReminders` | the decorator its `framework:nestjs:<role>:<decorator>` entry names, then the event or message the first argument of `@OnEvent`, `@EventPattern`, `@MessagePattern` or `@SubscribeMessage` names as a string literal, or the member's name |
+| A Next.js route handler | `GET, POST /api/invoices/[id]` | the verbs of its `framework:next:route:<verb>` entries, and the routed path |
+| A Next.js page, layout, template, loading UI, error boundary or not-found UI | `page /invoices/[id]` | the role its `extKind` names, and the routed path |
+| A Next.js server action | `server action createInvoice` | the member's name |
+| A tRPC procedure | `mutation refund` | the kind of its `framework:trpc:procedure:<base>.<kind>` entry, and the member's name |
+| Any other member carrying a boundary decorator | `@Process Jobs.run` | the first such decorator, and the member's name |
+
+Some entry points get no label, and name nothing:
+
+- middleware, Express's and Next.js's, and a NestJS method whose role is only `handler` (`@UseGuards` and its kin): each runs for many features, not one;
+- an Express statement registering several methods, `app.route("/a").get(h).post(h)` as much as `app.get("/a", h).post("/b", h)`: the IR records only the earliest path the chain writes, and the others may differ;
+- a Next.js file whose path holds no directory named `app`, or more than one. The routed path is the directories after `app`, less route groups `(name)` and parallel-route slots `@name`; with two `app` directories, which one routes is the project's to say, and the Diff does not record the project.
+
+A NestJS handler whose path cannot be read is written as its decorator and its name instead, `@Post RefundController.refund`, since half a path would read as the whole one. That covers a decorator imported under another name, a path or a controller path that is not a string literal (`@Get(ROUTES.list)`, `@Controller({ path: "invoices" })`), and a declaring class neither the Diff nor the head's call graph holds.
+
+The path is the one the code writes. A prefix a router is mounted under (`app.use("/api", router)`), a NestJS global prefix and its versioning are not added: each lives in another statement, which the IR does not tie to the route.
+
+**Which entry points name it.** The labelled entry points among the Slice's members, in `members[]` order. When none is, and the report has the head's call graph, the labelled entry points the head reaches each tree start from (§12.2), in id order. This is the walk of [`markdown-projection.md`](./markdown-projection.md) §6.2.2, which stops at the first entry point on each path, so a Slice of a service and its repository is named by the routes that call the service, not by every route above them. The heading then opens with `Reached from`:
+
+```md
+### Reached from `POST /invoices/:id/refund` (2 symbols)
+```
+
+Two entry points with one label count once. Then:
+
+- one label is the name: ``### `POST /invoices/:id/refund` (4 symbols)``;
+- several, each with a path, whose paths share at least their first segment, are named by the count and the longest prefix of whole segments they share: ``### 2 entry points under `/invoices/:id` (5 symbols)``;
+- several otherwise are named by the first and a count: ``### `@Cron ReminderService.sendReminders` and 1 more (3 symbols)``;
+- none leaves the heading of §12.2: ``### From `RefundService.refund` (2 symbols)``.
+
+The name is a function of the Slice's members, the head's call graph and these labels, so two runs over the same Diff and head write the same heading. It is Markdown only. The Slice's `id`, its `members[]` and the `slices[]` bytes do not depend on a framework plugin (§14.6), and a report projected without the head's call graph names a Slice only by what its members hold.
+
 ## 13. Verifiable Properties (Test Criteria)
 
 Every implementation of the Slice View pass MUST pass the following. IDs are prefixed `SV` to avoid collision with existing prefixes (`CR`, `EP`, `DF`, `L`, `S`, `T`, `A`, `C`, `MP`, `PR`).
@@ -519,6 +565,10 @@ Every implementation of the Slice View pass MUST pass the following. IDs are pre
 | SV22i | Unresolved calls beside `Repo.save` in another Slice: `user.save`, `e.save`, a bare `save`, `this.save` from a plain function; `<computed>.save` beside `ComputedRepo.save`; `id.format` beside a plain function `format`; `handlers.<computed>` | None is marked (§12.6) |
 | SV22j | An unresolved call only the base made, beside a member of another Slice it could reach; a singleton, `added` or not, making such calls | The call is marked; so is the singleton's row in the fold, naming each target (§12.6) |
 | SV22k | A Slice of `src/cli.ts`'s and `test/init.test.ts`'s `<module>`, calling `save` in `src/a/save.ts` and in `src/b/save.ts`; a removed member | Heading ``From `cli.ts <module>`, `init.test.ts <module>` (4 symbols)``; rows `` `cli.ts <module>` ``, `` `a/save.ts save` ``, `` `init.test.ts <module>` ``, `` `b/save.ts save` ``; a member whose name no other member shares keeps its name alone; the removed member's location ends `(base)` |
+| SV22l | Members each in a Slice of its own with one callee: an Express `app.post("/invoices/:id/refund", h)`; a NestJS `@Post(":id/refund")` method of a `@Controller("invoices")` class only the head holds, and `@Get()` of a `@Controller()` class the Diff changed; `@OnEvent("invoice.paid")`, `@Cron("0 9 * * *")`; a Next.js `POST` in `app/api/invoices/[id]/route.ts`, a page in `src/app/(shop)/@modal/invoices/[id]/page.tsx`, a server action `createInvoice`; a tRPC `publicProcedure.mutation` `refund`; a method with another plugin's boundary decorator `@Process` | Headings `` `POST /invoices/:id/refund` ``, `` `GET /` ``, `` `@OnEvent invoice.paid` ``, `` `@Cron Jobs.sendReminders` ``, `` `POST /api/invoices/[id]` ``, `` `page /invoices/[id]` ``, `` `server action createInvoice` ``, `` `mutation refund` ``, `` `@Process Jobs.run` ``, each with its member count (§12.7) |
+| SV22m | Slices whose only entry points get no label: an Express middleware registration, a route chain registering `get` and `post`, a NestJS method decorated `@UseGuards` alone, a Next.js page in `app/app/page.tsx`; NestJS `@Post` methods whose class neither the Diff nor the head holds, whose path is `ROUTES.list`, whose controller's argument is `{ path: "invoices" }`, and whose decorator was imported as `P` | The first four keep ``From `…` ``; the NestJS ones read `` `@Post Ctl.create` `` (§12.7) |
+| SV22n | A Slice holding `GET /invoices/:id` and `POST /invoices/:id/refund`; `GET /invoices` and `GET /payments`; a route and a `@Cron` method; two members both labelled `POST /a` | ``2 entry points under `/invoices/:id` ``; `` `GET /invoices` and 1 more ``; the first member's label and `and 1 more`; `` `POST /a` `` alone (§12.7) |
+| SV22o | With the head's call graph: a Slice of a service and its repository, the service called by a route, which a second route calls; two services, each under a route at `/invoices/…`; a Slice holding a labelled route the head also reaches from another route; the first again without the graph | ``Reached from `POST /invoices/:id/refund` ``, the walk stopping at the first route; ``Reached from 2 entry points under `/invoices` ``; the member's label, not `Reached from`; ``From `Svc.refund` `` (§12.7) |
 
 ### 13.7 Anchor derivation enforcement
 
@@ -579,7 +629,7 @@ Rejected because:
 2. **Multiple Boundaries per Slice**: a Slice may contain zero, one, or several Boundaries. Zero-Boundary Slices (a repository-only change) need a fallback; multi-Boundary Slices need a tie-break. Both would be additional rules whose determinism arguments would need proving.
 3. **Losing determinism-simplicity**: "lexicographically smallest member" is a formula anyone can compute by hand from the member list. "Smallest boundary member, or smallest member if none" is not.
 
-The private-helper-anchor cost is real (the id reads less nicely) but bounded (the member list is right there), and it buys plugin-independence for free.
+The private-helper-anchor cost is real (the id reads less nicely) but bounded (the member list is right there), and it buys plugin-independence for free. The Markdown heading is another matter: it is not the id, and §12.7 names a Slice after its entry points there, where a plugin's reading can help a reader without moving `slices[]`.
 
 ### 14.7 No `--fail-on cluster-count>N` or slice-size selectors
 
@@ -605,9 +655,11 @@ Slice View is defined on the **changed** Symbol set, which does not exist withou
 
 The existing horizontal sections (`## ⚠ API changes`, `## 🔧 Logic changes`, `## ➕ Added`, ...) are kept unchanged. The reviewer's two questions — "what class of change is this?" (horizontal, severity-first) and "what feature is this part of?" (vertical, cluster-first) — are both useful, and a single-view answer to both would lose information. Slice View's per-member bullets summarise; the flat sections carry the full detail (§12.4). Removing the flat sections would also break the existing `--fail-on` gates that count per-status Symbols.
 
-### 14.11 Why cluster naming is out of scope
+### 14.11 Why a Slice's name is derived, never interpreted
 
-Assigning a human-readable label like "Refund flow" to a Slice requires understanding what the Symbols in the Slice *mean* — a semantic judgment that [`overview.md`](./overview.md) §2 rules out for the static analyser ("LLM judgment (verifiability and diff stability disappear)"). [`roadmap.md`](../roadmap.md) explicitly parks this under "Under consideration" as a downstream LLM concern. Slice ids reveal the anchor Symbol id, and the Markdown heading names the members a Slice's calls start from (§12.2): names the code already carries, which is enough for a reviewer to open them and read the code themselves.
+Assigning a label like "Refund flow" to a Slice takes understanding what its Symbols *mean*, a semantic judgment [`overview.md`](./overview.md) §2 rules out for the static analyser ("LLM judgment (verifiability and diff stability disappear)"). That stays out of scope: it is a downstream LLM concern.
+
+A name derived from facts the IR already records is not that judgment. `POST /invoices/:id/refund` is the method and the path a framework plugin read off the route, as `RefundController.refund` is the name the language plugin read off the method. Each label of §12.7 is computed from `derivedBy`, decorators, a file's path or a member's name by a fixed rule, so a reader can check it against the code and two runs give the same heading. The rule names what reaches the code, which is the reader's question ("which feature is this?"), and declines to guess where the recorded facts stop: a path the IR does not hold whole is not completed, and a Slice with no labelled entry point keeps the member names of §12.2.
 
 ### 14.12 Why `SliceRecord` carries no confidence or `derivedBy`
 
