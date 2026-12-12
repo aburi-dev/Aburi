@@ -759,8 +759,9 @@ With refs (every git command these steps run gets the caller's environment as §
 With file inputs: skip steps 1-3 and start at step 5.
 
 The config is read either way, before the output directory is created: it says where the report
-goes unless `--output-dir` does, and how step 5 pairs, so a config that cannot be loaded is exit 2
-with `--output-dir` and IR files too.
+goes unless `--output-dir` does, and how step 5 pairs, so a config that is invalid, does not parse,
+or that `--config` names and is missing is exit 2 with `--output-dir` and IR files too. A config
+that exists and cannot be read is `1`, as everywhere (§9).
 
 ### 6.4.1 Git Pre-Validation (Ref Form)
 

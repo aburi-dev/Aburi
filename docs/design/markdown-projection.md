@@ -1401,8 +1401,9 @@ every one above the first section that is short or cut short is full; below it e
 short, or full where names-only would be no smaller — a thin section below a long names-only one
 stays whole (MP13c). The headings that survive are always in §6.1 order. Each pass
 is greedy, so where the note makes sizes interact the result is not always the best arrangement
-there is, only one no omitted section can be added to. The title and the Summary line are never
-dropped, so a budget smaller than those is not achievable and the document comes back over it.
+there is, only one no omitted section can be added to. The title, the Summary line and the notes
+under it (the threshold's and the filter's) are never dropped, so a budget smaller than those is
+not achievable and the document comes back over it.
 
 This matters most for the largest diffs. Dropping whole sections alone left a diff of 302 removed
 Symbols with API changes as its only section, and named none of the 302, although `➖ Removed` is
@@ -1740,7 +1741,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP27a | the same diff projected with `statuses: ["removed"]` | The added test Symbol's edge is in neither `## 🧪 Test files` nor `## 🔗 Dependency changes`, and the note reads ``… 3 other Symbol changes and 1 dependency change from test code are left out of this report; the Summary counts the Symbol changes.`` |
 | MP27b | `statuses` naming every status the diff holds; `statuses` empty, or holding a value that is no status; a Slice naming a member no change holds, under a filter that lists none of its other members | The document written without `statuses`; `RangeError`; `ProjectionInvariantError`, as without a filter |
 | MP27c | diff with a removed change, and an added change in a generated file whose call edge was added, projected with `statuses: ["removed"]`; the same with a test change's edge added beside it | The note reads ``… 1 other Symbol change and 1 dependency change from generated files are left out of this report; the Summary counts the Symbol change.``; for the second, ``… 2 other Symbol changes and 2 dependency changes from test code and generated files …`` |
-| MP35 | diff with `matching: { nameSignatureThreshold: 0.7 }`, projected with `statuses: ["added"]` | Under the Summary line, ``> ℹ **Renames were paired at a name-and-signature threshold of 0.7**, set by `diff.nameSignatureThreshold` in place of the automatic one.``, then the filter's note; a diff with no `matching` has no such line |
+| MP35 | diff with `matching: { nameSignatureThreshold: 0.7 }`, projected with `statuses: ["added"]`; with a threshold of 0 and of 1; with 0.7 at a `maxBytes` nothing fits | Under the Summary line, ``> ℹ **Renames were paired at a name-and-signature threshold of 0.7**, set by `diff.nameSignatureThreshold` in place of the automatic one.``, then the filter's note; a diff with no `matching` has no such line. `threshold of 0` and `threshold of 1`. Every section dropped and the note kept |
 
 ## 12. Design decisions
 

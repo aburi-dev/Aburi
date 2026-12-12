@@ -68,6 +68,12 @@ describe("projectDiff — a status filter", () => {
     ])
   })
 
+  it.each([0, 1])("writes a configured name-signature threshold of %d as recorded", (threshold) => {
+    expect(
+      projectDiff({ ...mixedDiff(), matching: { nameSignatureThreshold: threshold } }),
+    ).toContain(`> ℹ **Renames were paired at a name-and-signature threshold of ${threshold}**`)
+  })
+
   it("puts the note of a configured name-signature threshold ahead of its own", () => {
     const report = projectDiff(
       { ...mixedDiff(), matching: { nameSignatureThreshold: 0.7 } },

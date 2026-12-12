@@ -1,7 +1,12 @@
 import { errorFrom, fp, makeSymbol, sig } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { DiffError, matchStageNameSignature } from "../src"
+import {
+  DiffError,
+  matchStageNameSignature,
+  NAME_SIGNATURE_CANDIDATE_LIMIT,
+  nameSignatureThreshold,
+} from "../src"
 import { changesBetween, diffSymbols, fn, method, stagePairNames } from "./helpers"
 
 function stage4(
@@ -9,7 +14,12 @@ function stage4(
   head: readonly IRSymbol[],
   threshold: number | null = null,
 ): string[] {
-  return stagePairNames(matchStageNameSignature(base, head, { paired: [], threshold }).matched)
+  return stagePairNames(
+    matchStageNameSignature(base, head, {
+      paired: [],
+      threshold: threshold === null ? null : nameSignatureThreshold(threshold),
+    }).matched,
+  )
 }
 
 const withInput = (type: string, throws: string[] = []) =>
@@ -312,6 +322,15 @@ describe("a configured threshold replaces the one the head's member name chooses
     method("src/a.ts", "UserRepo.get", "a"),
     method("src/b.ts", "UserRepo.get", "b", { signature: withInput("number") }),
   ] as const
+  /** One word kept of ten and an identical signature: (5 × 1/10 + 3 + 2) / 10, exactly 0.55. */
+  const oneWordOfTen = [
+    method("src/a.ts", "Repo.getAlphaBetaGammaDelta", "a"),
+    method("src/b.ts", "Repo.getEpsilonZetaEtaThetaIota", "b"),
+  ] as const
+  const sharingNoToken = [
+    method("src/a.ts", "UserRepo.save", "a"),
+    method("src/b.ts", "UserRepo.delete", "b"),
+  ] as const
 
   it.each([
     ["a two-token member that turned plural, scoring 2/3, at 0.66", plural, 0.66, true],
@@ -319,6 +338,8 @@ describe("a configured threshold replaces the one the head's member name chooses
     ["a three-token member scoring exactly 0.85, at 0.85", recordRename, 0.85, true],
     ["the same pair at 0.86", recordRename, 0.86, false],
     ["a one-token member whose input changed type, at 0.9", oneTokenRetyped, 0.9, true],
+    ["a member keeping one word of ten, scoring exactly 0.55, at 0.55", oneWordOfTen, 0.55, true],
+    ["the same pair at 0.56", oneWordOfTen, 0.56, false],
     [
       "the same pair, which the automatic threshold of 1 refuses, with none",
       oneTokenRetyped,
@@ -329,24 +350,28 @@ describe("a configured threshold replaces the one the head's member name chooses
     expect(stage4([base], [head], threshold)).toEqual(pairs ? [`${base.name} -> ${head.name}`] : [])
   })
 
-  it.each([
-    [0.5, ["UserRepo.save -> UserRepo.delete"]],
-    [0.51, []],
-  ])(
-    "at %d pairs two members sharing no token when nothing else reaches the head, however wide the bucket",
-    (threshold, expected) => {
-      const otherSignature = { signature: withInput("number") }
-      const bases = [
-        ...Array.from({ length: 8 }, (_, i) =>
-          method(`src/f${i}.ts`, `UserRepo.zeta${i}Alpha`, `f${i}`, otherSignature),
-        ),
-        method("src/a.ts", "UserRepo.save", "a"),
-      ]
-      expect(stage4(bases, [method("src/b.ts", "UserRepo.delete", "b")], threshold)).toEqual(
-        expected,
-      )
+  it.each([0.5, 0.3, 0])(
+    "at %d pairs two members sharing no token on their signature and owner alone",
+    (threshold) => {
+      const [base, head] = sharingNoToken
+      expect(stage4([base], [head], threshold)).toEqual(["UserRepo.save -> UserRepo.delete"])
     },
   )
+
+  it("at 0.51 leaves two members sharing no token unpaired, below the member floor", () => {
+    const [base, head] = sharingNoToken
+    expect(stage4([base], [head], 0.51)).toEqual([])
+  })
+
+  it("at 0 pairs any two owner-compatible members, whatever their names and signatures", () => {
+    expect(
+      stage4(
+        [method("src/a.ts", "UserRepo.save", "a")],
+        [method("src/b.ts", "UserRepo.delete", "b", { signature: withInput("number") })],
+        0,
+      ),
+    ).toEqual(["UserRepo.save -> UserRepo.delete"])
+  })
 
   it.each([
     [
@@ -373,10 +398,38 @@ describe("a configured threshold replaces the one the head's member name chooses
     },
   )
 
+  it("refuses it before the stages run, though stage 4 would have nothing to compare", async () => {
+    expect(
+      await errorFrom(DiffError, () => diffSymbols([], [], { nameSignatureThreshold: 0.855 })),
+    ).toMatchObject({ code: "invalid-name-signature-threshold", value: "0.855" })
+  })
+
+  it("refuses a threshold that leaves more candidate pairs than it ranks", async () => {
+    const heads = NAME_SIGNATURE_CANDIDATE_LIMIT / 1000 + 1
+    const bases = Array.from({ length: 1000 }, (_, i) =>
+      method(`src/a${i}.ts`, `UserRepo.removed${i}Entry`, `a${i}`),
+    )
+    const added = Array.from({ length: heads }, (_, i) =>
+      method(`src/b${i}.ts`, `UserRepo.added${i}Record`, `b${i}`),
+    )
+
+    expect(
+      await errorFrom(DiffError, () => diffSymbols(bases, added, { nameSignatureThreshold: 0 })),
+    ).toMatchObject({
+      code: "name-signature-candidates-exceeded",
+      value: "0",
+      message:
+        "nameSignatureThreshold 0 leaves more than 1,000,000 candidate pairs to rank; raise it, or set it to null for the automatic threshold.",
+    })
+  })
+
   it("records the threshold in the diff it paired under, and nothing when none was configured", () => {
     const [base, head] = plural
     expect(diffSymbols([base], [head], { nameSignatureThreshold: 0.66 }).matching).toEqual({
       nameSignatureThreshold: 0.66,
+    })
+    expect(diffSymbols([base], [head], { nameSignatureThreshold: 0 }).matching).toEqual({
+      nameSignatureThreshold: 0,
     })
     expect(diffSymbols([base], [head], { nameSignatureThreshold: null })).not.toHaveProperty(
       "matching",

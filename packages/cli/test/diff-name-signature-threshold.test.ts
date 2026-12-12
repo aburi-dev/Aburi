@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { fp, sig, symbolAt, useScratchWorkspace } from "@aburi/test-support"
 import type { DiffResult } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { EXIT } from "../src"
+import { pathExists } from "../src/fs-probe"
 import { diffDocuments, documentWith } from "./ir-documents"
 import { runCliIn } from "./run-cli"
 import { TYPESCRIPT, writeConfig, writeIRs } from "./workspace"
@@ -97,7 +99,8 @@ describe("aburi diff — diff.nameSignatureThreshold", () => {
 
     expect(run.code).toBe(EXIT.INPUT_ERROR)
     expect(run.stderr).toContain(
-      "/diff/nameSignatureThreshold must be in hundredths, at most two decimal places (got 0.665)",
+      "/diff/nameSignatureThreshold must have at most two decimal places (got 0.665); use 0.66 or 0.67.",
     )
+    expect(await pathExists(join(workspace.root, "reports"))).toBe(false)
   })
 })

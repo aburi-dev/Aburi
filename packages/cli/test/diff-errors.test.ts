@@ -7,6 +7,7 @@ describe("classifyDiffError — a DiffError onto the exit-code table", () => {
     "schema-mismatch",
     "invalid-line-fuzz",
     "invalid-name-signature-threshold",
+    "name-signature-candidates-exceeded",
     "ir-shape-invalid",
     "ir-identity-collision",
   ] as const)("reports %s as the reader's to fix, in its own words", (code) => {

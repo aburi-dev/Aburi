@@ -129,15 +129,19 @@ describe("parseConfig", () => {
     )
   })
 
-  it.each([0.855, 0.001])(
-    "throws config-invalid naming the key on a name-signature threshold of %d, finer than hundredths",
-    async (threshold) => {
+  it.each([
+    ["0.855", "0.85 or 0.86"],
+    ["1E-3", "0 or 0.01"],
+    ["0.995", "0.99 or 1"],
+  ])(
+    "throws config-invalid on a name-signature threshold written %s, naming the key, what was written and the hundredths either side",
+    async (written, nearest) => {
       const caught = await errorFrom(ConfigError, () =>
-        parseConfig(`{ "diff": { "nameSignatureThreshold": ${threshold} } }`, "inline"),
+        parseConfig(`{ "diff": { "nameSignatureThreshold": ${written} } }`, "inline"),
       )
       expect(caught.code).toBe("config-invalid")
       expect(caught.message).toBe(
-        `Config at inline does not conform to aburi.config.v1.json: /diff/nameSignatureThreshold must be in hundredths, at most two decimal places (got ${threshold})`,
+        `Config at inline: /diff/nameSignatureThreshold must have at most two decimal places (got ${written}); use ${nearest}.`,
       )
     },
   )

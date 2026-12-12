@@ -24,20 +24,22 @@ export interface NameSignatureOptions {
   /** What the earlier stages paired, which says where an owner's members went. */
   paired: readonly SymbolPair[]
   /**
-   * The score every pair must reach, from 0 to 1 in hundredths, in place of the threshold the
-   * head's member name chooses. Absent or null keeps that one.
+   * The score every pair must reach in place of the threshold the head's member name chooses, as
+   * `nameSignatureThreshold` reads it; absent or null keeps that one.
    */
-  threshold?: number | null
+  threshold?: Ratio | null
   logger?: Logger
 }
+
+/** A configured threshold leaving more candidate pairs than this is refused before it runs the heap out. */
+export const NAME_SIGNATURE_CANDIDATE_LIMIT = 1_000_000
 
 export function matchStageNameSignature(
   remainingBase: readonly IRSymbol[],
   remainingHead: readonly IRSymbol[],
   { paired, threshold, logger }: NameSignatureOptions,
 ): StageResult {
-  const configured =
-    threshold === undefined || threshold === null ? null : rowAt(ratioOf(threshold))
+  const configured = threshold === undefined || threshold === null ? null : rowAt(threshold)
   const rowOf = (qname: string): Row => configured ?? rowFor(qname)
   const unread: { symbol: IRSymbol; why: string }[] = []
   const compared = (symbol: IRSymbol): boolean => {
@@ -75,6 +77,9 @@ export function matchStageNameSignature(
     const row = rowOf(headSymbol.name)
     for (const baseSymbol of basesWithin(bucket, headSymbol, row)) {
       collectCandidate(baseSymbol, headSymbol, scorer, row, candidates)
+      if (configured !== null && candidates.length > NAME_SIGNATURE_CANDIDATE_LIMIT) {
+        throw tooManyCandidates(configured.threshold)
+      }
     }
   }
   const assignment = acceptInScoreOrder(candidates)
@@ -238,7 +243,7 @@ const EXACT_MATCH_ONLY = rowAt(WHOLE)
 const TWO_TOKEN_THRESHOLD = rowAt({ numerator: 19, denominator: 20 })
 const DEFAULT_THRESHOLD = rowAt({ numerator: 17, denominator: 20 })
 
-function ratioOf(threshold: number): Ratio {
+export function nameSignatureThreshold(threshold: number): Ratio {
   const hundredths = thresholdInHundredths(threshold)
   if (hundredths === undefined) {
     throw new DiffError(
@@ -247,6 +252,14 @@ function ratioOf(threshold: number): Ratio {
     )
   }
   return { numerator: hundredths, denominator: 100 }
+}
+
+function tooManyCandidates(threshold: Ratio): DiffError {
+  const value = String(quotient(threshold))
+  return new DiffError(
+    `nameSignatureThreshold ${value} leaves more than ${NAME_SIGNATURE_CANDIDATE_LIMIT.toLocaleString("en-US")} candidate pairs to rank; raise it, or set it to null for the automatic threshold.`,
+    { code: "name-signature-candidates-exceeded", value },
+  )
 }
 
 function rowFor(qname: string): Row {

@@ -41,6 +41,7 @@ import {
   matchStageId,
   matchStageLogicFingerprint,
   matchStageNameSignature,
+  nameSignatureThreshold,
   type SymbolPair,
   survivorsOf,
 } from "./match"
@@ -75,7 +76,9 @@ export function buildDiff(
   assertDiffable(input.baseIR, "baseIR")
   assertDiffable(input.headIR, "headIR")
   ensureSchemasAgree(input.baseIR, input.headIR)
-  const nameSignatureThreshold = input.nameSignatureThreshold ?? null
+  const configuredThreshold = input.nameSignatureThreshold ?? null
+  const threshold =
+    configuredThreshold === null ? null : nameSignatureThreshold(configuredThreshold)
   const stage1 = matchStageId(input.baseIR.symbols, input.headIR.symbols)
   const stage2 = matchStageGitRename(
     stage1.remainingBase,
@@ -85,7 +88,7 @@ export function buildDiff(
   const stage3 = matchStageLogicFingerprint(stage2.remainingBase, stage2.remainingHead)
   const stage4 = matchStageNameSignature(stage3.remainingBase, stage3.remainingHead, {
     paired: [...stage1.matched, ...stage2.matched, ...stage3.matched],
-    threshold: nameSignatureThreshold,
+    threshold,
     ...(input.logger === undefined ? {} : { logger: input.logger }),
   })
   const stageDroppedWeak = matchStageDroppedWeak(stage4.remainingBase, stage4.remainingHead)
@@ -243,7 +246,9 @@ export function buildDiff(
   return {
     $schema: DIFF_SCHEMA_URL,
     generator: input.generator ?? DEFAULT_GENERATOR,
-    ...(nameSignatureThreshold === null ? {} : { matching: { nameSignatureThreshold } }),
+    ...(configuredThreshold === null
+      ? {}
+      : { matching: { nameSignatureThreshold: configuredThreshold } }),
     base: input.base,
     head: input.head,
     summary,

@@ -62,6 +62,7 @@ export function classifyDiffError(error: DiffError): CliError {
     case "schema-mismatch":
     case "invalid-line-fuzz":
     case "invalid-name-signature-threshold":
+    case "name-signature-candidates-exceeded":
     case "ir-shape-invalid":
     case "ir-identity-collision":
       return new CliError(error.message, "config-error", { cause: error })

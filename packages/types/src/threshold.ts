@@ -1,6 +1,6 @@
 /**
- * The config and the diff both read `diff.nameSignatureThreshold` here. The diff compares scores as
- * exact fractions, so a threshold has to be one: a whole number of hundredths between 0 and 1.
+ * Scores are compared as exact fractions, so a threshold is taken as a whole number of hundredths
+ * from 0 to 1; a value that is not one is refused rather than rounded.
  */
 export function thresholdInHundredths(value: number): number | undefined {
   const hundredths = Math.round(value * 100)
