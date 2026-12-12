@@ -65,6 +65,17 @@ describe("detectComponents", () => {
     },
   )
 
+  it("names the dependencies of the manifests it can read, where detection fails on one it cannot parse", async () => {
+    await tree.writePnpmWorkspace("packages/*")
+    await tree.writePackage("packages/alpha", { name: "alpha", dependencies: { zod: "^3.0.0" } })
+    await tree.writeSource("packages/beta/package.json", "{ nope")
+
+    expect(await detectDependencyNames({ workspaceRoot: tree.root })).toEqual(["zod"])
+    await expect(detectComponents({ workspaceRoot: tree.root })).rejects.toMatchObject({
+      code: "workspace-manifest-malformed",
+    })
+  })
+
   it("lists the Components the language census named no language for, which fell back to ts", async () => {
     await tree.writePnpmWorkspace("packages/*")
     await tree.writePackage("packages/api", { name: "api" })

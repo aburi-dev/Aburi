@@ -72,8 +72,12 @@ async function diagnoseUnresolvedRef(
       { cause },
     )
   }
-  const commits = await hasCommits(git, cwd)
-  if (commits === null) return unanswered()
+  let commits: boolean
+  try {
+    commits = await hasCommits(git, cwd)
+  } catch {
+    return unanswered()
+  }
   if (!commits) {
     return new CliError(
       `${prefix}: the repository at ${cwd} has no commits yet, so there is no revision to compare. (${said})`,
@@ -97,13 +101,9 @@ async function isInsideWorkTree(git: GitRunner, cwd: string): Promise<boolean | 
   }
 }
 
-export async function hasCommits(git: GitRunner, cwd: string): Promise<boolean | null> {
-  try {
-    const { stdout } = await git.run(["rev-list", "--all", "--max-count=1"], { cwd })
-    return stdout.trim().length > 0
-  } catch {
-    return null
-  }
+export async function hasCommits(git: GitRunner, cwd: string): Promise<boolean> {
+  const { stdout } = await git.run(["rev-list", "--all", "--max-count=1"], { cwd })
+  return stdout.trim().length > 0
 }
 
 export async function gitRepositoryAbove(cwd: string): Promise<boolean> {

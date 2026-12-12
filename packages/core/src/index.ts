@@ -186,6 +186,7 @@ export {
 } from "./scan/route"
 export {
   languageFileDropPatterns,
+  languageRouterFor,
   type ParseErrorRecord,
   type ScanInput,
   type ScanProgress,

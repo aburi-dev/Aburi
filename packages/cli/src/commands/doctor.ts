@@ -10,6 +10,7 @@ import {
   frameworksSignalledBy,
   initializePlugins,
   languageOfExtension,
+  languageRouterFor,
   type PluginCleanup,
   probeLspServer,
 } from "@aburi/core"
@@ -57,6 +58,8 @@ import {
   declaredComponents,
   pluginNamedFrameworks,
   resolveComponents,
+  resolveManagers,
+  resolveWorkspacePackages,
   unmatchedFrameworks,
 } from "./scan-components"
 import {
@@ -64,6 +67,7 @@ import {
   pluginNamedFrameworkLine,
   strayPluginOptionsLine,
   unmatchedFrameworkLine,
+  unreadPackageManifestLine,
 } from "./scan-incidents"
 
 export type DoctorCheck =
@@ -128,9 +132,10 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorOutc
   })
   const results: DoctorResult[] = []
   const setup = await checkSetup(cwd, options.configPath, log, results)
-  if (setup === null) {
+  if (setup.stoppedAt !== null) {
+    const unchecked: DoctorCheck[] = ["components", "languages", "frameworks", "effects", "lsp"]
     results.push(
-      ...skipped(["components", "languages", "frameworks", "effects", "lsp"], STOPPED_SCAN),
+      ...skipped(setup.stoppedAt === "config" ? ["plugin", ...unchecked] : unchecked, STOPPED_SCAN),
     )
   } else {
     const resolved = await checkComponents(setup, results)
@@ -139,13 +144,14 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorOutc
         ...skipped(["languages", "frameworks", "effects"], "the components did not resolve"),
       )
     } else {
-      results.push(...checkLanguages(setup, resolved))
-      results.push(...checkFrameworks(setup, resolved))
-      results.push(...checkEffects(setup, resolved))
+      results.push(...(await guarded("languages", () => checkLanguages(setup, resolved))))
+      results.push(...(await guarded("frameworks", () => checkFrameworks(setup, resolved))))
+      results.push(...(await guarded("effects", () => checkEffects(setup, resolved))))
     }
-    results.push(...(await checkLsp(setup, options.commandSearch ?? commandSearchOf(process.env))))
+    const search = options.commandSearch ?? commandSearchOf(process.env)
+    results.push(...(await guarded("lsp", () => checkLsp(setup, search))))
   }
-  results.push(...(await checkGit(options.git ?? defaultGitRunner, cwd)))
+  results.push(...(await guarded("git", () => checkGit(options.git ?? defaultGitRunner, cwd))))
   return {
     results,
     stdout: options.json === true ? renderJson(results) : renderLines(results),
@@ -153,12 +159,16 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorOutc
   }
 }
 
+type CheckedSetup =
+  | (Setup & { readonly stoppedAt: null })
+  | { readonly stoppedAt: "config" | "plugin" }
+
 async function checkSetup(
   cwd: string,
   configPath: string | undefined,
   log: Logger,
   results: DoctorResult[],
-): Promise<Setup | null> {
+): Promise<CheckedSetup> {
   let workspaceRoot: string
   let loaded: LoadedConfig
   try {
@@ -166,7 +176,7 @@ async function checkSetup(
     loaded = await loadPinnedConfig(await pinConfig(cwd, configPath))
   } catch (error) {
     results.push(failed("config", error))
-    return null
+    return { stoppedAt: "config" }
   }
   if (!loaded.found) {
     results.push(
@@ -175,20 +185,25 @@ async function checkSetup(
         `No aburi.json or aburi.jsonc was found in ${cwd} or a directory above it, so a scan has no language plugin to load. Run aburi init.`,
       ),
     )
-    return null
+    return { stoppedAt: "config" }
   }
   results.push(pass("config", loaded.source))
   const placement = configPlacementLine(loaded.source, workspaceRoot)
   if (placement !== null) results.push(warn("config", placement))
-  const plugins = await checkPlugins(loaded, workspaceRoot, log, results)
-  return plugins === null ? null : { workspaceRoot, config: loaded.config, plugins }
+  let plugins: LoadedPlugins | null
+  try {
+    plugins = await checkPlugins(loaded, workspaceRoot, log, results)
+  } catch (error) {
+    results.push(failed("plugin", error))
+    plugins = null
+  }
+  if (plugins === null) return { stoppedAt: "plugin" }
+  return { stoppedAt: null, workspaceRoot, config: loaded.config, plugins }
 }
 
-interface CheckedEntry {
-  listing: PluginListing
-  loaded: LoadedEntry | null
-  failure: string | null
-}
+type CheckedEntry =
+  | { readonly listing: PluginListing; readonly loaded: LoadedEntry }
+  | { readonly listing: PluginListing; readonly failure: string }
 
 async function checkPlugins(
   loaded: Extract<LoadedConfig, { found: true }>,
@@ -200,34 +215,33 @@ async function checkPlugins(
   const entries: CheckedEntry[] = []
   for (const listing of configuredPlugins(loaded.config)) {
     try {
-      entries.push({
-        listing,
-        loaded: await loader.load(listing, loader.specifierOf(listing)),
-        failure: null,
-      })
+      entries.push({ listing, loaded: await loader.load(listing, loader.specifierOf(listing)) })
     } catch (error) {
-      entries.push({ listing, loaded: null, failure: failed("plugin", error).message })
+      entries.push({ listing, failure: failureMessage(error) })
     }
   }
   for (const plugin of loaded.syntheticPlugins) {
     const listing = hintListing(plugin.manifest)
     try {
       loader.loadHint(plugin)
-      entries.push({ listing, loaded: { manifest: plugin.manifest, repeats: null }, failure: null })
+      entries.push({ listing, loaded: { manifest: plugin.manifest, repeats: null } })
     } catch (error) {
-      entries.push({ listing, loaded: null, failure: failed("plugin", error).message })
+      entries.push({ listing, failure: failureMessage(error) })
     }
   }
   const plugins = loader.loaded
   const initFailures = await initializeEach(plugins, loaded.config, workspaceRoot, log)
+  const lineup = lineupFaults(plugins.languages)
+  for (const [name, fault] of lineup.ofPlugin) initFailures.set(name, fault)
   const { version } = await readGeneratorInfo()
-  for (const { listing, loaded: entry, failure } of entries) {
-    const subject = listingName(listing)
-    if (entry === null) {
-      results.push(fail("plugin", `${subject}: ${failure}`))
+  for (const entry of entries) {
+    const subject = listingName(entry.listing)
+    if ("failure" in entry) {
+      results.push(fail("plugin", `${subject}: ${entry.failure}`))
       continue
     }
-    const { manifest, repeats } = entry
+    const { listing } = entry
+    const { manifest, repeats } = entry.loaded
     if (repeats !== null) {
       results.push(
         warn(
@@ -250,6 +264,7 @@ async function checkPlugins(
   for (const stray of strayPluginOptions(loaded.config, loadedNames, loaded.syntheticPlugins)) {
     results.push(warn("plugin", strayPluginOptionsLine(stray, loadedNames)))
   }
+  if (lineup.routing !== null) results.push(fail("plugin", lineup.routing))
   const languagesListed = configuredPlugins(loaded.config).some(
     (listing) => listing.field === "languages",
   )
@@ -262,11 +277,37 @@ async function checkPlugins(
   }
   const stopped =
     !languagesListed ||
-    entries.some(({ loaded: entry, failure }) => {
-      if (failure !== null || entry === null) return true
-      return entry.repeats === null && initFailures.has(entry.manifest.name)
-    })
+    lineup.routing !== null ||
+    entries.some(
+      (entry) =>
+        "failure" in entry ||
+        (entry.loaded.repeats === null && initFailures.has(entry.loaded.manifest.name)),
+    )
   return stopped ? null : plugins
+}
+
+/**
+ * What a scan refuses the language plugins for before it reads a file: each plugin's own fault, by
+ * its name, and then two of the rest claiming one extension.
+ */
+function lineupFaults(languages: readonly LanguagePlugin[]): {
+  ofPlugin: Map<string, string>
+  routing: string | null
+} {
+  const ofPlugin = new Map<string, string>()
+  for (const plugin of languages) {
+    try {
+      languageRouterFor([plugin])
+    } catch (error) {
+      ofPlugin.set(plugin.manifest.name, failureMessage(error))
+    }
+  }
+  try {
+    languageRouterFor(languages.filter((plugin) => !ofPlugin.has(plugin.manifest.name)))
+    return { ofPlugin, routing: null }
+  } catch (error) {
+    return { ofPlugin, routing: failureMessage(error) }
+  }
 }
 
 type PluginSlot = Pick<LoadedPlugins, "languages" | "frameworks" | "effects">
@@ -305,7 +346,7 @@ async function initializeEach(
           ),
         )
       } catch (error) {
-        failures.set(name, failed("plugin", error).message)
+        failures.set(name, failureMessage(error))
       }
     }
   } finally {
@@ -342,7 +383,13 @@ async function checkComponents(
 ): Promise<ResolvedComponents | null> {
   const { config, workspaceRoot, plugins } = setup
   try {
+    const managers = await resolveManagers(config, workspaceRoot)
     const resolved = await resolveComponents(config, workspaceRoot, plugins.languages)
+    const { unreadManifests } = await resolveWorkspacePackages(
+      workspaceRoot,
+      managers,
+      resolved.components,
+    )
     let dependencyNames: string[]
     try {
       dependencyNames = await detectDependencyNames({
@@ -359,6 +406,7 @@ async function checkComponents(
         "components",
         `${ids.length} component(s), ${declared ? "as the config declares them" : "detected"}: ${joinCapped(ids)}`,
       ),
+      ...unreadManifests.map((entry) => warn("components", unreadPackageManifestLine(entry))),
     )
     return {
       components: resolved.components,
@@ -404,10 +452,13 @@ function checkLanguages(setup: Setup, resolved: ResolvedComponents): DoctorResul
 }
 
 function languagesReadBy(plugin: LanguagePlugin): LanguageId[] {
-  return plugin.fileExtensions.flatMap((extension) => {
-    const language = languageOfExtension(extension)
-    return language === null ? [] : [language]
-  })
+  return [
+    plugin.manifest.languageId,
+    ...plugin.fileExtensions.flatMap((extension) => {
+      const language = languageOfExtension(extension)
+      return language === null ? [] : [language]
+    }),
+  ]
 }
 
 function languageFix(language: string): string {
@@ -453,11 +504,12 @@ function checkFrameworks(setup: Setup, resolved: ResolvedComponents): DoctorResu
   const signalled = new Set([...recorded, ...frameworksSignalledBy(resolved.dependencyNames)])
   for (const { manifest } of plugins.frameworks) {
     if (registry.isHint(manifest.name)) continue
-    const provided = manifest.provides.frameworks
-    // A framework detection never records cannot be looked for, so its plugin is taken at its word.
-    if (provided.length === 0 || !provided.every((id) => DETECTED_FRAMEWORKS.has(id))) continue
-    if (recorded.has(manifest.name) || provided.some((id) => signalled.has(id))) continue
-    const named = provided.join(" or ")
+    const frameworks = manifest.provides.frameworks
+    // Only a plugin whose every framework is one detection records can be judged unused; any other
+    // is taken at its word.
+    if (frameworks.length === 0 || !frameworks.every((id) => DETECTED_FRAMEWORKS.has(id))) continue
+    if (recorded.has(manifest.name) || frameworks.some((id) => signalled.has(id))) continue
+    const named = frameworks.join(" or ")
     findings.push(
       warn(
         "frameworks",
@@ -556,7 +608,7 @@ async function checkLsp(setup: Setup, search: CommandSearch): Promise<DoctorResu
       results.push(
         warn(
           "lsp",
-          `${subject}: did not shut down when asked (${probe.stranded}), so it may still be running.`,
+          `${subject}: could not be stopped, even by a kill (${probe.stranded}), so it may still be running.`,
         ),
       )
     }
@@ -587,25 +639,28 @@ async function checkGit(git: GitRunner, cwd: string): Promise<DoctorResult[]> {
     // git spells the path with `/` on Windows too.
     top = resolve((await git.run(["rev-parse", "--show-toplevel"], { cwd })).stdout.trim())
   } catch (error) {
+    const unanswered = `git would not say whether ${cwd} is in a working tree, ${stops}. What it reported: ${gitSaid(error)}`
+    let above: boolean
+    try {
+      above = await gitRepositoryAbove(cwd)
+    } catch {
+      return [warn("git", unanswered)]
+    }
+    return [warn("git", above ? unanswered : `${cwd} is not inside a git repository, ${stops}.`)]
+  }
+  let commits: boolean
+  try {
+    commits = await hasCommits(git, cwd)
+  } catch (error) {
     return [
       warn(
         "git",
-        (await gitRepositoryAbove(cwd))
-          ? `git would not say whether ${cwd} is in a working tree, ${stops}. What it reported: ${gitSaid(error)}`
-          : `${cwd} is not inside a git repository, ${stops}.`,
+        `git would not list the commits of the repository at ${top}, ${stops}. What it reported: ${gitSaid(error)}`,
       ),
     ]
   }
-  const commits = await hasCommits(git, cwd)
-  if (commits !== true) {
-    return [
-      warn(
-        "git",
-        commits === null
-          ? `git would not list the commits of the repository at ${top}, ${stops}.`
-          : `The repository at ${top} has no commits yet, ${stops}.`,
-      ),
-    ]
+  if (!commits) {
+    return [warn("git", `The repository at ${top} has no commits yet, ${stops}.`)]
   }
   const findings: DoctorResult[] = []
   for (const assertShape of [assertNotShallow, assertNotSparse]) {
@@ -634,9 +689,26 @@ function listingName({ field, ref }: PluginListing): string {
   return `${field} "${ref}"`
 }
 
+/** What `error` says on a fail line: one Aburi did not expect is named as such, and still a finding. */
+function failureMessage(error: unknown): string {
+  if (error instanceof CliError || error instanceof CoreError) return error.message
+  return `unexpected error: ${errorMessage(error)}`
+}
+
 function failed(check: DoctorCheck, error: unknown): DoctorResult {
-  if (error instanceof CliError || error instanceof CoreError) return fail(check, error.message)
-  throw error
+  return fail(check, failureMessage(error))
+}
+
+/** `check`'s findings, or its failure as one: a check that throws leaves the others to run. */
+async function guarded(
+  check: DoctorCheck,
+  run: () => DoctorResult[] | Promise<DoctorResult[]>,
+): Promise<DoctorResult[]> {
+  try {
+    return await run()
+  } catch (error) {
+    return [failed(check, error)]
+  }
 }
 
 function pass(check: DoctorCheck, message: string): DoctorResult {

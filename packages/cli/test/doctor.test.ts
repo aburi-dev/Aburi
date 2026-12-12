@@ -1,6 +1,8 @@
 import { join } from "node:path"
+import { makeLanguageId } from "@aburi/core"
 import {
   commitAll,
+  escapedForPattern,
   FAKE_LANGUAGE_SERVER_SOURCE,
   type FakeLanguageServerBehaviour,
   fakeLanguageServer,
@@ -10,9 +12,12 @@ import {
 } from "@aburi/test-support"
 import type { PluginManifest } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { type DoctorResult, EXIT, type ExitCode } from "../src"
-import { EFFECTS_MANIFEST, pluginModuleSource } from "./plugin-fakes"
+import { type DoctorResult, EXIT, type ExitCode, runDoctor } from "../src"
+import { GIT_NOT_FOUND } from "../src/git/preflight"
+import { fakeGit, gitOutput, refusedBy } from "./git"
+import { EFFECTS_MANIFEST, LANG_MANIFEST, pluginModuleSource } from "./plugin-fakes"
 import { runCliIn } from "./run-cli"
+import { stubPluginRunning, stubPluginSource } from "./stub-language"
 import { TYPESCRIPT, writeConfig, writeFileAt, writePackageJson } from "./workspace"
 
 const workspace = useScratchWorkspace("doctor")
@@ -101,7 +106,7 @@ describe("aburi doctor on a setup with nothing to fix", () => {
     expect(of(results, "git")).toEqual([
       expect.stringMatching(
         new RegExp(
-          `^pass: git version .+; ${literal(workspace.root)} is a working tree with commits and its full history$`,
+          `^pass: git version .+; ${escapedForPattern(workspace.root)} is a working tree with commits and its full history$`,
         ),
       ),
     ])
@@ -163,7 +168,12 @@ describe("aburi doctor on the config", () => {
 
       const { code, results } = await doctor(workspace.root, args)
 
-      expect(statuses(results)).toEqual(["fail config", ...SKIPPED_AFTER_SETUP, "warn git"])
+      expect(statuses(results)).toEqual([
+        "fail config",
+        "skip plugin",
+        ...SKIPPED_AFTER_SETUP,
+        "warn git",
+      ])
       const expected = message(workspace.root)
       expect(results[0]?.message).toEqual(
         typeof expected === "string" ? expected : expect.stringMatching(expected),
@@ -205,8 +215,13 @@ describe("aburi doctor on the plugins", () => {
         '  init: async () => { throw new Error("no database url") },\n  classify: () => null,',
       ),
     )
+    await writeFileAt(
+      workspace.root,
+      "plugins/lang.mjs",
+      stubPluginRunning({ init: '    throw new Error("no grammar")' }),
+    )
     await writeConfig(workspace.root, {
-      ...TYPESCRIPT,
+      languages: [...TYPESCRIPT.languages, "./plugins/lang.mjs"],
       frameworks: ["nestjs"],
       effects: ["effects-prsima", "./plugins/a.mjs", "./plugins/b.mjs", "./plugins/c.mjs"],
     })
@@ -215,6 +230,7 @@ describe("aburi doctor on the plugins", () => {
 
     expect(of(results, "plugin")).toEqual([
       expect.stringMatching(/^pass: languages "lang-typescript": lang-typescript /),
+      'fail: languages "./plugins/lang.mjs": Plugin "lang-stub" failed to initialize: no grammar',
       'fail: frameworks "nestjs": Plugin "nestjs" in "frameworks" is not a plugin name: a bare name resolves to "@aburi/nestjs", and the plugins there are named "framework-<name>". Write "framework-nestjs".',
       expect.stringMatching(
         /^fail: effects "effects-prsima": Failed to import plugin "effects-prsima" \(resolved to "@aburi\/effects-prsima"\): /,
@@ -227,6 +243,127 @@ describe("aburi doctor on the plugins", () => {
     ])
     expect(statuses(results).slice(-6, -1)).toEqual(SKIPPED_AFTER_SETUP)
     expect(code).toBe(EXIT.RUNTIME)
+  })
+
+  it("fails the language plugins a scan refuses before it reads a file, each on its own line, and two that claim one extension on one more", async () => {
+    await writeFileAt(
+      workspace.root,
+      "plugins/dated.mjs",
+      stubPluginSource({
+        ...LANG_MANIFEST,
+        name: "lang-dated",
+        version: "1.0",
+        languageId: makeLanguageId("dated"),
+      }),
+    )
+    await writeFileAt(
+      workspace.root,
+      "plugins/bare.mjs",
+      pluginModuleSource(
+        { ...LANG_MANIFEST, name: "lang-bare", languageId: makeLanguageId("bare") },
+        "  init: async () => {},",
+      ),
+    )
+    await writeFileAt(
+      workspace.root,
+      "plugins/one.mjs",
+      stubPluginSource({ ...LANG_MANIFEST, name: "lang-one", languageId: makeLanguageId("one") }),
+    )
+    await writeFileAt(
+      workspace.root,
+      "plugins/two.mjs",
+      stubPluginSource({ ...LANG_MANIFEST, name: "lang-two", languageId: makeLanguageId("two") }),
+    )
+    await writeConfig(workspace.root, {
+      languages: [
+        "lang-typescript",
+        "./plugins/dated.mjs",
+        "./plugins/bare.mjs",
+        "./plugins/one.mjs",
+        "./plugins/two.mjs",
+      ],
+    })
+
+    const { code, results } = await doctor(workspace.root)
+
+    expect(of(results, "plugin")).toEqual([
+      expect.stringMatching(/^pass: languages "lang-typescript": /),
+      'fail: languages "./plugins/dated.mjs": Language plugin "lang-dated" declares no grammarRevision, so its revision would be "lang-dated@1.0", but a grammar revision is "<grammar-package>@<MAJOR.MINOR.PATCH>", e.g. "tree-sitter-typescript@0.23.2". Declare the plugin\'s grammarRevision in its manifest.',
+      expect.stringMatching(/^fail: languages "\.\/plugins\/bare\.mjs": unexpected error: /),
+      expect.stringMatching(/^pass: languages "\.\/plugins\/one\.mjs": lang-one /),
+      expect.stringMatching(/^pass: languages "\.\/plugins\/two\.mjs": lang-two /),
+      'fail: Two language plugins claim extension ".stub": "lang-one" and "lang-two"',
+    ])
+    expect(statuses(results).slice(-6, -1)).toEqual(SKIPPED_AFTER_SETUP)
+    expect(code).toBe(EXIT.RUNTIME)
+  })
+
+  it("passes a frameworkHints entry as the framework plugin built from it, and judges no hint unused", async () => {
+    await repositoryWith({
+      ...TYPESCRIPT,
+      frameworkHints: [
+        {
+          name: "express",
+          classNamePatterns: { "*Handler": { extKind: "framework:express:handler" } },
+        },
+      ],
+    })
+
+    const { code, results } = await doctor(workspace.root)
+
+    expect(of(results, "plugin")).toEqual([
+      expect.stringMatching(/^pass: languages "lang-typescript": /),
+      'pass: frameworkHints "express": a framework plugin built from the entry',
+    ])
+    expect(of(results, "frameworks")).toEqual(["pass: no component records a framework"])
+    expect(code).toBe(EXIT.SUCCESS)
+  })
+
+  it("fails a frameworkHints entry the registry refuses, and warns of pluginOptions given to a hint's plugin", async () => {
+    await repositoryWith({
+      ...TYPESCRIPT,
+      frameworkHints: [
+        { name: "acme", decorators: { A: { extKind: "framework:acme:a" } } },
+        { name: "acme-two", decorators: { B: { extKind: "framework:acme:b" } } },
+      ],
+      pluginOptions: { "hint-acme": {} },
+    })
+
+    const { code, results } = await doctor(workspace.root)
+
+    expect(of(results, "plugin")).toEqual([
+      expect.stringMatching(/^pass: languages "lang-typescript": /),
+      'pass: frameworkHints "acme": a framework plugin built from the entry',
+      expect.stringMatching(
+        /^fail: frameworkHints "acme-two": frameworkHints entry "acme-two" cannot be registered: /,
+      ),
+      'warn: pluginOptions["hint-acme"] names the plugin built from the frameworkHints entry "acme", which takes no options; write its rules in that entry.',
+    ])
+    expect(code).toBe(EXIT.RUNTIME)
+  })
+
+  it("leaves nothing of an entry listed under the wrong type for a later entry to collide with", async () => {
+    await repositoryWith({
+      ...TYPESCRIPT,
+      frameworks: ["./plugins/a.mjs"],
+      effects: ["./plugins/b.mjs"],
+    })
+    await writeFileAt(workspace.root, "plugins/a.mjs", effectsPlugin("effects-a", {}))
+    await writeFileAt(
+      workspace.root,
+      "plugins/b.mjs",
+      effectsPlugin("effects-b", {
+        provides: { ...EFFECTS_MANIFEST.provides, derivedByPrefixes: ["effects-plugin:effects-a"] },
+      }),
+    )
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "plugin")).toEqual([
+      expect.stringMatching(/^pass: languages "lang-typescript": /),
+      'fail: frameworks "./plugins/a.mjs": Plugin "./plugins/a.mjs" is listed under frameworks but its manifest declares type "effects".',
+      expect.stringMatching(/^pass: effects "\.\/plugins\/b\.mjs": effects-b 0\.0\.0, from /),
+    ])
   })
 
   it("fails a config that lists no language plugin, with the message a scan stops with", async () => {
@@ -356,36 +493,99 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
     ])
   })
 
-  it("fails components that do not resolve, and skips what needs them", async () => {
-    await repositoryWith(TYPESCRIPT)
-    await writeFileAt(workspace.root, "pnpm-workspace.yaml", "- packages/*\n")
+  it("passes a declared language a third-party plugin reads, and the ts a component that declares none is given", async () => {
+    await repositoryWith({
+      languages: ["./plugins/svelte.mjs"],
+      components: [
+        { id: "app", roots: ["app"], languages: ["svelte"] },
+        { id: "lib", roots: ["lib"] },
+      ],
+    })
+    await writeFileAt(
+      workspace.root,
+      "plugins/svelte.mjs",
+      stubPluginSource({
+        ...LANG_MANIFEST,
+        name: "lang-svelte",
+        languageId: makeLanguageId("svelte"),
+      }),
+    )
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "languages")).toEqual([
+      "pass: svelte: each read by a loaded language plugin",
+    ])
+  })
+
+  it("warns of a workspace package no component holds whose package.json does not parse, as a scan does", async () => {
+    await repositoryWith({ ...TYPESCRIPT, components: [{ id: "api", roots: ["packages/api"] }] })
+    await writeFileAt(workspace.root, "pnpm-workspace.yaml", "packages:\n  - packages/*\n")
+    await writePackageJson(join(workspace.root, "packages", "api"), { name: "api" })
+    await writeFileAt(workspace.root, "packages/web/package.json", "{ nope")
 
     const { code, results } = await doctor(workspace.root)
 
-    expect(statuses(results)).toEqual([
-      "pass config",
-      "pass plugin",
-      "fail components",
-      "skip languages",
-      "skip frameworks",
-      "skip effects",
-      "skip lsp",
-      "pass git",
-    ])
     expect(of(results, "components")).toEqual([
-      expect.stringMatching(/^fail: Failed to resolve components: /),
+      "pass: 1 component(s), as the config declares them: api",
+      expect.stringMatching(
+        /^warn: packages\/web\/package\.json could not be read \(.+\), so the package it declares is not known as the workspace's, and an import of its name reads as one from outside the workspace\.$/,
+      ),
     ])
-    expect(code).toBe(EXIT.RUNTIME)
+    expect(code).toBe(EXIT.SUCCESS)
   })
+
+  it.each<[string, () => Promise<void>]>([
+    [
+      "a pnpm-workspace.yaml that does not parse",
+      async () => {
+        await repositoryWith(TYPESCRIPT)
+        await writeFileAt(workspace.root, "pnpm-workspace.yaml", "- packages/*\n")
+      },
+    ],
+    [
+      "a declared component's package.json that does not parse",
+      async () => {
+        await repositoryWith({
+          ...TYPESCRIPT,
+          components: [{ id: "api", roots: ["packages/api"] }],
+        })
+        await writeFileAt(workspace.root, "packages/api/package.json", "{ nope")
+      },
+    ],
+  ])(
+    "fails components a scan cannot resolve for %s, and skips what needs them",
+    async (_, arrange) => {
+      await arrange()
+
+      const { code, results } = await doctor(workspace.root)
+
+      expect(statuses(results)).toEqual([
+        "pass config",
+        "pass plugin",
+        "fail components",
+        "skip languages",
+        "skip frameworks",
+        "skip effects",
+        "skip lsp",
+        "pass git",
+      ])
+      expect(of(results, "components")).toEqual([
+        expect.stringMatching(/^fail: Failed to resolve components: /),
+      ])
+      expect(code).toBe(EXIT.RUNTIME)
+    },
+  )
 })
 
 describe("aburi doctor on the language servers", () => {
   async function withServer(behaviour: FakeLanguageServerBehaviour): Promise<string> {
     await writeFileAt(workspace.root, "fake-language-server.mjs", FAKE_LANGUAGE_SERVER_SOURCE)
     const server = fakeLanguageServer(join(workspace.root, "fake-language-server.mjs"), behaviour)
+    // Generous, since starting Node on a loaded machine can take seconds.
     await repositoryWith({
       ...TYPESCRIPT,
-      lsp: { enabled: true, servers: { ts: { ...server, initializeTimeoutMs: 300 } } },
+      lsp: { enabled: true, servers: { ts: { ...server, initializeTimeoutMs: 10_000 } } },
     })
     return `ts (${server.command})`
   }
@@ -401,25 +601,13 @@ describe("aburi doctor on the language servers", () => {
     expect(code).toBe(EXIT.SUCCESS)
   })
 
-  it.each<[string, FakeLanguageServerBehaviour, string]>([
-    [
-      "answers initialize with an error",
-      "refuses",
-      "initialize failed (server-error: no workspace)",
-    ],
-    ["never answers", "silent", "it did not answer initialize within 300ms"],
-    [
-      "exits before it answers",
-      "exits",
-      "it exited with code 3 before it answered initialize; its stderr began: fake-language-server: cannot start",
-    ],
-  ])("fails a server that %s, and exits 1", async (_, behaviour, reason) => {
-    const subject = await withServer(behaviour)
+  it("fails a server that does not answer initialize, with the probe's reason, and exits 1", async () => {
+    const subject = await withServer("refuses")
 
     const { code, results } = await doctor(workspace.root)
 
     expect(of(results, "lsp")).toEqual([
-      `fail: ${subject}: ${reason}. A scan reads the language's calls without it.`,
+      `fail: ${subject}: initialize failed (server-error: no workspace). A scan reads the language's calls without it.`,
     ])
     expect(code).toBe(EXIT.RUNTIME)
   })
@@ -512,6 +700,57 @@ describe("aburi doctor on git", () => {
   )
 })
 
-function literal(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-}
+describe("aburi doctor on what git answers", () => {
+  const STOPS =
+    "so aburi diff <base>..<head> would stop; a diff of IR files with --base and --head needs no git"
+
+  it.each<[string, Parameters<typeof fakeGit>[0], (root: string) => string]>([
+    [
+      "a git that cannot be started",
+      {
+        handlers: {
+          "--version": () => {
+            throw Object.assign(new Error("spawn git ENOENT"), { code: "ENOENT" })
+          },
+        },
+      },
+      () => GIT_NOT_FOUND,
+    ],
+    [
+      "a git that will not say whether a repository it is in is a working tree",
+      {
+        handlers: {
+          "rev-parse --is-inside-work-tree": refusedBy("fatal: detected dubious ownership"),
+        },
+      },
+      (root) =>
+        `git would not say whether ${root} is in a working tree, ${STOPS}. What it reported: fatal: detected dubious ownership`,
+    ],
+    [
+      "a directory inside a git directory",
+      { handlers: { "rev-parse --is-inside-work-tree": () => gitOutput("false\n") } },
+      (root) => `${root} is inside a git directory, not a working tree, ${STOPS}.`,
+    ],
+    [
+      "a git that will not list the commits",
+      { handlers: { "rev-list --all": refusedBy("fatal: bad object refs/heads/x") } },
+      (root) =>
+        `git would not list the commits of the repository at ${root}, ${STOPS}. What it reported: fatal: bad object refs/heads/x`,
+    ],
+  ])("warns of %s, with what git reported", async (_, options, message) => {
+    await repositoryWith(TYPESCRIPT)
+    const { runner } = fakeGit({
+      ...options,
+      handlers: {
+        "--version": () => gitOutput("git version 2.99.0\n"),
+        "rev-parse --show-toplevel": () => gitOutput(`${workspace.root}\n`),
+        ...options?.handlers,
+      },
+    })
+
+    const { results, exitCode } = await runDoctor({ cwd: workspace.root, git: runner })
+
+    expect(of(results, "git")).toEqual([`warn: ${message(workspace.root)}`])
+    expect(exitCode).toBe(EXIT.SUCCESS)
+  })
+})

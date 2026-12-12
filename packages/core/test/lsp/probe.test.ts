@@ -7,14 +7,33 @@ import {
   useScratchWorkspace,
 } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { commandSearchOf, type LspServerProbe, probeLspServer } from "../../src/lsp"
+import {
+  commandSearchOf,
+  createLspClient,
+  type LspServerProbe,
+  probeLspServer,
+  spawnStdioServer,
+} from "../../src/lsp"
 
 const workspace = useScratchWorkspace("lsp-probe")
 
-async function probe(behaviour: FakeLanguageServerBehaviour): Promise<LspServerProbe> {
+// Starting Node on a loaded machine can outlast a short timeout, so only a server that never
+// answers is given one.
+const ANSWERED_WITHIN_MS = 10_000
+const SILENT_TIMEOUT_MS = 300
+
+async function fakeServer(
+  behaviour: FakeLanguageServerBehaviour,
+): Promise<{ command: string; args: string[] }> {
   await workspace.writeSource("fake-language-server.mjs", FAKE_LANGUAGE_SERVER_SOURCE)
-  const server = fakeLanguageServer(join(workspace.root, "fake-language-server.mjs"), behaviour)
-  return probeLspServer({ ...server, initializeTimeoutMs: 300 }, workspace.root)
+  return fakeLanguageServer(join(workspace.root, "fake-language-server.mjs"), behaviour)
+}
+
+async function probe(
+  behaviour: FakeLanguageServerBehaviour,
+  initializeTimeoutMs = ANSWERED_WITHIN_MS,
+): Promise<LspServerProbe> {
+  return probeLspServer({ ...(await fakeServer(behaviour)), initializeTimeoutMs }, workspace.root)
 }
 
 describe("probeLspServer", () => {
@@ -26,20 +45,49 @@ describe("probeLspServer", () => {
     })
   })
 
-  it.each<[string, FakeLanguageServerBehaviour, string]>([
+  it.each<[string, FakeLanguageServerBehaviour, number, string]>([
     [
       "answers initialize with an error",
       "refuses",
+      ANSWERED_WITHIN_MS,
       "initialize failed (server-error: no workspace)",
     ],
-    ["never answers", "silent", "it did not answer initialize within 300ms"],
     [
-      "exits before it answers, with what it wrote to stderr",
+      "never answers",
+      "silent",
+      SILENT_TIMEOUT_MS,
+      `it did not answer initialize within ${SILENT_TIMEOUT_MS}ms`,
+    ],
+    [
+      "exits before it reads a message, with what it wrote to stderr",
       "exits",
+      ANSWERED_WITHIN_MS,
       "it exited with code 3 before it answered initialize; its stderr began: fake-language-server: cannot start",
     ],
-  ])("says why of a server that %s", async (_, behaviour, reason) => {
-    expect(await probe(behaviour)).toEqual({ answered: false, reason })
+    [
+      "exits once it has read initialize, with what it wrote to stderr",
+      "crashes",
+      ANSWERED_WITHIN_MS,
+      "it exited with code 4 before it answered initialize; its stderr began: fake-language-server: crashed",
+    ],
+  ])("says why of a server that %s", async (_, behaviour, timeoutMs, reason) => {
+    expect(await probe(behaviour, timeoutMs)).toEqual({ answered: false, reason })
+  })
+
+  it("settles the initialize request of a server that exits while it is pending, long before its timeout", async () => {
+    const { command, args } = await fakeServer("crashes")
+    const client = createLspClient(spawnStdioServer(command, args, workspace.root))
+    const started = performance.now()
+
+    const answer = await client.initialize({
+      workspaceRoot: workspace.root,
+      initializationOptions: {},
+      capabilities: {},
+      timeoutMs: 600_000,
+    })
+
+    expect(answer).toMatchObject({ kind: "error", reason: "server-error" })
+    expect(performance.now() - started).toBeLessThan(ANSWERED_WITHIN_MS)
   })
 
   it.each<[string, string, string | RegExp]>([

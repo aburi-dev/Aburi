@@ -121,8 +121,8 @@ export function pluginLoader(
       const { field, ref } = listing
       const module = await tryImport(importFn, specifier, ref)
       const plugin = pickPlugin(module, ref)
-      registerManifest(registry, plugin.manifest, ref)
       assertListedUnderItsType(plugin, field, ref)
+      registerManifest(registry, plugin.manifest, ref)
       const first = loadedFrom.get(plugin.manifest.name)
       if (first !== undefined) {
         if (first.plugin !== plugin) {

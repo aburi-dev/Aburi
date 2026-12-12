@@ -79,7 +79,10 @@ export async function resolveComponents(
       return {
         components: declared.map(componentFromConfig),
         ignoredPublicApi: [],
-        languageFallbacks: [],
+        languageFallbacks: declared
+          .filter((entry) => (entry.languages ?? []).length === 0)
+          .map((entry) => makeComponentId(entry.id))
+          .sort(compareCodeUnit),
       }
     }
     return await detectComponents({

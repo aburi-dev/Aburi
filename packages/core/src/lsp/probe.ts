@@ -17,7 +17,7 @@ export type LspServerProbe =
       readonly answered: true
       /** The `serverInfo` its answer named, as `<name> <version>`; `null` when it named none. */
       readonly serverInfo: string | null
-      /** Why the server may still be running after it was asked to shut down; `null` once it is not. */
+      /** Why the server may still be running after it was asked to shut down, kill included; `null` once it is not. */
       readonly stranded: string | null
     }
   | { readonly answered: false; readonly reason: string }
@@ -47,20 +47,21 @@ export async function probeLspServer(
     server.exited.then((code) => ({ kind: "exit", code })),
   ])
   const stranded = await shutDown(client)
+  const unanswered = (reason: string): LspServerProbe => ({
+    answered: false,
+    reason: `${reason}${stderrNote(server)}${stranded === null ? "" : `; it could not be stopped (${stranded}), so it may still be running`}`,
+  })
   if (outcome.kind === "exit") {
     const how = outcome.code === null ? "on a signal" : `with code ${outcome.code}`
-    return {
-      answered: false,
-      reason: `it exited ${how} before it answered initialize${stderrNote(server)}`,
-    }
+    return unanswered(`it exited ${how} before it answered initialize`)
   }
   const { result } = outcome
   if (isLspFailure(result)) {
-    const reason =
+    return unanswered(
       result.kind === "timeout"
         ? `it did not answer initialize within ${input.timeoutMs}ms`
-        : `initialize failed (${failureReason(result)})`
-    return { answered: false, reason: `${reason}${stderrNote(server)}` }
+        : `initialize failed (${failureReason(result)})`,
+    )
   }
   return { answered: true, serverInfo: serverInfoOf(result), stranded }
 }

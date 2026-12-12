@@ -18,6 +18,7 @@ import {
   type ReadManifest,
   readCandidateManifests,
 } from "./component-manifest"
+import { CoreError, type CoreErrorCode } from "./errors"
 import { makeLanguageId, toDocumentPath } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
 import { type DetectManagersOptions, detectManagers, type WorkspaceCandidate } from "./workspace"
@@ -97,7 +98,8 @@ export async function detectComponents(
 
 /**
  * The `dependencyNames` `detectComponents` reports, read from the same manifests without the
- * language census.
+ * language census. A manifest that cannot be read or parsed names none, where `detectComponents`
+ * fails on it.
  */
 export async function detectDependencyNames(
   options: Pick<DetectComponentsOptions, "workspaceRoot" | "respectGitignore">,
@@ -107,11 +109,27 @@ export async function detectDependencyNames(
     candidates.push(rootCandidate(options.workspaceRoot))
   }
   const names = new Set<string>()
-  for (const dependencies of await Promise.all(candidates.map(manifestDependencies))) {
+  for (const dependencies of await Promise.all(candidates.map(readableDependencies))) {
     for (const name of dependencies) names.add(name)
   }
   return [...names].sort(compareCodeUnit)
 }
+
+// Components a config declares leave most of these manifests unread by a scan, or read for a
+// package's name alone.
+async function readableDependencies(entry: MergedCandidate): Promise<Set<string>> {
+  try {
+    return await manifestDependencies(entry)
+  } catch (error) {
+    if (error instanceof CoreError && UNREADABLE_MANIFEST.has(error.code)) return new Set()
+    throw error
+  }
+}
+
+const UNREADABLE_MANIFEST: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
+  "workspace-manifest-malformed",
+  "workspace-manifest-unreadable",
+])
 
 async function componentCandidates(
   options: Pick<DetectComponentsOptions, "workspaceRoot" | "respectGitignore">,

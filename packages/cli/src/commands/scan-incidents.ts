@@ -22,6 +22,7 @@ import type {
   ScanReport,
   StrayPluginOptions,
   UnmatchedFramework,
+  UnreadPackageManifest,
 } from "./scan-report"
 
 const SKIP_REASON_ADVICE: Record<SkippedFile["reason"], string> = {
@@ -267,14 +268,14 @@ function reportIgnoredPublicApi(
 }
 
 function reportUnreadPackageManifests(
-  unread: ScanReport["unreadPackageManifests"],
+  unread: readonly UnreadPackageManifest[],
   sayIncident: SayIncident,
 ): void {
-  for (const { manifestPath, reason } of unread) {
-    sayIncident(
-      `${manifestPath} could not be read (${reason}), so the package it declares is not known as the workspace's, and an import of its name reads as one from outside the workspace.`,
-    )
-  }
+  for (const entry of unread) sayIncident(unreadPackageManifestLine(entry))
+}
+
+export function unreadPackageManifestLine({ manifestPath, reason }: UnreadPackageManifest): string {
+  return `${manifestPath} could not be read (${reason}), so the package it declares is not known as the workspace's, and an import of its name reads as one from outside the workspace.`
 }
 
 function reportUnreadLanguages(

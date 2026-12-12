@@ -1,10 +1,11 @@
-export type FakeLanguageServerBehaviour = "answers" | "refuses" | "silent" | "exits"
+export type FakeLanguageServerBehaviour = "answers" | "refuses" | "silent" | "exits" | "crashes"
 
 /**
  * A language server over stdio, for Node to run: given `answers`, it answers `initialize` with a
  * `serverInfo` of `fake-language-server 1.0.0` and `shutdown` with `null`, and exits on `exit`;
  * `refuses` answers `initialize` with an error; `silent` reads every message and answers none;
- * `exits` writes `fake-language-server: cannot start` to stderr and exits with code 3 at once.
+ * `exits` writes `fake-language-server: cannot start` to stderr and exits with code 3 at once;
+ * `crashes` reads `initialize`, then writes `fake-language-server: crashed` and exits with code 4.
  */
 export const FAKE_LANGUAGE_SERVER_SOURCE = `const behaviour = process.argv[2]
 if (behaviour === "exits") {
@@ -18,6 +19,10 @@ const send = (message) => {
 }
 const handle = (message) => {
   if (behaviour === "silent") return
+  if (behaviour === "crashes") {
+    process.stderr.write("fake-language-server: crashed\\n", () => process.exit(4))
+    return
+  }
   if (message.method === "initialize") {
     send(
       behaviour === "refuses"
