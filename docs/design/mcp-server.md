@@ -96,6 +96,14 @@ removed when the connection closes, and with it every scan the server made; a sc
 answer is removed at once. What the server cannot remove is reported on its stderr, and never
 replaces the answer.
 
+The runs share one extraction cache ([`performance.md`](./performance.md) §12a), `cache/` in the
+server's directory: each run's output directory is made with `cache` a link to it (a junction on
+Windows), so a `scan`, or a `diff` that scans, takes every file an earlier run extracted and the
+workspace has not changed since. A run whose link cannot be made keeps a cache of its own in its
+output directory, as the CLI does, and the server says so on its stderr the first time. The server
+makes `cache/` again for the next run when something else removed it, a temporary-files cleaner
+during a long session among them. The cache goes with the server's directory.
+
 ## 3. Tools
 
 | Tool | Input | Runs | Answers with |
@@ -180,6 +188,10 @@ naming that Symbol alone.
 | MC22 | The server closing, or `aburi-mcp`'s stdin closing, while a run is going | The run's process ends, and the server's directory is removed |
 | MC23 | `scan`, `workspace`, `component`, `explain` and `diff` of `HEAD..HEAD` in a workspace whose language plugin cannot be loaded, whose own `@aburi/cli` has a `package.json` that does not parse, that is not there, and that is a file; and the calls of MC9 | Each fails, with a structured result its tool's output schema admits |
 | MC24 | `scan` once the server's `--cwd` was removed, and once a file was written in its place; `explain` of an earlier scan once it was removed | Fails, naming the directory and that it does not exist or is not a directory, not the Node binary; the `explain` with the scan it read |
+| MC25 | `scan` twice, then `diff` of `HEAD..HEAD`, then `scan` again, over an unchanged workspace, under `ABURI_LOG_LEVEL=debug` | The first scan extracts every file, and the second, both scans of the diff and the scan after it take every file from the cache, which removing the diff's directory left as it was; the server's directory holds nothing but the cache and the scans it keeps |
+| MC26 | `scan`, then the server's `cache/` removed, then `scan` twice, under `ABURI_LOG_LEVEL=debug` | The second scan extracts every file, and the third takes every file from the cache the second made again; nothing is reported |
+| MC27 | Two `scan`s where the link to the server's cache cannot be made, under `ABURI_LOG_LEVEL=debug` | Each run keeps a cache in its own directory, so the second extracts every file again; the server reports the first link it could not make on its stderr, once |
+| MC28 | A `scan` that fails before its run starts (the workspace's `@aburi/cli` has a `package.json` that does not parse), then `scan` once that `@aburi/cli` is removed | The server's directory holds nothing but the cache after the first; the second is `scan-1` |
 
 ## 5. Design Decisions
 

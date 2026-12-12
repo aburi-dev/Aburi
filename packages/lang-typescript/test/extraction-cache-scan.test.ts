@@ -1,7 +1,7 @@
 import { join } from "node:path"
 import { serializeCanonical } from "@aburi/core"
 import { scanWith } from "@aburi/test-harness"
-import { recordingLogger, useScratchWorkspace } from "@aburi/test-support"
+import { recordingLogger, takenFromExtractionCache, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { langTypescriptPlugin } from "../src/index"
 
@@ -32,7 +32,7 @@ const tsconfig = (paths: Record<string, string[]>) => ({
 interface Scanned {
   readonly ir: string
   readonly warnings: readonly string[]
-  readonly fromCache: string | undefined
+  readonly fromCache: readonly [taken: number, files: number][]
 }
 
 async function scanned(cache = true): Promise<Scanned> {
@@ -49,9 +49,9 @@ async function scanned(cache = true): Promise<Scanned> {
   return {
     ir: serializeCanonical(ir),
     warnings: logger.warnings,
-    fromCache: logger.debugs
-      .map((logged) => logged.message)
-      .find((message) => message.includes("came from the extraction cache")),
+    fromCache: logger.debugs.flatMap(({ message }) =>
+      takenFromExtractionCache(message).map((said): [number, number] => [said.taken, said.files]),
+    ),
   }
 }
 
@@ -66,7 +66,7 @@ describe("scan — the extraction cache over the TypeScript import resolver", ()
 
     expect(warm.ir).toBe(cold.ir)
     expect(warm.ir).not.toBe(earlier.ir)
-    expect(warm.fromCache).toContain(`${FILES - 1} of ${FILES} files`)
+    expect(warm.fromCache).toEqual([[FILES - 1, FILES]])
   })
 
   it("no longer says a warning about the config once its cause is gone, though every alias still leads where it did", async () => {
@@ -80,6 +80,6 @@ describe("scan — the extraction cache over the TypeScript import resolver", ()
     expect(broken.warnings).toEqual([expect.stringContaining('the paths key "@x/*/*"')])
     expect(warm.warnings).toEqual(cold.warnings)
     expect(warm.ir).toBe(cold.ir)
-    expect(warm.fromCache).toContain(`${FILES} of ${FILES} files`)
+    expect(warm.fromCache).toEqual([[FILES, FILES]])
   })
 })

@@ -76,8 +76,9 @@ fetches only the blobs a checkout touches. Reruns reuse the clones.
    plugins. A benchmark clone has no `node_modules`, and installing the workspace
    into ten unrelated repositories would cost more than the measurement and risk
    measuring a published version instead of the working tree.
-4. Run `aburi scan --no-timestamp` `--warmup` + `--runs` times, removing the IR
-   before each run and hashing the one each measured run wrote.
+4. Run `aburi scan --no-timestamp` `--warmup` + `--runs` times, emptying the
+   output directory before each run, the extraction cache in it with it, so every
+   run extracts every file, and hashing the IR each measured run wrote.
 5. Read the IR for the outcome counters. Calls, Resolved and Resolved % count the
    code the repository's authors wrote: the calls of a file the scan marks generated
    ([`ir-schema.md`](../../docs/design/ir-schema.md) §5.9), such as a committed

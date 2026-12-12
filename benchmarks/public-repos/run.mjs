@@ -96,7 +96,8 @@ async function initialise(cli, root, dir, configPath, label) {
 }
 
 async function measureScan(build, dir, warm) {
-  await rm(build.irPath, { force: true })
+  // The output directory holds the extraction cache, so a run that kept it would extract nothing.
+  await rm(dirname(build.irPath), { recursive: true, force: true })
   const measurement = await bench(
     build.cli,
     dir,

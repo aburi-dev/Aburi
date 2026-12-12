@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs"
 import { mkdir, rm, utimes } from "node:fs/promises"
 import { join } from "node:path"
-import { commitAll, gitTestEnv, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import {
+  commitAll,
+  gitTestEnv,
+  initRepository,
+  takenFromExtractionCache,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { beforeEach, describe, expect, it } from "vitest"
 import { CACHE_DIRNAME, EXIT, extractionCacheDir, IR_JSON_FILENAME } from "../../src"
 import { artefactsIn, listTree, writeConfig, writeFileAt } from "../workspace"
@@ -14,8 +20,6 @@ useBuiltBin()
 const out = (): string => join(workspace.root, "out")
 const cacheDir = (): string => extractionCacheDir(out())
 
-/** The debug line each scan ends its extraction with when it keeps the cache. */
-const TAKEN = /^debug: scan: (\d+ of \d+) files came from the extraction cache at (.*)\n$/
 /** The debug line saying what a scan extracts on, which names the memory free at the time. */
 const SIZING = /^debug: scan: extracting on /
 
@@ -76,13 +80,15 @@ async function ran(argv: readonly string[], logLevel = "debug"): Promise<Run> {
     outcome: {
       code: run.code,
       stdout: run.stdout,
-      stderr: lines.filter((line) => !TAKEN.test(line) && !SIZING.test(line)),
+      stderr: lines.filter(
+        (line) => takenFromExtractionCache(line).length === 0 && !SIZING.test(line),
+      ),
       written,
     },
-    taken: lines.flatMap((line) => {
-      const said = TAKEN.exec(line)
-      return said === null ? [] : [{ files: said[1] ?? "", at: said[2] ?? "" }]
-    }),
+    taken: takenFromExtractionCache(run.stderr).map((said) => ({
+      files: `${said.taken} of ${said.files}`,
+      at: said.at,
+    })),
   }
 }
 
