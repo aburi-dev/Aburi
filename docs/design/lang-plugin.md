@@ -1095,7 +1095,7 @@ Representative options:
 | Parser | Applies to | Notes |
 |---|---|---|
 | tree-sitter (WASM) | multi-language | rich grammars, recoverable, first choice for official Aburi language plugins |
-| tree-sitter (native) | multi-language | faster than WASM but requires a node-gyp build |
+| tree-sitter (native) | multi-language | the WASM grammar's trees, a parse no faster, a visit of the tree 1.5–5.7× slower through N-API ([`performance.md`](./performance.md) §12); platform binaries |
 | oxc-parser | TS/JS | faster than tree-sitter, TS-only |
 | ast-grep | multi-language | tree-sitter based, easy pattern authoring |
 | swc | TS/JS | written in Rust, TS-only |
@@ -1128,9 +1128,9 @@ Each plugin must follow these conventions:
    - `capabilities.wasmHeapPerWorkerMB` in the plugin manifest (range: 16–4096 MiB, implicit default 256 MiB when undeclared) is the source-of-truth
    - The CLI sizes its parser pool so that every worker's budget fits in the memory the runtime reports free: at most `floor(availableMemoryMB / wasmHeapPerWorkerMB)` workers, whatever `--concurrency` asks for ([`performance.md`](./performance.md) Rule PF-2). The budget sizes the pool and caps no worker's heap, since a WebAssembly memory sits outside the JavaScript heap a cap would limit (performance.md §6.2)
    - When multiple lang plugins coexist in the same run, the **maximum** of each plugin's declared value is used (sized for the hungriest lang)
-3. **Reservation for a native-binding fallback**
-   - In a future release, switching to native bindings (e.g. the `tree-sitter` Node bindings) may be added via flags such as `capabilities.preferNative` (see the [roadmap](../roadmap.md))
-   - Currently only WASM is implemented; no native fallback is provided
+3. **tree-sitter on WASM only**
+   - A plugin that parses with tree-sitter runs its grammar on `web-tree-sitter`. The Node `tree-sitter` binding reads the same grammar into the same trees, but parses no faster and visits a tree more slowly, so a scan on it is slower and no `capabilities.preferNative` is reserved ([`performance.md`](./performance.md) §12)
+   - A later binding would stay optional, never a dependency `npm install` has to build, and a scan on it would write the IR the WASM grammar gives, so its grammar would have to be the revision the WASM one was built from
 
 ### 8.2 Cost convention for WASM node access
 
