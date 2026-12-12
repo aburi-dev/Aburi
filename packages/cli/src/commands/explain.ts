@@ -3,7 +3,7 @@ import { type ScanProgress, symbolIdFile, type UnnameableSite, unnameableSite } 
 import { type ProjectSymbolExplainContext, projectSymbolExplain } from "@aburi/markdown-projection"
 import type { IR, Symbol as IRSymbol, SkippedFile, UnresolvedCallDiagnostic } from "@aburi/types"
 import { IR_JSON_FILENAME, resolveOutputDir } from "../artifact-paths"
-import { configuredOutputDir, pinConfig } from "../config-load"
+import { loadPinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
@@ -235,8 +235,8 @@ async function readOrScanIR(
       return { ir: await readIR(explicit), unresolvedCalls: null, scanFaulted: false }
     }
 
-    const outputDir = await configuredOutputDir(await pinConfig(cwd, options.configPath))
-    const candidates = irSearchPath(cwd, workspaceRoot, outputDir)
+    const { output } = (await loadPinnedConfig(await pinConfig(cwd, options.configPath))).config
+    const candidates = irSearchPath(cwd, workspaceRoot, output?.dir)
     const [nearest] = candidates
     for (const candidate of candidates) {
       if (await pathExists(candidate)) {
@@ -250,8 +250,12 @@ async function readOrScanIR(
     if (options.noRescan) {
       const rest =
         candidates.length > 1 ? `, nor in any directory up to ${resolve(workspaceRoot)}` : ""
+      const remedy =
+        output?.format === "md"
+          ? `The config's output.format "md" keeps \`aburi scan\` from writing one: run \`aburi scan --format both\`, or pass --ir <path>.`
+          : "Run `aburi scan` first or pass --ir <path>."
       throw new CliError(
-        `No IR file at ${nearest}${rest}, and --no-rescan was set. Run \`aburi scan\` first or pass --ir <path>.`,
+        `No IR file at ${nearest}${rest}, and --no-rescan was set. ${remedy}`,
         "input-error",
       )
     }

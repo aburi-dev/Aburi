@@ -283,7 +283,7 @@ The `--output-dir` flag beats this setting when you pass both.
 ```jsonc
 {
   "output": {
-    "format": "md",     // what to write: "json", "md" or "both" (default)
+    "format": "both",   // what to write: "json", "md" or "both" (default)
     "compact": true,    // JSON on one line
     "mermaid": false,   // no Mermaid graph in workspace.md
     "emoji": false      // diff.md headings without their emoji
@@ -296,8 +296,12 @@ neither; a flag on the command line still wins, and `--no-compact` undoes a
 `compact: true` for one run. Turn `mermaid` off where the Markdown is read by
 something that shows a Mermaid block as raw text: `workspace.md` then lists the
 Component dependencies alone. Turn `emoji` off for plain headings in `diff.md`,
-`## API changes` rather than `## ⚠ API changes`. The ⚠ that marks a low
-confidence or a warning stays, as it is what says so.
+`## API changes` rather than `## ⚠ API changes`, and every place the report
+names a section, the Overview included, says it in words. The ⚠ that marks a
+confidence below high or a warning stays, as it is what says so.
+
+With `"format": "md"` no analysis file is written, so `aburi explain` scans
+afresh each time, and `aburi explain --no-rescan` has nothing to read.
 
 ## Limits
 

@@ -21,9 +21,9 @@ export const EFFECT_SURFACE_TOP_N = 10
 const NO_COMPONENT_EDGES = "_No Component edges recorded._"
 
 export interface ProjectWorkspaceOptions {
-  suppressTimestamp?: boolean
+  readonly suppressTimestamp?: boolean
   /** `false` lists the Component dependencies without drawing them as a Mermaid graph. */
-  mermaid?: boolean
+  readonly mermaid?: boolean
 }
 
 export function projectWorkspace(ir: IR, options: ProjectWorkspaceOptions = {}): string {

@@ -43,24 +43,22 @@ const SECTIONS: Readonly<Record<SectionKey, { readonly emoji: string; readonly n
 
 /** How a section is named: with its emoji, or in words alone. */
 export interface SectionNames {
-  /** The section's `##` heading. */
-  heading(section: SectionKey): string
-  /** The heading's text, which other sections refer to it by. */
+  /** The section's heading text, which other sections refer to it by. */
   title(section: SectionKey): string
   /** What stands for the section beside a row of another: its emoji, or its name without one. */
   mark(section: SectionKey): string
-  readonly emoji: boolean
+  /** The section's emoji, or `null` when the report names sections in words alone. */
+  glyph(section: SectionKey): string | null
 }
 
 export function sectionNames(emoji: boolean): SectionNames {
-  const title = (section: SectionKey): string => {
-    const { emoji: glyph, name } = SECTIONS[section]
-    return emoji ? `${glyph} ${name}` : name
-  }
+  const glyph = (section: SectionKey): string | null => (emoji ? SECTIONS[section].emoji : null)
   return {
-    heading: (section) => `## ${title(section)}`,
-    title,
-    mark: (section) => (emoji ? SECTIONS[section].emoji : SECTIONS[section].name),
-    emoji,
+    title: (section) => {
+      const shown = glyph(section)
+      return shown === null ? SECTIONS[section].name : `${shown} ${SECTIONS[section].name}`
+    },
+    mark: (section) => glyph(section) ?? SECTIONS[section].name,
+    glyph,
   }
 }

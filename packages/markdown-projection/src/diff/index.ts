@@ -148,27 +148,27 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   // The sections whose entries write the calls Dependency changes leaves out.
   const entries = {
     api: plainSection(
-      names.heading("api"),
+      names.title("api"),
       renderChangedList(buckets.apiChanged, context),
       indexChanged(buckets.apiChanged, locate),
     ),
     logic: plainSection(
-      names.heading("logic"),
+      names.title("logic"),
       renderChangedList(buckets.logicOnly, context),
       indexChanged(buckets.logicOnly, locate),
     ),
     added: plainSection(
-      names.heading("added"),
+      names.title("added"),
       renderAdded(buckets.added, context),
       indexSymbols(buckets.added, locate),
     ),
     removed: plainSection(
-      names.heading("removed"),
+      names.title("removed"),
       renderRemoved(buckets.removed, context),
       indexRemoved(buckets.removed, locate),
     ),
     movedChanged: plainSection(
-      names.heading("movedChanged"),
+      names.title("movedChanged"),
       [
         ...renderChangedList(moves.inFull, context),
         ...writtenElsewhere(
@@ -178,7 +178,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       indexMoved(buckets.movedChanged, locate),
     ),
     confidence: plainSection(
-      names.heading("confidence"),
+      names.title("confidence"),
       [
         ...renderChangedList(
           buckets.confidenceOnly.filter((entry) => entry.status === "changed"),
@@ -197,60 +197,60 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     ),
   }
   const sections = [
-    yieldingSection(names.heading("overview"), renderOverview(buckets, impactOf, locate, names)),
+    yieldingSection(names.title("overview"), renderOverview(buckets, impactOf, locate, names)),
     entries.api,
     entries.logic,
     foldedSection(
-      names.heading("types"),
+      names.title("types"),
       renderTypeChangeList(buckets.shapeOnly, context),
       `${counted(buckets.shapeOnly.length, "type", "types")} (members added, removed or edited)`,
       indexChanged(buckets.shapeOnly, locate),
     ),
-    plainSection(names.heading("slices"), renderSliceView(slices, diff.symbols, locate)),
+    plainSection(names.title("slices"), renderSliceView(slices, diff.symbols, locate)),
     entries.added,
     entries.removed,
     plainSection(
-      names.heading("unknown"),
+      names.title("unknown"),
       renderUnknown(buckets.unknown, locate),
       indexUnknown(buckets.unknown, locate),
     ),
-    plainSection(names.heading("notCompared"), renderNotCompared(diff.notCompared ?? [])),
+    plainSection(names.title("notCompared"), renderNotCompared(diff.notCompared ?? [])),
     entries.movedChanged,
     foldedSection(
-      names.heading("moved"),
+      names.title("moved"),
       renderMoved(buckets.moved, locate),
       `${buckets.moved.length} moved (no semantic change)`,
     ),
-    plainSection(names.heading("components"), renderComponentChanges(diff)),
+    plainSection(names.title("components"), renderComponentChanges(diff)),
     relyingSection(
-      names.heading("dependencies"),
+      names.title("dependencies"),
       renderDependencyChanges(calls.unlisted, calls.listed),
       Object.values(entries),
       renderDependencyChanges(calls.unlisted, calls.listed, "shortened"),
     ),
     foldedSection(
-      names.heading("dropped"),
+      names.title("dropped"),
       renderDroppedToggled(buckets.droppedToggled),
       counted(buckets.droppedToggled.length, "entry", "entries"),
     ),
     entries.confidence,
     foldedSection(
-      names.heading("renamedOnly"),
+      names.title("renamedOnly"),
       renderRenamedOnly(buckets.renamedOnly, locate),
       `${counted(buckets.renamedOnly.length, "symbol", "symbols")} (logic changed only by a rename)`,
     ),
     foldedSection(
-      names.heading("syntaxOnly"),
+      names.title("syntaxOnly"),
       renderSyntaxOnly(buckets.syntaxOnly, locate),
       `${counted(buckets.syntaxOnly.length, "symbol", "symbols")} (edited outside the API, rules, effects and middleware)`,
     ),
     foldedSection(
-      names.heading("tests"),
+      names.title("tests"),
       renderTestFiles(shown.test, fromTests.folded, locate),
       counted(shown.test.length, "symbol in a test file", "symbols in test files"),
     ),
     plainSection(
-      names.heading("generated"),
+      names.title("generated"),
       renderGeneratedFiles(shown.generated, fromGenerated.folded, names),
     ),
   ].filter((entry): entry is Section => entry !== null)

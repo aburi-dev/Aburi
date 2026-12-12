@@ -62,6 +62,11 @@ describe("projectDiff — section order", () => {
       { status: "added", symbol: namedSymbol("fixture", { inTestFile: true }) },
       changed(namedSymbol("logic"), { logicChanged: true }),
       changed(namedSymbol("api"), { apiChanged: true }),
+      changed(namedSymbol("shaped"), {
+        shapeChanged: true,
+        shape: { added: [{ name: "total", text: "total: number" }], removed: [], modified: [] },
+      }),
+      { status: "added", symbol: namedSymbol("generatedLoader", { inGeneratedFile: true }) },
     ],
     slices: [{ id: sliceId("slice:ts:src/api.ts#api"), members: [symbolId("ts:src/api.ts#api")] }],
     notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
@@ -81,6 +86,7 @@ describe("projectDiff — section order", () => {
         "## 📋 Overview",
         "## ⚠ API changes",
         "## 🔧 Logic changes",
+        "## 🧬 Type changes",
         "## 🧵 Slice View",
         "## ➕ Added",
         "## ➖ Removed",
@@ -95,6 +101,7 @@ describe("projectDiff — section order", () => {
         "## 🏷 Rename-only changes",
         "## 🎨 Syntax-only changes",
         "## 🧪 Test files",
+        "## ⚙ Generated files",
       ],
     ],
     [
@@ -104,6 +111,7 @@ describe("projectDiff — section order", () => {
         "## Overview",
         "## API changes",
         "## Logic changes",
+        "## Type changes",
         "## Slice View",
         "## Added",
         "## Removed",
@@ -118,6 +126,7 @@ describe("projectDiff — section order", () => {
         "## Rename-only changes",
         "## Syntax-only changes",
         "## Test files",
+        "## Generated files",
       ],
     ],
   ])("writes every section in importance order, %s", (_, emoji, expected) => {

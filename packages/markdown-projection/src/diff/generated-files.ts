@@ -57,16 +57,16 @@ export function renderGeneratedFiles(
 }
 
 function counts({ compared, skipped }: FileChanges, names: SectionNames): string {
+  const droppedGlyph = names.glyph("dropped")
   const glyphed = SYMBOL_CHANGE_STATUSES.flatMap((status) => {
     const count = compared.get(status)
     if (count === undefined) return []
     if (status !== "dropped-toggled") return [`${GLYPHS[status]}${count}`]
-    return names.emoji ? [`${names.mark("dropped")}${count}`] : []
+    return droppedGlyph === null ? [] : [`${droppedGlyph}${count}`]
   })
   const dropped = compared.get("dropped-toggled")
-  // Its glyph is the Dropped changes emoji, so without emoji it is counted in words.
   const worded =
-    names.emoji || dropped === undefined
+    droppedGlyph !== null || dropped === undefined
       ? []
       : [counted(dropped, "dropped change", "dropped changes")]
   const unknown = [...skipped].map(([why, count]) => `${GLYPHS.unknown}${count} ${why}`)

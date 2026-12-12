@@ -220,8 +220,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .option("--ignore <glob>", "additional ignore glob (repeatable)", collect, [])
     .option("--respect-gitignore", "honour .gitignore patterns (overrides config)")
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
-    .option("--compact", "compact JSON output (overrides config output.compact)")
-    .option("--no-compact", "indented JSON output (overrides config output.compact)")
+    .option("--compact", "compact JSON output (overrides config.output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config.output.compact)")
     .option("--quiet", "print the census lines alone, not the path of each artefact")
     .option(
       "--no-timestamp",
@@ -332,8 +332,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "--filter <statuses>",
       `list only these statuses' changes in diff.md, comma-separated: ${SYMBOL_CHANGE_STATUSES.join(", ")} (diff.json and --fail-on still read every change)`,
     )
-    .option("--compact", "compact JSON output (overrides config output.compact)")
-    .option("--no-compact", "indented JSON output (overrides config output.compact)")
+    .option("--compact", "compact JSON output (overrides config.output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config.output.compact)")
     .option("--quiet", "print the glyph line alone")
     .option(
       "--max-bytes <n>",

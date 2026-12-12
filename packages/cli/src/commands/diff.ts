@@ -14,6 +14,7 @@ import {
   extractionCacheDir,
   resolveOutputDir,
 } from "../artifact-paths"
+import type { OutputFormat } from "../cli-options"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, unplacedErrorCode } from "../errors"
@@ -78,7 +79,7 @@ export interface DiffOptions {
   head?: string | null
   outputDir?: string
   /** Undefined writes what the config's `output.format` says, or both. */
-  format?: "json" | "md" | "both"
+  format?: OutputFormat
   failOn?: string | readonly string[]
   failOnScope?: FailOnScope
   configPath?: string
@@ -279,13 +280,13 @@ type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullM
 
 /** What the report holds, and whether the flag or the config said so, which a warning names. */
 interface ReportFormat {
-  readonly kind: "json" | "md" | "both"
+  readonly kind: OutputFormat
   readonly setBy: "flag" | "config"
 }
 
 function reportFormat(
-  flag: DiffOptions["format"],
-  configured: DiffOptions["format"],
+  flag: OutputFormat | undefined,
+  configured: OutputFormat | undefined,
 ): ReportFormat {
   if (flag !== undefined) return { kind: flag, setBy: "flag" }
   return { kind: configured ?? "both", setBy: "config" }

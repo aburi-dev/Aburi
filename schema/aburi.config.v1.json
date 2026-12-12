@@ -114,7 +114,7 @@
         "emoji": {
           "type": "boolean",
           "default": true,
-          "description": "Open each section heading of diff.md with its emoji. false writes the headings as plain words, and the Overview names the section a row comes from where it would show the emoji."
+          "description": "Name each section of diff.md with its emoji. false names every section in words alone: its heading, and wherever the report refers to it or stands its emoji for it (the Overview, the size-cap note, a generated file's dropped count). The ⚠ of a badge or warning, ℹ and ⚡async stay."
         }
       }
     },

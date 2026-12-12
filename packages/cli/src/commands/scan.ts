@@ -37,6 +37,7 @@ import {
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "../artifact-paths"
+import type { OutputFormat } from "../cli-options"
 import { codeIdentity } from "../code-identity"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
@@ -86,7 +87,7 @@ export interface ScanOptions {
   installedRoot?: string
   outputDir?: string
   /** Undefined writes what the config's `output.format` says, or both. */
-  format?: "json" | "md" | "both"
+  format?: OutputFormat
   ignore?: readonly string[]
   respectGitignore?: boolean
   /** Undefined follows the config's `output.compact`. */
