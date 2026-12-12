@@ -38,7 +38,11 @@ export function reportScanIncidents(
   report: ScanReport,
   warn: WarnFn,
   label: string | null,
-  said: Set<string> = new Set(),
+  /**
+   * A set: the pluginOptions lines already said by the command's scans that read this same config,
+   * each said once and unlabelled. "labelled": this scan read a config of its own.
+   */
+  pluginOptions: Set<string> | "labelled" = new Set(),
 ): void {
   const sayIncident: SayIncident = (line) => {
     warn(label === null ? `⚠ ${line}` : `⚠ ${label}: ${line}`)
@@ -50,7 +54,7 @@ export function reportScanIncidents(
   reportIgnoredPublicApi(report.ignoredPublicApi, sayIncident)
   reportUnreadPackageManifests(report.unreadPackageManifests, sayIncident)
   reportPackagesInNoComponent(report.packagesInNoComponent, sayIncident)
-  reportStrayPluginOptions(report, warn, said)
+  reportStrayPluginOptions(report, sayIncident, warn, pluginOptions)
   reportUnrepresentable(report.unrepresentableFiles, sayIncident, warn)
   reportTreeReleaseFailures(report.treeReleaseFailures, sayIncident, warn)
   reportClassifyFailures(report.classifyFailures, sayIncident, warn)
@@ -293,17 +297,26 @@ function reportPackagesInNoComponent(
   )
 }
 
-/** Not labelled: a pluginOptions key reaches no artifact, and every scan of one command reads the same config. */
-function reportStrayPluginOptions(report: ScanReport, warn: WarnFn, said: Set<string>): void {
+/** Unlabelled while the command's scans share one config: a pluginOptions key reaches no artifact. */
+function reportStrayPluginOptions(
+  report: ScanReport,
+  sayIncident: SayIncident,
+  warn: WarnFn,
+  said: Set<string> | "labelled",
+): void {
   const loaded = report.loadedPlugins.join(", ")
   for (const { key, hintEntry } of report.strayPluginOptions) {
     const line =
       hintEntry === null
-        ? `⚠ pluginOptions["${key}"] names no loaded plugin (loaded: ${loaded}).`
-        : `⚠ pluginOptions["${key}"] names the plugin built from the frameworkHints entry "${hintEntry}", which takes no options; write its rules in that entry.`
+        ? `pluginOptions["${key}"] names no loaded plugin (loaded: ${loaded}).`
+        : `pluginOptions["${key}"] names the plugin built from the frameworkHints entry "${hintEntry}", which takes no options; write its rules in that entry.`
+    if (said === "labelled") {
+      sayIncident(line)
+      continue
+    }
     if (said.has(line)) continue
     said.add(line)
-    warn(line)
+    warn(`⚠ ${line}`)
   }
 }
 
