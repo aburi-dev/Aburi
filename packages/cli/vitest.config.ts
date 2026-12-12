@@ -5,8 +5,9 @@ export default mergeConfig(
   shared,
   defineConfig({
     test: {
-      // test/e2e runs real git, tree-sitter and language servers.
+      // test/e2e runs real git, tree-sitter and language servers, in its hooks as well as its tests.
       testTimeout: 60_000,
+      hookTimeout: 60_000,
     },
   }),
 )
