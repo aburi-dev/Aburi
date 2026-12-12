@@ -152,7 +152,7 @@ describe("a Fastify registration", () => {
       ["app.register"],
     ],
     [
-      "await app.register(async (child) => { child.get(\"/a\", list) })",
+      'await app.register(async (child) => { child.get("/a", list) })',
       "ts:src/a.ts#app__register__d0",
       ["call-statement:app.register", "inline-handler"],
       ["child.get"],
