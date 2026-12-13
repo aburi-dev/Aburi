@@ -510,8 +510,13 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
 
   program
     .command("explain")
-    .description("Show a single Symbol's details")
-    .argument("<id-or-pattern>", "Symbol id, file path, or substring pattern")
+    .description(
+      "Show details of a single Symbol, of a file's Symbols, or of the Symbols a pattern matches",
+    )
+    .argument(
+      "<id-or-pattern>",
+      "Symbol id, file path, glob over qualified names (* for any run, ? for one character), or substring",
+    )
     .option("--ir <path>", "existing IR file (skip auto-scan)", parsePath)
     .option("--output <path>", "write markdown to file instead of stdout", parsePath)
     .option("--no-rescan", "fail if IR is missing rather than scanning")
@@ -525,6 +530,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       parseConcurrency,
     )
     .option("--no-cache", "the rescan neither reads nor writes the extraction cache")
+    .option(
+      "--max-bytes <n>",
+      "cap the Markdown of a file's or a glob's Symbols at n UTF-8 bytes, keeping them in order under a note saying how many are shown",
+      parseMaxBytes,
+    )
     .option("--config <path>", "config file path", parsePath)
     .action(
       (
@@ -536,6 +546,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           debugResolution?: boolean
           concurrency?: number
           cache?: boolean
+          maxBytes?: number
           config?: string
         },
       ) =>
@@ -550,6 +561,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               debugResolution: cmdOptions.debugResolution,
               concurrency: cmdOptions.concurrency,
               cache: cmdOptions.cache,
+              maxBytes: cmdOptions.maxBytes,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
             }),
@@ -561,6 +573,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           switch (outcome.kind) {
             case "single":
             case "file":
+            case "glob":
               if (outcome.writtenTo === null) {
                 out(outcome.markdown)
                 if (!outcome.markdown.endsWith("\n")) out("\n")
