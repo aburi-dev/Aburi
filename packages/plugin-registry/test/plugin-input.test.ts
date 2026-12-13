@@ -10,6 +10,7 @@ import {
   declaredByTypeorm,
   defineEffectsManifest,
   exportedNamesOf,
+  fileImportGate,
   hasLiteralFirstArgument,
   hasMatchingImport,
   headMayBeImported,
@@ -260,6 +261,39 @@ describe("importGate", () => {
   it("validates every edge, a match before a broken one included", () => {
     expect(() =>
       importGate([importEdge({ source: "example-orm" }), edge("", 2)], "db", ORIGIN, isOrm),
+    ).toThrow(/line 2/)
+  })
+})
+
+describe("fileImportGate", () => {
+  const isOrm = (source: string) => source === "example-orm"
+  const elsewhere = importEdge({
+    source: "./db",
+    symbols: ["db"],
+    upstream: new Map([["db", ["./env"]]]),
+  })
+  const reaching = importEdge({
+    source: "./store",
+    symbols: ["store"],
+    upstream: new Map([["store", ["example-orm"]]]),
+  })
+
+  it.each<[string, ImportEdge[], ImportGate]>([
+    [
+      "the file's own import, beside a binding of the name to another module",
+      [elsewhere, importEdge({ source: "example-orm" })],
+      "direct",
+    ],
+    ["a module the file imports another name from", [elsewhere, reaching], "reached"],
+    ["nothing that leads to the library", [elsewhere], null],
+  ])("answers by %s, whatever an import binds", (_case, imports, expected) => {
+    expect(fileImportGate(imports, ORIGIN, isOrm)).toBe(expected)
+    expect(importGate(imports, "db", ORIGIN, isOrm)).toBeNull()
+  })
+
+  it("validates every edge", () => {
+    expect(() =>
+      fileImportGate([importEdge({ source: "example-orm" }), edge("", 2)], ORIGIN, isOrm),
     ).toThrow(/line 2/)
   })
 })
