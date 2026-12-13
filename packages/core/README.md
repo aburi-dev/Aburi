@@ -49,6 +49,18 @@ const result = await scan({
 // result.ir passes assertIRIntegrity — throws before returning otherwise.
 ```
 
+A host that detects Components itself hands them to `scan` as `components`, detected with the
+table `scan` reads, so that both rule the same plugins out of a Component's files:
+
+```ts
+import { detectComponents, frameworkDetectionTable } from "@aburi/core"
+
+const { components } = await detectComponents({
+  workspaceRoot,
+  frameworkDetection: frameworkDetectionTable(registry),
+})
+```
+
 Canonical write:
 
 ```ts

@@ -223,6 +223,14 @@ everywhere either way. A value detection never records and no plugin provides,
 such as `reactjs`, is reported on stderr when the list leaves a plugin out, since
 it switches off the plugin it was meant to name.
 
+A declared component records exactly the `frameworks` it lists, whatever its
+`package.json` depends on, and that includes the components `aburi init` writes.
+So a plugin added later that detects its own framework, such as one for Elysia
+recognising the `elysia` dependency, is not added to the list for you: add its
+id by hand, or the list (`["react"]`, say) keeps the plugin out of the
+component's files. `aburi doctor` warns of a declared component whose
+`package.json` records a framework its list leaves out.
+
 ## Quiet down noisy helpers
 
 Logging and metrics calls show up in almost every symbol without telling you

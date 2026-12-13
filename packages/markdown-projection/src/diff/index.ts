@@ -51,6 +51,7 @@ import {
   type Section,
   yieldingSection,
 } from "./size-cap"
+import { sliceNamer } from "./slice-names"
 import { renderSliceView } from "./slice-view"
 import { renderTestFiles } from "./test-files"
 
@@ -208,7 +209,15 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       `${counted(buckets.shapeOnly.length, "type", "types")} (members added, removed or edited)`,
       indexChanged(buckets.shapeOnly, locate),
     ),
-    plainSection(names.title("slices"), renderSliceView(slices, diff.symbols, locate)),
+    plainSection(
+      names.title("slices"),
+      renderSliceView(
+        slices,
+        diff.symbols,
+        locate,
+        sliceNamer(diff.symbols, options.head, impactOf),
+      ),
+    ),
     entries.added,
     entries.removed,
     plainSection(

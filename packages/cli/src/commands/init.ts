@@ -13,7 +13,12 @@ import {
   type UnnameableRoot,
   type UnresolvedDeclaration,
 } from "@aburi/core"
-import { CONFIG_SCHEMA_URL, type Config, type LanguagePlugin } from "@aburi/types"
+import {
+  CONFIG_SCHEMA_URL,
+  CORE_FRAMEWORK_DETECTION,
+  type Config,
+  type LanguagePlugin,
+} from "@aburi/types"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import { pathKind } from "../fs-probe"
@@ -111,10 +116,12 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   }).catch((error: unknown) => {
     throw detectionFailure(error)
   })
+  // No framework plugin is loaded here, so Aburi's own table is all detection reads.
   const { components, dependencyNames } = await detectComponents({
     workspaceRoot,
     respectGitignore,
     managers,
+    frameworkDetection: CORE_FRAMEWORK_DETECTION,
   }).catch((error: unknown) => {
     throw detectionFailure(error)
   })
