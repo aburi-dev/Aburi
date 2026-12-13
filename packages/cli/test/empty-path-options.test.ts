@@ -29,6 +29,9 @@ describe("an option that takes a path, given an empty value", () => {
       ["serve", "--base", ""],
       "error: option '--base <ref>' argument '' is invalid. a ref must not be empty",
     ],
+    [["--cwd", "", "scan"], empty("--cwd")],
+    [["scan", "--cwd="], empty("--cwd")],
+    [["vocab", "--cwd", "", "list"], empty("--cwd")],
   ])("%j exits 2 naming the option, and writes or removes nothing", async (argv, message) => {
     const earlier = await writeEarlierReports(workspace.root, [".", DEFAULT_OUTPUT_DIRNAME])
     const { code, stdout, stderr } = await runCliIn(workspace.root, argv)

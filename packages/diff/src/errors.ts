@@ -3,6 +3,8 @@ import type { IntegrityViolation } from "@aburi/core"
 export type DiffErrorCode =
   | "schema-mismatch"
   | "invalid-line-fuzz"
+  | "invalid-name-signature-threshold"
+  | "name-signature-candidates-exceeded"
   | "ir-shape-invalid"
   | "ir-identity-collision"
   | "slice-invariant-violated"
