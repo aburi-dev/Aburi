@@ -19,7 +19,7 @@ describe("a .git git itself made", () => {
   it("is a repository in a fresh checkout", async () => {
     await initRepository(at("repo"))
 
-    expect(await isRepository(at("repo", ".git"))).toBe(true)
+    expect(isRepository(at("repo", ".git"))).toBe(true)
   })
 
   it("is a repository in a linked worktree, whose git directory shares objects through commondir", async () => {
@@ -28,7 +28,7 @@ describe("a .git git itself made", () => {
     await commitAll(at("repo"))
     await git(["worktree", "add", "-q", at("linked")], at("repo"))
 
-    expect(await isRepository(at("linked", ".git"))).toBe(true)
+    expect(isRepository(at("linked", ".git"))).toBe(true)
   })
 })
 
@@ -42,7 +42,7 @@ describe("a .git directory", () => {
     await makeGitDirectory(at(".git"))
     await writeFile(at(".git", "HEAD"), head, "utf8")
 
-    expect(await isRepository(at(".git"))).toBe(true)
+    expect(isRepository(at(".git"))).toBe(true)
   })
 
   it.each([
@@ -54,20 +54,20 @@ describe("a .git directory", () => {
     await makeGitDirectory(at(".git"))
     await writeFile(at(".git", "HEAD"), head, "utf8")
 
-    expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
+    expect(readDotGit(at(".git"))).toEqual({ kind: "none" })
   })
 
   it.each(["HEAD", "objects", "refs"])("is no repository without %s", async (entry) => {
     await makeGitDirectory(at(".git"))
     await rm(at(".git", entry), { recursive: true })
 
-    expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
+    expect(readDotGit(at(".git"))).toEqual({ kind: "none" })
   })
 
   it("is no repository when it is empty", async () => {
     await mkdir(at(".git"))
 
-    expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
+    expect(readDotGit(at(".git"))).toEqual({ kind: "none" })
   })
 
   it.skipIf(process.platform === "win32")("reads a HEAD symlink by where it points", async () => {
@@ -78,8 +78,8 @@ describe("a .git directory", () => {
     await rm(at("elsewhere", ".git", "HEAD"))
     await symlink("../outside", at("elsewhere", ".git", "HEAD"))
 
-    expect(await isRepository(at("ref", ".git"))).toBe(true)
-    expect(await isRepository(at("elsewhere", ".git"))).toBe(false)
+    expect(isRepository(at("ref", ".git"))).toBe(true)
+    expect(isRepository(at("elsewhere", ".git"))).toBe(false)
   })
 
   it("takes objects and refs from the directory commondir names, and from nowhere else", async () => {
@@ -90,8 +90,8 @@ describe("a .git directory", () => {
     await makeGitDirectory(at("orphan-git"))
     await writeFile(at("orphan-git", "commondir"), "../nowhere\n", "utf8")
 
-    expect(await isRepository(at("worktree-git"))).toBe(true)
-    expect(await isRepository(at("orphan-git"))).toBe(false)
+    expect(isRepository(at("worktree-git"))).toBe(true)
+    expect(isRepository(at("orphan-git"))).toBe(false)
   })
 })
 
@@ -102,14 +102,14 @@ describe("a .git file", () => {
   ])("is a repository when it points at %s git directory", async (_, target) => {
     await makeGitPointer(at("checkout", ".git"), target(scratch.root))
 
-    expect(await isRepository(at("checkout", ".git"))).toBe(true)
+    expect(isRepository(at("checkout", ".git"))).toBe(true)
   })
 
   it("reads a pointer written with a CRLF ending", async () => {
     await makeGitDirectory(at("store"))
     await writeFile(at(".git"), `gitdir: ${at("store")}\r\n`, "utf8")
 
-    expect(await isRepository(at(".git"))).toBe(true)
+    expect(isRepository(at(".git"))).toBe(true)
   })
 
   it.each([
@@ -135,14 +135,14 @@ describe("a .git file", () => {
     await makeGitDirectory(at("store"))
     await writeFile(at(".git"), content(scratch.root), "utf8")
 
-    expect(await readDotGit(at(".git"))).toEqual({
+    expect(readDotGit(at(".git"))).toEqual({
       kind: "refused",
       detail: expect.stringContaining(detail(scratch.root)),
     })
-    expect(await isRepository(at(".git"))).toBe(false)
+    expect(isRepository(at(".git"))).toBe(false)
   })
 })
 
 it("is no repository where nothing is", async () => {
-  expect(await readDotGit(at(".git"))).toEqual({ kind: "none" })
+  expect(readDotGit(at(".git"))).toEqual({ kind: "none" })
 })
