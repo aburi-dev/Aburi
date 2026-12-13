@@ -38,11 +38,9 @@ jobs:
       - name: Build the site
         run: pnpm --filter @aburi/docs build
 
-      # Not a workspace dependency (~300 packages on every install), and not wrangler-action: it installs
-      # Wrangler with npm, which cannot read the docs package's workspace: dependencies.
       - name: Deploy
         working-directory: docs
-        run: pnpm dlx wrangler@4 deploy
+        run: pnpm exec cf deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
