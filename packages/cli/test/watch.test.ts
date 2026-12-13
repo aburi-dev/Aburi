@@ -574,22 +574,29 @@ describe("aburi watch", () => {
     expect(await watching.ended).toBe(EXIT.SUCCESS)
   })
 
-  it("writes diff.json alone under --diff --format json, printing the glyph line and no path for it", async () => {
-    await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
-    const watching = cliWatchIn(workspace.root, ["--diff", "--format", "json"])
-    await watching.untilLines(3)
+  it.each<[string, readonly string[], Readonly<Record<string, unknown>>]>([
+    ["--format json", ["--diff", "--format", "json"], {}],
+    ['the config\'s output.format "json"', ["--diff"], { output: { format: "json" } }],
+  ])(
+    "writes diff.json alone under --diff and %s, printing the glyph line and no path for it",
+    async (_, argv, output) => {
+      await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+      await writeConfig(workspace.root, { ...TYPESCRIPT, ...output })
+      const watching = cliWatchIn(workspace.root, argv)
+      await watching.untilLines(3)
 
-    await writeFileAt(workspace.root, "src/a.ts", "export function a(): number { return 1 }\n")
+      await writeFileAt(workspace.root, "src/a.ts", "export function a(): number { return 1 }\n")
 
-    expect((await watching.untilLines(7)).slice(3)).toEqual([
-      "1 kept · 0 dropped · 2 files",
-      expect.stringMatching(/^calls /),
-      "+1 -0 ~0 ↔0 ⤴0",
-      `→ ${defaultOutput(workspace.root, IR_JSON_FILENAME)}`,
-    ])
-    expect(existsSync(defaultOutput(workspace.root, DIFF_JSON_FILENAME))).toBe(true)
-    expect(existsSync(defaultOutput(workspace.root, DIFF_MD_FILENAME))).toBe(false)
-  })
+      expect((await watching.untilLines(7)).slice(3)).toEqual([
+        "1 kept · 0 dropped · 2 files",
+        expect.stringMatching(/^calls /),
+        "+1 -0 ~0 ↔0 ⤴0",
+        `→ ${defaultOutput(workspace.root, IR_JSON_FILENAME)}`,
+      ])
+      expect(existsSync(defaultOutput(workspace.root, DIFF_JSON_FILENAME))).toBe(true)
+      expect(existsSync(defaultOutput(workspace.root, DIFF_MD_FILENAME))).toBe(false)
+    },
+  )
 
   it("exits 1 when the code that extracts changes on disk", async () => {
     await writeTypeScriptWorkspace(workspace.root, "watch-fixture")

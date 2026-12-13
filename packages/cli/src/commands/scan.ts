@@ -17,6 +17,7 @@ import {
   componentHeading,
   componentPageInputs,
   formatCallResolutionLine,
+  type ProjectWorkspaceOptions,
   projectComponent,
   projectWorkspace,
 } from "@aburi/markdown-projection"
@@ -36,6 +37,7 @@ import {
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "../artifact-paths"
+import type { OutputFormat } from "../cli-options"
 import { CodeChangedError, codeChangedSinceLoaded, codeIdentity } from "../code-identity"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
@@ -84,9 +86,11 @@ export interface ScanOptions {
   /** Handed to the scan as its `installedRoot`. */
   installedRoot?: string
   outputDir?: string
-  format?: "json" | "md" | "both"
+  /** Undefined writes what the config's `output.format` says, or both. */
+  format?: OutputFormat
   ignore?: readonly string[]
   respectGitignore?: boolean
+  /** Undefined follows the config's `output.compact`. */
   compact?: boolean
   suppressTimestamp?: boolean
   strict?: boolean
@@ -211,8 +215,13 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   }
   if (cache !== null) await pruneCache(cache.directory, logger)
 
-  const format = options.format ?? "both"
-  const irPath = format === "md" ? null : await writeIR(command, outputDir, scanResult.ir, options)
+  const format = options.format ?? config.output?.format ?? "both"
+  const irPath =
+    format === "md"
+      ? null
+      : await writeIR(command, outputDir, scanResult.ir, {
+          compact: options.compact ?? config.output?.compact ?? false,
+        })
   const undeclaredVocab = summarizeUndeclaredVocab(requireUndeclaredVocab(scanResult))
   const withdrawnByParse = new Set(
     scanResult.skipped.filter((file) => file.reason === "parse-failed").map((file) => file.path),
@@ -281,7 +290,10 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   }
   try {
     if (format !== "json") {
-      report.workspaceMdPath = await writeWorkspaceMd(command, outputDir, scanResult.ir, options)
+      report.workspaceMdPath = await writeWorkspaceMd(command, outputDir, scanResult.ir, {
+        suppressTimestamp: options.suppressTimestamp ?? false,
+        mermaid: config.output?.mermaid ?? true,
+      })
       report.componentMdPaths = await writeComponentMds(command, outputDir, scanResult.ir)
     }
     if (command === "scan" || command === "watch") {
@@ -489,7 +501,7 @@ async function writeIR(
   command: OutputCommand,
   outputDir: string,
   ir: IR,
-  options: ScanOptions,
+  options: { readonly compact: boolean },
 ): Promise<string> {
   const output = irOutput(command, outputDir)
   const format = options.compact ? "compact" : "pretty"
@@ -510,12 +522,10 @@ async function writeWorkspaceMd(
   command: OutputCommand,
   outputDir: string,
   ir: IR,
-  options: ScanOptions,
+  options: ProjectWorkspaceOptions,
 ): Promise<string> {
   const output = workspaceMdOutput(command, outputDir)
-  const md = renderPage(output.artefact, () =>
-    projectWorkspace(ir, { suppressTimestamp: options.suppressTimestamp ?? false }),
-  )
+  const md = renderPage(output.artefact, () => projectWorkspace(ir, options))
   await writeOutputFile(output, md)
   return output.path
 }

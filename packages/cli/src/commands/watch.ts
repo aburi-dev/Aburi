@@ -30,6 +30,7 @@ import {
   type BuiltDiff,
   classifyDiffError,
   removeDiffReport,
+  reportFormat,
   type WrittenReport,
   writeDiffReport,
 } from "./diff"
@@ -206,10 +207,10 @@ async function writeChanges(
     diff,
     outputDir,
     {
-      ...(options.format === undefined ? {} : { format: options.format }),
-      ...(options.compact === undefined ? {} : { compact: options.compact }),
+      format: reportFormat(options.format, config.output?.format),
+      compact: options.compact ?? config.output?.compact ?? false,
     },
-    { head: after },
+    { head: after, emoji: config.output?.emoji ?? true },
     options.warn,
   )
   return { ...written, summaryLine: projectDiffSummaryLine(diff) }

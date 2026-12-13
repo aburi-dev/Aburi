@@ -14,6 +14,7 @@ import {
   extractionCacheDir,
   resolveOutputDir,
 } from "../artifact-paths"
+import type { OutputFormat } from "../cli-options"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, unplacedErrorCode } from "../errors"
@@ -80,10 +81,12 @@ export interface DiffOptions {
   base?: string | null
   head?: string | null
   outputDir?: string
-  format?: "json" | "md" | "both"
+  /** Undefined writes what the config's `output.format` says, or both. */
+  format?: OutputFormat
   failOn?: string | readonly string[]
   failOnScope?: FailOnScope
   configPath?: string
+  /** Undefined follows the config's `output.compact`. */
   compact?: boolean
   maxBytes?: number
   /** The statuses whose changes `diff.md` lists: the `--filter` value, or a list of them. */
@@ -189,10 +192,15 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     "diff",
     diff,
     outputDir,
-    options,
+    {
+      format: reportFormat(options.format, config.output?.format),
+      compact: options.compact ?? config.output?.compact ?? false,
+      ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
+    },
     {
       ...filter,
       head: compared.headIR,
+      emoji: config.output?.emoji ?? true,
       ...(options.sourceUrl === undefined
         ? {}
         : { sourceUrl: sourceUrlFrom(options.sourceUrl, compared.commits) }),
@@ -276,15 +284,33 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
 
 export type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullMdPath">
 
+/** What the report holds, and whether the flag or the config said so, which a warning names. */
+export interface ReportFormat {
+  readonly kind: OutputFormat
+  readonly setBy: "flag" | "config"
+}
+
+export function reportFormat(
+  flag: OutputFormat | undefined,
+  configured: OutputFormat | undefined,
+): ReportFormat {
+  if (flag !== undefined) return { kind: flag, setBy: "flag" }
+  return { kind: configured ?? "both", setBy: "config" }
+}
+
 export async function writeDiffReport(
   command: OutputCommand,
   diff: BuiltDiff,
   outputDir: string,
-  options: Pick<DiffOptions, "format" | "compact" | "maxBytes">,
-  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl">,
+  options: {
+    readonly format: ReportFormat
+    readonly compact: boolean
+    readonly maxBytes?: number
+  },
+  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl" | "emoji">,
   warn: WarnFn,
 ): Promise<WrittenReport> {
-  const format = options.format ?? "both"
+  const format = options.format.kind
   const written: WrittenReport = { diffJsonPath: null, diffMdPath: null, diffFullMdPath: null }
   if (format !== "md") {
     const diffJsonPath = resolve(outputDir, DIFF_JSON_FILENAME)
@@ -305,19 +331,21 @@ export async function writeDiffReport(
     written.diffJsonPath = diffJsonPath
   }
   if (format === "json") {
+    const under =
+      options.format.setBy === "flag" ? "--format json" : 'the config\'s output.format "json"'
     if (options.maxBytes !== undefined) {
       warn(
-        `⚠ --max-bytes has no effect under --format json: the cap applies to ${DIFF_MD_FILENAME}, which this run does not write.`,
+        `⚠ --max-bytes has no effect under ${under}: the cap applies to ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
     if (projection.statuses !== undefined) {
       warn(
-        `⚠ --filter has no effect under --format json: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
+        `⚠ --filter has no effect under ${under}: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
       )
     }
     if (projection.sourceUrl !== undefined) {
       warn(
-        `⚠ --source-url has no effect under --format json: it links the locations of ${DIFF_MD_FILENAME}, which this run does not write.`,
+        `⚠ --source-url has no effect under ${under}: it links the locations of ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
     return written
