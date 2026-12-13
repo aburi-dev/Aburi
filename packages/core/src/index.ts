@@ -20,10 +20,12 @@ export {
   type DetectComponentsOptions,
   type DetectComponentsResult,
   detectComponents,
+  detectDependencyNames,
   type IgnoredPublicApi,
 } from "./component"
 export {
   DETECTED_FRAMEWORKS,
+  frameworksSignalledBy,
   type IgnoredPublicApiReason,
   IMPLIED_FRAMEWORKS,
   NPM_MANIFEST,
@@ -97,6 +99,7 @@ export {
 } from "./import-edge"
 export { assertIRIntegrity, checkIRIntegrity } from "./integrity"
 export { checkDocumentShape, DOCUMENT_SUBJECT } from "./integrity-shape"
+export { languageOfExtension } from "./language-extensions"
 export {
   type CommandSearch,
   commandSearchOf,
@@ -110,7 +113,9 @@ export {
   type LspFailure,
   type LspHintUsage,
   type LspProducerStats,
+  type LspServerProbe,
   type LspTimeout,
+  probeLspServer,
   type ReceiverHint,
   type ServerFactory,
   serverCommandSearch,
@@ -182,6 +187,7 @@ export {
 } from "./scan/route"
 export {
   languageFileDropPatterns,
+  languageRouterFor,
   type ParseErrorRecord,
   type ScanInput,
   type ScanProgress,
@@ -208,6 +214,11 @@ export {
 } from "./scan/timeout"
 export type { UnreadLanguage } from "./scan/unread-languages"
 export { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./scan/vocab"
+export {
+  type WorkspaceFilter,
+  type WorkspaceFilterOptions,
+  workspaceFilter,
+} from "./scan/workspace-filter"
 export {
   type DecodedLiteral,
   decodeEscapeSequence,

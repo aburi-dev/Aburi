@@ -12,6 +12,8 @@ export type {
 export { enrichWithLsp } from "./enrich"
 export type { FallbackConfig, FallbackState } from "./fallback"
 export { createFallbackState, DEFAULT_FALLBACK_CONFIG } from "./fallback"
+export type { LspServerProbe } from "./probe"
+export { probeLspServer } from "./probe"
 export {
   requestDocumentSymbols,
   requestHover,

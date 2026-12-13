@@ -43,7 +43,7 @@ that is missing, not a directory, or cannot be read makes `aburi-mcp` exit 2 at 
 | `scan` | The census of a fresh scan, and an id for it (`scan-1`, `scan-2`, …) |
 | `workspace` | The workspace overview: Components, the dependencies between them, the effects they reach |
 | `component` | One Component's page: its public API, its Symbols, and the effects each reaches |
-| `explain` | One Symbol, every Symbol of a file, or the candidates a name matches |
+| `explain` | One Symbol, every Symbol of a file, every Symbol a glob (`*Service.create*`) matches, or the candidates a name matches; a file's or a glob's answer is capped at 64 KiB unless `maxBytes` says otherwise |
 | `diff` | The report of a change, as Markdown or JSON, or the one Slice holding a given Symbol |
 
 `workspace`, `component` and `explain` scan the working tree first, since the agent is the one
@@ -60,7 +60,7 @@ as `scan`.
 - `{ base: "scan-1", head: "scan-2" }` is what changed between two scans, so an agent can scan,
   edit, scan again and see exactly what its edit did.
 
-`failOn`, `failOnScope` and `maxBytes` work as their [CLI options](../reference/cli.md#aburi-diff) do: a
+`baseConfig`, `failOn`, `failOnScope` and `maxBytes` work as their [CLI options](../reference/cli.md#aburi-diff) do: a
 tripped gate still answers with the report, and says which clause tripped. `symbol` narrows the
 answer to the [Slice](./reading-the-report.md#a-slice) holding that Symbol, with the change of each of its
 members.

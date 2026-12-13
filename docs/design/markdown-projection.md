@@ -319,6 +319,11 @@ so two components that reach each other only through a call matched by name
 have no edge. A workspace with no component and no Component edge has no
 diagram, and the section is that sentence alone.
 
+With `mermaid: false` (the config's `output.mermaid`, [`config.md`](./config.md) §9) there is no
+diagram at all: the section is the list alone, or the sentence, with neither the block, nor the
+note past 100 nodes, nor the `Fallback list:` label, which names the list as what stands in for a
+graph that is not there.
+
 ### 4.3 generation metadata
 
 The `**Generated**` line names the generator. Its ` at <time>` tail is displayed only when `generatedAt` is present in the IR, which no writer emits today ([`ir-schema.md`](./ir-schema.md) §2), and omitted under `--no-timestamp`.
@@ -571,6 +576,15 @@ Each ref of the title is in a span (§3.4.2), unless it is a commit SHA, which i
 admits no Markdown, and GitHub links a bare SHA, which it does not inside a span. The GitHub
 Action passes the two SHAs it resolved, so on its default path the title keeps both commit links.
 
+With `emoji: false` (the config's `output.emoji`, [`config.md`](./config.md) §9) each heading is
+the words alone — `## Overview`, `## API changes`, `## Moved + Changed` — and so is every reference
+to a section the report makes: the size cap's note (§6.4), the section named beside a pair written
+in full elsewhere (Moved + Changed, Confidence changes), the Overview's first column and the count
+of dropped changes in Generated files (§6.2). The order is the same, and so are the marks that are
+not a section's: the ⚠ of a confidence badge (§3.5) and of a warning note, the ℹ of a note,
+`⚡async` (§5.5). The anchor GitHub derives from a heading changes with it (`#-api-changes` becomes
+`#api-changes`), so a link into the report is written for one setting.
+
 The section order is fixed, **highest importance first**, and this list is the order: §6.4 drops
 sections from the bottom of it, the Overview aside, which goes first of all (§6.2), and MP13 is stated against it, so a list that has drifted from the
 projection is a size cap that drops the wrong thing.
@@ -607,7 +621,32 @@ test code. The counts before it still count every change, test code too, and the
 files` follows it on the same terms, and a change in a generated test file is counted there and
 not in N, as it is listed there.
 
+When `diff.json` names the config each side was scanned with (`base.config`, `head.config`, set
+when `aburi diff --base-config` gave them different ones — [`diff-algorithm.md`](./diff-algorithm.md)
+§7.1), a note directly under the Summary says so, ahead of the filter's and the size cap's:
+
+```md
+> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. A change below may come from the config rather than the code.
+```
+
+A side with no `config` is named as having no config file. The note is the report's whole account
+of the configs: an entry is written as its delta says whichever config made it, since telling the
+config's changes from the code's would take a third scan (`cli-spec.md` §6.4 step 3), and the
+reader holding the two configs' diff is the one who can.
+
 `-N removed` reads `-N removed (M duplicates)` when `summary.removedDuplicates` is non-zero, `(1 duplicate)` for one: M of the N removals duplicated a head Symbol that holds their body ([`diff-algorithm.md`](./diff-algorithm.md) §3.5.2), and `--fail-on removed` counts only the other N−M. The CLI's glyph line (`+A -R ~C ↔M ⤴MC`) is left as it is: it is read by scripts, and `-R` stays the count of `removed` entries.
+
+When the diff was paired under a threshold the config set (`diff.json`'s `matching`,
+[`diff-algorithm.md`](./diff-algorithm.md) §3.4.4), a note directly under the Summary says so,
+ahead of the filter's note (§6.5):
+
+```md
+> ℹ **Renames were paired at a name-and-signature threshold of 0.75**, set by `diff.nameSignatureThreshold` in place of the automatic one.
+```
+
+The counts beside it rest on it: a rename the automatic threshold leaves `added` and `removed` may
+be one `moved+changed` here, and the other way round. A diff with no `matching` writes no note.
+Like the Summary, the note counts against `maxBytes` (§6.4) and is never dropped.
 
 ### 6.2 Display form of each section
 
@@ -629,7 +668,8 @@ that order and in each section's order:
 ```
 
 The first cell is the heading glyph of the section the row comes from (🔀 for a Moved + Changed
-pair). Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
+pair), and with `emoji: false` that section's name: `API changes`, `Logic changes`,
+`Moved + Changed`, `Confidence changes`. Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
 are empty where the array did not move. Callers and Entry points are §6.2.2's, the callers as
 `N (F files)`, `—` for none resolved, and the first entry point with a count of the rest, followed
 by `(partial)` where the walk stopped at its limit. Without the head's call graph, or with one
@@ -1271,6 +1311,8 @@ A file is named by its Symbol's `source.file`, the head's for a pair, in code-un
 counts use the glyphs of the one-line summary (§6.3) — `+` added, `-` removed, `~` changed, `↔`
 moved, `⤴` moved+changed — and `💧` for a dropped change, in that order, leaving out a status the
 file has none of: a `--fail-on removed` gate that tripped on a regeneration is read off the line.
+`💧` is the Dropped changes emoji, so with `emoji: false` the dropped changes are counted in words
+after the glyphs instead, `(-1 ~1, 1 dropped change)`.
 Its `unknown` changes come last, counted by the skip that made them, in the words the **Unknown**
 index uses:
 
@@ -1390,8 +1432,9 @@ every one above the first section that is short or cut short is full; below it e
 short, or full where names-only would be no smaller — a thin section below a long names-only one
 stays whole (MP13c). The headings that survive are always in §6.1 order. Each pass
 is greedy, so where the note makes sizes interact the result is not always the best arrangement
-there is, only one no omitted section can be added to. The title and the Summary line are never
-dropped, so a budget smaller than those is not achievable and the document comes back over it.
+there is, only one no omitted section can be added to. The title, the Summary line and the notes
+under it (the threshold's and the filter's) are never dropped, so a budget smaller than those is
+not achievable and the document comes back over it.
 
 This matters most for the largest diffs. Dropping whole sections alone left a diff of 302 removed
 Symbols with API changes as its only section, and named none of the 302, although `➖ Removed` is
@@ -1475,8 +1518,8 @@ read as a diff that found nothing. Absent, every change is listed.
 - **The Summary line** counts every change, and so do its `· N in test files` and `· M in generated
   files`: it is the diff's account, and the filter is the reader's view of it.
 
-When the filter leaves a change out, a note directly under the Summary says what is listed and how
-much is not, ahead of the size cap's note when there is one:
+When the filter leaves a change out, a note under the Summary says what is listed and how much is
+not, after the threshold's note (§6.1) and ahead of the size cap's note when there is one:
 
 ```md
 > ℹ **Only `added` and `removed` changes are listed.** 12 other Symbol changes are left out of this report; the Summary counts them.
@@ -1637,7 +1680,7 @@ Emitted in the L0 `workspace.md` `## Component dependencies` section (see §4.2)
 - omitted above 100 nodes measured against the union of declared components and edge endpoints (falls back to the `Fallback list:`)
 - the `Fallback list:` follows every mermaid block and every omission note, with one bullet per Component edge or `_No Component edges recorded._`, so reviewers still see the dependency inventory, empty or not, whenever GitHub's mermaid fails to render
 
-Turning mermaid output off entirely via config (e.g. `output.mermaid: false`) is planned; the config-schema decision is pending.
+`output.mermaid: false` in the config turns the graph off: the section is the list alone (§4.2).
 
 ## 10. Localization
 
@@ -1674,7 +1717,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP11b1 | diff entry flagged on every axis with no line; and entries each carrying one kind of line — a name whose last segment changed, one whose owner alone did, a kind, an extKind, a return type, a thrown type, an input, `async`, a generator, a type parameter, a decorator, an export name, a middleware, a rule, an effect detected in the body, one propagated from a callee, one propagated to a target the body's effects already name, an effect's confidence, an effect's id, the order of the body's effects, a call, what a call resolves to, a component, a visibility, a confidence — under one fingerprint flag at a time; and a renamed entry whose `kind` went from `function` to `class` and whose `extKind` went from `framework:react:component` to none, beside a return type | The first gets one note line per axis in the order API, logic, syntax. Each of the others writes its line, and the note for its flag unless the line explains that flag: API by the name whose last segment changed, kind, extKind, return type, thrown type, input, `async`, generator, type parameter, decorator, export and visibility lines; logic by the middleware, rule, body effect, propagated effect and effect order lines; syntax by the kind, input, middleware, rule, body effect, effect order and call lines; no flag by the others. The last writes `- kind function`, `+ kind class` and `- extKind framework:react:component` after the name lines and before `- returns …` |
 | MP11c | diff with several Symbols moved between the same two files under their own names, beside a rename and a move to a third file | The folded Moved list writes the first group on one row, `` `A`, `B`: from `<old>` to `<new>` ``, and the other two on a row each; its summary reads `4 moved (no semantic change)`, and one entry `1 moved (no semantic change)` |
 | MP12 | 0 components (empty IR) | workspace.md is emitted, but the Components table is empty |
-| MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line and the note alone exceed the budget — which is not achievable, and says so in the note instead. The Overview is omitted whenever the whole document does not fit without links, before any other section shrinks; any other section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no such omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
+| MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line, the notes under it (the configs', the threshold's and the filter's) and the cap's note alone exceed the budget — which is not achievable, and says so in the note instead. The Overview is omitted whenever the whole document does not fit without links, before any other section shrinks; any other section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no such omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
 | MP13a | diff of a large refactor (+142 · −302 · ~326 · 25 moved · 44 moved+changed) projected with `maxBytes: 65507` | Fits, and every removed Symbol is named with its `file:line` |
 | MP13b | diff with one thin removed Symbol and eight syntax-only changes, a component added, projected with a budget that holds Removed whole but not as names | `➖ Removed` is kept whole rather than omitted, since its names-only form costs more in the note than it saves; with a budget that also holds Component changes, both are kept |
 | MP13c | diff with twelve API changes and one thin removed Symbol, projected with a budget that holds API changes only as names | `➖ Removed` is kept whole below the names-only API changes wherever that fits: not named only in a larger document, and not omitted |
@@ -1709,6 +1752,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP34d | a pair with `delta.shapeChanged` true and every bucket of `delta.shape` empty | its entry's block holds the one note line `members fingerprint changed; no field-level detail was recorded` |
 | MP34e | a pair whose base records no members and whose head records one, and the reverse | the member's `+` line followed by `the base records no members, so each shows as added`; its `-` line followed by `the head records no members, so each shows as removed` |
 | MP34f | a kept namespace whose merged interface's member was edited, with `delta.syntaxChanged` and `delta.shapeChanged` true | a Type changes entry holding the two `member` lines and no note: they explain both flags |
+| MP38 | diff whose `base.config` is `main:aburi.json` and `head.config` `aburi.json`; one with `base.config` alone; one with neither; the first projected with `statuses` that leave a change out | ``> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. …`` directly under the Summary; the same naming the head as having no config file; no note; the configs' note, then the filter's |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
@@ -1729,6 +1773,9 @@ All Markdown projection output is **English, with fixed wording**.
 | MP27a | the same diff projected with `statuses: ["removed"]` | The added test Symbol's edge is in neither `## 🧪 Test files` nor `## 🔗 Dependency changes`, and the note reads ``… 3 other Symbol changes and 1 dependency change from test code are left out of this report; the Summary counts the Symbol changes.`` |
 | MP27b | `statuses` naming every status the diff holds; `statuses` empty, or holding a value that is no status; a Slice naming a member no change holds, under a filter that lists none of its other members | The document written without `statuses`; `RangeError`; `ProjectionInvariantError`, as without a filter |
 | MP27c | diff with a removed change, and an added change in a generated file whose call edge was added, projected with `statuses: ["removed"]`; the same with a test change's edge added beside it | The note reads ``… 1 other Symbol change and 1 dependency change from generated files are left out of this report; the Summary counts the Symbol change.``; for the second, ``… 2 other Symbol changes and 2 dependency changes from test code and generated files …`` |
+| MP35 | diff with `matching: { nameSignatureThreshold: 0.7 }`, projected with `statuses: ["added"]`; with a threshold of 0 and of 1; with 0.7 at a `maxBytes` nothing fits | Under the Summary line, ``> ℹ **Renames were paired at a name-and-signature threshold of 0.7**, set by `diff.nameSignatureThreshold` in place of the automatic one.``, then the filter's note; a diff with no `matching` has no such line. `threshold of 0` and `threshold of 1`. Every section dropped and the note kept |
+| MP36 | `projectWorkspace` with `mermaid: false`, over two components with an edge between them, over one with no Component edge, and over 100 components with an edge to an endpoint none declares | `## Component dependencies` holds the bullet list alone; `_No Component edges recorded._` alone; the bullet list alone, with no omission note. None has a Mermaid block or `Fallback list:` |
+| MP37 | `projectDiff` with `emoji: false` over a diff holding every section; over three changes and a moved pair whose syntax alone changed; over moved pairs whose API and logic changed beside one whose syntax did; over a moved Symbol whose confidence alone changed; over a generated file with a removed, a changed and a dropped change; over API changes under a `maxBytes` that shortens them | Every heading without its emoji, in the same order; the Overview's first column reads `API changes`, `Logic changes`, `Moved + Changed`, `Confidence changes`; the pairs written elsewhere are named `· Logic changes`, `· API changes` and, under Confidence changes, `· Moved + Changed`; `(-1 ~1, 1 dropped change)`; the shortened section is still headed `## API changes`, and the note names it `Names only: API changes` and the dropped Overview `Omitted: Overview` |
 
 ## 12. Design decisions
 
@@ -1767,7 +1814,7 @@ cap. The component pages keep it, and the IR keeps every hash.
 
 ### 12.8 Whether to use emoji
 
-Emoji in section headings (⚠ / 🔧 / ➕ etc.) serve visibility. Only emoji that are CommonMark-compatible and render stably on GitHub are used. A config to disable them by preference (`output.emoji: false`) will be considered for a future release (see the [roadmap](../roadmap.md)).
+Emoji in section headings (⚠ / 🔧 / ➕ etc.) serve visibility. Only emoji that are CommonMark-compatible and render stably on GitHub are used. `output.emoji: false` in the config writes the headings in words for a reader or a tool that wants them plain (§6.1). It is the project's setting and not a flag, since where the report is read does not change from one run to the next. The marks that carry a meaning, the ⚠ of a badge or a warning and the ℹ of a note, are kept under it: they are what says the line is a warning, which the words around them do not.
 
 ### 12.9 An entry is a diff block, with who it reaches above it
 

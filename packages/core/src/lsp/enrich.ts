@@ -16,12 +16,11 @@ import {
   failureReason,
   isLspFailure,
   type LspClient,
-  SHUTDOWN_GRACE_MS,
 } from "./client"
 import { createFallbackState } from "./fallback"
 import { enrichLanguageFiles } from "./file-pass"
+import { initializeInputOf, shutDown, startServer } from "./startup"
 import { createStatsBuilder, finalizeStats, type LspProducerStats } from "./stats"
-import { type SpawnedServer, spawnStdioServer } from "./transport"
 
 export interface ReadFile {
   content: string
@@ -68,16 +67,6 @@ export type ServerFactory = (
   workspaceRoot: string,
 ) => Promise<LspClient | null> | LspClient | null
 
-const CLIENT_CAPABILITIES = {
-  textDocument: {
-    hover: { contentFormat: ["plaintext", "markdown"] },
-    documentSymbol: { hierarchicalDocumentSymbolSupport: true },
-    typeDefinition: { linkSupport: true },
-    implementation: { linkSupport: true },
-  },
-  workspace: {},
-} as const
-
 export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentResult> {
   if (input.lspConfig?.enabled !== true) return untouched(input.symbols, [])
   const servers = input.lspConfig.servers ?? {}
@@ -118,12 +107,9 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
     }
 
     try {
-      const initResult = await client.initialize({
-        workspaceRoot: input.workspaceRoot,
-        initializationOptions: serverConfig.initializationOptions ?? {},
-        capabilities: CLIENT_CAPABILITIES,
-        timeoutMs: serverConfig.initializeTimeoutMs ?? 10000,
-      })
+      const initResult = await client.initialize(
+        initializeInputOf(serverConfig, input.workspaceRoot),
+      )
       if (isLspFailure(initResult)) {
         disableLanguage(
           language,
@@ -244,28 +230,11 @@ async function safeShutdown(
   language: LanguageId,
   logger: Logger,
 ): Promise<void> {
-  const stranded = (detail: string): void => {
-    logger.warn(
-      `[aburi:lsp] shutting down the ${language} server failed (${detail}); it may still be running`,
-    )
-  }
-  try {
-    const answered = await Promise.race([
-      client.shutdown().then(() => true),
-      delay(SHUTDOWN_CALL_BUDGET_MS).then(() => false),
-    ])
-    if (!answered) stranded(`no answer in ${SHUTDOWN_CALL_BUDGET_MS}ms`)
-  } catch (error) {
-    stranded(errorMessage(error))
-  }
-}
-
-const SHUTDOWN_CALL_BUDGET_MS = SHUTDOWN_GRACE_MS * 3
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms).unref?.()
-  })
+  const stranded = await shutDown(client)
+  if (stranded === null) return
+  logger.warn(
+    `[aburi:lsp] shutting down the ${language} server failed (${stranded}); it may still be running`,
+  )
 }
 
 async function defaultServerFactory(
@@ -273,16 +242,6 @@ async function defaultServerFactory(
   serverConfig: LspServerConfig,
   workspaceRoot: string,
 ): Promise<LspClient | null> {
-  let server: SpawnedServer
-  try {
-    server = spawnStdioServer(serverConfig.command, serverConfig.args ?? [], workspaceRoot)
-  } catch {
-    return null
-  }
-  const spawnOutcome = await Promise.race([
-    server.spawnError,
-    new Promise<null>((resolvePromise) => setTimeout(() => resolvePromise(null), 100)),
-  ])
-  if (spawnOutcome !== null) return null
-  return createLspClient(server)
+  const server = await startServer(serverConfig, workspaceRoot)
+  return server instanceof Error ? null : createLspClient(server)
 }
