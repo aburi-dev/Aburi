@@ -26,7 +26,7 @@ export type Reach =
     }
 
 export interface EntryPoint {
-  readonly name: string
+  readonly symbol: IRSymbol
   /** The fewest path segments that tell its file apart, where other head Symbols share its name. */
   readonly file: string | null
 }
@@ -229,13 +229,13 @@ function callWalker(graph: CallGraph): CallWalker | null {
       }
       const entryPoints = entries
         .sort((a, b) => Number(isHandler(b)) - Number(isHandler(a)) || compareStrings(a.id, b.id))
-        .map((entry) => ({ name: entry.name, file: labelOf(entry) }))
+        .map((entry) => ({ symbol: entry, file: labelOf(entry) }))
       return { kind: "walked", entryPoints, stopped }
     },
   }
 }
 
-function isHandler(symbol: IRSymbol): boolean {
+export function isHandler(symbol: IRSymbol): boolean {
   // On a class, a boundary decorator says the framework builds it, not that it calls it.
   if (symbol.kind !== "class" && symbol.decorators.some((decorator) => decorator.boundary)) {
     return true
@@ -320,6 +320,7 @@ export function entryPointsText(
   }
 }
 
-function entryPointText({ name, file }: EntryPoint): string {
-  return file === null ? inlineCode(name) : `${inlineCode(name)} (${inlineCode(file)})`
+function entryPointText({ symbol, file }: EntryPoint): string {
+  const name = inlineCode(symbol.name)
+  return file === null ? name : `${name} (${inlineCode(file)})`
 }

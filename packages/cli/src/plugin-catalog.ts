@@ -55,6 +55,7 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
 export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["@prisma/client", "effects-prisma"],
   ["drizzle-orm", "effects-drizzle"],
+  ["kysely", "effects-kysely"],
   ["@nestjs/event-emitter", "effects-nest"],
   ["eventemitter2", "effects-nest"],
   ["@nestjs/cqrs", "effects-nest"],
