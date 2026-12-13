@@ -154,6 +154,15 @@ describe("projectDiff — maxBytes at a budget nothing fits", () => {
     expect(headings(md)).toEqual([])
   })
 
+  it("keeps the note of a configured name-signature threshold under the Summary", () => {
+    const tuned = projectDiff(
+      { ...crowdedDiff(600), matching: { nameSignatureThreshold: 0.7 } },
+      { maxBytes: 1 },
+    )
+    expect(headings(tuned)).toEqual([])
+    expect(tuned).toContain("> ℹ **Renames were paired at a name-and-signature threshold of 0.7**")
+  })
+
   it("names every section it dropped, in the order the document would have shown them", () => {
     expect(noteOf(md)).toContain("**8 sections were omitted**")
     expect(noteOf(md)).toContain(
