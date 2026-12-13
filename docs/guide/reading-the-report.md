@@ -46,7 +46,9 @@ while `test/money.test.ts` keeps its own copy counts as a plain removal.
 Sections appear in a fixed order, most important first. Aburi drops the empty
 ones and folds Type changes, Moved, Dropped changes, Rename-only changes, Syntax-only changes and Test files behind a `<details>`,
 and the symbol-to-symbol calls inside Dependency changes too.
-Generated files, last, is a single line.
+Generated files, last, is a single line. With `output.emoji: false` in the
+[config](./configuration.md#shape-the-output) the headings read in words alone,
+`## API changes` and so on.
 
 | Section | What it tells you | Your next move |
 |---|---|---|
@@ -226,14 +228,24 @@ reads end to end. Each slice is drawn as its calls, from the symbol nothing else
 in it calls, with each member on one line saying what happened to it:
 
 ```md
-### From `submitOrder` (3 symbols)
+### `POST /api/orders` (3 symbols)
 
-Files: `src/app/orders/actions.ts`, `src/lib/payments.ts`
+Files: `src/app/api/orders/route.ts`, `src/lib/payments.ts`
 
-- `submitOrder` — API and logic changed · `actions.ts:18`
+- `POST` — API and logic changed · `route.ts:18`
   - `chargeCard` — logic and syntax changed · `payments.ts:7`
-  - `recordOrder` — logic and syntax changed · `actions.ts:40`
+  - `recordOrder` — logic and syntax changed · `route.ts:40`
 ```
+
+A slice is named after the entry point it holds, the way your framework reaches
+it: `POST /api/orders` for a route, `page /orders/[id]` for a page,
+`mutation createOrder` for a tRPC procedure, `@OnEvent order.paid` or
+`@Cron Jobs.sweep` for a NestJS handler. One that holds none is named after the
+entry point above it in the call graph, `Reached from POST /api/orders`, and a
+slice nothing names that way reads `From` the symbols its calls start from.
+Several entry points read `2 entry points under /orders` when their paths share
+a prefix, and as the first plus a count when they do not. The path is the one
+the code writes, so a prefix a router is mounted under is not in it.
 
 A member reached twice is written out once, and *(see above)* where it recurs.
 A call that only the base made is still drawn, since it is what joined the

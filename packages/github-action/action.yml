@@ -47,6 +47,14 @@ inputs:
     description: "Path to an `aburi.json` / `aburi.jsonc` (forwarded to `--config`)."
     required: false
     default: ""
+  base-config:
+    description: >-
+      The config the base scan reads in place of the head's (forwarded to `--base-config`): `base`
+      for the base revision's own copy of the config the head reads, so the report shows what the
+      pull request's config edits changed, or the path of a config file. Empty scans both sides
+      with the head's config.
+    required: false
+    default: ""
   output-dir:
     description: >-
       Where `aburi diff` writes `diff.json` and `diff.md` (forwarded to `--output-dir`): a relative
@@ -209,6 +217,7 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         FAIL_ON_SCOPE: ${{ inputs.fail-on-scope }}
         CONFIG: ${{ inputs.config }}
+        BASE_CONFIG: ${{ inputs.base-config }}
         CLI: ${{ inputs.cli }}
         MAX_BYTES: ${{ inputs.max-bytes }}
         SOURCE_LINKS: ${{ inputs.source-links }}
@@ -220,6 +229,7 @@ runs:
         if [ -n "$FAIL_ON" ]; then args+=(--fail-on "$FAIL_ON"); fi
         if [ -n "$FAIL_ON_SCOPE" ]; then args+=(--fail-on-scope "$FAIL_ON_SCOPE"); fi
         if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
+        if [ -n "$BASE_CONFIG" ]; then args+=(--base-config "$BASE_CONFIG"); fi
 
         if [ "$CLI" = "workspace" ]; then
           resolve_error="${RUNNER_TEMP:-/tmp}/aburi-resolve-cli-bin.err"
