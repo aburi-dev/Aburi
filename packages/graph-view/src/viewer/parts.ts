@@ -34,10 +34,9 @@ export function fileNote(id: string): HTMLSpanElement | null {
 
 export function componentLink(workspace: GraphWorkspace, index: number | null): HTMLAnchorElement {
   if (index === null) return link(routeHash({ view: "unassigned" }), "no Component")
-  return link(
-    routeHash({ view: "component", index }),
-    workspace.components[index]?.name ?? `#${index}`,
-  )
+  const component = workspace.components[index]
+  if (component === undefined) return link(routeHash({ view: "components" }), `#${index}`)
+  return link(routeHash({ view: "component", id: component.id }), component.name)
 }
 
 /** The effects a set of Symbols performs, with how many do, the commonest first. */
@@ -62,12 +61,21 @@ export function ownEffects(symbol: GraphSymbol): string[] {
   return [...new Set(symbol.effects.filter(({ via }) => via.length === 0).map(({ id }) => id))]
 }
 
-/** What a diff says of a Symbol: its status, the summary and the lines that changed. */
+/** What a diff says of a Symbol: its status, the summary, where it moved from and the lines that changed. */
 export function changeBlock(change: GraphChange): HTMLElement {
+  const from = change.movedFrom
   return h(
     "div",
     { class: "change" },
     h("p", null, statusBadge(change.status), " ", change.summary),
+    from === null
+      ? null
+      : h(
+          "p",
+          { class: "meta" },
+          "Moved from ",
+          h("span", { class: "mono" }, `${from.file}:L${from.line}`),
+        ),
     change.lines.length > 0 ? diffBlock(change.lines) : null,
   )
 }
@@ -86,7 +94,7 @@ export function appendLimited<T>(
   const more = h(
     "button",
     { type: "button", class: "more" },
-    `Show ${count(items.length - LIST_LIMIT, "more")}`,
+    `Show ${(items.length - LIST_LIMIT).toLocaleString("en")} more`,
   )
   const holder = h(list.tagName === "UL" || list.tagName === "OL" ? "li" : "div", null, more)
   more.addEventListener("click", () => {

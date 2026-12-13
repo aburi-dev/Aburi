@@ -80,6 +80,12 @@ export interface ScanInput {
    */
   installedRoot?: string
   config: Config
+  /**
+   * Patterns the walk passes over beside the config's `ignore`, read as it reads those: what the
+   * caller wrote into the workspace, which is no source of it. Unlike the config they are no part
+   * of the extraction cache's key: they change which files are read, not what reading one gives.
+   */
+  passOver?: readonly string[]
   languages: readonly LanguagePlugin[]
   frameworks: readonly FrameworkPlugin[]
   effects: readonly EffectPlugin[]
@@ -141,7 +147,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
 
   const discoverOptions: Parameters<typeof discoverFiles>[0] = {
     workspaceRoot: input.workspaceRoot,
-    ignore: input.config.ignore ?? [],
+    ignore: [...(input.config.ignore ?? []), ...(input.passOver ?? [])],
     langDropPatterns,
     respectGitignore: input.config.respectGitignore ?? true,
     languageExtensions: router.knownExtensions,

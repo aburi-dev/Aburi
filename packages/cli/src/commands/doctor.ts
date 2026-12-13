@@ -23,6 +23,7 @@ import type {
   PluginManifest,
 } from "@aburi/types"
 import { satisfies, validRange } from "semver"
+import { resolveOutputDir } from "../artifact-paths"
 import { loadPinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorCode, errorMessage } from "../errors"
@@ -52,6 +53,7 @@ import {
   pluginLoader,
 } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
+import { graphViewPassedOver } from "./graph"
 import { requireLanguagePlugin, strayPluginOptions } from "./scan"
 import {
   componentSearchFailure,
@@ -138,7 +140,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorOutc
       ...skipped(setup.stoppedAt === "config" ? ["plugin", ...unchecked] : unchecked, STOPPED_SCAN),
     )
   } else {
-    const resolved = await checkComponents(setup, results)
+    const resolved = await checkComponents(cwd, setup, results)
     if (resolved === null) {
       results.push(
         ...skipped(["languages", "frameworks", "effects"], "the components did not resolve"),
@@ -378,13 +380,18 @@ function enginesFinding(manifest: PluginManifest, version: string): string | nul
 }
 
 async function checkComponents(
+  cwd: string,
   setup: Setup,
   results: DoctorResult[],
 ): Promise<ResolvedComponents | null> {
   const { config, workspaceRoot, plugins } = setup
   try {
     const managers = await resolveManagers(config, workspaceRoot)
-    const resolved = await resolveComponents(config, workspaceRoot, plugins.languages)
+    const passOver = await graphViewPassedOver(
+      workspaceRoot,
+      resolveOutputDir(cwd, undefined, config.output?.dir),
+    )
+    const resolved = await resolveComponents(config, workspaceRoot, plugins.languages, passOver)
     const { unreadManifests } = await resolveWorkspacePackages(
       workspaceRoot,
       managers,

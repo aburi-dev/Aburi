@@ -1,4 +1,14 @@
-import { component, makeIR, makeSymbol } from "@aburi/test-support"
+import {
+  call,
+  component,
+  effect,
+  makeDiff,
+  makeIR,
+  makeSymbol,
+  moved,
+  removed,
+} from "@aburi/test-support"
+import type { IR, SymbolUnknown } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   CHUNK_SYMBOL_LIMIT,
@@ -11,6 +21,7 @@ import {
   type GraphWorkspace,
   graphChunkPath,
   graphDocumentOf,
+  projectGraph,
 } from "../src/index"
 import {
   CONTROLLER,
@@ -21,6 +32,7 @@ import {
   LEGACY,
   SEED,
   SERVICE,
+  symbolsIn,
   workspaceDiff,
   workspaceIR,
 } from "./fixture"
@@ -45,13 +57,6 @@ function symbolOf(files: ReadonlyMap<string, string>, id: string): GraphSymbol {
     .find((candidate) => candidate.id === id)
   if (symbol === undefined) throw new Error(`no chunk holds ${id}`)
   return symbol
-}
-
-/** `count` Symbols in `file`, held by `component`. */
-function symbolsIn(file: string, count: number, component: string | null) {
-  return Array.from({ length: count }, (_, at) =>
-    makeSymbol({ id: `ts:${file}#f${at}`, name: `f${at}`, component }),
-  )
 }
 
 describe("projectGraph", () => {
@@ -125,10 +130,15 @@ describe("projectGraph", () => {
     const files = filesOf({ ir: workspaceIR(), diff: null })
 
     expect(symbolOf(files, INSERT).callers).toEqual([
-      { from: SERVICE, lines: [20, 21] },
-      { from: SEED, lines: [3] },
+      { from: SERVICE, lines: [20, 21], callers: 1 },
+      { from: SEED, lines: [3], callers: 0 },
     ])
-    expect(symbolOf(files, SERVICE).calls).toContainEqual({ to: null, target: "log", line: 12 })
+    expect(symbolOf(files, SERVICE).calls).toContainEqual({
+      to: null,
+      target: "log",
+      line: 12,
+      calls: 0,
+    })
   })
 
   it("keeps where a Symbol performs an effect, and the callees it reaches one through", () => {
@@ -152,7 +162,78 @@ describe("projectGraph", () => {
     ])
   })
 
-  it("counts a Component's kept Symbols, and the effects they perform themselves", () => {
+  it("rolls the calls and the effects that cross from one Component into another into the edge between them", () => {
+    const write = { id: "db.write", target: "orders", plugin: "@aburi/effects-prisma" } as const
+    const ir = makeIR({
+      components: ["web", "auth", "db"].map((id) => component({ id, name: id })),
+      symbols: [
+        makeSymbol({
+          id: "ts:web/page.ts#page",
+          name: "page",
+          component: "web",
+          calls: [
+            call({ target: "check", line: 2, resolved: "ts:auth/check.ts#check" }),
+            call({ target: "save", line: 3, resolved: "ts:db/save.ts#save" }),
+          ],
+          effects: [effect({ ...write, propagated: true, derivedFrom: ["ts:db/save.ts#save"] })],
+        }),
+        makeSymbol({ id: "ts:auth/check.ts#check", name: "check", component: "auth" }),
+        makeSymbol({
+          id: "ts:db/save.ts#save",
+          name: "save",
+          component: "db",
+          effects: [effect({ ...write, line: 4 })],
+        }),
+      ],
+    })
+
+    expect(workspaceOf(filesOf({ ir, diff: null })).edges).toEqual([
+      { from: 0, to: 1, via: ["call"], effects: [] },
+      { from: 0, to: 2, via: ["call"], effects: ["db.write"] },
+    ])
+  })
+
+  it("names one run in every document it writes, a fresh one each time unless given, and when it was written", () => {
+    const runsOf = (writtenAt: string | null) => {
+      const documents = [...projectGraph({ ir: workspaceIR(), diff: null, writtenAt })]
+        .filter(({ path }) => path !== GRAPH_INDEX_HTML)
+        .map(({ contents }) => graphDocumentOf(contents))
+      return {
+        runs: new Set(documents.map(({ run }) => run)),
+        writtenAt: documents.flatMap((document) =>
+          document.kind === "workspace" ? [document.writtenAt] : [],
+        ),
+      }
+    }
+
+    const first = runsOf("2026-12-13T09:30:00.000Z")
+    const second = runsOf(null)
+
+    expect(first.runs.size).toBe(1)
+    expect(second.runs.size).toBe(1)
+    expect([...first.runs]).not.toEqual([...second.runs])
+    expect(first.writtenAt).toEqual(["2026-12-13T09:30:00.000Z"])
+    expect(second.writtenAt).toEqual([null])
+  })
+
+  it("counts the files the scan gave up on", () => {
+    const ir = workspaceIR()
+    const skipped: IR = {
+      ...ir,
+      stats: {
+        ...ir.stats,
+        skippedFiles: [
+          { path: "src/huge.ts", reason: "over-size" },
+          { path: "src/broken.ts", reason: "parse-failed" },
+        ],
+      },
+    }
+
+    expect(workspaceOf(filesOf({ ir, diff: null })).skippedFiles).toBe(0)
+    expect(workspaceOf(filesOf({ ir: skipped, diff: null })).skippedFiles).toBe(2)
+  })
+
+  it("counts every Symbol of a Component, dropped ones included, and the effects they perform themselves", () => {
     const workspace = workspaceOf(filesOf({ ir: workspaceIR(), diff: null }))
 
     expect(
@@ -164,7 +245,7 @@ describe("projectGraph", () => {
       })),
     ).toEqual([
       { name: "api", symbols: 2, effects: [], chunks: [0] },
-      { name: "db", symbols: 1, effects: [["db.write", 1]], chunks: [1] },
+      { name: "db", symbols: 2, effects: [["db.write", 1]], chunks: [1] },
     ])
     expect(workspace.unassigned).toMatchObject({ symbols: 1, chunks: [2], effects: [] })
   })
@@ -196,7 +277,7 @@ describe("projectGraph", () => {
     it("lists the Symbols the head no longer holds, which no chunk holds", () => {
       const { changes } = workspaceOf(files)
 
-      expect(changes?.removed).toEqual([
+      expect(changes?.absent).toEqual([
         {
           id: LEGACY,
           name: "oldHandler",
@@ -209,6 +290,45 @@ describe("projectGraph", () => {
       expect(chunksOf(files).flatMap(({ symbols }) => symbols.map(({ id }) => id))).not.toContain(
         LEGACY,
       )
+    })
+
+    it("says where the base declared a Symbol that moved", () => {
+      const after = ir.symbols.find(({ id }) => id === SERVICE)
+      if (after === undefined) throw new Error(`no ${SERVICE} in the fixture`)
+      const before = makeSymbol({ id: "ts:apps/api/src/old.ts#OrderService.place", name: "place" })
+      const movedFiles = filesOf({ ir, diff: makeDiff({ symbols: [moved(before, after)] }) })
+
+      expect(symbolOf(movedFiles, SERVICE).change).toMatchObject({
+        status: "moved",
+        movedFrom: { file: "apps/api/src/old.ts", line: before.source.startLine },
+      })
+      expect(symbolOf(files, SERVICE).change?.movedFrom).toBeNull()
+    })
+
+    it("keeps a Symbol whose file the head's scan did not read apart from a removed one, and counts the files left out of the comparison", () => {
+      const lost = makeSymbol({ id: "ts:apps/api/src/lost.ts#lost", name: "lost" })
+      const unknown: SymbolUnknown = {
+        status: "unknown",
+        symbol: lost,
+        absentFrom: "head",
+        reason: "parse-failed",
+      }
+      const legacy = makeSymbol({ id: LEGACY, name: "oldHandler" })
+      const diff = makeDiff({
+        symbols: [unknown, removed(legacy)],
+        notCompared: [
+          { path: "apps/api/src/lost.ts", baseReason: "parse-failed", headReason: "parse-failed" },
+        ],
+      })
+
+      const { changes } = workspaceOf(filesOf({ ir, diff }))
+
+      expect(changes?.absent.map(({ id, change }) => [id, change.status])).toEqual([
+        [LEGACY, "removed"],
+        ["ts:apps/api/src/lost.ts#lost", "unknown"],
+      ])
+      expect(changes?.notCompared).toBe(1)
+      expect(workspaceOf(files).changes?.notCompared).toBe(0)
     })
 
     it("names the comparison and counts its changes", () => {
@@ -238,8 +358,14 @@ describe("projectGraph", () => {
 })
 
 describe("graphDocumentOf", () => {
-  it("refuses a script that does more than hand over one document", () => {
-    expect(() => graphDocumentOf('aburiGraph({"kind":"index","ids":[]});\nalert(1)\n')).toThrow(
+  it.each([
+    ["does more than hand over one document", 'aburiGraph({"kind":"index","ids":[]});\nalert(1)\n'],
+    ["hands over null", "aburiGraph(null);\n"],
+    ["hands over a string", 'aburiGraph("workspace");\n'],
+    ["hands over an object with no kind", "aburiGraph({});\n"],
+    ["hands over a kind the viewer does not read", 'aburiGraph({"kind":"report"});\n'],
+  ])("refuses a script that %s", (_, contents) => {
+    expect(() => graphDocumentOf(contents)).toThrow(
       "A graph data file calls aburiGraph with one document, and nothing else.",
     )
   })

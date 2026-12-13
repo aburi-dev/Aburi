@@ -86,21 +86,25 @@ export function componentView(store: GraphStore, index: number | null): HTMLElem
     h("p", { class: "note" }, `Loading ${count(summary.symbols, "Symbol")}…`),
   )
   section.append(boundaries, h("h2", null, "Symbols"), holder)
-  Promise.all(summary.chunks.map((chunk) => store.chunk(chunk)))
-    .then((chunks) => {
-      const symbols = chunks.flatMap(({ symbols: all }) =>
-        all.filter((symbol) => symbol.component === index),
+  // Each chunk on its own account: one that fails takes nothing from those that loaded.
+  void Promise.allSettled(summary.chunks.map((chunk) => store.chunk(chunk))).then((settled) => {
+    const symbols = settled.flatMap((outcome) =>
+      outcome.status === "fulfilled"
+        ? outcome.value.symbols.filter((symbol) => symbol.component === index)
+        : [],
+    )
+    const failures = settled.flatMap((outcome) =>
+      outcome.status === "rejected" ? [failure(outcome.reason)] : [],
+    )
+    const entries = symbols.filter((symbol) => symbol.boundaries.length > 0 && !symbol.dropped)
+    if (entries.length > 0) {
+      boundaries.replaceChildren(
+        h("h2", null, `Boundaries (${entries.length})`),
+        boundaryTable(store, entries),
       )
-      const entries = symbols.filter((symbol) => symbol.boundaries.length > 0 && !symbol.dropped)
-      if (entries.length > 0) {
-        boundaries.replaceChildren(
-          h("h2", null, `Boundaries (${entries.length})`),
-          boundaryTable(store, entries),
-        )
-      }
-      holder.replaceChildren(symbolsByFile(store, symbols, summary.changed))
-    })
-    .catch((error: unknown) => holder.replaceChildren(failure(error)))
+    }
+    holder.replaceChildren(...failures, symbolsByFile(store, symbols, summary.changed))
+  })
   return section
 
   function dependencyList(

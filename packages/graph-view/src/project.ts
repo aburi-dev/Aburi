@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { compareStrings, projectSymbolChanges } from "@aburi/markdown-projection"
 import {
   type DiffResult,
@@ -8,6 +9,7 @@ import {
 } from "@aburi/types"
 import {
   GRAPH_GLOBAL,
+  type GraphAbsent,
   type GraphChange,
   type GraphChanges,
   type GraphChunk,
@@ -16,7 +18,6 @@ import {
   type GraphDocument,
   type GraphEdge,
   type GraphIndex,
-  type GraphRemoved,
   type GraphSymbol,
   type GraphWorkspace,
 } from "./model"
@@ -30,6 +31,10 @@ export interface ProjectGraphInput {
   readonly ir: IR
   /** The comparison to show over the graph; its head must be `ir`. */
   readonly diff: DiffResult | null
+  /** When the view is written, as an ISO 8601 time; null to name none. */
+  readonly writtenAt: string | null
+  /** Names the run in every document; a fresh id when left out. */
+  readonly run?: string
 }
 
 export interface GraphFile {
@@ -45,6 +50,8 @@ export interface GraphFile {
 export function* projectGraph({
   ir,
   diff,
+  writtenAt,
+  run = randomUUID(),
 }: ProjectGraphInput): Generator<GraphFile, void, undefined> {
   const componentIndex = new Map<string, number>(
     ir.components.map((component, index) => [component.id, index]),
@@ -97,6 +104,7 @@ export function* projectGraph({
   if (current.length > 0) chunks.push(current)
 
   const callers = callersOf(ir.symbols)
+  const callCounts = new Map(ir.symbols.map(({ id, calls }) => [id, calls.length]))
   const graphSymbol = (symbol: IRSymbol): GraphSymbol => ({
     id: symbol.id,
     name: symbol.name,
@@ -121,6 +129,7 @@ export function* projectGraph({
       to: call.resolved,
       target: call.target,
       line: call.line,
+      calls: call.resolved === null ? 0 : (callCounts.get(call.resolved) ?? 0),
     })),
     callers: callers.get(symbol.id) ?? [],
     change: changes.get(symbol.id) ?? null,
@@ -137,7 +146,7 @@ export function* projectGraph({
       for (const id of own) effects.set(id, (effects.get(id) ?? 0) + 1)
     }
     return {
-      symbols: members.filter(({ dropped }) => !dropped).length,
+      symbols: members.length,
       chunks: [...chunkIndexes].sort((a, b) => a - b),
       effects: [...effects].sort(([a, m], [b, n]) => n - m || compareStrings(a, b)),
       changed: members.filter(({ id }) => changes.has(id)).length,
@@ -170,10 +179,12 @@ export function* projectGraph({
 
   const workspace: GraphWorkspace = {
     kind: "workspace",
+    run,
     title: diff === null ? "aburi scan" : `aburi diff ${diff.base.ref}..${diff.head.ref}`,
     generator: `${ir.generator.name} ${ir.generator.version}`,
-    generatedAt: ir.generatedAt ?? null,
+    writtenAt,
     languages: [...ir.workspace.languages].sort(compareStrings),
+    skippedFiles: ir.stats.skippedFiles?.length ?? 0,
     files,
     fileChunks,
     chunkCount: chunks.length,
@@ -184,6 +195,7 @@ export function* projectGraph({
   }
   const index: GraphIndex = {
     kind: "index",
+    run,
     ids: ir.symbols.map(({ id }) => id).sort(compareStrings),
   }
   yield { path: GRAPH_INDEX_HTML, contents: pageOf(workspace.title) }
@@ -192,6 +204,7 @@ export function* projectGraph({
   for (const [chunkIndex, chunkFiles] of chunks.entries()) {
     const chunk: GraphChunk = {
       kind: "chunk",
+      run,
       index: chunkIndex,
       symbols: chunkFiles.flatMap((file) => (byFile.get(file) ?? []).map(graphSymbol)),
     }
@@ -207,15 +220,27 @@ function dataFile(document: GraphDocument): string {
   return `${DATA_OPENING}${JSON.stringify(document)}${DATA_CLOSING}`
 }
 
+const DOCUMENT_KINDS: ReadonlySet<unknown> = new Set<GraphDocument["kind"]>([
+  "workspace",
+  "chunk",
+  "index",
+])
+
 /** The document a data file hands the viewer. */
 export function graphDocumentOf(contents: string): GraphDocument {
-  if (!contents.startsWith(DATA_OPENING) || !contents.endsWith(DATA_CLOSING)) {
-    throw new Error(`A graph data file calls ${GRAPH_GLOBAL} with one document, and nothing else.`)
-  }
-  return JSON.parse(contents.slice(DATA_OPENING.length, -DATA_CLOSING.length)) as GraphDocument
+  const refused = new Error(
+    `A graph data file calls ${GRAPH_GLOBAL} with one document, and nothing else.`,
+  )
+  if (!contents.startsWith(DATA_OPENING) || !contents.endsWith(DATA_CLOSING)) throw refused
+  const document: unknown = JSON.parse(contents.slice(DATA_OPENING.length, -DATA_CLOSING.length))
+  if (typeof document !== "object" || document === null || !("kind" in document)) throw refused
+  if (!DOCUMENT_KINDS.has(document.kind)) throw refused
+  return document as GraphDocument
 }
 
-function callersOf(symbols: readonly IRSymbol[]): Map<string, { from: string; lines: number[] }[]> {
+function callersOf(
+  symbols: readonly IRSymbol[],
+): Map<string, { from: string; lines: number[]; callers: number }[]> {
   const lines = new Map<string, Map<string, Set<number>>>()
   for (const caller of symbols) {
     for (const call of caller.calls) {
@@ -235,29 +260,57 @@ function callersOf(symbols: readonly IRSymbol[]): Map<string, { from: string; li
       callee,
       [...byCaller]
         .sort(([a], [b]) => compareStrings(a, b))
-        .map(([from, at]) => ({ from, lines: [...at].sort((a, b) => a - b) })),
+        .map(([from, at]) => ({
+          from,
+          lines: [...at].sort((a, b) => a - b),
+          callers: lines.get(from)?.size ?? 0,
+        })),
     ]),
   )
 }
 
-/** The dependencies between Components, one edge for each ordered pair they join. */
+/**
+ * The dependencies between Components, one edge for each ordered pair they join: those the IR
+ * records between them, and the calls and effects their Symbols' calls carry across.
+ */
 function componentEdges(ir: IR, componentIndex: ReadonlyMap<string, number>): GraphEdge[] {
   const edges = new Map<
     string,
     { from: number; to: number; via: Set<string>; effects: Set<string> }
   >()
-  for (const dependency of ir.dependencies) {
-    const from = componentIndex.get(dependency.from)
-    const to = componentIndex.get(dependency.to)
-    if (from === undefined || to === undefined || from === to) continue
+  const edgeOf = (from: number, to: number) => {
     const key = `${from}>${to}`
     let edge = edges.get(key)
     if (edge === undefined) {
       edge = { from, to, via: new Set(), effects: new Set() }
       edges.set(key, edge)
     }
+    return edge
+  }
+  for (const dependency of ir.dependencies) {
+    const from = componentIndex.get(dependency.from)
+    const to = componentIndex.get(dependency.to)
+    if (from === undefined || to === undefined || from === to) continue
+    const edge = edgeOf(from, to)
     edge.via.add(dependency.via)
     if (dependency.effect !== null) edge.effects.add(dependency.effect)
+  }
+  const componentOf = new Map(
+    ir.symbols.map(({ id, component }) => [id, componentIndex.get(component ?? "")]),
+  )
+  for (const symbol of ir.symbols) {
+    const from = componentOf.get(symbol.id)
+    if (from === undefined) continue
+    for (const call of symbol.calls) {
+      const to = call.resolved === null ? undefined : componentOf.get(call.resolved)
+      if (to !== undefined && to !== from) edgeOf(from, to).via.add("call")
+    }
+    for (const effect of symbol.effects) {
+      for (const callee of effect.derivedFrom ?? []) {
+        const to = componentOf.get(callee)
+        if (to !== undefined && to !== from) edgeOf(from, to).effects.add(effect.id)
+      }
+    }
   }
   return [...edges.values()]
     .sort((a, b) => a.from - b.from || a.to - b.to)
@@ -278,18 +331,22 @@ interface ChangeOverlay {
 function changeOverlay(diff: DiffResult): ChangeOverlay {
   const projections = projectSymbolChanges(diff.symbols)
   const byHeadSymbol = new Map<string, GraphChange>()
-  const removed: GraphRemoved[] = []
+  const absent: GraphAbsent[] = []
   for (const [index, change] of diff.symbols.entries()) {
     const projection = projections[index]
     if (projection === undefined) continue
-    const graphChange = { status: change.status, ...projection }
+    const graphChange: GraphChange = {
+      status: change.status,
+      ...projection,
+      movedFrom: movedFromOf(change),
+    }
     const head = headSymbolOf(change)
     if (head !== null) {
       byHeadSymbol.set(head.id, graphChange)
       continue
     }
-    const { symbol } = absentSide(change)
-    removed.push({
+    const symbol = "symbol" in change ? change.symbol : change.before
+    absent.push({
       id: symbol.id,
       name: symbol.name,
       kind: symbol.kind,
@@ -314,12 +371,15 @@ function changeOverlay(diff: DiffResult): ChangeOverlay {
         unknown: summary.unknown ?? 0,
       },
       slices: diff.slices.map(({ id, members }) => ({ id, members })),
-      removed: removed.sort((a, b) => compareStrings(a.id, b.id)),
+      absent: absent.sort((a, b) => compareStrings(a.id, b.id)),
+      notCompared: diff.notCompared?.length ?? 0,
     },
   }
 }
 
-/** The base's side of a change the head holds no Symbol for. */
-function absentSide(change: SymbolChange): { readonly symbol: IRSymbol } {
-  return "symbol" in change ? change : { symbol: change.before }
+/** Where the base declared a Symbol the change moved. */
+function movedFromOf(change: SymbolChange): GraphChange["movedFrom"] {
+  if (change.status !== "moved" && change.status !== "moved+changed") return null
+  const { before } = change
+  return { file: before.source.file, line: before.source.startLine }
 }

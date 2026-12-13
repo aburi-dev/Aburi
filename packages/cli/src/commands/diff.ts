@@ -58,7 +58,7 @@ import {
   warnOnUncountedDuplicates,
   warnOnUncountedRenames,
 } from "./diff-warnings"
-import { removeGraphView, writeGraphView } from "./graph"
+import { claimGraphView, removeGraphView, writeGraphView } from "./graph"
 
 export function classifyDiffError(error: DiffError): CliError {
   switch (error.code) {
@@ -163,6 +163,8 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     options.outputDir === undefined ? config.output?.dir : undefined,
   )
   await createOutputDir("diff", outputDir, cwd)
+  // Refused before the report goes, so that a run that refuses removes nothing.
+  if (options.graph === true) await claimGraphView("diff", outputDir)
   await removeDiffReport("diff", outputDir)
   if (options.graph === true) await removeGraphView("diff", outputDir)
   const compared = await readSides(inputs, {
@@ -176,6 +178,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     parallelScans: options.parallelScans,
     concurrency: options.concurrency,
     cacheDirectory: options.cache === false ? null : extractionCacheDir(outputDir),
+    outputDir,
     baseConfig: options.baseConfig,
   })
   options.progress?.({ kind: "comparing" })
@@ -224,7 +227,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   )
   const graphPath =
     options.graph === true
-      ? await writeGraphView("diff", outputDir, { ir: compared.headIR, diff })
+      ? await writeGraphView("diff", outputDir, { ir: compared.headIR, diff }, warn)
       : null
   const scope =
     options.failOnScope === undefined

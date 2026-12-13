@@ -114,7 +114,6 @@ export function workspaceIR(): IR {
     symbols: [controller, service, insert, helper, seed],
     dependencies: [
       dependency({ from: "api", to: "db", via: "import" }),
-      dependency({ from: "api", to: "db", via: "call", effect: "db.write" }),
       dependency({ from: "db", to: "db", via: "import" }),
       dependency({ from: SEED, to: "db", via: "call" }),
     ],
@@ -164,11 +163,25 @@ export function workspaceDiff(head: IR): DiffResult {
   })
 }
 
+/** `count` Symbols in `file`, held by `component`. */
+export function symbolsIn(file: string, count: number, component: string | null): IRSymbol[] {
+  return Array.from({ length: count }, (_, at) =>
+    makeSymbol({ id: `ts:${file}#f${at}`, name: `f${at}`, component }),
+  )
+}
+
+/** The run every view the tests project names. */
+export const RUN = "a-run"
+
 export function filesOf(input: {
   readonly ir: IR
   readonly diff: DiffResult | null
 }): Map<string, string> {
-  return new Map([...projectGraph(input)].map(({ path, contents }: GraphFile) => [path, contents]))
+  return new Map(
+    [...projectGraph({ ...input, writtenAt: null, run: RUN })].map(
+      ({ path, contents }: GraphFile) => [path, contents],
+    ),
+  )
 }
 
 export function documentAt(files: ReadonlyMap<string, string>, path: string): GraphDocument {

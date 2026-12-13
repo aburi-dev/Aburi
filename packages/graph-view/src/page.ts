@@ -1,4 +1,4 @@
-import { GRAPH_VIEWER_SCRIPT, GRAPH_WORKSPACE_DATA } from "./paths"
+import { GRAPH_VIEWER_SCRIPT } from "./paths"
 
 const ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;",
@@ -8,13 +8,21 @@ const ESCAPES: Readonly<Record<string, string>> = {
   "'": "&#39;",
 }
 
+/** What marks a page as one Aburi wrote, so that a run replaces no directory it did not write. */
+const GENERATOR = '<meta name="generator" content="aburi">'
+
+/** Whether `html`, the opening of a view's page, is a page Aburi wrote. */
+export function isGraphPage(html: string): boolean {
+  return html.includes(GENERATOR)
+}
+
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (character) => ESCAPES[character] ?? character)
 }
 
 /**
- * The page the view opens on. It holds no data: the viewer's script loads the workspace's document
- * after it, and every other document when a view needs it.
+ * The page the view opens on. It holds no data: the viewer's script loads the workspace's document,
+ * and every other document when a view needs it.
  */
 export function pageOf(title: string): string {
   return `<!doctype html>
@@ -22,7 +30,7 @@ export function pageOf(title: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="aburi">
+${GENERATOR}
 <title>${escapeHtml(title)} · Aburi graph</title>
 <style>${STYLE}</style>
 </head>
@@ -39,8 +47,7 @@ export function pageOf(title: string): string {
 <main id="view"><p class="note">Loading…</p></main>
 <footer id="footer"></footer>
 <noscript>The graph view needs JavaScript.</noscript>
-<script src="${GRAPH_VIEWER_SCRIPT}"></script>
-<script src="${GRAPH_WORKSPACE_DATA}"></script>
+<script src="${GRAPH_VIEWER_SCRIPT}" onerror="document.getElementById('view').textContent = '${GRAPH_VIEWER_SCRIPT} could not be loaded.'"></script>
 </body>
 </html>
 `

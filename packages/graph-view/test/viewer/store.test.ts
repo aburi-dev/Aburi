@@ -8,8 +8,10 @@ import {
 import { GraphStore } from "../../src/viewer/store"
 import { CONTROLLER, documentAt, filesOf, INSERT, SEED, workspaceIR } from "../fixture"
 
+type Outcome = "runs" | "fails" | "runs empty" | "was written again"
+
 /** A store over the fixture's view, whose data files run as `run` lets them, recording each load. */
-function storeOver(run: (path: string) => "runs" | "fails" | "runs empty" = () => "runs") {
+function storeOver(run: (path: string) => Outcome = () => "runs") {
   const files = filesOf({ ir: workspaceIR(), diff: null })
   const workspace = documentAt(files, GRAPH_WORKSPACE_DATA) as GraphWorkspace
   const loads: string[] = []
@@ -18,7 +20,8 @@ function storeOver(run: (path: string) => "runs" | "fails" | "runs empty" = () =
     queueMicrotask(() => {
       const outcome = run(path)
       const document = documentAt(files, path)
-      if (outcome === "runs" && document.kind !== "workspace") store.receive(document)
+      if (document.kind !== "workspace" && (outcome === "runs" || outcome === "was written again"))
+        store.receive(outcome === "runs" ? document : { ...document, run: "a later run" })
       settled()
     })
   })
@@ -67,6 +70,23 @@ describe("GraphStore", () => {
       await expect(store.chunk(1)).rejects.toThrow(`${graphChunkPath(1)} could not be loaded.`)
       await expect(store.chunk(1)).resolves.toMatchObject({ index: 1 })
       expect(loads).toEqual([graphChunkPath(1), graphChunkPath(1)])
+    },
+  )
+
+  it.each([
+    ["a chunk", (store: GraphStore) => store.chunk(1), graphChunkPath(1)],
+    ["the id index", (store: GraphStore) => store.index(), GRAPH_INDEX_DATA],
+  ])(
+    "refuses %s a later run wrote over the view this page opened, and loads it again when asked again",
+    async (_, ask, path) => {
+      let attempts = 0
+      const { store, loads } = storeOver(() => (attempts++ === 0 ? "was written again" : "runs"))
+
+      await expect(ask(store)).rejects.toThrow(
+        "The view was written again since this page opened it: reload the page.",
+      )
+      await expect(ask(store)).resolves.toMatchObject({ run: store.workspace.run })
+      expect(loads).toEqual([path, path])
     },
   )
 

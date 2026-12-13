@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises"
 import { GRAPH_VIEWER_SCRIPT } from "./paths"
 
 export type {
+  GraphAbsent,
   GraphCall,
   GraphCaller,
   GraphChange,
@@ -14,12 +15,13 @@ export type {
   GraphEdge,
   GraphEffect,
   GraphIndex,
-  GraphRemoved,
+  GraphPlace,
   GraphSlice,
   GraphSymbol,
   GraphWorkspace,
 } from "./model"
 export { GRAPH_GLOBAL } from "./model"
+export { isGraphPage } from "./page"
 export {
   GRAPH_INDEX_DATA,
   GRAPH_INDEX_HTML,

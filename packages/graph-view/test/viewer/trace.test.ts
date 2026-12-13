@@ -65,7 +65,7 @@ describe("traceEffect", () => {
     const trace = await traceEffect(symbol("a", { via: ["gone"] }), WRITE, loaderOf())
 
     expect(trace.via).toEqual([
-      { id: "gone", symbol: null, effect: null, via: [], repeated: false },
+      { id: "gone", symbol: null, effect: null, via: [], repeated: false, cut: false },
     ])
   })
 
@@ -93,6 +93,6 @@ describe("traceEffect", () => {
     }
 
     expect(depth).toBe(TRACE_LIMIT)
-    expect(deepest.repeated).toBe(true)
+    expect(deepest).toMatchObject({ id: `s${TRACE_LIMIT}`, cut: true, repeated: false })
   })
 })

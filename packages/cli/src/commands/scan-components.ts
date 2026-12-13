@@ -72,6 +72,7 @@ export async function resolveComponents(
   config: Partial<Config>,
   workspaceRoot: string,
   languages: readonly LanguagePlugin[],
+  passOver: readonly string[],
 ): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi" | "languageFallbacks">> {
   const declared = declaredComponents(config)
   try {
@@ -87,7 +88,7 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ignore: [...(config.ignore ?? []), ...languageFileDropPatterns(languages)],
+      ignore: [...(config.ignore ?? []), ...passOver, ...languageFileDropPatterns(languages)],
       respectGitignore: config.respectGitignore,
     })
   } catch (error) {

@@ -4,17 +4,31 @@
  * opened from disk may load a script beside it but may not fetch one.
  */
 
+import type { SymbolChangeStatus } from "@aburi/types"
+
 /** The global through which a data file hands its document to the viewer. */
 export const GRAPH_GLOBAL = "aburiGraph"
 
-export interface GraphWorkspace {
+/** What every document of a view carries. */
+interface GraphDocumentBase {
+  /**
+   * Names the run that wrote the view, the same in each of its documents: a page left open while
+   * a later run replaced the view tells the later run's documents from its own.
+   */
+  readonly run: string
+}
+
+export interface GraphWorkspace extends GraphDocumentBase {
   readonly kind: "workspace"
   /** What the view is of: `aburi scan`, or the two revisions of an `aburi diff`. */
   readonly title: string
   /** The tool and version that wrote the IR, as `aburi 0.10.0`. */
   readonly generator: string
-  readonly generatedAt: string | null
+  /** When the view was written, as an ISO 8601 time; null where its writer names none. */
+  readonly writtenAt: string | null
   readonly languages: readonly string[]
+  /** How many files the scan gave up on, which hold no Symbol of the view. */
+  readonly skippedFiles: number
   /** Every file a Symbol is declared in, sorted; a Symbol names its file by its index here. */
   readonly files: readonly string[]
   /** The chunk holding each file's Symbols, by the file's index. */
@@ -28,13 +42,14 @@ export interface GraphWorkspace {
   readonly changes: GraphChanges | null
 }
 
-/** How many Symbols a set holds, the chunks holding them, and the effects they reach. */
+/** How many Symbols a set holds, the chunks holding them, and the effects they perform themselves. */
 export interface GraphComponentSymbols {
+  /** Every Symbol of the set, dropped ones included: as many as its view lists. */
   readonly symbols: number
   readonly chunks: readonly number[]
-  /** Each effect id the Symbols perform themselves, with how many do, most first. */
+  /** Each effect id the Symbols that are not dropped perform themselves, with how many do, most first. */
   readonly effects: readonly (readonly [effectId: string, count: number])[]
-  /** How many of the Symbols changed since the base; 0 without a comparison. */
+  /** How many of `symbols` changed since the base; 0 without a comparison. */
   readonly changed: number
 }
 
@@ -50,9 +65,15 @@ export interface GraphEdge {
   /** Index of the Component that depends on `to`. */
   readonly from: number
   readonly to: number
-  /** How the dependencies between the two run (`import`, `call`, `http`, …), sorted. */
+  /**
+   * How the dependencies between the two run, sorted: each kind the IR records between them
+   * (`import`, …), and `call` where a Symbol of one calls a Symbol of the other.
+   */
   readonly via: readonly string[]
-  /** The effects the dependencies carry, sorted. */
+  /**
+   * The effects the dependencies carry, sorted: each the IR records on one, and each a Symbol of
+   * `from` reaches through a callee of `to`.
+   */
   readonly effects: readonly string[]
 }
 
@@ -62,8 +83,13 @@ export interface GraphChanges {
   readonly head: string
   readonly counts: GraphChangeCounts
   readonly slices: readonly GraphSlice[]
-  /** The Symbols the base held and the head does not, which no chunk holds. */
-  readonly removed: readonly GraphRemoved[]
+  /**
+   * The Symbols the base holds and the head holds none of, which no chunk holds: those it removed,
+   * and those `unknown` because the head's scan did not read their file.
+   */
+  readonly absent: readonly GraphAbsent[]
+  /** How many files one side's scan did not read, whose Symbols the diff compared none of. */
+  readonly notCompared: number
 }
 
 export interface GraphChangeCounts {
@@ -82,7 +108,7 @@ export interface GraphSlice {
   readonly members: readonly string[]
 }
 
-export interface GraphRemoved {
+export interface GraphAbsent {
   readonly id: string
   readonly name: string
   readonly kind: string
@@ -94,13 +120,20 @@ export interface GraphRemoved {
 
 /** What a diff says of one Symbol, as the report's entry for it says it. */
 export interface GraphChange {
-  readonly status: string
+  readonly status: SymbolChangeStatus
   readonly summary: string
   /** The entry's `diff` block, a line each; empty when the report gives it none. */
   readonly lines: readonly string[]
+  /** Where the base declared a Symbol that moved; null for any other change. */
+  readonly movedFrom: GraphPlace | null
 }
 
-export interface GraphChunk {
+export interface GraphPlace {
+  readonly file: string
+  readonly line: number
+}
+
+export interface GraphChunk extends GraphDocumentBase {
   readonly kind: "chunk"
   readonly index: number
   readonly symbols: readonly GraphSymbol[]
@@ -147,15 +180,19 @@ export interface GraphCall {
   readonly to: string | null
   readonly target: string
   readonly line: number
+  /** How many calls `to` makes in turn, which opening it shows without loading its chunk first. */
+  readonly calls: number
 }
 
 export interface GraphCaller {
   readonly from: string
   readonly lines: readonly number[]
+  /** How many Symbols call `from` in turn, which opening it shows without loading its chunk first. */
+  readonly callers: number
 }
 
 /** Every Symbol id, for the search box, loaded the first time it is used. */
-export interface GraphIndex {
+export interface GraphIndex extends GraphDocumentBase {
   readonly kind: "index"
   readonly ids: readonly string[]
 }

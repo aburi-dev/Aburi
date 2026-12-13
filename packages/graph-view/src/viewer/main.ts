@@ -14,5 +14,7 @@ const loadScript: LoadScript = (path, settled) => {
   document.head.append(script)
 }
 
+const viewer = createViewer(document, loadScript)
 // The data files call it by name; defined once, so a later script cannot replace it.
-Object.defineProperty(window, GRAPH_GLOBAL, { value: createViewer(document, loadScript) })
+Object.defineProperty(window, GRAPH_GLOBAL, { value: viewer.receive })
+viewer.open()

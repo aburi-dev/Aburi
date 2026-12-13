@@ -6,21 +6,19 @@ import type { IR } from "@aburi/types"
 import { type FSWatcher, watch } from "chokidar"
 import { CodeChangedError } from "../code-identity"
 import { CliError, errorMessage } from "../errors"
+import { canonicalPath, relativeTo, within } from "../fs-probe"
 import { readGeneratorInfo } from "../generator-info"
 import { createLogger, writeToStderr } from "../logger"
 import { requireWorkerCount } from "../parser-concurrency"
 import type { WarnFn } from "../warn"
 import {
   ChangeBatches,
-  canonicalPath,
   DEFAULT_CHANGE_DELAY_MS,
   isWritten,
   readShape,
-  relativeTo,
   relevantChanges,
   sameShape,
   type WorkspaceShape,
-  within,
 } from "../workspace-changes"
 import { resolveWorkspaceRoot } from "../workspace-root"
 import {

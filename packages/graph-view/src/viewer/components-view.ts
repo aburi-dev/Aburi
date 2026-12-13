@@ -52,6 +52,9 @@ export function componentsView(workspace: GraphWorkspace): HTMLElement {
       { class: "meta" },
       `${count(workspace.components.length, "Component")} · ${count(total, "Symbol")} in ${count(workspace.files.length, "file")}`,
       workspace.languages.length > 0 ? ` · ${workspace.languages.join(", ")}` : "",
+      workspace.skippedFiles > 0
+        ? ` · ${count(workspace.skippedFiles, "file")} the scan gave up on, workspace.md names ${workspace.skippedFiles === 1 ? "it" : "them"}`
+        : "",
     ),
   )
   if (workspace.components.length === 0) {
@@ -182,7 +185,7 @@ function componentGraph(workspace: GraphWorkspace): HTMLElement {
     const node = s(
       "a",
       {
-        href: routeHash({ view: "component", index }),
+        href: routeHash({ view: "component", id: component.id }),
         class: component.changed > 0 ? "node changed" : "node",
         "data-index": String(index),
       },

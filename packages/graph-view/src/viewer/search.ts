@@ -7,7 +7,7 @@ export function qualifiedNameOf(id: string): string {
   return hash === -1 ? id : id.slice(hash + 1)
 }
 
-/** The last segment of a qualified name: `place` of `Orders.place` and of `Orders::create`. */
+/** The last segment of a qualified name: `place` of `Orders.place`, `create` of `Orders::create`. */
 function lastSegment(qualified: string): string {
   const segments = qualified.split(/\.|::/)
   return segments[segments.length - 1] ?? qualified

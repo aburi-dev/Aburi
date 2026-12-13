@@ -38,6 +38,8 @@ function pending<T>(): Pending<T> {
 
 const SYMBOL_ID_FILE = /^[a-z][a-z0-9]*:([^#]+)#/
 
+const STALE = "The view was written again since this page opened it: reload the page."
+
 /** The documents of one view, each loaded the first time it is asked for. */
 export class GraphStore {
   readonly #chunks = new Map<number, Pending<GraphChunk>>()
@@ -52,8 +54,22 @@ export class GraphStore {
     this.#fileIndex = new Map(workspace.files.map((file, index) => [file, index]))
   }
 
-  /** Takes a document a data file handed over. */
+  /**
+   * Takes a document a data file handed over. One a later run wrote, while this page held the view
+   * an earlier one wrote, is refused: its files would be read against the earlier run's.
+   */
   receive(document: GraphChunk | GraphIndex): void {
+    if (document.run !== this.workspace.run) {
+      const stale = new Error(STALE)
+      if (document.kind === "index") {
+        this.#indexPending().reject(stale)
+        this.#index = null
+      } else {
+        this.#chunkPending(document.index).reject(stale)
+        this.#chunks.delete(document.index)
+      }
+      return
+    }
     if (document.kind === "index") {
       this.#indexPending().resolve(document)
       return

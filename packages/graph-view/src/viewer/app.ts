@@ -1,22 +1,30 @@
 import type { GraphDocument, GraphWorkspace } from "../model"
+import { GRAPH_WORKSPACE_DATA } from "../paths"
 import { changesView } from "./changes-view"
 import { componentView } from "./component-view"
 import { componentsView } from "./components-view"
 import { h, link } from "./dom"
-import { count } from "./parts"
+import { failure } from "./parts"
 import { parseRoute, type Route, routeHash } from "./route"
 import { qualifiedNameOf } from "./search"
 import { attachSearch } from "./search-box"
 import { GraphStore, type LoadScript } from "./store"
 import { symbolView } from "./symbol-view"
 
+export interface GraphViewer {
+  /** Takes a document a data file hands over: the workspace's starts the view. */
+  readonly receive: (document: GraphDocument) => void
+  /** Loads the workspace's document, and says so in place of the view when it does not load. */
+  readonly open: () => void
+}
+
 /**
- * The viewer of `page`: takes each document a data file hands over, starts once the workspace's
- * arrives, and from then on shows the view the address's fragment names.
+ * The viewer of `page`: starts once the workspace's document arrives, and from then on shows the
+ * view the address's fragment names.
  */
-export function createViewer(page: Document, load: LoadScript): (document: GraphDocument) => void {
+export function createViewer(page: Document, load: LoadScript): GraphViewer {
   let store: GraphStore | null = null
-  return (document) => {
+  const receive = (document: GraphDocument): void => {
     if (document.kind !== "workspace") {
       store?.receive(document)
       return
@@ -25,6 +33,15 @@ export function createViewer(page: Document, load: LoadScript): (document: Graph
     store = new GraphStore(document, load)
     start(page, store)
   }
+  const open = (): void => {
+    load(GRAPH_WORKSPACE_DATA, () => {
+      if (store !== null) return
+      page
+        .getElementById("view")
+        ?.replaceChildren(failure(new Error(`${GRAPH_WORKSPACE_DATA} could not be loaded.`)))
+    })
+  }
+  return { receive, open }
 }
 
 function start(page: Document, store: GraphStore): void {
@@ -77,11 +94,10 @@ function viewOf(store: GraphStore, route: Route): [title: string, content: HTMLE
   switch (route.view) {
     case "components":
       return ["Components", componentsView(workspace)]
-    case "component":
-      return [
-        workspace.components[route.index]?.name ?? "Not found",
-        componentView(store, route.index),
-      ]
+    case "component": {
+      const index = workspace.components.findIndex(({ id }) => id === route.id)
+      return [workspace.components[index]?.name ?? "Not found", componentView(store, index)]
+    }
     case "unassigned":
       return ["No Component", componentView(store, null)]
     case "symbol":
@@ -92,10 +108,6 @@ function viewOf(store: GraphStore, route: Route): [title: string, content: HTMLE
 }
 
 function footerOf(workspace: GraphWorkspace): HTMLElement {
-  const generated = workspace.generatedAt === null ? "" : ` on ${workspace.generatedAt}`
-  return h(
-    "span",
-    null,
-    `${count(workspace.files.length, "file")} · written by ${workspace.generator}${generated}`,
-  )
+  const written = workspace.writtenAt === null ? "" : ` at ${workspace.writtenAt}`
+  return h("span", null, `Written by ${workspace.generator}${written}`)
 }

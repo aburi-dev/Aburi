@@ -11,9 +11,11 @@ export interface TraceStep {
   readonly via: readonly TraceStep[]
   /** The step was taken earlier in the trace, and is not followed again. */
   readonly repeated: boolean
+  /** The trace had followed `TRACE_LIMIT` Symbols already, and follows this one no further. */
+  readonly cut: boolean
 }
 
-/** The most Symbols one trace follows; the rest are left as repeated steps. */
+/** The most Symbols one trace follows; a step past them is cut. */
 export const TRACE_LIMIT = 200
 
 /**
@@ -31,13 +33,14 @@ export async function traceEffect(
     symbol?.effects.find(({ id, target }) => id === effect.id && target === effect.target) ?? null
   const step = async (id: string, symbol: GraphSymbol | null): Promise<TraceStep> => {
     const entry = entryOf(symbol)
-    if (followed.has(id) || followed.size >= TRACE_LIMIT) {
-      return { id, symbol, effect: entry, via: [], repeated: true }
+    if (followed.has(id)) return { id, symbol, effect: entry, via: [], repeated: true, cut: false }
+    if (followed.size >= TRACE_LIMIT) {
+      return { id, symbol, effect: entry, via: [], repeated: false, cut: true }
     }
     followed.add(id)
     const via: TraceStep[] = []
     for (const callee of entry?.via ?? []) via.push(await step(callee, await load(callee)))
-    return { id, symbol, effect: entry, via, repeated: false }
+    return { id, symbol, effect: entry, via, repeated: false, cut: false }
   }
   return step(start.id, start)
 }

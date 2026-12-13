@@ -4,7 +4,7 @@ import { parseRoute, type Route, routeHash } from "../../src/viewer/route"
 describe("routes", () => {
   it.each<Route>([
     { view: "components" },
-    { view: "component", index: 3 },
+    { view: "component", id: "@scope/web app/1" },
     { view: "unassigned" },
     { view: "symbol", id: "ts:src/a b.ts#Orders.place/#x" },
     { view: "changes" },
@@ -15,8 +15,7 @@ describe("routes", () => {
 
   it.each([
     ["", "an empty fragment"],
-    ["#/component/01", "a Component number with a leading zero"],
-    ["#/component/x", "a Component number that is no number"],
+    ["#/component/", "a Component with no id"],
     ["#/symbol/", "a Symbol with no id"],
     ["#/symbol/%E0%A4%A", "an id that does not decode"],
     ["#/unassigned/1", "a view that takes no argument, given one"],

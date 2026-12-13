@@ -46,7 +46,7 @@
   "devDependencies": {
     "@aburi/test-support": "workspace:*",
     "@types/node": "catalog:",
-    "happy-dom": "^21.0.4",
+    "happy-dom": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

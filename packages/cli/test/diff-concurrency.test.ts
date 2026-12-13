@@ -4,7 +4,15 @@ import { resolve } from "node:path"
 import { makeLanguageId } from "@aburi/core"
 import { git, makeSymbol, useScratchWorkspace } from "@aburi/test-support"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { CliError, DIFF_JSON_FILENAME, DIFF_MD_FILENAME, EXIT, runCli, runDiff } from "../src"
+import {
+  CliError,
+  DIFF_JSON_FILENAME,
+  DIFF_MD_FILENAME,
+  EXIT,
+  resolveOutputDir,
+  runCli,
+  runDiff,
+} from "../src"
 import { scanRevisions } from "../src/commands/diff-revisions"
 import { pinConfig } from "../src/config-load"
 import { errorMessage } from "../src/errors"
@@ -239,6 +247,7 @@ describe("aburi diff — its two scans at once", () => {
         parallelScans: true,
         concurrency: 1,
         cacheDirectory: null,
+        outputDir: resolveOutputDir(repository, undefined),
         baseConfig: undefined,
         scansOffThread: true,
       },
