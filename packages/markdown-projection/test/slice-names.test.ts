@@ -1,25 +1,19 @@
 import {
-  changed,
+  callDependency,
   decorator,
-  dependency,
+  logicChange,
   makeDiff,
   sectionOf,
   sliceOf,
   symbolAt,
   withCallsTo,
 } from "@aburi/test-support"
-import type { Dependency, Symbol as IRSymbol, SymbolChange } from "@aburi/types"
+import type { Dependency, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { type CallGraph, projectDiff } from "../src"
 
 const helper = symbolAt("src/money.ts", "roundCents", 1)
 const repo = symbolAt("src/repo.ts", "Repo.save", 1)
-
-const logicChange = (symbol: IRSymbol): SymbolChange => changed(symbol, { logicChanged: true })
-
-function calls(from: IRSymbol, to: IRSymbol): Dependency {
-  return dependency({ from: from.id, to: to.id, via: "call" })
-}
 
 /** The headings of the Slices whose members are each list of `slices`, every member changed. */
 function headings(slices: readonly (readonly IRSymbol[])[], head?: CallGraph): string[] {
@@ -69,14 +63,33 @@ function nestMethod(
   })
 }
 
-function expressRoute(file: string, name: string, routes: readonly string[], path?: string) {
+function expressRoute(
+  file: string,
+  name: string,
+  routes: readonly string[],
+  path?: string,
+  chained = false,
+) {
   return symbolAt(file, name, 3, {
     kind: "call",
     extKind: "framework:express:route",
     derivedBy: [
       `call-statement:${routes[0]}`,
+      ...(chained ? ["chained-call"] : []),
       ...(path === undefined ? [] : [`path-literal:${path}`]),
       ...routes.map((route) => `framework:express:route:${route}`),
+    ],
+  })
+}
+
+function nextFile(file: string, name: string, role: string, verbs: readonly string[] = []) {
+  return symbolAt(file, name, 1, {
+    extKind: `framework:next:${role}`,
+    derivedBy: [
+      role === "page" ? "export-default" : "export-keyword",
+      ...(verbs.length === 0
+        ? [`framework:next:${role}`]
+        : verbs.map((verb) => `framework:next:route:${verb}`)),
     ],
   })
 }
@@ -119,6 +132,29 @@ describe("projectDiff — a Slice named after its entry points", () => {
       "`@OnEvent invoice.paid`",
     ],
     [
+      "a NestJS route whose path is a template",
+      nestMethod("src/refund.controller.ts", "Ctl.refund", "route", [
+        { name: "Post", arguments: ["`:id/refund`"] },
+      ]),
+      "`POST /invoices/:id/refund`",
+      graph([refundCtl]),
+    ],
+    [
+      "a NestJS event stream",
+      nestMethod("src/refund.controller.ts", "Ctl.events", "route", [
+        { name: "Sse", arguments: ['"events"'] },
+      ]),
+      "`GET /invoices/events`",
+      graph([refundCtl]),
+    ],
+    [
+      "a NestJS event handler naming no event",
+      nestMethod("src/billing.ts", "Billing.onAny", "trigger", [
+        { name: "OnEvent", arguments: [] },
+      ]),
+      "`@OnEvent Billing.onAny`",
+    ],
+    [
       "a NestJS schedule",
       nestMethod("src/jobs.ts", "Jobs.sendReminders", "trigger", [
         { name: "Cron", arguments: ['"0 9 * * *"'] },
@@ -127,26 +163,22 @@ describe("projectDiff — a Slice named after its entry points", () => {
     ],
     [
       "a Next.js route handler",
-      symbolAt("app/api/invoices/[id]/route.ts", "POST", 1, {
-        extKind: "framework:next:route",
-        derivedBy: ["export-keyword", "framework:next:route:POST"],
-      }),
+      nextFile("app/api/invoices/[id]/route.ts", "POST", "route", ["POST"]),
       "`POST /api/invoices/[id]`",
     ],
     [
+      "a Next.js route handler exported under several verbs",
+      nextFile("app/api/invoices/[id]/route.ts", "handler", "route", ["GET", "POST"]),
+      "`GET, POST /api/invoices/[id]`",
+    ],
+    [
       "a Next.js page under a route group and a slot",
-      symbolAt("src/app/(shop)/@modal/invoices/[id]/page.tsx", "Page", 1, {
-        extKind: "framework:next:page",
-        derivedBy: ["export-default", "framework:next:page"],
-      }),
+      nextFile("src/app/(shop)/@modal/invoices/[id]/page.tsx", "Page", "page"),
       "`page /invoices/[id]`",
     ],
     [
       "a Next.js server action",
-      symbolAt("src/actions.ts", "createInvoice", 1, {
-        extKind: "framework:next:server-action",
-        derivedBy: ["export-keyword", "framework:next:server-action"],
-      }),
+      nextFile("src/actions.ts", "createInvoice", "server-action"),
       "`server action createInvoice`",
     ],
     [
@@ -193,7 +225,15 @@ describe("projectDiff — a Slice named after its entry points", () => {
     ],
     [
       "an Express chain registering two methods",
-      expressRoute("src/server.ts", "app__post__$a__d0", ["app.post", "app.get"], "/a"),
+      expressRoute("src/server.ts", "app__post__$a__d0", ["app.post", "app.get"], "/a", true),
+    ],
+    [
+      "an Express chain registering one method, as under two paths",
+      expressRoute("src/server.ts", "app__get__$a__d0", ["app.get"], "/a", true),
+    ],
+    [
+      "an Express route whose path is no literal",
+      expressRoute("src/server.ts", "app__get__ROUTES_x__d0", ["app.get"]),
     ],
     [
       "a NestJS method guarded but not routed",
@@ -201,12 +241,14 @@ describe("projectDiff — a Slice named after its entry points", () => {
         { name: "UseGuards", arguments: ["AuthGuard"] },
       ]),
     ],
+    ["a Next.js page under two app directories", nextFile("app/app/page.tsx", "Page", "page")],
     [
-      "a Next.js page under two app directories",
-      symbolAt("app/app/page.tsx", "Page", 1, {
-        extKind: "framework:next:page",
-        derivedBy: ["export-default", "framework:next:page"],
-      }),
+      "a Next.js page intercepting a route a level up",
+      nextFile("app/feed/(..)photo/[id]/page.tsx", "Page", "page"),
+    ],
+    [
+      "a Next.js page intercepting a route from the root",
+      nextFile("app/feed/@modal/(...)photo/[id]/page.tsx", "Page", "page"),
     ],
   ])("leaves %s unnamed", (_, entry) => {
     expect(headingOf(entry)).toBe(`### From \`${entry.name}\` (2 symbols)`)
@@ -218,6 +260,27 @@ describe("projectDiff — a Slice named after its entry points", () => {
       "whose path is not a literal",
       nestMethod("src/refund.controller.ts", "Ctl.refund", "route", [
         { name: "Post", arguments: ["ROUTES.refund"] },
+      ]),
+      graph([refundCtl]),
+    ],
+    [
+      "whose path is two templates joined",
+      nestMethod("src/refund.controller.ts", "Ctl.refund", "route", [
+        { name: "Post", arguments: ["`:id/` + SEG + `/refund`"] },
+      ]),
+      graph([refundCtl]),
+    ],
+    [
+      "whose template substitutes a value",
+      nestMethod("src/refund.controller.ts", "Ctl.refund", "route", [
+        { name: "Post", arguments: [`\`\${ID}/refund\``] },
+      ]),
+      graph([refundCtl]),
+    ],
+    [
+      "whose template holds an escape",
+      nestMethod("src/refund.controller.ts", "Ctl.refund", "route", [
+        { name: "Post", arguments: ["`:id\\/refund`"] },
       ]),
       graph([refundCtl]),
     ],
@@ -256,6 +319,26 @@ describe("projectDiff — a Slice named after its entry points", () => {
     expect(headings([[...routes, helper]])).toEqual([`### ${name} (${routes.length + 1} symbols)`])
   })
 
+  it("tells apart Slices that hold one label by where their trees open", () => {
+    const health = (file: string) =>
+      withCallsTo(expressRoute(file, "app__get__$health__d0", ["app.get"], "/health"), [helper, 2])
+    const other = symbolAt("src/clock.ts", "now", 1)
+    const orders = health("src/orders.ts")
+    const users = withCallsTo(
+      expressRoute("src/users.ts", "app__get__$health__d0", ["app.get"], "/health"),
+      [other, 2],
+    )
+    expect(
+      headings([
+        [orders, helper],
+        [users, other],
+      ]),
+    ).toEqual([
+      "### `GET /health` via `orders.ts app__get__$health__d0` (2 symbols)",
+      "### `GET /health` via `users.ts app__get__$health__d0` (2 symbols)",
+    ])
+  })
+
   it("names a Slice holding a route and a schedule by the first and a count", () => {
     const cron = withCallsTo(
       nestMethod("src/a.ts", "Jobs.sweep", "trigger", [
@@ -281,11 +364,11 @@ describe("projectDiff — a Slice named after its entry points", () => {
     const head = graph(
       [svc, svcB, repo, inner, outer, other],
       [
-        calls(outer, inner),
-        calls(inner, svc),
-        calls(other, svcB),
-        calls(svc, repo),
-        calls(svcB, repo),
+        callDependency(outer, inner),
+        callDependency(inner, svc),
+        callDependency(other, svcB),
+        callDependency(svc, repo),
+        callDependency(svcB, repo),
       ],
     )
     const flow = [withCallsTo(svc, [repo, 2]), repo]
@@ -310,6 +393,53 @@ describe("projectDiff — a Slice named after its entry points", () => {
 
     it("keeps the members' names without the graph", () => {
       expect(headings([flow])).toEqual(["### From `Svc.refund` (2 symbols)"])
+    })
+
+    it("keeps the members' names when nothing above them in the graph has a label", () => {
+      const caller = symbolAt("src/cli.ts", "main", 1)
+      const plain = graph(
+        [caller, svc, repo],
+        [callDependency(caller, svc), callDependency(svc, repo)],
+      )
+      expect(headings([flow], plain)).toEqual(["### From `Svc.refund` (2 symbols)"])
+    })
+
+    it("keeps the members' names when the walk above them stops at its limit", () => {
+      const chain = Array.from({ length: 10_005 }, (_, n) =>
+        symbolAt(`src/chain/${n}.ts`, `link${n}`, 1, { visibility: "internal" }),
+      )
+      const long = graph(
+        [svc, repo, inner, ...chain],
+        [
+          callDependency(inner, svc),
+          callDependency(svc, repo),
+          ...chain.map((link, n) =>
+            callDependency(link, n === 0 ? svc : (chain[n - 1] as IRSymbol)),
+          ),
+        ],
+      )
+      expect(headings([flow], long)).toEqual(["### From `Svc.refund` (2 symbols)"])
+    })
+
+    it("tells apart Slices reached from one entry point by where their trees open", () => {
+      const a = symbolAt("src/a.ts", "a", 1)
+      const b = symbolAt("src/b.ts", "b", 1)
+      const both = graph(
+        [inner, a, b, helper, repo],
+        [callDependency(inner, a), callDependency(inner, b)],
+      )
+      expect(
+        headings(
+          [
+            [withCallsTo(a, [helper, 2]), helper],
+            [withCallsTo(b, [repo, 2]), repo],
+          ],
+          both,
+        ),
+      ).toEqual([
+        "### Reached from `POST /invoices/:id/refund` via `a` (2 symbols)",
+        "### Reached from `POST /invoices/:id/refund` via `b` (2 symbols)",
+      ])
     })
   })
 })

@@ -36,6 +36,8 @@ const NESTJS_HTTP_METHODS: ReadonlyMap<string, string> = new Map([
   ["Head", "HEAD"],
   ["Search", "SEARCH"],
   ["All", "ALL"],
+  // NestJS serves an event stream over GET.
+  ["Sse", "GET"],
 ])
 
 /** NestJS decorators whose first argument names the event or message the method handles. */
@@ -58,8 +60,11 @@ const NEXT_FILE_ROLES: ReadonlyMap<string, string> = new Map([
 ])
 
 const EXPRESS_ROUTE = "framework:express:route:"
+const CHAINED_CALL = "chained-call"
 const PATH_LITERAL = "path-literal:"
 const NEXT_ROUTE = "framework:next:route:"
+/** `(.)`, `(..)` and `(...)`, the App Router's markers of a route intercepted from elsewhere. */
+const INTERCEPTING = /^\(\.{1,3}\)/
 const TRPC_PROCEDURE = "framework:trpc:procedure:"
 
 export function sliceNamer(
@@ -76,6 +81,8 @@ export function sliceNamer(
     for (const start of starts) {
       const { reach } = impactOf(start)
       if (reach.kind !== "walked") continue
+      // Part of the entry points would be named as if they were all.
+      if (reach.stopped) return null
       for (const { symbol } of reach.entryPoints) above.set(symbol.id, symbol)
     }
     const reached = subjectOf(
@@ -223,7 +230,8 @@ function firstArgumentValue(decorator: Decorator): string | null {
 function stringLiteralValue(text: string): string | null {
   if (text.length >= 2 && text.startsWith("`") && text.endsWith("`")) {
     const body = text.slice(1, -1)
-    return body.includes("${") || body.includes("\\") ? null : body
+    // A backtick inside is where one template ends and another begins: `a/` + SEG + `/b`.
+    return body.includes("`") || body.includes("${") || body.includes("\\") ? null : body
   }
   if (text.length < 2 || !text.startsWith('"') || !text.endsWith('"')) return null
   try {
@@ -234,8 +242,10 @@ function stringLiteralValue(text: string): string | null {
   }
 }
 
-// One statement can chain routes under different paths, and the IR keeps only the earliest.
+// A chain keeps only the earliest path any of its calls writes, `use` included, which may be no
+// route's: `app.use("/api", mw).get("/x", h)`.
 function expressRouteLabel(symbol: IRSymbol): EntryLabel | null {
+  if (symbol.derivedBy.includes(CHAINED_CALL)) return null
   const methods = new Set(
     symbol.derivedBy
       .filter((entry) => entry.startsWith(EXPRESS_ROUTE))
@@ -261,16 +271,16 @@ function nextRouteLabel(symbol: IRSymbol): EntryLabel | null {
 
 /**
  * The path the App Router serves a file's directory at, where one directory named `app` says where
- * routing starts.
+ * routing starts. A directory that intercepts another route serves that route's path, which is no
+ * feature of its own.
  */
 function nextRoutedPath(file: string): string | null {
   const directories = file.split("/").slice(0, -1)
   const app = directories.indexOf("app")
   if (app < 0 || directories.indexOf("app", app + 1) >= 0) return null
-  const routed = directories
-    .slice(app + 1)
-    .filter((segment) => !isRouteGroup(segment) && !segment.startsWith("@"))
-  return joinPath(...routed)
+  const below = directories.slice(app + 1)
+  if (below.some((segment) => INTERCEPTING.test(segment))) return null
+  return joinPath(...below.filter((segment) => !isRouteGroup(segment) && !segment.startsWith("@")))
 }
 
 function isRouteGroup(segment: string): boolean {
