@@ -45,7 +45,11 @@ export function reportScanIncidents(
   report: ScanReport,
   warn: WarnFn,
   label: string | null,
-  said: Set<string> = new Set(),
+  /**
+   * A set: the pluginOptions lines already said by the command's scans, which read one config, so
+   * each is said once and unlabelled. "labelled": the command's scans read different configs.
+   */
+  pluginOptions: Set<string> | "labelled" = new Set(),
 ): void {
   const sayIncident: SayIncident = (line) => {
     warn(label === null ? `⚠ ${line}` : `⚠ ${label}: ${line}`)
@@ -57,7 +61,7 @@ export function reportScanIncidents(
   reportIgnoredPublicApi(report.ignoredPublicApi, sayIncident)
   reportUnreadPackageManifests(report.unreadPackageManifests, sayIncident)
   reportPackagesInNoComponent(report.packagesInNoComponent, sayIncident)
-  reportStrayPluginOptions(report, warn, said)
+  reportStrayPluginOptions(report, sayIncident, warn, pluginOptions)
   reportUnrepresentable(report.unrepresentableFiles, sayIncident, warn)
   reportTreeReleaseFailures(report.treeReleaseFailures, sayIncident, warn)
   reportClassifyFailures(report.classifyFailures, sayIncident, warn)
@@ -304,13 +308,22 @@ function reportPackagesInNoComponent(
   )
 }
 
-/** Not labelled: a pluginOptions key reaches no artifact, and every scan of one command reads the same config. */
-function reportStrayPluginOptions(report: ScanReport, warn: WarnFn, said: Set<string>): void {
+/** Unlabelled while the command's scans share one config: a pluginOptions key reaches no artifact. */
+function reportStrayPluginOptions(
+  report: ScanReport,
+  sayIncident: SayIncident,
+  warn: WarnFn,
+  said: Set<string> | "labelled",
+): void {
   for (const stray of report.strayPluginOptions) {
-    const line = `⚠ ${strayPluginOptionsLine(stray, report.loadedPlugins)}`
+    const line = strayPluginOptionsLine(stray, report.loadedPlugins)
+    if (said === "labelled") {
+      sayIncident(line)
+      continue
+    }
     if (said.has(line)) continue
     said.add(line)
-    warn(line)
+    warn(`⚠ ${line}`)
   }
 }
 

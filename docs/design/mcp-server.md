@@ -113,7 +113,7 @@ during a long session among them. The cache goes with the server's directory.
 | `workspace` | `scan`? | A `scan`, when no `scan` is named | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | Likewise | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
 | `explain` | `target`, `scan`?, `maxBytes`? | Likewise, then `aburi explain <target> --ir <that scan's IR> --max-bytes <maxBytes, 65536 unless given>`; a workspace CLI that refuses `--max-bytes` (`unknown option`, exit `2`) is run again without it | The run's stdout: the Markdown of the Symbol, of the file's Symbols or of every Symbol a glob `target` matches, capped as [`cli-spec.md`](./cli-spec.md) §7.3 says, or the candidates an ambiguous `target` matches |
-| `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
+| `diff` | `refspec`, or `base` and `head`; `baseConfig`?, `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
 
 - Every scan and diff run asks for both formats, since a scan's IR answers `explain` and `diff`
   and its pages answer `workspace` and `component`: a config whose `output.format` leaves one out
@@ -132,6 +132,10 @@ during a long session among them. The cache goes with the server's directory.
   and `head: "scan-2"` is what changed between two scans of the tree, committed or not. A scan's
   files are kept in a directory named after its id, so the report's title, which names the two IR
   files, and the run's arguments show the ids the call passed.
+- `baseConfig` is `--base-config` ([`cli-spec.md`](./cli-spec.md) §6.2): with a `refspec`, `base`
+  scans the base with its own copy of the config the head reads, or a path names a config file.
+  The diff then names each side's config. With `base` and `head` the run refuses it, as
+  `aburi diff` refuses the flag for IR files.
 - `failOn` is a list of `--fail-on` values ([`cli-spec.md`](./cli-spec.md) §6.7), `failOnScope` is
   `--fail-on-scope` (`all`, `non-test`, `exported` or `non-test,exported`), and `maxBytes` is `--max-bytes`, capping `diff.md`. The uncapped
   `diff.full.md` a capped report points to is not returned, since the server removes the run's
@@ -201,6 +205,7 @@ naming that Symbol alone.
 | MC28 | A `scan` that fails before its run starts (the workspace's `@aburi/cli` has a `package.json` that does not parse), then `scan` once that `@aburi/cli` is removed | The server's directory holds nothing but the cache after the first; the second is `scan-1` |
 | MC29 | `scan`, then `workspace` naming it, then `diff` of the working tree in each format, over a workspace whose config sets `output.format` to `json`, and to `md` | Each scan answers with its Components, `workspace` with the scan's `workspace.md`, and `diff` with `diff.md` and with `diff.json` |
 | MC30 | `explain` of `*` with no `maxBytes`, and with `maxBytes: 300`; `explain` of `*` where the workspace's CLI refuses `--max-bytes` | The run given `--max-bytes 65536`; the stdout of `aburi explain '*' --ir <the scan's IR> --max-bytes 300`, opening with `> ⚠ **The first`; the stdout of the run made again without it, uncapped, after the refused one |
+| MC31 | `diff` of `HEAD..HEAD` with `baseConfig: "base"` and `format: "json"`, where the committed config ignores a package the working tree's does not | The run is given `--base-config base`; the answer names `HEAD:aburi.json` and `aburi.json` under `base.config` and `head.config`, and counts the package's Symbols as added |
 
 ## 5. Design Decisions
 
