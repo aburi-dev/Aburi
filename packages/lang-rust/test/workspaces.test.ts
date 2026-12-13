@@ -1,5 +1,6 @@
 import { detectComponents, detectManagers } from "@aburi/core"
 import { useScratchWorkspace } from "@aburi/test-support"
+import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { langRustPlugin, parseCargoManifest } from "../src/index"
 
@@ -73,6 +74,7 @@ describe("packages without a workspace", () => {
     const { components } = await detectComponents({
       workspaceRoot: workspace.root,
       languages: [langRustPlugin],
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
     })
 
     expect(components.map(({ id, name, roots }) => ({ id, name, roots }))).toEqual([
