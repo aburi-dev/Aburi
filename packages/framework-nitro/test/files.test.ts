@@ -21,7 +21,9 @@ describe("recognizeNitroFile", () => {
     ["server/routes/index.ts", route("/")],
     ["server/routes/index.get.js", route("/", { method: "GET" })],
     ["server/routes/sitemap.xml.ts", route("/sitemap.xml")],
-    ["server/api/report.query.mts", route("/api/report", { method: "QUERY" })],
+    ["server/api/report.query.mts", route("/api/report.query")],
+    ["server/api/reindex.ts", route("/api/reindex")],
+    ["server/api/index/stats.ts", route("/api/index/stats")],
     ["server/api/foo/[...].ts", route("/api/foo/**")],
     ["server/api/files/[...path].get.ts", route("/api/files/**:path", { method: "GET" })],
     ["server/api/(admin)/users.get.ts", route("/api/users", { method: "GET" })],
@@ -29,7 +31,7 @@ describe("recognizeNitroFile", () => {
       "server/api/orgs/[org]/members/[id].delete.ts",
       route("/api/orgs/:org/members/:id", { method: "DELETE" }),
     ],
-    ["server/routes/_ws.ws.ts", route("/_ws", { websocket: true })],
+    ["server/routes/_ws.ws.ts", route("/_ws.ws")],
     ["server/api/debug.get.dev.ts", route("/api/debug", { method: "GET", env: "dev" })],
     ["server/api/build-info.prerender.ts", route("/api/build-info", { env: "prerender" })],
     ["server/middleware/auth.ts", MIDDLEWARE],
@@ -59,6 +61,8 @@ describe("recognizeNitroFile", () => {
 
   it.each<[string, NitroFile | null]>([
     ["routes/hello.get.ts", route("/hello", { method: "GET" })],
+    ["routes/report.query.ts", route("/report", { method: "QUERY" })],
+    ["routes/_ws.ws.ts", route("/_ws", { websocket: true })],
     ["api/hello.ts", route("/api/hello")],
     ["middleware/auth.ts", MIDDLEWARE],
     ["server/routes/a.ts", route("/a")],

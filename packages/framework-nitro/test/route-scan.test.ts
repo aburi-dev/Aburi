@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
+import { component, frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { nitroFrameworkPlugin } from "../src/index"
@@ -76,6 +76,7 @@ describe("a Nuxt app's server routes", () => {
       "server/routes/health.ts": "export default async function health() { return 'ok' }",
       "server/routes/files/[...path].get.ts": "export default async (event) => event.path",
       "server/routes/_ws.ws.ts": "export default defineWebSocketHandler({ open(peer) {} })",
+      "server/api/report.query.ts": "export default defineEventHandler(() => 1)",
       "server/api/debug.get.dev.ts": "export default defineEventHandler(() => 1)",
       "server/api/helpers.ts": "export function helper() { return 1 }",
       "layers/billing/server/api/pay.post.ts": "export default defineEventHandler(() => 1)",
@@ -94,7 +95,10 @@ describe("a Nuxt app's server routes", () => {
       role("route", ["route:GET", "route-path:/files/**:path"]),
     )
     expect(read("server/routes/_ws.ws.ts", DEFAULT)).toEqual(
-      role("route", ["route", "websocket", "route-path:/_ws"]),
+      role("route", ["route", "route-path:/_ws.ws"]),
+    )
+    expect(read("server/api/report.query.ts", DEFAULT)).toEqual(
+      role("route", ["route", "route-path:/api/report.query"]),
     )
     expect(read("server/api/debug.get.dev.ts", DEFAULT)).toEqual(
       role("route", ["route:GET", "env:dev", "route-path:/api/debug"]),
@@ -176,6 +180,89 @@ describe("a Nuxt app's server routes", () => {
     ])
   })
 
+  it.each<[string, string, string[], string[]]>([
+    [
+      "a single function onRequest is handed",
+      "export default defineEventHandler({ onRequest: requireUser, handler: list })",
+      ["requireUser"],
+      ["defineEventHandler@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "h3 1's keys alone, in a Nuxt app",
+      "export default defineEventHandler({ middleware: [requireAdmin], onRequest: [requireUser], handler: list })",
+      ["requireUser"],
+      ["defineEventHandler@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "defineValidatedHandler's middleware, which h3 2 runs",
+      "export default defineValidatedHandler({ middleware: [requireUser], handler: list })",
+      ["requireUser"],
+      ["defineValidatedHandler@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "a definer nested in a cached one",
+      "export default defineCachedEventHandler(defineEventHandler({ onRequest: [requireUser], handler: list }))",
+      ["requireUser"],
+      ["defineCachedEventHandler@2", "defineEventHandler@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "a definer an object's handler holds",
+      "export default defineEventHandler({ onRequest: [requireUser], handler: defineCachedEventHandler(list) })",
+      ["requireUser"],
+      ["defineEventHandler@2", "defineCachedEventHandler@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "an object spread, in the order written",
+      "export default defineEventHandler({ ...guarded, onRequest: [requireUser], handler: list })",
+      ["...guarded", "requireUser"],
+      ["defineEventHandler@2", "guarded@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "a WebSocket handler's hooks",
+      "export default defineWebSocketHandler({ upgrade: requireUser, message: list })",
+      ["requireUser"],
+      ["defineWebSocketHandler@2", "requireUser@2", "list@2"],
+    ],
+    [
+      "an app's own wrapper",
+      "export default defineProtectedHandler(list)",
+      ["defineProtectedHandler"],
+      ["defineProtectedHandler@2", "list@2"],
+    ],
+    [
+      "a handler a binding holds",
+      "const handler = defineEventHandler({ onRequest: [requireUser], handler: list })\nexport default handler",
+      ["requireUser"],
+      ["defineEventHandler@2", "requireUser@2", "list@2"],
+    ],
+  ])("names and calls %s", async (_case, source, middleware, calls) => {
+    const file = "server/api/report.get.ts"
+    const read = await scanned({
+      "package.json": NUXT_APP,
+      [file]: `import { guarded, list, requireAdmin, requireUser } from "../utils/auth"\n${source}`,
+    })
+    const name = source.includes("export default handler") ? "handler" : DEFAULT
+    expect(read(file, name)?.extKind).toBe(`${PREFIX}route`)
+    expect([read(file, name)?.middleware, read.calls(file, name)]).toEqual([middleware, calls])
+  })
+
+  it("reads an app whose only package.json is above its Component's root", async () => {
+    await workspace.writeSource("package.json", NUXT_APP)
+    await workspace.writeSource(
+      "apps/web/server/api/me.get.ts",
+      "export default defineEventHandler(() => 1)",
+    )
+    const components = [component({ id: "web", name: "web", roots: ["apps/web"] })]
+    const { ir } = await scanWith(workspace.root, LINEUP, {}, { components })
+    const handler = ir.symbols.find(
+      (symbol) => symbol.source.file === "apps/web/server/api/me.get.ts",
+    )
+
+    expect(handler === undefined ? null : readOf(handler)).toEqual(
+      role("route", ["route:GET", "route-path:/api/me"]),
+    )
+  })
+
   it("classifies server middleware, and leaves the app's route middleware alone", async () => {
     const read = await scanned({
       "package.json": NUXT_APP,
@@ -224,6 +311,35 @@ describe("a Nitro project", () => {
     expect(read("server/routes/about.ts", DEFAULT)).toEqual(
       role("route", ["route", "route-path:/about"]),
     )
+  })
+
+  it("reads Nitro 3's .query and .ws suffixes, and h3 2's keys on defineHandler", async () => {
+    const read = await scanned({
+      "package.json": manifest({ nitro: "^3.0.0" }),
+      "routes/report.query.ts": "export default defineHandler(() => 1)",
+      "routes/_ws.ws.ts": "export default defineWebSocketHandler({ open(peer) {} })",
+      "routes/admin.ts": [
+        'import { requireAdmin, requireUser } from "./auth"',
+        "export default defineHandler({ onRequest: [requireUser], middleware: [requireAdmin], handler: () => 1 })",
+      ].join("\n"),
+    })
+
+    expect(read("routes/report.query.ts", DEFAULT)).toEqual(
+      role("route", ["route:QUERY", "route-path:/report"]),
+    )
+    expect(read("routes/_ws.ws.ts", DEFAULT)).toEqual(
+      role("route", ["route", "websocket", "route-path:/_ws"]),
+    )
+    expect(read("routes/admin.ts", DEFAULT)?.middleware).toEqual(["requireAdmin"])
+  })
+
+  it("classifies a plain function where the package records nitro", async () => {
+    const read = await scanned({
+      "package.json": manifest({ nitropack: "^2.14.0" }),
+      "routes/users.ts": "export default async function list() { return [] }",
+    })
+
+    expect(read("routes/users.ts", "list")).toEqual(role("route", ["route", "route-path:/users"]))
   })
 })
 

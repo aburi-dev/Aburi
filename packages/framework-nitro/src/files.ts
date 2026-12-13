@@ -1,3 +1,4 @@
+import { projectRoot } from "@aburi/core"
 import type { FrameworkClassifyContext } from "@aburi/types"
 
 /**
@@ -10,7 +11,7 @@ export type NitroLayout = "nuxt" | "nitro"
 export type NitroFile =
   | {
       readonly kind: "route"
-      /** The route Nitro registers, written as it writes one (`/api/users/:id`, `/files/**:path`). */
+      /** The route Nitro registers, in Nitro 2's spelling (`/api/users/:id`, `/files/**:path`). */
       readonly path: string
       /** The request method a `.get` / `.post` / … suffix restricts the handler to, upper-cased. */
       readonly method: string | null
@@ -31,6 +32,7 @@ const EXTENSIONS: ReadonlySet<string> = new Set([
   "jsx",
 ])
 
+/** nitropack 2's method suffixes, which Nuxt runs on; Nitro 3 adds `query`. */
 const METHOD_SUFFIXES: ReadonlySet<string> = new Set([
   "connect",
   "delete",
@@ -40,15 +42,20 @@ const METHOD_SUFFIXES: ReadonlySet<string> = new Set([
   "patch",
   "post",
   "put",
-  "query",
   "trace",
 ])
+
+/** Nitro 3's alone: a Nuxt app, on nitropack 2, registers `report.query.ts` at `/report.query`. */
+const NITRO_3_METHOD_SUFFIX = "query"
 
 const WEBSOCKET_SUFFIX = "ws"
 
 const ENV_SUFFIXES: ReadonlySet<string> = new Set(["dev", "prod", "prerender"])
 
-/** Nitro does not register a test or a declaration file it finds in a scanned directory. */
+/**
+ * Nuxt (through its default `ignore`) and Nitro 3 do not register a test or a declaration file;
+ * standalone Nitro 2 does, but such a file is written to test the routes, not to serve one.
+ */
 const UNSCANNED_SUFFIXES: ReadonlySet<string> = new Set(["test", "spec", "d"])
 
 const ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
@@ -58,9 +65,12 @@ const ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
 
 const MIDDLEWARE_DIRECTORY = "middleware"
 
-/** The directory a file's scan paths are relative to: its nearest package, else its Component. */
+/** The directories a Nitro project's scanned directories lie under or are. */
+const CONVENTIONS: readonly string[] = ["server", "layers", "api", "routes", "middleware"]
+
+/** The directory a file's scan paths are relative to, workspace-relative. */
 export function projectDirectory(ctx: FrameworkClassifyContext): string {
-  return ctx.nearestPackage?.root ?? ctx.component?.root ?? "."
+  return projectRoot(ctx.component, ctx.nearestPackage, CONVENTIONS)
 }
 
 /** A server route or server middleware of the project at `project`, a workspace-relative directory. */
@@ -79,7 +89,7 @@ export function recognizeNitroFile(
     if (name === null) return null
     if (directory === MIDDLEWARE_DIRECTORY) return { kind: "middleware" }
     const prefix = ROUTE_PREFIXES.get(directory)
-    if (prefix !== undefined) return routeFile(name, prefix)
+    if (prefix !== undefined) return routeFile(name, prefix, layout)
   }
   return null
 }
@@ -110,19 +120,28 @@ function scannedName(relative: string): string | null {
   return suffix !== null && UNSCANNED_SUFFIXES.has(suffix) ? null : name
 }
 
-function routeFile(scanned: string, prefix: string): NitroFile {
+/**
+ * A Nuxt app runs on nitropack 2, which reads neither `.query` nor `.ws`; for a Nitro project the
+ * version is not known, so both are read as Nitro 3 reads them.
+ */
+function routeFile(scanned: string, prefix: string, layout: NitroLayout): NitroFile {
   let name = scanned
   const env = lastSuffix(name)
   const inEnv = env !== null && ENV_SUFFIXES.has(env)
   if (inEnv) name = name.slice(0, -env.length - 1)
-  const method = lastSuffix(name)
-  const restricted = method !== null && (METHOD_SUFFIXES.has(method) || method === WEBSOCKET_SUFFIX)
-  if (restricted) name = name.slice(0, -method.length - 1)
+  const suffix = lastSuffix(name)
+  const nitro3 = layout === "nitro"
+  const method =
+    suffix !== null && (METHOD_SUFFIXES.has(suffix) || (nitro3 && suffix === NITRO_3_METHOD_SUFFIX))
+      ? suffix
+      : null
+  const websocket = nitro3 && suffix === WEBSOCKET_SUFFIX
+  if (method !== null || websocket) name = name.slice(0, -(suffix?.length ?? 0) - 1)
   return {
     kind: "route",
     path: routePath(name, prefix),
-    method: restricted && method !== WEBSOCKET_SUFFIX ? method.toUpperCase() : null,
-    websocket: restricted && method === WEBSOCKET_SUFFIX,
+    method: method === null ? null : method.toUpperCase(),
+    websocket,
     env: inEnv ? env : null,
   }
 }

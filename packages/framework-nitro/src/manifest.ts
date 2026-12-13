@@ -20,7 +20,7 @@ export const frameworkNitroManifest: FrameworkManifest = {
         id: "framework:nitro:route",
         baseKind: "function",
         description:
-          "Nitro server route — the default export of a file under server/api (served under /api) or server/routes, in a Nuxt app (and each local layer's server/) or a Nitro project (whose api/ and routes/ may also lie at its root); a .get / .post / … suffix restricts it to that request method and .ws makes it a WebSocket handler. Its kind is const where the value is a definer's result (defineEventHandler(…)).",
+          "Nitro server route — the default export of a file under server/api (served under /api) or server/routes, in a Nuxt app (and each local layer's server/) or a Nitro project (whose api/ and routes/ may also lie at its root); a .get / .post / … suffix restricts it to that request method, and in a Nitro project .query does too and .ws makes it a WebSocket handler, as Nitro 3 reads them. Its kind is const where the value is a definer's result (defineEventHandler(…)).",
       },
       {
         id: "framework:nitro:middleware",

@@ -10,13 +10,16 @@ import {
   writtenChildren,
 } from "@aburi/core"
 import type { FrameworkCall, OpaqueAstNode, SymbolCandidate } from "@aburi/types"
+import type { NitroLayout } from "./files"
 
 /**
- * The functions h3 and Nitro build an event handler with, v1 and v2 alike. Nuxt and Nitro
- * auto-import them, so they are recognised by the name they are called by.
+ * The functions h3 and Nitro build an event handler with, v1 and v2 alike. Nuxt and Nitro 2
+ * auto-import them, so they are recognised by the name they are called by; Nitro 3 imports them
+ * under the same names.
  */
 const HANDLER_DEFINERS: ReadonlySet<string> = new Set([
   "defineHandler",
+  "defineValidatedHandler",
   "defineEventHandler",
   "eventHandler",
   "defineCachedHandler",
@@ -34,15 +37,42 @@ const HANDLER_DEFINERS: ReadonlySet<string> = new Set([
 /** The definers that also take an object naming the handler beside what runs around it. */
 const OBJECT_DEFINERS: ReadonlySet<string> = new Set([
   "defineHandler",
+  "defineValidatedHandler",
   "defineEventHandler",
   "eventHandler",
 ])
 
-/** h3 v1 runs `onRequest`, and h3 v2 `middleware`, ahead of the handler. */
-const AHEAD_KEYS: ReadonlySet<string> = new Set(["onRequest", "middleware"])
+/** The definers h3 2 alone has, whose object runs `middleware` ahead of the handler. */
+const H3_2_DEFINERS: ReadonlySet<string> = new Set(["defineHandler", "defineValidatedHandler"])
 
-/** What runs after the handler, or as it, that the object hands over. */
-const OTHER_KEYS: ReadonlySet<string> = new Set(["handler", "onBeforeResponse"])
+/** What an object handler's keys hand h3, by the h3 version that runs them. */
+interface ObjectKeys {
+  /** What runs ahead of the handler. */
+  readonly ahead: ReadonlySet<string>
+  /** What runs as the handler, or after it. */
+  readonly other: ReadonlySet<string>
+}
+
+const H3_1_KEYS: ObjectKeys = {
+  ahead: new Set(["onRequest"]),
+  other: new Set(["handler", "onBeforeResponse"]),
+}
+
+const H3_2_KEYS: ObjectKeys = { ahead: new Set(["middleware"]), other: new Set(["handler"]) }
+
+/** Where the h3 version is not known, the keys of both. */
+const EITHER_KEYS: ObjectKeys = {
+  ahead: new Set([...H3_1_KEYS.ahead, ...H3_2_KEYS.ahead]),
+  other: new Set([...H3_1_KEYS.other, ...H3_2_KEYS.other]),
+}
+
+/** A WebSocket handler's hooks; `upgrade` runs ahead of the connection and may refuse it. */
+const WEBSOCKET_KEYS: ObjectKeys = {
+  ahead: new Set(["upgrade"]),
+  other: new Set(["open", "message", "close", "error"]),
+}
+
+const WEBSOCKET_DEFINER = "defineWebSocketHandler"
 
 export interface HandlerReading {
   /** Whether the value is built by one of h3's or Nitro's handler definers. */
@@ -53,35 +83,106 @@ export interface HandlerReading {
 
 const UNREAD: HandlerReading = { defined: false, middleware: [], calls: [] }
 
-/** What the handler a module default-exports runs, read from the definer call that builds it. */
-export function readHandler(symbol: SymbolCandidate<OpaqueAstNode>): HandlerReading {
+const DEFINED: HandlerReading = { defined: true, middleware: [], calls: [] }
+
+/**
+ * What the handler a module default-exports runs, read from the call that builds it, in the app
+ * at `layout`: a Nuxt app runs h3 1.
+ */
+export function readHandler(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  layout: NitroLayout,
+): HandlerReading {
   const statement = asSyntaxNode(symbol.fullNode)
   const value = statement === null ? null : declaratorValue(statement, symbol.name)
-  if (value?.type !== "call_expression") return UNREAD
-  const definer = calleeName(value)?.leaf
-  if (definer === undefined || !HANDLER_DEFINERS.has(definer)) return UNREAD
-  const [first] = writtenChildren(value.childForFieldName("arguments"))
-  if (first === undefined) return { ...UNREAD, defined: true }
-  const handed = unwrapValue(first)
-  if (handed.type !== "object" || !OBJECT_DEFINERS.has(definer)) {
-    return { defined: true, middleware: [], calls: referenceCalls([handed]) }
+  return value === null ? UNREAD : readBuilt(unwrapValue(value), layout)
+}
+
+/**
+ * A definer call, or a call to a wrapper of the app's own, which is named as middleware: what it
+ * adds around the handler is not read, so swapping it for another is still a change of the route.
+ */
+function readBuilt(value: SyntaxNode, layout: NitroLayout): HandlerReading {
+  if (value.type !== "call_expression") return UNREAD
+  const callee = calleeName(value)
+  if (callee === null) return UNREAD
+  const handed = writtenChildren(value.childForFieldName("arguments")).map((argument) =>
+    unwrapValue(argument),
+  )
+  if (!HANDLER_DEFINERS.has(callee.leaf)) {
+    return merged(
+      [callee.name],
+      handed.map((argument) => readHanded(argument, layout)),
+    )
   }
+  const [first] = handed
+  if (first === undefined) return DEFINED
+  if (first.type !== "object") return { ...readHanded(first, layout), defined: true }
+  const keys = keysOf(callee.leaf, layout)
+  return keys === null ? DEFINED : { ...readObject(first, keys, layout), defined: true }
+}
+
+/** A handler handed over by name is called; one a call builds is read as that call. */
+function readHanded(value: SyntaxNode, layout: NitroLayout): HandlerReading {
+  return value.type === "call_expression"
+    ? readBuilt(value, layout)
+    : { defined: false, middleware: [], calls: referenceCalls([value]) }
+}
+
+function keysOf(definer: string, layout: NitroLayout): ObjectKeys | null {
+  if (definer === WEBSOCKET_DEFINER) return WEBSOCKET_KEYS
+  if (!OBJECT_DEFINERS.has(definer)) return null
+  if (H3_2_DEFINERS.has(definer)) return H3_2_KEYS
+  return layout === "nuxt" ? H3_1_KEYS : EITHER_KEYS
+}
+
+/**
+ * The keys of an object handler the h3 version runs, in the order written; a spread may hold any
+ * of them, so it is named as what runs ahead.
+ */
+function readObject(object: SyntaxNode, keys: ObjectKeys, layout: NitroLayout): HandlerReading {
   const middleware: string[] = []
   const calls: FrameworkCall[] = []
-  for (const member of writtenChildren(handed)) {
+  for (const member of writtenChildren(object)) {
+    if (member.type === "spread_element") {
+      middleware.push(...middlewareNames([member]))
+      calls.push(...referenceCalls(writtenChildren(member)))
+      continue
+    }
     const key = memberKey(member)
-    if (key === null || !(AHEAD_KEYS.has(key) || OTHER_KEYS.has(key))) continue
-    const read = readMember(member)
-    if (AHEAD_KEYS.has(key)) middleware.push(...read.names)
-    calls.push(...read.calls)
+    if (key === null) continue
+    if (keys.ahead.has(key)) {
+      const read = readMember(member)
+      middleware.push(...read.names)
+      calls.push(...read.calls)
+      continue
+    }
+    if (!keys.other.has(key)) continue
+    const value = member.type === "pair" ? member.childForFieldName("value") : null
+    const built = value === null ? null : unwrapValue(value)
+    if (built?.type === "call_expression") {
+      const nested = readBuilt(built, layout)
+      middleware.push(...nested.middleware)
+      calls.push(...nested.calls)
+      continue
+    }
+    calls.push(...readMember(member).calls)
   }
   return { defined: true, middleware, calls }
 }
 
+function merged(names: readonly string[], readings: readonly HandlerReading[]): HandlerReading {
+  return {
+    defined: readings.some((reading) => reading.defined),
+    middleware: [...names, ...readings.flatMap((reading) => reading.middleware)],
+    calls: readings.flatMap((reading) => reading.calls),
+  }
+}
+
 function memberKey(member: SyntaxNode): string | null {
   if (member.type === "shorthand_property_identifier") return member.text
-  if (member.type !== "pair") return null
-  const key = member.childForFieldName("key")
+  if (member.type !== "pair" && member.type !== "method_definition") return null
+  const key = member.childForFieldName(member.type === "pair" ? "key" : "name")
   if (key === null) return null
   return key.type === "property_identifier" ? key.text : readStaticString(key)
 }
@@ -94,7 +195,7 @@ function readMember(member: SyntaxNode): { names: string[]; calls: FrameworkCall
       calls: [{ target: member.text, line: member.startPosition.row + 1 }],
     }
   }
-  const value = member.childForFieldName("value")
+  const value = member.type === "pair" ? member.childForFieldName("value") : null
   const handed = value === null ? [] : flattened(value)
   return { names: middlewareNames(handed), calls: referenceCalls(handed) }
 }

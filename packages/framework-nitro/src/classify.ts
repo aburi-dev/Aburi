@@ -26,7 +26,7 @@ export function classifyNitroSymbol(
   const layout: NitroLayout = recorded.includes("nuxt") ? "nuxt" : "nitro"
   const file = recognizeNitroFile(symbol.source.file, projectDirectory(ctx), layout)
   if (file === null) return null
-  const handler = readHandler(symbol)
+  const handler = readHandler(symbol, layout)
   const recordsNitro = recorded.includes("nuxt") || recorded.includes("nitro")
   // `api/`, `routes/` and `middleware/` are common names elsewhere, so the path alone is no evidence.
   if (!recordsNitro && !handler.defined && !importsNitro(ctx)) return null
