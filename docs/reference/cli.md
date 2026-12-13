@@ -1,5 +1,5 @@
 ---
-description: "Every aburi command and flag: init, scan, diff, explain, vocab, doctor, serve, exit codes and the --fail-on grammar."
+description: "Every aburi command and flag: init, scan, watch, diff, explain, vocab, doctor, serve, exit codes and the --fail-on grammar."
 ---
 
 # CLI reference
@@ -12,6 +12,7 @@ aburi <command> [flags]
 |---|---|
 | [`init`](#aburi-init) | Detect the project and write `aburi.json`. |
 | [`scan`](#aburi-scan) | Analyse the workspace; write the JSON analysis and Markdown. |
+| [`watch`](#aburi-watch) | Scan, then scan again each time a file in the workspace changes. |
 | [`diff`](#aburi-diff) | Compare two revisions; write the review report. |
 | [`explain`](#aburi-explain) | Print the detail for one symbol. |
 | [`vocab`](#aburi-vocab) | List the effect ids and extension kinds your plugins declare, and who owns each. |
@@ -255,6 +256,50 @@ A `pluginOptions` key that names no loaded plugin, or the plugin of a
 `frameworkHints` entry, is about the config both scans read, so `aburi diff`
 says it once, with no label, unless `--base-config` gave the two scans different
 configs: then each scan's line carries its label.
+
+---
+
+## `aburi watch`
+
+```
+aburi watch [--diff] [any flag of aburi scan]
+```
+
+Scans as [`aburi scan`](#aburi-scan) does, then scans again each time a file in the workspace
+changes, until you stop it with Ctrl-C. Keep it running beside an editor or an agent and
+`aburi.ir.json`, the pages and [`aburi explain`](#aburi-explain) stay current. Unless you pass
+`--no-cache`, each scan takes every file that did not change from the
+[extraction cache](#the-extraction-cache), so a rescan costs about what the changed files do.
+
+```
+$ aburi watch --quiet
+12 kept · 3 dropped · 40 files
+calls 85 · resolved 80 · unresolved 5 (external 5)
+↻ 1 file(s) changed: src/orders.ts
+13 kept · 3 dropped · 40 files
+calls 88 · resolved 83 · unresolved 5 (external 5)
+```
+
+Each scan prints and writes what `aburi scan` would. The `↻` line goes to stderr, naming what
+started the scan; saves within 200 ms of the first are one scan, and changes during a scan start
+one more when it ends. A scan that fails says why and the watch goes on, so a config you are
+halfway through editing does not end it.
+
+It watches every file in the workspace except what your `ignore`, Aburi's own drop patterns
+(`node_modules`, `dist`, …), a nested checkout such as a submodule or, unless `respectGitignore`
+is off, `.gitignore` exclude, and the files the scans write. It does not narrow that to the files
+a language reads, so saving a README starts a scan too. A change to the config file starts a scan
+wherever the file lives, even where `.gitignore` names it or it failed to load, and an
+`output.dir` or `ignore` you change there is followed. A change inside `node_modules` is not seen;
+the next scan reads it.
+
+| Flag | Effect |
+|---|---|
+| `--diff` | After each scan but the first, write what changed since the one before as `aburi diff` would, `diff.md` and `diff.json` as `--format` says, and print its glyph line (`+1 -0 ~1 ↔0 ⤴0`) after the census. A report an earlier run left in the output directory is removed when the watch starts, and each scan replaces the one before. |
+
+Every flag of `aburi scan` works the same way here. Plugins load once: edit, rebuild or reinstall
+one while the watch runs and the next scan ends it with exit `1`, asking you to start it again.
+While a plugin cannot be read at all, as part way through a rebuild, scans do not run and say so.
 
 ---
 

@@ -35,6 +35,7 @@ import { readIR } from "../ir-io"
 import { createLogger, type LogWrite, writeToStderr } from "../logger"
 import {
   createOutputDir,
+  type OutputCommand,
   removeOutputFile,
   writeOutputFile,
   writeOutputFileInChunks,
@@ -162,7 +163,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     options.outputDir === undefined ? config.output?.dir : undefined,
   )
   await createOutputDir("diff", outputDir, cwd)
-  await removeEarlierReport(outputDir)
+  await removeDiffReport("diff", outputDir)
   if (options.graph === true) await removeGraphView("diff", outputDir)
   const compared = await readSides(inputs, {
     cwd,
@@ -202,7 +203,8 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   }
 
   // The head's call graph says who calls each changed Symbol; diff.json does not hold it.
-  const written = await writeReport(
+  const written = await writeDiffReport(
+    "diff",
     diff,
     outputDir,
     {
@@ -261,17 +263,18 @@ function parseFailOnValues(failOn: string | readonly string[]): FailOnClause[] {
   return (values.length === 0 ? [""] : values).flatMap((value) => parseFailOn(value))
 }
 
-async function removeEarlierReport(outputDir: string): Promise<void> {
+/** Removes the report an earlier run left, which a caller would otherwise take for this run's. */
+export async function removeDiffReport(command: OutputCommand, outputDir: string): Promise<void> {
   for (const [artefact, filename] of [
     ["the diff JSON", DIFF_JSON_FILENAME],
     ["the diff Markdown", DIFF_MD_FILENAME],
     ["the uncapped diff Markdown", DIFF_FULL_MD_FILENAME],
   ] as const) {
-    await removeOutputFile({ command: "diff", artefact, path: resolve(outputDir, filename) })
+    await removeOutputFile({ command, artefact, path: resolve(outputDir, filename) })
   }
 }
 
-type BuiltDiff = ReturnType<typeof buildDiff>
+export type BuiltDiff = ReturnType<typeof buildDiff>
 
 interface ComparedSides {
   baseIR: IR
@@ -301,15 +304,15 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
   }
 }
 
-type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullMdPath">
+export type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullMdPath">
 
 /** What the report holds, and whether the flag or the config said so, which a warning names. */
-interface ReportFormat {
+export interface ReportFormat {
   readonly kind: OutputFormat
   readonly setBy: "flag" | "config"
 }
 
-function reportFormat(
+export function reportFormat(
   flag: OutputFormat | undefined,
   configured: OutputFormat | undefined,
 ): ReportFormat {
@@ -317,7 +320,8 @@ function reportFormat(
   return { kind: configured ?? "both", setBy: "config" }
 }
 
-async function writeReport(
+export async function writeDiffReport(
+  command: OutputCommand,
   diff: BuiltDiff,
   outputDir: string,
   options: {
@@ -335,7 +339,7 @@ async function writeReport(
     const serialization = { format: options.compact ? "compact" : "pretty" } as const
     try {
       await writeOutputFileInChunks(
-        { command: "diff", artefact: "the diff JSON", path: diffJsonPath },
+        { command, artefact: "the diff JSON", path: diffJsonPath },
         (write) => writeCanonicalDiff(diff, write, serialization),
       )
     } catch (error) {
@@ -374,7 +378,7 @@ async function writeReport(
   if (options.maxBytes !== undefined && Buffer.byteLength(uncapped, "utf8") > options.maxBytes) {
     const fullMdPath = resolve(outputDir, DIFF_FULL_MD_FILENAME)
     await writeOutputFile(
-      { command: "diff", artefact: "the uncapped diff Markdown", path: fullMdPath },
+      { command, artefact: "the uncapped diff Markdown", path: fullMdPath },
       uncapped,
     )
     written.diffFullMdPath = fullMdPath
@@ -390,10 +394,7 @@ async function writeReport(
       )
     }
   }
-  await writeOutputFile(
-    { command: "diff", artefact: "the diff Markdown", path: diffMdPath },
-    markdown,
-  )
+  await writeOutputFile({ command, artefact: "the diff Markdown", path: diffMdPath }, markdown)
   written.diffMdPath = diffMdPath
   return written
 }

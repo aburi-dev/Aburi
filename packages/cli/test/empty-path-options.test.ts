@@ -15,6 +15,8 @@ describe("an option that takes a path, given an empty value", () => {
     [["scan", "--output-dir", ""], empty("--output-dir")],
     [["scan", "--output-dir="], empty("--output-dir")],
     [["scan", "--config", ""], empty("--config")],
+    [["watch", "--output-dir", ""], empty("--output-dir")],
+    [["watch", "--config", ""], empty("--config")],
     [["diff", "--base", "", "--head", "b.json"], empty("--base")],
     [["diff", "main..HEAD", "--head", ""], empty("--head")],
     [["diff", "main..HEAD", "--output-dir", ""], empty("--output-dir")],

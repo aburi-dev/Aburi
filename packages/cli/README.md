@@ -29,6 +29,13 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   a small workspace or little free memory, `1` for none; the output is the same at
   any value), `--graph` (also write the graph view, static files a browser opens from disk, to
   `graph/` in the output directory). A config that loads no language plugin exits 2.
+- **`aburi watch`** — `aburi scan`, then again each time a file in the workspace changes (a
+  batch closes 200 ms after its first change; the scans' own outputs and what the walk passes
+  over, `ignore`, the drop patterns, nested checkouts and `.gitignore`, start none; the config
+  does wherever it lies), naming the change on stderr. A failed scan is said and the watch goes
+  on. `--diff` writes the changes since the scan before as `aburi diff` would, `diff.md` and
+  `diff.json` as `--format` says, and prints their glyph line. Runs until a signal; plugins load
+  once, and a change to their code ends it with exit 1.
 - **`aburi diff`** — two dispatch paths:
   - `<base>..<head>` — `git rev-parse --verify` on both refs, shallow-repo
     guard, `git worktree add --detach` to materialise base, scan both sides,

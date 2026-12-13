@@ -15,7 +15,7 @@ import { OUTPUT_DIR_GITIGNORE, OUTPUT_DIR_SOURCES, resolveOutputDir } from "./ar
 import { CliError, errorCode, errorMessage } from "./errors"
 import { ABSENT_ERRNOS, samePlace } from "./fs-probe"
 
-export type OutputCommand = "init" | "scan" | "diff" | "explain"
+export type OutputCommand = "init" | "scan" | "watch" | "diff" | "explain"
 
 export interface OutputArtefact {
   command: OutputCommand
@@ -29,6 +29,7 @@ const OUTPUT_FLAG: Record<OutputCommand, "--output" | "--output-dir"> = {
   init: "--output",
   explain: "--output",
   scan: "--output-dir",
+  watch: "--output-dir",
   diff: "--output-dir",
 }
 
@@ -41,6 +42,22 @@ export async function writeOutputFile(output: OutputArtefact, contents: string):
   }
 }
 
+const STAGING_SUFFIX = ".partial"
+
+function stagingPrefix(path: string): string {
+  return `.${basename(path)}.`
+}
+
+/** Whether `path` is a file {@link writeOutputFileInChunks} stages a write to `output` in. */
+export function isStagingFileOf(output: string, path: string): boolean {
+  const name = basename(path)
+  return (
+    dirname(path) === dirname(output) &&
+    name.startsWith(stagingPrefix(output)) &&
+    name.endsWith(STAGING_SUFFIX)
+  )
+}
+
 /**
  * Writes the chunks `produce` hands over as it makes them, so a document is never held whole. They
  * go to a file beside `output.path` that takes its place once `produce` returns, so a run that fails
@@ -51,7 +68,10 @@ export async function writeOutputFileInChunks(
   output: OutputArtefact,
   produce: (write: (chunk: string) => void) => void,
 ): Promise<void> {
-  const staging = join(dirname(output.path), `.${basename(output.path)}.${randomUUID()}.partial`)
+  const staging = join(
+    dirname(output.path),
+    `${stagingPrefix(output.path)}${randomUUID()}${STAGING_SUFFIX}`,
+  )
   let handle: FileHandle
   try {
     await mkdir(dirname(output.path), { recursive: true })
