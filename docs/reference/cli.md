@@ -96,8 +96,9 @@ Paths you give to `--config` resolve against the working directory. Paths
 same directory. `aburi scan` warns you when the two differ.
 
 `aburi diff` in ref mode settles *which config file to read* once, before it
-checks the base revision out, and scans **both** revisions with it. The workspace
-root stays per-scan. See [`aburi diff`](#aburi-diff) below.
+checks the base revision out, and by default scans **both** revisions with it;
+`--base-config` gives the base scan one of its own. The workspace root stays
+per-scan. See [`aburi diff`](#aburi-diff) below.
 
 ---
 
@@ -135,7 +136,7 @@ aburi init --with-suggestions --output config/aburi.jsonc
 aburi scan [--output-dir <dir>] [--format json|md|both] [--no-md|--no-json]
            [--ignore <glob>]... [--respect-gitignore | --no-respect-gitignore]
            [--strict | --no-strict | --discover] [--lsp | --no-lsp]
-           [--compact] [--quiet] [--no-timestamp] [--concurrency <n>]
+           [--compact | --no-compact] [--quiet] [--no-timestamp] [--concurrency <n>]
            [--no-cache] [--config <path>]
 ```
 
@@ -152,13 +153,13 @@ file removed.
 | Flag | Effect |
 |---|---|
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir` in the config, then `.aburi`. Created if missing; a path a file already stands on exits `2` and names it. A `.aburi` the run creates directly in the working directory gets a `.gitignore` that ignores all of it, so git passes over it; a directory that was already there, or one anywhere else, is left as it is. |
-| `--format <fmt>` | `json`, `md`, or `both` (default). Without `--format`, `--no-md` and `--no-json` each drop one output. With it, a `--no-*` that would drop an output `--format` includes exits `2`, and so does dropping both. |
+| `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format` in the config, then `both`. Without `--format`, `--no-md` and `--no-json` each drop one output. With it, a `--no-*` that would drop an output `--format` includes exits `2`, and so does dropping both. Any of the three replaces `output.format` for the run: `--no-json` writes the Markdown alone whatever the config says. |
 | `--ignore <glob>` | An extra exclusion for this run. Repeatable. |
 | `--respect-gitignore` / `--no-respect-gitignore` | Override the config for this run. |
 | `--strict` / `--no-strict` | Override `strict` for this run. Strict stops at a value a plugin emits without its manifest declaring it; off, the scan keeps it and records it in `aburi-vocab-discovered.json`, which a strict scan that completes removes again. |
 | `--discover` | The same as `--no-strict`. With `--strict`, exits `2`. |
 | `--lsp` / `--no-lsp` | Override `lsp.enabled` for this run. `--lsp` still needs a server under `lsp.servers` to talk to. |
-| `--compact` | JSON without indentation. |
+| `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
 | `--quiet` | Print the two census lines alone on stdout, not the path of each file written. stderr is unchanged. |
 | `--concurrency <n>` | How many worker threads extract the files. By default one fewer than the processors, fewer when free memory or a small workspace calls for it; `1` extracts every file on the main thread. The output is the same at any value. |
 | `--no-cache` | Neither read nor write the extraction cache (below). The output is the same either way. |
@@ -229,7 +230,8 @@ labels each one's `⚠` lines: the base by its ref, and the head as `head (worki
 or by its ref when Aburi checked it out apart (see [`aburi diff`](#aburi-diff)).
 A `pluginOptions` key that names no loaded plugin, or the plugin of a
 `frameworkHints` entry, is about the config both scans read, so `aburi diff`
-says it once, with no label.
+says it once, with no label, unless `--base-config` gave the two scans different
+configs: then each scan's line carries its label.
 
 ---
 
@@ -253,14 +255,34 @@ head is checked out into a temporary worktree of its own, so
 `v1.3.0` checked out: then the head is your working tree, uncommitted changes
 included. A ref that names no commit, such as `HEAD^{tree}`, exits `2`.
 
-Both scans read your working tree's config — the one discovery finds from your
-working directory, or the one `--config` names there — even when the head is
-checked out apart. The base revision's own
-`aburi.json` is ignored, even when the base ref carries a different one, and a
-head with no config at all exits `2` without scanning either. Otherwise editing
+By default both scans read your working tree's config — the one discovery finds
+from your working directory, or the one `--config` names there — even when the
+head is checked out apart. The base revision's own
+`aburi.json` is ignored unless `--base-config base` asks for it, even when the base
+ref carries a different one, and a head with no config at all exits `2` without
+scanning either, with or without `--base-config`. Otherwise editing
 `ignore` would count as a change to every Symbol the setting covers, and
 `aburi diff HEAD~1..HEAD --fail-on added` would fail a pull request that
 touched no source.
+
+To see what a branch changed *including* its config edits, give the base scan a
+config of its own with `--base-config`: `base` for the base revision's copy of
+the file the head reads, or the path of a config file.
+
+```bash
+aburi diff main..HEAD --base-config base
+```
+
+The base scan then reads `main:aburi.json`. When the two configs differ (as
+read: comments, layout, key order, line endings and a byte-order mark do not
+count), `diff.json` names each side's config under `base.config` and
+`head.config`, `diff.md` says so under its Summary, and a change the config made,
+such as a file the base's `ignore` left out showing up as added, is listed like
+any other. The plugins it lists still load from your working tree, and when the
+two configs list different ones, a warning names each difference. `base` exits
+`2`, before either side is checked out, when the base revision has no file at
+that path (or holds a directory, a submodule or a symbolic link there) and when
+its copy does not parse or is invalid.
 
 The paths *inside* that config still resolve per scan: `ignore` and
 `components[].roots` are matched against each revision's own workspace root, so
@@ -277,7 +299,9 @@ differ, `aburi diff` names each difference in one warning on stderr: a plugin
 only one side loaded, or one loaded at another version. An effect plugin only
 the base loaded leaves its effects on the base side alone, so every Symbol that
 carried one reads as changed. Rescan both with one plugin set, or diff the refs,
-whose two scans load your working tree's plugins.
+whose two scans load your working tree's plugins. File mode is also how to
+compare against the plugin versions the base had: scan a checkout of the base
+with its dependencies installed, and diff that IR against yours.
 
 Both modes read your config, file mode included: for `output.dir`, and for
 `diff.nameSignatureThreshold`, the score a renamed symbol must reach to be paired
@@ -287,11 +311,12 @@ by its name and signature (see [Configuration](../guide/configuration.md#tune-re
 |---|---|
 | `<base>..<head>` | Ref-spec dispatch. A ref git cannot resolve exits `2`, and the message says whether that is because the directory is not a repository, the repository has no commits, or the name is unknown. |
 | `--base <path>` `--head <path>` | File-mode dispatch. Mutually exclusive with the ref-spec. |
+| `--base-config <path>` | Ref spec only: the config the base scan reads, a file or `base` for the base revision's own copy (`./base` for a file named `base`). See above. |
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
 | `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test files, and those no other module can reach. See below. |
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
-| `--format <fmt>` | `json`, `md`, or `both`. |
-| `--compact` | JSON without indentation. |
+| `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format`, then `both`. |
+| `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
 | `--filter <statuses>` | List only these statuses' changes in `diff.md`. See below. |
 | `--quiet` | Print the glyph line (`+5 -3 ~12 ↔2 ⤴1`) alone on stdout. stderr, the files written and the exit code are unchanged. |
 | `--max-bytes <n>` | Cap `diff.md` at n bytes. See below. |

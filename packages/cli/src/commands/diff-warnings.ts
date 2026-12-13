@@ -11,6 +11,8 @@ export interface ComparedDocuments {
   headIR: IR
   notCompared: readonly NotComparedFile[]
   scans: ScanPair | null
+  /** Each side's config when a ref diff's two scans read different ones. */
+  configs: Partial<Record<DiffSide, string>> | null
 }
 
 export function faultedSides(scans: ScanPair | null): DiffSide[] | null {
@@ -28,10 +30,11 @@ export function warnAboutComparison(compared: ComparedDocuments, warn: WarnFn): 
   warnOnUnenumerableLosses(headIR, "head", warn)
   warnOnSymmetricLosses(compared.notCompared, warn)
   if (scans === null) {
-    warnOnPluginSetDifference(baseIR, headIR, warn)
+    warnOnPluginSetDifference(baseIR, headIR, "documents", warn)
     warnOnRecordedFaults({ base: baseIR, head: headIR }, warn)
     return
   }
+  if (compared.configs !== null) warnOnPluginSetDifference(baseIR, headIR, "configs", warn)
   warnOnRecoverableParseErrors(scans, warn)
   warnOnScanFault(scans, faultedSides(scans) ?? [], warn)
 }
@@ -81,8 +84,14 @@ function describeScanFault(report: ScanReport): string {
   }
 }
 
-// A ref diff loads the head's plugins for both scans, so only two stored IRs can disagree here.
-function warnOnPluginSetDifference(baseIR: IR, headIR: IR, warn: WarnFn): void {
+// Both scans of a ref diff load their plugins from the working tree, so they can disagree only when
+// they read different configs.
+function warnOnPluginSetDifference(
+  baseIR: IR,
+  headIR: IR,
+  made: "documents" | "configs",
+  warn: WarnFn,
+): void {
   const differences = pluginSetDifferences(baseIR.generator.plugins, headIR.generator.plugins)
   if (differences.length === 0) return
   const regrammared = differences.flatMap((difference) => difference.grammarChangedIn ?? [])
@@ -93,7 +102,9 @@ function warnOnPluginSetDifference(baseIR: IR, headIR: IR, warn: WarnFn): void {
   warn(
     `⚠ The base and head IRs were made with different plugins: ${differences.map((difference) => difference.said).join("; ")}. ` +
       `A Symbol whose effects, kind or role a plugin decides can be reported as changed for that alone. ${grammar}` +
-      `Rescan both sides with one plugin set, or diff the two revisions (\`aburi diff <base>..<head>\`), which scans both with the head's plugins.`,
+      (made === "documents"
+        ? `Rescan both sides with one plugin set, or diff the two revisions (\`aburi diff <base>..<head>\`), which scans both with the head's plugins.`
+        : "List the same plugins in both configs, or diff without --base-config, which scans both with the head's config."),
   )
 }
 

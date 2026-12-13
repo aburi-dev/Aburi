@@ -153,7 +153,10 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     const output = await outputDirectory(id)
     let kept = false
     try {
-      const scanned = await run(["scan", "--output-dir", output, ...config], signal)
+      const scanned = await run(
+        ["scan", "--output-dir", output, "--format", "both", ...config],
+        signal,
+      )
       const read = await componentsOf(scanned, output, signal)
       if (!("components" in read)) return unanswered(scanned, { lack: read.lack })
       const scan: Scan = { id, directory: output, components: read.components, run: scanned }
@@ -337,6 +340,12 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
           refspec: z.string().optional().describe("<base>..<head>, as `aburi diff` takes it"),
           base: z.string().optional().describe("A scan's id or an IR file, with `head`"),
           head: z.string().optional().describe("A scan's id or an IR file, with `base`"),
+          baseConfig: z
+            .string()
+            .optional()
+            .describe(
+              "With `refspec`, the config the base scan reads in place of the head's (--base-config): `base` for the base revision's own copy, or a config file",
+            ),
           format: z
             .enum(["markdown", "json"])
             .optional()
@@ -393,6 +402,7 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
                 ...(input.failOn ?? []).flatMap((value) => ["--fail-on", value]),
                 ...(input.failOnScope === undefined ? [] : ["--fail-on-scope", input.failOnScope]),
                 ...(input.maxBytes === undefined ? [] : ["--max-bytes", String(input.maxBytes)]),
+                ...(input.baseConfig === undefined ? [] : ["--base-config", input.baseConfig]),
                 ...config,
                 ...(input.refspec === undefined ? [] : ["--", input.refspec]),
               ],
