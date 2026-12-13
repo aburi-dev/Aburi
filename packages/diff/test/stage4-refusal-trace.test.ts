@@ -1,12 +1,17 @@
 import { guardedBody, recordingLogger, sig } from "@aburi/test-support"
 import type { Symbol as IRSymbol, Summary } from "@aburi/types"
 import { describe, expect, it } from "vitest"
+import type { DiffInput } from "../src"
 import { bare, diffSymbols, dropped, fn, method, type Revision, UNSETTLED_OWNERS } from "./helpers"
 
-function tracedBy(base: readonly IRSymbol[], head: readonly IRSymbol[]) {
+function tracedBy(
+  base: readonly IRSymbol[],
+  head: readonly IRSymbol[],
+  extras: Partial<DiffInput> = {},
+) {
   const logger = recordingLogger()
-  const diff = diffSymbols(base, head, { logger })
-  expect(diff).toEqual(diffSymbols(base, head))
+  const diff = diffSymbols(base, head, { ...extras, logger })
+  expect(diff).toEqual(diffSymbols(base, head, extras))
   return { diff, lines: logger.debugs.map((line) => line.message) }
 }
 
@@ -78,6 +83,24 @@ describe("stage 4 says why it left a Symbol out", () => {
     expect(traced.diff.summary).toMatchObject({ added: 1, removed: 1 + others.length })
     expect(traced.lines).toEqual([
       notPaired("src/a.ts#UserRepo.findUser", "src/b.ts#UsersRepository.findUser"),
+    ])
+  })
+
+  it("names a refused pairing that shares no member token, under a threshold low enough to reach it", () => {
+    const traced = tracedBy(
+      [
+        method("src/a.ts", "UserRepo.findUser", "a"),
+        method("src/a.ts", "Other.listOrders", "c", {
+          signature: sig({ inputs: [{ name: "id", type: "number" }], outputs: ["User"] }),
+        }),
+      ],
+      [method("src/b.ts", "InvoiceClient.sendReminder", "b")],
+      { nameSignatureThreshold: 0.5 },
+    )
+
+    expect(traced.diff.summary).toMatchObject({ added: 1, removed: 2 })
+    expect(traced.lines).toEqual([
+      notPaired("src/a.ts#UserRepo.findUser", "src/b.ts#InvoiceClient.sendReminder"),
     ])
   })
 })

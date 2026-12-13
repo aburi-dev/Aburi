@@ -278,6 +278,24 @@ write a [plugin](../extend/plugin-development.md) instead.
 `scan` and `diff` write there, and `explain` reads the analysis back from there.
 The `--output-dir` flag beats this setting when you pass both.
 
+## Tune rename pairing
+
+`aburi diff` pairs a symbol that was renamed or moved by how alike the two names
+and signatures are, against a threshold that follows the length of the name: an
+exact match for a one-word method name, 0.95 for two words, 0.85 for longer ones.
+When your names are long and systematic, renames can come out as `added` and
+`removed`; when they are short, unrelated symbols can be paired. Set one
+threshold for every name instead:
+
+```jsonc
+{ "diff": { "nameSignatureThreshold": 0.75 } }
+```
+
+It takes a number from `0` to `1` with at most two decimal places; lower pairs
+more. `diff.json` records it as `matching.nameSignatureThreshold`, and `diff.md`
+says it under the Summary, so a reviewer knows the pairing was tuned. `null`, the
+default, keeps the automatic threshold.
+
 ## Limits
 
 The defaults suit a normal repository. Reach for these when a scan drags, or
@@ -313,6 +331,7 @@ setting in CI.
 | `keep` | `[]` | Exceptions to `suppress` and to the built-in drop rules. |
 | `frameworkHints` | `[]` | Decorator and class-name rules for an in-house framework. |
 | `output.dir` | `.aburi` | Where Aburi writes artifacts and reads them back. |
+| `diff.nameSignatureThreshold` | *(automatic)* | The score a renamed or moved symbol must reach for `aburi diff` to pair it by name and signature. |
 | `strict` | `true` | Abort when a plugin emits vocabulary it never declared. `false` keeps it and lists it in `aburi-vocab-discovered.json`. |
 | `maxFileSizeBytes` | `2097152` | Aburi skips files above this size. |
 | `parseTimeoutMs` | `5000` | Per-file budget for parse, extract, and walk. |

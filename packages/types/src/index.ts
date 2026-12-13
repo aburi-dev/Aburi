@@ -166,6 +166,7 @@ export {
   SYMBOL_CHANGE_STATUSES,
   type SymbolChangeStatus,
 } from "./symbol-change"
+export { thresholdInHundredths } from "./threshold"
 export {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
