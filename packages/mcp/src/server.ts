@@ -53,6 +53,9 @@ const SCAN_ID = /^scan-[1-9][0-9]*$/
 /** The exit codes of a scan or a diff that wrote its answer: `3` withdrew a file or tripped a gate. */
 const ANSWERED = new Set([0, 3])
 
+// A glob as wide as `*` would otherwise bring back the page of every Symbol in the workspace.
+const EXPLAIN_MAX_BYTES = 65_536
+
 const RUN = z.object({
   bin: z.string().describe("The aburi CLI it started: the workspace's own, or the server's"),
   argv: z.array(z.string()).describe("The arguments `aburi` was run with"),
@@ -150,7 +153,10 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     const output = await outputDirectory(id)
     let kept = false
     try {
-      const scanned = await run(["scan", "--output-dir", output, ...config], signal)
+      const scanned = await run(
+        ["scan", "--output-dir", output, "--format", "both", ...config],
+        signal,
+      )
       const read = await componentsOf(scanned, output, signal)
       if (!("components" in read)) return unanswered(scanned, { lack: read.lack })
       const scan: Scan = { id, directory: output, components: read.components, run: scanned }
@@ -268,35 +274,55 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
     server.registerTool(
       "explain",
       {
-        title: "Explain a Symbol, a file or a name",
-        description:
-          "Runs `aburi explain`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, and any other text with the Symbol whose qualified name holds it, or with the candidates when several do.",
+        title: "Explain a Symbol, a file, a glob or a name",
+        description: `Runs \`aburi explain\`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, a pattern holding \`*\` or \`?\` (*Service.create*) with every Symbol whose whole qualified name it spells, and any other text with the Symbol whose qualified name holds it, or with the candidates when several do. A file's or a glob's answer keeps its Symbols in order within maxBytes (${EXPLAIN_MAX_BYTES} unless given), under a note saying how many are shown.`,
         inputSchema: z.object({
-          target: z.string().describe("A full Symbol id, a file path, or part of a qualified name"),
+          target: z
+            .string()
+            .describe(
+              "A full Symbol id, a file path, a glob over qualified names (* for any run, ? for one character), or part of a qualified name",
+            ),
           scan: SCAN_INPUT,
+          maxBytes: z
+            .number()
+            .int()
+            .positive()
+            .optional()
+            .describe(
+              `Cap the answer for a file or a glob at this many bytes (default ${EXPLAIN_MAX_BYTES}), as --max-bytes does`,
+            ),
         }),
         outputSchema: z.object({ ...ANSWER, scan: SCAN_READ }),
         annotations: READ_ONLY,
       },
-      ({ target, scan }, ctx) =>
+      ({ target, scan, maxBytes = EXPLAIN_MAX_BYTES }, ctx) =>
         serially(async () => {
           const found = await scanFor(scan, ctx.mcpReq.signal)
           if ("content" in found) return found
-          const explained = await run(
-            [
-              "explain",
-              "--ir",
-              join(found.scan.directory, IR_JSON_FILENAME),
-              ...config,
-              "--",
-              target,
-            ],
-            ctx.mcpReq.signal,
-          ).catch(messageOf)
-          if (typeof explained === "string") {
-            return refused(explained, { runs: found.runs, scan: found.scan.id })
+          const explain = (cap: readonly string[]) =>
+            run(
+              [
+                "explain",
+                "--ir",
+                join(found.scan.directory, IR_JSON_FILENAME),
+                ...cap,
+                ...config,
+                "--",
+                target,
+              ],
+              ctx.mcpReq.signal,
+            ).catch(messageOf)
+          const runs = [...found.runs]
+          let explained = await explain(["--max-bytes", String(maxBytes)])
+          // A workspace CLI from before explain took --max-bytes answers, uncapped, without it.
+          if (typeof explained !== "string" && refusesMaxBytes(explained)) {
+            runs.push(explained)
+            explained = await explain([])
           }
-          const runs = [...found.runs, explained]
+          if (typeof explained === "string") {
+            return refused(explained, { runs, scan: found.scan.id })
+          }
+          runs.push(explained)
           if (explained.exitCode === null || explained.stdout.length === 0) {
             return unanswered(explained, { runs, scan: found.scan.id })
           }
@@ -479,6 +505,10 @@ function said(runs: readonly AburiRun[]): CallToolResult["content"] {
       type: "text" as const,
       text: `aburi ${run.argv[0]} wrote on stderr (exit ${run.exitCode}):\n${run.stderr}`,
     }))
+}
+
+function refusesMaxBytes(run: AburiRun): boolean {
+  return run.exitCode === 2 && run.stderr.includes("unknown option '--max-bytes'")
 }
 
 function described(runs: readonly AburiRun[]) {

@@ -215,3 +215,36 @@ describe("projectWorkspace — component dependency graph size limit", () => {
     ])
   })
 })
+
+describe("projectWorkspace — without Mermaid", () => {
+  it.each<[string, Parameters<typeof makeIR>[0], string[]]>([
+    [
+      "lists the edges alone, without the graph or the word fallback",
+      {
+        components: [payments, billing],
+        dependencies: [dependency({ from: "billing", to: "payments", via: "import" }), symbolEdge],
+      },
+      ["- `billing` → `payments` (via `import`)"],
+    ],
+    [
+      "says there is no component edge for components without one",
+      { components: [billing], dependencies: [symbolEdge] },
+      ["_No Component edges recorded._"],
+    ],
+    [
+      "lists the edges past the node limit without the note that the graph was omitted",
+      {
+        components: numbered(MERMAID_NODE_LIMIT),
+        dependencies: [dependency({ from: "c-000", to: "outside" })],
+      },
+      ["- `c-000` → `outside` (via `import`)"],
+    ],
+  ])("%s", (_, ir, list) => {
+    expect(sectionOf(projectWorkspace(makeIR(ir), { mermaid: false }), HEADING)).toEqual([
+      HEADING,
+      "",
+      ...list,
+      "",
+    ])
+  })
+})

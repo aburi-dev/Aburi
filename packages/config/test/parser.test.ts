@@ -42,6 +42,10 @@ describe("parseConfig", () => {
     ["the lowest name-signature threshold", { diff: { nameSignatureThreshold: 0 } }],
     ["the highest name-signature threshold", { diff: { nameSignatureThreshold: 1 } }],
     ["the automatic name-signature threshold", { diff: { nameSignatureThreshold: null } }],
+    [
+      "every output field",
+      { output: { dir: "out", format: "md", compact: true, mermaid: false, emoji: false } },
+    ],
   ])("accepts %s as written", (_, config) => {
     expect(parseConfig(JSON.stringify(config), "inline")).toEqual(config)
   })
@@ -123,6 +127,10 @@ describe("parseConfig", () => {
     ["a name-signature threshold below 0", { diff: { nameSignatureThreshold: -0.01 } }],
     ["a name-signature threshold written as a string", { diff: { nameSignatureThreshold: "0.8" } }],
     ["a diff key the schema does not name", { diff: { lineFuzz: 3 } }],
+    ["an output.format no command writes", { output: { format: "yaml" } }],
+    ["an output.compact that is not a boolean", { output: { compact: "yes" } }],
+    ["an output.mermaid that is not a boolean", { output: { mermaid: 0 } }],
+    ["an output.emoji that is not a boolean", { output: { emoji: null } }],
   ])("throws config-invalid on %s", (_label, config) => {
     expect(() => parseConfig(JSON.stringify(config), "inline")).toThrowError(
       expect.objectContaining({ code: "config-invalid" }),
