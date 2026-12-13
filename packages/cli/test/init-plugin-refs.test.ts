@@ -55,6 +55,7 @@ describe("aburi init — the plugins it writes", () => {
   it.each([
     ["@nestjs/core", "nestjs", "framework-nestjs"],
     ["@trpc/server", "trpc", "framework-trpc"],
+    ["fastify", "fastify", "framework-fastify"],
     ["nuxt", "nuxt", "framework-nitro"],
     ["nitropack", "nitro", "framework-nitro"],
     ["nitro", "nitro", "framework-nitro"],
