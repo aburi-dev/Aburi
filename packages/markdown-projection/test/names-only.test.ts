@@ -17,7 +17,7 @@ import {
 } from "@aburi/test-support"
 import type { Symbol as IRSymbol, SymbolChange, SymbolDelta } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { projectDiff } from "../src"
+import { type ProjectDiffOptions, projectDiff } from "../src"
 import { namedSymbol, projectChanges, relocated, symbolWithBody } from "./fixtures"
 import { bytes, noteOf, withoutOverview } from "./markdown"
 
@@ -30,12 +30,29 @@ const NAMES_ONLY_LINE =
  * Each cut is one byte short of the last document, the smallest the size cap can be asked for. A
  * section above Moved + Changed that shares its pairs takes two: the first shortens Moved + Changed.
  */
-function firstNamesOnly(changes: readonly SymbolChange[], heading: string): string {
-  let md = projectChanges(changes)
-  do md = projectChanges(changes, { maxBytes: bytes(md) - 1 })
+function firstNamesOnly(
+  changes: readonly SymbolChange[],
+  heading: string,
+  options: ProjectDiffOptions = {},
+): string {
+  let md = projectChanges(changes, options)
+  do md = projectChanges(changes, { ...options, maxBytes: bytes(md) - 1 })
   while (!sectionOf(md, heading).includes(NAMES_ONLY_LINE))
   return md
 }
+
+describe("projectDiff — maxBytes with emoji off", () => {
+  it("names a shortened section in words, in its heading and in the note", () => {
+    const changes = Array.from({ length: 4 }, (_, i) =>
+      changed(symbolWithBody(`api${pad(i)}`), { apiChanged: true }),
+    )
+
+    const md = firstNamesOnly(changes, "## API changes", { emoji: false })
+
+    expect(headings(md)).toEqual(["## API changes"])
+    expect(noteOf(md)).toContain("Names only: API changes. Omitted: Overview.")
+  })
+})
 
 describe("projectDiff — maxBytes writes a names-only row per entry", () => {
   const inFile = (i: number) => {
