@@ -40,6 +40,7 @@ export function scanReportWith(overrides: Partial<ScanReport>): ScanReport {
     packagesInNoComponent: [],
     loadedPlugins: [],
     strayPluginOptions: [],
+    codeIdentity: null,
     exitCode: EXIT.SUCCESS,
     ...overrides,
   }

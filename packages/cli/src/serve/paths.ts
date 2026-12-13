@@ -59,6 +59,14 @@ export class WorkspacePaths {
     return physical === null ? null : below(this.root, physical)
   }
 
+  /** The path `uri` names, absolute: below the root, under its physical spelling; null for no file. */
+  physicalPathOf(uri: string): string | null {
+    const path = pathOfUri(uri)
+    if (path === null) return null
+    const within = below(this.#spelling, path) ?? below(this.root, path)
+    return within === null ? path : join(this.root, within)
+  }
+
   /** The IR path of the file `uri` names; null for one outside the workspace or no file. */
   fileOf(uri: string): string | null {
     const within = this.relativePathOf(uri)

@@ -35,7 +35,7 @@ export function hoverAt(document: ServedDocument, file: string, line: number): H
   if (symbol === null) return null
   const sections = [
     projectSymbolExplain(symbol, explainContextOf(document.ir, null)).trimEnd(),
-    ...sinceHead(document, symbol),
+    ...sinceBase(document, symbol),
   ]
   return {
     contents: { kind: MarkupKind.Markdown, value: `${sections.join("\n\n---\n\n")}\n` },
@@ -43,10 +43,10 @@ export function hoverAt(document: ServedDocument, file: string, line: number): H
   }
 }
 
-function sinceHead(document: ServedDocument, symbol: IRSymbol): string[] {
+function sinceBase(document: ServedDocument, symbol: IRSymbol): string[] {
   const served = document.changeOf(symbol.id)
-  if (served === undefined) return []
-  const lines = [`## Since ${document.diff?.base.ref ?? "HEAD"}`, "", served.projection.summary]
+  if (served === undefined || document.diff === null) return []
+  const lines = [`## Since ${document.diff.base.ref}`, "", served.projection.summary]
   if (served.projection.lines.length > 0) {
     lines.push("", fencedBlock(served.projection.lines.join("\n"), "", "diff"))
   }
@@ -57,11 +57,13 @@ function sinceHead(document: ServedDocument, symbol: IRSymbol): string[] {
       .slice(0, SLICE_MEMBERS_SHOWN)
       .map((member) => inlineCode(document.byId(member)?.name ?? member))
     const rest = others.length - named.length
+    const title = document.sliceTitle(slice.id)
+    const size = `${slice.members.length} symbols`
     lines.push(
       "",
       others.length === 0
-        ? `**Slice** ${inlineCode(slice.id)}: this Symbol alone`
-        : `**Slice** ${inlineCode(slice.id)}, with ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`,
+        ? "**Slice**: this Symbol alone"
+        : `**Slice** ${title === undefined ? `of ${size}` : `${title} (${size})`}, with ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`,
     )
   }
   return [lines.join("\n")]

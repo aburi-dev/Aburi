@@ -58,10 +58,46 @@ describe("a registration call's inline handler is its body", () => {
       ["boot"],
     ],
     [
+      "a registration whose promise `void` leaves unawaited",
+      "void app.register(async (child) => { boot() })",
+      "ts:src/a.ts#app__register__d0",
+      ["boot"],
+    ],
+    [
       "a handler a listener call earlier in the chain is handed",
       'app.on(READY, () => { a() }).get("/y", (req, res) => { b() })',
       "ts:src/a.ts#app__get__$y__d0",
       ["a", "b"],
+    ],
+    [
+      "a hook among the options beside the handler",
+      'app.get("/x", { preHandler: async (req) => { guard() } }, async () => { serve() })',
+      "ts:src/a.ts#app__get__$x__d0",
+      ["guard", "serve"],
+    ],
+    [
+      "a hook written as a method among the options",
+      'app.get("/x", { async preHandler(req) { guard() } }, async () => { serve() })',
+      "ts:src/a.ts#app__get__$x__d0",
+      ["guard", "serve"],
+    ],
+    [
+      "a hook in an array beside the handler",
+      'app.get("/x", [auth, async () => { check() }], async () => { serve() })',
+      "ts:src/a.ts#app__get__$x__d0",
+      ["check", "serve"],
+    ],
+    [
+      "a hook nested deeper in the options",
+      'app.get("/x", { config: { keyOf: (req) => { key() } } }, async () => { serve() })',
+      "ts:src/a.ts#app__get__$x__d0",
+      ["key", "serve"],
+    ],
+    [
+      "the functions among the options and the handlers in the order written, across a chain",
+      'app.get("/a", { onRequest: () => { g() } }, () => { a() }).post("/b", () => { b() })',
+      "ts:src/a.ts#app__post__$a__d0",
+      ["g", "a", "b"],
     ],
   ])("walks %s", async (_label, source, id, targets) => {
     expect(await callsOf(source, id)).toEqual(targets)
@@ -138,8 +174,56 @@ describe("a registration call's inline handler is its body", () => {
     ["app.listen(3000)", "ts:src/a.ts#app__listen__d0", false],
     ["app.use(() => { a() }, () => { b() })", "ts:src/a.ts#app__use__d0", true],
     ['app.on(READY, () => { a() }).get("/y", () => { b() })', "ts:src/a.ts#app__get__$y__d0", true],
-  ])("writes the merged key on `%s` only for a second handler", async (source, id, merged) => {
+    [
+      'app.get("/x", { schema: S, config: { a: 1 } }, () => { a() })',
+      "ts:src/a.ts#app__get__$x__d0",
+      false,
+    ],
+    [
+      'app.get("/x", { preHandler: () => { a() } }, () => { b() })',
+      "ts:src/a.ts#app__get__$x__d0",
+      true,
+    ],
+  ])("writes the merged key on `%s` only for a second body", async (source, id, merged) => {
     expect("mergedDeclarations" in (await symbolOf(source, id))).toBe(merged)
+  })
+})
+
+describe("a Fastify registration", () => {
+  it.each([
+    [
+      'app.register(users, { prefix: "/users" })',
+      "ts:src/a.ts#app__register__users__d0",
+      ["call-statement:app.register", "argument-names:users"],
+      ["app.register"],
+    ],
+    [
+      'await app.register(async (child) => { child.get("/a", list) })',
+      "ts:src/a.ts#app__register__d0",
+      ["call-statement:app.register", "inline-handler"],
+      ["child.get"],
+    ],
+    [
+      'app.addHook("onRequest", authenticate)',
+      "ts:src/a.ts#app__addHook__onRequest__d0",
+      ["call-statement:app.addHook", "path-literal:onRequest"],
+      ["app.addHook"],
+    ],
+    [
+      "app.setErrorHandler((error, request, reply) => { report(error) })",
+      "ts:src/a.ts#app__setErrorHandler__d0",
+      ["call-statement:app.setErrorHandler", "inline-handler"],
+      ["report"],
+    ],
+    [
+      "app.setNotFoundHandler(notFound)",
+      "ts:src/a.ts#app__setNotFoundHandler__notFound__d0",
+      ["call-statement:app.setNotFoundHandler", "argument-names:notFound"],
+      ["app.setNotFoundHandler"],
+    ],
+  ])("is a Symbol of its own: `%s`", async (source, id, derivedBy, calls) => {
+    expect((await symbolOf(source, id)).derivedBy).toEqual(derivedBy)
+    expect(await callsOf(source, id)).toEqual(calls)
   })
 })
 

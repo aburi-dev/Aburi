@@ -1,15 +1,20 @@
-import { projectSymbolChanges, type SymbolChangeProjection } from "@aburi/markdown-projection"
+import {
+  projectSliceTitles,
+  projectSymbolChanges,
+  type SymbolChangeProjection,
+} from "@aburi/markdown-projection"
 import {
   type DiffResult,
   headSymbolOf,
   type IR,
   type Symbol as IRSymbol,
+  type SliceId,
   type SliceRecord,
   type SymbolChange,
   type SymbolId,
 } from "@aburi/types"
 
-/** A Symbol's change since HEAD, with what the diff report says about it. */
+/** A Symbol's change since the base, with what the diff report says about it. */
 export interface ServedChange {
   readonly change: SymbolChange
   readonly projection: SymbolChangeProjection
@@ -21,13 +26,14 @@ export interface CallSites {
   readonly lines: readonly number[]
 }
 
-/** The IR of the working tree, with its comparison to HEAD, indexed for the questions an editor asks. */
+/** The IR of the working tree, with its comparison to the base, indexed for the questions an editor asks. */
 export class ServedDocument {
   readonly #byFile = new Map<string, IRSymbol[]>()
   readonly #byId = new Map<string, IRSymbol>()
   readonly #callers = new Map<string, Map<IRSymbol, number[]>>()
   readonly #changes = new Map<string, ServedChange>()
   readonly #slices = new Map<string, SliceRecord>()
+  #sliceTitles: ReadonlyMap<SliceId, string> | null = null
 
   constructor(
     readonly ir: IR,
@@ -106,12 +112,12 @@ export class ServedDocument {
     return [...sites].map(([callee, lines]) => ({ symbol: callee, lines }))
   }
 
-  /** What changed in the Symbol `id` since HEAD; undefined when it did not, or nothing was compared. */
+  /** What changed in the Symbol `id` since the base; undefined when it did not, or nothing was compared. */
   changeOf(id: string): ServedChange | undefined {
     return this.#changes.get(id)
   }
 
-  /** Every change since HEAD that the working tree still holds a Symbol for. */
+  /** Every change since the base that the working tree still holds a Symbol for. */
   changes(): readonly (ServedChange & { readonly symbol: IRSymbol })[] {
     return [...this.#changes].flatMap(([id, change]) => {
       const symbol = this.#byId.get(id)
@@ -122,6 +128,14 @@ export class ServedDocument {
   /** The Slice the diff placed the Symbol `id` in. */
   sliceOf(id: string): SliceRecord | undefined {
     return this.#slices.get(id)
+  }
+
+  /** The heading the diff report writes for the Slice `id`; undefined where it writes none. */
+  sliceTitle(id: SliceId): string | undefined {
+    if (this.diff === null) return undefined
+    // Named on the first hover that asks: naming walks the working tree's call graph.
+    this.#sliceTitles ??= projectSliceTitles(this.diff, { head: this.ir })
+    return this.#sliceTitles.get(id)
   }
 }
 

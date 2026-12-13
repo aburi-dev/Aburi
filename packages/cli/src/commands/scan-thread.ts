@@ -29,7 +29,7 @@ export interface ThreadedScan {
   log: LogWrite
   progress?: (progress: ScanProgress) => void
   warn: WarnFn
-  /** Ends the thread, and the scan rejects with the signal's reason. */
+  /** Ends the thread, and the scan rejects with the signal's reason once the thread has stopped. */
   signal?: AbortSignal
   /** How to run the scan on the main thread instead, told with a failure of the thread; null where none can. */
   mainThreadHint: string | null
@@ -84,7 +84,16 @@ export function scanInThread(
       // A plugin may leave a handle open, which would keep the thread, and so the process, alive.
       void worker.terminate()
     }
-    const aborted = (): void => settle(() => reject(signal?.reason))
+    const aborted = (): void => {
+      settled = true
+      signal?.removeEventListener("abort", aborted)
+      const reason: unknown = signal?.reason
+      // Rejected once the thread has stopped, so a caller that cleans up after it finds nothing still writing.
+      worker.terminate().then(
+        () => reject(reason),
+        () => reject(reason),
+      )
+    }
     signal?.addEventListener("abort", aborted, { once: true })
     worker.on("message", (message: FromThread) => {
       switch (message.kind) {
