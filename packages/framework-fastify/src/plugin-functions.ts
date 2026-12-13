@@ -7,15 +7,14 @@ import {
 } from "@aburi/core"
 import type { OpaqueAstNode, SymbolCandidate } from "@aburi/types"
 import { statementRegistrations } from "./context"
-import type { FastifyImports } from "./imports"
-import { isWrapperCall } from "./instances"
-import type { Registration } from "./registrations"
-import { argumentsOf, bodyStatements, firstParameter, isInlineFunction, parentOf } from "./syntax"
+import { wrapperOf } from "./instances"
+import type { ModuleReading } from "./module"
+import { bodyStatements, firstParameter, isInlineFunction, parentOf } from "./syntax"
 
 /** A function Fastify runs as a plugin, handed the instance its context registers on. */
 export interface PluginFunction {
-  readonly instance: string
-  readonly registrations: readonly Registration[]
+  /** The name of the Symbol it is, which the module's reading collects its routes under. */
+  readonly name: string
   /** What says it is one: `fastify-plugin`, a Fastify type it is written with, or what it registers. */
   readonly evidence: string
   /** Whether that is Fastify's own word for it, rather than its shape. */
@@ -28,48 +27,60 @@ const SHAPE_EVIDENCE = "registers-on-parameter"
 const CONVENTIONAL_INSTANCE = "fastify"
 const INSTANCE_TYPE = /^FastifyInstance\b/
 const PLUGIN_TYPE = /^FastifyPlugin\w*/
+// A Fastify type, or an alias named for one as Fastify's type-provider guides name theirs
+// (`FastifyTypebox`), written bare, through a namespace or through `import("fastify")`.
+const FASTIFY_TYPE = /^(?:import\([^)]*\)\.)?(?:[\w$]+\.)*Fastify\w*/
 
 export function pluginFunctionOf(
   symbol: SymbolCandidate<OpaqueAstNode>,
-  imports: FastifyImports,
+  module: ModuleReading,
 ): PluginFunction | null {
   const full = asSyntaxNode(symbol.fullNode)
   if (full === null) return null
+  // `lastQnameSegment` throws on a broken qname; that is a language-plugin bug not to swallow.
+  const name = lastQnameSegment(symbol.name)
   if (symbol.kind === "const") {
-    // `lastQnameSegment` throws on a broken qname; that is a language-plugin bug not to swallow.
-    const value = declaratorValue(full, lastQnameSegment(symbol.name))
-    const [plugin] =
-      value?.type === "call_expression" && isWrapperCall(value, imports) ? argumentsOf(value) : []
-    return plugin !== undefined && isInlineFunction(plugin)
-      ? read(unwrapValue(plugin), imports, FASTIFY_PLUGIN_EVIDENCE)
+    const value = declaratorValue(full, name) ?? defaultExportValue(full)
+    const wrapper = value === null ? null : wrapperOf(value, module.file.imports)
+    const plugin = wrapper === null ? null : unwrapValue(wrapper.plugin)
+    return plugin !== null && isInlineFunction(plugin)
+      ? read(name, plugin, module, FASTIFY_PLUGIN_EVIDENCE)
       : null
   }
   if (symbol.kind !== "function") return null
-  const fn = functionOf(full, lastQnameSegment(symbol.name))
-  return fn === null ? null : read(fn, imports, null)
+  const fn = functionOf(full, name)
+  const wrapped = module.wrapped.has(name) ? FASTIFY_PLUGIN_EVIDENCE : null
+  return fn === null ? null : read(name, fn, module, wrapped)
 }
 
 function read(
+  name: string,
   fn: SyntaxNode,
-  imports: FastifyImports,
+  module: ModuleReading,
   wrapper: string | null,
 ): PluginFunction | null {
   const parameter = firstParameter(fn)
   if (parameter === null) return null
-  const typedInstance = parameter.type !== null && INSTANCE_TYPE.test(parameter.type)
   const declared = wrapper ?? declaredPluginType(fn)
-  const saysFastify = imports.any || parameter.name === CONVENTIONAL_INSTANCE
+  // A first parameter typed as anything else is not the instance, whatever is called on it.
+  if (declared === null && parameter.type !== null && !FASTIFY_TYPE.test(parameter.type)) {
+    return null
+  }
+  const typedInstance = parameter.type !== null && INSTANCE_TYPE.test(parameter.type)
+  const saysFastify = module.file.imports.any || parameter.name === CONVENTIONAL_INSTANCE
   if (declared === null && !typedInstance && !saysFastify) return null
-  const registrations = statementRegistrations(bodyStatements(fn), parameter.name, imports)
+  const registers =
+    statementRegistrations(bodyStatements(fn), parameter.name, module.file).length > 0
   // A plugin's own type, or the wrapper, says so of a plugin that registers nothing; an instance
   // handed to a helper says so only of one that registers on it.
-  const registers = registrations.length > 0
   const evidence = declared ?? (registers && typedInstance ? "FastifyInstance" : null)
-  if (evidence !== null)
-    return { instance: parameter.name, registrations, evidence, declared: true }
-  return registers
-    ? { instance: parameter.name, registrations, evidence: SHAPE_EVIDENCE, declared: false }
-    : null
+  if (evidence !== null) return { name, evidence, declared: true }
+  return registers ? { name, evidence: SHAPE_EVIDENCE, declared: false } : null
+}
+
+/** What `export default` hands on, where the language plugin's Symbol is the export itself. */
+function defaultExportValue(statement: SyntaxNode): SyntaxNode | null {
+  return statement.type === "export_statement" ? statement.childForFieldName("value") : null
 }
 
 const FUNCTION_TYPES: ReadonlySet<string> = new Set([

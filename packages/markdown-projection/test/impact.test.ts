@@ -286,6 +286,24 @@ describe("the walk up to the entry points", () => {
       at("users", { kind: "function", extKind: "framework:fastify:plugin" }),
       true,
     ],
+    [
+      "a Fastify hook",
+      at("app__addHook__onRequest__d0", { kind: "call", extKind: "framework:fastify:hook" }),
+      true,
+    ],
+    [
+      "a Fastify error handler",
+      at("app__setErrorHandler__d0", { kind: "call", extKind: "framework:fastify:error-handler" }),
+      true,
+    ],
+    [
+      "a Fastify not-found handler",
+      at("app__setNotFoundHandler__d0", {
+        kind: "call",
+        extKind: "framework:fastify:not-found-handler",
+      }),
+      true,
+    ],
     ["a NestJS route", route, true],
     [
       "a tRPC procedure",
@@ -315,6 +333,11 @@ describe("the walk up to the entry points", () => {
     [
       "a Fastify plugin registration",
       at("app__register__users__d0", { kind: "call", extKind: "framework:fastify:register" }),
+      false,
+    ],
+    [
+      "a Fastify instance",
+      at("app", { kind: "const", extKind: "framework:fastify:instance" }),
       false,
     ],
     [

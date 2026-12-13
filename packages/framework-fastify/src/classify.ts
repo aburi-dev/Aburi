@@ -13,7 +13,7 @@ import type {
   SymbolCandidate,
   SymbolClassification,
 } from "@aburi/types"
-import { type ContextReading, contextHooks, readContext, routeEntries } from "./context"
+import { type ContextReading, readingOf, routeEntries } from "./context"
 import { FASTIFY_DERIVED_BY_PREFIX, type FastifyExtKind } from "./ext-kinds"
 import { type FastifyImports, fastifyImportsOf } from "./imports"
 import { factoryCallOf } from "./instances"
@@ -35,9 +35,9 @@ export function classifyFastifySymbol(
     case "call":
       return classifyStatement(symbol, ctx, imports)
     case "const":
-      return classifyInstance(symbol, imports) ?? classifyPlugin(symbol, imports)
+      return classifyInstance(symbol, imports) ?? classifyPlugin(symbol, ctx, imports)
     case "function":
-      return classifyPlugin(symbol, imports)
+      return classifyPlugin(symbol, ctx, imports)
     default:
       return null
   }
@@ -60,17 +60,17 @@ function classifyInstance(
 
 function classifyPlugin(
   symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
   imports: FastifyImports,
 ): SymbolClassification | null {
-  const plugin = pluginFunctionOf(symbol, imports)
+  const full = asSyntaxNode(symbol.fullNode)
+  const program = full === null ? null : programOf(full)
+  if (program === null) return null
+  const module = moduleOf(program, ctx, imports)
+  const plugin = pluginFunctionOf(symbol, module)
   if (plugin === null) return null
-  const reading = readContext(
-    plugin.registrations,
-    "",
-    contextHooks(plugin.registrations, imports),
-    imports,
-  )
   const confidence: Confidence = plugin.declared && imports.any ? "high" : "medium"
+  const reading = readingOf(module.pluginSinks(plugin.name))
   return classified("plugin", [plugin.evidence], [], confidence, reading, false)
 }
 
@@ -88,34 +88,45 @@ function classifyStatement(
   // A name the module binds to an instance it makes is Fastify's; any other is the pattern's alone.
   const made = module.instances.has(root)
   if (!made && !imports.any) return null
-  const registrations = registrationsOn(call, root, imports)
+  const registrations = registrationsOn(call, root, module.file)
   const outermost = registrations.at(-1)
-  if (outermost === undefined) return null
-  const reading = readContext(
-    registrations,
-    "",
-    contextHooks(module.registrations.get(root) ?? [], imports),
-    imports,
-  )
+  const sink = module.statementSink(call)
+  if (outermost === undefined || sink === undefined) return null
   const role = roleOf(registrations, outermost)
   const named = registrations.filter(
     (registration) => roleOf([registration], registration) === role,
   )
+  // A shorthand route's method and path are in the Symbol's name; any other route's are not.
+  const bare =
+    role === "not-found-handler" ||
+    (named.length === 1 && named[0]?.kind === "route" && named[0].shorthand)
   return classified(
     role,
     [...new Set([outermost, ...named.toReversed()].map(({ callee }) => callee.name))],
     detailsOf(role, named),
     made ? "high" : "medium",
-    reading,
-    role === "route" || role === "not-found-handler",
+    readingOf([sink]),
+    bare,
   )
 }
 
 function roleOf(registrations: readonly Registration[], outermost: Registration): FastifyRole {
   if (registrations.some(({ kind }) => kind === "route")) return "route"
   if (registrations.some(({ kind }) => kind === "not-found-handler")) return "not-found-handler"
-  if (outermost.kind === "register") return outermost.inline === null ? "register" : "plugin"
-  return outermost.kind === "hook" ? "hook" : "error-handler"
+  switch (outermost.kind) {
+    case "register":
+      return outermost.body?.name === null ? "plugin" : "register"
+    case "hook":
+      return "hook"
+    case "error-handler":
+      return "error-handler"
+    case "route":
+      return "route"
+    case "not-found-handler":
+      return "not-found-handler"
+    default:
+      return outermost satisfies never
+  }
 }
 
 function detailsOf(role: FastifyRole, registrations: readonly Registration[]): string[] {
@@ -145,8 +156,8 @@ function schemaEntry(parts: readonly string[]): string {
 }
 
 /**
- * The classification, whose middleware names each route a Symbol serves, bare where the Symbol is
- * the one route it registers.
+ * The classification, whose middleware names each route a Symbol serves, bare where the Symbol's
+ * name says which one route it registers.
  */
 function classified(
   role: FastifyRole,
@@ -154,11 +165,11 @@ function classified(
   details: readonly string[],
   confidence: Confidence,
   reading: ContextReading,
-  registersRoutes: boolean,
+  bare: boolean,
 ): SymbolClassification {
   const [only, ...others] = reading.served
   const middleware =
-    registersRoutes && only !== undefined && others.length === 0
+    bare && only !== undefined && others.length === 0
       ? only.middleware
       : routeEntries(reading.served)
   const calls = uniqueCalls(

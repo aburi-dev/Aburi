@@ -17,7 +17,10 @@ export function referenceCalls(nodes: readonly SyntaxNode[]): FrameworkCall[] {
 
 function referenceTarget(node: SyntaxNode): string | null {
   const value = unwrapValue(node)
-  if (value.type === "identifier") return value.text
+  // `{ handler }` names the binding `handler` as `{ handler: handler }` does.
+  if (value.type === "identifier" || value.type === "shorthand_property_identifier") {
+    return value.text
+  }
   if (value.type !== "member_expression" && value.type !== "subscript_expression") return null
   const object = value.childForFieldName("object")
   const head = object === null ? null : referenceTarget(object)

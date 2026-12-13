@@ -4,14 +4,21 @@ import { type SyntaxNode, unwrapValue, writtenChildren } from "./syntax-node"
 
 const UNREAD_ARGUMENT = "…"
 
+const INLINE_FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  "arrow_function",
+  "function_expression",
+  "method_definition",
+])
+
 /**
  * What a framework is handed to run ahead of a handler, by name, in the order given. An inline
- * function is left out: its body is the registration's own, and already read as such.
+ * function, a method written among options included, is left out: its body is the registration's
+ * own, and already read as such.
  */
 export function middlewareNames(handlers: readonly SyntaxNode[]): string[] {
   return handlers.flatMap((written) => {
     const handler = unwrapValue(written)
-    if (handler.type === "arrow_function" || handler.type === "function_expression") return []
+    if (INLINE_FUNCTION_TYPES.has(handler.type)) return []
     if (handler.type !== "spread_element") return [nameOf(handler)]
     const [spread] = writtenChildren(handler)
     return [`...${spread === undefined ? COMPUTED_TARGET_SEGMENT : nameOf(spread)}`]
@@ -24,6 +31,7 @@ function nameOf(node: SyntaxNode): string {
   const value = unwrapValue(node)
   switch (value.type) {
     case "identifier":
+    case "shorthand_property_identifier":
     case "this":
       return value.text
     case "member_expression":

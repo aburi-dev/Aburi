@@ -49,7 +49,7 @@ describe("scan — a Fastify server written at the top of its module", () => {
     'app.addHook("onRequest", authenticate)',
     'app.addHook("onResponse", audit)',
     'app.get("/users", listUsers)',
-    'app.get("/users/:id", { preHandler: [requireAdmin], schema: { response: R, params: P } }, getUser)',
+    'app.get("/users/:id", { preHandler: [requireAdmin], schema: { response: R, params: P, tags: T } }, getUser)',
     'app.route({ method: ["GET", "HEAD"], url: "/health", handler: async () => ({ ok: true }) })',
     'app.register(users, { prefix: "/users" })',
     "app.register(async (child) => {",
@@ -95,7 +95,7 @@ describe("scan — a Fastify server written at the top of its module", () => {
     expect(symbol("app__route__d0")).toMatchObject({
       extKind: "framework:fastify:route",
       derivedBy: ["framework:fastify:route:app.route"],
-      middleware: ["get /health authenticate", "head /health authenticate"],
+      middleware: ['"get /health" authenticate', '"head /health" authenticate'],
     })
   })
 
@@ -113,7 +113,7 @@ describe("scan — a Fastify server written at the top of its module", () => {
       extKind: "framework:fastify:plugin",
       confidence: "high",
       derivedBy: ["framework:fastify:plugin:app.register", "prefix:/v1"],
-      middleware: ["post /v1/orders authenticate", "post /v1/orders requireAdmin"],
+      middleware: ['"post /v1/orders" authenticate', '"post /v1/orders" requireAdmin'],
       calls: [
         "authenticate@7",
         "audit@8",
@@ -176,11 +176,11 @@ describe("scan — a plugin function", () => {
       confidence: "high",
       derivedBy: ["framework:fastify:plugin:FastifyPluginAsync"],
       middleware: [
-        "get / fastify.authenticate",
-        "get /:id limit",
-        "get /:id fastify.authenticate",
-        "delete /admin/:id requireAdmin",
-        "delete /admin/:id fastify.authenticate",
+        '"get /" fastify.authenticate',
+        '"get /:id" limit',
+        '"get /:id" fastify.authenticate',
+        '"delete /admin/:id" requireAdmin',
+        '"delete /admin/:id" fastify.authenticate',
       ],
       calls: [
         "fastify.addHook@4",
@@ -239,6 +239,33 @@ describe("scan — a plugin function", () => {
       "framework:fastify:plugin:registers-on-parameter",
       "medium",
     ],
+    [
+      "whose instance is typed through an import type",
+      [
+        'import "fastify"',
+        'export async function routes(app: import("fastify").FastifyInstance) {',
+        '  app.addHook("onRequest", verify)',
+        '  app.get("/me", me)',
+        "}",
+      ],
+      "routes",
+      "framework:fastify:plugin:registers-on-parameter",
+      "medium",
+    ],
+    [
+      "whose instance is typed with an alias named for Fastify",
+      [
+        'import type { FastifyTypebox } from "./types"',
+        'import "fastify"',
+        "export async function routes(app: FastifyTypebox) {",
+        '  app.addHook("onRequest", verify)',
+        '  app.get("/me", me)',
+        "}",
+      ],
+      "routes",
+      "framework:fastify:plugin:registers-on-parameter",
+      "medium",
+    ],
   ])("is read %s", async (_label, lines, name, derivedBy, confidence) => {
     const symbol = await scanOf("src/plugin.ts", [...lines, ""].join("\n"))
 
@@ -246,7 +273,7 @@ describe("scan — a plugin function", () => {
       extKind: "framework:fastify:plugin",
       confidence,
       derivedBy: [derivedBy],
-      middleware: ["get /me verify"],
+      middleware: ['"get /me" verify'],
     })
   })
 })
@@ -266,8 +293,70 @@ describe("scan — a module-level registration of another shape", () => {
     expect(symbol("app__post__$a__d0")).toMatchObject({
       extKind: "framework:fastify:route",
       derivedBy: ["framework:fastify:route:app.post", "framework:fastify:route:app.get"],
-      middleware: ["get /a", "post /b guard"],
+      middleware: ['"get /a"', '"post /b" guard'],
     })
+  })
+
+  it("names a route() of one method under its method and path", async () => {
+    const symbol = await scanOf(
+      "src/a.ts",
+      [
+        'import Fastify from "fastify"',
+        "const app = Fastify()",
+        'app.route({ method: "GET", url: "/a", preHandler: guard, handler: a })',
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("app__route__d0").middleware).toEqual(['"get /a" guard'])
+  })
+
+  it("reads a name withTypeProvider binds to the instance as the instance", async () => {
+    const symbol = await scanOf(
+      "src/a.ts",
+      [
+        'import Fastify from "fastify"',
+        "const app = Fastify()",
+        "const server = app.withTypeProvider<ZodTypeProvider>()",
+        'app.addHook("onRequest", authenticate)',
+        'server.get("/x", handler)',
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("server__get__$x__d0")).toMatchObject({
+      extKind: "framework:fastify:route",
+      confidence: "high",
+      middleware: ["authenticate"],
+    })
+  })
+
+  it("reads a registration `void` leaves unawaited", async () => {
+    const symbol = await scanOf(
+      "src/a.ts",
+      [
+        'import Fastify from "fastify"',
+        "const app = Fastify()",
+        'void app.register(async (child) => { child.get("/a", a) }, { prefix: "/v1" })',
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("app__register__d0").middleware).toEqual(['"get /v1/a"'])
+  })
+
+  it("calls an inline hook among a route's options beside an inline handler", async () => {
+    const symbol = await scanOf(
+      "src/a.ts",
+      [
+        'import Fastify from "fastify"',
+        "const app = Fastify()",
+        'app.get("/a", { preHandler: async (req) => { await check(req) } }, async () => list())',
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("app__get__$a__d0").calls).toEqual(["check@3", "list@3"])
   })
 
   it("calls the plugin fastify-plugin wraps where the registration hands it", async () => {
@@ -307,7 +396,7 @@ describe("scan — a module-level registration of another shape", () => {
       extKind: "framework:fastify:plugin",
       confidence: "high",
       derivedBy: ["framework:fastify:plugin:FastifyPluginCallback"],
-      middleware: ["get /"],
+      middleware: ['"get /"'],
     })
   })
 })
@@ -333,6 +422,21 @@ describe("scan — what is not Fastify's", () => {
       "a function written with an instance type it registers nothing on",
       'import type { FastifyInstance } from "fastify"\nexport function port(app: FastifyInstance) { return app.server.address() }\n',
       "port",
+    ],
+    [
+      "a function whose first parameter is typed as another library's",
+      'import type { FastifyInstance } from "fastify"\nexport async function evict(cache: Cache, key: string) { await cache.delete(key, opts) }\n',
+      "evict",
+    ],
+    [
+      "a shorthand method handed an array, which Fastify takes as no handler",
+      'import Fastify from "fastify"\nconst app = Fastify()\napp.get("/a", [first, second])\n',
+      "app__get__$a__d0",
+    ],
+    [
+      "a call on what a decorator holds",
+      'import Fastify from "fastify"\nconst app = Fastify()\napp.redis.get("user:1", onUser)\n',
+      "app__get__userZ1__d0",
     ],
   ])("leaves alone %s", async (_label, source, name) => {
     await workspace.writeSource("src/a.ts", source)
@@ -379,17 +483,17 @@ describe("scan — the route a plugin serves", () => {
     [
       "a prefix ending in a slash, which Fastify does not double",
       ['fastify.register(async (v1) => { v1.get("/a", a) }, { prefix: "/v1/" })'],
-      ["get /v1/a"],
+      ['"get /v1/a"'],
     ],
     [
       "the root path under a prefix, which serves the prefix",
       ['fastify.register(async (v1) => { v1.get("/", a) }, { prefix: "/v1" })'],
-      ["get /v1"],
+      ['"get /v1"'],
     ],
     [
       "a prefix written without its slash",
       ['fastify.register(async (v1) => { v1.get("/a", a) }, { prefix: "v1" })'],
-      ["get /v1/a"],
+      ['"get /v1/a"'],
     ],
     [
       "prefixes nested",
@@ -398,12 +502,12 @@ describe("scan — the route a plugin serves", () => {
         '  api.register(async (v1) => { v1.get("/a", a) }, { prefix: "/v1" })',
         '}, { prefix: "/api" })',
       ],
-      ["get /api/v1/a"],
+      ['"get /api/v1/a"'],
     ],
     [
       "a prefix decided at run time",
       ['fastify.register(async (v1) => { v1.get("/a", a) }, { prefix: version })'],
-      ["get <computed>/a"],
+      ['"get <computed>/a"'],
     ],
     [
       "a plugin run through fastify-plugin, whose prefix Fastify ignores and whose hooks are its parent's",
@@ -411,7 +515,7 @@ describe("scan — the route a plugin serves", () => {
         'fastify.get("/a", a)',
         'fastify.register(fp(async (shared) => { shared.addHook("onRequest", verify) }), { prefix: "/x" })',
       ],
-      ["get /a verify"],
+      ['"get /a" verify'],
     ],
     [
       "a hook a nested plugin adds, which its parent's routes do not run",
@@ -419,12 +523,12 @@ describe("scan — the route a plugin serves", () => {
         'fastify.get("/a", a)',
         'fastify.register(async (child) => { child.addHook("onRequest", verify); child.get("/b", b) })',
       ],
-      ["get /a", "get /b verify"],
+      ['"get /a"', '"get /b" verify'],
     ],
     [
       "a hook added after the route, which Fastify still runs for it",
       ['fastify.get("/a", a)', 'fastify.addHook("preValidation", check)'],
-      ["get /a check"],
+      ['"get /a" check'],
     ],
     [
       "the hooks in the order Fastify runs them, whatever order they are added in",
@@ -433,48 +537,329 @@ describe("scan — the route a plugin serves", () => {
         'fastify.addHook("onRequest", verify)',
         'fastify.get("/a", { preParsing: [limit, size] }, a)',
       ],
-      ["get /a verify", "get /a limit", "get /a size", "get /a load"],
+      ['"get /a" verify', '"get /a" limit', '"get /a" size', '"get /a" load'],
     ],
     [
       "a hook that runs after the handler, which is no middleware",
       ['fastify.addHook("onSend", compress)', 'fastify.get("/a", a)'],
-      ["get /a"],
+      ['"get /a"'],
     ],
     [
       "options carrying the handler",
       ['fastify.get("/a", { preHandler: guard, handler: a })'],
-      ["get /a guard"],
+      ['"get /a" guard'],
     ],
     [
-      "options held in a name, which are not read",
+      "options held in a name, which are marked as not read",
       ['fastify.get("/a", routeOptions, a)'],
-      ["get /a"],
+      ['"get /a" ...routeOptions'],
     ],
     [
       "a route() whose method is decided at run time",
       ['fastify.route({ method: verb, url: "/a", handler: a })'],
-      ["<computed> /a"],
+      ['"<computed> /a"'],
     ],
     [
       "a route() written with path and a lower-case method",
       ['fastify.route({ method: "post", path: "/a", preHandler: [guard], handler: a })'],
-      ["post /a guard"],
+      ['"post /a" guard'],
     ],
     [
       "routes in the order of their path, then their method",
       ['fastify.post("/b", b)', 'fastify.get("/b", b)', 'fastify.get("/a", a)'],
-      ["get /a", "get /b", "post /b"],
+      ['"get /a"', '"get /b"', '"post /b"'],
     ],
-    ["a chain of routes", ['fastify.get("/a", a).post("/b", b)'], ["get /a", "post /b"]],
+    ["a chain of routes", ['fastify.get("/a", a).post("/b", b)'], ['"get /a"', '"post /b"']],
     [
       "the handler for unmatched requests, under the prefix it answers",
       [
         'fastify.register(async (v1) => { v1.setNotFoundHandler({ preHandler: limit }, missing) }, { prefix: "/v1" })',
       ],
-      ["not-found /v1 limit"],
+      ['"not-found /v1" limit'],
+    ],
+    [
+      "a child prefix without its slash under a parent prefix ending in one",
+      [
+        "fastify.register(async (v1) => {",
+        '  v1.register(async (v2) => { v2.get("/a", a) }, { prefix: "v2" })',
+        '}, { prefix: "/v1/" })',
+      ],
+      ['"get /v1/v2/a"'],
+    ],
+    [
+      "a route a plugin run through fastify-plugin serves, under its parent's prefix, its hooks once",
+      [
+        "fastify.register(async (api) => {",
+        '  api.register(fp(async (shared) => { shared.addHook("onRequest", verify); shared.get("/s", s) }), { prefix: "/x" })',
+        '}, { prefix: "/api" })',
+      ],
+      ['"get /api/s" verify'],
+    ],
+    [
+      "a plugin fastify-plugin is told to encapsulate, which takes its prefix and keeps its hooks",
+      [
+        'fastify.register(fp(async (enc) => { enc.addHook("onRequest", guard); enc.get("/a", a) }, { encapsulate: true }), { prefix: "/x" })',
+        'fastify.get("/out", out)',
+      ],
+      ['"get /out"', '"get /x/a" guard'],
+    ],
+    [
+      "a route registered by a returned call and by a call `void` leaves unawaited",
+      ['void fastify.get("/a", a)', 'return fastify.get("/b", b)'],
+      ['"get /a"', '"get /b"'],
+    ],
+    [
+      "registrations on a name withTypeProvider binds to the instance",
+      [
+        "const server = fastify.withTypeProvider<ZodTypeProvider>()",
+        'server.addHook("onRequest", authenticate)',
+        'server.delete("/x", { preHandler: admin }, purge)',
+      ],
+      ['"delete /x" authenticate', '"delete /x" admin'],
+    ],
+    [
+      "no route in a call on what a decorator holds",
+      ['fastify.redis.get("user:1", onUser)', "fastify.metrics.client.register(counter)"],
+      [],
+    ],
+    [
+      "a spread among a route's options, marked where it may hand hooks",
+      ['fastify.get("/a", { ...protectedRoute, schema: S }, a)'],
+      ['"get /a" ...protectedRoute'],
+    ],
+    [
+      "a spread written after a hook, which may replace it",
+      ['fastify.get("/a", { preHandler: authenticate, ...publicRoute }, a)'],
+      ['"get /a" authenticate', '"get /a" ...publicRoute'],
+    ],
+    [
+      "a hook under a computed key, marked as not read",
+      ['fastify.get("/a", { [HOOK]: guard }, a)'],
+      ['"get /a" <computed>'],
+    ],
+    [
+      "a route() handed no method, which serves nothing",
+      ['fastify.route({ method: [], url: "/x", handler: h })'],
+      [],
+    ],
+    [
+      "a route() whose hook and handler are written as their names alone",
+      ['fastify.route({ method: "DELETE", url: "/a", preHandler, handler })'],
+      ['"delete /a" preHandler'],
+    ],
+    [
+      "options whose hook and handler are written as their names alone",
+      ['fastify.get("/a", { preHandler, handler })'],
+      ['"get /a" preHandler'],
+    ],
+    [
+      "options whose hook and handler are written as methods, an inline hook named nowhere",
+      ['fastify.get("/a", { async preHandler(request) {}, handler(request, reply) {} })'],
+      ['"get /a"'],
+    ],
+    [
+      "two hooks of one phase, in the order they are added",
+      [
+        'fastify.addHook("onRequest", first)',
+        'fastify.addHook("onRequest", second)',
+        'fastify.get("/a", a)',
+      ],
+      ['"get /a" first', '"get /a" second'],
+    ],
+    [
+      "a parent's hook ahead of its child's own in one phase",
+      [
+        'fastify.addHook("onRequest", parent)',
+        'fastify.register(async (child) => { child.addHook("onRequest", own); child.get("/a", a) })',
+      ],
+      ['"get /a" parent', '"get /a" own'],
+    ],
+    [
+      "a context's hook ahead of the route's own in one phase",
+      ['fastify.addHook("preHandler", load)', 'fastify.get("/a", { preHandler: guard }, a)'],
+      ['"get /a" load', '"get /a" guard'],
+    ],
+    [
+      "a parent's hook added after its child's register, which runs after the child's own",
+      [
+        'fastify.register(async (child) => { child.addHook("onRequest", own); child.get("/a", a) })',
+        'fastify.addHook("onRequest", parent)',
+      ],
+      ['"get /a" own', '"get /a" parent'],
+    ],
+    [
+      "a parent's hook added after an awaited register of its child, which runs after the child's own",
+      [
+        'await fastify.register(async (child) => { child.addHook("onRequest", own); child.get("/a", a) })',
+        'fastify.addHook("onRequest", parent)',
+      ],
+      ['"get /a" own', '"get /a" parent'],
+    ],
+    [
+      "a hook a plugin run through fastify-plugin adds after a child's register, which reaches the child",
+      [
+        'fastify.register(async (child) => { child.addHook("onRequest", own); child.get("/a", a) })',
+        'fastify.register(fp(async (shared) => { shared.addHook("onRequest", verify) }))',
+      ],
+      ['"get /a" own', '"get /a" verify'],
     ],
   ])("reads %s", async (_label, lines, entries) => {
     expect(await entriesOf(lines)).toEqual(entries)
+  })
+
+  it.each(["get", "head", "post", "put", "delete", "options", "patch", "all"])(
+    "reads a route the %s shorthand registers",
+    async (method) => {
+      expect(await entriesOf([`fastify.${method}("/a", a)`])).toEqual([`"${method} /a"`])
+    },
+  )
+
+  it.each([
+    ["a member", "users.list"],
+    ["a key", 'handlers["list"]'],
+    ["a factory's call", "makeHandler(db)"],
+    ["a function expression", "function (request, reply) {}"],
+    ["a choice between two", "flag ? purge : list"],
+  ])("reads a route whose handler is %s", async (_label, handler) => {
+    expect(await entriesOf([`fastify.delete("/x", { preHandler: guard }, ${handler})`])).toEqual([
+      '"delete /x" guard',
+    ])
+  })
+})
+
+describe("scan — a plugin the module declares and registers by name", () => {
+  const SERVER = (...lines: string[]) =>
+    [
+      'import Fastify from "fastify"',
+      'import fp from "fastify-plugin"',
+      'import { a, authenticate, verify, x } from "./handlers"',
+      "const app = Fastify()",
+      ...lines,
+      "",
+    ].join("\n")
+
+  it("reads its routes under the prefix it is registered with, with the hooks its parent gives them", async () => {
+    const symbol = await scanOf(
+      "src/server.ts",
+      SERVER(
+        'async function routes(fastify) { fastify.get("/a", a) }',
+        'app.addHook("onRequest", authenticate)',
+        'app.register(routes, { prefix: "/v1" })',
+      ),
+    )
+
+    expect(symbol("routes").middleware).toEqual(['"get /v1/a" authenticate'])
+    expect(symbol("app__register__routes__d0")).toMatchObject({
+      extKind: "framework:fastify:register",
+      middleware: [],
+      calls: ["app.register@7", "routes@7"],
+    })
+  })
+
+  it("reads its routes under each place it is registered", async () => {
+    const symbol = await scanOf(
+      "src/server.ts",
+      SERVER(
+        'async function routes(fastify) { fastify.get("/a", a) }',
+        'app.register(routes, { prefix: "/v1" })',
+        'app.register(routes, { prefix: "/v2" })',
+      ),
+    )
+
+    expect(symbol("routes").middleware).toEqual(['"get /v1/a"', '"get /v2/a"'])
+  })
+
+  it("reads a plugin only another plugin of the module registers under that plugin's prefix alone", async () => {
+    const symbol = await scanOf(
+      "src/routes.ts",
+      [
+        'import type { FastifyInstance } from "fastify"',
+        'async function admin(fastify: FastifyInstance) { fastify.get("/x", x) }',
+        'export async function api(fastify: FastifyInstance) { fastify.register(admin, { prefix: "/admin" }) }',
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("admin").middleware).toEqual(['"get /admin/x"'])
+  })
+
+  it("reads a plugin that registers itself once, as written", async () => {
+    const symbol = await scanOf(
+      "src/server.ts",
+      SERVER(
+        "async function loop(fastify) {",
+        '  fastify.get("/a", a)',
+        '  fastify.register(loop, { prefix: "/x" })',
+        "}",
+      ),
+    )
+
+    expect(symbol("loop").middleware).toEqual(['"get /a"'])
+  })
+
+  it("reads a plugin another plugin of the module registers under both prefixes", async () => {
+    const symbol = await scanOf(
+      "src/server.ts",
+      SERVER(
+        'async function admin(fastify) { fastify.get("/x", x) }',
+        'async function api(fastify) { fastify.register(admin, { prefix: "/admin" }) }',
+        'app.register(api, { prefix: "/api" })',
+      ),
+    )
+
+    expect(symbol("admin").middleware).toEqual(['"get /api/admin/x"'])
+  })
+
+  it.each([
+    [
+      "a const holding fastify-plugin's wrapper",
+      ['const auth = fp(async (f) => { f.addHook("onRequest", verify) })', "app.register(auth)"],
+      ["verify"],
+    ],
+    [
+      "a function the registration wraps in fastify-plugin",
+      ['async function auth(f) { f.addHook("onRequest", verify) }', "app.register(fp(auth))"],
+      ["verify"],
+    ],
+    [
+      "a function fastify-plugin wraps elsewhere in the module",
+      [
+        'async function auth(f) { f.addHook("onRequest", verify) }',
+        "export default fp(auth)",
+        "app.register(auth)",
+      ],
+      ["verify"],
+    ],
+    [
+      "a function registered without fastify-plugin, whose hooks stay its own",
+      ['async function auth(f) { f.addHook("onRequest", verify) }', "app.register(auth)"],
+      [],
+    ],
+  ])("gives the hooks %s adds to its parent's routes", async (_label, lines, middleware) => {
+    const symbol = await scanOf("src/server.ts", SERVER(...lines, 'app.get("/a", a)'))
+
+    expect(symbol("app__get__$a__d0").middleware).toEqual(middleware)
+  })
+
+  it("classifies a function the module exports through fastify-plugin by that word", async () => {
+    const symbol = await scanOf(
+      "src/plugin.ts",
+      [
+        'import fp from "fastify-plugin"',
+        "async function routes(fastify) {",
+        '  fastify.get("/me", me)',
+        "}",
+        "export default fp(routes)",
+        "",
+      ].join("\n"),
+    )
+
+    expect(symbol("routes")).toMatchObject({
+      extKind: "framework:fastify:plugin",
+      confidence: "high",
+      derivedBy: ["framework:fastify:plugin:fastify-plugin"],
+      middleware: ['"get /me"'],
+    })
   })
 })
 

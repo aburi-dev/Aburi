@@ -25,26 +25,23 @@ export function isInlineFunction(node: SyntaxNode): boolean {
   return FUNCTION_TYPES.has(unwrapValue(node).type)
 }
 
-/** An object literal's entries by key; `complete` is false where a spread or a computed key may add more. */
+/** An object literal's entries by key, and the spreads and computed keys that may add more. */
 export interface ObjectEntries {
   readonly entries: ReadonlyMap<string, SyntaxNode>
-  readonly complete: boolean
+  readonly unread: readonly SyntaxNode[]
 }
 
 export function objectEntries(node: SyntaxNode): ObjectEntries | null {
   const object = unwrapValue(node)
   if (object.type !== "object") return null
   const entries = new Map<string, SyntaxNode>()
-  let complete = true
+  const unread: SyntaxNode[] = []
   for (const entry of writtenChildren(object)) {
     const read = entryOf(entry)
-    if (read === null) {
-      complete = false
-      continue
-    }
-    entries.set(read.key, read.value)
+    if (read === null) unread.push(entry)
+    else entries.set(read.key, read.value)
   }
-  return { entries, complete }
+  return { entries, unread }
 }
 
 function entryOf(entry: SyntaxNode): { key: string; value: SyntaxNode } | null {
@@ -72,18 +69,27 @@ export function flattened(node: SyntaxNode): SyntaxNode[] {
   return value.type === "array" ? writtenChildren(value).flatMap(flattened) : [value]
 }
 
-/** The call a statement makes, read through `await` and the wrappers a value is read through. */
+const STATEMENT_TYPES: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
+
+/**
+ * The call a statement makes, read through `await`, `void`, a `return` and the wrappers a value is
+ * read through: Fastify registers what each of them calls.
+ */
 export function statementCall(statement: SyntaxNode): SyntaxNode | null {
-  const expression =
-    statement.type === "expression_statement" ? writtenChildren(statement)[0] : statement
+  const expression = STATEMENT_TYPES.has(statement.type) ? writtenChildren(statement)[0] : statement
   if (expression === undefined) return null
   let value = unwrapValue(expression)
-  if (value.type === "await_expression") {
-    const [awaited] = writtenChildren(value)
-    if (awaited === undefined) return null
-    value = unwrapValue(awaited)
-  }
+  const operand = operandOf(value)
+  if (operand !== null) value = unwrapValue(operand)
   return value.type === "call_expression" ? value : null
+}
+
+function operandOf(value: SyntaxNode): SyntaxNode | null {
+  if (value.type === "await_expression") return writtenChildren(value)[0] ?? null
+  if (value.type !== "unary_expression") return null
+  return value.childForFieldName("operator")?.type === "void"
+    ? value.childForFieldName("argument")
+    : null
 }
 
 /** The statements a function runs, a concise arrow's expression being its one. */

@@ -92,7 +92,7 @@ describe("scan — a Fastify server whose hook and handlers reach a database", (
 
     expect(plugin).toMatchObject({
       extKind: "framework:fastify:plugin",
-      middleware: ["get /", "delete /:id"],
+      middleware: ['"get /"', '"delete /:id"'],
     })
     expect(
       plugin.effects.map((e) => [e.id, e.target, e.propagated === true && e.derivedFrom]),

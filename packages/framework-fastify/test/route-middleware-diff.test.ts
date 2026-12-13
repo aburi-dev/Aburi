@@ -74,8 +74,8 @@ describe("diff — a plugin's routes", () => {
     expect(onlyChange(diff).delta).toMatchObject({
       logicChanged: true,
       middleware: {
-        added: ["get /", "delete /:id authenticate"],
-        removed: ["get / authenticate", "delete /:id"],
+        added: ['"get /"', '"delete /:id" authenticate'],
+        removed: ['"get /" authenticate', '"delete /:id"'],
         reordered: false,
       },
     })
@@ -91,7 +91,7 @@ describe("diff — a plugin's routes", () => {
     )
 
     expect(onlyChange(diff).delta.middleware).toEqual({
-      added: ["delete /:id"],
+      added: ['"delete /:id"'],
       removed: [],
       reordered: false,
     })
@@ -107,5 +107,80 @@ describe("diff — a plugin's routes", () => {
     )
 
     expect(onlyChange(diff).delta.middleware).toEqual({ added: [], removed: [], reordered: false })
+  })
+})
+
+describe("diff — what a route's reading turns on", () => {
+  it("files a path renamed with its handler as a logic change, not a rename", async () => {
+    const routes = (name: string) =>
+      [
+        'import type { FastifyPluginAsync } from "fastify"',
+        `export async function ${name}() { return [] }`,
+        "export const plugin: FastifyPluginAsync = async (fastify) => {",
+        `  fastify.get("/${name}", ${name})`,
+        "}",
+        "",
+      ].join("\n")
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/routes.ts",
+      routes("users"),
+      routes("members"),
+    )
+
+    const change = soleChange(
+      diff.symbols.filter((each) => "before" in each && each.after.name === "plugin"),
+      "changed",
+    )
+    expect(change.delta).toMatchObject({
+      logicChanged: true,
+      logicRenames: [],
+      middleware: { added: ['"get /members"'], removed: ['"get /users"'], reordered: false },
+    })
+  })
+
+  it("is a logic change where an inline guard beside an inline handler is removed", async () => {
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/server.ts",
+      server(
+        'app.get("/a", { preHandler: async (req) => { if (!req.user) throw new Error() } }, async () => list())',
+      ),
+      server('app.get("/a", {}, async () => list())'),
+    )
+
+    const route = soleChange(
+      diff.symbols.filter((each) => "before" in each && each.after.name === "app__get__$a__d0"),
+      "changed",
+    )
+    expect(route.delta.logicChanged).toBe(true)
+  })
+
+  it("moves the hooks a plugin adds off its parent's routes where fastify-plugin is dropped", async () => {
+    const auth = (registration: string) =>
+      server(
+        'import fp from "fastify-plugin"',
+        'async function guard(f) { f.addHook("onRequest", authenticate) }',
+        registration,
+      )
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/server.ts",
+      auth("app.register(fp(guard))"),
+      auth("app.register(guard)"),
+    )
+
+    const route = soleChange(
+      diff.symbols.filter((each) => "before" in each && each.after.name === "app__get__$users__d0"),
+      "changed",
+    )
+    expect(route.delta.middleware).toEqual({
+      added: [],
+      removed: ["authenticate"],
+      reordered: false,
+    })
   })
 })
