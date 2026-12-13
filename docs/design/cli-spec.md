@@ -1608,8 +1608,9 @@ The checks run in this order. Each writes one line per finding, or, having found
    shuts it down. The servers are taken in the code-unit order of their keys.
    - `pass`: the server answered, naming the `serverInfo` its answer gave.
    - `fail`: its bare command is neither among the workspace root's installed commands
-     (`node_modules/.bin`) nor on `PATH`, or it does not start, exits before it answers, answers with
-     an error, or does not answer in time. Once the server started, the reason ends with the first
+     (`node_modules/.bin`) nor on `PATH`, or it does not start, exits before it answers (so too when
+     `initialize` cannot be written to it because it stopped reading first), answers with an error,
+     or does not answer in time. Once the server started, the reason ends with the first
      line it wrote to stderr, when it wrote one, and, when it could not be stopped, says that it may
      still be running. A scan goes on without the server and reads the language's calls
      syntactically, which is what turning `lsp` on was meant to avoid.

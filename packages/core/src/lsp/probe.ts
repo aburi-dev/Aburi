@@ -42,10 +42,14 @@ export async function probeLspServer(
   const client = createLspClient(server)
   const input = initializeInputOf(serverConfig, workspaceRoot)
   // A server that dies before answering would otherwise be waited for until the timeout.
-  const outcome = await Promise.race<Outcome>([
-    client.initialize(input).then((result) => ({ kind: "answer", result })),
-    server.exited.then((code) => ({ kind: "exit", code })),
-  ])
+  const outcome = await exitBehind(
+    await Promise.race<Outcome>([
+      client.initialize(input).then((result) => ({ kind: "answer", result })),
+      server.exited.then((code) => ({ kind: "exit", code })),
+    ]),
+    server,
+    input.timeoutMs,
+  )
   const stranded = await shutDown(client)
   const unanswered = (reason: string): LspServerProbe => ({
     answered: false,
@@ -64,6 +68,28 @@ export async function probeLspServer(
     )
   }
   return { answered: true, serverInfo: serverInfoOf(result), stranded }
+}
+
+/**
+ * The server's exit, when `outcome` is a write onto the pipe it closed on the way out: Windows can
+ * fail that write before it reports the exit, and the exit is what says why.
+ */
+async function exitBehind(
+  outcome: Outcome,
+  server: SpawnedServer,
+  timeoutMs: number,
+): Promise<Outcome> {
+  if (outcome.kind === "exit" || !isLspFailure(outcome.result)) return outcome
+  if (outcome.result.kind === "timeout" || server.process.stdin?.destroyed !== true) return outcome
+  let timer: NodeJS.Timeout | undefined
+  const code = await Promise.race([
+    server.exited,
+    new Promise<"running">((resolvePromise) => {
+      timer = setTimeout(() => resolvePromise("running"), timeoutMs)
+    }),
+  ])
+  clearTimeout(timer)
+  return code === "running" ? outcome : { kind: "exit", code }
 }
 
 function notStarted(

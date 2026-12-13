@@ -74,6 +74,26 @@ describe("probeLspServer", () => {
     expect(await probe(behaviour, timeoutMs)).toEqual({ answered: false, reason })
   })
 
+  it("says a server exited when it closed its stdin first and initialize could not be written to it", async () => {
+    // More than a pipe holds, so the write is still pending when the server stops reading.
+    const initializationOptions = { padding: "x".repeat(4 * 1024 * 1024) }
+
+    const probed = await probeLspServer(
+      {
+        ...(await fakeServer("hangs-up")),
+        initializeTimeoutMs: ANSWERED_WITHIN_MS,
+        initializationOptions,
+      },
+      workspace.root,
+    )
+
+    expect(probed).toEqual({
+      answered: false,
+      reason:
+        "it exited with code 5 before it answered initialize; its stderr began: fake-language-server: hung up",
+    })
+  })
+
   it("settles the initialize request of a server that exits while it is pending, long before its timeout", async () => {
     const { command, args } = await fakeServer("crashes")
     const client = createLspClient(spawnStdioServer(command, args, workspace.root))
