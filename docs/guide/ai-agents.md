@@ -60,7 +60,7 @@ as `scan`.
 - `{ base: "scan-1", head: "scan-2" }` is what changed between two scans, so an agent can scan,
   edit, scan again and see exactly what its edit did.
 
-`failOn`, `failOnScope` and `maxBytes` work as their [CLI options](../reference/cli.md#aburi-diff) do: a
+`baseConfig`, `failOn`, `failOnScope` and `maxBytes` work as their [CLI options](../reference/cli.md#aburi-diff) do: a
 tripped gate still answers with the report, and says which clause tripped. `symbol` narrows the
 answer to the [Slice](./reading-the-report.md#a-slice) holding that Symbol, with the change of each of its
 members.

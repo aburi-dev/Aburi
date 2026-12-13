@@ -27,6 +27,8 @@ describe("an option that takes one value, given twice", () => {
       repeated("--config", "a.json", "b.json"),
     ],
     [["scan", "--concurrency", "2", "--concurrency", "0"], repeated("--concurrency", "2", "0")],
+    [["watch", "--output-dir", "a", "--output-dir", "b"], repeated("--output-dir", "a", "b")],
+    [["watch", "--format", "json", "--format", "md"], repeated("--format", "json", "md")],
     [
       ["diff", "main..HEAD", "--concurrency", "2", "--concurrency", "3"],
       repeated("--concurrency", "2", "3"),
@@ -79,6 +81,10 @@ describe("an option that takes one value, given twice", () => {
       repeated("--config", "a.json", "b.json"),
     ],
     [
+      ["diff", "main..HEAD", "--base-config", "base", "--base-config", "a.json"],
+      repeated("--base-config", "base", "a.json"),
+    ],
+    [
       ["diff", "main..HEAD", "--fail-on-scope", "all", "--fail-on-scope", "non-test"],
       repeated("--fail-on-scope", "all", "non-test"),
     ],
@@ -104,6 +110,10 @@ describe("an option that takes one value, given twice", () => {
     ],
     [
       ["vocab", "--config", "a.json", "list", "--config", "b.json"],
+      repeated("--config", "a.json", "b.json"),
+    ],
+    [
+      ["doctor", "--config", "a.json", "--config", "b.json"],
       repeated("--config", "a.json", "b.json"),
     ],
     [

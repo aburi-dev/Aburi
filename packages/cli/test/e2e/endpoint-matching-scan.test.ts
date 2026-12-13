@@ -148,7 +148,7 @@ describe("e2e — requests matched to the routes that serve them", () => {
     const markdown = projectDiff(diffIRs(base.ir, head.ir))
     expect(sectionOf(markdown, "## 🧵 Slice View").filter((line) => line.startsWith("#"))).toEqual([
       "## 🧵 Slice View",
-      "### From `createInvoice` (2 symbols)",
+      "### `POST /api/invoices` (2 symbols)",
     ])
     expect(markdown).toContain(
       [

@@ -3,6 +3,7 @@ import {
   effect,
   errorFrom,
   languageId,
+  logicChange,
   makeDiff,
   makeSymbol,
   movedChanged,
@@ -25,8 +26,6 @@ import { describe, expect, it } from "vitest"
 import { ProjectionInvariantError, projectDiff } from "../src"
 
 const HEADING = "## 🧵 Slice View"
-
-const logicChange = (symbol: IRSymbol): SymbolChange => changed(symbol, { logicChanged: true })
 
 function sliceView(symbols: SymbolChange[], slices: SliceRecord[]): string[] {
   return sectionOf(projectDiff(makeDiff({ symbols, slices })), HEADING)
@@ -644,18 +643,37 @@ describe("projectDiff — requests in the Slice View", () => {
     ])
   })
 
-  it("names the languages of a Slice whose members are of more than one", () => {
-    const handler = makeSymbol({
-      id: "py:api/invoices.py#create",
-      name: "create",
-      language: languageId("py"),
-    })
-    const lines = sliceView(
-      [logicChange(withRequestsTo(submit, [handler, 4])), logicChange(handler)],
-      [sliceOf(handler, submit)],
-    )
-    expect(lines[2]).toBe("### From `submit` (2 symbols in py and ts)")
-  })
+  it.each<[string, IRSymbol, IRSymbol, string]>([
+    [
+      "its starts",
+      submit,
+      makeSymbol({ id: "py:api/invoices.py#create", name: "create", language: languageId("py") }),
+      "### From `submit` (2 symbols in py and ts)",
+    ],
+    [
+      "its entry point",
+      makeSymbol({ id: "py:web/form.py#submit", name: "submit", language: languageId("py") }),
+      symbolAt("api/server.ts", "app__post__$invoices__d0", 3, {
+        kind: "call",
+        extKind: "framework:express:route",
+        derivedBy: [
+          "call-statement:app.post",
+          "path-literal:/invoices",
+          "framework:express:route:app.post",
+        ],
+      }),
+      "### `POST /invoices` (2 symbols in py and ts)",
+    ],
+  ])(
+    "names the languages of a Slice of more than one, headed by %s",
+    (_, client, server, heading) => {
+      const lines = sliceView(
+        [logicChange(withRequestsTo(client, [server, 4])), logicChange(server)],
+        [sliceOf(server, client)],
+      )
+      expect(lines[2]).toBe(heading)
+    },
+  )
 })
 
 describe("projectDiff — unresolved calls in the Slice View", () => {

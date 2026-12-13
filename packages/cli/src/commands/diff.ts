@@ -35,6 +35,7 @@ import { readIR } from "../ir-io"
 import { createLogger, type LogWrite, writeToStderr } from "../logger"
 import {
   createOutputDir,
+  type OutputCommand,
   removeOutputFile,
   writeOutputFile,
   writeOutputFileInChunks,
@@ -85,6 +86,8 @@ export interface DiffOptions {
   failOn?: string | readonly string[]
   failOnScope?: FailOnScope
   configPath?: string
+  /** The config the base scan of a ref diff reads: a file, or `base` for the base revision's own copy. */
+  baseConfig?: string
   /** Undefined follows the config's `output.compact`. */
   compact?: boolean
   maxBytes?: number
@@ -142,6 +145,12 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   if (options.sourceUrl !== undefined && inputs.kind !== "refs") {
     refuseCommitWithoutRefs(options.sourceUrl)
   }
+  if (options.baseConfig !== undefined && inputs.kind !== "refs") {
+    throw new CliError(
+      "--base-config names the config the base scan of `aburi diff <base>..<head>` reads, and IR files compared with --base and --head are not scanned: scan the base with that config, or compare refs.",
+      "input-error",
+    )
+  }
   const { config } = await loadPinnedConfig(await pinConfigOnce())
   const outputDir = resolveOutputDir(
     cwd,
@@ -149,7 +158,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     options.outputDir === undefined ? config.output?.dir : undefined,
   )
   await createOutputDir("diff", outputDir, cwd)
-  await removeEarlierReport(outputDir)
+  await removeDiffReport("diff", outputDir)
   const compared = await readSides(inputs, {
     cwd,
     git: options.git,
@@ -161,6 +170,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     parallelScans: options.parallelScans,
     concurrency: options.concurrency,
     cacheDirectory: options.cache === false ? null : extractionCacheDir(outputDir),
+    baseConfig: options.baseConfig,
   })
   options.progress?.({ kind: "comparing" })
 
@@ -170,8 +180,8 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     diff = buildDiff({
       baseIR: compared.baseIR,
       headIR: compared.headIR,
-      base: irRef(compared.baseRef, compared.baseIR),
-      head: irRef(compared.headRef, compared.headIR),
+      base: irRef(compared.baseRef, compared.baseIR, compared.configs?.base),
+      head: irRef(compared.headRef, compared.headIR, compared.configs?.head),
       generator,
       ...(compared.gitRenames === null ? {} : { gitRenames: compared.gitRenames }),
       nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
@@ -187,7 +197,8 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   }
 
   // The head's call graph says who calls each changed Symbol; diff.json does not hold it.
-  const written = await writeReport(
+  const written = await writeDiffReport(
+    "diff",
     diff,
     outputDir,
     {
@@ -241,17 +252,18 @@ function parseFailOnValues(failOn: string | readonly string[]): FailOnClause[] {
   return (values.length === 0 ? [""] : values).flatMap((value) => parseFailOn(value))
 }
 
-async function removeEarlierReport(outputDir: string): Promise<void> {
+/** Removes the report an earlier run left, which a caller would otherwise take for this run's. */
+export async function removeDiffReport(command: OutputCommand, outputDir: string): Promise<void> {
   for (const [artefact, filename] of [
     ["the diff JSON", DIFF_JSON_FILENAME],
     ["the diff Markdown", DIFF_MD_FILENAME],
     ["the uncapped diff Markdown", DIFF_FULL_MD_FILENAME],
   ] as const) {
-    await removeOutputFile({ command: "diff", artefact, path: resolve(outputDir, filename) })
+    await removeOutputFile({ command, artefact, path: resolve(outputDir, filename) })
   }
 }
 
-type BuiltDiff = ReturnType<typeof buildDiff>
+export type BuiltDiff = ReturnType<typeof buildDiff>
 
 interface ComparedSides {
   baseIR: IR
@@ -261,6 +273,7 @@ interface ComparedSides {
   gitRenames: GitRenameMap | null
   scans: ScanPair | null
   commits: Record<DiffSide, string> | null
+  configs: Partial<Record<DiffSide, string>> | null
 }
 
 async function readSides(inputs: DiffInputs, context: RevisionScanContext): Promise<ComparedSides> {
@@ -276,18 +289,19 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     gitRenames: null,
     scans: null,
     commits: null,
+    configs: null,
   }
 }
 
-type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullMdPath">
+export type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullMdPath">
 
 /** What the report holds, and whether the flag or the config said so, which a warning names. */
-interface ReportFormat {
+export interface ReportFormat {
   readonly kind: OutputFormat
   readonly setBy: "flag" | "config"
 }
 
-function reportFormat(
+export function reportFormat(
   flag: OutputFormat | undefined,
   configured: OutputFormat | undefined,
 ): ReportFormat {
@@ -295,7 +309,8 @@ function reportFormat(
   return { kind: configured ?? "both", setBy: "config" }
 }
 
-async function writeReport(
+export async function writeDiffReport(
+  command: OutputCommand,
   diff: BuiltDiff,
   outputDir: string,
   options: {
@@ -313,7 +328,7 @@ async function writeReport(
     const serialization = { format: options.compact ? "compact" : "pretty" } as const
     try {
       await writeOutputFileInChunks(
-        { command: "diff", artefact: "the diff JSON", path: diffJsonPath },
+        { command, artefact: "the diff JSON", path: diffJsonPath },
         (write) => writeCanonicalDiff(diff, write, serialization),
       )
     } catch (error) {
@@ -352,7 +367,7 @@ async function writeReport(
   if (options.maxBytes !== undefined && Buffer.byteLength(uncapped, "utf8") > options.maxBytes) {
     const fullMdPath = resolve(outputDir, DIFF_FULL_MD_FILENAME)
     await writeOutputFile(
-      { command: "diff", artefact: "the uncapped diff Markdown", path: fullMdPath },
+      { command, artefact: "the uncapped diff Markdown", path: fullMdPath },
       uncapped,
     )
     written.diffFullMdPath = fullMdPath
@@ -368,10 +383,7 @@ async function writeReport(
       )
     }
   }
-  await writeOutputFile(
-    { command: "diff", artefact: "the diff Markdown", path: diffMdPath },
-    markdown,
-  )
+  await writeOutputFile({ command, artefact: "the diff Markdown", path: diffMdPath }, markdown)
   written.diffMdPath = diffMdPath
   return written
 }
@@ -380,12 +392,15 @@ function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "sta
   const parts = [
     "the title",
     "the summary",
+    ...(diff.base.config === undefined && diff.head.config === undefined
+      ? []
+      : ["the configs' note"]),
     ...(diff.matching === undefined ? [] : ["the threshold's note"]),
     ...(projection.statuses === undefined ? [] : ["the filter's note"]),
   ]
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }
 
-function irRef(refName: string, ir: IR): IRRef {
-  return { ref: refName, irSchema: ir.$schema }
+function irRef(refName: string, ir: IR, config: string | undefined): IRRef {
+  return { ref: refName, irSchema: ir.$schema, ...(config === undefined ? {} : { config }) }
 }

@@ -296,6 +296,11 @@ export function dependency(
   }
 }
 
+/** A call from one Symbol to another. */
+export function callDependency(from: IRSymbol, to: IRSymbol): Dependency {
+  return dependency({ from: from.id, to: to.id, via: "call" })
+}
+
 export function makeIR(overrides: Partial<IR> & { symbols?: IRSymbol[] } = {}): IR {
   return {
     $schema: overrides.$schema ?? IR_SCHEMA_URL,

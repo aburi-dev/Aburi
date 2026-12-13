@@ -4,7 +4,7 @@ The `aburi` command-line entry — wires
 [`@aburi/config`](../config) +
 [`@aburi/core`](../core) +
 [`@aburi/diff`](../diff) +
-[`@aburi/markdown-projection`](../markdown-projection) into the five subcommands
+[`@aburi/markdown-projection`](../markdown-projection) into the six subcommands
 defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 ## Subcommands
@@ -27,6 +27,13 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   threads extracting the files: one fewer than the processors by default, fewer for
   a small workspace or little free memory, `1` for none; the output is the same at
   any value). A config that loads no language plugin exits 2.
+- **`aburi watch`** — `aburi scan`, then again each time a file in the workspace changes (a
+  batch closes 200 ms after its first change; the scans' own outputs and what the walk passes
+  over, `ignore`, the drop patterns, nested checkouts and `.gitignore`, start none; the config
+  does wherever it lies), naming the change on stderr. A failed scan is said and the watch goes
+  on. `--diff` writes the changes since the scan before as `aburi diff` would, `diff.md` and
+  `diff.json` as `--format` says, and prints their glyph line. Runs until a signal; plugins load
+  once, and a change to their code ends it with exit 1.
 - **`aburi diff`** — two dispatch paths:
   - `<base>..<head>` — `git rev-parse --verify` on both refs, shallow-repo
     guard, `git worktree add --detach` to materialise base, scan both sides,
@@ -52,6 +59,10 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   configured plugins and `frameworkHints` without scanning, and list the core effect ids
   beside what each manifest declares, or name what owns one value in each vocabulary it is
   in (exit 1 when nothing does). `--json` writes one JSON object instead of the table.
+- **`aburi doctor`** — check the config, each plugin entry (loaded and initialized one at a
+  time), how the plugins fit the workspace's languages, frameworks and dependencies, the
+  language servers `lsp.enabled` starts, and what a ref diff needs from git, without scanning.
+  One `pass` / `warn` / `fail` / `skip` line per finding, or `--json`; exit 1 when a check fails.
 
 Every command takes `--cwd <path>`, before it or after it, and runs as if it were started in
 `<path>`: the config is looked for from there, a relative path in another option or argument, or

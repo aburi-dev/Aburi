@@ -10,6 +10,7 @@ import {
   takenFromExtractionCache,
   useScratchWorkspace,
 } from "@aburi/test-support"
+import type { DiffResult } from "@aburi/types"
 import { Client } from "@modelcontextprotocol/client"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv"
 import { InMemoryTransport } from "@modelcontextprotocol/server"
@@ -378,6 +379,23 @@ describe("the aburi MCP server", () => {
     expect(await git(["status", "--porcelain"], workspace.root)).toBe(` M ${SERVICE_PATH}\n`)
     expect(await worktrees()).toHaveLength(1)
     expect(await leftInServer()).toEqual([])
+  })
+
+  it("scans the base with its own config when asked, and the diff names both", async () => {
+    await writeRepository(workspace, { ignore: ["pkgs/web/**"] })
+    await workspace.writeSource("aburi.json", JSON.stringify({ languages: ["lang-typescript"] }))
+    const client = await connected()
+
+    const diffed = await call(client, "diff", {
+      refspec: "HEAD..HEAD",
+      baseConfig: "base",
+      format: "json",
+    })
+
+    expect(diffed.isError).toBe(false)
+    const diff = JSON.parse(diffed.text) as DiffResult
+    expect([diff.base.config, diff.head.config]).toEqual(["HEAD:aburi.json", "aburi.json"])
+    expect(diff.summary.added).toBeGreaterThan(0)
   })
 
   it("shares one extraction cache among its runs, so a run takes each file an earlier one extracted", async () => {

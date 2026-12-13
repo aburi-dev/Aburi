@@ -137,6 +137,16 @@ describe("aburi --cwd", () => {
     expect(run.stdout).toContain('  lang-typescript  0.0.0  lang  languages "lang-typescript"\n')
   })
 
+  it("checks the config of the directory it names for aburi doctor", async () => {
+    const { app, caller } = await appBesideCaller()
+    await writeConfig(caller, { languages: [] })
+
+    const run = await runCliIn(caller, ["doctor", "--cwd", app])
+
+    expect(run.code).toBe(EXIT.SUCCESS)
+    expect(run.stdout).toMatch(/^pass {2}plugin /m)
+  })
+
   it("is listed among a command's global options, and not checked for --help", async () => {
     const { caller } = await appBesideCaller()
 

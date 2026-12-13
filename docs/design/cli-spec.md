@@ -24,9 +24,11 @@ Design principles:
 ```
 aburi init                                  # generate config file
 aburi scan                                  # generate IR
+aburi watch                                 # generate IR, then again on each change
 aburi diff <base>..<head>                   # compute diff
 aburi explain <id-or-pattern>               # show a single symbol/file
 aburi vocab list|effects|extkinds|plugins|who-owns   # list the vocabulary the plugins declare
+aburi doctor                                # check the setup scan and diff depend on
 aburi --version / aburi -v                  # version
 aburi --help / aburi -h                     # global help
 ```
@@ -38,7 +40,7 @@ Available on every command, unless the row says otherwise:
 | Option | Short | Meaning |
 |---|---|---|
 | `--cwd <path>` | — | Run as if started in `<path>`: config discovery starts there (§13), a relative path in another option or argument, or in `ABURI_CONFIG`, resolves against it, and `aburi diff` reads the git repository it is in and its working tree. A relative `<path>` resolves against the directory the process was started in, and a link on the way is followed, as `cd` follows one, so discovery walks up from where the link leads. One that does not exist, is not a directory, or that the process may not list or enter (`EACCES`, `EPERM`, a link loop, a name too long) exits `2` before anything is read or written (`--cwd /repo/pkgs/nope does not exist.`, `--cwd /repo/locked cannot be read (EACCES).`); one the filesystem fails to answer for (`EIO`, `EMFILE`) exits `1`. `--help` and `--version` do not check it. The process's own working directory does not change: a plugin reads the workspace from its context, not from `process.cwd()`. Global, like `--log-level` |
-| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `diff` and `explain` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
+| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `watch`, `diff`, `explain` and `doctor` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
 | `--log-level <level>` | — | `debug` / `info` / `warn` / `error`: the lowest level of the run's `Logger` lines (§5.6) that reach stderr. Written before the command or after it, and listed in every command's `--help` among the global options |
 | `--no-color` | — | Write no colour on stderr, whatever `FORCE_COLOR` says (§10.1). Global, like `--log-level` |
 | `--ci` | — | CI mode (§12) where the `CI` env is not set. Global, like `--log-level` |
@@ -60,8 +62,8 @@ Global as well, before the command or after it:
 |---|---|---|
 | `--version` | `-v` | Show version |
 
-Of the options the CLI declares, the global `--cwd` and `--log-level` and those of `init`, `scan`, `diff`,
-`explain` and `vocab`, one that takes a value takes one. Given
+Of the options the CLI declares, the global `--cwd` and `--log-level` and those of `init`, `scan`, `watch`,
+`diff`, `explain`, `vocab` and `doctor`, one that takes a value takes one. Given
 twice — `--config a.json --config b.json`, or `--format json --format=md` — the command exits 2
 before it reads or writes anything, naming the option and both values (`--config is given more than
 once ("a.json", then "b.json"): pass one`), the same value twice included, and a second value the
@@ -235,7 +237,7 @@ aburi scan [--output-dir <path>] [--format <json|md|both>] [--no-md|--no-json]
    - **What this run does not write is removed**, once everything it writes is written, so the directory describes this run alone and not a mix of runs: the `aburi.ir.json` a `--format md` run leaves out, which `aburi explain --no-rescan` would otherwise answer from (§7.3); the `workspace.md` and every component page a `--format json` run leaves out; and, under any format, the page of a Component this IR does not hold — one renamed or removed since. A path that cannot be removed is refused like one that cannot be written, and so is a `components/` that cannot be listed or a page whose first line cannot be read. The message names the step that failed — `could not remove <artefact> at <path>`, `could not list the components directory at <path>`, `could not read the Markdown for component "<id>" at <path>` — and is exit `2` for a directory standing where a removed file would be, exit `1` for any other refusal. Each file `aburi scan` removes, the discovered-vocabulary record (§5.2) included, is logged as one `info:` line, `Removed <artefact> at <path>`, so the default level, `warn`, shows none of them (§5.6)
    - **Only Aburi's own files are removed.** The output directory, and `components/` in particular, may hold files of the caller's — a README, notes, Markdown a person wrote, a subdirectory — and those stay, as `components/` itself does. So does `cache/`, where the scans keep the extraction cache (§14.3), whatever this run writes. `aburi.ir.json` and `workspace.md` are recognised by name alone, as `aburi diff` recognises its report (§6.4), so a file of the caller's under either name is removed with them. A component page is recognised by name and content both, since its name is any Component id: a regular file directly in `components/`, named `<id>.md` for a valid Component id ([`ir-schema.md`](./ir-schema.md) §4), that opens with the heading the page opens with, `# Component: <id>` ([`markdown-projection.md`](./markdown-projection.md) §5.1), and a line ending, LF or CRLF alike. A file whose name is no Component id, or whose first line is anything else — another heading, or that heading with more on its line — is not one. Reading that line is part of removing the page: the scan reads only as many bytes as the heading and a CRLF take, reading again until it has them or the file ends, and a failure to read is refused the same way
    - **A run that stops before this step removes nothing, and a run writes before it removes.** A plugin that fails to load, a strict scan's undeclared value (exit `3`) or a file the scan could not read (exit `1`) leaves the earlier run's files as they were: together they still describe the last scan that completed, as the discovered-vocabulary record is removed only by a strict scan that completes (§5.2). So does a write that fails or a page that fails to render, since every removal follows the last write: a `--format md` run that cannot write `workspace.md` leaves the earlier `aburi.ir.json` where it was. The removals go one file at a time, so a run that fails at one of them has already removed those before it; nothing the run should have produced is lost, and the next run that completes removes the rest. `aburi diff` removes its earlier report before it starts instead (§6.4): its exit `3` is both the gate's and a plugin failure's, and a caller that reads the report after either would take an earlier one for its own
-   - These removals are `aburi scan`'s, whatever the format: a scan run for another command (`runScan` called with that `command`) removes nothing. The scan `aburi explain` runs (§7.4) writes the IR alone, and the scans `aburi diff` runs write into directories of their own
+   - These removals are `aburi scan`'s, and each scan's of `aburi watch` (§5a), whatever the format: a scan run for another command (`runScan` called with that `command`) removes nothing. The scan `aburi explain` runs (§7.4) writes the IR alone, and the scans `aburi diff` runs write into directories of their own
    - **The default directory ignores itself.** When the output directory is `.aburi` directly in the working directory (`<cwd>/.aburi`) and this run is the one that creates it, a `.gitignore` holding a comment line and `*` is written into it straight after, so the run that creates it leaves `git status` clean without an entry in the repository's own `.gitignore`, and under `respectGitignore` discovery passes over it. The place decides, not the spelling: `--output-dir .aburi`, its absolute path, a path to it through a link, another casing where the filesystem ignores case, and `output.dir: "./.aburi/"` are the default as much as naming nothing is, as the schema's `default` has to mean ([`config.md`](./config.md) §9). A directory that was already there is the caller's, and gets none, so a `.gitignore` the caller rewrote or removed stays as they left it; so does any other directory, which may be one the caller means to commit. A `.gitignore` that appears between the directory's creation and the write is kept, as one the caller put there. A write that fails otherwise ends the run at exit 1, naming the `.gitignore`, and the run first removes the directory it created: left in place, it would read to every later run as one that was already there, and never be ignored. The scan `aburi explain` runs and `aburi diff` (§6.4) create theirs by the same rule
 6. Print the census lines and the path of each artefact written to stdout (§5.5)
 
@@ -339,14 +341,15 @@ label too.
 The `pluginOptions` line follows them, one per key that names no loaded plugin or the plugin of a
 `frameworkHints` entry ([config.md](./config.md) §5.4), for the same reason: the IR records the
 plugins that loaded but not the options the config gave. Of the `⚠` lines a scan reports it is
-the only one that never carries a scan's label, and a command says it once however many scans it
-runs. The `frameworks` line keeps its label, and under `aburi diff` is said by each scan, because
+the only one that carries no scan's label while the scans read one config, and a command says it
+once however many such scans it runs. The `frameworks` line keeps its label, and under `aburi diff` is said by each scan, because
 the value it names lands in that scan's IR (`components[].frameworks` carries it as written), so
 each copy describes something its side's artifact holds. A `pluginOptions` key reaches no
-artifact at all, and `aburi diff`'s two scans read the same config and load the same plugins
-(§6.4 step 3, §6.4.1.5), so a label would pin it on one side and a second copy would say nothing
-new. The scans of one command share the set of lines already said, which `runScan` takes as
-`incidents.said`.
+artifact at all, and by default `aburi diff`'s two scans read the same config and load the same
+plugins (§6.4 step 3, §6.4.1.5), so a label would pin it on one side and a second copy would say
+nothing new. The scans of one command share the set of lines already said, which `runScan` takes as
+`incidents.said`. Under `--base-config`, when the two configs differ, each scan's line is its own
+config's: it is said by that scan, labelled like the rest of its lines.
 
 The parse-error line names its files, which nothing else does: mostly they are in the IR, so
 `stats.skippedFiles[]` does not hold them and no per-file log line is written for them either.
@@ -453,7 +456,8 @@ recoverable from the artifact, because they are the sections that are not. A sin
 takes whatever is last, so what exists nowhere else goes first.
 
 A command that runs more than one scan labels every line but the `pluginOptions` one (§5.6),
-after the glyph, with the scan the line came from:
+which is labelled only when the scans read different configs (§6.4 step 3), after the glyph, with
+the scan the line came from:
 
 ```
 ⚠ base ref "main": 3 file(s) had recoverable parse errors.
@@ -676,6 +680,111 @@ above is printed and the run exits 3 like any other scan that found one. Under `
 `--no-rescan` there is no scan and the document holds no trace of the group, so the lookup
 answers `No matches` at exit 1 — which is the case to know about.
 
+## 5a. `aburi watch`
+
+Scans as `aburi scan` does, then scans again each time a file the scan reads changes, until it is
+stopped. It is for whoever edits the tree while reading what Aburi says of it — an editor, or an
+agent driving the MCP server — and keeps the IR and the pages beside it current without a full
+scan per edit: each scan takes every file that did not change from the extraction cache (§14.3),
+unless `--no-cache` turns the cache off.
+
+### 5a.1 Signature
+
+```
+aburi watch [--diff] [any option of aburi scan]
+```
+
+### 5a.2 Options
+
+Every option of `aburi scan` (§5.2), meaning what it means there, and:
+
+| Option | Meaning |
+|---|---|
+| `--diff` | After each scan but the first, write the changes since the scan before it as `aburi diff` writes them (§6.4), into the same output directory and in the format the scans write (`--format`, or the config's `output.format`): `diff.json`, `diff.md`, or both, compared under the config's `diff.nameSignatureThreshold` and written under its `output.compact` and `output.emoji`, as `aburi diff` reads them. The first scan writes none. The watch removes a report an earlier run left in the output directory before it watches anything, and each scan removes the report there before it writes its own, so a report holds one scan's changes alone, written by this watch, whatever directory the config moved the output to. A report that cannot be written is removed as far as it can be: the scan's own lines are printed, then the error, as a failed scan's is (§5a.3), and the next scan's report compares with this scan |
+
+### 5a.3 Behavior
+
+1. Resolve the workspace root as `aburi scan` does, read the config, remove an earlier `--diff`
+   report, and start watching
+2. Scan, exactly as `aburi scan` with the same options: what it writes and removes (§5.3), what it
+   prints (§5.5) and warns of (§5.6). A scan that fails says why on stderr, as `aburi scan` would
+   before exiting (§9), and the watch goes on: the next change may be the fix. Its outputs are those
+   of the last scan that completed, as a failed `aburi scan` leaves them
+3. Wait for a change. One the watch takes (below) starts a batch; the batch closes 200 ms after
+   its first change, so saves within 200 ms of the first are one scan, while a checkout that takes
+   longer starts a scan part way through and another after it. Changes that arrive while a scan
+   runs wait for it to end, and start the next one, one scan for all of them. Before the scan, one
+   line on stderr names the batch's paths, sorted, five at most: those below the workspace root
+   relative to it, a config file outside it by its absolute path:
+   `↻ 7 file(s) changed: src/a.ts, src/b.ts, src/c.ts, src/d.ts, src/e.ts and 2 more`. Then go to 2
+
+The watch takes a change to any file below the workspace root unless the scan's walk would pass
+over the path (§5.3 step 3): a drop pattern names it or a directory above it — the core's, `ignore`
+and `--ignore` — it lies in a `.git` directory or in a directory below the root that is a checkout
+of its own, as a submodule is, or, while `respectGitignore` holds, a `.gitignore` excludes it, as
+the `.gitignore` files read at that moment say. Nothing else narrows it: the languages' file
+extensions and the plugins' own drop patterns are not applied, so editing a README or an image
+starts a scan as editing a `package.json` or a `tsconfig.json`, which the scan does read, must.
+The files the scans themselves write never start one: the IR, the pages, the discovered-vocabulary
+record, the extraction cache, wherever it is kept, the `--diff` report, each file staged to replace
+one of them, and the `.gitignore` of the default directory. Directories are not watched below a
+path a drop pattern, `.git` or a nested checkout excludes, so `node_modules` costs no watch; a
+directory only `.gitignore` excludes is watched, and its changes are passed over as they arrive.
+Creating or removing a directory is no change in itself: the files in it are.
+
+A change to the config file starts a scan wherever the file lies: outside the root, in a directory
+the walk passes over, or named by a `.gitignore`. That holds for a config that does not load, at the
+start or since, which is watched where it was found: the next change may be the fix. After each
+scan the watch reads the config again, to follow an output directory, an `ignore` or a
+`respectGitignore` it changed.
+
+A change below a directory a drop pattern excludes is not seen. That includes `node_modules`, so an
+install that changes what an import resolves to is read by the next scan another change starts.
+
+The code that extracts — the CLI and each plugin module, as the extraction cache names it
+(§14.3) — is loaded once, by the first scan that loads it, and each piece is named as it read then.
+Before it reads the workspace, each scan reads every piece it loads again. One that changed on disk
+since — a plugin edited, rebuilt or reinstalled, whatever else the config added or dropped — ends
+the watch at exit `1`, saying `The code that extracts the files changed since aburi watch loaded
+it: …. Start aburi watch again to scan with it.`: the parser workers would load the new code while
+the main thread ran the old, and the extraction cache would keep what the old code extracted under
+the new code's name. One that cannot be read to tell, as part way through a build or once a plugin
+file is removed, fails that scan alone, with or without the cache: `The code that extracts the
+files could not be read to tell whether it changed since aburi watch loaded it (…), so this scan
+did not run. The next change scans again.`
+
+### 5a.4 Output
+
+stdout carries, for each scan that completes, the lines `aburi scan` prints (§5.5), `--quiet`
+included. Under `--diff`, each scan after the first adds the glyph line of its changes (§6.6)
+after the census lines, and, where its `--format` writes `diff.md`, the `→` line of `diff.md` after
+those of the scan's artefacts:
+
+```
+543 kept · 87 dropped · 1235 files
+calls 1312 · resolved 1205 · unresolved 107 (external 30 · dynamic 60 · ambiguous 3 · no-match 14)
++1 -0 ~1 ↔0 ⤴0
+→ /repo/.aburi/aburi.ir.json
+→ /repo/.aburi/workspace.md
+→ /repo/.aburi/diff.md
+```
+
+stderr carries the scans' warnings and log, the `↻` line before each scan after the first, and the
+error of a scan that failed or whose `--diff` report could not be written. On a terminal, the progress line (§10.2) shows each scan's phase and,
+between scans, `watching for changes…`.
+
+### 5a.5 Exit Codes
+
+The watch runs until a signal ends it: `SIGINT`, `SIGTERM` and `SIGHUP` end the process on the
+signal, as for every command (§10.2), leaving the outputs of the last scan that completed.
+
+| code | Meaning |
+|---|---|
+| 1 | The watcher failed, as when the system's limit on watched directories is reached; or the code that extracts changed (§5a.3). Before anything is watched: a workspace root the filesystem failed to answer for, or an earlier `--diff` report the system refuses to remove |
+| 2 | Before anything is watched: an unknown option, an option given twice or a path given empty (§3), format flags that contradict each other or leave nothing to write (§5.2), a `--concurrency` that is not a positive integer, a workspace root that cannot be determined, as below a `.git` file git refuses as a pointer ([`component-detect.md`](./component-detect.md) §2.1), or a directory standing where a file of the earlier `--diff` report would be removed |
+
+What a scan's own exit code would be is said on stderr and ends nothing.
+
 ## 6. `aburi diff`
 
 Compares two IRs.
@@ -704,7 +813,8 @@ aburi diff --base <ir.json> --head <ir.json>               # specify existing IR
 | `--parallel-scans` / `--no-parallel-scans` | Whether the two scans run at once (§14.1). `--no-parallel-scans` runs the base and then the head, which uses less memory; `--parallel-scans` runs both at once even on one CPU. Neither: at once when the machine has two or more CPUs, one after the other on one. No effect with `--base/--head`, which scans nothing |
 | `--no-cache` | Neither scan reads or writes the extraction cache, which the two otherwise share in `<output-dir>/cache/extraction/` (§14.3). No effect with `--base/--head`, which scans nothing |
 | `--concurrency <n>` | How many parser workers each of the two scans extracts its files on (§14.2). Default: `aburi scan`'s, with the spare processors halved between the two scans when they run at once (§14.1). The free memory is halved between them then at any value. No effect with `--base/--head`, which scans nothing, though anything but a positive integer is exit 2 there too |
-| `--config <path>` | The config file both scans read, and whose `diff.nameSignatureThreshold` the comparison applies (§13, §6.4 steps 3 and 5) |
+| `--config <path>` | The config file both scans read, or the head's alone under `--base-config`, and whose `diff.nameSignatureThreshold` the comparison applies (§13, §6.4 steps 3 and 5) |
+| `--base-config <path>` | The config the base scan reads in place of the head's (§6.4 step 3): a config file, resolved against the working directory as `--config` is, or `base` for the base revision's own copy of the file the head reads (`./base` names a file called `base`). Ref spec only: with `--base/--head` nothing is scanned, so it is exit 2. When the two configs differ, `diff.json` names each side's and `diff.md` says so under the Summary. The comparison still applies the head's `diff.nameSignatureThreshold` |
 | `--quiet` | Limit stdout to the glyph line, leaving out the call-resolution census and the `→` line (§6.6). stderr is unchanged, the `--fail-on` lines included |
 
 ### 6.3 Arguments
@@ -746,12 +856,15 @@ With refs (every git command these steps run gets the caller's environment as §
 3. Run `aburi scan` on the base and store the IR temporarily
    - **Config used**: apply the **head-side `aburi.json`** to the base scan as well (the base is interpreted through the head's view; a stale config remaining in the base is ignored). It is the config discovery finds from the working directory, or the one `--config` names, so a head checked out apart (§6.3) is scanned with the working tree's config too, not with the one its revision holds
    - Rationale: using the config as of the base ref would make "config change = the entire IR changes", breaking the diff. Fixing the view to the head automatically resolves config differences
-   - A future `--base-config <path>` may be provided to override this (planned — see the [roadmap](../roadmap.md)). The two scans would then no longer read one config, and the `pluginOptions` line (§5.6) would be said by each, labelled by side
+   - `--base-config <path>` gives the base scan a config of its own, for the question the head's view cannot answer: what a branch changed, its `aburi.json` edits included. A path names a config file. `base` names the base revision's copy of the file the head reads, at the same place in the repository: the head's discovered `aburi.json`, or the file `--config` names. It is refused (exit 2), before the temporary directory or any worktree is made, when the head reads no config file, when that file is outside the repository, and when the base revision holds no file there, or holds a directory, a submodule or a symbolic link (which a checkout writes as a link the scan would follow, or as a file holding its target); a git that cannot list or read the base revision is exit 1 with git's message. The base revision's copy is read as a checkout writes it (git's eol and smudge filters applied) and parsed then, so one that does not parse or is invalid is refused too, as the revision's (`base ref "main" (<sha>): Failed to load Aburi config: Config at main:aburi.json …`); a config file that does not load is refused as `--config`'s is. When the two configs differ, the head's plugins are loaded before the temporary directory is made, so a head that cannot load its own (a head with no config file, which loads no language plugin, among them) fails before either scan as `aburi scan` would. A base scan failure after that is the revision's (§6.6)
+   - Only the config is the base's. Its plugin refs still resolve as the head's do (§6.4.1.5): a relative one against the head's workspace root, a package from the head's `node_modules`. So a branch that lists another plugin is scanned with that plugin missing from, or added to, the base, but a branch that edits a plugin's code is not seen as one
+   - The two configs are compared as read, not as written: a copy apart from the head's only in comments, layout, key order, line endings or a byte-order mark is the same config, and the run is one with no `--base-config`. Otherwise each scan says its own `pluginOptions` line, labelled by side (§5.6), `diff.json` records each side's config as `base.config` and `head.config` (`main:aburi.json` for the base revision's copy, a path from the working directory otherwise; [`diff-algorithm.md`](./diff-algorithm.md) §7.1), and `diff.md` says under the Summary that the two sides were scanned with different configs ([`markdown-projection.md`](./markdown-projection.md) §6.1)
+   - A Symbol whose change comes from the config — a file the base's `ignore` left out read as added, a `frameworkHints` rule the branch added read as an API change — is reported as the change it is, in the section its delta puts it in. Telling it from a change in the code would take a third scan, of the base with the head's config, and a diff of that against each side; the note under the Summary is what says to read the report with the config's diff beside it
 4. Run `aburi scan` on the head: the working directory (`--cwd`, when given) when the head is the working tree, and otherwise the head's worktree (step 2)
    - Steps 3 and 4 run at the same time unless `--no-parallel-scans` or a single CPU says otherwise (§14.1), and what the run says, writes and exits is what it would have been with the two one after the other, save for a failure of the base scan's thread itself
    - Each scan is followed by a warning naming the symbolic links on its side that git wrote as plain files and the scan read as source (§6.4.4)
    - Both scans root at the repository: the workspace-root walk stops at the first `.git` ([`component-detect.md`](./component-detect.md) §2.1, CD32), the head checkout's own `.git` (a directory or a file) for a working tree and a temporary worktree's `.git` file for a revision checked out. Rooted anywhere else, the two sides scan different trees (`component-detect.md` §11.1 has the layouts that did), so a scan of a worktree that roots anywhere but that worktree ends the run as a bug in Aburi (exit `1`, §9)
-5. Compare the two IRs and compute the diff ([`diff-algorithm.md`](./diff-algorithm.md)), holding stage 4 to the config's `diff.nameSignatureThreshold` when it sets one ([`config.md`](./config.md) §9.1)
+5. Compare the two IRs and compute the diff ([`diff-algorithm.md`](./diff-algorithm.md)), holding stage 4 to the config's `diff.nameSignatureThreshold` when it sets one ([`config.md`](./config.md) §9.1): the head's config, under `--base-config` too
 6. Write `<output-dir>/diff.json` + `<output-dir>/diff.md`, and `<output-dir>/diff.full.md` (the uncapped `diff.md`, written before `diff.md` so the note never points at a file that failed to land) when `--max-bytes` changed the report. Any `diff.json`, `diff.md` or `diff.full.md` already there was removed when the output directory was created, ahead of step 1 and whatever the `--format`, since each would describe another diff: a `--format md` run leaves no `diff.json` of an earlier run's, and a `--format json` run no `diff.md`, so none naming a `diff.full.md` that is gone. So a run that stops before this step (a plugin that fails to load, a strict scan's undeclared value) leaves no report at all rather than an earlier one a caller would take for its own. A path there that cannot be removed is refused like one that cannot be written
 7. Print the glyph line, the head's call-resolution census and the path of `diff.md` to stdout (§6.6)
 8. Clean up the worktrees. This holds for a run stopped by `SIGINT`, `SIGTERM` or `SIGHUP` too: from just after the temporary directory is created until this cleanup has finished, a listener for each removes the worktrees and the temporary directory synchronously, then raises the same signal again, so on POSIX the exit status stays 128+N. On Windows a signal cannot be raised against the process again; the run exits with that same 128+N instead. A failed removal on this path is reported on stderr. The listener narrows the window rather than closing it: a signal sent to this process alone (not to its process group, as a terminal's Ctrl-C is) does not reach a `git worktree add` still running, and that child can finish registering its worktree after the cleanup has run, leaving it behind. `SIGKILL` cannot be caught, and leaves both behind; `SIGQUIT` and `SIGBREAK` are not handled either
@@ -796,7 +909,7 @@ When scanning a revision it checked out for `aburi diff <base>..<head>` — the 
 - **Known limitation**: when the base ref's sources cannot be extracted with the head's plugins (e.g. the base uses syntax from an older framework version and the head's framework plugin only supports the newer one), parsing/extraction may fail
   - This is a consequence of the "IR generator is pinned to the head environment" design
   - A file the head's language plugin refuses to parse is withdrawn with a `warn:` line and leaves the exit code alone; one whose extraction throws is withdrawn as `extraction-failed`, which makes the base scan exit `3` and so gates the diff (§5.4, §6.5)
-- The request "apply the base ref's contemporaneous plugin set" is under consideration as `--base-plugins <path>` for a future release (see the [roadmap](../roadmap.md)). The two scans would then no longer load one plugin set, and the `pluginOptions` line (§5.6) would be said by each, labelled by side
+- The base ref's own plugin code — the versions its lockfile installed — is not something a ref diff can load: its worktree has no dependencies, and installing them is the cost this section avoids. The comparison it asks for is two IR files: scan a checkout of the base with its dependencies installed (`aburi scan`, its own config and plugins), and `aburi diff --base <that IR> --head <this one>`. `aburi diff` warns of every plugin the two IRs record at different versions (§6.6). `--base-config` (§6.4 step 3) changes which plugins the base scan lists, not their code
 
 #### 6.4.2 GitHub Actions Guidance
 
@@ -897,7 +1010,8 @@ A file skipped by **both** scans produces no `unknown` entry — there are no Sy
 An IR that dropped files but predates `stats.skippedFiles` reports the count without the list, and `aburi diff` cannot then tell a lost file from a deleted one — it classifies every leftover as `added` / `removed`, which is the pre-field behaviour, and warns on **stderr** for each side that is in that state. It does not guess: inferring the list from `totalFiles > parsedFiles` would attach the doubt to whichever Symbols happened to be missing.
 
 Ref mode runs two scans, so both scans' incidents (§5.6) appear, labelled by side, apart from the
-`pluginOptions` line, which is said once and unlabelled. The base is labelled by its ref. The head
+`pluginOptions` line, which is said once and unlabelled unless `--base-config` gave the two scans
+different configs. The base is labelled by its ref. The head
 is labelled `head (working tree)` when it is the working tree (§6.3), and never then by the ref
 spec's head token, which may name the commit the working tree has moved on from; a head checked out
 apart is labelled by its ref, `head ref "<head>"`.
@@ -919,10 +1033,13 @@ case, that git does not read as a branch or tag. A failure of the base's thread 
 scan (§14.1) is said the same way. An error from a scan on the main thread keeps its class and
 fields for a `runDiff` caller; one from the base's thread is rebuilt from what the thread sent.
 
-Both scans read the working tree's config and load the plugins it lists from the working tree (§6.4
-step 3), so when a revision's scan fails the run loads them once more, on the main thread. A failure
-that repeats there is no revision's: it is said as `aburi scan` says it, with no side's label, as the
-working tree's own scan says its errors, its paths still there.
+Both scans load the plugins their config lists from the working tree, and by default both read the
+working tree's config (§6.4 step 3), so when a revision's scan fails the run loads them once more,
+on the main thread. A failure that repeats there is no revision's: it is said as `aburi scan` says
+it, with no side's label, as the working tree's own scan says its errors, its paths still there.
+Under `--base-config base` the base scan reads the base revision's own copy, and the run has loaded
+the head's plugins before either scan began (§6.4 step 3), so a base scan failure is the revision's
+whatever failed: a plugin only its config lists, as much as a file of its tree.
 
 A file lost on **both** sides therefore produces each scan's account of it and then the diff's:
 each scan saying what it failed to read, and the diff saying the comparison never happened. That
@@ -964,8 +1081,10 @@ differ, the line adds that every Symbol parsed by that plugin can read as a synt
 under the other grammar, naming each such plugin once, since the syntax fingerprint is computed over
 the grammar's tree ([`fingerprint.md`](./fingerprint.md) §5.6). A plugin recorded as a language on
 one side only is named among the differences but not in that sentence. It is a warning, not a
-gate, and `diff.json` holds nothing of it. Ref
-mode never says it: both scans load the head's plugins (§6.4 step 3). A `frameworkHints` entry
+gate, and `diff.json` holds nothing of it. Ref mode says it only under `--base-config`, when the two
+configs list different plugins: both scans load their plugins from the working tree (§6.4 step 3),
+so only the lists can differ, and the line ends `List the same plugins in both configs, or diff
+without --base-config, which scans both with the head's config.` in place of file mode's remedy. A `frameworkHints` entry
 records its `hint-<name>` plugin at version `0.0.0` whatever its rules say, so the line names an
 entry added or removed but not one whose rules were edited.
 
@@ -1510,6 +1629,177 @@ still on stderr:
 
 An extKind entry also carries `baseKind`, `null` when a prefix covers the value.
 
+## 8a. `aburi doctor`
+
+Checks what `aburi scan` and `aburi diff <base>..<head>` depend on, without scanning: the config, the
+plugins it lists, how they fit the workspace's components, the language servers `lsp` starts, and
+git. A scan stops at the first of these problems it meets and names that one alone; `doctor`
+reports every one it can reach in one run. It reads no source file and writes no file.
+
+### 8a.1 Signature
+
+```
+aburi doctor [--json] [--config <path>]
+```
+
+### 8a.2 Options
+
+| Option | Meaning |
+|---|---|
+| `--json` | Write one JSON document to stdout instead of the lines (§8a.5) |
+| `--config <path>` | The config file to check (§13) |
+
+### 8a.3 Checks
+
+The checks run in this order. Each writes one line per finding, or, having found nothing, one
+`pass` line saying what it checked. A line has one of four statuses:
+
+| Status | Meaning |
+|---|---|
+| `pass` | Checked, and nothing found |
+| `warn` | A scan runs, but not as the config reads: it leaves something out, or loads something nothing uses. Every finding of `git` is one too, since only a ref diff needs git |
+| `fail` | A scan stops on it (§5.4), or a language server `lsp.enabled` turns on does not answer |
+| `skip` | Not checked: a check it needs failed, or the config turns the feature off |
+
+1. **`config`** finds the workspace root and the config as `aburi scan` does (§13), from the working
+   directory, and loads the config. `pass` names the file. Finding none is `fail`, since a scan then
+   has no language plugin (CL6); so is a config that does not load — not where `--config` or
+   `ABURI_CONFIG` points, unparseable, against the schema, a component id or hint name given twice,
+   unreadable — with the loader's message, and a workspace root that cannot be determined. A config
+   outside the workspace root or below it is `warn`, with the line `aburi scan` writes for it (§5.6).
+2. **`plugin`** loads the plugins as `aburi scan` does (§5.3 steps 1–2), one config entry at a time,
+   so that an entry that fails does not hide the next: each ref of `languages`, `frameworks` and
+   `effects` in config order, then each `frameworkHints` entry. Each line names its entry
+   (`effects "./plugins/acme.mjs"`, `frameworkHints "acme"`). An entry that fails leaves nothing in
+   the registry for a later one to collide with. Every plugin that loaded is then initialized, each on
+   its own, as a scan initializes it before its first file, and cleaned up; and the language plugins
+   are held to what a scan asks of them before it reads a file: each on its own, then the rest
+   together.
+   - `pass`: the manifest's name and version, and the file the module was loaded from; for a
+     `frameworkHints` entry, that it is a framework plugin built from the entry.
+   - `fail`: the ref names no plugin (a bare framework id, a Windows drive this platform lacks), does
+     not import, exports no plugin, is listed under another type than its manifest's, loads other
+     code than an earlier entry under the same manifest, or its manifest is refused by the registry —
+     a vocabulary an earlier entry's plugin owns included ([`extension-vocab.md`](./extension-vocab.md)
+     V2–V5, V11, V13a); its `init` throws; or it is a language plugin whose manifest declares no
+     `languageId`, or whose grammar revision is off the form the IR records. The message is the one
+     `aburi scan` stops with: at `2` for a ref that names no plugin and for a `frameworkHints` entry
+     the registry refuses, as for any fault of the config, and at `3` for the rest (§5.4, CL49).
+   - `fail`: two of the language plugins that passed claim one extension, on a line of its own that
+     names the extension and both plugins, after the entries' lines.
+   - `warn`: the entry loads a plugin an earlier entry loaded, so it adds nothing; or the manifest's
+     `engines.aburi` is not a semver range, or is one this CLI's version is outside. A scan holds no
+     plugin to `engines.aburi` and loads such a plugin all the same, so this is the only place that
+     says it was not written for this version.
+   - `warn`: a `pluginOptions` key that names no loaded plugin, or a `frameworkHints` entry's plugin,
+     with the line `aburi scan` writes for it (§5.6).
+   - `fail`: no language plugin is listed, with the message `aburi scan` exits `2` with (CL6).
+3. **`components`** resolves the components a scan attributes Symbols to: `components` as the config
+   declares them, or as detection finds them ([`component-detect.md`](./component-detect.md)). It
+   then reads each workspace package's `package.json` as a scan does: that of a package a component
+   holds whole, and that of one no component holds for its name alone.
+   `pass` counts the components and names their ids; what makes a scan fail to resolve them, a
+   component's `package.json` that does not parse included, is `fail`, with its message. A
+   `package.json` no component holds that cannot be read is `warn`, with the line `aburi scan` writes
+   for it (§5.6).
+4. **`languages`**: a language a component holds that no loaded language plugin reads — names as its
+   manifest's `languageId`, or claims an extension of — is `warn`, naming the plugin Aburi ships for
+   it where there is one, since a scan reads none of those files. A component's languages are the
+   ones the config declares, or the ones the language census names
+   ([`component-detect.md`](./component-detect.md) §4.4); the `ts` a component is given when neither
+   the config nor the census names a language says nothing of its files and is not checked. No line
+   says a language plugin goes unused: below the census's threshold a component's few files of a
+   language are still read.
+5. **`frameworks`**:
+   - `warn`: a framework a component records that no loaded plugin provides and Aburi ships a plugin
+     for, naming the plugin, as `aburi init --with-suggestions` names it (§4.2).
+   - `warn`: a declared component's value that names a plugin rather than a framework, or nothing,
+     with the line `aburi scan` writes for it (§5.6).
+   - `warn`: a framework plugin whose frameworks are all ones detection records, when no component
+     records one of them (or the plugin's name), and no workspace manifest depends on a package that
+     signals one: it can classify only the files of a component or package that records no framework.
+   - `pass` names the recorded frameworks a loaded plugin provides, and those Aburi ships no plugin
+     for.
+6. **`effects`**: a package the workspace's manifests depend on — the root `package.json`, and each
+   workspace package's, a manifest that cannot be read naming none — that an effects plugin Aburi
+   ships reads, the config not listing that plugin, is `warn`, naming the plugin. No line says a listed effects plugin goes unused: an import gate may
+   open on a module no manifest names, as `effects-fetch`'s does on the global `fetch`.
+7. **`lsp`**, when `lsp.enabled` is `true`, starts each server `lsp.servers` names for a loaded
+   language plugin as a scan starts it ([`lsp-enrichment.md`](./lsp-enrichment.md) §4.1), sends
+   `initialize` with the entry's `initializationOptions`, waits up to its `initializeTimeoutMs`, and
+   shuts it down. The servers are taken in the code-unit order of their keys.
+   - `pass`: the server answered, naming the `serverInfo` its answer gave.
+   - `fail`: its bare command is neither among the workspace root's installed commands
+     (`node_modules/.bin`) nor on `PATH`, or it does not start, exits before it answers (so too when
+     `initialize` cannot be written to it because it stopped reading first), answers with an error,
+     or does not answer in time. Once the server started, the reason ends with the first
+     line it wrote to stderr, when it wrote one, and, when it could not be stopped, says that it may
+     still be running. A scan goes on without the server and reads the language's calls
+     syntactically, which is what turning `lsp` on was meant to avoid.
+   - `warn`: a key that names no loaded language plugin, whose server a scan never starts;
+     `lsp.enabled` with no server under `lsp.servers`; a server that answered and could not be
+     stopped, even by a kill, within the time a scan gives its shutdown.
+   - `skip`: `lsp.enabled` is not `true`.
+8. **`git`** asks, from the working directory, what `aburi diff <base>..<head>` asks before it makes a
+   worktree (§6.4.1): that `git` runs, that the directory is in the working tree of a repository with
+   a commit, and that the repository is neither shallow nor sparse. Each answer that would stop a ref
+   diff is `warn`, with the message that diff stops with where it has one; `pass` names git's version
+   and the top of the working tree. A scan, and a diff of IR files, need none of it.
+
+A `fail` in `config` or `plugin` is where a scan would stop, so the checks after it up to `lsp` are
+each one `skip` line: checks 2 to 7 after `config`, 3 to 7 after `plugin`. A `fail` in `components`
+skips checks 4 to 6. `git` needs none of the others, and always runs. A check that meets an error
+Aburi does not expect writes it as a `fail` line, `unexpected error: <message>`, and the checks after
+it still run.
+
+### 8a.4 Output
+
+One line per finding on stdout, in the order of §8a.3: the status, the check padded to the longest
+check's name, and the message, two spaces apart. A line of counts ends it.
+
+```
+pass  config      /work/app/aburi.json
+pass  plugin      languages "lang-typescript": lang-typescript 0.10.0, from /work/app/node_modules/@aburi/lang-typescript/dist/index.mjs
+fail  plugin      effects "effects-prsima": Failed to import plugin "effects-prsima" (resolved to "@aburi/effects-prsima"): Cannot find package '@aburi/effects-prsima' …
+skip  components  not checked: a scan stops at the failure above
+skip  languages   not checked: a scan stops at the failure above
+skip  frameworks  not checked: a scan stops at the failure above
+skip  effects     not checked: a scan stops at the failure above
+skip  lsp         not checked: a scan stops at the failure above
+warn  git         Repository is shallow. aburi diff requires base ref history. Run: git fetch --unshallow
+2 passed, 1 warning(s), 1 failed, 5 skipped
+```
+
+stderr carries only the run's log (§5.6), which a plugin's `init` may write to, and the errors that
+end the command before any check runs (§8a.6).
+
+### 8a.5 JSON Output
+
+`--json` writes one JSON object to stdout, indented by two spaces and ending in a newline: the lines
+as `results`, in the same order and with the same messages, then the counts.
+
+```jsonc
+{
+  "results": [
+    { "check": "config", "status": "pass", "message": "/work/app/aburi.json" },
+    { "check": "plugin", "status": "fail", "message": "effects \"effects-prsima\": Failed to import plugin …" }
+  ],
+  "passed": 2, "warnings": 1, "failed": 1, "skipped": 5
+}
+```
+
+### 8a.6 Exit Codes
+
+| code | Meaning |
+|---|---|
+| 0 | No check failed; warnings and skips leave it at 0 |
+| 1 | A check failed |
+| 2 | An unknown option, an option given twice, or a path given empty (§3) |
+
+What `doctor` finds is its answer rather than a reason to stop. A config that does not load, which
+ends every other command at `2`, and a plugin that fails, which ends a scan at `2` or `3`, are each a
+`fail` line, and the run goes on to the checks that do not need them.
+
 ## 9. Exit Code Conventions (All Commands)
 
 | code | Use |
@@ -1553,7 +1843,9 @@ bug in Aburi, since `2` is a sentence about the reader's file and would send the
 something that is not in it.
 
 A plugin error means the same thing in every command that scans. `scan`, `diff` and `explain` all
-exit `3` when the scan they ran did not exit clean, whichever of them ran it.
+exit `3` when the scan they ran did not exit clean, whichever of them ran it. `aburi doctor` scans
+nothing: what it finds is its answer, so a failed check is its `1`, whatever a scan would exit with
+(§8a.6).
 
 Code `3` also covers the narrower statement "this answer would not be safe", which a command can
 reach without having scanned anything. `aburi explain` does when the document it read names the
@@ -1627,7 +1919,7 @@ extracting 412/5002 files
 resolving calls…
 ```
 
-`aburi scan` and the rescan of `aburi explain` show their scan's phase. `aburi diff` in ref mode
+`aburi scan`, each scan of `aburi watch` and the rescan of `aburi explain` show their scan's phase; between its scans `aburi watch` shows `watching for changes…`. `aburi diff` in ref mode
 prefixes each scan's phase with its side, both sides on one line while the two scans run at once
 (`base: extracting 412/5002 files · head: extracting 380/5002 files`), the side still running
 alone once the other is done, and once the scans are done shows `comparing…`; in file mode it
@@ -1698,7 +1990,7 @@ or `ABURI_CONFIG` resolves against that directory too.
 
 `aburi diff` in ref mode runs this list **once**, against the working directory (`--cwd`, when given), before it
 materialises either worktree — and hands the single answer (an absolute path, or "nothing
-found") to both scans. Re-running it from inside the worktree would resolve steps
+found") to both scans, or to the head's alone under `--base-config` (§6.4 step 3). Re-running it from inside the worktree would resolve steps
 1-5 against the base revision instead of the head — a relative `ABURI_CONFIG` relocates
 exactly like a relative `--config`, since both arrive as the same value — and would turn a
 head-side step 6 into a step 3-5 hit whenever the base ref still carries a config the head
@@ -1710,7 +2002,7 @@ A config found anywhere but at the workspace root is named in the scan's inciden
 shared across repositories or one named by `--config ../shared.json` is. Both go on: `Paths inside
 it (ignore, components[].roots, relative plugin refs) resolve against the root, not against the
 config's own directory, and the scan covers the whole workspace.` Neither is said for a config the
-caller pinned, as `aburi diff <base>..<head>` pins one for both its scans.
+caller pinned, as `aburi diff <base>..<head>` pins one for each of its scans.
 
 ## 14. Concurrency
 
@@ -1737,7 +2029,7 @@ Running together changes nothing the run says or decides:
 
 - **stderr.** The base's per-file log and incidents (§5.6) come first and the head's after them,
   as in a sequential run: the head's log is held while the base scan runs and written once it is
-  through. The `pluginOptions` line is still said once.
+  through. The `pluginOptions` line is still said once, or by each scan under configs that differ.
 - **Failures.** Which failure ends the run, and with which exit code, is the one a sequential run
   would report. A base scan that fails stops the head scan and ends the run with its own error once
   the head has stopped, and what the head said or threw is discarded, as a sequential run would
@@ -1851,8 +2143,6 @@ lookup names.
 
 | Feature | Summary |
 |---|---|
-| `aburi watch` | Watch file changes and regenerate the IR |
-| `aburi doctor` | Consistency check of config / plugins |
 | `aburi serve` | LSP-like local server (IDE integration) |
 | `aburi vocab list --json` extension | merged with discoverer output |
 
@@ -1888,11 +2178,13 @@ Options:
 Commands:
   init [options]                     Generate aburi.json from autodetect
   scan [options]                     Generate IR from the current workspace
+  watch [options]                    Generate IR, then again on each change
   diff [options] [refspec]           Compute the semantic diff between two IRs
   explain [options] <id-or-pattern>  Show details of a single Symbol, of a
                                      file's Symbols, or of the Symbols a pattern
                                      matches
   vocab [options]                    List the extension vocabulary and owners
+  doctor [options]                   Check the setup scan and diff depend on
   help [command]                     display help for command
 ```
 
@@ -1951,8 +2243,8 @@ a command's option, not a global one (§3).
 | CL37 | `aburi init --log-level debug` | exit 0: `init` accepts the flag, which has no per-file log there to govern |
 | CL38 | `aburi init --help`, `aburi scan --help`, `aburi diff --help`, `aburi explain --help`, `aburi vocab --help` or the `--help` of a `vocab` subcommand | `--cwd` and `--log-level` listed under "Global Options" |
 | CL39 | `aburi diff … --fail-on changed --fail-on removed` over one changed Symbol, in either order; over a changed and a removed one, in either order | exit 3 in both orders, as `--fail-on changed,removed` gives, and `--fail-on removed --fail-on added`, or no `--fail-on` at all, exits 0; over both, the tripped line names the clause written first. An invalid occurrence beside a valid one (`--fail-on bogus --fail-on changed`, `--fail-on '' --fail-on changed`) exits 2 quoting that occurrence alone, before either IR is read and with an earlier report in the output directory left as it was. `runDiff` refuses `failOn: []` as it refuses `failOn: ""` |
-| CL40 | Any option that takes a value, other than `--ignore` and `--fail-on`, given twice on any command — `init --output`; `scan --output-dir`, `--format`, `--concurrency`, `--config`; `diff --base`, `--head`, `--output-dir`, `--format`, `--fail-on-scope`, `--max-bytes`, `--source-url`, `--concurrency`, `--config`; `explain --ir`, `--output`, `--concurrency`, `--config`; `vocab --config`, after the subcommand or once on each side of it; and `--cwd` and `--log-level`, before the command, after it, or once on each side — in either spelling (`--config=a.json --config a.json`), the same value twice included, and a second value the option refuses on its own (`scan --format json --format bogus`, `diff … --max-bytes 1000 --max-bytes 0`) | exit 2, `<option> is given more than once ("<first>", then "<second>"): pass one` on stderr, nothing on stdout, nothing written, and an earlier report left as it was. With the invalid value first (`scan --format bogus --format json`), that value's own error instead, at exit 2. `aburi scan --compact --compact` and `--no-timestamp --no-timestamp` run and exit 0; `--ignore a/** --ignore b/**` leaves out the files under both and exits 0; `--respect-gitignore` and `--no-respect-gitignore` together, in either order, over a config that sets `respectGitignore: false`: the one written last applies |
-| CL41 | An empty value for any option that takes a path — `init --output`; `scan --output-dir`, `--config`; `diff --base`, `--head`, `--output-dir`, `--config`; `explain --ir`, `--output`, `--config`; `vocab --config`; the global `--cwd`, before the command or after it — in either spelling (`--output-dir=`) | exit 2, `error: option '<option> <path>' argument '' is invalid. a path must not be empty` on stderr, nothing on stdout, nothing written, and an earlier report left as it was |
+| CL40 | Any option that takes a value, other than `--ignore` and `--fail-on`, given twice on any command — `init --output`; `scan` and `watch` `--output-dir`, `--format`, `--concurrency`, `--config`; `diff --base`, `--head`, `--output-dir`, `--format`, `--fail-on-scope`, `--max-bytes`, `--source-url`, `--concurrency`, `--config`, `--base-config`; `explain --ir`, `--output`, `--concurrency`, `--config`; `vocab --config`, after the subcommand or once on each side of it; and `--cwd` and `--log-level`, before the command, after it, or once on each side — in either spelling (`--config=a.json --config a.json`), the same value twice included, and a second value the option refuses on its own (`scan --format json --format bogus`, `diff … --max-bytes 1000 --max-bytes 0`) | exit 2, `<option> is given more than once ("<first>", then "<second>"): pass one` on stderr, nothing on stdout, nothing written, and an earlier report left as it was. With the invalid value first (`scan --format bogus --format json`), that value's own error instead, at exit 2. `aburi scan --compact --compact` and `--no-timestamp --no-timestamp` run and exit 0; `--ignore a/** --ignore b/**` leaves out the files under both and exits 0; `--respect-gitignore` and `--no-respect-gitignore` together, in either order, over a config that sets `respectGitignore: false`: the one written last applies |
+| CL41 | An empty value for any option that takes a path — `init --output`; `scan` and `watch` `--output-dir`, `--config`; `diff --base`, `--head`, `--output-dir`, `--config`, `--base-config`; `explain --ir`, `--output`, `--config`; `vocab --config`; the global `--cwd`, before the command or after it — in either spelling (`--output-dir=`) | exit 2, `error: option '<option> <path>' argument '' is invalid. a path must not be empty` on stderr, nothing on stdout, nothing written, and an earlier report left as it was |
 | CL42 | `aburi diff main..HEAD --base b.json`, or `aburi diff main..HEAD --head h.json` | exit 2, `<option> cannot be combined with a ref spec argument. Use one or the other.`, naming the option given |
 | CL43 | `aburi scan` after one Component was renamed and another removed | The page of each id the IR no longer holds is removed, with LF or CRLF line endings, and on a filesystem that returns a few bytes per read; nothing else in `components/` goes. A file beside them that is not such a page stays: another extension, a first line naming another id or none, the heading with more on its line, a name no Component id takes, the same page in a subdirectory, or a directory named like a page |
 | CL44 | `aburi scan --format json` or `--format md` after an `aburi scan` that wrote both | Only what the format writes is left of Aburi's files: no `workspace.md` or component page under `json`, no `aburi.ir.json` under `md`, and so `aburi explain --no-rescan` exits 2 rather than answering from the earlier IR. The caller's files in the output directory and in `components/` stay. At `--log-level info`, one `info:` line names each file removed, the discovered-vocabulary record a strict scan removes included; at the default level, none |
@@ -2017,9 +2309,22 @@ a command's option, not a global one (§3).
 | CL98 | `aburi diff --base <ir> --head <ir>` where the head records `stats.effectClassifyFailures`, and where neither does | exit 0 both times; for the first, one `⚠ head IR records 1 effect-plugin throw(s) or non-object answer(s), each read as the plugin's null: …` line naming the plugin, target, Symbol and line, and no such line for the base; for the second, none |
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
 | CL100 | `aburi diff --base <ir> --head <ir>` over a member that turned plural and moved file (`UserRepo.getUser` → `UserRepo.getUsers`, score 2/3), with `diff.nameSignatureThreshold` 0.66, `null` and unset; 0.665; and a config that does not parse, with `--output-dir` | One `moved+changed`, `diff.json`'s `matching` holding 0.66 and the threshold's note under the Summary; `added` and `removed`, with neither; exit 2 naming `/diff/nameSignatureThreshold`; exit 2 with no output directory created |
-| CL101 | `aburi --cwd <dir> scan`, `aburi scan --cwd <dir>`, `aburi --cwd ../app scan` and `aburi scan --cwd=../app`, started in another workspace beside one whose config ignores a file; `--cwd ../app scan --config custom.json`, and the same with `ABURI_CONFIG=custom.json`, where each directory holds a different `custom.json`; `--cwd <dir> scan --output-dir reports`; `--cwd <link> scan`, the link leading to a package whose config is in a directory above it; `--cwd <repo> diff main..HEAD` and `diff main..HEAD --cwd ../repo`; `init --cwd ../fresh`; `vocab --cwd <dir> list`; `--cwd ../missing scan --help`; a `--cwd` that is missing (absolute, or relative), a file, under a file, a link to itself, a name too long, or a directory the process may not list, enter, or either; one `opendir` refuses with `EPERM`, and one it fails with `EIO` or `EMFILE` | Exit 0, the IR written under `<dir>/.aburi` holding what that config keeps, and nothing where it was started; the IR keeping what `<dir>/custom.json` keeps, both times; `<dir>/reports`; the IR of the package under the config above where the link leads; that repository's diff, both times; `<fresh>/aburi.json`, and none where it was started; the plugins `<dir>`'s config loads; exit 0 with `--cwd <path>` among the Global Options; exit 2 and `--cwd <absolute path> <fault>.` alone on stderr (`does not exist`, `is not a directory`, `cannot be read (ELOOP)`, `… (ENAMETOOLONG)`, `… (EACCES)`, `… (EPERM)`), nothing written and an earlier report left as it was; exit 1 and `--cwd <path> cannot be read (EIO).`, the filesystem's own error under `caused by:` at `--log-level debug`. The empty path and a repeat are CL41 and CL40 |
+| CL101 | `aburi --cwd <dir> scan`, `aburi scan --cwd <dir>`, `aburi --cwd ../app scan` and `aburi scan --cwd=../app`, started in another workspace beside one whose config ignores a file; `--cwd ../app scan --config custom.json`, and the same with `ABURI_CONFIG=custom.json`, where each directory holds a different `custom.json`; `--cwd <dir> scan --output-dir reports`; `--cwd <link> scan`, the link leading to a package whose config is in a directory above it; `--cwd <repo> diff main..HEAD` and `diff main..HEAD --cwd ../repo`; `init --cwd ../fresh`; `vocab --cwd <dir> list` and `doctor --cwd <dir>`; `--cwd ../missing scan --help`; a `--cwd` that is missing (absolute, or relative), a file, under a file, a link to itself, a name too long, or a directory the process may not list, enter, or either; one `opendir` refuses with `EPERM`, and one it fails with `EIO` or `EMFILE` | Exit 0, the IR written under `<dir>/.aburi` holding what that config keeps, and nothing where it was started; the IR keeping what `<dir>/custom.json` keeps, both times; `<dir>/reports`; the IR of the package under the config above where the link leads; that repository's diff, both times; `<fresh>/aburi.json`, and none where it was started; the plugins `<dir>`'s config loads, both times; exit 0 with `--cwd <path>` among the Global Options; exit 2 and `--cwd <absolute path> <fault>.` alone on stderr (`does not exist`, `is not a directory`, `cannot be read (ELOOP)`, `… (ENAMETOOLONG)`, `… (EACCES)`, `… (EPERM)`), nothing written and an earlier report left as it was; exit 1 and `--cwd <path> cannot be read (EIO).`, the filesystem's own error under `caused by:` at `--log-level debug`. The empty path and a repeat are CL41 and CL40 |
 | CL102 | `aburi explain` over a document holding `InvoiceService.createInvoice`, `InvoiceService.voidInvoice`, `ZebraService.create` (in `src/legacy.ts`, so its id sorts between theirs), `OrderService.create`, the static `OrderService::create`, `OrderServiceFactory.create`, `UserRepo.create` and `UserRepo.createdAt`, of `*Service.create*`, `*.create`, `UserRepo.create???`, `OrderService*.create` and `*Invoice`; of `Repo.*`, `UserRepo.create????` and `*service.create*`; of `?Scaled` over `𝑓Scaled`; `kept*` beside `kept` and `keptTwice`, printed and under `--output`; `ts:src/what?.ts#handle` over a document holding it, and `src/what?.ts` and `ts:src/what?.ts#gone` over one that skipped that file | Exit 0 with `InvoiceService.createInvoice`, `ZebraService.create` and `OrderService.create` in that order, the four ending in `.create` but not `OrderService::create`, `UserRepo.createdAt`, the two `OrderService*.create` ones but not the static one, and the two `InvoiceService` ones; `No matches`, exit 1, with the count of files the document lost; `𝑓Scaled`; both Symbols, separated by `---`, where `kept` alone is ambiguous, on stdout or in the file with `→ <path>` on stdout (§7.2.2); the Symbol, and `unknown` at exit 3 named by the path and by the id, since an id or a path is read as one before any glob (§7.2) |
 | CL103 | `aburi scan` and `aburi diff --base <ir> --head <ir>` under a config whose `output` sets `format` (`json`, `md`), `compact: true`, `mermaid: false` or `emoji: false`, with and without the flags that override them; `aburi diff --filter added` under `output.format` `json`; a config that does not parse, with `--output-dir`; under `output.format` `md`, `aburi diff main..HEAD`, `aburi explain <name>` with no IR on disk, and `aburi explain --no-rescan` after `aburi scan` | What C35–C37 ([`config.md`](./config.md)) list; the warning `⚠ --filter has no effect under the config's output.format "json": …`; exit 2 with no output directory created; the ref diff writes its `diff.md` from the IR its scans kept, the explain answers from its scan, and `--no-rescan` is refused naming the config's `output.format "md"` and `aburi scan --format both` |
+| CL104 | `aburi diff main..HEAD` over a base whose `aburi.json` ignores `src/b.ts` and a working tree whose config does not, with `--base-config base`, from the command line under `--parallel-scans` and `--no-parallel-scans`; the same over `custom.json` and over `configs/aburi.json` named by `--config`; with `--base-config configs/base.json` holding the base's config, from the repository and from a directory outside it under `--cwd <repo>`, and holding it with a `pluginOptions` key no plugin takes, in the base's config alone and in both; with `--base-config configs/base.json` listing an effects plugin the head's does not; with `--base-config base` where the base's copy differs from the head's only in a byte-order mark, a comment, key order and line endings; with `--base-config base` where the base holds no copy of `--config`'s file, holds a directory there, holds a symbolic link there, where that file is outside the repository, where the head reads no config file, where the base's copy does not parse or is invalid, where both configs list a plugin the working tree cannot load, and where git cannot list the base revision; with `--base-config base` where only the base's copy lists a plugin the working tree cannot load; with `--base-config` a file that does not parse, and a file under a head that reads no config file; `aburi diff --base <ir> --head <ir> --base-config base` | `beta` added, `diff.json`'s `base.config` `main:aburi.json` and `head.config` `aburi.json`, and the configs' note under the Summary, exit 3 from the command line in either mode; the same with `main:custom.json` and `custom.json`, and `main:configs/aburi.json` and `configs/aburi.json`; `beta` added with `configs/base.json`, both times, and the key's line labelled `base ref "main"`, then labelled by each side; the plugin-set warning naming the plugin only in base and ending `List the same plugins in both configs, or diff without --base-config, which scans both with the head's config.`; no change, no `config` on either side and no note; each refused before the temporary directory or any worktree is made: exit 2 naming the path and what the base holds there, exit 2 naming the repository, exit 2 naming the head's missing config, exit 2 labelled `base ref "main" (<sha>)` naming `main:aburi.json`, the plugin's failure unlabelled as `aburi scan` says it, exit 1 with git's message; the plugin's failure labelled `base ref "main" (<sha>)`; refused before any worktree, naming the file, and naming the missing language plugin; exit 2 naming `--base-config` |
+| CL105 | `aburi doctor` in a git repository with a commit whose `aburi.json` lists `lang-typescript` alone, over TypeScript files, with no `lsp` block; then the same with `--json` | exit 0; stdout is one `pass` line each for `config`, `plugin`, `components`, `languages`, `frameworks` and `effects`, `skip  lsp`, and `pass  git` naming git's version and the working tree, each as `<status>  <check padded>  <message>`, and `7 passed, 0 warning(s), 0 failed, 1 skipped`; under `--json`, one object holding those lines as `results` of `check`, `status` and `message`, and `passed`, `warnings`, `failed` and `skipped` |
+| CL106 | `aburi doctor` with no config above the working directory; with an unparseable `aburi.json`; with `--config` naming no file; with a config in a directory below the workspace root | exit 1 for the first three, each one `fail  config` line — for the first, that no config was found, so a scan has no language plugin to load; for the others, the message the loader gives — and one `skip` line each for `plugin` to `lsp`; exit 0 for the last, with a `warn  config` line saying what `aburi scan` says of it |
+| CL107 | `aburi doctor` whose config lists `languages: ["lang-typescript"]`, the framework `"nestjs"`, `effects: ["effects-prsima"]`, two effects plugins that claim one vocabulary, and a language plugin and an effects plugin whose `init` throws; then one listing no language plugin; then one listing a plugin twice, a plugin whose `engines.aburi` is `>=99.0.0`, one whose `engines.aburi` is no range, and a `pluginOptions` key that names no plugin; then language plugins with a version off the grammar-revision form and no `grammarRevision`, with no `fileExtensions`, and two that claim one extension; then an effects plugin listed under `frameworks` and one claiming its vocabulary under `effects`; then two `frameworkHints` entries deriving one namespace and a `pluginOptions` key naming the first one's plugin | exit 1 the first time, with a `fail  plugin` line for each of the five, each naming its config entry, and the loaded plugins' `pass` lines among them; exit 1 the second, with a `fail  plugin` line carrying CL6's message; exit 0 the third, with one `warn  plugin` line for each of the four; exit 1 the fourth, a `fail  plugin` line for each of the first two, the second an `unexpected error`, `pass` for the other two, then one `fail  plugin` line naming the extension and both; exit 1 the fifth, `fail` for the first entry and `pass` for the second; exit 1 the last, `pass` for the first entry, `fail` for the second, and the `warn  plugin` line `aburi scan` writes for the key |
+| CL108 | `aburi doctor` over a workspace holding Python files beside its TypeScript, a component recording `nestjs` with no plugin listed for it, `framework-next` listed with no component or manifest signalling Next.js, and a manifest depending on `@prisma/client` with `effects-prisma` not listed; then a config declaring a component with the language `py` and a framework that names a plugin; then a third-party language plugin whose `languageId` no extension of core's maps to, a component declaring that language and one declaring none, and no plugin for `ts`; then a declared component and a workspace package no component holds whose `package.json` does not parse; then a `pnpm-workspace.yaml` the components do not resolve from, and a declared component whose `package.json` does not parse | exit 0 the first two times, with a `warn` line for each finding naming the plugin Aburi ships for it, and the line `aburi scan` writes for the plugin named as a framework; exit 0 the third, `pass  languages`; exit 0 the fourth, `pass  components` and a `warn  components` line with the line `aburi scan` writes for the manifest; exit 1 for each of the last two, with `fail  components` and a `skip` line each for `languages`, `frameworks` and `effects` |
+| CL109 | `aburi doctor` with `lsp.enabled` `true` and a server that answers `initialize`, one that answers with an error, one that never answers within `initializeTimeoutMs`, one that exits before it reads a message, one that exits once it has read `initialize`, one whose command is found nowhere, a key no loaded language plugin claims, and no server at all | exit 0 for the first, a `pass  lsp` line naming the server's `serverInfo`; exit 1 for each of the next five, one `fail  lsp` line saying why, the two exits with the first line of their stderr, and the run ending once its lines are written; `warn  lsp` for the last two |
+| CL110 | `aburi doctor` outside a git repository, in a repository with no commit, in a sparse checkout, and in a shallow clone; then with a git that cannot be started, one that will not say whether the repository it is in is a working tree, a directory inside a git directory, and a git that will not list the commits | Each exit 0, with one `warn  git` line saying what would stop `aburi diff <base>..<head>`: for a sparse checkout and a shallow clone, and a git that cannot be started, the message it stops with; for a git that will not answer, what git reported |
+| CL111 | `aburi watch` over a TypeScript workspace, then a source file added; seven sources written at once, then one removed; a source written while a scan runs; a `.gitignore` written that names a source, then that source and another edited | The first scan writes, removes and prints what `aburi scan` would; after the change, one `↻ 1 file(s) changed: src/b.ts` line on stderr, and a scan whose census counts the new file and whose IR holds its Symbol; the process keeps running. One scan for the seven, its `↻` line naming five in order `and 2 more`, and one for the removal, naming the file; one more scan after the running one, naming that source, and none beyond it; a scan for the `.gitignore` whose IR no longer holds the source, then a scan for the other source alone |
+| CL112 | `aburi watch` with `ignore: ["legacy"]` and a `.gitignore` naming `tmp/`, then files written below `node_modules/`, `dist/`, `tmp/` and `legacy/`, into the output directory's IR, component pages and extraction cache, an empty directory made, and then a source file written; `runWatch` with `respectGitignore: false` and a `cacheDirectory` inside the root, then files written into the output directory's IR, pages and `.gitignore` and into that cache, then a source file written | No scan until the source file; the `↻` line of the scan it starts names that file alone, and so does the line of the scan the next source file starts, nothing the scans wrote; the same where no `.gitignore` passes over what the scans write |
+| CL113 | `aburi watch --diff` in an output directory holding an earlier `diff.json`, `diff.md` and `diff.full.md`, then a function added; `aburi watch --diff --format json`, then a function added; `aburi watch --diff` with a directory made at `diff.md` after the first scan, then a function added | The earlier report is gone once the first scan is printed, and the first scan writes none; the second writes `diff.md` and `diff.json` and prints `+1 -0 ~0 ↔0 ⤴0` after its census lines and `→ <output-dir>/diff.md` after its artefacts; `diff.json` alone, the glyph line, and no `→` line for it; the second scan's census, then `could not remove the diff Markdown at <output-dir>/diff.md` as a failed scan's error, no `diff.json` left, and the watch goes on |
+| CL114 | `aburi watch`, then `aburi.json` made unparseable, then fixed; `aburi watch` in a repository whose discovered config, in the directory above it, does not parse at the start, then fixed | The scan after the first edit writes nothing and says `Failed to load Aburi config: …` on stderr; the watch goes on, and the scan after the fix completes. The first scan says the same; the fix starts a scan, its `↻` line naming the config by its absolute path, and it completes |
+| CL115 | `aburi watch` whose config then sets `output.dir` to `reports`, then a source file written; `aburi watch --config ../shared/aburi.json`, then that file edited; `--config aburi.local.json` beside a `.gitignore` naming it, and `--config build/aburi.json`, each then edited | The scan after the config edit writes into `reports/`, and the next `↻` line names the source file alone, nothing the scan wrote; the edit to the config outside the workspace root starts a scan, its `↻` line naming the file by its absolute path; each edit inside the root starts a scan, its `↻` line naming the config relative to the root |
+| CL116 | `aburi watch` loading an effects plugin from `./plugins/effects.mjs`, then that file edited; the same with `./plugins/a.mjs`, then in one batch `a.mjs` edited and `./plugins/b.mjs` added to the config; the plugin file removed while watching, then restored; `aburi watch --no-md --no-json` and `--concurrency 0`; `aburi watch` sent `SIGINT` | Exit 1 with `The code that extracts the files changed since aburi watch loaded it: … Start aburi watch again to scan with it.`, both times; with the file removed, `… could not be read to tell whether it changed since aburi watch loaded it (…), so this scan did not run. The next change scans again.` under `--no-cache` too, and a scan that completes once it is restored; exit 2 for each invocation, before anything is watched; the process ends on `SIGINT` |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
 
 ## 18. Design Decisions
@@ -2059,7 +2364,7 @@ In CI / Docker / Makefiles, configuring via env is easier than threading flags t
 
 ### 18.8 Why Planned Features Are Reserved
 
-Reserving the names `aburi watch` / `aburi doctor` / `aburi serve` and the flags of §15 today prevents name collisions and compatibility breaks when they are added later. They are not implemented, but are documented.
+Reserving the name `aburi serve` and the flags of §15 today prevents name collisions and compatibility breaks when they are added later. They are not implemented, but are documented.
 
 ### 18.9 Why the Default Output Directory Is `.aburi/`, and Ignores Itself
 

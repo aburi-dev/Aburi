@@ -252,7 +252,7 @@ Opaque per-plugin configuration. No plugin that ships with Aburi reads options, 
 - Each plugin is responsible for validating its options and documenting their schema
 - A key that is not the manifest name of a plugin the scan loaded — a misspelling, or a plugin none of `languages` / `frameworks` / `effects` enables — is a warning, one per key in config order, naming the key and the plugins that did load. The exit code is the one the run would have had without the key. The loaded plugins are the manifest names the registry holds once the plugins are loaded, so the `hint-<name>` plugin of each `frameworkHints` entry (§8.3) counts as loaded (it is listed under `loaded:`; its key is the next bullet's case), and a plugin loaded by package id or path matches only under its manifest name
 - A key that names the `hint-<name>` plugin of a `frameworkHints` entry is a warning too, in the same config order: Aburi builds that plugin from the entry and it reads no options, so the line names the entry its rules belong in
-- `aburi diff` says each line of either kind once, without a side label, because both of its scans load the head's config and plugin set ([`cli-spec.md`](./cli-spec.md) §5.6)
+- `aburi diff` says each line of either kind once, without a side label, because by default both of its scans load the head's config and plugin set ([`cli-spec.md`](./cli-spec.md) §5.6). Under `--base-config`, when the two configs differ, each scan says its own config's lines under its side's label
 
 ## 6. `components`
 
@@ -447,10 +447,10 @@ A refused entry is a config error (exit 2) naming the entry, since the entry is 
   not by whether the config spelled it out. An absolute value names one
   directory from wherever the command is run.
 
-- `format` (default `"both"`): what `aburi scan` and `aburi diff` write — `"json"` the IR and
-  `diff.json`, `"md"` `workspace.md`, the component pages and `diff.md`, `"both"` all of them. It
-  stands in for the format flags when the command line gives none of them: `--format`, and
-  `aburi scan`'s `--no-md` and `--no-json`, decide on their own whenever any of them is given,
+- `format` (default `"both"`): what `aburi scan`, `aburi watch` and `aburi diff` write — `"json"`
+  the IR and `diff.json`, `"md"` `workspace.md`, the component pages and `diff.md`, `"both"` all
+  of them. It stands in for the format flags when the command line gives none of them: `--format`,
+  and the `--no-md` and `--no-json` of `aburi scan` and `aburi watch`, decide on their own whenever any of them is given,
   so `"format": "json"` with `--no-json` writes the Markdown alone rather than nothing. A scan the
   CLI runs for its own reading — each side of `aburi diff <base>..<head>`, the one `aburi explain`
   runs when it finds no IR — writes the IR whatever this says, and so does each scan the MCP
@@ -729,7 +729,7 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
 | C33 | `diff: { "nameSignatureThreshold": 0.72 }`, `0`, `1` and `null` | Valid |
 | C34 | `diff: { "nameSignatureThreshold": 0.855 }`, `1E-3`, `0.995`; `1.01`, `-0.01`, `"0.8"`; `diff: { "lineFuzz": 3 }` | `config-invalid`; for the first three, naming `/diff/nameSignatureThreshold` and the value as written, and saying it must have at most two decimal places: `use 0.85 or 0.86`, `use 0 or 0.01`, `use 0.99 or 1` |
-| C35 | `output.format` `"json"`, `"md"` and `"both"` under `aburi scan` and `aburi diff` with no format flag; `"json"` with `scan --format both` and with `scan --no-json`; `"md"` with `scan --no-md` and with `diff --format both` | The IR and `diff.json` alone; the Markdown alone; both; both; `workspace.md` and the pages alone; the IR alone; `diff.json` and `diff.md` |
+| C35 | `output.format` `"json"`, `"md"` and `"both"` under `aburi scan` and `aburi diff` with no format flag; `"json"` with `scan --format both` and with `scan --no-json`; `"md"` with `scan --no-md` and with `diff --format both`; `"json"` under `aburi watch --diff`, then a source edited | The IR and `diff.json` alone; the Markdown alone; both; both; `workspace.md` and the pages alone; the IR alone; `diff.json` and `diff.md`; the IR and `diff.json` alone, and no `→` line for the diff |
 | C36 | `output.compact: true` with no flag, and with `--no-compact`; `output.compact: false` with `--compact` | The IR and `diff.json` on one line; indented by two spaces; on one line |
 | C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
 | C38 | `matchEndpoints: false`, and a request a route in the workspace matches | No `via: "http"` Dependency and no `servedBy`; the route and the request are recorded |

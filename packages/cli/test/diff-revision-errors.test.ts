@@ -1,6 +1,12 @@
 import { rm } from "node:fs/promises"
 import { resolve } from "node:path"
-import { commitAll, git, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import {
+  commitAll,
+  escapedForPattern,
+  git,
+  initRepository,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { EXIT, type ExitCode } from "../src"
 import { runCliIn } from "./run-cli"
@@ -44,10 +50,6 @@ function lineStarting(start: string): RegExp {
 /** The last line, which starts with `start`, after any others. */
 function lastLineStarting(start: string): RegExp {
   return new RegExp(`(?:^|\n)${escapedForPattern(start)}[^\n]*\n$`)
-}
-
-function escapedForPattern(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
 const JSON_FAULT = "Failed to resolve components: Failed to parse JSON at"

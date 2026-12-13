@@ -51,7 +51,7 @@ run, as `aburi --config` takes it.
 | `workspace` | `scan`? | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
 | `explain` | `target`, `scan`?, `maxBytes`? | `aburi explain <target>` over that scan: a Symbol, every Symbol of a file, every Symbol a glob (`*Service.create*`) matches, or the candidates a name matches. A file's or a glob's answer is capped at `maxBytes`, 65536 unless given |
-| `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `diff.md`, `diff.json` under `format: "json"`, or the Slice holding `symbol` with its members' changes |
+| `diff` | `refspec`, or `base` and `head`; `baseConfig`?, `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `diff.md`, `diff.json` under `format: "json"`, or the Slice holding `symbol` with its members' changes |
 
 - `workspace`, `component` and `explain` scan the working tree first unless `scan` names an
   earlier scan, since the agent is the one editing the tree between calls.
@@ -60,6 +60,8 @@ run, as `aburi --config` takes it.
   committed.
 - `base` and `head` each take a scan's id or the path of an `aburi.ir.json`, so
   `{ base: "scan-1", head: "scan-2" }` is what changed between two scans, committed or not.
+- `baseConfig` is `--base-config`, for a `refspec`: `base` scans the base with its own copy of the
+  config the head reads, so the diff shows what an edit to `aburi.json` changed.
 
 - `maxBytes` caps `diff.md`. The uncapped report a capped one points to is not returned; the call
   without `maxBytes`, or with `format: "json"`, has every change.

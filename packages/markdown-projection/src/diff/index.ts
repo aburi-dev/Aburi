@@ -51,6 +51,7 @@ import {
   type Section,
   yieldingSection,
 } from "./size-cap"
+import { sliceNamer } from "./slice-names"
 import { renderSliceView } from "./slice-view"
 import { renderTestFiles } from "./test-files"
 
@@ -119,6 +120,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     "",
     `**Summary**: ${summaryLine(diff, every.test.length, every.generated.length)}`,
     "",
+    ...configNote(diff),
     ...matchingNote(diff),
     ...filterNote(options.statuses, diff.symbols.length - listed.length, {
       tests: fromTests.leftOut,
@@ -207,7 +209,15 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       `${counted(buckets.shapeOnly.length, "type", "types")} (members added, removed or edited)`,
       indexChanged(buckets.shapeOnly, locate),
     ),
-    plainSection(names.title("slices"), renderSliceView(slices, diff.symbols, locate)),
+    plainSection(
+      names.title("slices"),
+      renderSliceView(
+        slices,
+        diff.symbols,
+        locate,
+        sliceNamer(diff.symbols, options.head, impactOf),
+      ),
+    ),
     entries.added,
     entries.removed,
     plainSection(
@@ -318,6 +328,17 @@ function listedChanges(
   }
   const kept = new Set(statuses)
   return symbols.filter((change) => kept.has(change.status))
+}
+
+function configNote(diff: DiffResult): string[] {
+  const { base, head } = diff
+  if (base.config === undefined && head.config === undefined) return []
+  const configOf = (config: string | undefined) =>
+    config === undefined ? "no config file" : inlineCode(config)
+  return [
+    `> ℹ **The two sides were scanned with different configs**: the base with ${configOf(base.config)}, the head with ${configOf(head.config)}. A change below may come from the config rather than the code.`,
+    "",
+  ]
 }
 
 function matchingNote(diff: DiffResult): string[] {
