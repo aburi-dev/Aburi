@@ -27,6 +27,7 @@ describe("an option that takes a path, given an empty value", () => {
     [["explain", "alpha", "--config", ""], empty("--config")],
     [["vocab", "list", "--config", ""], empty("--config")],
     [["vocab", "--config=", "list"], empty("--config")],
+    [["doctor", "--config", ""], empty("--config")],
     [["--cwd", "", "scan"], empty("--cwd")],
     [["scan", "--cwd="], empty("--cwd")],
     [["vocab", "--cwd", "", "list"], empty("--cwd")],

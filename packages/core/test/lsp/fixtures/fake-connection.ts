@@ -77,6 +77,7 @@ export function createFakeServer(options: FakeConnectionOptions = {}): FakeServe
     connection: connection as unknown as MessageConnection,
     exited,
     spawnError: Promise.resolve(null),
+    stderrHead: () => "",
     async killAfter(graceMs) {
       killAfterCalls.push(graceMs)
     },
