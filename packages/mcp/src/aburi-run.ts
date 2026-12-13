@@ -1,17 +1,10 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process"
-import {
-  accessSync,
-  constants,
-  lstatSync,
-  readFileSync,
-  readlinkSync,
-  realpathSync,
-  statSync,
-} from "node:fs"
+import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs"
 import { createRequire, findPackageJSON } from "node:module"
 import { dirname, join, resolve, sep } from "node:path"
 import type { Readable } from "node:stream"
 import { pathToFileURL } from "node:url"
+import { directoryFault } from "@aburi/cli"
 import { codeOf, isMissing, messageOf } from "./errors"
 
 export interface AburiRun {
@@ -90,19 +83,7 @@ function startFailure(error: unknown, cwd: string): unknown {
   const fault = directoryFault(cwd)
   return fault === null
     ? error
-    : new Error(`aburi cannot start in ${cwd}: it ${fault}.`, { cause: error })
-}
-
-/** What keeps a run from starting in `path`, said of it; `null` when nothing does. */
-export function directoryFault(path: string): string | null {
-  try {
-    if (!statSync(path).isDirectory()) return "is not a directory"
-    // A directory the process may not enter stats as one all the same.
-    accessSync(path, constants.R_OK | constants.X_OK)
-    return null
-  } catch (error) {
-    return faultOf(error)
-  }
+    : new Error(`aburi cannot start in ${cwd}: it ${fault.said}.`, { cause: error })
 }
 
 function faultOf(error: unknown): string {
@@ -185,8 +166,8 @@ function brokenInstallAbove(directory: string): void {
     const fault = directoryFault(entry)
     if (fault === null) return
     const said = link
-      ? `${entry} links to ${readlinkSync(entry)}, which ${fault}`
-      : `${entry} ${fault}`
+      ? `${entry} links to ${readlinkSync(entry)}, which ${fault.said}`
+      : `${entry} ${fault.said}`
     throw workspaceCliError(said, undefined)
   }
 }

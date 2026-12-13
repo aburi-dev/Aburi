@@ -22,7 +22,7 @@ This enables:
 
 ```
 1. Workspace root detection
-   - Walk upward from the CLI execution cwd
+   - Walk upward from the working directory (`--cwd`, when given)
    - Take the first `.git` as root, or the outermost workspace marker when there is none
 
 2. Component extraction
@@ -187,7 +187,7 @@ POSIX path relative to the workspace root.
 
 ### 4.4 `languages`
 
-Shallow-scan each component's subtree (up to 3 directory levels below its own root) and tally extension frequencies, over the files the workspace has not excluded — see §8. Include the language id for each extension that reaches the threshold: at least 10 files, and at least 5% of the files counted. A Component in which none does is given `["ts"]`, since the schema keeps `languages` non-empty.
+Shallow-scan each component's subtree (up to 3 directory levels below its own root) and tally extension frequencies, over the files the workspace has not excluded — see §8. Include the language id for each extension that reaches the threshold: at least 10 files, and at least 5% of the files counted. A Component in which none does is given `["ts"]`, since the schema keeps `languages` non-empty. Detection lists those Components apart (`languageFallbacks`), so that `aburi doctor` can tell a census that named `ts` from one that named nothing.
 
 The census counts every extension in the table below, whether or not a lang plugin claims it. That is deliberate and is the point of the paragraph after next: the field answers "what is this component written in", not "what did this run parse", and `aburi init` has to answer it before any plugin is resolved. A file too large for `maxFileSizeBytes` counts for the same reason.
 

@@ -4,7 +4,7 @@ The `aburi` command-line entry — wires
 [`@aburi/config`](../config) +
 [`@aburi/core`](../core) +
 [`@aburi/diff`](../diff) +
-[`@aburi/markdown-projection`](../markdown-projection) into the five subcommands
+[`@aburi/markdown-projection`](../markdown-projection) into the six subcommands
 defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 ## Subcommands
@@ -19,7 +19,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 - **`aburi scan`** — load config, resolve plugins, run `@aburi/core` scan,
   emit IR JSON + workspace / component Markdown. `--format json|md|both`,
   `--ignore <glob>` (repeatable),
-  `--respect-gitignore` / `--no-respect-gitignore`, `--compact`, `--quiet` (the census
+  `--respect-gitignore` / `--no-respect-gitignore`, `--compact` / `--no-compact` (default:
+  the config's `output.compact`, as `--format` defaults to its `output.format`), `--quiet` (the census
   lines alone on stdout), `--no-timestamp`, `--strict` / `--no-strict` / `--discover` (undeclared plugin
   vocabulary: exit 3, or keep it and write `aburi-vocab-discovered.json`),
   `--lsp` / `--no-lsp` (override `lsp.enabled`), `--concurrency <n>` (worker
@@ -41,14 +42,25 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   `EXIT.GATE = 3` when a clause trips. `--filter <statuses>` lists only those statuses'
   changes in `diff.md`, with a note saying how many it left out; `diff.json`, the glyph line
   and `--fail-on` still read every change. `--quiet` prints the glyph line alone.
-- **`aburi explain`** — three-arm dispatch: full Symbol id (`ts:src/foo.ts#Foo.bar`),
-  file path (all Symbols in the file, workspace-root-relative), or case-sensitive
-  substring on `Symbol.name`. Ambiguous substring hits exit 2 with the candidate
-  list. `--debug-resolution` rescans and appends the per-call resolution table.
+- **`aburi explain`** — four-arm dispatch: full Symbol id (`ts:src/foo.ts#Foo.bar`),
+  file path (all Symbols in the file, workspace-root-relative), glob over the whole
+  `Symbol.name` (`*Service.create*`: `*` any run, `?` one character; every match, exit 0),
+  or case-sensitive substring on `Symbol.name`. Ambiguous substring hits exit 2 with the
+  candidate list. `--max-bytes <n>` caps a file's or a glob's answer, keeping whole Symbols
+  under a note; `--debug-resolution` rescans and appends the per-call resolution table.
 - **`aburi vocab`** — `list | effects | extkinds | plugins | who-owns <value>`: load the
   configured plugins and `frameworkHints` without scanning, and list the core effect ids
   beside what each manifest declares, or name what owns one value in each vocabulary it is
   in (exit 1 when nothing does). `--json` writes one JSON object instead of the table.
+- **`aburi doctor`** — check the config, each plugin entry (loaded and initialized one at a
+  time), how the plugins fit the workspace's languages, frameworks and dependencies, the
+  language servers `lsp.enabled` starts, and what a ref diff needs from git, without scanning.
+  One `pass` / `warn` / `fail` / `skip` line per finding, or `--json`; exit 1 when a check fails.
+
+Every command takes `--cwd <path>`, before it or after it, and runs as if it were started in
+`<path>`: the config is looked for from there, a relative path in another option or argument, or
+in `ABURI_CONFIG`, resolves against it, and `aburi diff` reads the git repository it is in. A link
+in it is followed, as `cd` follows one.
 
 ## `--max-bytes`
 
@@ -102,8 +114,8 @@ outside CI mode. At `--log-level debug` an error that exits 1 or 3 is followed b
 | Code | Meaning |
 |---|---|
 | `0` `SUCCESS` | Command finished, no gate tripped. |
-| `1` `RUNTIME` | Unexpected runtime failure (IO, unhandled exception). |
-| `2` `INPUT_ERROR` | Bad argv (an option that takes one value given twice, or an empty path, included), missing / malformed input, ambiguous explain target, `--fail-on` grammar error. |
+| `1` `RUNTIME` | Unexpected runtime failure (IO, a `--cwd` the filesystem fails to read, unhandled exception). |
+| `2` `INPUT_ERROR` | Bad argv (an option that takes one value given twice, an empty path, or a `--cwd` that names no directory it can read and enter, included), missing / malformed input, ambiguous explain target, `--fail-on` grammar error. |
 | `3` `GATE` | `--fail-on` clause tripped, a plugin failed to load or broke a contract that holds for every file (a Promise from `classify`, a Symbol id with no valid language prefix, a value it refused through `ctx.registry`, which `--discover` does not let through), a scan the command ran did not exit clean, or the answer would not be safe — `aburi explain` against an IR that names the file in question as one it never analysed. |
 
 ## Install
@@ -116,7 +128,10 @@ pnpm exec aburi --version
 `@aburi/cli` also exports the same command handlers programmatically
 (`runInit`, `runScan`, `runDiff`, `runExplain`, `runVocab`, `runCli`, `parseFailOn`,
 `evaluateFailOn`, `DIFF_JSON_FILENAME`, `DIFF_MD_FILENAME`, …) so integration
-tests can drive the CLI without spawning a subprocess.
+tests can drive the CLI without spawning a subprocess. `directoryFault(path)` says
+what keeps a run from starting in a directory, as `--cwd` checks it: `null`, or
+what to say of the path and whether the path is at fault (`EACCES`) or the
+filesystem is (`EIO`).
 
 `runCli({ argv, stdout, stderr, env, cwd })` returns the exit code and never
 calls `process.exit` itself — the caller decides whether to `process.exit(code)`,

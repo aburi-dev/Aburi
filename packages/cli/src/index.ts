@@ -20,6 +20,14 @@ export {
 } from "./commands/diff"
 export type { DiffProgress, DiffSide } from "./commands/diff-revisions"
 export {
+  type DoctorCheck,
+  type DoctorOptions,
+  type DoctorOutcome,
+  type DoctorResult,
+  type DoctorStatus,
+  runDoctor,
+} from "./commands/doctor"
+export {
   type CoverageDoubt,
   type ExplainOptions,
   type ExplainOutcome,
@@ -98,3 +106,4 @@ export {
   VOCAB_DISCOVERED_FILENAME,
 } from "./vocab-discovered"
 export type { WarnFn } from "./warn"
+export { type DirectoryFault, directoryFault } from "./working-directory"
