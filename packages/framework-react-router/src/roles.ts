@@ -59,3 +59,10 @@ export const MIDDLEWARE_OF: ReadonlyMap<RouteExportRole, "server" | "client"> = 
   ["client-loader", "client"],
   ["client-action", "client"],
 ])
+
+/** The exports React Router reads off route modules alone: the data functions and the middleware. */
+export const DATA_EXPORTS: ReadonlySet<string> = new Set(
+  [...ROUTE_EXPORTS].flatMap(([name, role]) =>
+    MIDDLEWARE_OF.has(role) || MIDDLEWARE_ROLES.has(role) ? [name] : [],
+  ),
+)

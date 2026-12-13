@@ -1,6 +1,7 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
 import { frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
+import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { reactRouterFrameworkPlugin } from "../src/index"
 
@@ -9,8 +10,8 @@ const workspace = useScratchWorkspace("react-router-config")
 const HELPERS = 'import { index, layout, prefix, route } from "@react-router/dev/routes"'
 const FLAT = 'import { flatRoutes } from "@react-router/fs-routes"'
 
-/** The plugin's entries past the role on `loader` of `module`, under the route config `config`. */
-async function placed(config: string, module: string): Promise<string[] | null> {
+/** `loader` of `module` under the route config `config`, as the scan gives it. */
+async function loaderUnder(config: string, module: string): Promise<IRSymbol | undefined> {
   await workspace.writeSource(
     "package.json",
     JSON.stringify({ devDependencies: { "@react-router/dev": "^7.9.0" } }),
@@ -22,13 +23,19 @@ async function placed(config: string, module: string): Promise<string[] | null> 
     languages: [langTypescriptPlugin],
     frameworks: [reactRouterFrameworkPlugin],
   })
-  const loader = ir.symbols.find(({ source, name }) => source.file === module && name === "loader")
+  return ir.symbols.find(({ source, name }) => source.file === module && name === "loader")
+}
+
+/** The plugin's entries past the role on `loader` of `module`, under the route config `config`. */
+async function placed(config: string, module: string): Promise<string[] | null> {
+  const loader = await loaderUnder(config, module)
   if (loader === undefined || loader.extKind === null) return null
   return frameworkEntries(loader, "framework:react-router:").slice(1)
 }
 
 const CONFIG = "framework:react-router:route-config"
 const FILE_ROUTES = "framework:react-router:file-routes"
+const EXPORTS = "framework:react-router:route-exports"
 
 describe("scan — the route config a React Router app writes in app/routes.ts", () => {
   it.each<[string, string, string, string[] | null]>([
@@ -111,19 +118,132 @@ describe("scan — the route config a React Router app writes in app/routes.ts",
       null,
     ],
     [
-      "a module a route config spreading routes it imports does not name",
+      "a module a route config spreading routes it imports may name",
       `${HELPERS}\nimport { admin } from "./admin-routes"\nexport default [...admin]`,
       "app/routes/contact.tsx",
-      null,
+      [EXPORTS],
     ],
     [
       "a helper of the same name another module exports",
       'import { route } from "./my-helpers"\nexport default [route("about", "routes/about.tsx")]',
       "app/routes/about.tsx",
+      [EXPORTS],
+    ],
+    [
+      "a module a conditional spread may name",
+      `${HELPERS}\nexport default [...(process.env.X ? [route("a", "features/a.tsx")] : [])]`,
+      "app/features/a.tsx",
+      [EXPORTS],
+    ],
+    [
+      "flatRoutes() under a prefix",
+      `${HELPERS}\n${FLAT}\nexport default [...prefix("admin", await flatRoutes({ rootDirectory: "admin" }))]`,
+      "app/admin/users.tsx",
+      [FILE_ROUTES, "route-path:/admin/users"],
+    ],
+    [
+      "flatRoutes() as a route's children",
+      `${HELPERS}\n${FLAT}\nexport default [route("admin", "admin/layout.tsx", await flatRoutes({ rootDirectory: "admin/routes" }))]`,
+      "app/admin/routes/users.tsx",
+      [FILE_ROUTES, "route-path:/admin/users"],
+    ],
+    [
+      "flatRoutes() under a prefix the config computes",
+      `${HELPERS}\n${FLAT}\nexport default [...prefix(base(), await flatRoutes())]`,
+      "app/routes/users.tsx",
+      [FILE_ROUTES],
+    ],
+    [
+      "ignoredRouteFiles a binding holds",
+      `${FLAT}\nconst IGNORED = ["**/*.test.tsx"]\nexport default flatRoutes({ ignoredRouteFiles: IGNORED })`,
+      "app/routes/a.test.tsx",
       null,
+    ],
+    [
+      "a rootDirectory written as a shorthand property",
+      `${FLAT}\nconst rootDirectory = "pages"\nexport default flatRoutes({ rootDirectory })`,
+      "app/pages/about.tsx",
+      [FILE_ROUTES, "route-path:/about"],
+    ],
+    [
+      "flatRoutes() options a binding holds",
+      `${FLAT}\nconst options = { rootDirectory: "pages" }\nexport default flatRoutes(options)`,
+      "app/pages/about.tsx",
+      [FILE_ROUTES, "route-path:/about"],
+    ],
+    [
+      "a path written as a shorthand property",
+      'const path = "about"\nexport default [{ path, file: "routes/about.tsx" }]',
+      "app/routes/about.tsx",
+      [CONFIG, "route-path:/about"],
+    ],
+    [
+      "a route object whose spread may write its path",
+      'const base = { path: "about" }\nexport default [{ ...base, file: "routes/about.tsx" }]',
+      "app/routes/about.tsx",
+      [CONFIG],
+    ],
+    [
+      "an entry bound to a name",
+      `${HELPERS}\nconst about = route("about", "routes/about.tsx")\nexport default [about]`,
+      "app/routes/about.tsx",
+      [CONFIG, "route-path:/about"],
+    ],
+    [
+      "a config an export clause exports as default",
+      `${HELPERS}\nconst routes = [route("about", "routes/about.tsx")]\nexport { routes as default }`,
+      "app/routes/about.tsx",
+      [CONFIG, "route-path:/about"],
+    ],
+    [
+      "a binding that spreads itself",
+      `${HELPERS}\nconst routes = [route("a", "routes/a.tsx"), ...routes]\nexport default routes`,
+      "app/routes/a.tsx",
+      [CONFIG, "route-path:/a"],
+    ],
+    [
+      "a route's children after its options",
+      `${HELPERS}\nexport default [route("p", "routes/p.tsx", { id: "p" }, [route("c", "routes/c.tsx")])]`,
+      "app/routes/c.tsx",
+      [CONFIG, "route-path:/p/c"],
+    ],
+    [
+      "a layout's children after its options",
+      `${HELPERS}\nexport default [layout("routes/l.tsx", { id: "l" }, [route("c", "routes/c.tsx")])]`,
+      "app/routes/c.tsx",
+      [CONFIG, "route-path:/c"],
+    ],
+    [
+      "an index route directly under a route",
+      `${HELPERS}\nexport default [route("p", "routes/p.tsx", [index("routes/home.tsx")])]`,
+      "app/routes/home.tsx",
+      [CONFIG, "route-path:/p", "index-route"],
     ],
   ])("reads %s", async (_case, config, module, expected) => {
     expect(await placed(config, module)).toEqual(expected)
+  })
+
+  it.each<[string, string, string, string]>([
+    [
+      "a module the config names",
+      `${FLAT}\nexport default flatRoutes()`,
+      "app/routes/a.tsx",
+      "high",
+    ],
+    [
+      "a file route among ignored files the config computes",
+      `${FLAT}\nexport default flatRoutes({ ignoredRouteFiles: ignored() })`,
+      "app/routes/a.tsx",
+      "medium",
+    ],
+    [
+      "a module a part of the config the plugin cannot read may name",
+      `${HELPERS}\nimport { admin } from "./admin-routes"\nexport default [...admin]`,
+      "app/routes/a.tsx",
+      "low",
+    ],
+  ])("is as sure of %s as what it read", async (_case, config, module, confidence) => {
+    expect((await loaderUnder(config, module))?.confidence).toBe(confidence)
   })
 
   it("follows the first route config React Router finds, routes.js ahead of routes.ts", async () => {

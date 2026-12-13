@@ -532,13 +532,16 @@ Contracts:
   All three come from `@aburi/core`. Searching the whole statement for its first call finds one
   that may belong to another name.
 - A plugin whose answer for a file depends on another file of the workspace,
-  such as a route table, returns that file's workspace-relative path from an
-  optional `companionFiles(ctx)`, asked once per file before any of its Symbols
+  such as a route table, returns that file's workspace-relative POSIX path, with
+  no `./` or empty segments, from an optional `companionFiles(ctx)`, asked once per file before any of its Symbols
   is classified, with the context `classifySymbol` gets less `companions`. The
   core reads each path once however many plugins name it and hands it on
   `ctx.companions`: `{ file, tree }`, `file` being its source and `tree` what
   the language that reads it gave from `parseFile`, or `null` where the scan
-  discovered no file there that a language reads. The core releases the tree
+  discovered no file there that a language reads. `null` is no proof that the
+  file is absent: one left out by `ignore` or the size limit reads the same.
+  Memoize nothing read off a `tree` that is `null` because the parse threw: the
+  next reader's parse may succeed. The core releases the tree
   after the file's last Symbol is classified, so keep nothing of it past that
   call but what you read from it, and memoize that on the `file` object, which
   is the same for every file a thread extracts. A cached extraction of the file

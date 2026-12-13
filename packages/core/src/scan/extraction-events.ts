@@ -31,6 +31,15 @@ export type ExtractionEvent =
       readonly once: string
     }
   | {
+      /**
+       * A file a framework plugin reads beside the one extracted did not parse, so what the plugin
+       * answered may differ once it does, whatever its text.
+       */
+      readonly kind: "companion-unparsed"
+      readonly message: string
+      readonly once: string
+    }
+  | {
       readonly kind: "tree-release-failure"
       readonly failure: TreeReleaseFailure
       readonly once?: string

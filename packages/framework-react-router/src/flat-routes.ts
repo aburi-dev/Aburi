@@ -1,30 +1,51 @@
+import { makeRe } from "minimatch"
+
 /** The extensions a module under a file-route directory is a route by; Markdown routes are no language's. */
 export const FILE_ROUTE_EXTENSIONS: readonly string[] = [".js", ".jsx", ".ts", ".tsx"]
 
 /** Where the file routes are, relative to the app directory, and the files under it that are none. */
 export interface FileRouteDirectory {
   readonly directory: string
-  /** Matched against the path relative to the app directory: a file's, or a folder route's folder. */
-  readonly ignored: readonly RegExp[]
+  /**
+   * Matched against the path relative to the app directory: a file's, or a folder route's folder.
+   * Null where the config computes them, so any file of the directory may be one.
+   */
+  readonly ignored: readonly RegExp[] | null
+  /** The URL path the routes are under, without slashes at its ends; null where it is computed. */
+  readonly base: string | null
 }
 
 /** A route as the file conventions make one: its URL path, and whether it is an index route. */
 export interface FileRoute {
-  readonly path: string
+  /** Null where the config computes the path the directory's routes are under. */
+  readonly path: string | null
   readonly index: boolean
   /** A layout that adds no segment, named with a leading `_`. */
   readonly pathless: boolean
 }
 
 /** Dotfiles are never routes, whatever else the config ignores. */
-export const ALWAYS_IGNORED: readonly string[] = ["**/.*"]
+const ALWAYS_IGNORED: readonly string[] = ["**/.*"]
+
+/**
+ * `ignoredRouteFiles` with the dotfiles React Router always ignores, as `@react-router/fs-routes`
+ * matches them: each glob through minimatch's `makeRe`, a glob it refuses ignoring nothing.
+ */
+export function ignoredPatterns(globs: readonly string[]): RegExp[] {
+  return [...new Set([...ALWAYS_IGNORED, ...globs])].flatMap((glob) => makeRe(glob) || [])
+}
 
 /**
  * The route a file under `routes.directory` is by the file conventions: a module directly in it, or
- * a `route` or `index` module in a folder directly in it, the folder naming the route. Null for any
- * other file, an ignored one, and one whose name React Router refuses.
+ * a `route` or `index` module in a folder directly in it, the folder naming the route, `route`
+ * winning where the folder holds both (`withRouteModule`). Null for any other file, an ignored one,
+ * and one whose name React Router refuses.
  */
-export function fileRouteOf(relative: string, routes: FileRouteDirectory): FileRoute | null {
+export function fileRouteOf(
+  relative: string,
+  routes: FileRouteDirectory,
+  withRouteModule: boolean,
+): FileRoute | null {
   if (!relative.startsWith(`${routes.directory}/`)) return null
   const parts = relative.slice(routes.directory.length + 1).split("/")
   const [first, second] = parts
@@ -32,15 +53,24 @@ export function fileRouteOf(relative: string, routes: FileRouteDirectory): FileR
   if (parts.length === 1) {
     const id = routeModuleName(first)
     if (id === null || isIgnored(relative, routes)) return null
-    return routeFor(id)
+    return routeFor(id, routes.base)
   }
   if (parts.length === 2 && second !== undefined) {
     const name = routeModuleName(second)
-    if (name !== "route" && name !== "index") return null
+    if (name !== "route" && (name !== "index" || withRouteModule)) return null
     if (isIgnored(`${routes.directory}/${first}`, routes)) return null
-    return routeFor(first)
+    return routeFor(first, routes.base)
   }
   return null
+}
+
+/** The `route` modules React Router looks for beside a folder route's `index` module at `path`. */
+export function folderRouteModules(path: string): string[] {
+  const folder = path.slice(0, path.lastIndexOf("/") + 1)
+  const name = routeModuleName(path.slice(folder.length))
+  return name === "index"
+    ? FILE_ROUTE_EXTENSIONS.map((extension) => `${folder}route${extension}`)
+    : []
 }
 
 function routeModuleName(file: string): string | null {
@@ -49,10 +79,10 @@ function routeModuleName(file: string): string | null {
 }
 
 function isIgnored(relative: string, routes: FileRouteDirectory): boolean {
-  return routes.ignored.some((pattern) => pattern.test(relative))
+  return routes.ignored?.some((pattern) => pattern.test(relative)) ?? false
 }
 
-function routeFor(id: string): FileRoute | null {
+function routeFor(id: string, base: string | null): FileRoute | null {
   const segments = routeSegments(id)
   if (segments === null) return null
   const last = segments.at(-1)?.raw
@@ -64,7 +94,7 @@ function routeFor(id: string): FileRoute | null {
     path.push(segment.endsWith("_") && raw.endsWith("_") ? segment.slice(0, -1) : segment)
   }
   return {
-    path: `/${path.join("/")}`,
+    path: base === null ? null : `/${[...(base === "" ? [] : [base]), ...path].join("/")}`,
     index,
     pathless: !index && last !== undefined && last.startsWith("_"),
   }
@@ -137,31 +167,4 @@ function routeSegments(id: string): Segment[] | null {
     raw += char
   }
   return push() ? segments : null
-}
-
-/**
- * A glob of `ignoredRouteFiles` as a pattern over a path: `**` crosses folders, `*` and `?` stay
- * within one, `{a,b}` is either; any other character is itself. Null for a brace left open.
- */
-export function globPattern(glob: string): RegExp | null {
-  let pattern = ""
-  let braces = 0
-  for (let index = 0; index < glob.length; index++) {
-    const char = glob.charAt(index)
-    if (char === "*" && glob.charAt(index + 1) === "*") {
-      const slash = glob.charAt(index + 2) === "/"
-      pattern += slash ? "(?:.*/)?" : ".*"
-      index += slash ? 2 : 1
-    } else if (char === "*") pattern += "[^/]*"
-    else if (char === "?") pattern += "[^/]"
-    else if (char === "{") {
-      braces++
-      pattern += "(?:"
-    } else if (char === "}" && braces > 0) {
-      braces--
-      pattern += ")"
-    } else if (char === "," && braces > 0) pattern += "|"
-    else pattern += char.replace(/[.+^$()|[\]\\{}]/g, "\\$&")
-  }
-  return braces === 0 ? new RegExp(`^${pattern}$`) : null
 }

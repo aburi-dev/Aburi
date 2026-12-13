@@ -1,3 +1,4 @@
+import { projectRoot } from "@aburi/core"
 import type { FrameworkFileContext } from "@aburi/types"
 
 /** What React Router finds `root` and `routes` by in the app directory, in the order it tries them. */
@@ -5,7 +6,7 @@ export const ENTRY_EXTENSIONS: readonly string[] = [".js", ".jsx", ".ts", ".tsx"
 
 /** The app directory the framework reads routes from, workspace-relative: `app` in its project. */
 export function appDirectoryOf(ctx: FrameworkFileContext): string {
-  const project = ctx.nearestPackage?.root ?? ctx.component?.root ?? "."
+  const project = projectRoot(ctx.component, ctx.nearestPackage, ["app"])
   return project === "." ? "app" : `${project}/app`
 }
 

@@ -6,7 +6,7 @@ export const REACT_ROUTER_DERIVED_BY_PREFIX = "framework:react-router"
 export type ReactRouterExtKind = `${typeof REACT_ROUTER_DERIVED_BY_PREFIX}:${RouteExportRole}`
 
 const ROUTE_MODULE =
-  "a route module (the app directory's root module, a module the route config in app/routes.ts names, a file route of the directory flatRoutes() reads, app/routes by default, or a module that imports the types React Router generates for it)"
+  "a route module (the app directory's root module, a module the route config in app/routes.ts names, a file route of the directory flatRoutes() reads (app/routes in a Remix app with no route config), a module that imports the types React Router generates for it, or, where the route config holds what the plugin cannot read, a module exporting a data function or middleware)"
 
 const EXT_KINDS: readonly [RouteExportRole, string][] = [
   [

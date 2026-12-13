@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { type FileRoute, fileRouteOf } from "../src/flat-routes"
-import { ignoredPatterns } from "../src/route-config"
+import {
+  type FileRoute,
+  type FileRouteDirectory,
+  fileRouteOf,
+  folderRouteModules,
+  ignoredPatterns,
+} from "../src/flat-routes"
 
-const ROUTES = { directory: "routes", ignored: ignoredPatterns([]) ?? [] }
+const ROUTES: FileRouteDirectory = { directory: "routes", ignored: ignoredPatterns([]), base: "" }
 
 const route = (path: string, flags: Partial<FileRoute> = {}): FileRoute => ({
   path,
@@ -40,7 +45,39 @@ describe("fileRouteOf — the route a module under the file-route directory is",
     ["routes/a:b.tsx", null],
     ["components/Button.tsx", null],
   ])("%s", (relative, expected) => {
-    expect(fileRouteOf(relative, ROUTES)).toEqual(expected)
+    expect(fileRouteOf(relative, ROUTES, false)).toEqual(expected)
+  })
+
+  it.each<[string, string | null, string, string | null]>([
+    ["a segment", "admin", "routes/users.tsx", "/admin/users"],
+    ["two segments", "admin/v1", "routes/_index.tsx", "/admin/v1"],
+    ["one the config computes", null, "routes/users.tsx", null],
+  ])("puts the routes under the base %s", (_case, base, relative, path) => {
+    expect(fileRouteOf(relative, { ...ROUTES, base }, false)?.path).toBe(path)
+  })
+
+  it.each<[string, boolean, boolean]>([
+    ["routes/app/index.tsx", false, true],
+    ["routes/app/index.tsx", true, false],
+    ["routes/app/route.tsx", true, true],
+  ])("reads %s, beside a route module %s, as a route: %s", (relative, beside, routed) => {
+    expect(fileRouteOf(relative, ROUTES, beside) !== null).toBe(routed)
+  })
+
+  it.each<[string, string[]]>([
+    [
+      "app/routes/app/index.tsx",
+      [
+        "app/routes/app/route.js",
+        "app/routes/app/route.jsx",
+        "app/routes/app/route.ts",
+        "app/routes/app/route.tsx",
+      ],
+    ],
+    ["app/routes/app/route.tsx", []],
+    ["app/routes/app/helpers.ts", []],
+  ])("looks beside %s for the route modules that would win", (path, expected) => {
+    expect(folderRouteModules(path)).toEqual(expected)
   })
 
   it.each<[string, string[], string, boolean]>([
@@ -48,9 +85,11 @@ describe("fileRouteOf — the route a module under the file-route directory is",
     ["a folder route by its folder", ["routes/staff"], "routes/staff/route.tsx", false],
     ["every match of a star", ["**/*.css.ts"], "routes/theme.css.ts", false],
     ["one of a brace's names", ["routes/{a,b}.tsx"], "routes/b.tsx", false],
+    ["a character class", ["**/*.test.[jt]sx"], "routes/a.test.tsx", false],
+    ["an extglob", ["**/*.@(test|spec).tsx"], "routes/a.spec.tsx", false],
     ["no other file", ["routes/home.tsx"], "routes/about.tsx", true],
   ])("leaves out what ignoredRouteFiles names: %s", (_case, globs, relative, routed) => {
-    const routes = { directory: "routes", ignored: ignoredPatterns(globs) ?? [] }
-    expect(fileRouteOf(relative, routes) !== null).toBe(routed)
+    const routes = { ...ROUTES, ignored: ignoredPatterns(globs) }
+    expect(fileRouteOf(relative, routes, false) !== null).toBe(routed)
   })
 })

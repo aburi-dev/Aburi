@@ -1,7 +1,7 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
-import type { Symbol as IRSymbol } from "@aburi/types"
+import { component, frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
+import type { Component, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { reactRouterFrameworkPlugin } from "../src/index"
 
@@ -235,6 +235,116 @@ describe("scan — a React Router app's route modules", () => {
   })
 })
 
+describe("scan — the middleware a route module's data functions run behind", () => {
+  const TYPES = 'import type { Route } from "./+types/guarded"'
+
+  it.each<[string, string[], string, string[], string[]]>([
+    [
+      "an array a binding of the module holds",
+      ["const guards = [requireUser]", "export const middleware = guards"],
+      "loader",
+      ["requireUser"],
+      ["requireUser@2"],
+    ],
+    [
+      "an array an export clause exports",
+      ["const middleware = [requireUser]", "export { middleware }"],
+      "loader",
+      ["requireUser"],
+      ["requireUser@2"],
+    ],
+    [
+      "the export before React Router 7.9",
+      ["export const unstable_middleware = [requireUser]"],
+      "loader",
+      ["requireUser"],
+      ["requireUser@2"],
+    ],
+    [
+      "the client export before React Router 7.9",
+      ["export const unstable_clientMiddleware = [logNavigation]"],
+      "clientLoader",
+      ["logNavigation"],
+      ["logNavigation@2"],
+    ],
+    [
+      "an array another module holds",
+      ['import { guards } from "~/guards"', "export const middleware = guards"],
+      "loader",
+      ["...guards"],
+      ["guards@3"],
+    ],
+    [
+      "an inline function, whose body the export holds",
+      ["export const middleware = [requireUser, async (_args, next) => next()]"],
+      "loader",
+      ["requireUser"],
+      ["requireUser@2", "middleware@2"],
+    ],
+  ])("names %s", async (_case, lines, name, middleware, calls) => {
+    const read = await scanned({
+      "package.json": REACT_ROUTER_APP,
+      "app/root.tsx": "export default function App() { return null }",
+      "app/routes/guarded.tsx": [
+        TYPES,
+        ...lines,
+        "export async function loader() { return null }",
+        "export async function clientLoader() { return null }",
+      ].join("\n"),
+    })
+    const taken = read("app/routes/guarded.tsx", name)
+    expect([taken?.middleware, taken?.calls]).toEqual([middleware, calls])
+  })
+})
+
+describe("scan — where a React Router app's routes are read from", () => {
+  const ROUTE =
+    'import type { Route } from "./+types/me"\nexport async function loader() { return null }'
+  const web = (root: string) =>
+    component({ id: "web", name: "web", roots: [root], frameworks: ["react-router"] })
+
+  it.each<[string, Record<string, string>, readonly Component[], boolean]>([
+    [
+      "an app whose only package.json is above its Component's root",
+      { "package.json": REACT_ROUTER_APP, "apps/web/app/routes/me.tsx": ROUTE },
+      [web("apps/web")],
+      true,
+    ],
+    [
+      "an app with a package.json of its own",
+      {
+        "package.json": JSON.stringify({ name: "workspace" }),
+        "apps/web/package.json": REACT_ROUTER_APP,
+        "apps/web/app/routes/me.tsx": ROUTE,
+      },
+      [web("apps")],
+      true,
+    ],
+    [
+      "an app under a Component rooted inside its app directory",
+      { "package.json": REACT_ROUTER_APP, "app/routes/me.tsx": ROUTE },
+      [web("app/routes")],
+      true,
+    ],
+    [
+      "a directory named app above the Component's app directory",
+      { "package.json": REACT_ROUTER_APP, "apps/web/app/routes/me.tsx": ROUTE },
+      [web("apps/web/app/routes")],
+      false,
+    ],
+  ])("reads %s: %s", async (_case, files, components, routed) => {
+    for (const [path, content] of Object.entries(files)) await workspace.writeSource(path, content)
+    const { ir } = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [reactRouterFrameworkPlugin] },
+      {},
+      { components },
+    )
+    const loader = ir.symbols.find((symbol) => symbol.name === "loader")
+    expect(loader?.extKind ?? null).toBe(routed ? `${PREFIX}loader` : null)
+  })
+})
+
 describe("scan — a Remix app's file routes", () => {
   const REMIX_APP = {
     "package.json": JSON.stringify({
@@ -292,7 +402,7 @@ describe("scan — the evidence a module is a React Router app's", () => {
       true,
     ],
   ])(
-    "classifies the file routes of %s, under a package that records no framework: %s",
+    "classifies the route modules of %s, under a package that records no framework: %s",
     async (_case, files, classified) => {
       const read = await scanned({
         "package.json": JSON.stringify({ name: "app" }),
@@ -304,4 +414,55 @@ describe("scan — the evidence a module is a React Router app's", () => {
       )
     },
   )
+})
+
+describe("scan — a React Router app's modules no route config names", () => {
+  const read = async (files: Record<string, string>, file: string, name: string) => {
+    for (const [path, content] of Object.entries({
+      "package.json": REACT_ROUTER_APP,
+      "app/root.tsx": "export default function App() { return null }",
+      ...files,
+    })) {
+      await workspace.writeSource(path, content)
+    }
+    const { ir } = await scanWith(workspace.root, {
+      languages: [langTypescriptPlugin],
+      frameworks: [reactRouterFrameworkPlugin],
+    })
+    const symbol = ir.symbols.find((each) => each.source.file === file && each.name === name)
+    return symbol?.extKind === null || symbol === undefined
+      ? null
+      : [...frameworkEntries(symbol, PREFIX), symbol.confidence]
+  }
+  const LOADER = "export async function loader() { return null }"
+
+  it.each<[string, Record<string, string>, string, string, string[] | null]>([
+    [
+      "a module of app/routes exporting a data function, in an app with no route config",
+      { "app/routes/concerts.$city.tsx": LOADER },
+      "app/routes/concerts.$city.tsx",
+      "loader",
+      [`${PREFIX}loader`, `${PREFIX}route-exports`, "low"],
+    ],
+    [
+      "a module of app/routes exporting a component alone, in an app with no route config",
+      { "app/routes/about.tsx": "export default function About() { return null }" },
+      "app/routes/about.tsx",
+      "About",
+      null,
+    ],
+    [
+      "a module importing another module's route types",
+      {
+        "app/routes.ts":
+          'import { route } from "@react-router/dev/routes"\nexport default [route("about", "routes/about.tsx")]',
+        "app/routes/about.helpers.ts": `import type { Route } from "./+types/about"\n${LOADER}`,
+      },
+      "app/routes/about.helpers.ts",
+      "loader",
+      null,
+    ],
+  ])("reads %s", async (_case, files, file, name, expected) => {
+    expect(await read(files, file, name)).toEqual(expected)
+  })
 })

@@ -254,8 +254,7 @@ export class ImportOrigins {
       return { file, language, tree: parsed.tree }
     } catch (error) {
       this.#record({
-        kind: "log",
-        level: "debug",
+        kind: "companion-unparsed",
         message: `scan: ${path}, which a framework plugin reads, did not parse: ${describeThrown(error)}`,
         once: companionReadOnce(path),
       })

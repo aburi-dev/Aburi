@@ -7,34 +7,53 @@ and names the middleware a route's data functions run behind, so their effects r
 
 ## Route modules
 
-The plugin reads the app directory, `app/` in the project: the directory of the file's nearest
-`package.json` at or below its Component's root, else the Component's root. A module there is a
-route module where one of these says so, in this order:
+The plugin reads the app directory, `app/` in the project. The project is the directory of the
+file's nearest `package.json`; where the file's Component is rooted below that directory, outside
+its `app/` (as in a workspace whose only `package.json` is at the top), it is the Component's root.
+A module there is a route module where one of these says so, in this order:
 
-| Evidence | `derivedBy` |
-|---|---|
-| it is the root module, `app/root.{js,jsx,ts,tsx,mjs,mts}` | `framework:react-router:root` |
-| the route config, `app/routes.{js,jsx,ts,tsx,mjs,mts}` (the first React Router finds), names it | `framework:react-router:route-config` |
-| it is a file route of a directory the route config hands `flatRoutes()`, or of `app/routes/` where there is no route config, as in a Remix app | `framework:react-router:file-routes` |
-| it imports the types React Router generates for it, `./+types/<module>` | `framework:react-router:route-types` |
+| Evidence | `derivedBy` | `confidence` |
+|---|---|---|
+| it is the root module, `app/root.{js,jsx,ts,tsx,mjs,mts}` | `framework:react-router:root` | high |
+| the route config, `app/routes.{js,jsx,ts,tsx,mjs,mts}` (the first React Router finds), names it | `framework:react-router:route-config` | high |
+| it is a file route of a directory the route config hands `flatRoutes()`, or of `app/routes/` where a Remix app has no route config | `framework:react-router:file-routes` | high; medium where the config computes `ignoredRouteFiles` |
+| it imports the types React Router generates for it, `./+types/<module>` | `framework:react-router:route-types` | high |
+| it exports a data function or middleware, and the route config holds what the plugin cannot read | `framework:react-router:route-exports` | low |
 
-The route config is read as React Router evaluates it, from the default export, an array written
-in the file or a binding the file declares:
+The route config is read as React Router evaluates it, from the default export (`export default`
+or `export { routes as default }`), following the bindings the file declares wherever it names
+one, a route entry, a path, an options object or a shorthand property (`{ path, file }`):
 
 - `route(path, file, options?, children?)`, `index(file, options?)`, `layout(file, options?, children?)`
   and `...prefix(path, routes)` from `@react-router/dev/routes` (or Remix's
   `@remix-run/route-config`), imported by name, under another name, or through a namespace;
 - route objects (`{ path, file, index, children }`);
 - `...(await flatRoutes({ rootDirectory, ignoredRouteFiles }))` from `@react-router/fs-routes`
-  (or `@remix-run/fs-routes`), and `flatRoutes()` as the whole config.
+  (or `@remix-run/fs-routes`), and `flatRoutes()` as the whole config, under a `prefix()` or as a
+  route's children too, which puts its routes under that path.
+
+What the plugin cannot read is unknown, never absent: a spread or entry it cannot follow, a path
+or prefix the config computes (the module is named with no `route-path`), a key a spread in a
+route object may write, a binding that refers to itself, and text the parser skipped in a config
+with a syntax error. Where the config holds any of them, a module it does not name may still be a
+route, so one that exports a data function or middleware is taken at low confidence, its
+middleware read as for any route: editing the config into a shape the plugin cannot read does not
+read as the guards of an untouched loader removed.
+
+React Router requires a route config, so an app that records `react-router` and has none, or whose
+config the scan does not read (one `ignore` leaves out, or over the size limit), names no route
+by the file conventions; a Remix app, one that records `remix` or imports a `@remix-run/` module,
+reads `app/routes/` by them.
 
 File routes follow the flat routes convention: `_index`, `$param`, `($optional)`, `$` for a splat,
 `[escaped]` text, a pathless `_layout` prefix, a `parent_` suffix that leaves its layout, and a
-folder holding `route.*` or `index.*`; `ignoredRouteFiles` and dot files are left out.
+folder holding `route.*` or `index.*` (`route` where it holds both). `ignoredRouteFiles` is
+matched with minimatch against the path under the app directory, as `@react-router/fs-routes`
+matches it, and dot files are always left out.
 
-The route config is read through the core as a companion file: an edit to it, or adding one,
-extracts again the modules whose classification read it, and the extraction cache keeps every
-other file.
+The route config, and beside a folder's `index.*` its `route.*`, are read through the core as
+companion files: an edit to one, or adding one, extracts again the modules whose classification
+read it, and the extraction cache keeps every other file.
 
 ## Exports
 
@@ -76,6 +95,13 @@ exported array to the Symbol's `middleware`, in order (`[requireUser, rateLimit(
 `requireUser` reach the loader it guards. Removing one from the array is a logic change of the
 loader and the action in `aburi diff`, reported as `- middleware requireUser`.
 
+The export is followed through the module's own bindings (`const guards = [requireUser]` then
+`export const middleware = guards`, or `export { middleware }`). An array it cannot follow, one
+imported or a call's result, is one entry, its name behind `...` (`...guards`), with a call to it.
+An inline function in the array is no name: its body is the array binding's, so removing a guard
+inside it is a logic change of `middleware`, and the data functions call that binding, which
+carries the body's effects to them.
+
 ## Where the plugin reads
 
 A route module's file name is common outside React Router, so the plugin reads a file only of a
@@ -94,7 +120,8 @@ Not read today:
 - the middleware a parent route exports, the root module's included, which runs ahead of the
   module's own;
 - a route config entry whose file is computed (a `relative()` helper's result, an imported route
-  array); a module such an entry names falls back to the `./+types/` evidence, with no path;
+  array); a module such an entry names falls back to the `./+types/` evidence, or to its exports,
+  with no path;
 - a route module outside the app directory.
 
 A route's path changing shows in `derivedBy` of the next scan, not as a change in `aburi diff`.

@@ -5,8 +5,13 @@ import {
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import type { FrameworkCall, FrameworkClassifyContext } from "@aburi/types"
+import {
+  COMPUTED_TARGET_SEGMENT,
+  type FrameworkCall,
+  type FrameworkClassifyContext,
+} from "@aburi/types"
 import { ROUTE_EXPORTS } from "./roles"
+import { topLevelValue } from "./syntax"
 
 /** What a route module's middleware export runs ahead of its data functions. */
 export interface ModuleMiddleware {
@@ -37,8 +42,8 @@ export function routeMiddlewareOf(
 }
 
 /**
- * The elements of the arrays the module exports as `middleware` and `clientMiddleware`, from a
- * top-level declaration the `export` keyword or an export clause exports.
+ * What the module exports as `middleware` and `clientMiddleware`, from a top-level declaration the
+ * `export` keyword or an export clause exports.
  */
 function readMiddleware(program: SyntaxNode): RouteMiddleware {
   const exported = clauseExports(program)
@@ -60,8 +65,10 @@ function readMiddleware(program: SyntaxNode): RouteMiddleware {
       const names = statement === declaration ? (exported.get(local) ?? []) : [local]
       for (const name of names) {
         const role = ROUTE_EXPORTS.get(name)
-        if (role === "middleware") server = middlewareIn(value)
-        if (role === "client-middleware") client = middlewareIn(value)
+        if (role === "middleware") server = middlewareIn(value, local, program, new Set([local]))
+        if (role === "client-middleware") {
+          client = middlewareIn(value, local, program, new Set([local]))
+        }
       }
     }
   }
@@ -86,9 +93,42 @@ function clauseExports(program: SyntaxNode): Map<string, string[]> {
   return exported
 }
 
-function middlewareIn(value: SyntaxNode): ModuleMiddleware {
-  const array = unwrapValue(value)
-  if (array.type !== "array") return NONE
-  const elements = writtenChildren(array)
-  return { names: middlewareNames(elements), calls: referenceCalls(elements) }
+/**
+ * The elements of the array `value` writes, the binding `holder`, followed through the module's
+ * own bindings. An inline function is no name, so the data functions call `holder`, whose body
+ * it is. What cannot be followed to an array is the whole of the middleware, marked as a spread.
+ */
+function middlewareIn(
+  value: SyntaxNode,
+  holder: string,
+  program: SyntaxNode,
+  following: ReadonlySet<string>,
+): ModuleMiddleware {
+  const written = unwrapValue(value)
+  if (written.type === "identifier" && !following.has(written.text)) {
+    const bound = topLevelValue(program, written.text)
+    if (bound !== null) {
+      return middlewareIn(bound, written.text, program, new Set([...following, written.text]))
+    }
+  }
+  if (written.type !== "array") {
+    const [name = COMPUTED_TARGET_SEGMENT] = middlewareNames([written])
+    return { names: [`...${name}`], calls: referenceCalls([written]) }
+  }
+  const elements = writtenChildren(written)
+  const calls: FrameworkCall[] = []
+  let heldCalled = false
+  for (const element of elements) {
+    if (!isInlineFunction(element)) calls.push(...referenceCalls([element]))
+    else if (!heldCalled) {
+      calls.push({ target: holder, line: element.startPosition.row + 1 })
+      heldCalled = true
+    }
+  }
+  return { names: middlewareNames(elements), calls }
+}
+
+function isInlineFunction(node: SyntaxNode): boolean {
+  const value = unwrapValue(node)
+  return value.type === "arrow_function" || value.type === "function_expression"
 }

@@ -2,7 +2,8 @@
 
 A React Router project page whose route module runs `requireMember` as middleware: before its
 `loader` reads the project and its `action` renames it, the middleware looks up the session and the
-caller's membership and redirects anyone who is not a member. The change deletes two lines, the
+caller's membership and redirects anyone who is not a member (the app turns middleware on in
+`react-router.config.ts`, as React Router 7 asks). The change deletes two lines, the
 `middleware` export and its import, and leaves the data functions as they were.
 
 The report puts the loss on both functions the middleware guarded: `loader` and `action` each lose

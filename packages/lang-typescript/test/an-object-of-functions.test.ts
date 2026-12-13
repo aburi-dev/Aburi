@@ -384,7 +384,7 @@ describe("what an object member does not reach", () => {
       "c",
       ["Object.freeze", "q"],
     ],
-    ["an object in an array", "export const routes = [{ handler() { q() } }]", "routes", []],
+    ["an object in an array", "export const routes = [{ handler() { q() } }]", "routes", ["q"]],
     [
       "an object a destructuring declaration reads",
       "export const { m } = { m: () => { q() } }",

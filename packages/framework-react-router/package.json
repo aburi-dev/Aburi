@@ -41,7 +41,8 @@
   },
   "dependencies": {
     "@aburi/core": "workspace:*",
-    "@aburi/types": "workspace:*"
+    "@aburi/types": "workspace:*",
+    "minimatch": "^10.2.6"
   },
   "devDependencies": {
     "@aburi/lang-typescript": "workspace:*",

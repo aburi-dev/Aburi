@@ -1,4 +1,4 @@
-import { asSyntaxNode, exportNames, recordedFrameworks } from "@aburi/core"
+import { asSyntaxNode, exportNames, recordedFrameworks, type SyntaxNode } from "@aburi/core"
 import {
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   type FrameworkClassifyContext,
@@ -20,12 +20,12 @@ import {
   ROUTE_EXPORTS,
   type RouteExportRole,
 } from "./roles"
-import { type RouteModule, routeConfigsFor, routeModuleOf } from "./route-module"
+import { type RouteModule, routeCompanionsFor, routeModuleOf } from "./route-module"
 import { programOf } from "./syntax"
 
-/** The route configs a file's classification reads, for a file of a React Router or Remix app. */
+/** The files a file's classification reads, for a file of a React Router or Remix app. */
 export function reactRouterCompanions(ctx: FrameworkFileContext): string[] {
-  return buildsOnReactRouter(ctx) ? routeConfigsFor(ctx) : []
+  return buildsOnReactRouter(ctx) ? routeCompanionsFor(ctx) : []
 }
 
 export function classifyReactRouterSymbol(
@@ -35,12 +35,15 @@ export function classifyReactRouterSymbol(
   const names = new Set(exportNames(symbol))
   const written = [...ROUTE_EXPORTS].filter(([name]) => names.has(name)).map(([, role]) => role)
   if (written.length === 0 || !buildsOnReactRouter(ctx)) return null
-  const module = routeModuleOf(ctx)
+  const node = asSyntaxNode(symbol.fullNode)
+  const program = node === null ? null : programOf(node)
+  if (program === null) return null
+  const module = routeModuleOf(ctx, program)
   if (module === null) return null
   const roles = [...new Set(written)].filter((role) => takes(role, symbol, module))
   const [role] = roles
   if (role === undefined) return null
-  const middleware = middlewareFor(role, symbol, ctx)
+  const middleware = middlewareFor(role, program, ctx)
   return {
     extKind: `${REACT_ROUTER_DERIVED_BY_PREFIX}:${role}` satisfies ReactRouterExtKind,
     derivedBy: [
@@ -48,6 +51,7 @@ export function classifyReactRouterSymbol(
       `${REACT_ROUTER_DERIVED_BY_PREFIX}:${module.evidence}`,
       ...routeDetails(module),
     ].join(";"),
+    confidence: module.confidence,
     ...(middleware.names.length > 0 ? { middleware: middleware.names } : {}),
     ...(middleware.calls.length > 0 ? { calls: middleware.calls } : {}),
   }
@@ -89,14 +93,11 @@ const NO_MIDDLEWARE: ModuleMiddleware = { names: [], calls: [] }
 
 function middlewareFor(
   role: RouteExportRole,
-  symbol: SymbolCandidate<OpaqueAstNode>,
+  program: SyntaxNode,
   ctx: FrameworkClassifyContext,
 ): ModuleMiddleware {
   const side = MIDDLEWARE_OF.get(role)
-  const node = asSyntaxNode(symbol.fullNode)
-  const program = side === undefined || node === null ? null : programOf(node)
-  if (side === undefined || program === null) return NO_MIDDLEWARE
-  return routeMiddlewareOf(program, ctx)[side]
+  return side === undefined ? NO_MIDDLEWARE : routeMiddlewareOf(program, ctx)[side]
 }
 
 /** Each route path the module is at, and whether one of its routes is an index or a pathless layout. */

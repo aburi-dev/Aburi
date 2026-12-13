@@ -72,7 +72,8 @@ const NOT_A_VALUE_TYPES: ReadonlySet<string> = new Set([
   "new_expression",
 ])
 
-function holdsValue(value: Node): boolean {
+/** Whether `value` is data alone: nothing in it is walked for rules or calls of its own. */
+export function holdsValue(value: Node): boolean {
   for (const node of walkDescendants(value)) {
     if (NOT_A_VALUE_TYPES.has(node.type) || typedTagOf(node) !== null) return false
   }
