@@ -59,6 +59,7 @@ export {
   syntaxFingerprint,
   ZERO_FINGERPRINT,
 } from "./fingerprint"
+export { type HandlerShapeOptions, isHandlerShaped } from "./handler-shape"
 export {
   DEFAULT_EXPORT_QNAME,
   type GrammarViolation,
