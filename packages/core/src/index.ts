@@ -17,7 +17,6 @@ export { type SerializeOptions, serializeCanonical, writeCanonical } from "./can
 export { describeCodePoints, stripUtf8Bom } from "./codepoints"
 export { countBy, groupBy } from "./collections"
 export {
-  CORE_DETECTION_VOCAB,
   type DetectComponentsOptions,
   type DetectComponentsResult,
   detectComponents,
@@ -25,7 +24,6 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
-  CORE_FRAMEWORK_DETECTION,
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,
   frameworkDetectionTable,
@@ -175,6 +173,7 @@ export {
 export type { ExtractionEvent, ExtractionLogLevel } from "./scan/extraction-events"
 export { describeJsonType, describeThrown, errorCode, isPluginSetFault } from "./scan/faults"
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
+export { frameworksRecordedAt } from "./scan/packages"
 export {
   type ExtractedFile,
   type FilePipelineInput,
@@ -218,6 +217,11 @@ export {
 export type { UnreadLanguage } from "./scan/unread-languages"
 export { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./scan/vocab"
 export {
+  type WorkspaceFilter,
+  type WorkspaceFilterOptions,
+  workspaceFilter,
+} from "./scan/workspace-filter"
+export {
   type DecodedLiteral,
   decodeEscapeSequence,
   decodeStringLiteral,
@@ -246,7 +250,6 @@ export {
 } from "./syntax-node"
 export { computeWeaklyConnectedComponents } from "./wcc"
 export {
-  CORE_WORKSPACE_TOOLS,
   type DetectManagersOptions,
   type DetectManagersResult,
   detectJsPackageManagerTool,

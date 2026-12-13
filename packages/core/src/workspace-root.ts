@@ -116,7 +116,7 @@ async function probeDirectoryMarkers(dir: string): Promise<MarkerProbe> {
   }
   const store = join(dir, REPOSITORY_MARKER)
   try {
-    const dotGit = await readDotGit(store)
+    const dotGit = readDotGit(store)
     if (dotGit.kind === "repository") return { marker: REPOSITORY_MARKER, failure, refusal }
     if (dotGit.kind === "refused") {
       refusal = new CoreError(

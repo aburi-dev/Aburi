@@ -211,6 +211,7 @@
           "items": {
             "$ref": "#/$defs/FrameworkDetection"
           },
+          "uniqueItems": true,
           "description": "The npm packages whose presence among a package.json's dependencies records one of this plugin's frameworks in Component detection, beside the core's own table. Optional; absent declares none."
         },
         "workspaceDetectors": {
@@ -253,13 +254,22 @@
       "properties": {
         "dependency": {
           "type": "string",
-          "pattern": "^(@[^/@\\s]+/)?[^/@\\s][^/\\s]*$",
+          "pattern": "^(@[^/@:\\s]+/)?[^/@:\\s]+$",
           "description": "An npm package name a package.json lists under dependencies, devDependencies, peerDependencies or optionalDependencies, e.g. elysia."
         },
         "framework": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
           "description": "The framework id Component detection records for a package that depends on it: one of the plugin's own frameworks."
+        },
+        "implies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "uniqueItems": true,
+          "description": "The frameworks the framework is built on, which a package recording it may get from a manifest above its own: a plugin providing only those is not ruled out of its files, as nextjs implies react. Optional; absent implies none."
         }
       }
     },

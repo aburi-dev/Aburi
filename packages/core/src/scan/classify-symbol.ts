@@ -20,7 +20,7 @@ import type {
   VocabRegistry,
 } from "@aburi/types"
 import { toNfc } from "../codepoints"
-import { frameworkDetectionTable, IMPLIED_FRAMEWORKS } from "../component-manifest"
+import { type FrameworkEvidence, frameworkEvidence } from "../component-manifest"
 import { normalizeFingerprintString } from "../fingerprint/string"
 import { decideSymbolDrop } from "./drop-b"
 
@@ -63,15 +63,8 @@ export function frameworksFor(
   registry: VocabRegistry,
 ): readonly FrameworkPlugin[] {
   if (recorded.length === 0) return frameworks
-  const detected = detectedFrameworks(registry)
-  return frameworks.filter(({ manifest }) => !ruledOut(manifest, recorded, registry, detected))
-}
-
-/** Every framework id detection can record: Aburi's own, and those registered plugins add. */
-function detectedFrameworks(
-  registry: Pick<VocabRegistry, "listFrameworkDetection">,
-): ReadonlySet<string> {
-  return new Set(frameworkDetectionTable(registry).values())
+  const evidence = frameworkEvidence(registry)
+  return frameworks.filter(({ manifest }) => !ruledOut(manifest, recorded, registry, evidence))
 }
 
 /**
@@ -84,21 +77,21 @@ export function isRuledOut(
   recorded: readonly string[],
   registry: Pick<VocabRegistry, "isHint" | "listFrameworkDetection">,
 ): boolean {
-  return ruledOut(manifest, recorded, registry, detectedFrameworks(registry))
+  return ruledOut(manifest, recorded, registry, frameworkEvidence(registry))
 }
 
 function ruledOut(
   manifest: Pick<PluginManifest, "name" | "provides">,
   recorded: readonly string[],
   registry: Pick<VocabRegistry, "isHint">,
-  detected: ReadonlySet<string>,
+  { detected, implied }: FrameworkEvidence,
 ): boolean {
   const provided = manifest.provides.frameworks
   if (recorded.length === 0 || provided.length === 0) return false
   // The IR keeps a value that names the plugin itself as written, and it still means the plugin.
   if (recorded.includes(manifest.name) || registry.isHint(manifest.name)) return false
   const named = new Set(
-    recorded.flatMap((framework) => [framework, ...(IMPLIED_FRAMEWORKS.get(framework) ?? [])]),
+    recorded.flatMap((framework) => [framework, ...(implied.get(framework) ?? [])]),
   )
   return provided.every((framework) => detected.has(framework) && !named.has(framework))
 }

@@ -2,7 +2,12 @@ import { resolve } from "node:path"
 import type { FilePackage, RelativePath } from "@aburi/types"
 import { stripUtf8Bom } from "../codepoints"
 import { isRecord } from "../collections"
-import { collectFrameworks, type FrameworkDetectionTable } from "../component-manifest"
+import {
+  collectFrameworks,
+  type FrameworkDetectionTable,
+  NPM_MANIFEST,
+} from "../component-manifest"
+import { compareCodeUnit } from "../order"
 import { readManifestText } from "../workspace-fs"
 
 /** A `package.json` discovery reached. */
@@ -47,4 +52,19 @@ async function frameworksIn(path: string, table: FrameworkDetectionTable): Promi
     return []
   }
   return isRecord(parsed) ? collectFrameworks(parsed, table) : []
+}
+
+/**
+ * The frameworks the `package.json` directly in each of `roots` records, together and sorted. A
+ * root holding none, or one that does not parse, records none.
+ */
+export async function frameworksRecordedAt(
+  workspaceRoot: string,
+  roots: readonly string[],
+  table: FrameworkDetectionTable,
+): Promise<string[]> {
+  const recorded = await Promise.all(
+    roots.map((root) => frameworksIn(resolve(workspaceRoot, root, NPM_MANIFEST), table)),
+  )
+  return [...new Set(recorded.flat())].sort(compareCodeUnit)
 }

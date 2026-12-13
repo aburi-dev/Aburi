@@ -1,11 +1,13 @@
-import type {
-  EffectVocab,
-  ExtKindVocab,
-  FrameworkDetectionVocab,
-  FrameworkVocab,
-  PluginManifest,
-  SymbolKind,
-  VocabRegistry as VocabRegistryContract,
+import {
+  CORE_FRAMEWORK_DETECTION,
+  CORE_WORKSPACE_TOOLS,
+  type EffectVocab,
+  type ExtKindVocab,
+  type FrameworkDetectionVocab,
+  type FrameworkVocab,
+  type PluginManifest,
+  type SymbolKind,
+  type VocabRegistry as VocabRegistryContract,
 } from "@aburi/types"
 import { HINT_NAMESPACE, isUnderPrefix } from "./constants"
 import { type RegistryErrorCode, raise } from "./errors"
@@ -121,19 +123,7 @@ function refuseTakenPrefixes(
   }
 }
 
-export interface VocabRegistryOptions {
-  /**
-   * The dependency → framework id table Component detection reads before any plugin's entries:
-   * a plugin that detects one of its dependencies as another framework is refused.
-   */
-  readonly coreFrameworkDetection?: ReadonlyMap<string, string>
-  /** The workspace tools Component detection records itself, which no plugin may declare. */
-  readonly coreWorkspaceTools?: ReadonlySet<string>
-}
-
 export class VocabRegistry implements VocabRegistryContract {
-  readonly #coreFrameworkDetection: ReadonlyMap<string, string>
-  readonly #coreWorkspaceTools: ReadonlySet<string>
   readonly #pluginsByName = new Map<string, PluginManifest>()
   readonly #pluginsStable = new Map<string, string>()
   readonly #effects = new Map<string, OwnedEffect>()
@@ -148,11 +138,6 @@ export class VocabRegistry implements VocabRegistryContract {
   readonly #frameworkDetection = new Map<string, FrameworkDetectionVocab>()
   readonly #workspaceTools = new Map<string, PluginManifest>()
   readonly #hints = new Set<string>()
-
-  constructor(options: VocabRegistryOptions = {}) {
-    this.#coreFrameworkDetection = options.coreFrameworkDetection ?? new Map()
-    this.#coreWorkspaceTools = options.coreWorkspaceTools ?? new Set()
-  }
 
   register(manifest: PluginManifest): void {
     this.#register(manifest, null)
@@ -211,8 +196,13 @@ export class VocabRegistry implements VocabRegistryContract {
       if (known === undefined) this.#exitCalls.set(module, new Set(exports))
       else for (const name of exports) known.add(name)
     }
-    for (const { dependency, framework } of ownFrameworkDetection(manifest.provides)) {
-      this.#frameworkDetection.set(dependency, { dependency, framework, owner: manifest })
+    for (const { dependency, framework, implies } of ownFrameworkDetection(manifest.provides)) {
+      this.#frameworkDetection.set(dependency, {
+        dependency,
+        framework,
+        implies: implies ?? [],
+        owner: manifest,
+      })
     }
     for (const { tool } of ownWorkspaceDetectors(manifest.provides)) {
       this.#workspaceTools.set(tool, manifest)
@@ -285,7 +275,7 @@ export class VocabRegistry implements VocabRegistryContract {
 
   #refuseTakenDetection(m: PluginManifest): void {
     for (const { dependency, framework } of ownFrameworkDetection(m.provides)) {
-      const core = this.#coreFrameworkDetection.get(dependency)
+      const core = CORE_FRAMEWORK_DETECTION.get(dependency)
       if (core !== undefined && core !== framework) {
         raise(
           `Dependency "${dependency}" is detected as framework "${core}" by Aburi's own table, ` +
@@ -310,7 +300,7 @@ export class VocabRegistry implements VocabRegistryContract {
 
   #refuseTakenWorkspaceTools(m: PluginManifest): void {
     for (const { tool } of ownWorkspaceDetectors(m.provides)) {
-      if (this.#coreWorkspaceTools.has(tool)) {
+      if (CORE_WORKSPACE_TOOLS.has(tool)) {
         raise(
           `Workspace tool "${tool}" is detected by Aburi's own detectors, so plugin "${m.name}" ` +
             `cannot declare it.`,

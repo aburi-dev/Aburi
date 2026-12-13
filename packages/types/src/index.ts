@@ -1,5 +1,11 @@
 export { authoredCallCensus } from "./call-census"
 export type { UnresolvedCallBucket, UnresolvedCallDiagnostic } from "./diagnostics"
+export {
+  CORE_FRAMEWORK_DETECTION,
+  FRAMEWORK_ID_GRAMMAR,
+  FRAMEWORK_ID_PATTERN,
+  NPM_DEPENDENCY_PATTERN,
+} from "./framework-detection"
 export type {
   ComponentOverride,
   Config,
@@ -183,3 +189,4 @@ export {
   INVOKED_FUNCTION_DERIVED_BY,
   UNNAMED_DECORATOR,
 } from "./vocabulary"
+export { CORE_WORKSPACE_TOOLS } from "./workspace-tools"
