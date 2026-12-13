@@ -30,7 +30,8 @@ controller that reaches `prisma.invoice.create` through a service carries the
 not read), a `--fail-on` gate, a `--filter` that narrows the report to chosen
 statuses, a configurable threshold for pairing renamed symbols, and Slice View, which
 clusters changed symbols along the call graph so a feature cutting through
-controller, service, and repository reads as one section.
+controller, service, and repository reads as one section, headed by the route,
+page, procedure or handler it holds or is reached from.
 
 **Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, and per-symbol explain views. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each. `aburi watch` keeps all of it current while you edit, rescanning on each change and, unless the cache is off, taking the files that did not change from the extraction cache.
 
@@ -103,8 +104,6 @@ Nothing here is committed.
   the point it branched from the way a GitHub compare URL reads. Today the
   three-dot spelling is rejected with a message pointing at `git merge-base`.
 - `aburi review`, feeding the diff to a model for automated review comments.
-- Name Slice View clusters automatically. The report heads each with the
-  members its calls start from today.
 - Browse the analysis in a web UI.
 
 ---
