@@ -20,6 +20,7 @@ import { deltaAxisSummary, surface } from "./change-summary"
 import { moveRoute, skippedFile, unknownRevision } from "./entries"
 import type { Locator } from "./locations"
 import { assertNeverChange } from "./partition"
+import type { SliceNamer } from "./slice-names"
 
 /**
  * A resolved call from one changed Symbol to another: the line of its first call, and whether only
@@ -49,6 +50,7 @@ export function renderSliceView(
   slices: readonly SliceRecord[],
   symbols: readonly SymbolChange[],
   locate: Locator,
+  nameSlice: SliceNamer,
 ): string[] {
   if (slices.length === 0) return []
 
@@ -60,8 +62,25 @@ export function renderSliceView(
 
   const rows: string[] = []
   rows.push(...renderUnresolvedCallNote(crossings))
-  for (const slice of nonSingleton) {
-    appendAll(rows, renderSliceSection(slice, changeById, callSites, crossings, locate))
+  const sections = nonSingleton.map((slice) =>
+    renderSliceSection(slice, changeById, callSites, crossings, locate, nameSlice),
+  )
+  const sharing = new Map<string, SliceSection[]>()
+  for (const section of sections) {
+    if (section.name !== null)
+      sharing.set(section.name, [...(sharing.get(section.name) ?? []), section])
+  }
+  for (const section of sections) {
+    const { name, members, body } = section
+    const shared = name === null ? [] : (sharing.get(name) ?? [])
+    const title =
+      name === null
+        ? `From ${section.starts}`
+        : shared.length > 1
+          ? `${name} via ${startsTellingSlicesApart(section, shared)}`
+          : name
+    rows.push(`### ${title} (${members} symbols)`)
+    appendAll(rows, body)
   }
 
   if (singleton.length > 0) {
@@ -89,6 +108,33 @@ export function renderSliceView(
   return rows
 }
 
+interface SliceSection {
+  /** What its entry points name it, before Slices that share a name are told apart. */
+  readonly name: string | null
+  /** The members its trees open at, as a heading names them. */
+  readonly starts: string
+  readonly startSymbols: readonly IRSymbol[]
+  readonly members: number
+  /** What follows the heading. */
+  readonly body: readonly string[]
+}
+
+/** A Slice's tree starts, named apart from those of the other Slices that share its name. */
+function startsTellingSlicesApart(section: SliceSection, shared: readonly SliceSection[]): string {
+  const all = shared.flatMap((each) => each.startSymbols)
+  const nameOf = namesTellingFilesApart(
+    all,
+    shortFileLabels(all.map((symbol) => symbol.source.file)),
+  )
+  return listedStarts(section.startSymbols.map(nameOf))
+}
+
+function listedStarts(names: readonly string[]): string {
+  return names.length <= NAMED_STARTS
+    ? names.join(", ")
+    : `${names.slice(0, NAMED_STARTS).join(", ")} and ${names.length - NAMED_STARTS} more`
+}
+
 /**
  * A Slice drawn as the calls that join it, from the members nothing else in it calls, so it reads
  * in the order the code runs rather than in the order of its ids.
@@ -99,7 +145,8 @@ function renderSliceSection(
   callSites: CallSites,
   crossings: ReadonlyMap<SymbolId, readonly Call[]>,
   locate: Locator,
-): string[] {
+  nameSlice: SliceNamer,
+): SliceSection {
   const symbolOf = new Map<SymbolId, IRSymbol>()
   for (const memberId of slice.members) {
     symbolOf.set(
@@ -174,19 +221,21 @@ function renderSliceSection(
   const files = [...new Set([...symbolOf.values()].map((symbol) => symbol.source.file))].sort(
     compareStrings,
   )
-  const startNames = starts.map((id) => nameOf(member(id)))
-  const named =
-    startNames.length <= NAMED_STARTS
-      ? startNames.join(", ")
-      : `${startNames.slice(0, NAMED_STARTS).join(", ")} and ${startNames.length - NAMED_STARTS} more`
-  return [
-    `### From ${named} (${slice.members.length} symbols)`,
-    "",
-    `${files.length === 1 ? "File" : "Files"}: ${files.map(inlineCode).join(", ")}`,
-    "",
-    ...tree,
-    "",
-  ]
+  const startSymbols = starts.map(member)
+  const named = nameSlice(slice.members.map(member), startSymbols)
+  return {
+    name: named === null ? null : named.reached ? `Reached from ${named.subject}` : named.subject,
+    starts: listedStarts(startSymbols.map(nameOf)),
+    startSymbols,
+    members: slice.members.length,
+    body: [
+      "",
+      `${files.length === 1 ? "File" : "Files"}: ${files.map(inlineCode).join(", ")}`,
+      "",
+      ...tree,
+      "",
+    ],
+  }
 }
 
 /**

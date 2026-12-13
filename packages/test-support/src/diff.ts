@@ -85,6 +85,11 @@ export function changed(
   return { status: "changed", before, after: { ...before, ...after }, delta: delta(flags) }
 }
 
+/** `symbol` changed in its logic alone. */
+export function logicChange(symbol: IRSymbol): SymbolChanged {
+  return changed(symbol, { logicChanged: true })
+}
+
 export function moved(
   before: IRSymbol,
   after: IRSymbol,
