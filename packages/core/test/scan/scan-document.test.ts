@@ -5,12 +5,13 @@ import {
   errorFrom,
   irSchemaViolations,
   makeCall,
+  noopRegistry,
   recordingLogger,
   relativePath,
   spend,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { LangManifest, LanguagePlugin } from "@aburi/types"
+import type { LangManifest, LanguagePlugin, VocabRegistry } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   CoreError,
@@ -59,6 +60,17 @@ describe("scan — what it refuses", () => {
   it("refuses a workspace root that is not absolute", async () => {
     const error = await errorFrom(CoreError, () => scanStubs("relative/root"))
     expect(error.code).toBe("scan-workspace-not-absolute")
+  })
+
+  it("refuses a registry older than it, naming the package to update", async () => {
+    const { listFrameworkDetection: _, ...outdated } = noopRegistry
+    const error = await errorFrom(CoreError, () =>
+      scanStubs(workspace.root, { registry: outdated as VocabRegistry }),
+    )
+    expect(error.code).toBe("scan-registry-outdated")
+    expect(error.message).toBe(
+      "The host's plugin registry has no listFrameworkDetection, which this @aburi/core reads for the frameworks plugins add to Component detection. Update @aburi/plugin-registry to the version released with this @aburi/core.",
+    )
   })
 
   const LANGUAGE_ID =

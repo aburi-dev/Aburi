@@ -2,6 +2,7 @@ import {
   changed,
   effect,
   errorFrom,
+  logicChange,
   makeDiff,
   movedChanged,
   relativePath,
@@ -22,8 +23,6 @@ import { describe, expect, it } from "vitest"
 import { ProjectionInvariantError, projectDiff } from "../src"
 
 const HEADING = "## 🧵 Slice View"
-
-const logicChange = (symbol: IRSymbol): SymbolChange => changed(symbol, { logicChanged: true })
 
 function sliceView(symbols: SymbolChange[], slices: SliceRecord[]): string[] {
   return sectionOf(projectDiff(makeDiff({ symbols, slices })), HEADING)

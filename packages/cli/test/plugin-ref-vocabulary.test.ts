@@ -167,6 +167,35 @@ describe("aburi scan — a frameworks value that names nothing", () => {
     expect(code, output).toBe(EXIT.SUCCESS)
     expect(stderr.split("\n").filter((line) => line.includes("in frameworks"))).toEqual(expected)
   })
+
+  it("warns about a misspelled id of a framework a configured plugin detects", async () => {
+    await workspace.writeSource(
+      "plugins/elysia.mjs",
+      pluginModuleSource(
+        {
+          ...FRAMEWORK_MANIFEST,
+          name: "framework-elysia",
+          provides: {
+            ...FRAMEWORK_MANIFEST.provides,
+            frameworks: ["elysia"],
+            frameworkDetection: [{ dependency: "elysia", framework: "elysia" }],
+          },
+        },
+        "  init: async () => {},\n  classifySymbol: () => null,",
+      ),
+    )
+
+    const { code, stderr, output } = await scanWith({
+      ...TYPESCRIPT,
+      frameworks: ["./plugins/elysia.mjs"],
+      ...appWith(["elysa"]),
+    })
+
+    expect(code, output).toBe(EXIT.SUCCESS)
+    expect(stderr.split("\n").filter((line) => line.includes("in frameworks"))).toEqual([
+      nothingNamed("elysa", "framework-elysia"),
+    ])
+  })
 })
 
 const unmatched = (key: string, loaded: string) =>

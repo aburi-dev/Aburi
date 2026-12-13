@@ -71,12 +71,21 @@ Key rules:
   the first-party frameworks alone.
 - `frameworkDetection` (optional) names the npm dependencies that mean a package
   uses one of your `frameworks`, such as `{ dependency: "mytool", framework:
-  "mytool" }`. Component detection then records `mytool` for every package that
-  depends on it, and a file whose package records other frameworks but not
-  `mytool` is not handed to your plugin, as a NestJS API's files are kept from
-  the React plugin. Without it your framework is never recorded, so your plugin
-  reads every file. A dependency Aburi already maps to another framework, or
-  another plugin maps first, is refused at load time.
+  "mytool" }`. Where `aburi.json` declares no `components`, detection then
+  records `mytool` for every package that depends on it. A declared component,
+  such as those `aburi init` writes, records only the `frameworks` it lists, so
+  `mytool` has to be added there by hand. Once every framework you provide can be
+  detected, a file whose record names other frameworks and none of yours is not
+  handed to your plugin, as a NestJS API's files are kept from the React plugin.
+  A framework neither you nor Aburi detects leaves your plugin reading every
+  file. A dependency Aburi already maps to another framework, or another plugin
+  maps first, is refused at load time, and so is one written with a version
+  range, alias or subpath (`mytool@^1`, `npm:mytool`, `mytool/server`).
+  When your framework is built on another, say so with `implies`:
+  `{ dependency: "@remix-run/react", framework: "remix", implies: ["react"] }`
+  keeps the React plugin on for a package that records `remix` alone, as
+  `nextjs` keeps it on. Without it, detecting `remix` takes the React plugin off
+  such a package's files.
 - `exitCalls` (optional) names functions a library exports that never return to
   their caller, such as `{ module: "next/navigation", exports: ["redirect"] }`.
   An `if` whose consequence calls one, through its import, is recorded as a

@@ -1,12 +1,12 @@
 import { join } from "node:path"
 import { noopRegistry } from "@aburi/test-support"
-import type { FrameworkDetectionVocab } from "@aburi/types"
+import { CORE_FRAMEWORK_DETECTION, type FrameworkDetectionVocab } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
-  CORE_FRAMEWORK_DETECTION,
   collectFrameworks,
   collectPublicApi,
   frameworkDetectionTable,
+  frameworkEvidence,
 } from "../src/component-manifest"
 import { detectComponents, detectDependencyNames, type IgnoredPublicApiReason } from "../src/index"
 import { stubFrameworkPlugin } from "./fixtures/plugins"
@@ -21,7 +21,10 @@ describe("detectComponents", () => {
       await tree.writePackage(`packages/${name}`, { name })
     }
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map((c) => `${c.roots[0]}=${c.id}`)).toEqual([
       "packages/alpha=alpha",
@@ -32,10 +35,16 @@ describe("detectComponents", () => {
 
   it("records the frameworks the table it is given detects", async () => {
     await tree.writePackage(".", { name: "api", dependencies: { elysia: "^1.0.0" } })
-    const frameworkDetection = new Map([...CORE_FRAMEWORK_DETECTION, ["elysia", "elysia"]])
+    const frameworkDetection = new Map<string, string>([
+      ...CORE_FRAMEWORK_DETECTION,
+      ["elysia", "elysia"],
+    ])
 
     const detected = await detectComponents({ workspaceRoot: tree.root, frameworkDetection })
-    const core = await detectComponents({ workspaceRoot: tree.root })
+    const core = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(detected.components[0]?.frameworks).toEqual(["elysia"])
     expect(core.components[0]).not.toHaveProperty("frameworks")
@@ -44,7 +53,10 @@ describe("detectComponents", () => {
   it("returns the workspace root as the one Component when no manager fires", async () => {
     await tree.writePackage(".", { name: "solo" })
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map((c) => `${c.roots[0]}=${c.id}`)).toEqual([".=solo"])
   })
@@ -77,7 +89,10 @@ describe("detectComponents", () => {
     async (_, write, names) => {
       await write()
 
-      const { dependencyNames } = await detectComponents({ workspaceRoot: tree.root })
+      const { dependencyNames } = await detectComponents({
+        workspaceRoot: tree.root,
+        frameworkDetection: CORE_FRAMEWORK_DETECTION,
+      })
 
       expect(dependencyNames).toEqual(names)
       expect(await detectDependencyNames({ workspaceRoot: tree.root })).toEqual(names)
@@ -90,7 +105,9 @@ describe("detectComponents", () => {
     await tree.writeSource("packages/beta/package.json", "{ nope")
 
     expect(await detectDependencyNames({ workspaceRoot: tree.root })).toEqual(["zod"])
-    await expect(detectComponents({ workspaceRoot: tree.root })).rejects.toMatchObject({
+    await expect(
+      detectComponents({ workspaceRoot: tree.root, frameworkDetection: CORE_FRAMEWORK_DETECTION }),
+    ).rejects.toMatchObject({
       code: "workspace-manifest-malformed",
     })
   })
@@ -101,7 +118,10 @@ describe("detectComponents", () => {
     await tree.writePackage("packages/docs", { name: "docs" })
     await tree.writeLanguageFiles("packages/api/src", ".py")
 
-    const { components, languageFallbacks } = await detectComponents({ workspaceRoot: tree.root })
+    const { components, languageFallbacks } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map((c) => [c.id, c.languages])).toEqual([
       ["api", ["py"]],
@@ -113,7 +133,10 @@ describe("detectComponents", () => {
   it("names a root that holds no manifest after its directory, kebab-cased", async () => {
     await tree.mkdir("Store Front")
 
-    const { components } = await detectComponents({ workspaceRoot: join(tree.root, "Store Front") })
+    const { components } = await detectComponents({
+      workspaceRoot: join(tree.root, "Store Front"),
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map((c) => [c.id, c.name])).toEqual([["store-front", "Store Front"]])
   })
@@ -130,7 +153,10 @@ describe("detectComponents", () => {
   ])("writes description as an explicit null for %s", async (_layout, write) => {
     await write()
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components).toHaveLength(1)
     expect(Object.hasOwn(components[0] ?? {}, "description")).toBe(true)
@@ -143,7 +169,10 @@ describe("detectComponents", () => {
     await tree.writePackage("apps/billing", { name: "billing" })
     await tree.writeJson("apps/billing/project.json", { name: "billing-e2e" })
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map((c) => `${c.roots[0]}=${c.id}`)).toEqual(["apps/billing=billing"])
   })
@@ -154,7 +183,10 @@ describe("detectComponents", () => {
     await tree.writePackage("apps/web", { name: "web", main: "./lib/" })
     await tree.writePackage("libs/web", { name: "web", exports: { ".": "./", "./a": "./a.js" } })
 
-    const { ignoredPublicApi } = await detectComponents({ workspaceRoot: tree.root })
+    const { ignoredPublicApi } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(ignoredPublicApi).toEqual([
       {
@@ -184,7 +216,10 @@ describe("detectComponents", () => {
   it("names the root package.json for a single project", async () => {
     await tree.writePackage(".", { name: "solo", types: "/index.d.ts" })
 
-    const { ignoredPublicApi } = await detectComponents({ workspaceRoot: tree.root })
+    const { ignoredPublicApi } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(ignoredPublicApi).toEqual([
       {
@@ -218,16 +253,23 @@ describe("frameworks from package.json dependencies", () => {
     ],
     ["no dependency blocks", {}, []],
   ])("reads %s", (_case, manifest, frameworks) => {
-    expect(collectFrameworks({ name: "pkg", ...manifest })).toEqual(frameworks)
+    expect(collectFrameworks({ name: "pkg", ...manifest }, CORE_FRAMEWORK_DETECTION)).toEqual(
+      frameworks,
+    )
   })
 })
 
 describe("the dependencies registered plugins add to detection", () => {
   const owner = stubFrameworkPlugin("framework-elysia").manifest
-  const registry = (...entries: [string, string][]) => ({
+  const registry = (...entries: [string, string, string[]?][]) => ({
     ...noopRegistry,
     listFrameworkDetection: (): FrameworkDetectionVocab[] =>
-      entries.map(([dependency, framework]) => ({ dependency, framework, owner })),
+      entries.map(([dependency, framework, implies = []]) => ({
+        dependency,
+        framework,
+        implies,
+        owner,
+      })),
   })
 
   it("reads Aburi's own entries first, then each plugin's in registration order", () => {
@@ -249,7 +291,26 @@ describe("the dependencies registered plugins add to detection", () => {
     const table = frameworkDetectionTable(registry(["elysia", "elysia"]))
     const manifest = { name: "api", dependencies: { elysia: "^1.0.0", react: "^19.0.0" } }
     expect(collectFrameworks(manifest, table)).toEqual(["elysia", "react"])
-    expect(collectFrameworks(manifest)).toEqual(["react"])
+    expect(collectFrameworks(manifest, CORE_FRAMEWORK_DETECTION)).toEqual(["react"])
+  })
+
+  it("counts a plugin's framework as one detection records, built on what its entries imply", () => {
+    const evidence = frameworkEvidence(
+      registry(
+        ["@remix-run/react", "remix", ["react"]],
+        ["@remix-run/node", "remix", ["react", "node"]],
+        ["elysia", "elysia"],
+      ),
+    )
+    expect([...evidence.detected]).toEqual([
+      ...new Set(CORE_FRAMEWORK_DETECTION.values()),
+      "remix",
+      "elysia",
+    ])
+    expect(Object.fromEntries(evidence.implied)).toEqual({
+      nextjs: ["react"],
+      remix: ["react", "node"],
+    })
   })
 })
 

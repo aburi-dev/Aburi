@@ -88,3 +88,50 @@ describe("aburi scan with a framework plugin that detects its framework through 
     ).toEqual(extKinds)
   })
 })
+
+/** A plugin for `remix`, detected through `@remix-run/react` as built on what `implies` names. */
+function remixPlugin(implies: string[]): string {
+  const manifest: FrameworkManifest = {
+    ...FRAMEWORK_MANIFEST,
+    name: "framework-remix",
+    provides: {
+      ...FRAMEWORK_MANIFEST.provides,
+      frameworks: ["remix"],
+      frameworkDetection: [{ dependency: "@remix-run/react", framework: "remix", implies }],
+    },
+  }
+  return pluginModuleSource(manifest, "  init: async () => {},\n  classifySymbol: () => null,")
+}
+
+describe("aburi scan with a plugin whose detected framework is built on another", () => {
+  it.each<[string, string[], string | null]>([
+    ["leaves the React plugin out of a package recording it alone", [], null],
+    [
+      "keeps the React plugin on where the entry implies react",
+      ["react"],
+      "framework:react:component",
+    ],
+  ])("%s", async (_case, implies, extKind) => {
+    await writeFileAt(workspace.root, "pnpm-workspace.yaml", "packages:\n  - 'apps/*'\n")
+    await writePackageJson(workspace.root, { name: "root", dependencies: { react: "*" } })
+    await writeConfig(workspace.root, {
+      ...TYPESCRIPT,
+      frameworks: ["framework-react", "./framework-remix.mjs"],
+    })
+    await writeFileAt(workspace.root, "framework-remix.mjs", remixPlugin(implies))
+    await writePackageJson(`${workspace.root}/apps/web`, {
+      name: "web",
+      dependencies: { "@remix-run/react": "*" },
+    })
+    await writeFileAt(
+      workspace.root,
+      "apps/web/app/Page.tsx",
+      "export function Page() {\n  return <main />\n}\n",
+    )
+
+    const ir = await scanned()
+
+    expect(ir.components.map((c) => [c.id, c.frameworks])).toEqual([["web", ["remix"]]])
+    expect(ir.symbols.find((symbol) => symbol.name === "Page")?.extKind ?? null).toBe(extKind)
+  })
+})

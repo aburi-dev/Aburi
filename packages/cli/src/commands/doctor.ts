@@ -7,8 +7,10 @@ import {
   compareCodeUnit,
   detectDependencyNames,
   frameworkDetectionTable,
+  frameworksRecordedAt,
   frameworksSignalledBy,
   initializePlugins,
+  isRuledOut,
   languageOfExtension,
   languageRouterFor,
   type PluginCleanup,
@@ -120,6 +122,8 @@ interface ResolvedComponents {
   declared: boolean
   languageFallbacks: ReadonlySet<string>
   dependencyNames: ReadonlySet<string>
+  /** By declared component id: the frameworks the `package.json` at its roots records, sorted. */
+  manifestFrameworks: ReadonlyMap<string, readonly string[]>
 }
 
 const STOPPED_SCAN = "a scan stops at the failure above"
@@ -401,6 +405,9 @@ async function checkComponents(
       throw componentSearchFailure("resolve", error)
     }
     const declared = declaredComponents(config) !== undefined
+    const manifestFrameworks = declared
+      ? await recordedByManifests(workspaceRoot, resolved.components, plugins.registry)
+      : new Map<string, readonly string[]>()
     const ids = resolved.components.map((component) => component.id)
     results.push(
       pass(
@@ -414,11 +421,26 @@ async function checkComponents(
       declared,
       languageFallbacks: new Set(resolved.languageFallbacks),
       dependencyNames: new Set(dependencyNames),
+      manifestFrameworks,
     }
   } catch (error) {
     results.push(failed("components", error))
     return null
   }
+}
+
+// A declared component records only the frameworks it lists, whatever its dependencies say.
+async function recordedByManifests(
+  workspaceRoot: string,
+  components: readonly Component[],
+  registry: LoadedPlugins["registry"],
+): Promise<Map<string, readonly string[]>> {
+  const table = frameworkDetectionTable(registry)
+  const listing = components.filter((component) => (component.frameworks ?? []).length > 0)
+  const recorded = await Promise.all(
+    listing.map((component) => frameworksRecordedAt(workspaceRoot, component.roots, table)),
+  )
+  return new Map(listing.map((component, index) => [component.id, recorded[index] ?? []]))
 }
 
 function checkLanguages(setup: Setup, resolved: ResolvedComponents): DoctorResult[] {
@@ -498,6 +520,7 @@ function checkFrameworks(setup: Setup, resolved: ResolvedComponents): DoctorResu
       )
     }
   }
+  findings.push(...leftOutFrameworks(setup, resolved))
   for (const found of pluginNamedFrameworks(config, registry)) {
     findings.push(warn("frameworks", pluginNamedFrameworkLine(found)))
   }
@@ -516,10 +539,14 @@ function checkFrameworks(setup: Setup, resolved: ResolvedComponents): DoctorResu
     if (frameworks.length === 0 || !frameworks.every((id) => detected.has(id))) continue
     if (recorded.has(manifest.name) || frameworks.some((id) => signalled.has(id))) continue
     const named = frameworks.join(" or ")
+    const searched = [...detection]
+      .filter(([, framework]) => frameworks.includes(framework))
+      .map(([dependency]) => JSON.stringify(dependency))
+      .join(" or ")
     findings.push(
       warn(
         "frameworks",
-        `${manifest.name} provides ${named}, which no component records and no workspace manifest depends on a package for, so it can classify only the files of a component or package that records no framework. Remove it if the workspace does not use ${named}.`,
+        `${manifest.name} provides ${named}, which no component records and no workspace manifest depends on a package for (detection reads ${searched}), so it can classify only the files of a component or package that records no framework. Remove it if the workspace does not use ${named}.`,
       ),
     )
   }
@@ -536,6 +563,34 @@ function checkFrameworks(setup: Setup, resolved: ResolvedComponents): DoctorResu
         : "no component records a framework a loaded plugin provides",
     ),
   ]
+}
+
+/** A plugin the frameworks a declared component lists rule out, and its own manifest would not. */
+function leftOutFrameworks(setup: Setup, resolved: ResolvedComponents): DoctorResult[] {
+  const { frameworks, registry } = setup.plugins
+  const findings: DoctorResult[] = []
+  for (const component of resolved.components) {
+    const listed = component.frameworks ?? []
+    const left = (resolved.manifestFrameworks.get(component.id) ?? []).filter(
+      (framework) => !listed.includes(framework),
+    )
+    if (left.length === 0) continue
+    for (const { manifest } of frameworks) {
+      if (!isRuledOut(manifest, listed, registry)) continue
+      if (isRuledOut(manifest, [...listed, ...left], registry)) continue
+      const enough = left.filter(
+        (framework) => !isRuledOut(manifest, [...listed, framework], registry),
+      )
+      const missing = (enough.length > 0 ? enough : left).map((id) => JSON.stringify(id))
+      findings.push(
+        warn(
+          "frameworks",
+          `Component "${component.id}" lists the frameworks ${listed.join(", ")}, and its package.json records ${missing.join(" and ")} too, so ${manifest.name} classifies none of its files. Add ${missing.join(" and ")} to its frameworks.`,
+        ),
+      )
+    }
+  }
+  return findings
 }
 
 function sorted(values: ReadonlySet<string>): string {

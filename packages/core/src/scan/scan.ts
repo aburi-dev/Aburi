@@ -131,6 +131,7 @@ export interface ScanResult {
 
 export async function scan(input: ScanInput): Promise<ScanResult> {
   assertWorkspaceRootAbsolute(input.workspaceRoot)
+  assertRegistryCurrent(input.registry)
   const router = languageRouterFor(input.languages)
   const logger = input.logger ?? silentLogger
   const progress = input.onProgress ?? (() => {})
@@ -357,6 +358,15 @@ function assertWorkspaceRootAbsolute(root: string): void {
       { code: "scan-workspace-not-absolute", value: root },
     )
   }
+}
+
+// A host pairing this core with an older registry would otherwise fail on the first lookup.
+function assertRegistryCurrent(registry: VocabRegistry): void {
+  if (typeof registry.listFrameworkDetection === "function") return
+  throw new CoreError(
+    "The host's plugin registry has no listFrameworkDetection, which this @aburi/core reads for the frameworks plugins add to Component detection. Update @aburi/plugin-registry to the version released with this @aburi/core.",
+    { code: "scan-registry-outdated" },
+  )
 }
 
 /**

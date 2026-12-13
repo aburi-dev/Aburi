@@ -705,6 +705,8 @@ export interface FrameworkVocab {
 export interface FrameworkDetectionVocab {
   dependency: string
   framework: string
+  /** The frameworks `framework` is built on; empty when the entry names none. */
+  implies: readonly string[]
   owner: PluginManifest
 }
 
