@@ -85,6 +85,8 @@ export interface DiffOptions {
   failOn?: string | readonly string[]
   failOnScope?: FailOnScope
   configPath?: string
+  /** The config the base scan of a ref diff reads: a file, or `base` for the base revision's own copy. */
+  baseConfig?: string
   /** Undefined follows the config's `output.compact`. */
   compact?: boolean
   maxBytes?: number
@@ -142,6 +144,12 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   if (options.sourceUrl !== undefined && inputs.kind !== "refs") {
     refuseCommitWithoutRefs(options.sourceUrl)
   }
+  if (options.baseConfig !== undefined && inputs.kind !== "refs") {
+    throw new CliError(
+      "--base-config names the config the base scan of `aburi diff <base>..<head>` reads, and IR files compared with --base and --head are not scanned: scan the base with that config, or compare refs.",
+      "input-error",
+    )
+  }
   const { config } = await loadPinnedConfig(await pinConfigOnce())
   const outputDir = resolveOutputDir(
     cwd,
@@ -161,6 +169,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     parallelScans: options.parallelScans,
     concurrency: options.concurrency,
     cacheDirectory: options.cache === false ? null : extractionCacheDir(outputDir),
+    baseConfig: options.baseConfig,
   })
   options.progress?.({ kind: "comparing" })
 
@@ -170,8 +179,8 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     diff = buildDiff({
       baseIR: compared.baseIR,
       headIR: compared.headIR,
-      base: irRef(compared.baseRef, compared.baseIR),
-      head: irRef(compared.headRef, compared.headIR),
+      base: irRef(compared.baseRef, compared.baseIR, compared.configs?.base),
+      head: irRef(compared.headRef, compared.headIR, compared.configs?.head),
       generator,
       ...(compared.gitRenames === null ? {} : { gitRenames: compared.gitRenames }),
       nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
@@ -261,6 +270,7 @@ interface ComparedSides {
   gitRenames: GitRenameMap | null
   scans: ScanPair | null
   commits: Record<DiffSide, string> | null
+  configs: Partial<Record<DiffSide, string>> | null
 }
 
 async function readSides(inputs: DiffInputs, context: RevisionScanContext): Promise<ComparedSides> {
@@ -276,6 +286,7 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     gitRenames: null,
     scans: null,
     commits: null,
+    configs: null,
   }
 }
 
@@ -380,12 +391,15 @@ function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "sta
   const parts = [
     "the title",
     "the summary",
+    ...(diff.base.config === undefined && diff.head.config === undefined
+      ? []
+      : ["the configs' note"]),
     ...(diff.matching === undefined ? [] : ["the threshold's note"]),
     ...(projection.statuses === undefined ? [] : ["the filter's note"]),
   ]
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }
 
-function irRef(refName: string, ir: IR): IRRef {
-  return { ref: refName, irSchema: ir.$schema }
+function irRef(refName: string, ir: IR, config: string | undefined): IRRef {
+  return { ref: refName, irSchema: ir.$schema, ...(config === undefined ? {} : { config }) }
 }

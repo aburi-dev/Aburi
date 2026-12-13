@@ -369,6 +369,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--no-cache", "neither scan reads or writes the extraction cache they share")
     .option("--config <path>", "config file path", parsePath)
+    .option(
+      "--base-config <path>",
+      "the config the base scan of a ref diff reads in place of the head's: a file, or base for the base revision's own copy of the head's config",
+      parsePath,
+    )
     .action(
       (
         refspec: string | undefined,
@@ -388,6 +393,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           concurrency?: number
           cache?: boolean
           config?: string
+          baseConfig?: string
         },
       ) =>
         runCommand(async () => {
@@ -413,6 +419,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               cache: cmdOptions.cache,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
+              baseConfig: cmdOptions.baseConfig,
             }),
             warn,
             log,
