@@ -1167,13 +1167,13 @@ revision itself is not. The GitHub Action passes one for the repository it runs 
 
 ## 7. `aburi explain`
 
-Shows details of a single Symbol / file / pattern match.
+Shows details of a single Symbol, of a file's Symbols, or of the Symbols a pattern matches.
 
 ### 7.1 Signature
 
 ```
 aburi explain <id-or-pattern> [--output <path>] [--ir <path>] [--no-rescan] [--debug-resolution]
-              [--concurrency <n>] [--no-cache] [--config <path>]
+              [--concurrency <n>] [--no-cache] [--max-bytes <n>] [--config <path>]
 ```
 
 ### 7.2 Arguments
@@ -1181,7 +1181,8 @@ aburi explain <id-or-pattern> [--output <path>] [--ir <path>] [--no-rescan] [--d
 `<id-or-pattern>` is one of:
 - **Full Symbol id** — the string contains `#` and matches the `<language>:<path>#<qname>` form → direct lookup
 - **File path** — the string contains `/` and either is an existing file or is a path the IR names in `stats.skippedFiles` (§7.6) → show all Symbols in that file. A `#` in it does not disqualify it: the id form above is checked first and only claims the argument when it *is* one, and a file whose name holds an id separator is recorded in `stats.skippedFiles` precisely because no Symbol in it could be named
-- **Partial-match pattern** — anything not matching the above → collect candidates by **case-sensitive substring match** against each Symbol's qualified name (`Symbol.name`)
+- **Glob** — anything not matching the above that holds `*` or `?` → every Symbol whose whole qualified name the glob spells (§7.2.2)
+- **Partial-match pattern** — anything else → collect candidates by **case-sensitive substring match** against each Symbol's qualified name (`Symbol.name`)
 
 A file path whose workspace-relative path holds a **backslash**, or whose first segment reads as
 a **drive** (`d:data/x.ts`, `./a:notes.ts`), is answered without consulting the document at all,
@@ -1203,8 +1204,25 @@ than a name, and is looked up as any other path.
 
 - **case-sensitive** (`getUser` and `getuser` are distinct)
 - **substring match** on `Symbol.name` only (= a partial match against the whole qualified name; `Service.create` hits `InvoiceService.createInvoice`)
-- **no glob support** (patterns like `*Service` are under consideration for a future release — see the [roadmap](../roadmap.md))
 - If multiple candidates match, exit 2 + candidate list on stdout
+
+#### 7.2.2 Globs
+
+- `*` stands for any run of characters, none included, and `?` for exactly one character (a code
+  point, so `?` covers one character outside the Basic Multilingual Plane too). Every other
+  character stands for itself, case-sensitively: there are no character classes, braces or
+  escapes, since a qualified name holds none of `*` and `?` to escape
+- Matched against the **whole** qualified name, anchored at both ends: `*Service.create*` hits
+  `InvoiceService.createInvoice` and `OrderService.create`, not `OrderServiceFactory.create`;
+  `*.create` hits `OrderService.create`, not `UserRepo.createdAt`
+- Every Symbol it matches is printed, in the document's order (by id), each as a single match
+  would be, separated by a `---` line, at exit 0. A glob is asked for every match, so several are an
+  answer, not an ambiguity to resolve. `*` alone matches every Symbol, so the answer is as long as
+  the workspace is wide unless `--max-bytes` (§7.3) caps it, as the MCP server's `explain` does by
+  default ([`mcp-server.md`](./mcp-server.md))
+- None is the diffuse miss of §7.6, exit 1
+- Only the qualified name is matched. An argument that is a full id or a path is read as one first
+  (§7.2), so a `*` there globs nothing
 
 ### 7.3 Options
 
@@ -1215,6 +1233,7 @@ than a name, and is looked up as any other path.
 | `--no-rescan` | Exit `2` when the lookup above finds no IR, instead of scanning. Staleness is not examined: an IR that is found is read whatever its age. An `aburi scan --format md` removes the IR an earlier run left in its output directory (§5.3), so a scan that wrote only pages leaves none to be read in its place |
 | `--concurrency <n>` | How many parser workers the scan of §7.4 step 1 extracts its files on (§14.2), with `aburi scan`'s default. No effect when an IR is read, though anything but a positive integer is exit 2 there too |
 | `--no-cache` | The scan of §7.4 step 1 neither reads nor writes the extraction cache in the output directory the lookup above names (§14.3). No effect when an IR is read |
+| `--max-bytes <n>` | Cap the Markdown of a file's or a glob's Symbols at `n` UTF-8 bytes. Their pages are kept in the document's order while they fit, under a first line saying how many are shown and how to see the rest: `> ⚠ **The first 2 of 40 Symbols that match "*Service*" are shown**, to keep this answer within 4096 bytes: narrow the pattern, or raise --max-bytes.`, or for a file `… Symbols in "src/big.ts" are shown**, … explain the others by id, or raise --max-bytes.`. The first page is kept whatever its size, and the line then says `and it alone is over <n> bytes`. An answer within the cap, and a single Symbol's however large, are printed as they are. Anything but a positive integer is exit 2 |
 | `--config <path>` | The config file the rescan reads, and where `config.output.dir` comes from for the lookup above (§13) |
 | `--debug-resolution` | Append a `## Call resolution` table: one row per call site with the resolved callee, or the [`call-resolution.md`](./call-resolution.md) §8.1 bucket that explains the `null`, plus the competing candidates for `ambiguous`. Those buckets are per-run diagnostics that the IR deliberately does not persist, so the flag **always rescans** and is rejected (exit 2) alongside `--no-rescan` or `--ir`. It is a reporting flag, not a tuning knob — no IR or diff content changes |
 
@@ -1224,6 +1243,7 @@ than a name, and is looked up as any other path.
 2. Resolve the argument:
    - Full id → direct lookup
    - File → all Symbols in that file
+   - Glob → every Symbol whose qualified name it spells (§7.2.2)
    - Pattern → collect candidates by partial name match
 3. Generate the Markdown projection ([`markdown-projection.md`](./markdown-projection.md) §7)
 4. Emit to stdout (or `--output`)
@@ -1260,7 +1280,7 @@ qualified, when the doubt is diffuse.**
 |---|---|---|
 | Full id | yes — the `<path>` segment of the id | `unknown` when that path is in `stats.skippedFiles`; otherwise the diffuse answer below |
 | File path | yes — the argument | `unknown` when that path is in `stats.skippedFiles`; otherwise the diffuse answer below |
-| Pattern | no | always the diffuse answer below |
+| Glob, pattern | no | always the diffuse answer below |
 
 The diffuse answer is `not found` (exit 1) with a line counting the files the document says it
 never analysed, and it attaches to **every** miss the document could not tie to the file the
@@ -1877,7 +1897,9 @@ Commands:
   init [options]                     Generate aburi.json from autodetect
   scan [options]                     Generate IR from the current workspace
   diff [options] [refspec]           Compute the semantic diff between two IRs
-  explain [options] <id-or-pattern>  Show a single Symbol's details
+  explain [options] <id-or-pattern>  Show details of a single Symbol, of a
+                                     file's Symbols, or of the Symbols a pattern
+                                     matches
   vocab [options]                    List the extension vocabulary and owners
   help [command]                     display help for command
 ```
@@ -2004,7 +2026,9 @@ a command's option, not a global one (§3).
 | CL99 | `aburi init` beside a `node_modules/typescript` that ships `lib/tsserver.js`, with `typescript-language-server` on `PATH`, in the workspace root's `node_modules/.bin`, nowhere, installed as a package without its command, and as a file on `PATH` without the execute permission; beside one that ships none, with `tsc` in `node_modules/.bin`; with no TypeScript; each with and without `--with-suggestions`; a workspace of Python files alone | The config's `lsp` is `{ "enabled": false, "servers": { "ts": { "command": "typescript-language-server", "args": ["--stdio"] } } }` in the first five and `{ … "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] } }` in the last two; stdout says `lsp: off (ts: <command>, found)` where the command was found and `… not found` elsewhere, and under `--with-suggestions` alone `lsp install: pnpm add -D -w typescript-language-server` for each not found beside the first, and `… typescript` with no TypeScript; the Python workspace gets no `lsp` block and no `lsp:` line |
 | CL100 | `aburi diff --base <ir> --head <ir>` over a member that turned plural and moved file (`UserRepo.getUser` → `UserRepo.getUsers`, score 2/3), with `diff.nameSignatureThreshold` 0.66, `null` and unset; 0.665; and a config that does not parse, with `--output-dir` | One `moved+changed`, `diff.json`'s `matching` holding 0.66 and the threshold's note under the Summary; `added` and `removed`, with neither; exit 2 naming `/diff/nameSignatureThreshold`; exit 2 with no output directory created |
 | CL101 | `aburi --cwd <dir> scan`, `aburi scan --cwd <dir>`, `aburi --cwd ../app scan` and `aburi scan --cwd=../app`, started in another workspace beside one whose config ignores a file; `--cwd ../app scan --config custom.json`, and the same with `ABURI_CONFIG=custom.json`, where each directory holds a different `custom.json`; `--cwd <dir> scan --output-dir reports`; `--cwd <link> scan`, the link leading to a package whose config is in a directory above it; `--cwd <repo> diff main..HEAD` and `diff main..HEAD --cwd ../repo`; `init --cwd ../fresh`; `vocab --cwd <dir> list`; `--cwd ../missing scan --help`; a `--cwd` that is missing (absolute, or relative), a file, under a file, a link to itself, a name too long, or a directory the process may not list, enter, or either; one `opendir` refuses with `EPERM`, and one it fails with `EIO` or `EMFILE` | Exit 0, the IR written under `<dir>/.aburi` holding what that config keeps, and nothing where it was started; the IR keeping what `<dir>/custom.json` keeps, both times; `<dir>/reports`; the IR of the package under the config above where the link leads; that repository's diff, both times; `<fresh>/aburi.json`, and none where it was started; the plugins `<dir>`'s config loads; exit 0 with `--cwd <path>` among the Global Options; exit 2 and `--cwd <absolute path> <fault>.` alone on stderr (`does not exist`, `is not a directory`, `cannot be read (ELOOP)`, `… (ENAMETOOLONG)`, `… (EACCES)`, `… (EPERM)`), nothing written and an earlier report left as it was; exit 1 and `--cwd <path> cannot be read (EIO).`, the filesystem's own error under `caused by:` at `--log-level debug`. The empty path and a repeat are CL41 and CL40 |
+| CL102 | `aburi explain` over a document holding `InvoiceService.createInvoice`, `InvoiceService.voidInvoice`, `ZebraService.create` (in `src/legacy.ts`, so its id sorts between theirs), `OrderService.create`, the static `OrderService::create`, `OrderServiceFactory.create`, `UserRepo.create` and `UserRepo.createdAt`, of `*Service.create*`, `*.create`, `UserRepo.create???`, `OrderService*.create` and `*Invoice`; of `Repo.*`, `UserRepo.create????` and `*service.create*`; of `?Scaled` over `𝑓Scaled`; `kept*` beside `kept` and `keptTwice`, printed and under `--output`; `ts:src/what?.ts#handle` over a document holding it, and `src/what?.ts` and `ts:src/what?.ts#gone` over one that skipped that file | Exit 0 with `InvoiceService.createInvoice`, `ZebraService.create` and `OrderService.create` in that order, the four ending in `.create` but not `OrderService::create`, `UserRepo.createdAt`, the two `OrderService*.create` ones but not the static one, and the two `InvoiceService` ones; `No matches`, exit 1, with the count of files the document lost; `𝑓Scaled`; both Symbols, separated by `---`, where `kept` alone is ambiguous, on stdout or in the file with `→ <path>` on stdout (§7.2.2); the Symbol, and `unknown` at exit 3 named by the path and by the id, since an id or a path is read as one before any glob (§7.2) |
 | CL104 | `aburi diff main..HEAD` over a base whose `aburi.json` ignores `src/b.ts` and a working tree whose config does not, with `--base-config base`, from the command line under `--parallel-scans` and `--no-parallel-scans`; the same over `custom.json` and over `configs/aburi.json` named by `--config`; with `--base-config configs/base.json` holding the base's config, from the repository and from a directory outside it under `--cwd <repo>`, and holding it with a `pluginOptions` key no plugin takes, in the base's config alone and in both; with `--base-config configs/base.json` listing an effects plugin the head's does not; with `--base-config base` where the base's copy differs from the head's only in a byte-order mark, a comment, key order and line endings; with `--base-config base` where the base holds no copy of `--config`'s file, holds a directory there, holds a symbolic link there, where that file is outside the repository, where the head reads no config file, where the base's copy does not parse or is invalid, where both configs list a plugin the working tree cannot load, and where git cannot list the base revision; with `--base-config base` where only the base's copy lists a plugin the working tree cannot load; with `--base-config` a file that does not parse, and a file under a head that reads no config file; `aburi diff --base <ir> --head <ir> --base-config base` | `beta` added, `diff.json`'s `base.config` `main:aburi.json` and `head.config` `aburi.json`, and the configs' note under the Summary, exit 3 from the command line in either mode; the same with `main:custom.json` and `custom.json`, and `main:configs/aburi.json` and `configs/aburi.json`; `beta` added with `configs/base.json`, both times, and the key's line labelled `base ref "main"`, then labelled by each side; the plugin-set warning naming the plugin only in base and ending `List the same plugins in both configs, or diff without --base-config, which scans both with the head's config.`; no change, no `config` on either side and no note; each refused before the temporary directory or any worktree is made: exit 2 naming the path and what the base holds there, exit 2 naming the repository, exit 2 naming the head's missing config, exit 2 labelled `base ref "main" (<sha>)` naming `main:aburi.json`, the plugin's failure unlabelled as `aburi scan` says it, exit 1 with git's message; the plugin's failure labelled `base ref "main" (<sha>)`; refused before any worktree, naming the file, and naming the missing language plugin; exit 2 naming `--base-config` |
+| CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
 
 ## 18. Design Decisions
 

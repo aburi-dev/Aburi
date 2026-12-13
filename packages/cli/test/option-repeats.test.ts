@@ -95,6 +95,10 @@ describe("an option that takes one value, given twice", () => {
       repeated("--output", "a.md", "b.md"),
     ],
     [
+      ["explain", "alpha", "--max-bytes", "1000", "--max-bytes", "2000"],
+      repeated("--max-bytes", "1000", "2000"),
+    ],
+    [
       ["explain", "alpha", "--config=a.json", "--config", "a.json"],
       repeated("--config", "a.json", "a.json"),
     ],
