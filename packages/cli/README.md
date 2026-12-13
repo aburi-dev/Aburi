@@ -55,6 +55,10 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   configured plugins and `frameworkHints` without scanning, and list the core effect ids
   beside what each manifest declares, or name what owns one value in each vocabulary it is
   in (exit 1 when nothing does). `--json` writes one JSON object instead of the table.
+- **`aburi doctor`** — check the config, each plugin entry (loaded and initialized one at a
+  time), how the plugins fit the workspace's languages, frameworks and dependencies, the
+  language servers `lsp.enabled` starts, and what a ref diff needs from git, without scanning.
+  One `pass` / `warn` / `fail` / `skip` line per finding, or `--json`; exit 1 when a check fails.
 - **`aburi serve`** — a Language Server Protocol server on stdin and stdout
   ([`docs/design/language-server.md`](../../docs/design/language-server.md)): hovers with the
   `aburi explain` answer and what changed since `--base` (default `HEAD`), a code lens naming
