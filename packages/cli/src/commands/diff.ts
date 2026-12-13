@@ -14,7 +14,7 @@ import {
   extractionCacheDir,
   resolveOutputDir,
 } from "../artifact-paths"
-import { configuredOutputDir, type PinnedConfig, pinConfig } from "../config-load"
+import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, unplacedErrorCode } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
@@ -61,6 +61,8 @@ export function classifyDiffError(error: DiffError): CliError {
   switch (error.code) {
     case "schema-mismatch":
     case "invalid-line-fuzz":
+    case "invalid-name-signature-threshold":
+    case "name-signature-candidates-exceeded":
     case "ir-shape-invalid":
     case "ir-identity-collision":
       return new CliError(error.message, "config-error", { cause: error })
@@ -145,10 +147,11 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       "input-error",
     )
   }
+  const { config } = await loadPinnedConfig(await pinConfigOnce())
   const outputDir = resolveOutputDir(
     cwd,
     options.outputDir,
-    options.outputDir === undefined ? await configuredOutputDir(await pinConfigOnce()) : undefined,
+    options.outputDir === undefined ? config.output?.dir : undefined,
   )
   await createOutputDir("diff", outputDir, cwd)
   await removeEarlierReport(outputDir)
@@ -177,6 +180,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       head: irRef(compared.headRef, compared.headIR, compared.configs?.head),
       generator,
       ...(compared.gitRenames === null ? {} : { gitRenames: compared.gitRenames }),
+      nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
       // The matcher writes only debug lines, and tracing them walks what it left unpaired, so a run
       // at any other level is spared the walk.
       ...(options.logLevel === "debug"
@@ -362,6 +366,7 @@ function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "sta
     ...(diff.base.config === undefined && diff.head.config === undefined
       ? []
       : ["the configs' note"]),
+    ...(diff.matching === undefined ? [] : ["the threshold's note"]),
     ...(projection.statuses === undefined ? [] : ["the filter's note"]),
   ]
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`

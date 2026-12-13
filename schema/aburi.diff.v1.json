@@ -25,6 +25,7 @@
       "description": "The first value is this schema's $id, the one to write. The second is the host the schema was served from before aburi.dev; documents that name it remain valid."
     },
     "generator": { "$ref": "#/$defs/Generator" },
+    "matching": { "$ref": "#/$defs/Matching" },
     "base": { "$ref": "#/$defs/IRRef" },
     "head": { "$ref": "#/$defs/IRRef" },
     "summary": { "$ref": "#/$defs/Summary" },
@@ -54,6 +55,21 @@
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+].+)?$" }
+      }
+    },
+
+    "Matching": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "The settings the matcher paired Symbols under, where the caller replaced a default. Absent when every default held, which is also how a diff written before the field existed paired them.",
+      "properties": {
+        "nameSignatureThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "The score a pair had to reach in the name-and-signature stage, in place of the automatic threshold that follows the head's member name: the config's diff.nameSignatureThreshold."
+        }
       }
     },
 

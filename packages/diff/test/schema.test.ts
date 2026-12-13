@@ -66,6 +66,12 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
     },
   )
 
+  it("with the name-signature threshold it paired under", () => {
+    const diff = diffSymbols([kept], [kept], { nameSignatureThreshold: 0.7 })
+    expect(diff.matching).toEqual({ nameSignatureThreshold: 0.7 })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
   it("with no Slice Node, and so an empty slices[]", () => {
     const diff = diffSymbols([kept], [kept])
     expect(diff.slices).toEqual([])
@@ -384,6 +390,17 @@ describe("the schema refuses a malformed diff", () => {
         }
       },
       "/symbols/0/delta/logicRenames uniqueItems",
+    ],
+    ["an empty matching", (diff) => ({ ...diff, matching: {} }), "/matching minProperties"],
+    [
+      "a matching setting the schema does not name",
+      (diff) => ({ ...diff, matching: { nameSignatureThreshold: 0.7, lineFuzz: 3 } }),
+      "/matching additionalProperties",
+    ],
+    [
+      "a name-signature threshold above 1",
+      (diff) => ({ ...diff, matching: { nameSignatureThreshold: 1.01 } }),
+      "/matching/nameSignatureThreshold maximum",
     ],
     [
       "the IR schema's URL as the diff's $schema",

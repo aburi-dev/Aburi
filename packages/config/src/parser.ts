@@ -6,13 +6,20 @@ import {
   stripUtf8Bom,
 } from "@aburi/plugin-registry/repeated-keys"
 import configSchema from "@aburi/schema/aburi.config.v1.json" with { type: "json" }
-import type { Config } from "@aburi/types"
+import { type Config, thresholdInHundredths } from "@aburi/types"
 import Ajv2020, {
   type ErrorObject,
   type SchemaObject,
   type ValidateFunction,
 } from "ajv/dist/2020.js"
-import { type ParseError, type ParseOptions, parse, printParseErrorCode } from "jsonc-parser"
+import {
+  findNodeAtLocation,
+  type ParseError,
+  type ParseOptions,
+  parse,
+  parseTree,
+  printParseErrorCode,
+} from "jsonc-parser"
 import { ConfigError, MISSING_FILE_ERRNOS } from "./errors"
 
 const ajv = new Ajv2020({
@@ -60,6 +67,7 @@ export function parseConfig(text: string, sourcePath: string): Config {
   }
 
   enforceDuplicateRules(parsed, sourcePath)
+  enforceThresholdPrecision(parsed, body, sourcePath)
   return parsed
 }
 
@@ -121,6 +129,26 @@ function enforceDuplicateRules(config: Config, sourcePath: string): void {
     }
     hintNames.add(h.name)
   }
+}
+
+// An editor reading the schema accepts such a value, so the message names what to write instead.
+function enforceThresholdPrecision(config: Config, body: string, sourcePath: string): void {
+  const threshold = config.diff?.nameSignatureThreshold
+  if (threshold === undefined || threshold === null) return
+  if (thresholdInHundredths(threshold) !== undefined) return
+  const nearest = [
+    ...new Set([Math.floor(threshold * 100), Math.ceil(threshold * 100)].map((n) => n / 100)),
+  ]
+  throw new ConfigError(
+    `Config at ${sourcePath}: /diff/nameSignatureThreshold must have at most two decimal places (got ${writtenAt(body, ["diff", "nameSignatureThreshold"]) ?? threshold}); use ${nearest.join(" or ")}.`,
+    { code: "config-invalid" },
+  )
+}
+
+function writtenAt(body: string, path: readonly string[]): string | undefined {
+  const tree = parseTree(body, [], CONFIG_PARSE_OPTIONS)
+  const node = tree === undefined ? undefined : findNodeAtLocation(tree, [...path])
+  return node === undefined ? undefined : body.slice(node.offset, node.offset + node.length)
 }
 
 function formatAjvErrors(errors: ErrorObject[]): string {

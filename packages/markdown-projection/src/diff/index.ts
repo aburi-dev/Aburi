@@ -117,6 +117,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     `**Summary**: ${summaryLine(diff, every.test.length, every.generated.length)}`,
     "",
     ...configNote(diff),
+    ...matchingNote(diff),
     ...filterNote(options.statuses, diff.symbols.length - listed.length, {
       tests: fromTests.leftOut,
       generated: fromGenerated.leftOut,
@@ -329,6 +330,15 @@ function configNote(diff: DiffResult): string[] {
     config === undefined ? "no config file" : inlineCode(config)
   return [
     `> ℹ **The two sides were scanned with different configs**: the base with ${configOf(base.config)}, the head with ${configOf(head.config)}. A change below may come from the config rather than the code.`,
+    "",
+  ]
+}
+
+function matchingNote(diff: DiffResult): string[] {
+  const threshold = diff.matching?.nameSignatureThreshold
+  if (threshold === undefined) return []
+  return [
+    `> ℹ **Renames were paired at a name-and-signature threshold of ${threshold}**, set by \`diff.nameSignatureThreshold\` in place of the automatic one.`,
     "",
   ]
 }

@@ -287,6 +287,10 @@ whose two scans load your working tree's plugins. File mode is also how to
 compare against the plugin versions the base had: scan a checkout of the base
 with its dependencies installed, and diff that IR against yours.
 
+Both modes read your config, file mode included: for `output.dir`, and for
+`diff.nameSignatureThreshold`, the score a renamed symbol must reach to be paired
+by its name and signature (see [Configuration](../guide/configuration.md#tune-rename-pairing)).
+
 | Flag | Effect |
 |---|---|
 | `<base>..<head>` | Ref-spec dispatch. A ref git cannot resolve exits `2`, and the message says whether that is because the directory is not a repository, the repository has no commits, or the name is unknown. |
