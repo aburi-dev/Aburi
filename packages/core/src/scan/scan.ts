@@ -131,14 +131,12 @@ export interface ScanResult {
 
 export async function scan(input: ScanInput): Promise<ScanResult> {
   assertWorkspaceRootAbsolute(input.workspaceRoot)
-  assertLanguageIdsDeclared(input.languages)
-  assertGrammarRevisionsWellFormed(input.languages)
+  const router = languageRouterFor(input.languages)
   const logger = input.logger ?? silentLogger
   const progress = input.onProgress ?? (() => {})
   const { signal } = input
   signal?.throwIfAborted()
 
-  const router = buildLanguageRouter(input.languages)
   const langDropPatterns = languageFileDropPatterns(input.languages)
 
   const discoverOptions: Parameters<typeof discoverFiles>[0] = {
@@ -359,6 +357,17 @@ function assertWorkspaceRootAbsolute(root: string): void {
       { code: "scan-workspace-not-absolute", value: root },
     )
   }
+}
+
+/**
+ * The router `scan` reads files by, once `languages` pass the checks `scan` makes of them before it
+ * reads a file: each declares a languageId and a well-formed grammar revision, and no two claim one
+ * extension.
+ */
+export function languageRouterFor(languages: readonly LanguagePlugin[]): LanguageRouter {
+  assertLanguageIdsDeclared(languages)
+  assertGrammarRevisionsWellFormed(languages)
+  return buildLanguageRouter(languages)
 }
 
 /** The registry refuses such a manifest; a caller that skips it reaches `scan` with one. */

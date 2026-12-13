@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { DIFF_JSON_FILENAME, DIFF_MD_FILENAME, EXIT, runDiff } from "../src"
 import { diffDocuments, documentWith, documentWithCensus } from "./ir-documents"
 import { runCliIn } from "./run-cli"
-import { defaultOutput, writeIRs } from "./workspace"
+import { defaultOutput, TYPESCRIPT, writeConfig, writeIRs } from "./workspace"
 
 const workspace = useScratchWorkspace("diff-filter")
 
@@ -214,6 +214,19 @@ describe("aburi diff --filter", () => {
     expect(report.diffMdPath).toBeNull()
     expect(aboutTheFilter(warnings)).toEqual([
       "⚠ --filter has no effect under --format json: it narrows diff.md, which this run does not write, and diff.json holds every change.",
+    ])
+  })
+
+  it("names the config as what left it nothing to narrow when its output.format is json", async () => {
+    await writeConfig(workspace.root, { ...TYPESCRIPT, output: { format: "json" } })
+
+    const { report, warnings } = await diffDocuments(workspace.root, BASE, HEAD, {
+      filter: "added",
+    })
+
+    expect(report.diffMdPath).toBeNull()
+    expect(aboutTheFilter(warnings)).toEqual([
+      '⚠ --filter has no effect under the config\'s output.format "json": it narrows diff.md, which this run does not write, and diff.json holds every change.',
     ])
   })
 })

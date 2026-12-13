@@ -3,7 +3,7 @@ import { makeLanguageId } from "@aburi/core"
 import { useScratchWorkspace } from "@aburi/test-support"
 import type { IR, LangManifest } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { EXIT, IR_JSON_FILENAME } from "../src"
+import { type DoctorResult, EXIT, IR_JSON_FILENAME } from "../src"
 import { LANG_MANIFEST } from "./plugin-fakes"
 import { runCliIn } from "./run-cli"
 import { stubPluginSource } from "./stub-language"
@@ -92,5 +92,29 @@ describe("aburi scan with a language plugin that detects its own workspaces", ()
     await expect(
       readFile(defaultOutput(workspace.root, IR_JSON_FILENAME), "utf8"),
     ).rejects.toMatchObject({ code: "ENOENT" })
+  })
+})
+
+describe("aburi doctor with a language plugin that detects its own workspaces", () => {
+  it("resolves the components a scan records and reads the dependencies of their manifests", async () => {
+    await writeCargoWorkspace(
+      `    return [{ tool: "cargo", manifest: "Cargo.toml", patterns: ["crates/*"], members: ${JSON.stringify(CRATES)} }]`,
+    )
+    await writePackageJson(`${workspace.root}/crates/core`, {
+      name: "core-bindings",
+      dependencies: { "@prisma/client": "^5.0.0" },
+    })
+
+    const { stdout } = await runCliIn(workspace.root, ["doctor", "--json"])
+
+    const { results } = JSON.parse(stdout) as { results: DoctorResult[] }
+    expect(
+      results
+        .filter(({ check }) => check === "components" || check === "effects")
+        .map(({ status, message }) => `${status}: ${message}`),
+    ).toEqual([
+      "pass: 2 component(s), detected: cli, core-bindings",
+      'warn: The workspace depends on @prisma/client, which "effects-prisma" reads, and the config does not list it, so a scan attributes no effect to that library. Add "effects-prisma" to effects.',
+    ])
   })
 })
