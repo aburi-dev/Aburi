@@ -209,7 +209,11 @@ describe("a language plugin's workspace detectors", () => {
       },
     ])
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root, languages: [go] })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      languages: [go],
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map(({ id, name }) => ({ id, name }))).toEqual([
       { id: "billing", name: "github.com/acme/billing/v2" },
