@@ -13,6 +13,7 @@ import {
   NPM_MANIFEST,
   readNpmManifest,
 } from "./component-manifest"
+import { CoreError, type CoreErrorCode } from "./errors"
 import { makeLanguageId, toDocumentPath } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
 import {
@@ -63,21 +64,14 @@ export interface DetectComponentsResult {
    * in `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, sorted.
    */
   dependencyNames: string[]
+  /** The Components the language census named no language for, whose `languages` fell back to `ts`. */
+  languageFallbacks: ComponentId[]
 }
 
 export async function detectComponents(
   options: DetectComponentsOptions,
 ): Promise<DetectComponentsResult> {
-  const { workspaces } =
-    options.managers ??
-    (await detectManagers(options.workspaceRoot, {
-      respectGitignore: options.respectGitignore,
-      languages: options.languages,
-    }))
-  const mergedCandidates =
-    workspaces.length === 0
-      ? [rootCandidate(options.workspaceRoot)]
-      : mergeCandidatesByPath(workspaces)
+  const mergedCandidates = await componentCandidates(options)
   const languages = await countLanguagesPerRoot(
     options.workspaceRoot,
     mergedCandidates.map((entry) => entry.relativeRoot),
@@ -116,7 +110,63 @@ export async function detectComponents(
     components,
     ignoredPublicApi,
     dependencyNames: [...dependencyNames].sort(compareCodeUnit),
+    languageFallbacks: built
+      .filter(({ languageFallback }) => languageFallback)
+      .map(({ component }) => component.id)
+      .sort(compareCodeUnit),
   }
+}
+
+/**
+ * The `dependencyNames` `detectComponents` reports, read from the same manifests without the
+ * language census. A manifest that cannot be read or parsed names none, where `detectComponents`
+ * fails on it.
+ */
+export async function detectDependencyNames(
+  options: Pick<DetectComponentsOptions, "workspaceRoot" | "respectGitignore" | "managers">,
+): Promise<string[]> {
+  const candidates = await componentCandidates(options)
+  if (!candidates.some((entry) => entry.relativeRoot === ".")) {
+    candidates.push(rootCandidate(options.workspaceRoot))
+  }
+  const names = new Set<string>()
+  for (const dependencies of await Promise.all(candidates.map(readableDependencies))) {
+    for (const name of dependencies) names.add(name)
+  }
+  return [...names].sort(compareCodeUnit)
+}
+
+// Components a config declares leave most of these manifests unread by a scan, or read for a
+// package's name alone.
+async function readableDependencies(entry: MergedCandidate): Promise<Set<string>> {
+  try {
+    return await manifestDependencies(entry)
+  } catch (error) {
+    if (error instanceof CoreError && UNREADABLE_MANIFEST.has(error.code)) return new Set()
+    throw error
+  }
+}
+
+const UNREADABLE_MANIFEST: ReadonlySet<CoreErrorCode> = new Set<CoreErrorCode>([
+  "workspace-manifest-malformed",
+  "workspace-manifest-unreadable",
+])
+
+async function componentCandidates(
+  options: Pick<
+    DetectComponentsOptions,
+    "workspaceRoot" | "respectGitignore" | "languages" | "managers"
+  >,
+): Promise<MergedCandidate[]> {
+  const { workspaces } =
+    options.managers ??
+    (await detectManagers(options.workspaceRoot, {
+      respectGitignore: options.respectGitignore,
+      languages: options.languages,
+    }))
+  return workspaces.length === 0
+    ? [rootCandidate(options.workspaceRoot)]
+    : mergeCandidatesByPath(workspaces)
 }
 
 interface MergedCandidate extends CandidateRoot {
@@ -160,11 +210,16 @@ function mergeCandidatesByPath(candidates: readonly WorkspaceCandidate[]): Merge
   return [...byPath.values()]
 }
 
+async function manifestDependencies(entry: MergedCandidate): Promise<Set<string>> {
+  return dependencyNamesOf(await readNpmManifest(entry.absoluteRoot))
+}
+
 interface BuiltComponent {
   component: Component
   root: string
   ignored: IgnoredPublicApiValue[]
   dependencies: ReadonlySet<string>
+  languageFallback: boolean
 }
 
 async function buildComponent(
@@ -196,6 +251,7 @@ async function buildComponent(
     root: entry.relativeRoot,
     ignored: publicApi.ignored,
     dependencies: dependencyNamesOf(npmManifest),
+    languageFallback: languages.length === 0,
   }
 }
 
