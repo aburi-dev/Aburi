@@ -69,6 +69,76 @@ beforeEach(async () => {
       '  return await db.with("recent", (qb) => qb.selectFrom("person").selectAll()).selectFrom("recent").selectAll().execute()',
       "}",
       "",
+      "export async function purgeGone() {",
+      '  return await db.with("gone", (qb) => qb.deleteFrom("person").returningAll()).selectFrom("gone").selectAll().execute()',
+      "}",
+      "",
+      "export async function auditLog(entry: string) {",
+      '  const scoped = reporting.withSchema("audit")',
+      '  await scoped.insertInto("log").values({ entry }).execute()',
+      "}",
+      "",
+    ].join("\n"),
+  )
+  await workspace.writeSource(
+    "src/vendor.ts",
+    'export { Kysely, type SchemaModule } from "kysely"\n',
+  )
+  await workspace.writeSource(
+    "src/archive-db.ts",
+    [
+      'import { Kysely } from "./vendor"',
+      "",
+      "export const archive = new Kysely<Database>({ dialect })",
+      "",
+    ].join("\n"),
+  )
+  await workspace.writeSource(
+    "src/prisma.ts",
+    'import { PrismaClient } from "@prisma/client"\nexport const db = new PrismaClient()\n',
+  )
+  await workspace.writeSource(
+    "src/elsewhere.ts",
+    [
+      'import type { ReadonlyKysely } from "kysely/readonly"',
+      'import { archive } from "./archive-db"',
+      'import { db } from "./prisma"',
+      'import type { Kysely } from "./vendor"',
+      "",
+      "export const readonlyReplica: ReadonlyKysely<Database> = archive",
+      "",
+      "export async function archivePerson(id: number) {",
+      '  await archive.deleteFrom("person").where("id", "=", id).execute()',
+      "}",
+      "",
+      "export async function besidePrisma(db: Kysely<Database>) {",
+      '  return await db.selectFrom("person").selectAll().execute()',
+      "}",
+      "",
+      "export async function eachTenant(tenants: readonly Tenant[]) {",
+      '  for (const db of tenants) await db.selectFrom("person").selectAll().execute()',
+      "}",
+      "",
+      "export class ScopedRepository {",
+      "  constructor(private readonly store: Kysely<Database>) {}",
+      "",
+      "  async purge() {",
+      '    await this.store.withSchema("audit").deleteFrom("log").execute()',
+      '    await this.store.schema.dropTable("log").execute()',
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+  )
+  await workspace.writeSource(
+    "src/replica-reads.ts",
+    [
+      'import { readonlyReplica } from "./elsewhere"',
+      "",
+      "export async function replicaPeople() {",
+      '  return await readonlyReplica.selectFrom("person").selectAll().execute()',
+      "}",
+      "",
     ].join("\n"),
   )
   await workspace.writeSource(
@@ -115,9 +185,27 @@ beforeEach(async () => {
     ].join("\n"),
   )
   await workspace.writeSource(
+    "src/migrations/002-audit.ts",
+    [
+      'import { type Kysely, type SchemaModule, sql } from "kysely"',
+      "",
+      "export async function createAudit(db: Kysely<unknown>): Promise<void> {",
+      "  const { schema } = db",
+      '  await schema.createSchema("audit").execute()',
+      '  await db.withSchema("audit").schema.createTable("log").execute()',
+      "  await sql`create function touch() returns trigger as $$ begin new.updated = now(); return new; end; $$ language plpgsql`.execute(db)",
+      "}",
+      "",
+      "export async function dropAudit(schema: SchemaModule): Promise<void> {",
+      '  await schema.dropSchema("audit").execute()',
+      "}",
+      "",
+    ].join("\n"),
+  )
+  await workspace.writeSource(
     "src/migrate.ts",
     [
-      'import { FileMigrationProvider, Migrator } from "kysely"',
+      'import { FileMigrationProvider, Migrator } from "kysely/migration"',
       'import { db } from "./db"',
       "",
       "export async function migrate() {",
@@ -125,12 +213,17 @@ beforeEach(async () => {
       "  return await migrator.migrateToLatest()",
       "}",
       "",
+      "export async function rollBack() {",
+      "  const migrator = new Migrator({ db, provider: new FileMigrationProvider({ folder }) })",
+      '  return await migrator.migrateTo("001-person", { allowUnorderedMigrations: true })',
+      "}",
+      "",
     ].join("\n"),
   )
   await workspace.writeSource(
     "src/reports.ts",
     [
-      'import { CompiledQuery, sql } from "kysely"',
+      'import { CompiledQuery, type RawBuilder, sql } from "kysely"',
       'import { db } from "./db"',
       "",
       "export async function totals(day: string) {",
@@ -150,6 +243,12 @@ beforeEach(async () => {
       "  await later.execute(db)",
       `  await sql\`\${sql.raw(statement)} from person\`.execute(db)`,
       "  await sql`select 1; delete from person`.execute(db)",
+      "  const compiled = sql`delete from person`",
+      "  await db.executeQuery(compiled.compile(db))",
+      "  const typed = sql`delete from person`.$castTo<{ id: number }>()",
+      "  await typed.execute(db)",
+      "  const declared: RawBuilder<unknown> = sql`delete from person`",
+      "  await declared.execute(db)",
       "}",
       "",
       "export function filtered(column: string) {",
@@ -198,10 +297,46 @@ describe("scan — Kysely queries", () => {
     ])
   })
 
-  it("reads a statement built on a CTE off the client, and leaves the CTE's builder to the file's import", async () => {
+  it("reads a statement built on a CTE off the client, and the CTE's own at medium where the file only reaches Kysely", async () => {
     const result = await scanWorkspace()
     expect(effectsOf(result, "recentPeople")).toEqual([
       ["db.read", "db.with.selectFrom", "high", read("recent")],
+      ["db.read", "qb.selectFrom", "medium", read("person")],
+    ])
+    expect(effectsOf(result, "purgeGone")).toEqual([
+      ["db.read", "db.with.selectFrom", "high", read("gone")],
+      ["db.write", "qb.deleteFrom", "medium", write("person")],
+    ])
+  })
+
+  it("reads a statement built on a const that holds what hands the client on off the client", async () => {
+    const result = await scanWorkspace()
+    expect(effectsOf(result, "auditLog")).toEqual([
+      ["db.write", "scoped.insertInto", "high", write("log")],
+    ])
+  })
+
+  it("places a client by its type or its value before it asks the file's imports, and a name a scope declares by the file's imports whole", async () => {
+    const result = await scanWorkspace()
+    expect(effectsOf(result, "archivePerson")).toEqual([
+      ["db.write", "archive.deleteFrom", "high", write("person")],
+    ])
+    expect(effectsOf(result, "besidePrisma")).toEqual([
+      ["db.read", "db.selectFrom", "high", read("person")],
+    ])
+    expect(effectsOf(result, "eachTenant")).toEqual([
+      ["db.read", "db.selectFrom", "high", read("person")],
+    ])
+    expect(effectsOf(result, "replicaPeople")).toEqual([
+      ["db.read", "readonlyReplica.selectFrom", "high", read("person")],
+    ])
+  })
+
+  it("places a typed client behind withSchema or schema as the file's imports place its name", async () => {
+    const result = await scanWorkspace()
+    expect(effectsOf(result, "ScopedRepository.purge")).toEqual([
+      ["db.write", "this.store.withSchema.deleteFrom", "medium", write("log")],
+      ["db.migration", "this.store.schema.dropTable", "medium", migration("log")],
     ])
   })
 
@@ -234,10 +369,25 @@ describe("scan — Kysely schema changes and migrations", () => {
     ])
   })
 
+  it("records a schema module held apart from its client, and a function whose body holds semicolons", async () => {
+    const result = await scanWorkspace()
+    expect(effectsOf(result, "createAudit")).toEqual([
+      ["db.migration", "schema.createSchema", "medium", migration("audit")],
+      ["db.migration", "db.withSchema.schema.createTable", "high", migration("log")],
+      ["db.migration", "sql", "high", migration("*")],
+    ])
+    expect(effectsOf(result, "dropAudit")).toEqual([
+      ["db.migration", "schema.dropSchema", "high", migration("audit")],
+    ])
+  })
+
   it("records running the migrations", async () => {
     const result = await scanWorkspace()
     expect(effectsOf(result, "migrate")).toEqual([
       ["db.migration", "migrator.migrateToLatest", "high", migration("*")],
+    ])
+    expect(effectsOf(result, "rollBack")).toEqual([
+      ["db.migration", "migrator.migrateTo", "high", migration("*")],
     ])
   })
 })
@@ -253,7 +403,7 @@ describe("scan — raw SQL through Kysely", () => {
     ])
   })
 
-  it("declines a statement whose text it cannot read, and leaves a fragment alone", async () => {
+  it("declines a statement whose text it cannot read, or run off a const, and leaves a fragment alone", async () => {
     const result = await scanWorkspace()
     expect(effectsOf(result, "adHoc")).toEqual([])
     expect(effectsOf(result, "filtered")).toEqual([
@@ -271,6 +421,9 @@ describe("scan — raw SQL through Kysely", () => {
       ["ts:src/reports.ts#adHoc", "later.execute", 18, "effects-plugin:kysely:raw-sql"],
       ["ts:src/reports.ts#adHoc", "sql", 19, "effects-plugin:kysely:raw-sql"],
       ["ts:src/reports.ts#adHoc", "sql", 20, "effects-plugin:kysely:raw-sql"],
+      ["ts:src/reports.ts#adHoc", "compiled.compile", 22, "effects-plugin:kysely:raw-sql"],
+      ["ts:src/reports.ts#adHoc", "typed.execute", 24, "effects-plugin:kysely:raw-sql"],
+      ["ts:src/reports.ts#adHoc", "declared.execute", 26, "effects-plugin:kysely:raw-sql"],
     ])
   })
 

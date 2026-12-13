@@ -1,14 +1,14 @@
 import {
   assertNonEmptySegments,
+  databaseDerivedBy,
   exportedNamesOf,
+  fileImportGate,
   headMayBeImported,
-  type ImportGate,
   importedReceiverOf,
   importGate,
   type NonEmptySegments,
   type PluginInputOrigin,
   packagePathOf,
-  receiverConfidence,
   receiverTypeFromMatchingModule,
   spelledArgument,
   typedReceiverConfidence,
@@ -28,29 +28,28 @@ import {
   KYSELY_FRAGMENT_BUILDERS,
   KYSELY_METHODS,
   KYSELY_PASS_THROUGH_METHODS,
+  KYSELY_RAW_BUILDER,
+  KYSELY_RAW_PASS_THROUGH,
   KYSELY_RAW_RUNNERS,
   KYSELY_RAW_STATEMENTS,
-  KYSELY_RUN,
   KYSELY_SCHEMA_MEMBER,
   type KyselyMethod,
   type KyselyReceiver,
 } from "./methods"
-import { madeByKysely, namerFor } from "./receivers"
+import { madeByKysely, namesInstance, packageOfType } from "./receivers"
 import { statementEffectOf } from "./statements"
 
 type Answer = EffectClassification | EffectDecline | null
 
 const RAW_SQL_DECLINE: EffectDecline = { declined: `${EFFECTS_KYSELY_DERIVED_BY_PREFIX}:raw-sql` }
 
-const DERIVED_BY_KIND: Readonly<Record<KyselyMethod["effectId"], string>> = {
-  "db.read": "read",
-  "db.write": "write",
-  "db.transaction": "tx",
-  "db.migration": "migration",
-}
+const DERIVED_BY = databaseDerivedBy(EFFECTS_KYSELY_DERIVED_BY_PREFIX)
 
 /** Kysely reads `"person as p"` as the table `person` under the alias `p`. */
 const ALIAS = " as "
+
+// Keywords, which no import binds.
+const KEYWORD_HEADS: ReadonlySet<string> = new Set(["this", "super"])
 
 export function classifyKyselyCall(call: CallCandidate, ctx: ClassifyContext): Answer {
   const origin: PluginInputOrigin = { plugin: EFFECTS_KYSELY_PLUGIN_NAME, filePath: ctx.file.path }
@@ -66,24 +65,21 @@ export function classifyKyselyCall(call: CallCandidate, ctx: ClassifyContext): A
   if (call.argumentCount < method.minArguments) return null
   // `db.transaction(cb)` is Drizzle's, Knex's or TypeORM's: Kysely's takes nothing.
   if (method.takesNoArguments && call.argumentCount > 0) return null
+  const transaction = method.effectId === "db.transaction"
+  if (transaction && declaredByAnotherPackage(call, imports, origin)) return null
 
-  const receiver = segments.slice(0, -1)
-  const client = clientOf(receiver, method.receiver)
-  if (client === null) return null
-  const gate = importGate(imports, segments[0], origin, isKyselyModule)
-  if (gate === null) return null
-  const placement = placementOf(call, receiver, client, method.receiver, gate, imports, origin)
-  if (placement === null) return null
+  const reading = readingOf(call, segments.slice(0, -1), method.receiver)
+  if (reading === null) return null
+  const placement = placementOf(call, reading, imports, origin)
+  // Knex's, Sequelize's, TypeORM's and MongoDB's take nothing either, so the file's imports alone
+  // do not make a transaction Kysely's.
+  if (placement === null || (transaction && placement === "gated")) return null
 
   // `db.with(…).selectFrom(…)` is read off the call that hands the client on, which is no less the
   // client's than `db.selectFrom` is.
-  const handedOn =
-    client.length < receiver.length && call.receiverCall?.target === receiver.join(".")
-  const tiered = handedOn ? { ...call, dynamicReceiver: false } : call
+  const tiered = reading.handedOn ? { ...call, dynamicReceiver: false } : call
   const confidence: Confidence =
-    placement === "declared"
-      ? typedReceiverConfidence(tiered, method.maxArguments)
-      : receiverConfidence(client.at(-1), tiered, method.maxArguments, namerFor(method.receiver))
+    placement === "gated" ? "medium" : typedReceiverConfidence(tiered, method.maxArguments)
   return {
     effectId: method.effectId,
     confidence,
@@ -92,18 +88,69 @@ export function classifyKyselyCall(call: CallCandidate, ctx: ClassifyContext): A
 }
 
 /**
- * The segments up to the client a statement is built on: past the calls that only hand the client
- * on (`db.with(…).selectFrom`), and past `schema` for a schema change. `null` where no client
- * stands in front of the method.
+ * Whether the receiver is declared with another package's type: TypeORM's `QueryRunner`, MongoDB's
+ * `ClientSession` and `Knex` open a transaction with no argument too.
  */
-function clientOf(receiver: readonly string[], on: KyselyReceiver): NonEmptySegments | null {
-  let path = withoutPassThrough(receiver)
-  if (on === "schema") {
-    if (path.length < 2 || path.at(-1) !== KYSELY_SCHEMA_MEMBER) return null
-    path = withoutPassThrough(path.slice(0, -1))
+function declaredByAnotherPackage(
+  call: CallCandidate,
+  imports: readonly ImportEdge[],
+  origin: PluginInputOrigin,
+): boolean {
+  const declaredBy = packageOfType(imports, call.receiverType, origin)
+  return declaredBy !== null && !isKyselyModule(declaredBy)
+}
+
+/** What holds the instance a method is called on, as `readingOf` finds it. */
+interface Reading {
+  readonly path: NonEmptySegments
+  readonly instance: KyselyReceiver
+  /** A call that only hands the client on stands between it and the method. */
+  readonly handedOn: boolean
+  /** `path` is the call a `const` holds, not the receiver as written. */
+  readonly held: boolean
+}
+
+/**
+ * The segments up to what holds the instance: read past the calls that only hand a client on
+ * (`db.with(…).selectFrom`), through a `const` holding what one gave back
+ * (`const scoped = db.withSchema("audit")`), and past `schema` to the client for a schema change.
+ * A schema module held apart from its client (`schema.createTable` after `const { schema } = db`,
+ * a parameter declared `SchemaModule`) is its own instance.
+ */
+function readingOf(
+  call: CallCandidate,
+  receiver: readonly string[],
+  on: KyselyReceiver,
+): Reading | null {
+  const held = heldPassThrough(call, receiver)
+  const written = held ?? receiver
+  const path = withoutPassThrough(written)
+  const handedOn = held !== null || path.length < written.length
+  const reading = (segments: readonly string[], instance: KyselyReceiver, passed: boolean) => {
+    const [head, ...rest] = segments
+    if (head === undefined) return null
+    const nonEmpty: NonEmptySegments = [head, ...rest]
+    return { path: nonEmpty, instance, handedOn: passed, held: held !== null }
   }
-  const [head, ...rest] = path
-  return head === undefined ? null : [head, ...rest]
+  if (on !== "schema") return reading(path, on, handedOn)
+  if (path.length < 2 || path.at(-1) !== KYSELY_SCHEMA_MEMBER) {
+    return reading(path, "schema", handedOn)
+  }
+  const client = withoutPassThrough(path.slice(0, -1))
+  return reading(client, "client", handedOn || client.length < path.length - 1)
+}
+
+/**
+ * The call a `const` the receiver names holds, where that call only hands a client on:
+ * `["db", "withSchema"]` for `scoped.insertInto(…)` beside `const scoped = db.withSchema("audit")`.
+ */
+function heldPassThrough(call: CallCandidate, receiver: readonly string[]): string[] | null {
+  const held = call.receiverCall?.target
+  if (receiver.length !== 1 || held === undefined || held === receiver[0]) return null
+  const segments = held.split(".")
+  return segments.length > 1 && KYSELY_PASS_THROUGH_METHODS.has(segments.at(-1) ?? "")
+    ? segments
+    : null
 }
 
 function withoutPassThrough(path: readonly string[]): readonly string[] {
@@ -114,40 +161,41 @@ function withoutPassThrough(path: readonly string[]): readonly string[] {
 
 /**
  * `declared`: a type Kysely exports declares the receiver, or another module makes it with one;
- * `named`: its name says what it is; `gated`: only the file's own import of Kysely places it.
+ * `named`: its name says what it is; `gated`: only the file's imports place it.
  */
 type Placement = "declared" | "named" | "gated"
 
 function placementOf(
   call: CallCandidate,
-  receiver: readonly string[],
-  client: NonEmptySegments,
-  on: KyselyReceiver,
-  gate: Exclude<ImportGate, null>,
+  { path, instance, held }: Reading,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): Placement | null {
-  // `receiverType` declares the call's own receiver, which for `db.schema.createTable` is not `db`.
-  const ownReceiver = client.length === receiver.length
-  if (
-    ownReceiver &&
-    receiverTypeFromMatchingModule(imports, call.receiverType, origin, isKyselyModule)
-  ) {
+  // A type is the receiver's as written, which a `const` holding a call has none of.
+  if (receiverTypeFromMatchingModule(imports, call.receiverType, origin, isKyselyModule)) {
     return "declared"
   }
-  if (headMayBeImported(call) && madeByKysely(importedReceiverOf(imports, client, origin), on)) {
+  const importable = held || headMayBeImported(call)
+  if (importable && madeByKysely(importedReceiverOf(imports, path, origin), instance)) {
     return "declared"
   }
-  if (namerFor(on)(client.at(-1) ?? client[0])) return "named"
-  // A module the file imports from using Kysely is a weaker sign than the file's own import, so
-  // there the client must be one its type, its value or its name places.
-  return gate === "direct" ? "gated" : null
+  const local = !held && (call.localHead === true || KEYWORD_HEADS.has(path[0]))
+  const gate = local
+    ? fileImportGate(imports, origin, isKyselyModule)
+    : importGate(imports, path[0], origin, isKyselyModule)
+  if (gate === null) return null
+  if (namesInstance(instance, path.at(-1) ?? path[0])) return "named"
+  // A module the file imports from using Kysely is a weaker sign than the file's own import: it
+  // places what the file declares, a parameter, a callback's (a CTE's builder) or `this`'s, and
+  // not a name imported from a module whose value says nothing.
+  const placeable = instance !== "schema" || (path.length === 1 && path[0] === KYSELY_SCHEMA_MEMBER)
+  return placeable && (gate === "direct" || local) ? "gated" : null
 }
 
 /**
  * The tag's statement where the source runs or compiles it in place (`` sql`…`.execute(db) ``), a
  * `CompiledQuery.raw(text)` wherever it is, and a decline for a statement the tag builds that is
- * run off the `const` holding it. `undefined` for any other call.
+ * run or compiled off a `const`. `undefined` for any other call.
  */
 function rawStatementAnswer(
   call: CallCandidate,
@@ -163,11 +211,38 @@ function rawStatementAnswer(
       call.chainedCalls?.some((member) => KYSELY_RAW_RUNNERS.has(member)) === true
     return whole ? statementAnswer(call, maxArguments) : null
   }
+  if (segments.length < 2 || !KYSELY_RAW_RUNNERS.has(segments.at(-1) ?? "")) return undefined
+  return runsHeldStatement(call, segments, imports, origin) ? RAW_SQL_DECLINE : undefined
+}
+
+/**
+ * Whether the receiver holds what the tag or `sql.raw` built: a `const` holding it, typed or
+ * planned on the way (`` sql`…`.$castTo<Row>() ``), or one declared `RawBuilder`.
+ */
+function runsHeldStatement(
+  call: CallCandidate,
+  segments: NonEmptySegments,
+  imports: readonly ImportEdge[],
+  origin: PluginInputOrigin,
+): boolean {
+  if (call.receiverType !== undefined) {
+    const declared = packagePathOf(imports, call.receiverType, origin)
+    return (
+      declared !== null &&
+      isKyselyModule(declared.source) &&
+      exportedNamesOf(declared.path).join(".") === KYSELY_RAW_BUILDER
+    )
+  }
   const held = call.receiverCall?.target
-  const receiver = segments.slice(0, -1).join(".")
-  if (segments.at(-1) !== KYSELY_RUN || held === undefined || held === receiver) return undefined
-  const holder = kyselyExportCalled(imports, held, origin)
-  return holder !== null && KYSELY_FRAGMENT_BUILDERS.has(holder) ? RAW_SQL_DECLINE : undefined
+  if (held === undefined || held === segments.slice(0, -1).join(".")) return false
+  const holder = kyselyExportCalled(imports, withoutRawPassThrough(held), origin)
+  return holder !== null && KYSELY_FRAGMENT_BUILDERS.has(holder)
+}
+
+function withoutRawPassThrough(written: string): string {
+  const segments = written.split(".")
+  while (segments.length > 1 && KYSELY_RAW_PASS_THROUGH.has(segments.at(-1) ?? "")) segments.pop()
+  return segments.join(".")
 }
 
 /** The name Kysely exports that a written name reaches (`sql.raw`), or `null` for another's. */
@@ -195,8 +270,7 @@ function statementAnswer(call: CallCandidate, maxArguments: number): Answer {
 }
 
 function derivedByOf(effectId: KyselyMethod["effectId"], object: string): string {
-  const kind = `${EFFECTS_KYSELY_DERIVED_BY_PREFIX}:${DERIVED_BY_KIND[effectId]}`
-  return effectId === "db.transaction" ? kind : `${kind}:${object}`
+  return effectId === "db.transaction" ? DERIVED_BY[effectId] : `${DERIVED_BY[effectId]}:${object}`
 }
 
 function objectNamed(call: CallCandidate): string {

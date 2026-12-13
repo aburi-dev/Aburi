@@ -217,21 +217,32 @@ export function importGate(
   origin: PluginInputOrigin,
   matches: (source: string) => boolean,
 ): ImportGate {
+  const bound = importBindingOf(imports, head, origin)
+  // What the name is bound to says more than what else the file imports, so a type imported from
+  // the library beside it leaves the answer as it was.
+  const binding = bound === null ? "unfollowed" : bindingGate(bound, matches)
+  return binding === "unfollowed" ? fileImportGate(imports, origin, matches) : binding
+}
+
+/**
+ * `importGate` answered by the file as a whole, as it is for a name no import binds: for a call
+ * whose leading name a scope inside the module declares (`CallCandidate.localHead`), which hides an
+ * import of the same name.
+ */
+export function fileImportGate(
+  imports: readonly ImportEdge[],
+  origin: PluginInputOrigin,
+  matches: (source: string) => boolean,
+): Exclude<ImportGate, "bound"> {
   const facts = edgeFactsFor(matches)
   let direct = false
   let reached = false
-  let bound: BoundImport | null = null
   for (const edge of imports) {
     assertImportEdgeSource(edge, origin)
     const fact = facts(edge)
     direct ||= fact.direct
     reached ||= fact.reaches
-    bound = edgeBinding(edge, head, origin) ?? bound
   }
-  // What the name is bound to says more than what else the file imports, so a type imported from
-  // the library beside it leaves the answer as it was.
-  const binding = bound === null ? "unfollowed" : bindingGate(bound, matches)
-  if (binding !== "unfollowed") return binding
   if (direct) return "direct"
   return reached ? "reached" : null
 }

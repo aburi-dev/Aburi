@@ -26,6 +26,29 @@ describe("statementEffectOf", () => {
     ["a start transaction", ["START TRANSACTION"], "db.transaction"],
     ["a commit", ["commit"], "none"],
     ["a rollback", ["rollback"], "none"],
+    ["an insert whose string holds a semicolon", ["insert into log values ('a;b')"], "db.write"],
+    [
+      "an insert whose string doubles a quote",
+      ["insert into log values ('it''s; done')"],
+      "db.write",
+    ],
+    ["a select whose string says into", ["select * from person where a = 'into'"], "db.read"],
+    ["a select of a quoted identifier", ['select "into" from person'], "db.read"],
+    ["a select with a positional parameter", ["select * from person where id = $1"], "db.read"],
+    ["a select whose comment holds a semicolon", ["select 1 /* ; */ from person"], "db.read"],
+    ["a select whose line comment says into", ["select a -- into\nfrom person"], "db.read"],
+    [
+      "a function whose dollar-quoted body holds semicolons",
+      [
+        "create function touch() returns trigger as $$ begin new.updated = now(); return new; end; $$ language plpgsql",
+      ],
+      "db.migration",
+    ],
+    [
+      "a function whose body a named dollar quote holds",
+      ["create function one() returns int as $body$ select 1; $body$ language sql"],
+      "db.migration",
+    ],
   ])("reads %s", (_label, pieces, effect) => {
     expect(statementEffectOf(pieces)).toBe(effect)
   })
@@ -34,7 +57,7 @@ describe("statementEffectOf", () => {
     ["an empty statement", [""]],
     ["only a comment", ["-- nothing"]],
     ["a comment that never closes", ["/* select 1"]],
-    ["a statement a substitution opens", ["", " from person"]],
+    ["a statement a substitution opens", ["", " select 1"]],
     ["a second statement", ["select 1; delete from person"]],
     ["a second statement after a substitution", ["select ", "; drop table person"]],
     [
@@ -46,6 +69,27 @@ describe("statementEffectOf", () => {
     ["a procedure call", ["call purge()"]],
     ["a start that opens no transaction", ["start replica"]],
     ["a keyword no statement opens with", ["vacuum person"]],
+    ["a second statement after a string", ["select 'a'; delete from person"]],
+    ["a string that never closes", ["select 'a; delete from person"]],
+    ["a dollar quote that never closes", ["create function f() as $$ begin; end;"]],
+    [
+      "a backslash inside a string, which MySQL reads as an escape",
+      ["select 'a\\'' ; delete from person; select 'b\\''"],
+    ],
+    ["a quoted string after a semicolon", ["select 1; 'x'"]],
+    [
+      "a second statement between names that end in a dollar sign",
+      ["select a$$ from t; delete from person; select b$$ from t"],
+    ],
+    [
+      "two minus signs with no space, which MySQL reads as arithmetic",
+      ["select 1--1; delete from person"],
+    ],
+    [
+      "a comment inside a comment, which Postgres nests and MySQL does not",
+      ["/* /* */ select 1 */ delete from person"],
+    ],
+    ["a MySQL comment, which runs what it holds", ["select 1; /*! delete from person */"]],
   ])("does not read %s", (_label, pieces) => {
     expect(statementEffectOf(pieces)).toBeNull()
   })

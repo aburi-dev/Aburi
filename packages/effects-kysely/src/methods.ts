@@ -1,8 +1,8 @@
 import type { DatabaseMethod } from "@aburi/plugin-registry/plugin-input"
 
 /**
- * Where a method is called: on the client (`Kysely`, `Transaction`, a `QueryCreator`), on its
- * `schema`, or on a `Migrator`.
+ * Where a method is called, and what holds it: the client (`Kysely`, `Transaction`, a
+ * `QueryCreator`), its `schema` module, or a `Migrator`.
  */
 export type KyselyReceiver = "client" | "schema" | "migrator"
 
@@ -18,18 +18,23 @@ export interface KyselyMethod extends DatabaseMethod {
 function method(
   effectId: KyselyMethod["effectId"],
   receiver: KyselyReceiver,
-  arguments_: number,
+  [minArguments, maxArguments]: readonly [number, number],
   namesObject: boolean,
 ): KyselyMethod {
   return {
     effectId,
     receiver,
-    minArguments: arguments_,
-    maxArguments: arguments_,
+    minArguments,
+    maxArguments,
     namesObject,
-    takesNoArguments: arguments_ === 0 && receiver === "client",
+    takesNoArguments: maxArguments === 0 && receiver === "client",
   }
 }
+
+const NONE = [0, 0] as const
+const ONE = [1, 1] as const
+/** A migrator's run takes its options, `{ allowUnorderedMigrations }` and the like, or nothing. */
+const OPTIONS = [0, 1] as const
 
 const SCHEMA_CHANGES = [
   "createTable",
@@ -47,21 +52,21 @@ const SCHEMA_CHANGES = [
 ] as const
 
 export const KYSELY_METHODS: ReadonlyMap<string, KyselyMethod> = new Map<string, KyselyMethod>([
-  ["selectFrom", method("db.read", "client", 1, true)],
-  ["selectNoFrom", method("db.read", "client", 1, false)],
-  ["insertInto", method("db.write", "client", 1, true)],
-  ["replaceInto", method("db.write", "client", 1, true)],
-  ["updateTable", method("db.write", "client", 1, true)],
-  ["deleteFrom", method("db.write", "client", 1, true)],
-  ["mergeInto", method("db.write", "client", 1, true)],
-  ["transaction", method("db.transaction", "client", 0, false)],
-  ["startTransaction", method("db.transaction", "client", 0, false)],
-  ...SCHEMA_CHANGES.map((name) => [name, method("db.migration", "schema", 1, true)] as const),
-  ["refreshMaterializedView", method("db.write", "schema", 1, true)],
-  ["migrateToLatest", method("db.migration", "migrator", 0, false)],
-  ["migrateUp", method("db.migration", "migrator", 0, false)],
-  ["migrateDown", method("db.migration", "migrator", 0, false)],
-  ["migrateTo", method("db.migration", "migrator", 1, false)],
+  ["selectFrom", method("db.read", "client", ONE, true)],
+  ["selectNoFrom", method("db.read", "client", ONE, false)],
+  ["insertInto", method("db.write", "client", ONE, true)],
+  ["replaceInto", method("db.write", "client", ONE, true)],
+  ["updateTable", method("db.write", "client", ONE, true)],
+  ["deleteFrom", method("db.write", "client", ONE, true)],
+  ["mergeInto", method("db.write", "client", ONE, true)],
+  ["transaction", method("db.transaction", "client", NONE, false)],
+  ["startTransaction", method("db.transaction", "client", NONE, false)],
+  ...SCHEMA_CHANGES.map((name) => [name, method("db.migration", "schema", ONE, true)] as const),
+  ["refreshMaterializedView", method("db.write", "schema", ONE, true)],
+  ["migrateToLatest", method("db.migration", "migrator", OPTIONS, false)],
+  ["migrateUp", method("db.migration", "migrator", OPTIONS, false)],
+  ["migrateDown", method("db.migration", "migrator", OPTIONS, false)],
+  ["migrateTo", method("db.migration", "migrator", [1, 2], false)],
 ])
 
 /**
@@ -101,4 +106,12 @@ export const KYSELY_FRAGMENT_BUILDERS: ReadonlySet<string> = new Set(["sql", "sq
 /** Each runs the statement it is called on, or compiles it whole for `executeQuery`. */
 export const KYSELY_RAW_RUNNERS: ReadonlySet<string> = new Set(["execute", "compile"])
 
-export const KYSELY_RUN = "execute"
+/** What a raw statement's builder gives back the same statement from, typed or planned otherwise. */
+export const KYSELY_RAW_PASS_THROUGH: ReadonlySet<string> = new Set([
+  "$castTo",
+  "$notNull",
+  "withPlugin",
+])
+
+/** The class of what the tag and `sql.raw` give back, which a `const` may be declared with. */
+export const KYSELY_RAW_BUILDER = "RawBuilder"

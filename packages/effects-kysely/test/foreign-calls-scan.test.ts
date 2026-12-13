@@ -40,9 +40,34 @@ describe("scan — calls Kysely's plugin leaves alone", () => {
       "store.selectFrom",
     ],
     [
-      "a builder inside a CTE, in a file that only reaches Kysely",
-      'import { store } from "./store"\nexport async function run() {\n  await store.with("x", (qb) => qb.selectFrom("person"))\n}\n',
-      "qb.selectFrom",
+      "a transaction a TypeORM query runner opens",
+      'import "kysely"\nimport type { QueryRunner } from "typeorm"\nexport async function run(runner: QueryRunner) {\n  await runner.startTransaction()\n}\n',
+      "runner.startTransaction",
+    ],
+    [
+      "a transaction a query runner a TypeORM data source makes opens",
+      'import "kysely"\nimport { DataSource } from "typeorm"\nconst source = new DataSource({ type: "postgres" })\nexport async function run() {\n  const queryRunner = source.createQueryRunner()\n  await queryRunner.startTransaction()\n}\n',
+      "queryRunner.startTransaction",
+    ],
+    [
+      "a transaction a MongoDB session opens",
+      'import "kysely"\nimport type { ClientSession } from "mongoose"\nexport async function run(session: ClientSession) {\n  session.startTransaction()\n}\n',
+      "session.startTransaction",
+    ],
+    [
+      "a transaction a client another package declares opens, whatever its name",
+      'import "kysely"\nimport type { Knex } from "knex"\nexport async function run(db: Knex) {\n  await db.transaction()\n}\n',
+      "db.transaction",
+    ],
+    [
+      "a transaction of a receiver only the file's import places",
+      'import "kysely"\nexport async function run(sequelize: Sequelize) {\n  await sequelize.transaction()\n}\n',
+      "sequelize.transaction",
+    ],
+    [
+      "a schema change on a receiver neither its type nor its name places",
+      'import "kysely"\nexport async function run(dynamo: DynamoDB) {\n  await dynamo.createTable("person")\n}\n',
+      "dynamo.createTable",
     ],
     [
       "a tag of the file's own, run in place",
