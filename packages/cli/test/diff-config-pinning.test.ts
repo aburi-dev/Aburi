@@ -231,6 +231,29 @@ describe("aburi diff --base-config", () => {
     expect([diff.base.config, diff.head.config]).toEqual(["configs/base.json", "aburi.json"])
   })
 
+  it("resolves a config file it names against the directory --cwd names", async () => {
+    await revisionsDifferingInConfig("aburi.json")
+    await writeConfig(workspace.root, { ...TYPESCRIPT, ignore: ["src/b.ts"] }, "configs/base.json")
+
+    const run = await runCliIn(elsewhere.root, [
+      "--cwd",
+      workspace.root,
+      "diff",
+      "main..HEAD",
+      "--base-config",
+      "configs/base.json",
+      "--output-dir",
+      "out",
+    ])
+
+    expect(run.code).toBe(EXIT.SUCCESS)
+    const diff = JSON.parse(
+      await readFile(resolve(workspace.root, "out", "diff.json"), "utf8"),
+    ) as DiffResult
+    expect(diff.summary).toMatchObject(BETA_ADDED)
+    expect([diff.base.config, diff.head.config]).toEqual(["configs/base.json", "aburi.json"])
+  })
+
   it.each(["--parallel-scans", "--no-parallel-scans"])(
     "takes the flag from the command line (%s)",
     async (flag) => {
