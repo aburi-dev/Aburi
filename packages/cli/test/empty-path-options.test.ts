@@ -26,6 +26,9 @@ describe("an option that takes a path, given an empty value", () => {
     [["explain", "alpha", "--config", ""], empty("--config")],
     [["vocab", "list", "--config", ""], empty("--config")],
     [["vocab", "--config=", "list"], empty("--config")],
+    [["--cwd", "", "scan"], empty("--cwd")],
+    [["scan", "--cwd="], empty("--cwd")],
+    [["vocab", "--cwd", "", "list"], empty("--cwd")],
   ])("%j exits 2 naming the option, and writes or removes nothing", async (argv, message) => {
     const earlier = await writeEarlierReports(workspace.root, [".", DEFAULT_OUTPUT_DIRNAME])
     const { code, stdout, stderr } = await runCliIn(workspace.root, argv)

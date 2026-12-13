@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { access, chmod, mkdir, readdir, readFile } from "node:fs/promises"
+import { access, chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { gitTestEnv, useScratchWorkspace } from "@aburi/test-support"
 import { beforeAll, describe, expect, it } from "vitest"
 import { hangingPlugin, writeRepository } from "./workspace"
@@ -23,8 +23,23 @@ interface Reply {
   error?: unknown
 }
 
-function start(argv: readonly string[]) {
-  const child = spawn(process.execPath, [BIN, ...argv], {
+/** A module that, imported first, makes `opendir` on `directory` fail with `errno`. */
+function opendirRefusing(directory: string, errno: string): string {
+  return `import fs from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
+const opendirSync = fs.opendirSync
+fs.opendirSync = (path, ...rest) => {
+  if (path === ${JSON.stringify(directory)}) {
+    throw Object.assign(new Error("${errno}: injected"), { code: "${errno}" })
+  }
+  return opendirSync(path, ...rest)
+}
+syncBuiltinESMExports()
+`
+}
+
+function start(argv: readonly string[], nodeArgs: readonly string[] = []) {
+  const child = spawn(process.execPath, [...nodeArgs, BIN, ...argv], {
     // Its directory is made here, so a test sees whether it is still there.
     env: {
       ...gitTestEnv(workspace.root),
@@ -150,8 +165,27 @@ describe("aburi-mcp", () => {
       const { code, stderr } = await start(["--cwd", cwd]).exited.finally(() => chmod(cwd, 0o700))
 
       expect(code).toBe(2)
-      expect(stderr).toContain(`--cwd ${cwd} cannot be read: EACCES`)
+      expect(stderr).toContain(`--cwd ${cwd} cannot be read (EACCES).`)
       expect(stderr).toContain("Usage: aburi-mcp")
     },
   )
+
+  // Windows grants listing by ACLs no mode bit shows, and no test can make an I/O error: both are
+  // failures `opendir` reports, injected into the process before it starts.
+  it.each([
+    ["EPERM", 2, true],
+    ["EIO", 1, false],
+  ])("reads %s from opendir on its --cwd as exit %i at startup", async (errno, exit, usage) => {
+    const cwd = join(workspace.root, "refused")
+    await mkdir(cwd)
+    const preload = join(workspace.root, "refuse-opendir.mjs")
+    await writeFile(preload, opendirRefusing(cwd, errno))
+
+    const { code, stderr } = await start(["--cwd", cwd], ["--import", pathToFileURL(preload).href])
+      .exited
+
+    expect(code).toBe(exit)
+    expect(stderr.startsWith(`--cwd ${cwd} cannot be read (${errno}).\n`)).toBe(true)
+    expect(stderr.includes("Usage: aburi-mcp")).toBe(usage)
+  })
 })
