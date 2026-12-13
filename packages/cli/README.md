@@ -44,10 +44,12 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   changes in `diff.md`, with a note saying how many it left out; `diff.json`, the glyph line
   and `--fail-on` still read every change. `--quiet` prints the glyph line alone. `--graph`
   writes the graph view of the head with each change marked on its Symbol.
-- **`aburi explain`** — three-arm dispatch: full Symbol id (`ts:src/foo.ts#Foo.bar`),
-  file path (all Symbols in the file, workspace-root-relative), or case-sensitive
-  substring on `Symbol.name`. Ambiguous substring hits exit 2 with the candidate
-  list. `--debug-resolution` rescans and appends the per-call resolution table.
+- **`aburi explain`** — four-arm dispatch: full Symbol id (`ts:src/foo.ts#Foo.bar`),
+  file path (all Symbols in the file, workspace-root-relative), glob over the whole
+  `Symbol.name` (`*Service.create*`: `*` any run, `?` one character; every match, exit 0),
+  or case-sensitive substring on `Symbol.name`. Ambiguous substring hits exit 2 with the
+  candidate list. `--max-bytes <n>` caps a file's or a glob's answer, keeping whole Symbols
+  under a note; `--debug-resolution` rescans and appends the per-call resolution table.
 - **`aburi vocab`** — `list | effects | extkinds | plugins | who-owns <value>`: load the
   configured plugins and `frameworkHints` without scanning, and list the core effect ids
   beside what each manifest declares, or name what owns one value in each vocabulary it is
