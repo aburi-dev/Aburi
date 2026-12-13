@@ -15,8 +15,7 @@ References:
 
 - File name: `aburi.json` or `aburi.jsonc`
 - Placement: workspace root (same level as `pnpm-workspace.yaml` / `package.json`, etc.).
-  A config in a subdirectory is also honoured — discovery walks up from `cwd` (§5.2 of
-  [CLI reference](../reference/cli.md)) — but every relative path *inside* it (`ignore`,
+  A config in a subdirectory is also honoured — discovery walks up from `cwd` ([CLI reference](../reference/cli.md#config-discovery)) — but every relative path *inside* it (`ignore`,
   `components[].roots`, relative plugin refs) still resolves against the workspace root,
   and the scan still covers the whole workspace. `aburi scan` warns when the two differ.
 - Format: JSONC (comments allowed) or JSON
@@ -68,9 +67,18 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
     }
   ],
 
-  // Output destination
+  // Output destination and form
   "output": {
-    "dir": ".aburi"
+    "dir": ".aburi",
+    "format": "both",
+    "compact": false,
+    "mermaid": true,
+    "emoji": true
+  },
+
+  // How aburi diff pairs renamed Symbols — §9.1
+  "diff": {
+    "nameSignatureThreshold": null    // automatic (default); a number from 0 to 1 in hundredths replaces it
   },
 
   // Execution mode
@@ -241,7 +249,7 @@ Opaque per-plugin configuration. No plugin that ships with Aburi reads options, 
 - Each plugin is responsible for validating its options and documenting their schema
 - A key that is not the manifest name of a plugin the scan loaded — a misspelling, or a plugin none of `languages` / `frameworks` / `effects` enables — is a warning, one per key in config order, naming the key and the plugins that did load. The exit code is the one the run would have had without the key. The loaded plugins are the manifest names the registry holds once the plugins are loaded, so the `hint-<name>` plugin of each `frameworkHints` entry (§8.3) counts as loaded (it is listed under `loaded:`; its key is the next bullet's case), and a plugin loaded by package id or path matches only under its manifest name
 - A key that names the `hint-<name>` plugin of a `frameworkHints` entry is a warning too, in the same config order: Aburi builds that plugin from the entry and it reads no options, so the line names the entry its rules belong in
-- `aburi diff` says each line of either kind once, without a side label, because both of its scans load the head's config and plugin set ([`cli-spec.md`](./cli-spec.md) §5.6)
+- `aburi diff` says each line of either kind once, without a side label, because by default both of its scans load the head's config and plugin set ([`cli-spec.md`](./cli-spec.md) §5.6). Under `--base-config`, when the two configs differ, each scan says its own config's lines under its side's label
 
 ## 6. `components`
 
@@ -419,7 +427,11 @@ A refused entry is a config error (exit 2) naming the entry, since the entry is 
 ```jsonc
 {
   "output": {
-    "dir": ".aburi"
+    "dir": ".aburi",
+    "format": "both",
+    "compact": false,
+    "mermaid": true,
+    "emoji": true
   }
 }
 ```
@@ -432,11 +444,65 @@ A refused entry is a config error (exit 2) naming the entry, since the entry is 
   not by whether the config spelled it out. An absolute value names one
   directory from wherever the command is run.
 
-Future addition candidates:
-- `format`: `"json"` / `"md"` / `"both"` (default `"both"`)
-- `compact`: `true` for single-line JSON
+- `format` (default `"both"`): what `aburi scan`, `aburi watch` and `aburi diff` write — `"json"`
+  the IR and `diff.json`, `"md"` `workspace.md`, the component pages and `diff.md`, `"both"` all
+  of them. It stands in for the format flags when the command line gives none of them: `--format`,
+  and the `--no-md` and `--no-json` of `aburi scan` and `aburi watch`, decide on their own whenever any of them is given,
+  so `"format": "json"` with `--no-json` writes the Markdown alone rather than nothing. A scan the
+  CLI runs for its own reading — each side of `aburi diff <base>..<head>`, the one `aburi explain`
+  runs when it finds no IR — writes the IR whatever this says, and so does each scan the MCP
+  server runs ([`mcp-server.md`](./mcp-server.md)), which writes both.
+- `compact` (default `false`): `true` writes the IR and `diff.json` on one line, without
+  indentation. The keys are in the same canonical order either way, so the two forms hold the same
+  document and differ only in whitespace. `--compact` and `--no-compact` win over it.
+- `mermaid` (default `true`): `false` leaves the Mermaid graph out of `workspace.md`'s Component
+  dependencies, which then holds the list of dependencies alone, without the `Fallback list:`
+  label that introduces it beside a graph ([`markdown-projection.md`](./markdown-projection.md)
+  §4.2). For a renderer that shows a Mermaid block as raw text. No other page draws a graph.
+- `emoji` (default `true`): `false` writes each section heading of `diff.md` in words alone
+  (`## API changes` for `## ⚠ API changes`), and every place the report stands a section's emoji
+  for the section names it instead: the Overview's first column, and the count of dropped changes
+  in Generated files ([`markdown-projection.md`](./markdown-projection.md) §6.1). The ⚠ of a
+  confidence badge and of a warning note, the ℹ of a note and the ⚡ of `⚡async` stay: they are
+  marks that say something, not a section's emoji.
 
-Currently only `dir` is supported.
+No flag stands for `mermaid` or `emoji`: they are a choice about where the Markdown is read,
+which is the project's, not the run's.
+
+## 9.1 `diff`
+
+```jsonc
+{
+  "diff": {
+    "nameSignatureThreshold": 0.75
+  }
+}
+```
+
+- `nameSignatureThreshold` (default `null`): the score a renamed or moved Symbol must reach in
+  stage 4 of the diff, the stage that pairs on name and signature
+  ([`diff-algorithm.md`](./diff-algorithm.md) §3.4.4). `null` keeps the automatic threshold,
+  which follows the head's member name: 1 for one token, 0.95 for two, 0.85 for more. A number
+  replaces it for every name
+- From `0` to `1`, in hundredths: `0.75` and `0.8` load, `0.755` is `config-invalid` naming
+  `/diff/nameSignatureThreshold`, what was written and the hundredths either side (`use 0.75 or
+  0.76`). The diff compares scores as exact fractions, and a value it
+  would have to round is refused rather than applied as something else. The schema cannot say
+  it: a `multipleOf: 0.01` is decided by dividing in binary floating point in Ajv and in
+  Python's `jsonschema`, which then reject `0.29`, so the loader checks it after the schema
+- Lower pairs more renames and risks pairing unrelated Symbols; higher does the opposite. At
+  `0.5` or below two members sharing no word can pair, and stage 4 compares every pair of
+  Symbols of a kind to find them; a threshold that leaves more than 1,000,000 candidate pairs is
+  refused, exit 2, rather than left to exhaust the heap
+- Stage 3's bar for logic that names nothing, and the rules that skip a one-word name or a
+  Symbol with no signature, do not move with it
+- `aburi diff` reads it from the config discovered from the working directory, or the one
+  `--config` names (the one ref mode's scans read), with refs or with `--base` / `--head` files
+  alike, and records it in `diff.json` as `matching.nameSignatureThreshold` and in `diff.md`
+  under the Summary
+
+No CLI flag mirrors it, for `minParsedFileRatio`'s reason (§10.1): how renames are paired is a
+property of the workspace, and a CI run reproduces it only if the config says it.
 
 ## 10. `strict`
 
@@ -645,6 +711,11 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C30 | `effects: ["@myorg/aburi-x"]` with the package in the `node_modules` of the workspace root, or of a directory above it, and not beside the CLI; `effects: ["effects-prisma"]` with a copy in each, with none in the workspace or only a directory with no `package.json`, with a workspace copy whose `exports` has no `.` entry, whose `exports` target or `main` (and no `index.js`) is not there, or whose module imports a package not installed; `effects: ["@myorg/aburi-missing"]` with neither; `effects: ["@aburi/schema/aburi.no-such-plugin.json"]`, a module the CLI's copy of the package does not have | The workspace's plugin loads; the workspace's copy; the CLI's; exit 3 with the reason, naming the workspace's copy; exit 3 naming the workspace root and the CLI's location; exit 3 with the import's own reason, naming neither |
 | C31 | `aburi diff main..HEAD` whose head config names a package only the head's `node_modules` holds | The base scan loads it from there |
 | C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
+| C33 | `diff: { "nameSignatureThreshold": 0.72 }`, `0`, `1` and `null` | Valid |
+| C34 | `diff: { "nameSignatureThreshold": 0.855 }`, `1E-3`, `0.995`; `1.01`, `-0.01`, `"0.8"`; `diff: { "lineFuzz": 3 }` | `config-invalid`; for the first three, naming `/diff/nameSignatureThreshold` and the value as written, and saying it must have at most two decimal places: `use 0.85 or 0.86`, `use 0 or 0.01`, `use 0.99 or 1` |
+| C35 | `output.format` `"json"`, `"md"` and `"both"` under `aburi scan` and `aburi diff` with no format flag; `"json"` with `scan --format both` and with `scan --no-json`; `"md"` with `scan --no-md` and with `diff --format both`; `"json"` under `aburi watch --diff`, then a source edited | The IR and `diff.json` alone; the Markdown alone; both; both; `workspace.md` and the pages alone; the IR alone; `diff.json` and `diff.md`; the IR and `diff.json` alone, and no `→` line for the diff |
+| C36 | `output.compact: true` with no flag, and with `--no-compact`; `output.compact: false` with `--compact` | The IR and `diff.json` on one line; indented by two spaces; on one line |
+| C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
 
 ## 14.1 Config Schema Compatibility Policy
 

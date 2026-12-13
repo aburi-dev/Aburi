@@ -20,6 +20,14 @@ export {
 } from "./commands/diff"
 export type { DiffProgress, DiffSide } from "./commands/diff-revisions"
 export {
+  type DoctorCheck,
+  type DoctorOptions,
+  type DoctorOutcome,
+  type DoctorResult,
+  type DoctorStatus,
+  runDoctor,
+} from "./commands/doctor"
+export {
   type CoverageDoubt,
   type ExplainOptions,
   type ExplainOutcome,
@@ -53,6 +61,14 @@ export {
   type Vocabulary,
   type VocabularyKind,
 } from "./commands/vocab"
+export {
+  DEFAULT_WATCH_DELAY_MS,
+  runWatch,
+  type WatchedDiff,
+  type WatchedScan,
+  type WatchOptions,
+  type WatchProgress,
+} from "./commands/watch"
 export {
   classifyConfigError,
   loadPinnedConfig,
@@ -98,3 +114,4 @@ export {
   VOCAB_DISCOVERED_FILENAME,
 } from "./vocab-discovered"
 export type { WarnFn } from "./warn"
+export { type DirectoryFault, directoryFault } from "./working-directory"

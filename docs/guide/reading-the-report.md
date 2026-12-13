@@ -46,7 +46,9 @@ while `test/money.test.ts` keeps its own copy counts as a plain removal.
 Sections appear in a fixed order, most important first. Aburi drops the empty
 ones and folds Type changes, Moved, Dropped changes, Rename-only changes, Syntax-only changes and Test files behind a `<details>`,
 and the symbol-to-symbol calls inside Dependency changes too.
-Generated files, last, is a single line.
+Generated files, last, is a single line. With `output.emoji: false` in the
+[config](./configuration.md#shape-the-output) the headings read in words alone,
+`## API changes` and so on.
 
 | Section | What it tells you | Your next move |
 |---|---|---|

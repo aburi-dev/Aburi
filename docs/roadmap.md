@@ -28,11 +28,11 @@ controller that reaches `prisma.invoice.create` through a service carries the
 **Diff.** All seven statuses (`added`, `removed`, `moved`, `changed`,
 `moved+changed`, `dropped-toggled`, and `unknown` for a file one revision could
 not read), a `--fail-on` gate, a `--filter` that narrows the report to chosen
-statuses, and Slice View, which
+statuses, a configurable threshold for pairing renamed symbols, and Slice View, which
 clusters changed symbols along the call graph so a feature cutting through
 controller, service, and repository reads as one section.
 
-**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, and per-symbol explain views. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each.
+**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, and per-symbol explain views. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each. `aburi watch` keeps all of it current while you edit, rescanning on each change and, unless the cache is off, taking the files that did not change from the extraction cache.
 
 **Terminal.** Coloured warnings and errors and a progress line on an interactive terminal,
 honouring `NO_COLOR`, `FORCE_COLOR` and CI, with stdout left plain for pipes.
