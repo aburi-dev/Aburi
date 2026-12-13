@@ -30,31 +30,51 @@ export function exportNames(symbol: ExportEvidence): string[] {
 }
 
 /**
- * The names each top-level binding of a module is exported under: by the `export` keyword on its
- * declaration, or by an export clause with no source (`export { local as name }`). A binding a
- * destructuring declares is left out.
+ * The names each top-level binding of a module is exported under at run time: by the `export`
+ * keyword on its declaration (`default` for `export default`), by `export default` of a name, or
+ * by an export clause with no source (`export { local as name }`). A binding a destructuring
+ * declares is left out, as is what a type-only export names.
  */
 export function moduleExportNames(program: SyntaxNode): ReadonlyMap<string, readonly string[]> {
   const exported = new Map<string, string[]>()
   const add = (local: string, name: string): void => {
-    exported.set(local, [...(exported.get(local) ?? []), name])
+    const names = exported.get(local) ?? []
+    // An overloaded function declares its name once for each signature.
+    if (!names.includes(name)) exported.set(local, [...names, name])
   }
   for (const statement of writtenChildren(program)) {
     if (statement.type !== "export_statement" || statement.childForFieldName("source") !== null) {
       continue
     }
+    if (hasToken(statement, "type")) continue
+    const isDefault = hasToken(statement, "default")
     const declaration = statement.childForFieldName("declaration")
-    for (const local of declaration === null ? [] : declaredNames(declaration)) add(local, local)
+    if (declaration !== null && !TYPE_DECLARATIONS.has(declaration.type)) {
+      for (const local of declaredNames(declaration)) {
+        add(local, isDefault ? DEFAULT_EXPORT_NAME : local)
+      }
+    }
+    const value = isDefault ? statement.childForFieldName("value") : null
+    if (value?.type === "identifier") add(value.text, DEFAULT_EXPORT_NAME)
     const clause = writtenChildren(statement).find((child) => child.type === "export_clause")
     for (const specifier of writtenChildren(clause ?? null)) {
       const local = specifier.childForFieldName("name")
-      if (local === null) continue
+      if (local === null || hasToken(specifier, "type")) continue
       const alias = specifier.childForFieldName("alias")
       const name = alias === null ? local.text : exportedName(alias)
       if (name !== null) add(local.text, name)
     }
   }
   return exported
+}
+
+const TYPE_DECLARATIONS: ReadonlySet<string> = new Set([
+  "interface_declaration",
+  "type_alias_declaration",
+])
+
+function hasToken(node: SyntaxNode, token: string): boolean {
+  return node.children.some((child) => child?.type === token)
 }
 
 function declaredNames(declaration: SyntaxNode): string[] {

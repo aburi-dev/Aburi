@@ -198,6 +198,26 @@ export function parentNode(node: SyntaxNode): SyntaxNode | null {
   return "parent" in node ? asSyntaxNode(node.parent) : null
 }
 
+/** The value a top-level `const`, `let` or `var` named `name` is declared with, exported or not. */
+export function topLevelValue(program: SyntaxNode, name: string): SyntaxNode | null {
+  for (const statement of writtenChildren(program)) {
+    const declaration =
+      statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
+    if (
+      declaration?.type !== "lexical_declaration" &&
+      declaration?.type !== "variable_declaration"
+    ) {
+      continue
+    }
+    for (const declarator of writtenChildren(declaration)) {
+      if (declarator.type !== "variable_declarator") continue
+      if (declarator.childForFieldName("name")?.text !== name) continue
+      return declarator.childForFieldName("value")
+    }
+  }
+  return null
+}
+
 /** The root of the tree `node` is written in: the module, for a node of a parsed file. */
 export function moduleRoot(node: SyntaxNode): SyntaxNode {
   let cursor = node

@@ -71,6 +71,23 @@ describe("aburi init — the plugins it writes", () => {
     },
   )
 
+  it.each<[string, Record<string, string>, string[], string[]]>([
+    [
+      "a SvelteKit app, whose svelte the SvelteKit plugin reads",
+      { "@sveltejs/kit": "^2.40.0", svelte: "^5.0.0" },
+      ["sveltekit", "svelte"],
+      [],
+    ],
+    ["a Svelte app without SvelteKit", { svelte: "^5.0.0" }, ["svelte"], ["svelte"]],
+  ])(
+    "warns of no plugin for a framework only where nothing reads it: %s",
+    async (_case, dependencies, frameworks, unmapped) => {
+      const { report } = await initWithDependencies(dependencies)
+      expect(report.detectedFrameworks).toEqual([...frameworks].sort())
+      expect(report.unmappedFrameworks).toEqual(unmapped)
+    },
+  )
+
   it.each([
     ["@prisma/client", "effects-prisma"],
     ["drizzle-orm", "effects-drizzle"],

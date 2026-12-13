@@ -282,12 +282,6 @@ describe("the walk up to the entry points", () => {
       at("listPosts", { kind: "const", extKind: "framework:trpc:procedure" }),
       true,
     ],
-    ["a SvelteKit endpoint", at("GET", { extKind: "framework:sveltekit:endpoint" }), true],
-    [
-      "a SvelteKit form action",
-      at("actions.default", { kind: "method", extKind: "framework:sveltekit:action" }),
-      true,
-    ],
     [
       "a @Cron job",
       at("Jobs.nightly", {
@@ -333,6 +327,30 @@ describe("the walk up to the entry points", () => {
       dependencies: [callDependency(symbol, target)],
     })
     expect(impactOf(md, symbol).includes("**Entry points**: itself")).toBe(itself)
+  })
+
+  it.each([
+    "endpoint",
+    "page-load",
+    "layout-load",
+    "page-server-load",
+    "layout-server-load",
+    "actions",
+    "action",
+    "entries",
+    "handle",
+    "handle-fetch",
+    "handle-error",
+    "init",
+    "reroute",
+    "transport",
+  ])("takes a SvelteKit %s as its own entry point", (role) => {
+    const symbol = at("sveltekitExport", { extKind: `framework:sveltekit:${role}` })
+    const md = project([changed(symbol, { logicChanged: true })], {
+      symbols: [symbol, target],
+      dependencies: [callDependency(symbol, target)],
+    })
+    expect(impactOf(md, symbol)).toContain("**Entry points**: itself")
   })
 })
 

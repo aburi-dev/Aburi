@@ -1,3 +1,4 @@
+import { projectRoot } from "@aburi/core"
 import type { FrameworkClassifyContext } from "@aburi/types"
 
 /** A module of the routes directory, by its file name. */
@@ -31,7 +32,7 @@ const HOOKS_MODULES: ReadonlyMap<string, HooksModule> = new Map([
 export function projectDirectory(
   ctx: Pick<FrameworkClassifyContext, "component" | "nearestPackage">,
 ): string {
-  return ctx.nearestPackage?.root ?? ctx.component?.root ?? "."
+  return projectRoot(ctx.component, ctx.nearestPackage, ["src"])
 }
 
 /**

@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
+import { component, frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { svelteKitFrameworkPlugin } from "../src/index"
@@ -138,7 +138,7 @@ describe("scan — the modules of a SvelteKit app", () => {
         "action:rename",
         "action:publish",
         "action:move-to",
-        "action:...shared",
+        "action:ping",
         path,
       ]),
     )
@@ -149,6 +149,7 @@ describe("scan — the modules of a SvelteKit app", () => {
     ])
     expect(at("actions.default")).toEqual(role("action", ["action:default", path]))
     expect(at("actions.rename")).toEqual(role("action", ["action:rename", path]))
+    expect(at("shared.ping")).toEqual(role("action", ["action:ping", path]))
     expect(at("publish")?.extKind).toBeNull()
     expect(at("archive.run")?.extKind).toBeNull()
   })
@@ -257,6 +258,103 @@ describe("scan — the modules of a SvelteKit app", () => {
     )
   })
 
+  it("reads actions a binding of the module holds, and the objects of the module they spread", async () => {
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      "src/routes/+page.server.ts": [
+        "async function publish() { return null }",
+        "const shared = { ping: async () => null }",
+        "const acts = { save: async () => null, publish, ...shared, ...imported }",
+        "export const actions = acts",
+      ].join("\n"),
+    })
+    const at = (name: string) => read("src/routes/+page.server.ts", name)
+
+    expect(at("actions")?.derivedBy).toEqual([
+      `${PREFIX}actions`,
+      `${PREFIX}action:save`,
+      `${PREFIX}action:publish`,
+      `${PREFIX}action:ping`,
+      `${PREFIX}action:...imported`,
+      "route-path:/",
+    ])
+    expect(read.calls("src/routes/+page.server.ts", "actions")).toEqual([
+      "publish@3",
+      "shared@3",
+      "imported@3",
+      "acts@4",
+    ])
+    expect(at("acts.save")).toEqual(role("action", ["action:save", "route-path:/"]))
+    expect(at("shared.ping")).toEqual(role("action", ["action:ping", "route-path:/"]))
+  })
+
+  it.each<[string, string, string, string, string[]]>([
+    [
+      "an endpoint",
+      "src/routes/orders/+server.ts",
+      "async function wipe() { return new Response() }\nexport const DELETE = wipe",
+      "DELETE",
+      ["wipe@2"],
+    ],
+    [
+      "a handle another module declares",
+      "src/hooks.server.ts",
+      'import { authenticate } from "./lib/auth"\nexport const handle = authenticate',
+      "handle",
+      ["authenticate@2"],
+    ],
+    [
+      "a load a member path names",
+      "src/routes/+page.server.ts",
+      'import * as data from "./data"\nexport const load = data.loadPage',
+      "load",
+      ["data.loadPage@2"],
+    ],
+  ])(
+    "calls the function %s is initialised with by name",
+    async (_case, file, source, name, calls) => {
+      const read = await scanned({ "package.json": SVELTEKIT_APP, [file]: source })
+      expect(read.calls(file, name)).toEqual(calls)
+    },
+  )
+
+  it("names the handles of a sequence() nested in one, and of a spread", async () => {
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      "src/hooks.server.ts": [
+        'import { sequence } from "@sveltejs/kit/hooks"',
+        "export const handle = sequence(sequence(first, second), ...rest)",
+      ].join("\n"),
+    })
+    expect(read("src/hooks.server.ts", "handle")?.middleware).toEqual([
+      "first",
+      "second",
+      "...rest",
+    ])
+    expect(read.calls("src/hooks.server.ts", "handle")).toEqual([
+      "sequence@2",
+      "sequence@2",
+      "first@2",
+      "second@2",
+      "rest@2",
+    ])
+  })
+
+  it("writes a ; in a route path or an action name as a URL writes it", async () => {
+    const read = await scanned({
+      "package.json": SVELTEKIT_APP,
+      "src/routes/a[x+3b]b/+page.server.ts": [
+        "async function publish() { return null }",
+        'export const actions = { "c;d": publish }',
+      ].join("\n"),
+    })
+    expect(read("src/routes/a[x+3b]b/+page.server.ts", "actions")?.derivedBy).toEqual([
+      `${PREFIX}actions`,
+      `${PREFIX}action:c%3Bd`,
+      "route-path:/a%3Bb",
+    ])
+  })
+
   it.each<[string, string, string]>([
     [
       "an actions object outside +page.server",
@@ -295,6 +393,48 @@ describe("scan — the modules of a SvelteKit app", () => {
     expect(read("apps/web/src/routes/shop/+page.server.ts", "load")).toEqual(
       role("page-server-load", ["page-server-load", "route-path:/shop"]),
     )
+  })
+
+  it.each<[string, Record<string, string>, string, boolean]>([
+    [
+      "an app whose only package.json is above its Component's root",
+      { "package.json": SVELTEKIT_APP },
+      "apps/web",
+      true,
+    ],
+    [
+      "an app with a package.json of its own",
+      {
+        "package.json": JSON.stringify({ name: "workspace" }),
+        "apps/web/package.json": SVELTEKIT_APP,
+      },
+      "apps",
+      true,
+    ],
+    [
+      "an app under a Component rooted inside its src directory",
+      { "apps/web/package.json": SVELTEKIT_APP },
+      "apps/web/src/routes",
+      true,
+    ],
+    [
+      "a directory named src above the Component's src directory",
+      { "package.json": SVELTEKIT_APP },
+      "apps/web/src/routes",
+      false,
+    ],
+  ])("routes %s", async (_case, files, root, routed) => {
+    for (const [path, content] of Object.entries(files)) await workspace.writeSource(path, content)
+    await workspace.writeSource(
+      "apps/web/src/routes/orders/+server.ts",
+      "export async function GET() { return new Response() }",
+    )
+    const components = [
+      component({ id: "web", name: "web", roots: [root], frameworks: ["sveltekit"] }),
+    ]
+    const { ir } = await scanWith(workspace.root, LINEUP, {}, { components })
+    const get = ir.symbols.find((symbol) => symbol.name === "GET")
+    expect(get?.extKind ?? null).toBe(routed ? `${PREFIX}endpoint` : null)
   })
 
   it("leaves a package that records another framework to its plugins", async () => {

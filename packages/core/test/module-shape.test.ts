@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { moduleExportNames } from "../src/export-names"
 import { propertyKeyName } from "../src/property-key"
-import { moduleRoot, parentNode, type SyntaxNode } from "../src/syntax-node"
+import { moduleRoot, parentNode, type SyntaxNode, topLevelValue } from "../src/syntax-node"
 
 type Fields = Record<string, SyntaxNode>
 
@@ -74,6 +74,54 @@ describe("moduleExportNames — what each top-level binding is exported as", () 
       ]),
     )
   })
+
+  const token = (type: string) => node(type, type)
+  const declared = (type: string, name: string) => node(type, "", [], { name: identifier(name) })
+
+  it.each<[string, SyntaxNode[], [string, string[]][]]>([
+    [
+      "a declaration export default writes, under default",
+      [
+        exported({ declaration: declared("function_declaration", "load") }, [
+          token("export"),
+          token("default"),
+        ]),
+      ],
+      [["load", ["default"]]],
+    ],
+    [
+      "a name export default writes, under default",
+      [constant(identifier("page")), exported({ value: identifier("page") }, [token("default")])],
+      [["page", ["default"]]],
+    ],
+    [
+      "an overloaded function once",
+      [
+        exported({ declaration: declared("function_signature", "GET") }),
+        exported({ declaration: declared("function_declaration", "GET") }),
+      ],
+      [["GET", ["GET"]]],
+    ],
+    [
+      "no type-only export",
+      [
+        exported({}, [token("type"), node("export_clause", "", [specifier("Shape")])]),
+        exported({}, [
+          node("export_clause", "", [
+            node("export_specifier", "", [token("type"), identifier("Row")], {
+              name: identifier("Row"),
+            }),
+            specifier("load"),
+          ]),
+        ]),
+        exported({ declaration: declared("interface_declaration", "Props") }),
+        exported({ declaration: declared("type_alias_declaration", "Data") }),
+      ],
+      [["load", ["load"]]],
+    ],
+  ])("reads %s", (_case, statements, names) => {
+    expect(moduleExportNames(node("program", "", statements))).toEqual(new Map(names))
+  })
 })
 
 describe("propertyKeyName — the property an object key makes", () => {
@@ -101,5 +149,26 @@ describe("parentNode and moduleRoot", () => {
     expect(parentNode(root)).toBeNull()
     expect(moduleRoot(leaf)).toBe(root)
     expect(moduleRoot(identifier("alone")).text).toBe("alone")
+  })
+})
+
+describe("topLevelValue — what a top-level binding is declared with", () => {
+  const declarator = (name: string, value: SyntaxNode) =>
+    node("variable_declarator", "", [identifier(name), value], { name: identifier(name), value })
+  const program = node("program", "", [
+    node("lexical_declaration", "", [declarator("guards", node("array", "[a]"))]),
+    exported({
+      declaration: node("variable_declaration", "", [declarator("handle", identifier("guards"))]),
+    }),
+    node("function_declaration", "", [], { name: identifier("load") }),
+  ])
+
+  it.each<[string, string | null]>([
+    ["guards", "[a]"],
+    ["handle", "guards"],
+    ["load", null],
+    ["missing", null],
+  ])("reads %s", (name, text) => {
+    expect(topLevelValue(program, name)?.text ?? null).toBe(text)
   })
 })

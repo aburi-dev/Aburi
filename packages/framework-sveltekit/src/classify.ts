@@ -1,4 +1,4 @@
-import { exportNames } from "@aburi/core"
+import { asSyntaxNode, declaratorValue, exportNames, referenceCalls } from "@aburi/core"
 import type {
   FrameworkCall,
   FrameworkClassifyContext,
@@ -34,7 +34,10 @@ export function classifySvelteKitSymbol(
   const { role } = first
   const extra = role === "actions" ? readActionsObject(symbol) : null
   const sequence = role === "handle" ? sequencedHandles(symbol, ctx) : null
-  const calls: readonly FrameworkCall[] = extra?.calls ?? sequence?.calls ?? []
+  const calls: readonly FrameworkCall[] = [
+    ...(extra?.calls ?? sequence?.calls ?? []),
+    ...(VALUE_ROLES.has(role) ? [] : handedFunction(symbol)),
+  ]
   return {
     extKind: `${SVELTEKIT_DERIVED_BY_PREFIX}:${role}` satisfies SvelteKitExtKind,
     derivedBy: [
@@ -42,7 +45,9 @@ export function classifySvelteKitSymbol(
         role,
         exported.filter((entry) => entry.role === role).map(({ name }) => name),
       ),
-      ...(extra?.names ?? []).map((name) => `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${name}`),
+      ...(extra?.names ?? []).map(
+        (name) => `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${escapedEntry(name)}`,
+      ),
       ...pathEntries(file),
     ].join(";"),
     ...(sequence !== null && sequence.names.length > 0 ? { middleware: sequence.names } : {}),
@@ -60,7 +65,10 @@ function classifyAction(
   if (action === null) return null
   return {
     extKind: `${SVELTEKIT_DERIVED_BY_PREFIX}:action` satisfies SvelteKitExtKind,
-    derivedBy: [`${SVELTEKIT_DERIVED_BY_PREFIX}:action:${action}`, ...pathEntries(file)].join(";"),
+    derivedBy: [
+      `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${escapedEntry(action)}`,
+      ...pathEntries(file),
+    ].join(";"),
   }
 }
 
@@ -82,5 +90,20 @@ function roleEntries(role: SvelteKitRole, names: readonly string[]): string[] {
 }
 
 function pathEntries(file: SvelteKitFile): string[] {
-  return file.kind === "route" ? [`route-path:${file.path}`] : []
+  return file.kind === "route" ? [`route-path:${escapedEntry(file.path)}`] : []
+}
+
+/** `derivedBy` separates its entries with `;`, so one in a path or an action name is written as a URL writes it. */
+function escapedEntry(text: string): string {
+  return text.replaceAll(";", "%3B")
+}
+
+/**
+ * The function an export SvelteKit calls is initialised with by name (`export const DELETE = wipe`),
+ * which SvelteKit then calls; a function or a call written in place adds none.
+ */
+function handedFunction(symbol: SymbolCandidate<OpaqueAstNode>): FrameworkCall[] {
+  const statement = asSyntaxNode(symbol.fullNode)
+  const value = statement === null ? null : declaratorValue(statement, symbol.name)
+  return value === null ? [] : referenceCalls([value])
 }

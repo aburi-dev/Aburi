@@ -13,4 +13,4 @@ export {
   type SvelteKitExtKind,
 } from "./manifest"
 export { SvelteKitFrameworkPlugin, svelteKitFrameworkPlugin } from "./plugin"
-export { ENDPOINT_EXPORTS, type SvelteKitRole } from "./roles"
+export type { SvelteKitRole } from "./roles"

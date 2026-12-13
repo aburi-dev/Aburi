@@ -4,6 +4,7 @@ import {
   declaratorValue,
   middlewareNames,
   referenceCalls,
+  type SyntaxNode,
   splitAliasedImportName,
   unwrapValue,
   writtenChildren,
@@ -34,10 +35,35 @@ export function sequencedHandles(
   const value = statement === null ? null : declaratorValue(statement, symbol.name)
   const call = value === null ? null : unwrapValue(value)
   if (call?.type !== "call_expression") return NONE
+  const names = sequenceNames(ctx)
+  return isSequence(call, names) ? composed(call, names) : NONE
+}
+
+function isSequence(call: SyntaxNode, names: ReadonlySet<string>): boolean {
   const callee = calleeName(call)
-  if (callee === null || !sequenceNames(ctx).has(callee.name)) return NONE
-  const handles = writtenChildren(call.childForFieldName("arguments"))
-  return { names: middlewareNames(handles), calls: referenceCalls(handles) }
+  return callee !== null && names.has(callee.name)
+}
+
+/** The handles a `sequence(...)` call runs, in order: a nested `sequence(...)` runs its own in its place. */
+function composed(call: SyntaxNode, names: ReadonlySet<string>): Sequence {
+  const handles: string[] = []
+  const calls: FrameworkCall[] = []
+  for (const argument of writtenChildren(call.childForFieldName("arguments"))) {
+    const written = unwrapValue(argument)
+    if (written.type === "call_expression" && isSequence(written, names)) {
+      const nested = composed(written, names)
+      handles.push(...nested.names)
+      calls.push(...nested.calls)
+      continue
+    }
+    handles.push(...middlewareNames([argument]))
+    calls.push(
+      ...referenceCalls(
+        argument.type === "spread_element" ? writtenChildren(argument) : [argument],
+      ),
+    )
+  }
+  return { names: handles, calls }
 }
 
 /** How the module spells `sequence`: each name it binds it to, and `<namespace>.sequence`. */

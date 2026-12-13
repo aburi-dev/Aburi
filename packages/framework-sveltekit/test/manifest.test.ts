@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ENDPOINT_EXPORTS, frameworkSvelteKitManifest } from "../src/index"
+import { frameworkSvelteKitManifest } from "../src/index"
 
 describe("frameworkSvelteKitManifest", () => {
   it("declares the sveltekit framework, owning the framework:sveltekit prefixes and no effects", () => {
@@ -12,7 +12,7 @@ describe("frameworkSvelteKitManifest", () => {
         extKindPrefixes: ["framework:sveltekit"],
         derivedByPrefixes: ["framework:sveltekit"],
         frameworks: ["sveltekit"],
-        exitCalls: [{ module: "@sveltejs/kit", exports: ["error", "redirect"] }],
+        exitCalls: [{ module: "@sveltejs/kit", exports: ["error", "redirect", "invalid"] }],
       },
     })
   })
@@ -39,19 +39,5 @@ describe("frameworkSvelteKitManifest", () => {
       "framework:sveltekit:reroute": "function",
       "framework:sveltekit:transport": "const",
     })
-  })
-
-  it("lists the exports a +server module answers requests with", () => {
-    expect([...ENDPOINT_EXPORTS]).toEqual([
-      "GET",
-      "POST",
-      "PUT",
-      "PATCH",
-      "DELETE",
-      "OPTIONS",
-      "HEAD",
-      "QUERY",
-      "fallback",
-    ])
   })
 })

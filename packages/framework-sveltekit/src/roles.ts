@@ -1,21 +1,24 @@
 import type { HooksModule, RouteModule } from "./files"
 
-export type SvelteKitRole =
-  | "endpoint"
-  | "page-load"
-  | "layout-load"
-  | "page-server-load"
-  | "layout-server-load"
-  | "actions"
-  | "action"
-  | "entries"
-  | "page-option"
-  | "handle"
-  | "handle-fetch"
-  | "handle-error"
-  | "init"
-  | "reroute"
-  | "transport"
+export const SVELTEKIT_ROLES = [
+  "endpoint",
+  "page-load",
+  "layout-load",
+  "page-server-load",
+  "layout-server-load",
+  "actions",
+  "action",
+  "entries",
+  "page-option",
+  "handle",
+  "handle-fetch",
+  "handle-error",
+  "init",
+  "reroute",
+  "transport",
+] as const
+
+export type SvelteKitRole = (typeof SVELTEKIT_ROLES)[number]
 
 /** The request methods a `+server` module answers by export name; `fallback` answers the rest. */
 export const ENDPOINT_EXPORTS: ReadonlySet<string> = new Set([

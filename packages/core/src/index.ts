@@ -27,6 +27,7 @@ export {
   DETECTED_FRAMEWORKS,
   frameworksSignalledBy,
   type IgnoredPublicApiReason,
+  IMPLIED_FRAMEWORKS,
   NPM_MANIFEST,
   readWorkspacePackages,
   type WorkspacePackage,
@@ -122,6 +123,7 @@ export {
 } from "./lsp"
 export { middlewareNames } from "./middleware-names"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
+export { projectRoot } from "./project-root"
 export {
   type PropagateInput,
   type PropagateResult,
@@ -244,6 +246,7 @@ export {
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
+  topLevelValue,
   unwrapValue,
   walkReceiverChain,
   writtenChildren,

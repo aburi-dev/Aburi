@@ -13,7 +13,7 @@ const LOAD = "ts:src/routes/admin/+page.server.ts#load"
 
 const page = (...checks: string[]) =>
   [
-    'import { error, redirect } from "@sveltejs/kit"',
+    'import { error, invalid, redirect } from "@sveltejs/kit"',
     "export async function load({ locals, params }) {",
     ...checks,
     "  return { report: await loadReport(params.id) }",
@@ -24,6 +24,7 @@ const page = (...checks: string[]) =>
 const CHECKS = [
   '  if (!locals.user) redirect(303, "/login")',
   '  if (!locals.user.isAdmin) error(403, "Forbidden")',
+  '  if (params.id.length > 8) invalid("id too long")',
 ]
 
 describe("a call that ends a SvelteKit request", () => {
@@ -32,7 +33,11 @@ describe("a call that ends a SvelteKit request", () => {
     const scanned = await scanWith(workspace.root, lineup)
 
     const guards = symbolById(scanned, LOAD).rules.filter((rule) => rule.type === "guard")
-    expect(guards.map((rule) => rule.condition)).toEqual(["!locals.user", "!locals.user.isAdmin"])
+    expect(guards.map((rule) => rule.condition)).toEqual([
+      "!locals.user",
+      "!locals.user.isAdmin",
+      "params.id.length > 8",
+    ])
   })
 
   it("reports removing the checks as a logic change of the load", async () => {
