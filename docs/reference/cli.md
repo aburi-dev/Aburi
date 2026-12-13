@@ -263,6 +263,10 @@ the base loaded leaves its effects on the base side alone, so every Symbol that
 carried one reads as changed. Rescan both with one plugin set, or diff the refs,
 whose two scans load your working tree's plugins.
 
+Both modes read your config, file mode included: for `output.dir`, and for
+`diff.nameSignatureThreshold`, the score a renamed symbol must reach to be paired
+by its name and signature (see [Configuration](../guide/configuration.md#tune-rename-pairing)).
+
 | Flag | Effect |
 |---|---|
 | `<base>..<head>` | Ref-spec dispatch. A ref git cannot resolve exits `2`, and the message says whether that is because the directory is not a repository, the repository has no commits, or the name is unknown. |

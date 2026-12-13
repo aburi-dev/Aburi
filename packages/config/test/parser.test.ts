@@ -38,6 +38,10 @@ describe("parseConfig", () => {
       "the $schema of the host the schema was served from before aburi.dev",
       { $schema: "https://aburi.kage1020.com/schema/aburi.config.v1.json" },
     ],
+    ["a name-signature threshold in hundredths", { diff: { nameSignatureThreshold: 0.72 } }],
+    ["the lowest name-signature threshold", { diff: { nameSignatureThreshold: 0 } }],
+    ["the highest name-signature threshold", { diff: { nameSignatureThreshold: 1 } }],
+    ["the automatic name-signature threshold", { diff: { nameSignatureThreshold: null } }],
     [
       "every output field",
       { output: { dir: "out", format: "md", compact: true, mermaid: false, emoji: false } },
@@ -119,6 +123,10 @@ describe("parseConfig", () => {
       "classifyTimeoutMs above the schema maximum",
       { $schema: CONFIG_SCHEMA_URL, classifyTimeoutMs: 10_000 },
     ],
+    ["a name-signature threshold above 1", { diff: { nameSignatureThreshold: 1.01 } }],
+    ["a name-signature threshold below 0", { diff: { nameSignatureThreshold: -0.01 } }],
+    ["a name-signature threshold written as a string", { diff: { nameSignatureThreshold: "0.8" } }],
+    ["a diff key the schema does not name", { diff: { lineFuzz: 3 } }],
     ["an output.format no command writes", { output: { format: "yaml" } }],
     ["an output.compact that is not a boolean", { output: { compact: "yes" } }],
     ["an output.mermaid that is not a boolean", { output: { mermaid: 0 } }],
@@ -128,6 +136,23 @@ describe("parseConfig", () => {
       expect.objectContaining({ code: "config-invalid" }),
     )
   })
+
+  it.each([
+    ["0.855", "0.85 or 0.86"],
+    ["1E-3", "0 or 0.01"],
+    ["0.995", "0.99 or 1"],
+  ])(
+    "throws config-invalid on a name-signature threshold written %s, naming the key, what was written and the hundredths either side",
+    async (written, nearest) => {
+      const caught = await errorFrom(ConfigError, () =>
+        parseConfig(`{ "diff": { "nameSignatureThreshold": ${written} } }`, "inline"),
+      )
+      expect(caught.code).toBe("config-invalid")
+      expect(caught.message).toBe(
+        `Config at inline: /diff/nameSignatureThreshold must have at most two decimal places (got ${written}); use ${nearest}.`,
+      )
+    },
+  )
 
   it.each([
     [

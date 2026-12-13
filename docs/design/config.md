@@ -77,6 +77,11 @@ Why JSONC is allowed: this is a human-authored config, so comments on each secti
     "emoji": true
   },
 
+  // How aburi diff pairs renamed Symbols — §9.1
+  "diff": {
+    "nameSignatureThreshold": null    // automatic (default); a number from 0 to 1 in hundredths replaces it
+  },
+
   // Execution mode
   "strict": true,
 
@@ -465,6 +470,41 @@ A refused entry is a config error (exit 2) naming the entry, since the entry is 
 No flag stands for `mermaid` or `emoji`: they are a choice about where the Markdown is read,
 which is the project's, not the run's.
 
+## 9.1 `diff`
+
+```jsonc
+{
+  "diff": {
+    "nameSignatureThreshold": 0.75
+  }
+}
+```
+
+- `nameSignatureThreshold` (default `null`): the score a renamed or moved Symbol must reach in
+  stage 4 of the diff, the stage that pairs on name and signature
+  ([`diff-algorithm.md`](./diff-algorithm.md) §3.4.4). `null` keeps the automatic threshold,
+  which follows the head's member name: 1 for one token, 0.95 for two, 0.85 for more. A number
+  replaces it for every name
+- From `0` to `1`, in hundredths: `0.75` and `0.8` load, `0.755` is `config-invalid` naming
+  `/diff/nameSignatureThreshold`, what was written and the hundredths either side (`use 0.75 or
+  0.76`). The diff compares scores as exact fractions, and a value it
+  would have to round is refused rather than applied as something else. The schema cannot say
+  it: a `multipleOf: 0.01` is decided by dividing in binary floating point in Ajv and in
+  Python's `jsonschema`, which then reject `0.29`, so the loader checks it after the schema
+- Lower pairs more renames and risks pairing unrelated Symbols; higher does the opposite. At
+  `0.5` or below two members sharing no word can pair, and stage 4 compares every pair of
+  Symbols of a kind to find them; a threshold that leaves more than 1,000,000 candidate pairs is
+  refused, exit 2, rather than left to exhaust the heap
+- Stage 3's bar for logic that names nothing, and the rules that skip a one-word name or a
+  Symbol with no signature, do not move with it
+- `aburi diff` reads it from the config discovered from the working directory, or the one
+  `--config` names (the one ref mode's scans read), with refs or with `--base` / `--head` files
+  alike, and records it in `diff.json` as `matching.nameSignatureThreshold` and in `diff.md`
+  under the Summary
+
+No CLI flag mirrors it, for `minParsedFileRatio`'s reason (§10.1): how renames are paired is a
+property of the workspace, and a CI run reproduces it only if the config says it.
+
 ## 10. `strict`
 
 ```jsonc
@@ -671,6 +711,8 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C30 | `effects: ["@myorg/aburi-x"]` with the package in the `node_modules` of the workspace root, or of a directory above it, and not beside the CLI; `effects: ["effects-prisma"]` with a copy in each, with none in the workspace or only a directory with no `package.json`, with a workspace copy whose `exports` has no `.` entry, whose `exports` target or `main` (and no `index.js`) is not there, or whose module imports a package not installed; `effects: ["@myorg/aburi-missing"]` with neither; `effects: ["@aburi/schema/aburi.no-such-plugin.json"]`, a module the CLI's copy of the package does not have | The workspace's plugin loads; the workspace's copy; the CLI's; exit 3 with the reason, naming the workspace's copy; exit 3 naming the workspace root and the CLI's location; exit 3 with the import's own reason, naming neither |
 | C31 | `aburi diff main..HEAD` whose head config names a package only the head's `node_modules` holds | The base scan loads it from there |
 | C32 | `effects: ["@myorg/aburi-x"]`, its `exports` `{ "development": …, "module-sync": …, "default": … }`, with no conditions given to Node; with `--conditions development` on Node's command line, `--conditions=development`, `-C development` or `--conditions "development"` in `NODE_OPTIONS` | The `module-sync` entry loads; the `development` entry in each of the others |
+| C33 | `diff: { "nameSignatureThreshold": 0.72 }`, `0`, `1` and `null` | Valid |
+| C34 | `diff: { "nameSignatureThreshold": 0.855 }`, `1E-3`, `0.995`; `1.01`, `-0.01`, `"0.8"`; `diff: { "lineFuzz": 3 }` | `config-invalid`; for the first three, naming `/diff/nameSignatureThreshold` and the value as written, and saying it must have at most two decimal places: `use 0.85 or 0.86`, `use 0 or 0.01`, `use 0.99 or 1` |
 | C35 | `output.format` `"json"`, `"md"` and `"both"` under `aburi scan` and `aburi diff` with no format flag; `"json"` with `scan --format both` and with `scan --no-json`; `"md"` with `scan --no-md` and with `diff --format both` | The IR and `diff.json` alone; the Markdown alone; both; both; `workspace.md` and the pages alone; the IR alone; `diff.json` and `diff.md` |
 | C36 | `output.compact: true` with no flag, and with `--no-compact`; `output.compact: false` with `--compact` | The IR and `diff.json` on one line; indented by two spaces; on one line |
 | C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
