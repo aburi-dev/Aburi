@@ -33,8 +33,9 @@ The server speaks MCP over stdio: requests on stdin, answers on stdout, one JSON
 line. It serves the workspace of the directory it is started in, or of `--cwd`; `--config` is
 passed to every run it makes, as `--config` is to the CLI ([`cli-spec.md`](./cli-spec.md) §13).
 `--help` and `--version` print and exit `0`; any other argument exits `2` with the reason on
-stderr. A `--cwd` that is missing, not a directory, or cannot be read makes `aburi-mcp` exit `2`
-at startup too, since no run could start there. A directory that becomes one of those while the
+stderr. A `--cwd` that is missing, not a directory, or cannot be read or entered makes `aburi-mcp`
+exit `2` at startup too, since no run could start there, and one the filesystem fails to answer
+for (`EIO`) exits `1` without the usage. It is the CLI's own `--cwd` check. A directory that becomes one of those while the
 server runs fails each call that starts a run, naming the directory and what is wrong with it.
 
 The server exits `0` once stdin closes: the calls then in flight are cancelled (MC-3), and it ends
@@ -180,7 +181,7 @@ naming that Symbol alone.
 | MC10 | A workspace whose language plugin cannot be loaded | `scan` fails with the CLI's message and exit `3` |
 | MC11 | Two `diff` calls sent at once | The second run starts once the first has exited |
 | MC12 | `aburi-mcp` over stdio, then stdin closed | The tools listed and a `scan` answered; the process exits and its directory is gone |
-| MC13 | `aburi-mcp --bogus`; `aburi-mcp --cwd` naming a path that does not exist, one under a file, a file, or a directory it may not enter | exit 2, the argument named on stderr; the directory named with what is wrong with it, and the usage. A path under a file is missing, as on Windows |
+| MC13 | `aburi-mcp --bogus`; `aburi-mcp --cwd` naming a path that does not exist, one under a file, a file, a directory it may not enter, or one `opendir` refuses with `EPERM`; one `opendir` fails on with `EIO` | exit 2, the argument named on stderr; the directory named with what is wrong with it (`cannot be read (EACCES).`), and the usage. A path under a file is missing, as on Windows; exit 1, `--cwd <path> cannot be read (EIO).` and no usage |
 | MC14 | A `scan` the client cancels while a plugin that holds `SIGTERM` is loading, then another call | The run's process has exited before the next call is answered, and the cancelled scan is given no id |
 | MC15 | A workspace whose `node_modules` holds an `@aburi/cli` | Every run starts that CLI, and each run names its bin |
 | MC15a | A `scan` after each step: the workspace's `@aburi/cli` linked to a directory, linked to another, then removed; the same mapped by a PnP runtime, then dropped from its map; the same linked under a PnP runtime of another project | Each scan starts the first CLI, the second, then the server's own |
