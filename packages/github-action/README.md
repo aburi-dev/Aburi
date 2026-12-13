@@ -117,7 +117,7 @@ uses the alias.
 | `config` | *(empty)* | Path to `aburi.json` / `aburi.jsonc`. |
 | `base-config` | *(empty)* | Forwarded to `--base-config`: `base` scans the base with its own copy of the config the head reads, so the report shows what the pull request's config edits changed; a path names a config file. Empty scans both sides with the head's config. |
 | `output-dir` | `.aburi` | Where the CLI writes `diff.json` / `diff.md`: a relative value is relative to `working-directory`, an absolute one is used as it is. Must not be empty or hold a line break. Always forwarded to `--output-dir`, because the action reads `diff.md` back to post it — so `config.output.dir` never applies here, and a workspace that sets it must set this input to match. |
-| `format` | `both` | `json` / `md` / `both`. Must include Markdown when `comment: true`. |
+| `format` | `both` | `json` / `md` / `both`. Must include Markdown when `comment: true`. Always forwarded to `--format`, so `config.output.format` never applies here. |
 | `working-directory` | `.` | Directory to run the CLI from. |
 | `cli` | `dlx` | How the CLI is resolved: `dlx` (`pnpm dlx @aburi/cli@<version>`) or `workspace` (the `@aburi/cli` your project installed). See [Choosing `cli`](#choosing-cli). |
 | `comment` | `true` | Upsert the produced Markdown as a PR comment. |

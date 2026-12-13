@@ -3,8 +3,15 @@ import { resolve } from "node:path"
 import { useScratchWorkspace } from "@aburi/test-support"
 import { beforeEach, describe, expect, it } from "vitest"
 import { EXIT } from "../src"
+import { documentWith } from "./ir-documents"
 import { runCliIn } from "./run-cli"
-import { listArtefacts, writeTypeScriptWorkspace } from "./workspace"
+import {
+  listArtefacts,
+  TYPESCRIPT,
+  writeConfig,
+  writeIRs,
+  writeTypeScriptWorkspace,
+} from "./workspace"
 
 const workspace = useScratchWorkspace("format-flags")
 
@@ -83,5 +90,53 @@ describe("scan format flags", () => {
     expect(code).toBe(EXIT.INPUT_ERROR)
     expect(stderr).toBe(`${message}\n`)
     expect(wrote).toBeNull()
+  })
+})
+
+describe("output.format in the config", () => {
+  const configured = (format: string) =>
+    writeConfig(workspace.root, { ...TYPESCRIPT, output: { format } })
+
+  it.each([
+    ["json", [], IR],
+    ["md", [], MARKDOWN],
+    ["both", [], BOTH],
+    ["json", ["--format", "both"], BOTH],
+    ["md", ["--format", "json"], IR],
+    ["json", ["--no-json"], MARKDOWN],
+    ["md", ["--no-md"], IR],
+  ])("%j under scan %j writes %j", async (format, flags, expected) => {
+    await configured(format)
+
+    const { code, wrote } = await scan(...flags)
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(wrote).toEqual(expected)
+  })
+
+  it.each([
+    ["json", [], ["diff.json"]],
+    ["md", [], ["diff.md"]],
+    ["md", ["--format", "both"], ["diff.json", "diff.md"]],
+    ["both", ["--format", "json"], ["diff.json"]],
+  ])("%j under diff %j writes %j", async (format, flags, expected) => {
+    await configured(format)
+    const empty = documentWith({ symbols: [] })
+    const { base, head } = await writeIRs(workspace.root, empty, empty)
+    const out = resolve(workspace.root, "out")
+
+    const { code } = await runCliIn(workspace.root, [
+      "diff",
+      "--base",
+      base,
+      "--head",
+      head,
+      "--output-dir",
+      out,
+      ...flags,
+    ])
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(await listArtefacts(out)).toEqual(expected)
   })
 })

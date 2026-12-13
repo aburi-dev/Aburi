@@ -118,20 +118,34 @@ describe("diff.md reports a confidence change", () => {
     expect(md).toContain("- confidence medium\n+ confidence high")
   })
 
-  it("writes a moved Symbol whose only change is confidence under Moved + Changed, and names it under Confidence changes", () => {
-    const after = { ...relocated(sure, "src/moved/x.controller.ts"), confidence: "medium" as const }
-    const md = projectChanges([movedChanged(sure, after, { confidenceChanged: true }, "id-match")])
+  it.each([
+    { emoji: true, moves: "## 🔀 Moved + Changed", confidence: "## 🎚 Confidence changes" },
+    { emoji: false, moves: "## Moved + Changed", confidence: "## Confidence changes" },
+  ])(
+    "writes a moved Symbol whose only change is confidence under Moved + Changed, and names it under Confidence changes (emoji: $emoji)",
+    ({ emoji, moves, confidence }) => {
+      const after = {
+        ...relocated(sure, "src/moved/x.controller.ts"),
+        confidence: "medium" as const,
+      }
+      const md = projectChanges(
+        [movedChanged(sure, after, { confidenceChanged: true }, "id-match")],
+        {
+          emoji,
+        },
+      )
 
-    const moves = sectionOf(md, "## 🔀 Moved + Changed").join("\n")
-    expect(moves).toContain("### `XController0` *(class)* ⚠ medium")
-    expect(moves).toContain("- confidence high\n+ confidence medium")
-    expect(sectionOf(md, "## 🎚 Confidence changes").slice(2)).toEqual([
-      "_Also moved, with the entry in the section named:_",
-      "",
-      "- `XController0` *(class)* ⚠ medium — `src/moved/x.controller.ts:1` (was `high`, now `medium`) · 🔀 Moved + Changed",
-      "",
-    ])
-  })
+      const entry = sectionOf(md, moves).join("\n")
+      expect(entry).toContain("### `XController0` *(class)* ⚠ medium")
+      expect(entry).toContain("- confidence high\n+ confidence medium")
+      expect(sectionOf(md, confidence).slice(2)).toEqual([
+        "_Also moved, with the entry in the section named:_",
+        "",
+        `- \`XController0\` *(class)* ⚠ medium — \`src/moved/x.controller.ts:1\` (was \`high\`, now \`medium\`) · ${moves.slice(3)}`,
+        "",
+      ])
+    },
+  )
 
   it("says nothing about confidence for a diff written before the field existed", () => {
     const md = projectChanges([changed(sure, { logicChanged: true })])
