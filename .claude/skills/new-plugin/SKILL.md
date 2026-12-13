@@ -46,9 +46,12 @@ pnpm --filter @aburi/<name> add -D '@aburi/lang-typescript@workspace:*' '@aburi/
 
 ## Wire it in
 
-- Framework plugins: the npm dependency that signals the framework goes in `NPM_DEP_TO_FRAMEWORK`
-  (`@aburi/core`, component detection) and the detector id → package mapping in `FRAMEWORK_TO_PLUGIN`
-  (`@aburi/cli`, plugin catalog), so `aburi init` proposes it.
+- Framework plugins: the npm dependency that signals the framework goes in `CORE_FRAMEWORK_DETECTION`
+  (`@aburi/types`, read by component detection and by the registry), a framework it is built on in
+  `CORE_IMPLIED_FRAMEWORKS` (`@aburi/core`, `component-manifest.ts`), and the detector id → package
+  mapping in `FRAMEWORK_TO_PLUGIN` (`@aburi/cli`, plugin catalog), so `aburi init` proposes it. A
+  first-party plugin is listed there rather than in its own `provides.frameworkDetection`, because
+  `aburi init` reads Aburi's table before any plugin is loaded.
 - Pipeline tests that combine several plugins live in `packages/cli/test/e2e`; add the plugin as a
   devDependency of `@aburi/cli` if one needs it.
 - Effects plugins: add the plugin as a devDependency of `@aburi/cli` (the fixture's `aburi.json`
