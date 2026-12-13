@@ -227,13 +227,18 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "output directory (default: config.output.dir, or .aburi)",
       parsePath,
     )
-    .option("--format <format>", "json | md | both (default: both)", parseFormat)
+    .option(
+      "--format <format>",
+      "json | md | both (default: config.output.format, or both)",
+      parseFormat,
+    )
     .option("--no-md", "drop the Markdown output (conflicts with --format both/md)")
     .option("--no-json", "drop the IR JSON output (conflicts with --format both/json)")
     .option("--ignore <glob>", "additional ignore glob (repeatable)", collect, [])
     .option("--respect-gitignore", "honour .gitignore patterns (overrides config)")
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
-    .option("--compact", "compact JSON output")
+    .option("--compact", "compact JSON output (overrides config.output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config.output.compact)")
     .option(
       "--graph",
       "also write a graph view to browse, at graph/index.html in the output directory",
@@ -280,8 +285,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         runCommand(async () => {
           const report = await runScan({
             cwd,
-            format: deriveFormat(cmdOptions),
             ...definedOnly({
+              format: deriveFormat(cmdOptions),
               outputDir: cmdOptions.outputDir,
               ignore:
                 cmdOptions.ignore !== undefined && cmdOptions.ignore.length > 0
@@ -331,7 +336,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "output directory (default: config.output.dir, or .aburi)",
       parsePath,
     )
-    .option("--format <format>", "json | md | both", parseFormat, "both")
+    .option(
+      "--format <format>",
+      "json | md | both (default: config.output.format, or both)",
+      parseFormat,
+    )
     .option(
       "--fail-on <spec>",
       "comma-separated CI gate spec (e.g. changed,removed:>10), repeatable",
@@ -347,7 +356,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "--filter <statuses>",
       `list only these statuses' changes in diff.md, comma-separated: ${SYMBOL_CHANGE_STATUSES.join(", ")} (diff.json and --fail-on still read every change)`,
     )
-    .option("--compact", "compact JSON output")
+    .option("--compact", "compact JSON output (overrides config.output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config.output.compact)")
     .option(
       "--graph",
       "also write a graph view of the head, the changes laid over it, at graph/index.html in the output directory",
@@ -375,6 +385,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--no-cache", "neither scan reads or writes the extraction cache they share")
     .option("--config <path>", "config file path", parsePath)
+    .option(
+      "--base-config <path>",
+      "the config the base scan of a ref diff reads in place of the head's: a file, or base for the base revision's own copy of the head's config",
+      parsePath,
+    )
     .action(
       (
         refspec: string | undefined,
@@ -395,6 +410,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           concurrency?: number
           cache?: boolean
           config?: string
+          baseConfig?: string
         },
       ) =>
         runCommand(async () => {
@@ -421,6 +437,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               cache: cmdOptions.cache,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
+              baseConfig: cmdOptions.baseConfig,
             }),
             warn,
             log,

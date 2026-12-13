@@ -14,6 +14,7 @@ import {
   extractionCacheDir,
   resolveOutputDir,
 } from "../artifact-paths"
+import type { OutputFormat } from "../cli-options"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, unplacedErrorCode } from "../errors"
@@ -80,12 +81,16 @@ export interface DiffOptions {
   base?: string | null
   head?: string | null
   outputDir?: string
-  format?: "json" | "md" | "both"
+  /** Undefined writes what the config's `output.format` says, or both. */
+  format?: OutputFormat
   /** Also write the graph view of the head, the diff laid over it, to `graph/` under the output directory. */
   graph?: boolean
   failOn?: string | readonly string[]
   failOnScope?: FailOnScope
   configPath?: string
+  /** The config the base scan of a ref diff reads: a file, or `base` for the base revision's own copy. */
+  baseConfig?: string
+  /** Undefined follows the config's `output.compact`. */
   compact?: boolean
   maxBytes?: number
   /** The statuses whose changes `diff.md` lists: the `--filter` value, or a list of them. */
@@ -144,6 +149,12 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   if (options.sourceUrl !== undefined && inputs.kind !== "refs") {
     refuseCommitWithoutRefs(options.sourceUrl)
   }
+  if (options.baseConfig !== undefined && inputs.kind !== "refs") {
+    throw new CliError(
+      "--base-config names the config the base scan of `aburi diff <base>..<head>` reads, and IR files compared with --base and --head are not scanned: scan the base with that config, or compare refs.",
+      "input-error",
+    )
+  }
   const { config } = await loadPinnedConfig(await pinConfigOnce())
   const outputDir = resolveOutputDir(
     cwd,
@@ -164,6 +175,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     parallelScans: options.parallelScans,
     concurrency: options.concurrency,
     cacheDirectory: options.cache === false ? null : extractionCacheDir(outputDir),
+    baseConfig: options.baseConfig,
   })
   options.progress?.({ kind: "comparing" })
 
@@ -173,8 +185,8 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     diff = buildDiff({
       baseIR: compared.baseIR,
       headIR: compared.headIR,
-      base: irRef(compared.baseRef, compared.baseIR),
-      head: irRef(compared.headRef, compared.headIR),
+      base: irRef(compared.baseRef, compared.baseIR, compared.configs?.base),
+      head: irRef(compared.headRef, compared.headIR, compared.configs?.head),
       generator,
       ...(compared.gitRenames === null ? {} : { gitRenames: compared.gitRenames }),
       nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
@@ -193,10 +205,15 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   const written = await writeReport(
     diff,
     outputDir,
-    options,
+    {
+      format: reportFormat(options.format, config.output?.format),
+      compact: options.compact ?? config.output?.compact ?? false,
+      ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
+    },
     {
       ...filter,
       head: compared.headIR,
+      emoji: config.output?.emoji ?? true,
       ...(options.sourceUrl === undefined
         ? {}
         : { sourceUrl: sourceUrlFrom(options.sourceUrl, compared.commits) }),
@@ -264,6 +281,7 @@ interface ComparedSides {
   gitRenames: GitRenameMap | null
   scans: ScanPair | null
   commits: Record<DiffSide, string> | null
+  configs: Partial<Record<DiffSide, string>> | null
 }
 
 async function readSides(inputs: DiffInputs, context: RevisionScanContext): Promise<ComparedSides> {
@@ -279,19 +297,38 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     gitRenames: null,
     scans: null,
     commits: null,
+    configs: null,
   }
 }
 
 type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullMdPath">
 
+/** What the report holds, and whether the flag or the config said so, which a warning names. */
+interface ReportFormat {
+  readonly kind: OutputFormat
+  readonly setBy: "flag" | "config"
+}
+
+function reportFormat(
+  flag: OutputFormat | undefined,
+  configured: OutputFormat | undefined,
+): ReportFormat {
+  if (flag !== undefined) return { kind: flag, setBy: "flag" }
+  return { kind: configured ?? "both", setBy: "config" }
+}
+
 async function writeReport(
   diff: BuiltDiff,
   outputDir: string,
-  options: Pick<DiffOptions, "format" | "compact" | "maxBytes">,
-  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl">,
+  options: {
+    readonly format: ReportFormat
+    readonly compact: boolean
+    readonly maxBytes?: number
+  },
+  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl" | "emoji">,
   warn: WarnFn,
 ): Promise<WrittenReport> {
-  const format = options.format ?? "both"
+  const format = options.format.kind
   const written: WrittenReport = { diffJsonPath: null, diffMdPath: null, diffFullMdPath: null }
   if (format !== "md") {
     const diffJsonPath = resolve(outputDir, DIFF_JSON_FILENAME)
@@ -312,19 +349,21 @@ async function writeReport(
     written.diffJsonPath = diffJsonPath
   }
   if (format === "json") {
+    const under =
+      options.format.setBy === "flag" ? "--format json" : 'the config\'s output.format "json"'
     if (options.maxBytes !== undefined) {
       warn(
-        `⚠ --max-bytes has no effect under --format json: the cap applies to ${DIFF_MD_FILENAME}, which this run does not write.`,
+        `⚠ --max-bytes has no effect under ${under}: the cap applies to ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
     if (projection.statuses !== undefined) {
       warn(
-        `⚠ --filter has no effect under --format json: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
+        `⚠ --filter has no effect under ${under}: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
       )
     }
     if (projection.sourceUrl !== undefined) {
       warn(
-        `⚠ --source-url has no effect under --format json: it links the locations of ${DIFF_MD_FILENAME}, which this run does not write.`,
+        `⚠ --source-url has no effect under ${under}: it links the locations of ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
     return written
@@ -363,12 +402,15 @@ function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "sta
   const parts = [
     "the title",
     "the summary",
+    ...(diff.base.config === undefined && diff.head.config === undefined
+      ? []
+      : ["the configs' note"]),
     ...(diff.matching === undefined ? [] : ["the threshold's note"]),
     ...(projection.statuses === undefined ? [] : ["the filter's note"]),
   ]
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }
 
-function irRef(refName: string, ir: IR): IRRef {
-  return { ref: refName, irSchema: ir.$schema }
+function irRef(refName: string, ir: IR, config: string | undefined): IRRef {
+  return { ref: refName, irSchema: ir.$schema, ...(config === undefined ? {} : { config }) }
 }

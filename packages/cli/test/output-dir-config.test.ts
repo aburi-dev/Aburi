@@ -146,7 +146,11 @@ describe("aburi diff — where it writes", () => {
 
   it.each([
     ["the default directory, when no flag names one", undefined, DEFAULT_OUTPUT_DIRNAME],
-    ["the directory the flag names, as the config also says how to pair", "dist", "dist"],
+    [
+      "the directory the flag names, as the config also says how to pair and what to write",
+      "dist",
+      "dist",
+    ],
   ])(
     "refuses a config that does not parse rather than writing to %s",
     async (_, outputDir, absent) => {

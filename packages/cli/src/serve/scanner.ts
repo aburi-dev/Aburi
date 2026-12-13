@@ -7,7 +7,7 @@ import { classifyDiffError } from "../commands/diff"
 import { scanRevisions } from "../commands/diff-revisions"
 import { reportScanIncidents } from "../commands/scan-incidents"
 import { scanInThread } from "../commands/scan-thread"
-import { configuredOutputDir, pinConfig } from "../config-load"
+import { loadPinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorCode, errorMessage, withoutFullStop } from "../errors"
 import { readGeneratorInfo } from "../generator-info"
@@ -74,7 +74,11 @@ export async function createWorkspaceScanner(
     const pinned = await pinConfig(cwd, options.configPath)
     let cacheDirectory: string | null = null
     if (options.cache) {
-      const outputDir = resolveOutputDir(cwd, undefined, await configuredOutputDir(pinned))
+      const outputDir = resolveOutputDir(
+        cwd,
+        undefined,
+        (await loadPinnedConfig(pinned)).config.output?.dir,
+      )
       await createOutputDir("scan", outputDir, cwd)
       outputDirectory = outputDir
       cacheDirectory = extractionCacheDir(outputDir)
@@ -94,6 +98,7 @@ export async function createWorkspaceScanner(
           parallelScans: undefined,
           concurrency: options.concurrency,
           cacheDirectory,
+          baseConfig: undefined,
           scansOffThread: true,
         },
       )
