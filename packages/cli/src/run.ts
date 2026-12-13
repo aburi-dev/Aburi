@@ -49,6 +49,8 @@ export interface RunCliOptions {
   stderr?: NodeJS.WritableStream
   env?: NodeJS.ProcessEnv
   cwd?: string
+  /** Ends `aburi watch`, at exit 0, which otherwise runs until the process ends. */
+  signal?: AbortSignal
 }
 
 export async function runCli(options: RunCliOptions): Promise<ExitCode> {
@@ -336,7 +338,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .option("--no-cache", "neither read nor write the extraction cache under the output directory")
     .option(
       "--diff",
-      `after each scan but the first, write the changes since the one before as ${DIFF_MD_FILENAME} and ${DIFF_JSON_FILENAME}, and print their glyph line`,
+      `after each scan but the first, write the changes since the one before as aburi diff writes them (${DIFF_MD_FILENAME} and ${DIFF_JSON_FILENAME}, as --format says), and print their glyph line`,
     )
     .action(
       (cmdOptions: {
@@ -360,6 +362,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         runCommand(async () => {
           await runWatch({
             cwd,
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
             format: deriveFormat(cmdOptions),
             ...definedOnly({
               outputDir: cmdOptions.outputDir,

@@ -9,40 +9,78 @@ import { CliError } from "./errors"
 import { readGeneratorInfo } from "./generator-info"
 import { importConditions, installedPackage } from "./plugin-loader"
 
-const identities = new Map<string, Promise<string>>()
+/** What each piece of the code that extracts read as when this process first named it. */
+const loaded = new Map<string, Promise<string>>()
 
 /**
  * Names the code that extracts a scan's files: this CLI's version, and the code of this CLI and of
  * each plugin module with what it imports. Code is named by its package and content, never by
  * where it is installed, so a build, an edit or an install of any of it reads no extraction
- * another kept, and the same code installed elsewhere reads them all.
+ * another kept, and the same code installed elsewhere reads them all. Each piece is named as this
+ * process first read it, which is the code it runs.
  */
-export function codeIdentity(pluginModules: Iterable<string>): Promise<string> {
-  const modules = [...pluginModules]
-  const key = JSON.stringify(modules)
-  let identity = identities.get(key)
-  if (identity === undefined) {
-    identity = identify(modules)
-    identities.set(key, identity)
-    // A read that failed says how the disk was at that moment, such as part way through a build.
-    void identity.catch(() => identities.delete(key))
-  }
-  return identity
+export async function codeIdentity(pluginModules: Iterable<string>): Promise<string> {
+  const codes = await Promise.all(piecesOf(pluginModules).map(loadedCode))
+  const hash = createHash("sha256").update((await readGeneratorInfo()).version)
+  for (const code of [...new Set(codes)].sort(compareCodeUnit)) hash.update(`\0${code}`)
+  return hash.digest("hex")
 }
 
 /**
- * Whether the code {@link codeIdentity} named for these modules in this process reads otherwise on
- * disk now. The first ask names it, so the answer is `false`.
+ * Whether any piece of the code {@link codeIdentity} names for these modules reads otherwise on
+ * disk now than when this process first named it. A piece named for the first time is named now,
+ * and so reads as it was loaded.
  */
 export async function codeChangedSinceLoaded(pluginModules: Iterable<string>): Promise<boolean> {
-  const modules = [...pluginModules]
-  const loaded = identities.get(JSON.stringify(modules))
-  if (loaded === undefined) {
-    await codeIdentity(modules)
-    return false
-  }
-  const [then, now] = await Promise.all([loaded, identify(modules)])
-  return then !== now
+  const changed = await Promise.all(
+    piecesOf(pluginModules).map(async (piece) => {
+      const then = loaded.get(piece.key)
+      if (then === undefined) {
+        await loadedCode(piece)
+        return false
+      }
+      const [before, now] = await Promise.all([then, piece.read()])
+      return before !== now
+    }),
+  )
+  return changed.includes(true)
+}
+
+/** The CLI's own code, and each plugin module with what it imports. */
+interface CodePiece {
+  readonly key: string
+  read(): Promise<string>
+}
+
+function piecesOf(pluginModules: Iterable<string>): CodePiece[] {
+  const own = dirname(fileURLToPath(import.meta.url))
+  return [
+    { key: `cli\0${own}`, read: () => digestOf((walk) => walk.ownCode(own)) },
+    ...[...new Set(pluginModules)].map((module) => ({
+      key: `plugin\0${module}`,
+      read: () => digestOf((walk) => walk.module(module)),
+    })),
+  ]
+}
+
+function loadedCode(piece: CodePiece): Promise<string> {
+  const named = loaded.get(piece.key)
+  if (named !== undefined) return named
+  const read = piece.read()
+  loaded.set(piece.key, read)
+  // A read that failed says how the disk was at that moment, such as part way through a build.
+  void read.catch(() => {
+    if (loaded.get(piece.key) === read) loaded.delete(piece.key)
+  })
+  return read
+}
+
+async function digestOf(visit: (walk: CodeWalk) => Promise<void>): Promise<string> {
+  const walk = new CodeWalk()
+  await visit(walk)
+  const hash = createHash("sha256")
+  for (const line of walk.lines()) hash.update(`\0${line}`)
+  return hash.digest("hex")
 }
 
 export class CodeChangedError extends CliError {
@@ -55,15 +93,6 @@ export class CodeChangedError extends CliError {
     )
     this.name = "CodeChangedError"
   }
-}
-
-async function identify(pluginModules: readonly string[]): Promise<string> {
-  const walk = new CodeWalk()
-  await walk.ownCode(dirname(fileURLToPath(import.meta.url)))
-  for (const module of pluginModules) await walk.module(module)
-  const hash = createHash("sha256").update((await readGeneratorInfo()).version)
-  for (const line of walk.lines()) hash.update(`\0${line}`)
-  return hash.digest("hex")
 }
 
 /** The package a file is named under: the nearest directory above it whose manifest has a name. */

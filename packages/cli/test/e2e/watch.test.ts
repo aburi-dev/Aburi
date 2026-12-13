@@ -27,49 +27,82 @@ async function until(condition: () => boolean, what: () => string): Promise<void
   }
 }
 
+interface Spawned {
+  lines(): string[]
+  readonly read: { stdout: string; stderr: string }
+  untilLines(count: number): Promise<void>
+  exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>
+  kill(signal: NodeJS.Signals): void
+}
+
+/** `aburi watch --quiet` started by the built bin over a workspace holding `a()`. */
+async function spawnWatch(): Promise<Spawned> {
+  root = await realpath(await mkdtemp(join(tmpdir(), "aburi-watch-")))
+  await mkdir(join(root, "src"))
+  await writeFile(join(root, "package.json"), '{"name":"demo","private":true}\n')
+  await writeFile(join(root, "aburi.json"), '{"languages":["lang-typescript"]}\n')
+  await writeFile(join(root, "src/a.ts"), "export function a(): number { return 1 }\n")
+  const running = spawn(process.execPath, [CLI_BIN, "watch", "--quiet"], {
+    cwd: root,
+    env: { ...process.env, CI: "true" },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  const read = { stdout: "", stderr: "" }
+  for (const name of ["stdout", "stderr"] as const) {
+    running[name].setEncoding("utf8")
+    running[name].on("data", (chunk: string) => {
+      read[name] += chunk
+    })
+  }
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) =>
+    running.on("exit", (code, signal) => done({ code, signal })),
+  )
+  child = { process: running, exited }
+  const lines = () => read.stdout.split("\n").filter((line) => line !== "")
+  return {
+    lines,
+    read,
+    untilLines: (count) =>
+      until(
+        () => lines().length >= count,
+        () =>
+          `${count} stdout lines; stdout so far:\n${read.stdout}\nstderr so far:\n${read.stderr}`,
+      ),
+    exited,
+    kill: (signal) => running.kill(signal),
+  }
+}
+
 describe("aburi watch", () => {
   useBuiltBin()
 
-  it("prints each scan's census, says on stderr what changed, and ends on a signal", async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "aburi-watch-")))
-    await mkdir(join(root, "src"))
-    await writeFile(join(root, "package.json"), '{"name":"demo","private":true}\n')
-    await writeFile(join(root, "aburi.json"), '{"languages":["lang-typescript"]}\n')
-    await writeFile(join(root, "src/a.ts"), "export function a(): number { return 1 }\n")
-    const running = spawn(process.execPath, [CLI_BIN, "watch", "--quiet"], {
-      cwd: root,
-      env: { ...process.env, CI: "true" },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
-    const read = { stdout: "", stderr: "" }
-    for (const name of ["stdout", "stderr"] as const) {
-      running[name].setEncoding("utf8")
-      running[name].on("data", (chunk: string) => {
-        read[name] += chunk
-      })
-    }
-    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) =>
-      running.on("exit", (code, signal) => done({ code, signal })),
-    )
-    child = { process: running, exited }
-    const lines = () => read.stdout.split("\n").filter((line) => line !== "")
-    const waiting = (count: number) => () =>
-      `${count} stdout lines; stdout so far:\n${read.stdout}\nstderr so far:\n${read.stderr}`
+  it("prints each scan's census and says on stderr what changed", async () => {
+    const watching = await spawnWatch()
 
-    await until(() => lines().length >= 2, waiting(2))
+    await watching.untilLines(2)
     await writeFile(join(root, "src/b.ts"), "export function b(): number { return 2 }\n")
-    await until(() => lines().length >= 4, waiting(4))
+    await watching.untilLines(4)
 
-    expect(lines()).toEqual([
+    expect(watching.lines()).toEqual([
       "1 kept · 0 dropped · 1 files",
       expect.stringMatching(/^calls /),
       "2 kept · 0 dropped · 2 files",
       expect.stringMatching(/^calls /),
     ])
-    expect(read.stderr).toBe("↻ 1 file(s) changed: src/b.ts\n")
-    if (process.platform !== "win32") {
-      running.kill("SIGINT")
-      expect(await exited).toEqual({ code: null, signal: "SIGINT" })
-    }
+    expect(watching.read.stderr).toBe("↻ 1 file(s) changed: src/b.ts\n")
   }, 60_000)
+
+  // On Windows a signal sent to a process kills it outright, which says nothing of how a watch ends.
+  it.runIf(process.platform !== "win32")(
+    "ends on SIGINT",
+    async () => {
+      const watching = await spawnWatch()
+      await watching.untilLines(2)
+
+      watching.kill("SIGINT")
+
+      expect(await watching.exited).toEqual({ code: null, signal: "SIGINT" })
+    },
+    60_000,
+  )
 })

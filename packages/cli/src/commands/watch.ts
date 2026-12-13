@@ -1,7 +1,8 @@
 import { realpath } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import type { LoadedConfig } from "@aburi/config"
 import { type ScanProgress, workspaceFilter } from "@aburi/core"
-import { buildDiff } from "@aburi/diff"
+import { buildDiff, DiffError } from "@aburi/diff"
 import { projectDiffSummaryLine } from "@aburi/markdown-projection"
 import type { IR } from "@aburi/types"
 import { type FSWatcher, watch } from "chokidar"
@@ -16,20 +17,26 @@ import {
   WORKSPACE_MD_FILENAME,
 } from "../artifact-paths"
 import { CodeChangedError } from "../code-identity"
-import { loadPinnedConfig, pinConfig } from "../config-load"
+import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import { CliError, errorCode, errorMessage } from "../errors"
 import { readGeneratorInfo } from "../generator-info"
+import { createLogger, writeToStderr } from "../logger"
 import { isStagingFileOf } from "../output-file"
 import { requireWorkerCount } from "../parser-concurrency"
 import { VOCAB_DISCOVERED_FILENAME } from "../vocab-discovered"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
-import { removeDiffReport, type WrittenReport, writeDiffReport } from "./diff"
-import type { ScanOptions } from "./scan"
-import { scanWorkspace } from "./scan"
+import {
+  type BuiltDiff,
+  classifyDiffError,
+  removeDiffReport,
+  type WrittenReport,
+  writeDiffReport,
+} from "./diff"
+import { type ScannedWorkspace, type ScanOptions, scanWorkspace } from "./scan"
 import type { ScanReport } from "./scan-report"
 
-/** How long a batch of changes stays open after its first change, so a burst is one scan. */
+/** How long a batch of changes stays open after its first change: saves within it are one scan. */
 export const DEFAULT_WATCH_DELAY_MS = 200
 
 export type WatchProgress =
@@ -71,32 +78,37 @@ export interface WatchOptions
   delayMs?: number
   warn: WarnFn
   progress?: (progress: WatchProgress) => void
-  /** The paths whose change starts the next scan: POSIX and relative to the workspace root. */
+  /**
+   * The paths whose change starts the next scan: below the workspace root, POSIX and relative to
+   * it; a config file outside it, by its absolute path.
+   */
   onChange?: (paths: readonly string[]) => void
   onScan: (scanned: WatchedScan) => void
   onScanFailed: (error: unknown) => void
 }
 
 /**
- * Scans, then scans again whenever a file the scan reads changes, until `signal` aborts. Each scan
- * is `aburi scan`'s, and one that fails is handed to `onScanFailed` while the watch goes on.
+ * Scans, then scans again whenever the config file, or a file below the workspace root that the
+ * scan's walk does not pass over, changes, until `signal` aborts. Each scan is `aburi scan`'s, and
+ * one that fails is handed to `onScanFailed` while the watch goes on.
  */
 export async function runWatch(options: WatchOptions): Promise<void> {
   requireWorkerCount(options.concurrency)
   const cwd = options.cwd ?? process.cwd()
   const root = await canonicalPath(await resolveWorkspaceRoot(cwd))
-  const changes = new ChangeBatches(options.delayMs ?? DEFAULT_WATCH_DELAY_MS, options.signal)
-  let shape = (await readShape(cwd, root, options)) ?? (await defaultShape(cwd, root, options))
-  let watchers = await openWatchers(shape, changes)
   const generator = await readGeneratorInfo()
+  let shape = await readShape(cwd, root, options, null)
+  if (options.diff === true) await removeDiffReport("watch", shape.outputDir)
+  const changes = new ChangeBatches(options.delayMs ?? DEFAULT_WATCH_DELAY_MS, options.signal)
+  let watchers: Watchers | null = null
   let previous: IR | null = null
   try {
-    if (options.diff === true) await removeDiffReport("watch", shape.outputDir)
+    watchers = await openWatchers(shape, changes)
     for (;;) {
       const scanned = await scanOnce()
       if (scanned === "stopped") return
       if (options.diff === true && scanned !== null) previous = scanned
-      const next = (await readShape(cwd, root, options)) ?? shape
+      const next = await readShape(cwd, root, options, shape)
       if (!sameShape(next, shape)) {
         const replaced = watchers
         watchers = await openWatchers(next, changes)
@@ -114,12 +126,13 @@ export async function runWatch(options: WatchOptions): Promise<void> {
     }
   } finally {
     changes.dispose()
-    await watchers.close()
+    await watchers?.close()
   }
 
   async function scanOnce(): Promise<IR | null | "stopped"> {
+    let scanned: ScannedWorkspace
     try {
-      const { report, ir, outputDir } = await scanWorkspace({
+      scanned = await scanWorkspace({
         ...scanOptionsOf(options),
         cwd,
         command: "watch",
@@ -130,16 +143,29 @@ export async function runWatch(options: WatchOptions): Promise<void> {
           : { progress: (progress) => options.progress?.({ kind: "scan", progress }) }),
         incidents: { warn: options.warn },
       })
-      const diff =
-        previous === null ? null : await writeChanges(previous, ir, outputDir, generator, options)
-      options.onScan({ report, diff })
-      return ir
     } catch (error) {
       if (options.signal?.aborted === true) return "stopped"
       if (error instanceof CodeChangedError) throw error
       options.onScanFailed(error)
       return null
     }
+    const { report, ir, outputDir } = scanned
+    if (previous === null) {
+      options.onScan({ report, diff: null })
+      return ir
+    }
+    let diff: WatchedDiff
+    try {
+      diff = await writeChanges(previous, scanned, generator, options)
+    } catch (error) {
+      // Part of a report would be taken for this scan's; the write's error is the one to say.
+      await removeDiffReport("watch", outputDir).catch(() => undefined)
+      options.onScan({ report, diff: null })
+      options.onScanFailed(error)
+      return ir
+    }
+    options.onScan({ report, diff })
+    return ir
   }
 }
 
@@ -150,18 +176,31 @@ function scanOptionsOf(options: WatchOptions): ScanOptions {
 
 async function writeChanges(
   before: IR,
-  after: IR,
-  outputDir: string,
+  scanned: ScannedWorkspace,
   generator: { name: string; version: string },
   options: WatchOptions,
 ): Promise<WatchedDiff> {
-  const diff = buildDiff({
-    baseIR: before,
-    headIR: after,
-    base: { ref: "previous scan", irSchema: before.$schema },
-    head: { ref: "working tree", irSchema: after.$schema },
-    generator,
-  })
+  const { ir: after, outputDir, config } = scanned
+  // An earlier report holds what this one may leave out: the file another format writes, the
+  // uncapped Markdown, a report in the directory the config has just moved the output to.
+  await removeDiffReport("watch", outputDir)
+  let diff: BuiltDiff
+  try {
+    diff = buildDiff({
+      baseIR: before,
+      headIR: after,
+      base: { ref: "previous scan", irSchema: before.$schema },
+      head: { ref: "working tree", irSchema: after.$schema },
+      generator,
+      nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
+      ...(options.logLevel === "debug"
+        ? { logger: createLogger({ minimum: "debug", write: options.log ?? writeToStderr }) }
+        : {}),
+    })
+  } catch (error) {
+    if (error instanceof DiffError) throw classifyDiffError(error)
+    throw error
+  }
   const written = await writeDiffReport(
     "watch",
     diff,
@@ -184,31 +223,42 @@ interface WatchShape {
   written: readonly string[]
   ignore: readonly string[]
   respectGitignore: boolean
-  /** The config file, when it lies outside the workspace root. */
-  configOutside: string | null
+  /** The config file the scans read, wherever it lies; null where there is none. */
+  configFile: string | null
 }
 
-/** Null when no config loads, in which case the scan says why. */
+/**
+ * A config that does not load leaves the rest as `before` had it, or as no config would, and its
+ * file watched: the next change may be the fix.
+ */
 async function readShape(
   cwd: string,
   root: string,
   options: WatchOptions,
-): Promise<WatchShape | null> {
+  before: WatchShape | null,
+): Promise<WatchShape> {
+  let pinned: PinnedConfig
   try {
-    const pinned = await pinConfig(cwd, options.configPath)
-    const { config } = await loadPinnedConfig(pinned)
-    const configFile = pinned.kind === "file" ? await canonicalPath(pinned.path) : null
-    const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
-    return {
-      root,
-      outputDir,
-      written: await writtenPaths(cwd, outputDir),
-      ignore: [...(config.ignore ?? []), ...(options.ignore ?? [])],
-      respectGitignore: options.respectGitignore ?? config.respectGitignore ?? true,
-      configOutside: configFile === null || within(root, configFile) ? null : configFile,
-    }
+    pinned = await pinConfig(cwd, options.configPath)
   } catch {
-    return null
+    return before ?? (await defaultShape(cwd, root, options))
+  }
+  const configFile = pinned.kind === "file" ? await canonicalPath(pinned.path) : null
+  let loaded: LoadedConfig
+  try {
+    loaded = await loadPinnedConfig(pinned)
+  } catch {
+    return { ...(before ?? (await defaultShape(cwd, root, options))), configFile }
+  }
+  const { config } = loaded
+  const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
+  return {
+    root,
+    outputDir,
+    written: await writtenPaths(cwd, outputDir, options.cacheDirectory),
+    ignore: [...(config.ignore ?? []), ...(options.ignore ?? [])],
+    respectGitignore: options.respectGitignore ?? config.respectGitignore ?? true,
+    configFile,
   }
 }
 
@@ -217,32 +267,38 @@ async function defaultShape(cwd: string, root: string, options: WatchOptions): P
   return {
     root,
     outputDir,
-    written: await writtenPaths(cwd, outputDir),
+    written: await writtenPaths(cwd, outputDir, options.cacheDirectory),
     ignore: [...(options.ignore ?? [])],
     respectGitignore: options.respectGitignore ?? true,
-    configOutside:
+    configFile:
       options.configPath === undefined
         ? null
         : await canonicalPath(resolve(cwd, options.configPath)),
   }
 }
 
-async function writtenPaths(cwd: string, outputDir: string): Promise<string[]> {
+async function writtenPaths(
+  cwd: string,
+  outputDir: string,
+  cacheDirectory: string | null | undefined,
+): Promise<string[]> {
   const directory = await canonicalPath(outputDir)
   const names = [
     IR_JSON_FILENAME,
     WORKSPACE_MD_FILENAME,
     COMPONENTS_DIRNAME,
-    CACHE_DIRNAME,
     VOCAB_DISCOVERED_FILENAME,
     DIFF_JSON_FILENAME,
     DIFF_MD_FILENAME,
     DIFF_FULL_MD_FILENAME,
   ]
+  if (cacheDirectory === undefined) names.push(CACHE_DIRNAME)
   // The scans write a .gitignore into the default directory alone.
   if (directory === (await canonicalPath(resolveOutputDir(cwd, undefined))))
     names.push(".gitignore")
-  return names.map((name) => join(directory, name))
+  const written = names.map((name) => join(directory, name))
+  if (typeof cacheDirectory === "string") written.push(await canonicalPath(resolve(cacheDirectory)))
+  return written
 }
 
 function isWritten(shape: WatchShape, path: string): boolean {
@@ -258,10 +314,19 @@ interface Watchers {
 }
 
 async function openWatchers(shape: WatchShape, changes: ChangeBatches): Promise<Watchers> {
-  const opened = [await openRootWatcher(shape, changes)]
+  const passesOver = workspaceFilter({
+    workspaceRoot: shape.root,
+    ignore: shape.ignore,
+    respectGitignore: false,
+  }).passesOver
+  const configInRoot = shape.configFile === null ? null : relativeTo(shape.root, shape.configFile)
+  // The root's watch reaches nothing outside the root, nor below a directory the walk passes over.
+  const configAlone =
+    shape.configFile !== null && (configInRoot === null || passesOver(configInRoot))
+  const opened = [await openRootWatcher(shape, passesOver, configAlone, changes)]
   try {
-    if (shape.configOutside !== null) {
-      opened.push(await openConfigWatcher(shape.configOutside, changes))
+    if (configAlone && shape.configFile !== null) {
+      opened.push(await openConfigWatcher(shape.configFile, changes))
     }
   } catch (error) {
     await Promise.all(opened.map((watcher) => watcher.close()))
@@ -274,16 +339,17 @@ async function openWatchers(shape: WatchShape, changes: ChangeBatches): Promise<
   }
 }
 
-async function openRootWatcher(shape: WatchShape, changes: ChangeBatches): Promise<FSWatcher> {
-  const passesOver = workspaceFilter({
-    workspaceRoot: shape.root,
-    ignore: shape.ignore,
-    respectGitignore: false,
-  }).passesOver
+async function openRootWatcher(
+  shape: WatchShape,
+  passesOver: (path: string) => boolean,
+  configAlone: boolean,
+  changes: ChangeBatches,
+): Promise<FSWatcher> {
   return ready(
     watch(shape.root, {
       ...WATCH_OPTIONS,
       ignored: nativeMatcher((path) => {
+        if (path === shape.configFile) return configAlone
         if (isWritten(shape, path)) return true
         const inRoot = relativeTo(shape.root, path)
         // Above the root: watched for what lies below alone.
@@ -298,8 +364,8 @@ async function openRootWatcher(shape: WatchShape, changes: ChangeBatches): Promi
 }
 
 /**
- * The config file's directory, read alone: a file outside the root is no recursive root's, and a
- * per-directory watch is the one every platform delivers a lone file's edits through.
+ * The config file's directory, read alone: a per-directory watch is the one every platform
+ * delivers a lone file's edits through.
  */
 async function openConfigWatcher(configFile: string, changes: ChangeBatches): Promise<FSWatcher> {
   const directory = dirname(configFile)
@@ -357,7 +423,10 @@ async function ready(
   return watcher
 }
 
-/** The changed paths a scan reads, workspace paths POSIX and relative to the root. */
+/**
+ * The changed paths the walk does not pass over, POSIX and relative to the root, and the config
+ * file wherever it lies: relative to the root below it, absolute outside it.
+ */
 async function relevantChanges(
   paths: readonly string[],
   shape: WatchShape,
@@ -370,13 +439,15 @@ async function relevantChanges(
   })
   const relevant = new Set<string>()
   for (const path of paths) {
+    if (path === shape.configFile) {
+      relevant.add(relativeTo(shape.root, path) ?? path)
+      continue
+    }
     // Written before the watcher learnt where the scans write, as when the output directory moved.
     if (isWritten(shape, path)) continue
     const inRoot = relativeTo(shape.root, path)
-    if (inRoot === null) {
-      relevant.add(path)
-      continue
-    }
+    // Outside the root, the config file of a watcher the shape has since replaced.
+    if (inRoot === null) continue
     // An unreadable .gitignore fails the scan, which says so.
     const excluded = await filter.excludes(inRoot).catch(() => false)
     if (!excluded) relevant.add(inRoot)

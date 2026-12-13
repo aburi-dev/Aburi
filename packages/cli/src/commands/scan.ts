@@ -109,8 +109,9 @@ export interface ScanOptions {
    */
   signal?: AbortSignal
   /**
-   * Refuse to scan with plugins whose code changed on disk since this process loaded them: workers
-   * would load the new code while this thread runs the old.
+   * Refuse to scan when the code that extracts, this CLI's or a plugin's, changed on disk since
+   * this process loaded it, or cannot be read to tell: workers would load the new code while this
+   * thread runs the old.
    */
   refuseChangedCode?: boolean
   incidents?: {
@@ -128,6 +129,8 @@ export interface ScannedWorkspace {
   report: ScanReport
   ir: IR
   outputDir: string
+  /** The config the scan read, with the overrides in its options. */
+  config: Config
 }
 
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
@@ -302,7 +305,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     throw error
   }
   reportIncidents(report, options.incidents)
-  return { report, ir: scanResult.ir, outputDir }
+  return { report, ir: scanResult.ir, outputDir, config }
 }
 
 async function refuseChangedCode(modules: ReadonlyMap<string, string | null>): Promise<void> {
@@ -310,10 +313,14 @@ async function refuseChangedCode(modules: ReadonlyMap<string, string | null>): P
   let changed: boolean
   try {
     changed = await codeChangedSinceLoaded(files)
-  } catch {
-    // Unreadable code, such as a build in progress, is said by the extraction cache, and the next
-    // scan asks again.
-    return
+  } catch (error) {
+    throw new CliError(
+      "The code that extracts the files could not be read to tell whether it changed since " +
+        `aburi watch loaded it (${errorMessage(error)}), so this scan did not run. The next ` +
+        "change scans again.",
+      "runtime-error",
+      { cause: error },
+    )
   }
   if (changed) throw new CodeChangedError()
 }

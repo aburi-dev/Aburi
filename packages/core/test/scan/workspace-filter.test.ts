@@ -1,4 +1,5 @@
-import { useScratchWorkspace } from "@aburi/test-support"
+import { join } from "node:path"
+import { initRepository, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { discoverFiles, type WorkspaceFilterOptions, workspaceFilter } from "../../src"
 
@@ -47,6 +48,8 @@ describe("workspaceFilter", () => {
   ])("excludes exactly the files the walk leaves out, under %s", async (_, options) => {
     for (const file of TREE) await workspace.writeSource(file, "1")
     await workspace.writeSource(".gitignore", ".cache/\n*.log\n")
+    await initRepository(join(workspace.root, "modules/checkout"))
+    await workspace.writeSource("modules/checkout/e.ts", "1")
 
     const discovered = await discoverFiles({
       workspaceRoot: workspace.root,
@@ -56,9 +59,10 @@ describe("workspaceFilter", () => {
     const filter = workspaceFilter({ workspaceRoot: workspace.root, ...options })
 
     const read = new Set<string>(discovered.files.map((file) => file.path))
+    const asked = [...TREE, "modules/checkout/e.ts"]
     const kept: string[] = []
-    for (const file of TREE) if (!(await filter.excludes(file))) kept.push(file)
-    expect(kept.sort()).toEqual(TREE.filter((file) => read.has(file)).sort())
+    for (const file of asked) if (!(await filter.excludes(file))) kept.push(file)
+    expect(kept.sort()).toEqual(asked.filter((file) => read.has(file)).sort())
   })
 
   it("passes over a directory the walk prunes, a .git directory at any depth, and what lies below each", () => {
@@ -81,6 +85,16 @@ describe("workspaceFilter", () => {
     expect(
       ["src", "packages/app/src", "legacy.ts", ".github"].map((path) => filter.passesOver(path)),
     ).toEqual([false, false, false, false])
+  })
+
+  it("passes over a directory below the root that is a checkout of its own, as it stands at each ask", async () => {
+    await workspace.writeSource("sub/x.ts", "1")
+    const filter = workspaceFilter({ workspaceRoot: workspace.root, respectGitignore: false })
+    expect(filter.passesOver("sub/x.ts")).toBe(false)
+
+    await initRepository(join(workspace.root, "sub"))
+
+    expect(["sub", "sub/x.ts"].map((path) => filter.passesOver(path))).toEqual([true, true])
   })
 
   it("reads a .gitignore as the first path below it is asked about", async () => {
