@@ -66,6 +66,12 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
     },
   )
 
+  it("with the name-signature threshold it paired under", () => {
+    const diff = diffSymbols([kept], [kept], { nameSignatureThreshold: 0.7 })
+    expect(diff.matching).toEqual({ nameSignatureThreshold: 0.7 })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
   it("with no Slice Node, and so an empty slices[]", () => {
     const diff = diffSymbols([kept], [kept])
     expect(diff.slices).toEqual([])
@@ -197,6 +203,16 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
     expect(diffSchemaViolations(diff)).toEqual([])
   })
 
+  it("naming the config each side was scanned with", () => {
+    const diff = lossyDiff()
+    const named = {
+      ...diff,
+      base: { ...diff.base, config: "main:aburi.json" },
+      head: { ...diff.head, config: "aburi.json" },
+    }
+    expect(diffSchemaViolations(named)).toEqual([])
+  })
+
   it("with a file neither side read under its renamed path, carrying the base's path", () => {
     const diff = diffOf(
       withSkipped(makeIR({ symbols: [kept] }), [{ path: "vendor/old.ts", reason: "over-size" }]),
@@ -291,6 +307,11 @@ describe("the schema refuses a malformed diff", () => {
     ],
     ["a diff without slices", ({ slices: _, ...rest }) => rest, "/ required"],
     [
+      "a side naming an empty config",
+      (diff) => ({ ...diff, base: { ...diff.base, config: "" } }),
+      "/base/config minLength",
+    ],
+    [
       "an unknown Symbol with an empty lostPath",
       (diff) => ({ ...diff, symbols: [{ ...soleChange(diff.symbols, "unknown"), lostPath: "" }] }),
       "/symbols/0/lostPath minLength",
@@ -369,6 +390,17 @@ describe("the schema refuses a malformed diff", () => {
         }
       },
       "/symbols/0/delta/logicRenames uniqueItems",
+    ],
+    ["an empty matching", (diff) => ({ ...diff, matching: {} }), "/matching minProperties"],
+    [
+      "a matching setting the schema does not name",
+      (diff) => ({ ...diff, matching: { nameSignatureThreshold: 0.7, lineFuzz: 3 } }),
+      "/matching additionalProperties",
+    ],
+    [
+      "a name-signature threshold above 1",
+      (diff) => ({ ...diff, matching: { nameSignatureThreshold: 1.01 } }),
+      "/matching/nameSignatureThreshold maximum",
     ],
     [
       "the IR schema's URL as the diff's $schema",

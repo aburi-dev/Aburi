@@ -17,6 +17,7 @@ import {
   componentHeading,
   componentPageInputs,
   formatCallResolutionLine,
+  type ProjectWorkspaceOptions,
   projectComponent,
   projectWorkspace,
 } from "@aburi/markdown-projection"
@@ -36,7 +37,8 @@ import {
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "../artifact-paths"
-import { codeIdentity } from "../code-identity"
+import type { OutputFormat } from "../cli-options"
+import { CodeChangedError, codeChangedSinceLoaded, codeIdentity } from "../code-identity"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault } from "../errors"
@@ -84,9 +86,11 @@ export interface ScanOptions {
   /** Handed to the scan as its `installedRoot`. */
   installedRoot?: string
   outputDir?: string
-  format?: "json" | "md" | "both"
+  /** Undefined writes what the config's `output.format` says, or both. */
+  format?: OutputFormat
   ignore?: readonly string[]
   respectGitignore?: boolean
+  /** Undefined follows the config's `output.compact`. */
   compact?: boolean
   suppressTimestamp?: boolean
   strict?: boolean
@@ -108,6 +112,12 @@ export interface ScanOptions {
    * reason once it is aborted.
    */
   signal?: AbortSignal
+  /**
+   * Refuse to scan when the code that extracts, this CLI's or a plugin's, changed on disk since
+   * this process loaded it, or cannot be read to tell: workers would load the new code while this
+   * thread runs the old.
+   */
+  refuseChangedCode?: boolean
   incidents?: {
     warn: WarnFn
     label?: string
@@ -119,7 +129,20 @@ export interface ScanOptions {
   }
 }
 
+export interface ScannedWorkspace {
+  report: ScanReport
+  ir: IR
+  outputDir: string
+  /** The config the scan read, with the overrides in its options. */
+  config: Config
+}
+
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
+  return (await scanWorkspace(options)).report
+}
+
+/** {@link runScan}, handing back the IR it wrote, or would have written under `format: "md"`. */
+export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedWorkspace> {
   options.signal?.throwIfAborted()
   requireWorkerCount(options.concurrency)
   const cwd = options.cwd ?? process.cwd()
@@ -128,6 +151,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const pinnedConfig = options.pinnedConfig ?? (await pinConfig(cwd, options.configPath))
   const pluginRefRoot = options.pluginRefRoot ?? workspaceRoot
   const { loaded, config, plugins } = await loadScanSetup(pinnedConfig, options, pluginRefRoot)
+  if (options.refuseChangedCode === true) await refuseChangedCode(plugins.modules)
 
   const managers = await resolveManagers(config, workspaceRoot)
   const { components, ignoredPublicApi } = await resolveComponents(
@@ -191,8 +215,13 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   }
   if (cache !== null) await pruneCache(cache.directory, logger)
 
-  const format = options.format ?? "both"
-  const irPath = format === "md" ? null : await writeIR(command, outputDir, scanResult.ir, options)
+  const format = options.format ?? config.output?.format ?? "both"
+  const irPath =
+    format === "md"
+      ? null
+      : await writeIR(command, outputDir, scanResult.ir, {
+          compact: options.compact ?? config.output?.compact ?? false,
+        })
   const undeclaredVocab = summarizeUndeclaredVocab(requireUndeclaredVocab(scanResult))
   const withdrawnByParse = new Set(
     scanResult.skipped.filter((file) => file.reason === "parse-failed").map((file) => file.path),
@@ -261,11 +290,15 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   }
   try {
     if (format !== "json") {
-      report.workspaceMdPath = await writeWorkspaceMd(command, outputDir, scanResult.ir, options)
+      report.workspaceMdPath = await writeWorkspaceMd(command, outputDir, scanResult.ir, {
+        suppressTimestamp: options.suppressTimestamp ?? false,
+        mermaid: config.output?.mermaid ?? true,
+      })
       report.componentMdPaths = await writeComponentMds(command, outputDir, scanResult.ir)
     }
-    if (command === "scan") {
+    if (command === "scan" || command === "watch") {
       report.vocabDiscoveredPath = await updateVocabRecord(
+        command,
         outputDir,
         isStrict(config) ? null : renderVocabDiscovered(undeclaredVocab, discoveredAt(options)),
         logger,
@@ -284,7 +317,24 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     throw error
   }
   reportIncidents(report, options.incidents)
-  return report
+  return { report, ir: scanResult.ir, outputDir, config }
+}
+
+async function refuseChangedCode(modules: ReadonlyMap<string, string | null>): Promise<void> {
+  const files = [...modules.values()].filter((file) => file !== null)
+  let changed: boolean
+  try {
+    changed = await codeChangedSinceLoaded(files)
+  } catch (error) {
+    throw new CliError(
+      "The code that extracts the files could not be read to tell whether it changed since " +
+        `aburi watch loaded it (${errorMessage(error)}), so this scan did not run. The next ` +
+        "change scans again.",
+      "runtime-error",
+      { cause: error },
+    )
+  }
+  if (changed) throw new CodeChangedError()
 }
 
 // Without the identity of the code that extracts, no entry can be told apart from one other code
@@ -339,7 +389,7 @@ function describeParseErrors(errors: readonly ParseError[]): string {
   return errors.length === 1 ? where : `${errors.length} errors, first at ${where}`
 }
 
-function strayPluginOptions(
+export function strayPluginOptions(
   config: Config,
   loadedPlugins: readonly string[],
   hintPlugins: readonly FrameworkPlugin[],
@@ -400,7 +450,7 @@ export async function loadScanSetup(
   return { loaded, config, plugins }
 }
 
-function requireLanguagePlugin(count: number, configSource: string | null): void {
+export function requireLanguagePlugin(count: number, configSource: string | null): void {
   if (count > 0) return
   const where = configSource === null ? "no aburi.json was found" : `config: ${configSource}`
   throw new CliError(
@@ -451,7 +501,7 @@ async function writeIR(
   command: OutputCommand,
   outputDir: string,
   ir: IR,
-  options: ScanOptions,
+  options: { readonly compact: boolean },
 ): Promise<string> {
   const output = irOutput(command, outputDir)
   const format = options.compact ? "compact" : "pretty"
@@ -472,12 +522,10 @@ async function writeWorkspaceMd(
   command: OutputCommand,
   outputDir: string,
   ir: IR,
-  options: ScanOptions,
+  options: ProjectWorkspaceOptions,
 ): Promise<string> {
   const output = workspaceMdOutput(command, outputDir)
-  const md = renderPage(output.artefact, () =>
-    projectWorkspace(ir, { suppressTimestamp: options.suppressTimestamp ?? false }),
-  )
+  const md = renderPage(output.artefact, () => projectWorkspace(ir, options))
   await writeOutputFile(output, md)
   return output.path
 }
@@ -538,12 +586,13 @@ function renderPage(artefact: string, render: () => string): string {
 }
 
 async function updateVocabRecord(
+  command: OutputCommand,
   outputDir: string,
   contents: string | null,
   logger: Logger,
 ): Promise<string | null> {
   const record = {
-    command: "scan" as const,
+    command,
     artefact: "the discovered-vocabulary record",
     path: resolve(outputDir, VOCAB_DISCOVERED_FILENAME),
   }

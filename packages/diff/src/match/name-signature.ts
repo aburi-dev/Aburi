@@ -1,4 +1,10 @@
-import { type Symbol as IRSymbol, type Logger, lastSegment } from "@aburi/types"
+import {
+  type Symbol as IRSymbol,
+  type Logger,
+  lastSegment,
+  thresholdInHundredths,
+} from "@aburi/types"
+import { DiffError } from "../errors"
 import { atLeast, quotient, type Ratio, WHOLE, weightedMean } from "../ratio"
 import { signatureSimilarityRatio } from "../signature"
 import { createNameScorer, type NameScorer, tokenizeName } from "../similarity"
@@ -17,14 +23,24 @@ import {
 export interface NameSignatureOptions {
   /** What the earlier stages paired, which says where an owner's members went. */
   paired: readonly SymbolPair[]
+  /**
+   * The score every pair must reach in place of the threshold the head's member name chooses, as
+   * `nameSignatureThreshold` reads it; absent or null keeps that one.
+   */
+  threshold?: Ratio | null
   logger?: Logger
 }
+
+/** A configured threshold leaving more candidate pairs than this is refused before it runs the heap out. */
+export const NAME_SIGNATURE_CANDIDATE_LIMIT = 1_000_000
 
 export function matchStageNameSignature(
   remainingBase: readonly IRSymbol[],
   remainingHead: readonly IRSymbol[],
-  { paired, logger }: NameSignatureOptions,
+  { paired, threshold, logger }: NameSignatureOptions,
 ): StageResult {
+  const configured = threshold === undefined || threshold === null ? null : rowAt(threshold)
+  const rowOf = (qname: string): Row => configured ?? rowFor(qname)
   const unread: { symbol: IRSymbol; why: string }[] = []
   const compared = (symbol: IRSymbol): boolean => {
     if (symbol.dropped) return false
@@ -58,9 +74,12 @@ export function matchStageNameSignature(
     if (!compared(headSymbol)) continue
     const bucket = buckets.get(headSymbol.kind)
     if (bucket === undefined) continue
-    const row = rowFor(headSymbol.name)
-    for (const baseSymbol of basesSharingAToken(bucket, headSymbol)) {
+    const row = rowOf(headSymbol.name)
+    for (const baseSymbol of basesWithin(bucket, headSymbol, row)) {
       collectCandidate(baseSymbol, headSymbol, scorer, row, candidates)
+      if (configured !== null && candidates.length > NAME_SIGNATURE_CANDIDATE_LIMIT) {
+        throw tooManyCandidates(configured.threshold)
+      }
     }
   }
   const assignment = acceptInScoreOrder(candidates)
@@ -81,7 +100,7 @@ export function matchStageNameSignature(
       if (pairedOwners.has(symbol.id)) continue
       logger.debug(`diff/stage4: ${symbol.id} is not compared by name: ${why}`)
     }
-    traceGateRefusals(buckets, remainingHead, assignment, scorer, logger)
+    traceGateRefusals(buckets, remainingHead, assignment, { scorer, rowOf }, logger)
     for (const refusal of owners.refusals) logger.debug(ownerRefusalLine(refusal))
   }
   return stageResult([...scored, ...owners.matched], remainingBase, remainingHead)
@@ -118,7 +137,7 @@ function traceGateRefusals(
   buckets: ReadonlyMap<string, Bucket>,
   remainingHead: readonly IRSymbol[],
   assignment: Assignment,
-  scorer: NameScorer,
+  { scorer, rowOf }: { scorer: NameScorer; rowOf: (qname: string) => Row },
   logger: Logger,
 ): void {
   for (const head of remainingHead) {
@@ -126,8 +145,8 @@ function traceGateRefusals(
     if (ruleRefusing(head) !== undefined) continue
     const bucket = buckets.get(head.kind)
     if (bucket === undefined) continue
-    const row = rowFor(head.name)
-    for (const base of basesSharingAToken(bucket, head)) {
+    const row = rowOf(head.name)
+    for (const base of basesWithin(bucket, head, row)) {
       if (assignment.baseIds.has(base.id)) continue
       const member = scorer.member(base.name, head.name)
       if (!atLeast(member, row.memberFloor)) continue
@@ -165,6 +184,11 @@ interface Bucket {
   readonly byToken: Map<string, number[]>
   visited: Int32Array
   walks: number
+}
+
+// Above a zero floor a pair must share a member token; at or below it, one sharing none can pair.
+function basesWithin(bucket: Bucket, head: IRSymbol, row: Row): readonly IRSymbol[] {
+  return row.memberFloor.numerator > 0 ? basesSharingAToken(bucket, head) : bucket.members
 }
 
 function basesSharingAToken(bucket: Bucket, head: IRSymbol): readonly IRSymbol[] {
@@ -218,6 +242,25 @@ function rowAt(threshold: Ratio): Row {
 const EXACT_MATCH_ONLY = rowAt(WHOLE)
 const TWO_TOKEN_THRESHOLD = rowAt({ numerator: 19, denominator: 20 })
 const DEFAULT_THRESHOLD = rowAt({ numerator: 17, denominator: 20 })
+
+export function nameSignatureThreshold(threshold: number): Ratio {
+  const hundredths = thresholdInHundredths(threshold)
+  if (hundredths === undefined) {
+    throw new DiffError(
+      `nameSignatureThreshold must be a number from 0 to 1 in hundredths, at most two decimal places; got ${String(threshold)}.`,
+      { code: "invalid-name-signature-threshold", value: String(threshold) },
+    )
+  }
+  return { numerator: hundredths, denominator: 100 }
+}
+
+function tooManyCandidates(threshold: Ratio): DiffError {
+  const value = String(quotient(threshold))
+  return new DiffError(
+    `nameSignatureThreshold ${value} leaves more than ${NAME_SIGNATURE_CANDIDATE_LIMIT.toLocaleString("en-US")} candidate pairs to rank; raise it, or set it to null for the automatic threshold.`,
+    { code: "name-signature-candidates-exceeded", value },
+  )
+}
 
 function rowFor(qname: string): Row {
   const tokens = tokenizeName(lastSegment(qname)).length
