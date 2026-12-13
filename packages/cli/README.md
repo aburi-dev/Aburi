@@ -19,7 +19,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 - **`aburi scan`** — load config, resolve plugins, run `@aburi/core` scan,
   emit IR JSON + workspace / component Markdown. `--format json|md|both`,
   `--ignore <glob>` (repeatable),
-  `--respect-gitignore` / `--no-respect-gitignore`, `--compact`, `--quiet` (the census
+  `--respect-gitignore` / `--no-respect-gitignore`, `--compact` / `--no-compact` (default:
+  the config's `output.compact`, as `--format` defaults to its `output.format`), `--quiet` (the census
   lines alone on stdout), `--no-timestamp`, `--strict` / `--no-strict` / `--discover` (undeclared plugin
   vocabulary: exit 3, or keep it and write `aburi-vocab-discovered.json`),
   `--lsp` / `--no-lsp` (override `lsp.enabled`), `--concurrency <n>` (worker
