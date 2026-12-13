@@ -15,10 +15,12 @@
     "@aburi/examples": "workspace:*",
     "@aburi/schema": "workspace:*",
     "@types/node": "catalog:",
+    "cf": "^1.1.0",
     "typescript": "catalog:",
     "vitepress": "2.0.0-alpha.21",
     "vitepress-plugin-llms": "^1.15.0",
     "vitest": "catalog:",
-    "vue": "^3.5.45"
+    "vue": "^3.5.45",
+    "wrangler": "^4.173.1"
   }
 }

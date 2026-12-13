@@ -112,11 +112,13 @@ for the plugin contracts and a walkthrough.
 
 [aburi.dev](https://aburi.dev) is the VitePress site under
 [`docs/`](docs/), served by a Cloudflare Worker configured in
-[`docs/wrangler.jsonc`](docs/wrangler.jsonc). Both deploys run in GitHub
-Actions: production from [`.github/workflows/docs.yml`](.github/workflows/docs.yml),
-pull-request previews from
-[`.github/workflows/docs-preview.yml`](.github/workflows/docs-preview.yml). The
-site's `build` script first builds the workspace packages it renders — the
+[`docs/cloudflare.config.ts`](docs/cloudflare.config.ts) and deployed with
+Cloudflare's [`cf`](https://developers.cloudflare.com/cf/) CLI. `cf` has Wrangler
+bundle the Worker, and [`docs/wrangler.config.ts`](docs/wrangler.config.ts) holds
+only what that bundler needs. Both deploys run in GitHub Actions: production from
+[`.github/workflows/docs.yml`](.github/workflows/docs.yml), pull-request previews
+from [`.github/workflows/docs-preview.yml`](.github/workflows/docs-preview.yml).
+The site's `build` script first builds the workspace packages it renders — the
 Showcase runs the CLI over `examples/` — so whatever runs `pnpm --filter
 @aburi/docs build` gets a complete site.
 
@@ -127,8 +129,11 @@ a version that cannot be installed yet. A documentation fix that should not
 wait for the next release can be shipped on its own by running the **Docs**
 workflow from the Actions tab.
 
+After a site build, `pnpm exec cf deploy --dry-run` in `docs/` bundles the Worker
+and checks the configuration without credentials or an upload.
+
 Every push to a pull request uploads a *version* with
-`wrangler versions upload --preview-alias pr-<number>`: the site is built and
+`cf workers versions create --preview-alias pr-<number>`: the site is built and
 reachable at `https://pr-<number>-aburi.<account subdomain>.workers.dev`, but
 no traffic moves off the deployed version. The workflow comments that URL on
 the pull request and rewrites the comment on every push, so the alias always
@@ -137,9 +142,9 @@ preview, because their runs are not given the repository secrets.
 
 What the deploys need:
 
-- `preview_urls` in [`docs/wrangler.jsonc`](docs/wrangler.jsonc). It is set
-  explicitly because the default follows `workers_dev`, and because Wrangler
-  overwrites the dashboard toggle on every deploy.
+- `previewUrls` in [`docs/cloudflare.config.ts`](docs/cloudflare.config.ts). It
+  is set explicitly because the default follows `workersDev`, which is off for a
+  Worker with custom domains.
 - Two repository secrets, because Cloudflare has no equivalent of the OIDC
   trusted publishing the npm release leans on: `CLOUDFLARE_API_TOKEN` (a token
   with *Workers Scripts: Edit* on this account) and `CLOUDFLARE_ACCOUNT_ID`.

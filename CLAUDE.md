@@ -107,8 +107,9 @@ whole pipeline, and its tests run against its own built bin.
 - `isolatedDeclarations` is on for every package, tests included: it is what makes tsdown emit
   declarations with Oxc instead of the deprecated tsgo generator, so an export needs an explicit
   type wherever it is not a literal.
-- The docs deploy runs Wrangler through `pnpm dlx`. `cloudflare/wrangler-action` installs it with npm,
-  which fails on the docs package's `workspace:` dependencies.
+- The docs package depends on both `cf` and `wrangler`: `cloudflare.config.ts` imports `cf/config`, and
+  `cf` bundles the Worker with the Wrangler in that package's own `node_modules`, so `pnpm dlx` cannot
+  replace either. `cf migrate` refuses a VitePress project; edit the config files by hand.
 - The docs site ships with a release, not a merge (`release.yml` calls `docs.yml`). Pull requests get
   a preview version from `docs-preview.yml`, never a deploy.
 - `aburi diff <base>..<head>` scans the base on a worker thread that runs cli's built
