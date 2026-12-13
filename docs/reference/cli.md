@@ -96,8 +96,9 @@ Paths you give to `--config` resolve against the working directory. Paths
 same directory. `aburi scan` warns you when the two differ.
 
 `aburi diff` in ref mode settles *which config file to read* once, before it
-checks the base revision out, and scans **both** revisions with it. The workspace
-root stays per-scan. See [`aburi diff`](#aburi-diff) below.
+checks the base revision out, and by default scans **both** revisions with it;
+`--base-config` gives the base scan one of its own. The workspace root stays
+per-scan. See [`aburi diff`](#aburi-diff) below.
 
 ---
 
@@ -229,7 +230,8 @@ labels each one's `⚠` lines: the base by its ref, and the head as `head (worki
 or by its ref when Aburi checked it out apart (see [`aburi diff`](#aburi-diff)).
 A `pluginOptions` key that names no loaded plugin, or the plugin of a
 `frameworkHints` entry, is about the config both scans read, so `aburi diff`
-says it once, with no label.
+says it once, with no label, unless `--base-config` gave the two scans different
+configs: then each scan's line carries its label.
 
 ---
 
@@ -297,14 +299,34 @@ head is checked out into a temporary worktree of its own, so
 `v1.3.0` checked out: then the head is your working tree, uncommitted changes
 included. A ref that names no commit, such as `HEAD^{tree}`, exits `2`.
 
-Both scans read your working tree's config — the one discovery finds from your
-working directory, or the one `--config` names there — even when the head is
-checked out apart. The base revision's own
-`aburi.json` is ignored, even when the base ref carries a different one, and a
-head with no config at all exits `2` without scanning either. Otherwise editing
+By default both scans read your working tree's config — the one discovery finds
+from your working directory, or the one `--config` names there — even when the
+head is checked out apart. The base revision's own
+`aburi.json` is ignored unless `--base-config base` asks for it, even when the base
+ref carries a different one, and a head with no config at all exits `2` without
+scanning either, with or without `--base-config`. Otherwise editing
 `ignore` would count as a change to every Symbol the setting covers, and
 `aburi diff HEAD~1..HEAD --fail-on added` would fail a pull request that
 touched no source.
+
+To see what a branch changed *including* its config edits, give the base scan a
+config of its own with `--base-config`: `base` for the base revision's copy of
+the file the head reads, or the path of a config file.
+
+```bash
+aburi diff main..HEAD --base-config base
+```
+
+The base scan then reads `main:aburi.json`. When the two configs differ (as
+read: comments, layout, key order, line endings and a byte-order mark do not
+count), `diff.json` names each side's config under `base.config` and
+`head.config`, `diff.md` says so under its Summary, and a change the config made,
+such as a file the base's `ignore` left out showing up as added, is listed like
+any other. The plugins it lists still load from your working tree, and when the
+two configs list different ones, a warning names each difference. `base` exits
+`2`, before either side is checked out, when the base revision has no file at
+that path (or holds a directory, a submodule or a symbolic link there) and when
+its copy does not parse or is invalid.
 
 The paths *inside* that config still resolve per scan: `ignore` and
 `components[].roots` are matched against each revision's own workspace root, so
@@ -321,7 +343,9 @@ differ, `aburi diff` names each difference in one warning on stderr: a plugin
 only one side loaded, or one loaded at another version. An effect plugin only
 the base loaded leaves its effects on the base side alone, so every Symbol that
 carried one reads as changed. Rescan both with one plugin set, or diff the refs,
-whose two scans load your working tree's plugins.
+whose two scans load your working tree's plugins. File mode is also how to
+compare against the plugin versions the base had: scan a checkout of the base
+with its dependencies installed, and diff that IR against yours.
 
 Both modes read your config, file mode included: for `output.dir`, and for
 `diff.nameSignatureThreshold`, the score a renamed symbol must reach to be paired
@@ -331,6 +355,7 @@ by its name and signature (see [Configuration](../guide/configuration.md#tune-re
 |---|---|
 | `<base>..<head>` | Ref-spec dispatch. A ref git cannot resolve exits `2`, and the message says whether that is because the directory is not a repository, the repository has no commits, or the name is unknown. |
 | `--base <path>` `--head <path>` | File-mode dispatch. Mutually exclusive with the ref-spec. |
+| `--base-config <path>` | Ref spec only: the config the base scan reads, a file or `base` for the base revision's own copy (`./base` for a file named `base`). See above. |
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
 | `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test files, and those no other module can reach. See below. |
 | `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |

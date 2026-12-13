@@ -384,6 +384,10 @@ describe("projectDiff — folded sections", () => {
   )
 })
 
+function definedConfig(config: string | undefined): { config?: string } {
+  return config === undefined ? {} : { config }
+}
+
 describe("projectDiff — Summary lines", () => {
   const summary = {
     ...emptySummary(),
@@ -421,6 +425,57 @@ describe("projectDiff — Summary lines", () => {
       summary: { ...summary, ...(removedDuplicates === undefined ? {} : { removedDuplicates }) },
     })
     expect(projectDiff(diff)).toContain("· -3 removed · ")
+  })
+
+  it.each<[string, { base?: string; head?: string }, string[]]>([
+    [
+      "names the config each side was scanned with",
+      { base: "main:aburi.json", head: "aburi.json" },
+      [
+        "> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. A change below may come from the config rather than the code.",
+        "",
+      ],
+    ],
+    [
+      "says a side had no config file",
+      { base: "configs/base.json" },
+      [
+        "> ℹ **The two sides were scanned with different configs**: the base with `configs/base.json`, the head with no config file. A change below may come from the config rather than the code.",
+        "",
+      ],
+    ],
+    ["says nothing of configs when neither side records one", {}, []],
+  ])("under the Summary line, %s", (_, configs, note) => {
+    const md = projectDiff(
+      makeDiff({
+        base: { ref: "main", irSchema: "aburi.ir.v1.json", ...definedConfig(configs.base) },
+        head: { ref: "HEAD", irSchema: "aburi.ir.v1.json", ...definedConfig(configs.head) },
+      }),
+    )
+    const lines = md.split("\n")
+    const summaryAt = lines.findIndex((line) => line.startsWith("**Summary**"))
+    expect(lines.slice(summaryAt + 2, summaryAt + 2 + note.length)).toEqual(note)
+    expect(md.includes("different configs")).toBe(note.length > 0)
+  })
+
+  it("puts the configs' note ahead of the filter's", () => {
+    const md = projectDiff(
+      makeDiff({
+        base: { ref: "main", irSchema: "aburi.ir.v1.json", config: "main:aburi.json" },
+        head: { ref: "HEAD", irSchema: "aburi.ir.v1.json", config: "aburi.json" },
+        symbols: [
+          { status: "added", symbol: namedSymbol("added") },
+          { status: "removed", symbol: namedSymbol("removed") },
+        ],
+      }),
+      { statuses: ["added"] },
+    )
+
+    const notes = md.split("\n").filter((line) => line.startsWith("> ℹ"))
+    expect(notes).toEqual([
+      expect.stringContaining("**The two sides were scanned with different configs**"),
+      "> ℹ **Only `added` changes are listed.** 1 other Symbol change is left out of this report; the Summary counts it.",
+    ])
   })
 
   it("qualifies both with the unknown count, so the counts beside it are not read as complete", () => {

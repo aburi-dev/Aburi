@@ -66,7 +66,7 @@ rewrites it in place instead of piling up a new one.
 | `max-bytes` | Size cap for the report, in bytes. Defaults to what a GitHub comment holds; see below. |
 
 [The action's README](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/README.md#inputs)
-lists the rest — `refspec`, `config`, `output-dir`, `format`, `working-directory`, `comment`,
+lists the rest — `refspec`, `config`, `base-config`, `output-dir`, `format`, `working-directory`, `comment`,
 `pr-number`, `source-links`, `token`, `node-version`, `pnpm-version` — and the outputs. Every
 `file:line` in the report links to that line in your repository, at the base commit for what the
 pull request removed and at the head for the rest; `source-links: false` keeps them plain. A `push`, `schedule` or

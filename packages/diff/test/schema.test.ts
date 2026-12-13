@@ -203,6 +203,16 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
     expect(diffSchemaViolations(diff)).toEqual([])
   })
 
+  it("naming the config each side was scanned with", () => {
+    const diff = lossyDiff()
+    const named = {
+      ...diff,
+      base: { ...diff.base, config: "main:aburi.json" },
+      head: { ...diff.head, config: "aburi.json" },
+    }
+    expect(diffSchemaViolations(named)).toEqual([])
+  })
+
   it("with a file neither side read under its renamed path, carrying the base's path", () => {
     const diff = diffOf(
       withSkipped(makeIR({ symbols: [kept] }), [{ path: "vendor/old.ts", reason: "over-size" }]),
@@ -296,6 +306,11 @@ describe("the schema refuses a malformed diff", () => {
       "/slices/0 additionalProperties",
     ],
     ["a diff without slices", ({ slices: _, ...rest }) => rest, "/ required"],
+    [
+      "a side naming an empty config",
+      (diff) => ({ ...diff, base: { ...diff.base, config: "" } }),
+      "/base/config minLength",
+    ],
     [
       "an unknown Symbol with an empty lostPath",
       (diff) => ({ ...diff, symbols: [{ ...soleChange(diff.symbols, "unknown"), lostPath: "" }] }),
