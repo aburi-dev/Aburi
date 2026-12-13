@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs"
 import { realpath } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
@@ -391,7 +392,9 @@ function nativeMatcher(ignores: (path: string) => boolean): (path: string) => bo
 }
 
 const WATCH_OPTIONS = {
-  ignoreInitial: true,
+  // What a watcher first reports is what each file holds before the first scan reads it.
+  ignoreInitial: false,
+  alwaysStat: true,
   // The walk reads a link as itself, and nothing behind it.
   followSymlinks: false,
   // A directory the scan may not read fails the scan, which says so.
@@ -404,10 +407,18 @@ async function ready(
   changes: ChangeBatches,
   reads: (path: string) => boolean,
 ): Promise<FSWatcher> {
-  // A directory's files report themselves, and a directory with none changes nothing a scan reads.
-  watcher.on("all", (event, path) => {
-    if (event === "addDir" || event === "unlinkDir") return
-    if (reads(path)) changes.add(path)
+  // A platform watcher also reports events that leave a file as it was: an access time that moved,
+  // or on macOS the files written just before the watch began.
+  const seen = new Map<string, string>()
+  let started = false
+  watcher.on("all", (event, path, stats) => {
+    // A directory's files report themselves, and a directory with none changes nothing a scan reads.
+    if (event === "addDir" || event === "unlinkDir" || !reads(path)) return
+    const identity = stats === undefined ? undefined : fileIdentity(stats)
+    const before = seen.get(path)
+    if (identity === undefined) seen.delete(path)
+    else seen.set(path, identity)
+    if (started && (identity === undefined || identity !== before)) changes.add(path)
   })
   watcher.on("error", (error) => {
     changes.fail(
@@ -420,8 +431,17 @@ async function ready(
       ),
     )
   })
-  await new Promise<void>((done) => watcher.once("ready", done))
+  await new Promise<void>((done) =>
+    watcher.once("ready", () => {
+      started = true
+      done()
+    }),
+  )
   return watcher
+}
+
+function fileIdentity(stats: Stats): string {
+  return `${stats.size}:${stats.mtimeMs}:${stats.ino}`
 }
 
 /**

@@ -1,5 +1,5 @@
 import { existsSync, writeFileSync } from "node:fs"
-import { mkdir, readFile, realpath, rm } from "node:fs/promises"
+import { mkdir, readFile, realpath, rm, utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { initRepository, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
@@ -203,10 +203,16 @@ describe("aburi watch", () => {
     expect(await symbolNames()).toEqual(["a"])
   })
 
-  it("starts no scan for a file the scan does not read, nor for what the scans write", async () => {
+  it("starts no scan for a file the scan does not read, for what the scans write, nor for an event that leaves a file as it was", async () => {
     await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
     await writeConfig(workspace.root, { ...TYPESCRIPT, ignore: ["legacy"] })
     await writeFileAt(workspace.root, ".gitignore", "tmp/\n")
+    const read = ["package.json", "aburi.json", ".gitignore", "src/quiet.ts"].map((path) =>
+      join(workspace.root, path),
+    )
+    // In whole seconds, which setting the access time alone leaves as they are.
+    const modified = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000)
+    for (const path of read) await utimes(path, modified, modified)
     const watching = watchIn(workspace.root)
     await watching.untilWatching()
 
@@ -222,6 +228,9 @@ describe("aburi watch", () => {
       await writeFileAt(workspace.root, path, "export const x = 1\n")
     }
     await mkdir(join(workspace.root, "src/empty"))
+    // An access time moved before the modification time is reported as a change though the file is
+    // as it was, as macOS reports the files written just before a watch began.
+    for (const path of read) await utimes(path, new Date(modified.getTime() - 60_000), modified)
     await writeFileAt(workspace.root, "src/b.ts", "export function b(): number { return 1 }\n")
 
     expect(await watching.untilWatching()).toEqual([
