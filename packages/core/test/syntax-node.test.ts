@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { isHandlerShaped } from "../src/handler-shape"
 import { middlewareNames } from "../src/middleware-names"
 import { referenceCalls } from "../src/reference-calls"
 import {
@@ -452,10 +453,62 @@ const literal = (type: string, text = type) => node({ type, text })
 const requireRole = (...args: SyntaxNode[]) => callOf(identifier("requireRole"), ...args)
 const handlers = (index: SyntaxNode) => subscript(identifier("handlers"), index)
 const inline = node({ type: "arrow_function" })
+const ternary = (consequence: SyntaxNode, alternative: SyntaxNode) =>
+  withFields("ternary_expression", { consequence, alternative })
+const fallback = (operator: string, left: SyntaxNode, right: SyntaxNode) =>
+  withFields("binary_expression", { left, right, operator: node({ type: operator }) })
+
+describe("isHandlerShaped", () => {
+  const flat = { flattensArrays: true }
+  const single = { flattensArrays: false }
+
+  it.each([
+    ["an arrow function", inline],
+    ["a method written among options", node({ type: "method_definition" })],
+    ["a name", identifier("list")],
+    ["a property written as its name alone", node({ type: "shorthand_property_identifier" })],
+    ["a member", member(identifier("users"), "list")],
+    ["a key", handlers(string(fragment("list")))],
+    ["a factory's call", requireRole(string(fragment("admin")))],
+    ["a ternary with a handler on either side", ternary(literal("null"), identifier("list"))],
+    ["`||` with a handler on either side", fallback("||", identifier("custom"), literal("null"))],
+    [
+      "`??` behind parentheses",
+      wrapped("parenthesized_expression", fallback("??", literal("null"), identifier("list"))),
+    ],
+    ["a handler behind `as`", wrapped("as_expression", identifier("list"))],
+  ])("takes %s", (_label, value) => {
+    expect(isHandlerShaped(value, single)).toBe(true)
+  })
+
+  it.each([
+    ["a generator", node({ type: "generator_function" })],
+    ["`&&`, which hands on `false` when off", fallback("&&", identifier("on"), identifier("list"))],
+    ["a ternary between data", ternary(literal("number", "1"), literal("number", "2"))],
+    ["`new`", node({ type: "new_expression" })],
+    ["`await`", node({ type: "await_expression" })],
+    ["a string", string(fragment("port"))],
+  ])("refuses %s", (_label, value) => {
+    expect(isHandlerShaped(value, flat)).toBe(false)
+  })
+
+  it.each([
+    ["an array", wrapped("array", literal("number", "1"), identifier("list"))],
+    ["a spread", wrapped("spread_element", identifier("guards"))],
+  ])("takes %s only where the framework flattens arrays", (_label, value) => {
+    expect(isHandlerShaped(value, flat)).toBe(true)
+    expect(isHandlerShaped(value, single)).toBe(false)
+  })
+})
 
 describe("middlewareNames", () => {
   it.each([
     ["a name", identifier("requireAdmin"), "requireAdmin"],
+    [
+      "a property written as its name alone",
+      node({ type: "shorthand_property_identifier", text: "preHandler" }),
+      "preHandler",
+    ],
     ["`this`", literal("this"), "this"],
     [
       "a member path",
@@ -550,6 +603,7 @@ describe("middlewareNames", () => {
   it.each([
     ["an arrow function", inline],
     ["a function expression", node({ type: "function_expression" })],
+    ["a method written among options", node({ type: "method_definition" })],
     [
       "an inline function behind `as` and parentheses",
       wrapped("as_expression", wrapped("parenthesized_expression", inline)),
@@ -569,6 +623,11 @@ describe("middlewareNames", () => {
 describe("referenceCalls", () => {
   it.each([
     ["a name", identifier("requireAdmin"), "requireAdmin"],
+    [
+      "a property written as its name alone",
+      node({ type: "shorthand_property_identifier", text: "handler" }),
+      "handler",
+    ],
     [
       "a member path",
       member(member(identifier("auth"), "guards"), "required"),
