@@ -165,6 +165,8 @@ describe("a tagged template reads the same with type arguments as without", () =
           target: c.target,
           dynamic: c.dynamicReceiver === true,
           inAwait: c.inAwait,
+          argumentCount: c.argumentCount,
+          literalArgs: c.literalArgs,
           receiverCall: c.receiverCall?.target ?? null,
           chainedCalls: c.chainedCalls ?? null,
           localHead: c.localHead === true,
