@@ -59,8 +59,3 @@ export function classifyConfigError(error: unknown): CliError {
 }
 
 const CONFIG_PHASE = " while loading the Aburi config"
-
-export async function configuredOutputDir(pinned: PinnedConfig): Promise<string | undefined> {
-  const loaded = await loadPinnedConfig(pinned)
-  return loaded.config.output?.dir
-}

@@ -102,7 +102,7 @@ async function withoutGitStore(
   const store = entries.find((entry) => entry.name === REPOSITORY_MARKER)
   if (store === undefined) return entries
   const below = checkoutRoot !== null && resolve(path) !== checkoutRoot
-  if (below && (await isRepository(join(path, REPOSITORY_MARKER)))) return []
+  if (below && isRepository(join(path, REPOSITORY_MARKER))) return []
   return entries.filter((entry) => entry !== store)
 }
 

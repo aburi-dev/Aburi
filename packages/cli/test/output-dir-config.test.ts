@@ -144,30 +144,32 @@ describe("aburi diff — where it writes", () => {
     expect(asked).toEqual([])
   })
 
-  it("refuses a config it cannot read rather than writing to the default", async () => {
-    await writeBrokenConfig()
-    const { base, head } = await writeIRs(workspace.root, EMPTY, EMPTY)
+  it.each([
+    ["the default directory, when no flag names one", undefined, DEFAULT_OUTPUT_DIRNAME],
+    [
+      "the directory the flag names, as the config also says how to pair and what to write",
+      "dist",
+      "dist",
+    ],
+  ])(
+    "refuses a config that does not parse rather than writing to %s",
+    async (_, outputDir, absent) => {
+      await writeBrokenConfig()
+      const { base, head } = await writeIRs(workspace.root, EMPTY, EMPTY)
 
-    const error = await errorFrom(CliError, () => runDiff({ cwd: workspace.root, base, head }))
+      const error = await errorFrom(CliError, () =>
+        runDiff({
+          cwd: workspace.root,
+          base,
+          head,
+          ...(outputDir === undefined ? {} : { outputDir }),
+        }),
+      )
 
-    expect(error.code).toBe("config-error")
-    expect(await pathExists(under(DEFAULT_OUTPUT_DIRNAME))).toBe(false)
-  })
-
-  it("does not read the config when the flag already answered", async () => {
-    await writeBrokenConfig()
-    const { base, head } = await writeIRs(workspace.root, EMPTY, EMPTY)
-
-    const report = await runDiff({
-      cwd: workspace.root,
-      base,
-      head,
-      outputDir: "dist",
-      warn: () => {},
-    })
-
-    expect(report.diffJsonPath).toBe(under("dist", DIFF_JSON_FILENAME))
-  })
+      expect(error.code).toBe("config-error")
+      expect(await pathExists(under(absent))).toBe(false)
+    },
+  )
 
   it("places diff.json by the config --config names, not the discovered one", async () => {
     await configuredWith("discovered")

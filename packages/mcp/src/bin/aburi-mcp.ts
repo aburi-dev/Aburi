@@ -4,8 +4,8 @@ import { createRequire } from "node:module"
 import { constants } from "node:os"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
+import { directoryFault } from "@aburi/cli"
 import { serveStdio } from "@modelcontextprotocol/server/stdio"
-import { directoryFault } from "../aburi-run"
 import { messageOf } from "../errors"
 import { createAburiServer } from "../server"
 
@@ -46,8 +46,9 @@ function main(): void {
   const cwd = resolve(parsed.cwd ?? ".")
   const fault = directoryFault(cwd)
   if (fault !== null) {
-    process.stderr.write(`--cwd ${cwd} ${fault}.\n\n${USAGE}`)
-    process.exitCode = 2
+    // A filesystem that fails to answer is no fault of the invocation, so no usage follows.
+    process.stderr.write(`--cwd ${cwd} ${fault.said}.\n${fault.ofPath ? `\n${USAGE}` : ""}`)
+    process.exitCode = fault.ofPath ? 2 : 1
     return
   }
 
