@@ -361,7 +361,7 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
     const detecting: VocabRegistry = {
       ...noopRegistry,
       listFrameworkDetection: () => [
-        { dependency: "elysia", framework: "elysia", owner: elysia.manifest },
+        { dependency: "elysia", framework: "elysia", implies: [], owner: elysia.manifest },
       ],
     }
 
@@ -375,6 +375,28 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
         registry,
       })
       expect(symbols[0]?.extKind ?? null).toBe(runs ? "framework:elysia-plugin:role" : null)
+    })
+  })
+
+  describe("for a recorded framework a plugin's detection says is built on another", () => {
+    const remix = providing("remix-plugin", ["remix"])
+    const detectingRemix = (implies: string[]): VocabRegistry => ({
+      ...noopRegistry,
+      listFrameworkDetection: () => [
+        { dependency: "@remix-run/react", framework: "remix", implies, owner: remix.manifest },
+      ],
+    })
+
+    it.each<[string, string[], boolean]>([
+      ["names no framework it is built on", [], false],
+      ["implies react", ["react"], true],
+    ])("where the entry %s, the React plugin classifies: %s", async (_case, implies, runs) => {
+      const { symbols } = await extractOneSymbol({
+        frameworks: [providing("react-plugin", ["react"])],
+        component: inComponent(["remix"]),
+        registry: detectingRemix(implies),
+      })
+      expect(symbols[0]?.extKind ?? null).toBe(runs ? "framework:react-plugin:role" : null)
     })
   })
 

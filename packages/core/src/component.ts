@@ -2,7 +2,6 @@ import type { Component, ComponentId, LanguageId, RelativePath } from "@aburi/ty
 import { type CandidateRoot, decideId, decideName, resolveIdCollisions } from "./component-id"
 import { countLanguagesPerRoot } from "./component-languages"
 import {
-  CORE_FRAMEWORK_DETECTION,
   collectFrameworks,
   collectPublicApi,
   declaredNamesOf,
@@ -17,24 +16,11 @@ import { CoreError, type CoreErrorCode } from "./errors"
 import { makeLanguageId, toDocumentPath } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
 import {
-  CORE_WORKSPACE_TOOLS,
   type DetectManagersOptions,
   type DetectManagersResult,
   detectManagers,
   type WorkspaceCandidate,
 } from "./workspace"
-
-/**
- * What Aburi's own Component detection records, as a vocabulary registry's options: a plugin that
- * would contradict it is refused when it registers.
- */
-export const CORE_DETECTION_VOCAB: {
-  readonly coreFrameworkDetection: FrameworkDetectionTable
-  readonly coreWorkspaceTools: ReadonlySet<string>
-} = {
-  coreFrameworkDetection: CORE_FRAMEWORK_DETECTION,
-  coreWorkspaceTools: CORE_WORKSPACE_TOOLS,
-}
 
 const FALLBACK_LANGUAGE: LanguageId = makeLanguageId("ts")
 
@@ -42,8 +28,12 @@ export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
   workspaceRoot: string
   ignore?: readonly string[]
-  /** What a Component's dependencies record as its frameworks; Aburi's own table when absent. */
-  frameworkDetection?: FrameworkDetectionTable
+  /**
+   * What a Component's dependencies record as its frameworks: `frameworkDetectionTable` of the
+   * registry `scan` is given, so the two agree on which plugins a Component rules out, or
+   * `CORE_FRAMEWORK_DETECTION` where no plugin is registered.
+   */
+  frameworkDetection: FrameworkDetectionTable
   /** What `detectManagers` found for the caller already, so no detector is asked twice. */
   managers?: Pick<DetectManagersResult, "workspaces">
 }
@@ -80,11 +70,7 @@ export async function detectComponents(
   const [built, rootDependencies] = await Promise.all([
     Promise.all(
       mergedCandidates.map((entry) =>
-        buildComponent(
-          entry,
-          languages.get(entry.relativeRoot) ?? [],
-          options.frameworkDetection ?? CORE_FRAMEWORK_DETECTION,
-        ),
+        buildComponent(entry, languages.get(entry.relativeRoot) ?? [], options.frameworkDetection),
       ),
     ),
     mergedCandidates.some((entry) => entry.relativeRoot === ".")

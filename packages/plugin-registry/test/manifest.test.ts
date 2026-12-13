@@ -86,15 +86,15 @@ describe("parsePluginManifest", () => {
     expect(parsePluginManifest(written, "inline").provides.exitCalls).toEqual(exitCalls)
   })
 
-  it.each(["elysia", "@elysiajs/eden", "JSONStream"])(
-    "accepts a framework manifest detecting its framework through %s",
-    (dependency) => {
-      const written = JSON.stringify(withDetection({ dependency, framework: "elysia" }))
-      expect(parsePluginManifest(written, "inline").provides.frameworkDetection).toEqual([
-        { dependency, framework: "elysia" },
-      ])
-    },
-  )
+  it.each<[string, object]>([
+    ["elysia", { dependency: "elysia", framework: "elysia" }],
+    ["@elysiajs/eden", { dependency: "@elysiajs/eden", framework: "elysia" }],
+    ["JSONStream", { dependency: "JSONStream", framework: "elysia" }],
+    ["elysia, built on bun", { dependency: "elysia", framework: "elysia", implies: ["bun"] }],
+  ])("accepts a framework manifest detecting its framework through %s", (_case, entry) => {
+    const written = JSON.stringify(withDetection(entry))
+    expect(parsePluginManifest(written, "inline").provides.frameworkDetection).toEqual([entry])
+  })
 
   it("accepts a lang manifest declaring workspaceDetectors", () => {
     const workspaceDetectors = [{ tool: "go-work", markers: ["go.work", ".go-workspace"] }]
@@ -177,9 +177,31 @@ describe("parsePluginManifest", () => {
       "a detected framework outside the id grammar",
       withDetection({ dependency: "elysia", framework: "Elysia" }),
     ],
+    ...["elysia@^1.0.0", "@elysiajs/eden@1", "npm:elysia", ""].map(
+      (dependency): [string, PluginManifest] => [
+        `a detected dependency spelled ${JSON.stringify(dependency)}`,
+        withDetection({ dependency, framework: "elysia" }),
+      ],
+    ),
+    [
+      "a detection entry implying a framework outside the id grammar",
+      withDetection({ dependency: "elysia", framework: "elysia", implies: ["Bun"] }),
+    ],
+    [
+      "a detection entry implying one framework twice",
+      withDetection({ dependency: "elysia", framework: "elysia", implies: ["bun", "bun"] }),
+    ],
+    [
+      "one detection entry twice",
+      (() => {
+        const m = withDetection({ dependency: "elysia", framework: "elysia" })
+        const [entry] = m.provides.frameworkDetection
+        return { ...m, provides: { ...m.provides, frameworkDetection: [entry, entry] } }
+      })(),
+    ],
     [
       "a detection entry with a key the schema does not name",
-      withDetection({ dependency: "elysia", framework: "elysia", implies: ["bun"] }),
+      withDetection({ dependency: "elysia", framework: "elysia", via: "dependencies" }),
     ],
     [
       "an effects plugin declaring workspaceDetectors",

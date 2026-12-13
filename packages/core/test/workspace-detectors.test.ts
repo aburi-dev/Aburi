@@ -1,9 +1,10 @@
 import { errorFrom } from "@aburi/test-support"
-import type {
-  DetectedWorkspace,
-  WorkspaceDetectionContext,
-  WorkspaceDetector,
-  WorkspaceMember,
+import {
+  CORE_FRAMEWORK_DETECTION,
+  type DetectedWorkspace,
+  type WorkspaceDetectionContext,
+  type WorkspaceDetector,
+  type WorkspaceMember,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
@@ -77,7 +78,11 @@ describe("a language plugin's workspace detectors", () => {
     ])
 
     const managers = await detectManagers(tree.root, { languages: [plugin] })
-    const { components } = await detectComponents({ workspaceRoot: tree.root, managers })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      managers,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(managers.managers).toEqual([{ tool: "cargo", roots: ["crates/cli", "crates/core"] }])
     expect(components).toEqual([
@@ -118,7 +123,11 @@ describe("a language plugin's workspace detectors", () => {
       }),
     ])
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root, languages: [plugin] })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      languages: [plugin],
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
     const managers = await detectManagers(tree.root, { languages: [plugin] })
 
     expect(components).toEqual([
@@ -176,6 +185,7 @@ describe("a language plugin's workspace detectors", () => {
       const { components } = await detectComponents({
         workspaceRoot: tree.root,
         languages: rustFirst ? [rust, python] : [python, rust],
+        frameworkDetection: CORE_FRAMEWORK_DETECTION,
       })
 
       expect(components.map(({ id, name, publicApi }) => ({ id, name, publicApi }))).toEqual([

@@ -441,7 +441,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
     ])
     expect(of(results, "frameworks")).toEqual([
       'warn: Component "fixture" records the framework "nestjs", which no loaded plugin provides, so a scan classifies none of its files by it. Add "framework-nestjs" to frameworks.',
-      "warn: framework-next provides nextjs, which no component records and no workspace manifest depends on a package for, so it can classify only the files of a component or package that records no framework. Remove it if the workspace does not use nextjs.",
+      'warn: framework-next provides nextjs, which no component records and no workspace manifest depends on a package for (detection reads "next"), so it can classify only the files of a component or package that records no framework. Remove it if the workspace does not use nextjs.',
     ])
     expect(of(results, "effects")).toEqual([
       'warn: The workspace depends on @prisma/client, which "effects-prisma" reads, and the config does not list it, so a scan attributes no effect to that library. Add "effects-prisma" to effects.',
@@ -476,50 +476,89 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
     ])
   })
 
-  it.each<[string, Record<string, string>, Record<string, unknown>, string]>([
+  const elysiaPlugin = (provides: Record<string, unknown>): string =>
+    pluginModuleSource(
+      {
+        ...FRAMEWORK_MANIFEST,
+        name: "framework-elysia",
+        provides: { ...FRAMEWORK_MANIFEST.provides, ...provides },
+      },
+      "  init: async () => {},\n  classifySymbol: () => null,",
+    )
+  const ELYSIA = {
+    frameworks: ["elysia"],
+    frameworkDetection: [{ dependency: "elysia", framework: "elysia" }],
+  }
+
+  it.each<
+    [string, Record<string, unknown>, Record<string, string>, Record<string, unknown>, string[]]
+  >([
     [
       "passes the framework it records for a package depending on it",
+      ELYSIA,
       { elysia: "^1.0.0" },
       {},
-      "pass: elysia: each provided by a loaded plugin",
+      ["pass: elysia: each provided by a loaded plugin"],
     ],
     [
       "passes it when a manifest depends on it and the declared component records no framework",
+      ELYSIA,
       { elysia: "^1.0.0" },
       { components: [{ id: "app", roots: ["."] }] },
-      "pass: no component records a framework",
+      ["pass: no component records a framework"],
     ],
     [
-      "warns of the plugin when no package depends on it",
+      "warns of the plugin when no package depends on it, naming the package detection reads",
+      {
+        frameworks: ["elysia"],
+        frameworkDetection: [
+          { dependency: "elysia", framework: "elysia" },
+          { dependency: "@elysiajs/eden", framework: "elysia" },
+        ],
+      },
       {},
       {},
-      "warn: framework-elysia provides elysia, which no component records and no workspace manifest depends on a package for, so it can classify only the files of a component or package that records no framework. Remove it if the workspace does not use elysia.",
+      [
+        'warn: framework-elysia provides elysia, which no component records and no workspace manifest depends on a package for (detection reads "elysia" or "@elysiajs/eden"), so it can classify only the files of a component or package that records no framework. Remove it if the workspace does not use elysia.',
+      ],
+    ],
+    [
+      "passes a plugin whose frameworks are not all ones detection records, though no package depends on it",
+      {
+        frameworks: ["elysia", "eden"],
+        frameworkDetection: [{ dependency: "elysia", framework: "elysia" }],
+      },
+      {},
+      {},
+      ["pass: no component records a framework"],
+    ],
+    [
+      "passes a plugin that declares no detection, though no package depends on it",
+      { frameworks: ["elysia"] },
+      {},
+      {},
+      ["pass: no component records a framework"],
+    ],
+    [
+      "warns of a declared component whose package.json records a framework its list leaves out",
+      ELYSIA,
+      { elysia: "^1.0.0", react: "^19.0.0" },
+      { components: [{ id: "app", roots: ["."], frameworks: ["react"] }] },
+      [
+        'warn: Component "app" records the framework "react", which no loaded plugin provides, so a scan classifies none of its files by it. Add "framework-react" to frameworks.',
+        'warn: Component "app" lists the frameworks react, and its package.json records "elysia" too, so framework-elysia classifies none of its files. Add "elysia" to its frameworks.',
+      ],
     ],
   ])(
     "judges a framework plugin that declares its dependency by that dependency: %s",
-    async (_case, dependencies, components, line) => {
+    async (_case, provides, dependencies, components, lines) => {
       await repositoryWith({ ...TYPESCRIPT, ...components, frameworks: ["./plugins/elysia.mjs"] })
       await writePackageJson(workspace.root, { name: "fixture", dependencies })
-      await writeFileAt(
-        workspace.root,
-        "plugins/elysia.mjs",
-        pluginModuleSource(
-          {
-            ...FRAMEWORK_MANIFEST,
-            name: "framework-elysia",
-            provides: {
-              ...FRAMEWORK_MANIFEST.provides,
-              frameworks: ["elysia"],
-              frameworkDetection: [{ dependency: "elysia", framework: "elysia" }],
-            },
-          },
-          "  init: async () => {},\n  classifySymbol: () => null,",
-        ),
-      )
+      await writeFileAt(workspace.root, "plugins/elysia.mjs", elysiaPlugin(provides))
 
       const { results } = await doctor(workspace.root)
 
-      expect(of(results, "frameworks")).toEqual([line])
+      expect(of(results, "frameworks")).toEqual(lines)
     },
   )
 

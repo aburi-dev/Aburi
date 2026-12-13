@@ -1,7 +1,7 @@
 import {
+  callDependency,
   changed,
   decorator,
-  dependency,
   headings,
   makeDiff,
   movedChanged,
@@ -13,7 +13,6 @@ import {
   zeroFp,
 } from "@aburi/test-support"
 import {
-  type Dependency,
   type Symbol as IRSymbol,
   representativeSymbol,
   type ShapeDelta,
@@ -66,13 +65,9 @@ const fixture = symbolAt("test/billing.test.ts", "makeInvoice", 1, {
   signature: sig({ outputs: ["Invoice"] }),
 })
 
-function calls(from: IRSymbol, to: IRSymbol): Dependency {
-  return dependency({ from: from.id, to: to.id, via: "call" })
-}
-
 const HEAD: CallGraph = {
   symbols: [invoice, status, dto, handler, service, lineTotal, fixture],
-  dependencies: [calls(handler, service)],
+  dependencies: [callDependency(handler, service)],
 }
 
 function members(shape: Partial<ShapeDelta>): Partial<SymbolDelta> {

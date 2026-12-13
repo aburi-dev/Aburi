@@ -336,6 +336,40 @@ describe("a manifest's frameworkDetection", () => {
         "provides.frameworks does not declare.",
       "bun",
     ],
+    ...["elysia@^1.0.0", "@elysiajs/eden@1", "npm:elysia", "elysia/ws", ""].map(
+      (dependency): [string, PluginManifest, string, string, string | undefined] => [
+        `naming dependency ${JSON.stringify(dependency)}`,
+        frameworkManifest({
+          provides: { frameworks: ["elysia"], ...detects("elysia", dependency) },
+        }),
+        "manifest-invalid",
+        `Plugin "framework-foo" detects dependency ${JSON.stringify(dependency)}, which no ` +
+          'package.json dependency field can key: name the package alone, e.g. "elysia" or ' +
+          '"@elysiajs/eden", with no version range, alias or subpath.',
+        dependency,
+      ],
+    ),
+    [
+      "recording a framework outside the id grammar",
+      frameworkManifest({ provides: { frameworks: ["Elysia"], ...detects("Elysia") } }),
+      "manifest-invalid",
+      'Plugin "framework-foo" detects dependency "elysia" with framework "Elysia", but a ' +
+        "framework id must match [a-z][a-z0-9-]*.",
+      "Elysia",
+    ],
+    [
+      "implying a framework outside the id grammar",
+      frameworkManifest({
+        provides: {
+          frameworks: ["elysia"],
+          frameworkDetection: [{ dependency: "elysia", framework: "elysia", implies: ["Bun"] }],
+        },
+      }),
+      "manifest-invalid",
+      'Plugin "framework-foo" detects dependency "elysia" with framework "Bun", but a ' +
+        "framework id must match [a-z][a-z0-9-]*.",
+      "Bun",
+    ],
     [
       "naming one dependency twice",
       frameworkManifest({

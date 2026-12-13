@@ -38,7 +38,7 @@ import {
   WORKSPACE_MD_FILENAME,
 } from "../artifact-paths"
 import type { OutputFormat } from "../cli-options"
-import { codeIdentity } from "../code-identity"
+import { CodeChangedError, codeChangedSinceLoaded, codeIdentity } from "../code-identity"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault } from "../errors"
@@ -112,6 +112,12 @@ export interface ScanOptions {
    * reason once it is aborted.
    */
   signal?: AbortSignal
+  /**
+   * Refuse to scan when the code that extracts, this CLI's or a plugin's, changed on disk since
+   * this process loaded it, or cannot be read to tell: workers would load the new code while this
+   * thread runs the old.
+   */
+  refuseChangedCode?: boolean
   incidents?: {
     warn: WarnFn
     label?: string
@@ -123,7 +129,20 @@ export interface ScanOptions {
   }
 }
 
+export interface ScannedWorkspace {
+  report: ScanReport
+  ir: IR
+  outputDir: string
+  /** The config the scan read, with the overrides in its options. */
+  config: Config
+}
+
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
+  return (await scanWorkspace(options)).report
+}
+
+/** {@link runScan}, handing back the IR it wrote, or would have written under `format: "md"`. */
+export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedWorkspace> {
   options.signal?.throwIfAborted()
   requireWorkerCount(options.concurrency)
   const cwd = options.cwd ?? process.cwd()
@@ -132,6 +151,7 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
   const pinnedConfig = options.pinnedConfig ?? (await pinConfig(cwd, options.configPath))
   const pluginRefRoot = options.pluginRefRoot ?? workspaceRoot
   const { loaded, config, plugins } = await loadScanSetup(pinnedConfig, options, pluginRefRoot)
+  if (options.refuseChangedCode === true) await refuseChangedCode(plugins.modules)
 
   const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
   const { components, ignoredPublicApi } = await resolveComponents(
@@ -277,8 +297,9 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
       })
       report.componentMdPaths = await writeComponentMds(command, outputDir, scanResult.ir)
     }
-    if (command === "scan") {
+    if (command === "scan" || command === "watch") {
       report.vocabDiscoveredPath = await updateVocabRecord(
+        command,
         outputDir,
         isStrict(config) ? null : renderVocabDiscovered(undeclaredVocab, discoveredAt(options)),
         logger,
@@ -297,7 +318,24 @@ export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
     throw error
   }
   reportIncidents(report, options.incidents)
-  return report
+  return { report, ir: scanResult.ir, outputDir, config }
+}
+
+async function refuseChangedCode(modules: ReadonlyMap<string, string | null>): Promise<void> {
+  const files = [...modules.values()].filter((file) => file !== null)
+  let changed: boolean
+  try {
+    changed = await codeChangedSinceLoaded(files)
+  } catch (error) {
+    throw new CliError(
+      "The code that extracts the files could not be read to tell whether it changed since " +
+        `aburi watch loaded it (${errorMessage(error)}), so this scan did not run. The next ` +
+        "change scans again.",
+      "runtime-error",
+      { cause: error },
+    )
+  }
+  if (changed) throw new CodeChangedError()
 }
 
 // Without the identity of the code that extracts, no entry can be told apart from one other code
@@ -549,12 +587,13 @@ function renderPage(artefact: string, render: () => string): string {
 }
 
 async function updateVocabRecord(
+  command: OutputCommand,
   outputDir: string,
   contents: string | null,
   logger: Logger,
 ): Promise<string | null> {
   const record = {
-    command: "scan" as const,
+    command,
     artefact: "the discovered-vocabulary record",
     path: resolve(outputDir, VOCAB_DISCOVERED_FILENAME),
   }

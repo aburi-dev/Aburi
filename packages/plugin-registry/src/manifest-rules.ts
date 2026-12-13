@@ -1,7 +1,10 @@
 import {
+  FRAMEWORK_ID_GRAMMAR,
+  FRAMEWORK_ID_PATTERN,
   GRAMMAR_REVISION_PATTERN,
   LANGUAGE_ID_GRAMMAR,
   LANGUAGE_ID_PATTERN,
+  NPM_DEPENDENCY_PATTERN,
   type PluginManifest,
   RESERVED_LANGUAGE_IDS,
 } from "@aburi/types"
@@ -258,7 +261,27 @@ function validateFrameworkDetection(m: PluginManifest): void {
   }
   const own = new Set(m.provides.frameworks)
   const seen = new Set<string>()
-  for (const { dependency, framework } of entries) {
+  for (const { dependency, framework, implies } of entries) {
+    if (!NPM_DEPENDENCY_PATTERN.test(dependency)) {
+      raise(
+        `Plugin "${m.name}" detects dependency ${JSON.stringify(dependency)}, which no ` +
+          `package.json dependency field can key: name the package alone, e.g. "elysia" or ` +
+          `"@elysiajs/eden", with no version range, alias or subpath.`,
+        "manifest-invalid",
+        [m.name],
+        dependency,
+      )
+    }
+    for (const id of [framework, ...(implies ?? [])]) {
+      if (FRAMEWORK_ID_PATTERN.test(id)) continue
+      raise(
+        `Plugin "${m.name}" detects dependency "${dependency}" with framework ` +
+          `${JSON.stringify(id)}, but a framework id must match ${FRAMEWORK_ID_GRAMMAR}.`,
+        "manifest-invalid",
+        [m.name],
+        id,
+      )
+    }
     if (!own.has(framework)) {
       raise(
         `Plugin "${m.name}" detects dependency "${dependency}" as framework "${framework}", which ` +

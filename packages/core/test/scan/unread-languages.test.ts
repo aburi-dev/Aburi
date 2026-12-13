@@ -1,3 +1,4 @@
+import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { detectComponents } from "../../src"
 import { scanStubs } from "../fixtures/plugins"
@@ -6,7 +7,10 @@ import { useWorkspaceTree } from "../fixtures/workspace"
 const tree = useWorkspaceTree("unread-languages")
 
 async function scanDetected() {
-  const { components } = await detectComponents({ workspaceRoot: tree.root })
+  const { components } = await detectComponents({
+    workspaceRoot: tree.root,
+    frameworkDetection: CORE_FRAMEWORK_DETECTION,
+  })
   const result = await scanStubs(tree.root, { components })
   return { result, languages: components.map((c) => [c.id, c.languages]) }
 }
@@ -91,7 +95,10 @@ describe("scan — files of a language no loaded plugin reads", () => {
     await tree.writeLanguageFiles("packages/web/src", ".stub", 1)
     await tree.writeLanguageFiles("scripts", ".py", 10)
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
     const result = await scanStubs(tree.root, { components })
 
     expect(components.map((component) => component.roots)).toEqual([["packages/web"]])
