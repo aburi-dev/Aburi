@@ -35,37 +35,39 @@ const NAMES_ONLY_LINE =
   "_Names and locations only: the full entries did not fit within the size cap._"
 
 export function plainSection(
-  heading: string,
+  title: string,
   body: readonly string[],
   namesOnly?: readonly string[],
 ): Section | null {
   if (body.length === 0) return null
+  const heading = headingOf(title)
   const lines = [heading, "", ...body, ""]
   const short =
     namesOnly === undefined ? undefined : [heading, "", NAMES_ONLY_LINE, "", ...namesOnly, ""]
   return {
-    title: titleOf(heading),
+    title,
     lines,
     ...(short === undefined || byteLength(short) >= byteLength(lines) ? {} : { short }),
     ...(namesOnly === undefined ? {} : { names: { heading, rows: namesOnly } }),
   }
 }
 
-export function yieldingSection(heading: string, body: readonly string[]): Section | null {
-  const section = plainSection(heading, body)
+export function yieldingSection(title: string, body: readonly string[]): Section | null {
+  const section = plainSection(title, body)
   return section === null ? null : { ...section, yieldsFirst: true }
 }
 
 export function relyingSection(
-  heading: string,
+  title: string,
   body: readonly string[],
   reliedOn: readonly (Section | null)[],
   bodyWithoutThem: readonly string[],
 ): Section | null {
-  const section = plainSection(heading, body)
+  const section = plainSection(title, body)
   if (section === null) return null
   const sections = new Set(reliedOn.filter((other): other is Section => other !== null))
-  return { ...section, reliesOn: { sections, lines: [heading, "", ...bodyWithoutThem, ""] } }
+  const lines = [headingOf(title), "", ...bodyWithoutThem, ""]
+  return { ...section, reliesOn: { sections, lines } }
 }
 
 function cutLines(names: NonNullable<Section["names"]>, count: number): string[] {
@@ -80,17 +82,18 @@ function cutLines(names: NonNullable<Section["names"]>, count: number): string[]
 }
 
 export function foldedSection(
-  heading: string,
+  title: string,
   body: readonly string[],
   summary: string,
   namesOnly?: readonly string[],
 ): Section | null {
   if (body.length === 0) return null
+  const heading = headingOf(title)
   const lines = [heading, "", ...fold(summary, body)]
-  if (namesOnly === undefined) return { title: titleOf(heading), lines }
+  if (namesOnly === undefined) return { title, lines }
   const short = [heading, "", ...fold(summary, [NAMES_ONLY_LINE, "", ...namesOnly])]
   return {
-    title: titleOf(heading),
+    title,
     lines,
     ...(byteLength(short) >= byteLength(lines) ? {} : { short }),
     names: { heading, rows: namesOnly, folded: summary },
@@ -101,8 +104,8 @@ function fold(summary: string, body: readonly string[]): string[] {
   return ["<details>", `<summary>${summary}</summary>`, "", ...body, "", "</details>", ""]
 }
 
-function titleOf(heading: string): string {
-  return heading.replace(/^#+ */, "")
+function headingOf(title: string): string {
+  return `## ${title}`
 }
 
 function byteLength(lines: readonly string[]): number {

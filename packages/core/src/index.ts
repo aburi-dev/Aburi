@@ -20,6 +20,7 @@ export {
   type DetectComponentsOptions,
   type DetectComponentsResult,
   detectComponents,
+  detectDependencyNames,
   type IgnoredPublicApi,
 } from "./component"
 export {
@@ -27,6 +28,7 @@ export {
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,
   frameworkDetectionTable,
+  frameworksSignalledBy,
   type IgnoredPublicApiReason,
   NPM_MANIFEST,
   readWorkspacePackages,
@@ -99,6 +101,7 @@ export {
 } from "./import-edge"
 export { assertIRIntegrity, checkIRIntegrity } from "./integrity"
 export { checkDocumentShape, DOCUMENT_SUBJECT } from "./integrity-shape"
+export { languageOfExtension } from "./language-extensions"
 export {
   type CommandSearch,
   commandSearchOf,
@@ -112,7 +115,9 @@ export {
   type LspFailure,
   type LspHintUsage,
   type LspProducerStats,
+  type LspServerProbe,
   type LspTimeout,
+  probeLspServer,
   type ReceiverHint,
   type ServerFactory,
   serverCommandSearch,
@@ -184,6 +189,7 @@ export {
 } from "./scan/route"
 export {
   languageFileDropPatterns,
+  languageRouterFor,
   type ParseErrorRecord,
   type ScanInput,
   type ScanProgress,

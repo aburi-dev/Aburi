@@ -193,10 +193,17 @@ export function collectFrameworks(
   manifest: NpmManifest | null,
   table: FrameworkDetectionTable = CORE_FRAMEWORK_DETECTION,
 ): string[] {
-  const depKeys = dependencyNamesOf(manifest)
+  return frameworksSignalledBy(dependencyNamesOf(manifest), table)
+}
+
+/** The frameworks detection records for a package that depends on `names`, sorted. */
+export function frameworksSignalledBy(
+  names: ReadonlySet<string>,
+  table: FrameworkDetectionTable = CORE_FRAMEWORK_DETECTION,
+): string[] {
   const out = new Set<string>()
   for (const [dep, framework] of table) {
-    if (depKeys.has(dep)) out.add(framework)
+    if (names.has(dep)) out.add(framework)
   }
   return [...out].sort(compareCodeUnit)
 }

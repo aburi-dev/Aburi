@@ -78,8 +78,13 @@ export function createLspClient(server: SpawnedServer): LspClient {
   let listening = false
   let disposed = false
 
+  // vscode-jsonrpc leaves a request pending when the stream closes; disposing rejects it, so its
+  // timeout timer does not hold the process open after the server is gone.
   server.exited.then(() => {
     disposed = true
+    try {
+      connection.dispose()
+    } catch {}
   })
 
   return {

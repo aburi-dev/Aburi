@@ -16,6 +16,7 @@ import {
   refuseRepeatedValues,
 } from "./cli-options"
 import { runDiff } from "./commands/diff"
+import { runDoctor } from "./commands/doctor"
 import { type CoverageDoubt, runExplain } from "./commands/explain"
 import { runInit } from "./commands/init"
 import { runScan } from "./commands/scan"
@@ -38,6 +39,7 @@ import {
 } from "./terminal"
 import { describeWorkspaceDetection, UNNAMEABLE_BECAUSE } from "./unresolved-report"
 import { VOCAB_DISCOVERED_FILENAME } from "./vocab-discovered"
+import { workingDirectory } from "./working-directory"
 
 export interface RunCliOptions {
   argv: readonly string[]
@@ -51,11 +53,13 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
   const stdout = options.stdout ?? process.stdout
   const stderr = options.stderr ?? process.stderr
   const env = readEnv(options.env ?? process.env)
-  const cwd = options.cwd ?? process.cwd()
+  const startedIn = options.cwd ?? process.cwd()
+  // Settled by the preAction hook below, before any command reads it.
+  let cwd = startedIn
 
   const { version } = await readGeneratorInfo()
   const program = new Command()
-  const globals = () => program.opts<{ logLevel?: LogLevel; ci?: boolean }>()
+  const globals = () => program.opts<{ cwd?: string; logLevel?: LogLevel; ci?: boolean }>()
   const ciMode = (): boolean => env.ci || globals().ci === true
   // From argv, not Commander: an argument error before `--no-color` ends the parse before it is set.
   const colorOption = !optionsBeforeOperands(options.argv).includes("--no-color")
@@ -71,6 +75,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .name("aburi")
     .description("Render meaningful code structure as IR for review")
     .version(version, "-v, --version")
+    .option(
+      "--cwd <path>",
+      "run as if started in this directory: the config is looked for from there, and relative paths and git are read there",
+      parsePath,
+    )
     .option(
       "--log-level <level>",
       "the run's log on stderr: debug | info | warn | error (default: ABURI_LOG_LEVEL, or warn); info adds the files scan removes, debug each file extracted and why diff left a Symbol unpaired, and error shows none of it",
@@ -95,6 +104,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     })
     // Commander copies help settings into a subcommand when `.command()` creates it.
     .configureHelp({ showGlobalOptions: true })
+    .hook("preAction", () => {
+      const requested = globals().cwd
+      if (requested !== undefined) cwd = workingDirectory(startedIn, requested)
+    })
 
   const warn = (message: string): void => {
     terminal.say(message, "warning")
@@ -210,13 +223,18 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "output directory (default: config.output.dir, or .aburi)",
       parsePath,
     )
-    .option("--format <format>", "json | md | both (default: both)", parseFormat)
+    .option(
+      "--format <format>",
+      "json | md | both (default: config.output.format, or both)",
+      parseFormat,
+    )
     .option("--no-md", "drop the Markdown output (conflicts with --format both/md)")
     .option("--no-json", "drop the IR JSON output (conflicts with --format both/json)")
     .option("--ignore <glob>", "additional ignore glob (repeatable)", collect, [])
     .option("--respect-gitignore", "honour .gitignore patterns (overrides config)")
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
-    .option("--compact", "compact JSON output")
+    .option("--compact", "compact JSON output (overrides config.output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config.output.compact)")
     .option("--quiet", "print the census lines alone, not the path of each artefact")
     .option(
       "--no-timestamp",
@@ -258,8 +276,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         runCommand(async () => {
           const report = await runScan({
             cwd,
-            format: deriveFormat(cmdOptions),
             ...definedOnly({
+              format: deriveFormat(cmdOptions),
               outputDir: cmdOptions.outputDir,
               ignore:
                 cmdOptions.ignore !== undefined && cmdOptions.ignore.length > 0
@@ -307,7 +325,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "output directory (default: config.output.dir, or .aburi)",
       parsePath,
     )
-    .option("--format <format>", "json | md | both", parseFormat, "both")
+    .option(
+      "--format <format>",
+      "json | md | both (default: config.output.format, or both)",
+      parseFormat,
+    )
     .option(
       "--fail-on <spec>",
       "comma-separated CI gate spec (e.g. changed,removed:>10), repeatable",
@@ -323,7 +345,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "--filter <statuses>",
       `list only these statuses' changes in diff.md, comma-separated: ${SYMBOL_CHANGE_STATUSES.join(", ")} (diff.json and --fail-on still read every change)`,
     )
-    .option("--compact", "compact JSON output")
+    .option("--compact", "compact JSON output (overrides config.output.compact)")
+    .option("--no-compact", "indented JSON output (overrides config.output.compact)")
     .option("--quiet", "print the glyph line alone")
     .option(
       "--max-bytes <n>",
@@ -347,6 +370,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--no-cache", "neither scan reads or writes the extraction cache they share")
     .option("--config <path>", "config file path", parsePath)
+    .option(
+      "--base-config <path>",
+      "the config the base scan of a ref diff reads in place of the head's: a file, or base for the base revision's own copy of the head's config",
+      parsePath,
+    )
     .action(
       (
         refspec: string | undefined,
@@ -366,6 +394,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           concurrency?: number
           cache?: boolean
           config?: string
+          baseConfig?: string
         },
       ) =>
         runCommand(async () => {
@@ -391,6 +420,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               cache: cmdOptions.cache,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
+              baseConfig: cmdOptions.baseConfig,
             }),
             warn,
             log,
@@ -412,8 +442,13 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
 
   program
     .command("explain")
-    .description("Show a single Symbol's details")
-    .argument("<id-or-pattern>", "Symbol id, file path, or substring pattern")
+    .description(
+      "Show details of a single Symbol, of a file's Symbols, or of the Symbols a pattern matches",
+    )
+    .argument(
+      "<id-or-pattern>",
+      "Symbol id, file path, glob over qualified names (* for any run, ? for one character), or substring",
+    )
     .option("--ir <path>", "existing IR file (skip auto-scan)", parsePath)
     .option("--output <path>", "write markdown to file instead of stdout", parsePath)
     .option("--no-rescan", "fail if IR is missing rather than scanning")
@@ -427,6 +462,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       parseConcurrency,
     )
     .option("--no-cache", "the rescan neither reads nor writes the extraction cache")
+    .option(
+      "--max-bytes <n>",
+      "cap the Markdown of a file's or a glob's Symbols at n UTF-8 bytes, keeping them in order under a note saying how many are shown",
+      parseMaxBytes,
+    )
     .option("--config <path>", "config file path", parsePath)
     .action(
       (
@@ -438,6 +478,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           debugResolution?: boolean
           concurrency?: number
           cache?: boolean
+          maxBytes?: number
           config?: string
         },
       ) =>
@@ -452,6 +493,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               debugResolution: cmdOptions.debugResolution,
               concurrency: cmdOptions.concurrency,
               cache: cmdOptions.cache,
+              maxBytes: cmdOptions.maxBytes,
               logLevel: logLevel(),
               configPath: resolveConfigPath(cmdOptions.config, env),
             }),
@@ -463,6 +505,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           switch (outcome.kind) {
             case "single":
             case "file":
+            case "glob":
               if (outcome.writtenTo === null) {
                 out(outcome.markdown)
                 if (!outcome.markdown.endsWith("\n")) out("\n")
@@ -541,6 +584,27 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .description("what owns a value, in each vocabulary it is in (exit 1 when nothing does)")
     .argument("<value>", "an effect id, extKind, framework name or derivedBy value")
     .action((value: string) => runVocabQuery({ kind: "who-owns", value }))
+
+  program
+    .command("doctor")
+    .description("Check the setup scan and diff depend on")
+    .option("--json", "write JSON to stdout instead of one line per finding")
+    .option("--config <path>", "config file path", parsePath)
+    .action((cmdOptions: { json?: boolean; config?: string }) =>
+      runCommand(async () => {
+        const outcome = await runDoctor({
+          cwd,
+          ...definedOnly({
+            json: cmdOptions.json,
+            configPath: resolveConfigPath(cmdOptions.config, env),
+            logLevel: logLevel(),
+          }),
+          log,
+        })
+        stdout.write(outcome.stdout)
+        return outcome.exitCode
+      })(),
+    )
 
   for (const command of [program, ...program.commands]) refuseRepeatedValues(command)
 

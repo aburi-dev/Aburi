@@ -73,11 +73,18 @@ export async function resolveComponents(
   config: Partial<Config>,
   workspaceRoot: string,
   plugins: Pick<LoadedPlugins, "languages" | "registry">,
-): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi">> {
+): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi" | "languageFallbacks">> {
   const declared = declaredComponents(config)
   try {
     if (declared !== undefined) {
-      return { components: declared.map(componentFromConfig), ignoredPublicApi: [] }
+      return {
+        components: declared.map(componentFromConfig),
+        ignoredPublicApi: [],
+        languageFallbacks: declared
+          .filter((entry) => (entry.languages ?? []).length === 0)
+          .map((entry) => makeComponentId(entry.id))
+          .sort(compareCodeUnit),
+      }
     }
     return await detectComponents({
       workspaceRoot,

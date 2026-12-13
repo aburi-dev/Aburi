@@ -31,71 +31,106 @@ const FIELD_RENAMED: LogicRename = {
 }
 
 describe("projectDiff — section order", () => {
-  it("writes every section in importance order", () => {
-    const movedOne = namedSymbol("movedOne")
-    const movedTwo = namedSymbol("movedTwo")
-    const toggled = namedSymbol("toggled")
-    const md = projectDiff(
-      makeDiff({
-        symbols: [
-          changed(namedSymbol("syntax"), { syntaxChanged: true }),
-          changed(namedSymbol("renamed"), {
-            logicChanged: true,
-            syntaxChanged: true,
-            logicRenames: [FIELD_RENAMED],
-          }),
-          changed(namedSymbol("unsure"), { confidenceChanged: true }, { confidence: "low" }),
-          {
-            status: "dropped-toggled",
-            before: toggled,
-            after: { ...toggled, dropped: true, dropReason: "pure DTO" },
-            direction: "to-dropped",
-          },
-          moved(movedOne, relocated(movedOne, "src/elsewhere/movedOne.ts")),
-          movedChanged(movedTwo, relocated(movedTwo, "src/elsewhere/movedTwo.ts")),
-          {
-            status: "unknown",
-            symbol: namedSymbol("lost"),
-            absentFrom: "head",
-            reason: "over-size",
-          },
-          { status: "removed", symbol: namedSymbol("removed") },
-          { status: "added", symbol: namedSymbol("added") },
-          { status: "added", symbol: namedSymbol("fixture", { inTestFile: true }) },
-          changed(namedSymbol("logic"), { logicChanged: true }),
-          changed(namedSymbol("api"), { apiChanged: true }),
-        ],
-        slices: [
-          { id: sliceId("slice:ts:src/api.ts#api"), members: [symbolId("ts:src/api.ts#api")] },
-        ],
-        notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
-        components: {
-          added: [component({ id: "billing", name: "Billing" })],
-          removed: [],
-          changed: [],
-        },
-        dependencies: { added: [dependency({ from: "billing", to: "payments" })], removed: [] },
+  const movedOne = namedSymbol("movedOne")
+  const movedTwo = namedSymbol("movedTwo")
+  const toggled = namedSymbol("toggled")
+  const everySection = makeDiff({
+    symbols: [
+      changed(namedSymbol("syntax"), { syntaxChanged: true }),
+      changed(namedSymbol("renamed"), {
+        logicChanged: true,
+        syntaxChanged: true,
+        logicRenames: [FIELD_RENAMED],
       }),
-    )
-    expect(headings(md)).toEqual([
-      "## 📋 Overview",
-      "## ⚠ API changes",
-      "## 🔧 Logic changes",
-      "## 🧵 Slice View",
-      "## ➕ Added",
-      "## ➖ Removed",
-      "## ❔ Unknown",
-      "## 🚫 Not compared",
-      "## 🔀 Moved + Changed",
-      "## 🔀 Moved",
-      "## 🧱 Component changes",
-      "## 🔗 Dependency changes",
-      "## 💧 Dropped changes",
-      "## 🎚 Confidence changes",
-      "## 🏷 Rename-only changes",
-      "## 🎨 Syntax-only changes",
-      "## 🧪 Test files",
-    ])
+      changed(namedSymbol("unsure"), { confidenceChanged: true }, { confidence: "low" }),
+      {
+        status: "dropped-toggled",
+        before: toggled,
+        after: { ...toggled, dropped: true, dropReason: "pure DTO" },
+        direction: "to-dropped",
+      },
+      moved(movedOne, relocated(movedOne, "src/elsewhere/movedOne.ts")),
+      movedChanged(movedTwo, relocated(movedTwo, "src/elsewhere/movedTwo.ts")),
+      {
+        status: "unknown",
+        symbol: namedSymbol("lost"),
+        absentFrom: "head",
+        reason: "over-size",
+      },
+      { status: "removed", symbol: namedSymbol("removed") },
+      { status: "added", symbol: namedSymbol("added") },
+      { status: "added", symbol: namedSymbol("fixture", { inTestFile: true }) },
+      changed(namedSymbol("logic"), { logicChanged: true }),
+      changed(namedSymbol("api"), { apiChanged: true }),
+      changed(namedSymbol("shaped"), {
+        shapeChanged: true,
+        shape: { added: [{ name: "total", text: "total: number" }], removed: [], modified: [] },
+      }),
+      { status: "added", symbol: namedSymbol("generatedLoader", { inGeneratedFile: true }) },
+    ],
+    slices: [{ id: sliceId("slice:ts:src/api.ts#api"), members: [symbolId("ts:src/api.ts#api")] }],
+    notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
+    components: {
+      added: [component({ id: "billing", name: "Billing" })],
+      removed: [],
+      changed: [],
+    },
+    dependencies: { added: [dependency({ from: "billing", to: "payments" })], removed: [] },
+  })
+
+  it.each<[string, boolean, string[]]>([
+    [
+      "each opening with its emoji",
+      true,
+      [
+        "## 📋 Overview",
+        "## ⚠ API changes",
+        "## 🔧 Logic changes",
+        "## 🧬 Type changes",
+        "## 🧵 Slice View",
+        "## ➕ Added",
+        "## ➖ Removed",
+        "## ❔ Unknown",
+        "## 🚫 Not compared",
+        "## 🔀 Moved + Changed",
+        "## 🔀 Moved",
+        "## 🧱 Component changes",
+        "## 🔗 Dependency changes",
+        "## 💧 Dropped changes",
+        "## 🎚 Confidence changes",
+        "## 🏷 Rename-only changes",
+        "## 🎨 Syntax-only changes",
+        "## 🧪 Test files",
+        "## ⚙ Generated files",
+      ],
+    ],
+    [
+      "in words alone when emoji are off",
+      false,
+      [
+        "## Overview",
+        "## API changes",
+        "## Logic changes",
+        "## Type changes",
+        "## Slice View",
+        "## Added",
+        "## Removed",
+        "## Unknown",
+        "## Not compared",
+        "## Moved + Changed",
+        "## Moved",
+        "## Component changes",
+        "## Dependency changes",
+        "## Dropped changes",
+        "## Confidence changes",
+        "## Rename-only changes",
+        "## Syntax-only changes",
+        "## Test files",
+        "## Generated files",
+      ],
+    ],
+  ])("writes every section in importance order, %s", (_, emoji, expected) => {
+    expect(headings(projectDiff(everySection, { emoji }))).toEqual(expected)
   })
 
   it("writes no section for a diff with nothing in it", () => {
@@ -304,35 +339,54 @@ describe("projectDiff — folded sections", () => {
     },
   )
 
-  it("names under Moved + Changed the moved Symbols another section writes in full, after its own", () => {
-    const md = projectChanges([
-      movedChanged(symbolAt("src/old.ts", "Foo", 5), symbolAt("src/new.ts", "Foo", 5), {
-        apiChanged: true,
-      }),
-      movedChanged(symbolAt("src/a.ts", "bar", 3), symbolAt("src/a.ts", "baz", 9), {
-        logicChanged: true,
-      }),
-      movedChanged(symbolAt("src/a.ts", "qux", 1), symbolAt("src/b.ts", "qux", 2), {
-        syntaxChanged: true,
-      }),
-    ])
-    expect(sectionOf(md, "## 🔀 Moved + Changed").slice(2)).toEqual([
-      "### `qux` *(function)*",
-      "**File**: `src/b.ts:2`",
-      "**Moved**: from `src/a.ts` to `src/b.ts` (`git-rename`)",
-      "",
-      "```diff",
-      "  syntax fingerprint changed; no field-level detail was recorded",
-      "```",
-      "",
-      "_Also moved, with the entry in the section named:_",
-      "",
-      "- `baz` *(function)* — `src/a.ts:9` (from `bar` at base L3) · 🔧 Logic changes",
-      "- `Foo` *(function)* — `src/new.ts:5` (from `src/old.ts`) · ⚠ API changes",
-      "",
-    ])
-  })
+  it.each<[string, boolean, string, string, string]>([
+    ["", true, "## 🔀 Moved + Changed", "🔧 Logic changes", "⚠ API changes"],
+    [
+      ", by their names alone when emoji are off",
+      false,
+      "## Moved + Changed",
+      "Logic changes",
+      "API changes",
+    ],
+  ])(
+    "names under Moved + Changed the moved Symbols another section writes in full, after its own%s",
+    (_, emoji, heading, logic, api) => {
+      const md = projectChanges(
+        [
+          movedChanged(symbolAt("src/old.ts", "Foo", 5), symbolAt("src/new.ts", "Foo", 5), {
+            apiChanged: true,
+          }),
+          movedChanged(symbolAt("src/a.ts", "bar", 3), symbolAt("src/a.ts", "baz", 9), {
+            logicChanged: true,
+          }),
+          movedChanged(symbolAt("src/a.ts", "qux", 1), symbolAt("src/b.ts", "qux", 2), {
+            syntaxChanged: true,
+          }),
+        ],
+        { emoji },
+      )
+      expect(sectionOf(md, heading).slice(2)).toEqual([
+        "### `qux` *(function)*",
+        "**File**: `src/b.ts:2`",
+        "**Moved**: from `src/a.ts` to `src/b.ts` (`git-rename`)",
+        "",
+        "```diff",
+        "  syntax fingerprint changed; no field-level detail was recorded",
+        "```",
+        "",
+        "_Also moved, with the entry in the section named:_",
+        "",
+        `- \`baz\` *(function)* — \`src/a.ts:9\` (from \`bar\` at base L3) · ${logic}`,
+        `- \`Foo\` *(function)* — \`src/new.ts:5\` (from \`src/old.ts\`) · ${api}`,
+        "",
+      ])
+    },
+  )
 })
+
+function definedConfig(config: string | undefined): { config?: string } {
+  return config === undefined ? {} : { config }
+}
 
 describe("projectDiff — Summary lines", () => {
   const summary = {
@@ -371,6 +425,57 @@ describe("projectDiff — Summary lines", () => {
       summary: { ...summary, ...(removedDuplicates === undefined ? {} : { removedDuplicates }) },
     })
     expect(projectDiff(diff)).toContain("· -3 removed · ")
+  })
+
+  it.each<[string, { base?: string; head?: string }, string[]]>([
+    [
+      "names the config each side was scanned with",
+      { base: "main:aburi.json", head: "aburi.json" },
+      [
+        "> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. A change below may come from the config rather than the code.",
+        "",
+      ],
+    ],
+    [
+      "says a side had no config file",
+      { base: "configs/base.json" },
+      [
+        "> ℹ **The two sides were scanned with different configs**: the base with `configs/base.json`, the head with no config file. A change below may come from the config rather than the code.",
+        "",
+      ],
+    ],
+    ["says nothing of configs when neither side records one", {}, []],
+  ])("under the Summary line, %s", (_, configs, note) => {
+    const md = projectDiff(
+      makeDiff({
+        base: { ref: "main", irSchema: "aburi.ir.v1.json", ...definedConfig(configs.base) },
+        head: { ref: "HEAD", irSchema: "aburi.ir.v1.json", ...definedConfig(configs.head) },
+      }),
+    )
+    const lines = md.split("\n")
+    const summaryAt = lines.findIndex((line) => line.startsWith("**Summary**"))
+    expect(lines.slice(summaryAt + 2, summaryAt + 2 + note.length)).toEqual(note)
+    expect(md.includes("different configs")).toBe(note.length > 0)
+  })
+
+  it("puts the configs' note ahead of the filter's", () => {
+    const md = projectDiff(
+      makeDiff({
+        base: { ref: "main", irSchema: "aburi.ir.v1.json", config: "main:aburi.json" },
+        head: { ref: "HEAD", irSchema: "aburi.ir.v1.json", config: "aburi.json" },
+        symbols: [
+          { status: "added", symbol: namedSymbol("added") },
+          { status: "removed", symbol: namedSymbol("removed") },
+        ],
+      }),
+      { statuses: ["added"] },
+    )
+
+    const notes = md.split("\n").filter((line) => line.startsWith("> ℹ"))
+    expect(notes).toEqual([
+      expect.stringContaining("**The two sides were scanned with different configs**"),
+      "> ℹ **Only `added` changes are listed.** 1 other Symbol change is left out of this report; the Summary counts it.",
+    ])
   })
 
   it("qualifies both with the unknown count, so the counts beside it are not read as complete", () => {

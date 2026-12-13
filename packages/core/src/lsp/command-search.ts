@@ -81,7 +81,7 @@ export function findCommand(command: string, search: CommandSearch): string | nu
   return null
 }
 
-function isPath(command: string): boolean {
+export function isPath(command: string): boolean {
   return command.includes("/") || command.includes("\\")
 }
 
