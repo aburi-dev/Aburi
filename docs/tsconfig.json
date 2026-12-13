@@ -8,7 +8,7 @@
   },
   "include": [
     "cloudflare.config.ts",
-    "wrangler.config.ts",
+    "vite.config.ts",
     "worker/**/*",
     "test/**/*",
     "showcase/**/*",

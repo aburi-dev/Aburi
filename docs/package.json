@@ -14,13 +14,14 @@
   "devDependencies": {
     "@aburi/examples": "workspace:*",
     "@aburi/schema": "workspace:*",
+    "@cloudflare/vite-plugin": "^2.0.3",
     "@types/node": "catalog:",
     "cf": "^1.1.0",
     "typescript": "catalog:",
+    "vite": "^8.3.5",
     "vitepress": "2.0.0-alpha.21",
     "vitepress-plugin-llms": "^1.15.0",
     "vitest": "catalog:",
-    "vue": "^3.5.45",
-    "wrangler": "^4.173.1"
+    "vue": "^3.5.45"
   }
 }

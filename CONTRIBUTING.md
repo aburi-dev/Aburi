@@ -113,9 +113,10 @@ for the plugin contracts and a walkthrough.
 [aburi.dev](https://aburi.dev) is the VitePress site under
 [`docs/`](docs/), served by a Cloudflare Worker configured in
 [`docs/cloudflare.config.ts`](docs/cloudflare.config.ts) and deployed with
-Cloudflare's [`cf`](https://developers.cloudflare.com/cf/) CLI. `cf` has Wrangler
-bundle the Worker, and [`docs/wrangler.config.ts`](docs/wrangler.config.ts) holds
-only what that bundler needs. Both deploys run in GitHub Actions: production from
+Cloudflare's [`cf`](https://developers.cloudflare.com/cf/) CLI. `cf` builds the
+Worker with Vite: [`docs/vite.config.ts`](docs/vite.config.ts) is that build alone,
+taking the finished site as its assets, and the site's own Vite options are in
+`docs/.vitepress/config.ts`. Both deploys run in GitHub Actions: production from
 [`.github/workflows/docs.yml`](.github/workflows/docs.yml), pull-request previews
 from [`.github/workflows/docs-preview.yml`](.github/workflows/docs-preview.yml).
 The site's `build` script first builds the workspace packages it renders — the

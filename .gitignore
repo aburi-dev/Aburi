@@ -19,9 +19,8 @@ packages/types/src/generated/
 # Turborepo
 .turbo/
 
-# The docs Worker's build output and local state, from cf and from the Wrangler bundler it runs
+# The docs Worker's build output and local state, from cf
 .cloudflare/
-.wrangler/
 
 # Test coverage
 coverage/
