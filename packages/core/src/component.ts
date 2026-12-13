@@ -9,7 +9,6 @@ import {
 } from "./component-id"
 import { countLanguagesPerRoot } from "./component-languages"
 import {
-  CORE_FRAMEWORK_DETECTION,
   collectFrameworks,
   collectPublicApi,
   dependencyNamesOf,
@@ -31,8 +30,12 @@ export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
   workspaceRoot: string
   ignore?: readonly string[]
-  /** What a Component's dependencies record as its frameworks; Aburi's own table when absent. */
-  frameworkDetection?: FrameworkDetectionTable
+  /**
+   * What a Component's dependencies record as its frameworks: `frameworkDetectionTable` of the
+   * registry `scan` is given, so the two agree on which plugins a Component rules out, or
+   * `CORE_FRAMEWORK_DETECTION` where no plugin is registered.
+   */
+  frameworkDetection: FrameworkDetectionTable
 }
 
 /** A string `package.json` value of a detected Component that gave its `publicApi` no entry. */
@@ -67,11 +70,7 @@ export async function detectComponents(
   const [built, rootDependencies] = await Promise.all([
     Promise.all(
       mergedCandidates.map((entry) =>
-        buildComponent(
-          entry,
-          languages.get(entry.relativeRoot) ?? [],
-          options.frameworkDetection ?? CORE_FRAMEWORK_DETECTION,
-        ),
+        buildComponent(entry, languages.get(entry.relativeRoot) ?? [], options.frameworkDetection),
       ),
     ),
     mergedCandidates.some((entry) => entry.relativeRoot === ".")

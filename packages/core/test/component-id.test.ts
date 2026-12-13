@@ -1,5 +1,5 @@
 import { errorFrom, relativePath } from "@aburi/test-support"
-import type { Component } from "@aburi/types"
+import { CORE_FRAMEWORK_DETECTION, type Component } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { resolveIdCollisions, toIdFromNpmName, toKebabCase } from "../src/component-id"
 import { CoreError, detectComponents, makeComponentId, makeLanguageId } from "../src/index"
@@ -8,7 +8,10 @@ import { useWorkspaceTree } from "./fixtures/workspace"
 const tree = useWorkspaceTree("core-component-id")
 
 async function rootsToIds(): Promise<string[]> {
-  const { components } = await detectComponents({ workspaceRoot: tree.root })
+  const { components } = await detectComponents({
+    workspaceRoot: tree.root,
+    frameworkDetection: CORE_FRAMEWORK_DETECTION,
+  })
   return components.map((c) => `${c.roots[0]}=${c.id}`)
 }
 
@@ -58,7 +61,12 @@ describe("the id a package name yields", () => {
       await tree.writePnpmWorkspace("packages/*")
       await tree.writePackage("packages/widgets", { name })
 
-      const error = await errorFrom(CoreError, () => detectComponents({ workspaceRoot: tree.root }))
+      const error = await errorFrom(CoreError, () =>
+        detectComponents({
+          workspaceRoot: tree.root,
+          frameworkDetection: CORE_FRAMEWORK_DETECTION,
+        }),
+      )
 
       expect(error.code).toBe("invalid-component-id")
       expect(error.message).toContain(`package name "${name}"`)

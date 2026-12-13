@@ -269,11 +269,6 @@ describe("a dependency two sources detect as different frameworks", () => {
       frameworkDetection: [{ dependency: "elysia", framework: "bun" }],
     },
   })
-  const core = new Map([
-    ["express", "express"],
-    ["elysia", "elysia"],
-  ])
-
   it("refuses the second plugin, naming the plugin that detects it first", async () => {
     const reg = new VocabRegistry()
     reg.register(elysia)
@@ -291,24 +286,41 @@ describe("a dependency two sources detect as different frameworks", () => {
   })
 
   it("refuses a plugin detecting one of Aburi's own dependencies as another framework", async () => {
-    const reg = new VocabRegistry({ coreFrameworkDetection: core })
-    const err = await errorFrom(RegistryError, () => reg.register(bun))
+    const reg = new VocabRegistry()
+    const err = await errorFrom(RegistryError, () =>
+      reg.register(
+        frameworkManifest({
+          name: "framework-bun",
+          provides: {
+            frameworks: ["bun"],
+            frameworkDetection: [{ dependency: "hono", framework: "bun" }],
+          },
+        }),
+      ),
+    )
     expect(err).toMatchObject({
       code: "detection-conflict",
-      value: "elysia",
+      value: "hono",
       plugins: ["framework-bun"],
     })
     expect(err.message).toBe(
-      'Dependency "elysia" is detected as framework "elysia" by Aburi\'s own table, so plugin ' +
+      'Dependency "hono" is detected as framework "hono" by Aburi\'s own table, so plugin ' +
         '"framework-bun" cannot detect it as "bun".',
     )
   })
 
   it("takes a plugin detecting one of Aburi's own dependencies as the same framework", () => {
-    const reg = new VocabRegistry({ coreFrameworkDetection: core })
-    reg.register(elysia)
+    const hono = frameworkManifest({
+      name: "framework-hono",
+      provides: {
+        frameworks: ["hono"],
+        frameworkDetection: [{ dependency: "hono", framework: "hono" }],
+      },
+    })
+    const reg = new VocabRegistry()
+    reg.register(hono)
     expect(reg.listFrameworkDetection()).toEqual([
-      { dependency: "elysia", framework: "elysia", owner: elysia },
+      { dependency: "hono", framework: "hono", implies: [], owner: hono },
     ])
   })
 })

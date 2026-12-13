@@ -144,12 +144,26 @@ describe("a manifest whose shape register cannot read", () => {
     )
   })
 
-  it("refuses a provides.frameworkDetection that is not an array", async () => {
+  it.each([
+    ["frameworkDetection", "string", "elysia", "an array"],
+    [
+      "frameworkDetection[0].implies",
+      "string",
+      [{ dependency: "elysia", framework: "elysia", implies: "bun" }],
+      "an array",
+    ],
+    [
+      "frameworkDetection[0].implies[1]",
+      "number",
+      [{ dependency: "elysia", framework: "elysia", implies: ["bun", 1] }],
+      "a string",
+    ],
+  ] as const)("refuses provides.%s that is a %s", async (at, got, frameworkDetection, expected) => {
     const m = frameworkManifest({ name: "framework-demo" })
-    const err = await refusal({ ...m, provides: { ...m.provides, frameworkDetection: "elysia" } })
+    const err = await refusal({ ...m, provides: { ...m.provides, frameworkDetection } })
     expect(err).toMatchObject({ code: "manifest-invalid", plugins: ["framework-demo"] })
     expect(err.message).toBe(
-      'Plugin "framework-demo" provides.frameworkDetection must be an array (got string).',
+      `Plugin "framework-demo" provides.${at} must be ${expected} (got ${got}).`,
     )
   })
 

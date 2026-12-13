@@ -78,7 +78,12 @@ export function assertProvidesShape(m: PluginManifest): void {
   for (const [key, fields] of Object.entries(PROVIDES_ENTRIES))
     checkEntries(key, own(provides, key), fields)
   if (Object.hasOwn(provides, "frameworkDetection")) {
-    checkEntries("frameworkDetection", provides.frameworkDetection, FRAMEWORK_DETECTION_FIELDS)
+    const entries = provides.frameworkDetection
+    checkEntries("frameworkDetection", entries, FRAMEWORK_DETECTION_FIELDS)
+    for (const [i, entry] of (entries as object[]).entries()) {
+      if (!Object.hasOwn(entry, "implies")) continue
+      checkEntries(`frameworkDetection[${i}].implies`, own(entry, "implies"), "string")
+    }
   }
   if (!Object.hasOwn(provides, "exitCalls")) return
   const exitCalls = provides.exitCalls

@@ -24,7 +24,6 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
-  CORE_FRAMEWORK_DETECTION,
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,
   frameworkDetectionTable,
@@ -174,6 +173,7 @@ export {
 export type { ExtractionEvent, ExtractionLogLevel } from "./scan/extraction-events"
 export { describeJsonType, describeThrown, errorCode, isPluginSetFault } from "./scan/faults"
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
+export { frameworksRecordedAt } from "./scan/packages"
 export {
   type ExtractedFile,
   type FilePipelineInput,

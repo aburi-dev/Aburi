@@ -287,7 +287,8 @@ A non-empty list also decides which framework plugins read the Component's files
 (lang-plugin.md §5.2.1). A plugin is left out when every framework it provides is one the
 detector records (Aburi's own table, or a loaded plugin's `frameworkDetection`, extension-vocab
 §3.6), none of them is in the list or implied by a value that is (`nextjs` implies
-`react`), and the list does not name the plugin itself. A plugin providing no framework, or any
+`react`, as does `remix` where a loaded plugin's entry for it says so), and the list does not
+name the plugin itself. A plugin providing no framework, or any
 id the detector never records, and every `frameworkHints` entry, still read every file. Leaving
 `frameworks` out, or empty, leaves every configured plugin on. Under a `package.json` nested below
 a root of the Component, the frameworks that manifest's dependencies name decide instead.

@@ -137,13 +137,13 @@ describe("VocabRegistry exit calls", () => {
 })
 
 describe("VocabRegistry framework detection", () => {
-  it("lists every plugin's entries in registration order", () => {
+  it("lists every plugin's entries in registration order, each with what it implies", () => {
     const elysia = frameworkManifest({
       name: "framework-elysia",
       provides: {
         frameworks: ["elysia"],
         frameworkDetection: [
-          { dependency: "elysia", framework: "elysia" },
+          { dependency: "elysia", framework: "elysia", implies: ["bun"] },
           { dependency: "@elysiajs/eden", framework: "elysia" },
         ],
       },
@@ -158,9 +158,9 @@ describe("VocabRegistry framework detection", () => {
     const reg = new VocabRegistry()
     for (const m of [elysia, nest, adonis]) reg.register(m)
     expect(reg.listFrameworkDetection()).toEqual([
-      { dependency: "elysia", framework: "elysia", owner: elysia },
-      { dependency: "@elysiajs/eden", framework: "elysia", owner: elysia },
-      { dependency: "@adonisjs/core", framework: "adonis", owner: adonis },
+      { dependency: "elysia", framework: "elysia", implies: ["bun"], owner: elysia },
+      { dependency: "@elysiajs/eden", framework: "elysia", implies: [], owner: elysia },
+      { dependency: "@adonisjs/core", framework: "adonis", implies: [], owner: adonis },
     ])
   })
 

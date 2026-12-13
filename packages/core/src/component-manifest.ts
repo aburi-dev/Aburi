@@ -1,35 +1,21 @@
 import { join } from "node:path"
-import type { VocabRegistry } from "@aburi/types"
+import { CORE_FRAMEWORK_DETECTION, type VocabRegistry } from "@aburi/types"
 import { toNfc } from "./codepoints"
 import { isRecord } from "./collections"
 import { unnameableSite } from "./id"
 import { compareCodeUnit } from "./order"
 import { parseManifestJson, readManifestText } from "./workspace-fs"
 
-const NPM_DEP_TO_FRAMEWORK: ReadonlyArray<readonly [string, string]> = [
-  ["@nestjs/core", "nestjs"],
-  ["next", "nextjs"],
-  ["react", "react"],
-  ["vue", "vue"],
-  ["express", "express"],
-  ["fastify", "fastify"],
-  ["koa", "koa"],
-  ["hono", "hono"],
-  ["astro", "astro"],
-  ["svelte", "svelte"],
-  ["@sveltejs/kit", "svelte"],
-  ["solid-js", "solid"],
-  ["@trpc/server", "trpc"],
-]
-
 /** A dependency a `package.json` names → the framework id detection records for that package. */
 export type FrameworkDetectionTable = ReadonlyMap<string, string>
 
-/** Aburi's own table, which registered plugins extend and never override. */
-export const CORE_FRAMEWORK_DETECTION: FrameworkDetectionTable = new Map(NPM_DEP_TO_FRAMEWORK)
-
 /** Every framework id Aburi's own table can record. */
 export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(CORE_FRAMEWORK_DETECTION.values())
+
+/** The frameworks a recorded one is built on, which a package may get from a manifest above it. */
+const CORE_IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["nextjs", ["react"]],
+])
 
 /** Aburi's own table, then each dependency a registered plugin adds, in registration order. */
 export function frameworkDetectionTable(
@@ -42,10 +28,29 @@ export function frameworkDetectionTable(
   return table
 }
 
-/** The frameworks a recorded one is built on, which a package may get from a manifest above it. */
-export const IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["nextjs", ["react"]],
-])
+/** What detection can record, and what a recorded framework is built on, for one registry. */
+export interface FrameworkEvidence {
+  readonly detected: ReadonlySet<string>
+  readonly implied: ReadonlyMap<string, readonly string[]>
+}
+
+export function frameworkEvidence(
+  registry: Pick<VocabRegistry, "listFrameworkDetection">,
+): FrameworkEvidence {
+  const entries = registry.listFrameworkDetection()
+  const implied = new Map<string, Set<string>>()
+  for (const [framework, bases] of CORE_IMPLIED_FRAMEWORKS) implied.set(framework, new Set(bases))
+  for (const { framework, implies } of entries) {
+    if (implies.length === 0) continue
+    const known = implied.get(framework)
+    if (known === undefined) implied.set(framework, new Set(implies))
+    else for (const base of implies) known.add(base)
+  }
+  return {
+    detected: new Set([...CORE_FRAMEWORK_DETECTION.values(), ...entries.map((e) => e.framework)]),
+    implied: new Map([...implied].map(([framework, bases]) => [framework, [...bases]])),
+  }
+}
 
 export const NPM_MANIFEST = "package.json"
 
@@ -191,7 +196,7 @@ export function dependencyNamesOf(manifest: NpmManifest | null): Set<string> {
 
 export function collectFrameworks(
   manifest: NpmManifest | null,
-  table: FrameworkDetectionTable = CORE_FRAMEWORK_DETECTION,
+  table: FrameworkDetectionTable,
 ): string[] {
   return frameworksSignalledBy(dependencyNamesOf(manifest), table)
 }
@@ -199,7 +204,7 @@ export function collectFrameworks(
 /** The frameworks detection records for a package that depends on `names`, sorted. */
 export function frameworksSignalledBy(
   names: ReadonlySet<string>,
-  table: FrameworkDetectionTable = CORE_FRAMEWORK_DETECTION,
+  table: FrameworkDetectionTable,
 ): string[] {
   const out = new Set<string>()
   for (const [dep, framework] of table) {
