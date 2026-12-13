@@ -30,6 +30,8 @@ export interface ExplainOptions {
   concurrency?: number
   /** `false` keeps no extraction cache for the scan it runs. */
   cache?: boolean
+  /** The most UTF-8 bytes the Markdown of a file's or a glob's Symbols may take. */
+  maxBytes?: number
   logLevel?: LogLevel
   log?: LogWrite
   progress?: (progress: ScanProgress) => void
@@ -45,9 +47,12 @@ export type ExplainOutcome =
       writtenTo: string | null
     }
   | {
-      kind: "file"
+      kind: "file" | "glob"
       markdown: string
+      /** The Symbols the Markdown shows, in the document's order. */
       symbols: readonly IRSymbol[]
+      /** How many more the argument named, after those shown, that `maxBytes` left out. */
+      leftOut: number
       exitCode: ExitCode
       writtenTo: string | null
     }
@@ -149,16 +154,32 @@ async function locate(
     const documentPath = spelled.normalize("NFC")
     const skipped = skippedByPath.get(documentPath)
     if (skipped !== undefined || (await pathExists(resolve(cwd, arg)))) {
-      const inFile = ir.symbols.filter((s) => s.source.file === documentPath)
-      if (inFile.length === 0) return missed(skipped, "path", coverage)
-      const markdown = inFile.map((s) => projectSymbolExplain(s, explainContext)).join("\n---\n\n")
+      const [first, ...rest] = ir.symbols.filter((s) => s.source.file === documentPath)
+      if (first === undefined) return missed(skipped, "path", coverage)
       return {
         kind: "file",
-        markdown,
-        symbols: inFile,
+        ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
+          named: `in "${documentPath}"`,
+          remedy: "explain the others by id",
+        }),
         exitCode: EXIT.SUCCESS,
         writtenTo: outputPath,
       }
+    }
+  }
+
+  if (isGlob(arg)) {
+    const matching = globMatcher(arg)
+    const [first, ...rest] = ir.symbols.filter((s) => matching(s.name))
+    if (first === undefined) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
+    return {
+      kind: "glob",
+      ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
+        named: `that match "${arg}"`,
+        remedy: "narrow the pattern",
+      }),
+      exitCode: EXIT.SUCCESS,
+      writtenTo: outputPath,
     }
   }
 
@@ -176,6 +197,87 @@ async function locate(
     symbol: only,
     exitCode: EXIT.SUCCESS,
     writtenTo: outputPath,
+  }
+}
+
+const SYMBOL_BREAK = "\n---\n\n"
+
+/**
+ * The explain pages of `symbols`, joined, or of as many of them as fit in `maxBytes` under a note
+ * saying how many are shown. The first is kept whatever its size: an empty answer helps no one.
+ */
+function explainedWithin(
+  symbols: readonly [IRSymbol, ...IRSymbol[]],
+  context: ProjectSymbolExplainContext,
+  maxBytes: number | undefined,
+  said: { readonly named: string; readonly remedy: string },
+): { markdown: string; symbols: readonly IRSymbol[]; leftOut: number } {
+  const pages = symbols.map((symbol) => projectSymbolExplain(symbol, context))
+  const whole = pages.join(SYMBOL_BREAK)
+  if (maxBytes === undefined || pages.length === 1 || byteLength(whole) <= maxBytes) {
+    return { markdown: whole, symbols, leftOut: 0 }
+  }
+  const noteFor = (shown: number, fits: boolean): string => {
+    const which =
+      shown === 1
+        ? `The first of ${symbols.length} Symbols ${said.named} is shown`
+        : `The first ${shown} of ${symbols.length} Symbols ${said.named} are shown`
+    const budget = fits
+      ? `to keep this answer within ${maxBytes} bytes`
+      : `and it alone is over ${maxBytes} bytes`
+    return `> ⚠ **${which}**, ${budget}: ${said.remedy}, or raise --max-bytes.\n\n`
+  }
+  let shown = 1
+  let size = byteLength(pages[0] ?? "")
+  for (let next = 1; next < pages.length - 1; next++) {
+    const grown = size + byteLength(SYMBOL_BREAK) + byteLength(pages[next] ?? "")
+    if (grown + byteLength(noteFor(next + 1, true)) > maxBytes) break
+    shown = next + 1
+    size = grown
+  }
+  const fits = size + byteLength(noteFor(shown, true)) <= maxBytes
+  return {
+    markdown: noteFor(shown, fits) + pages.slice(0, shown).join(SYMBOL_BREAK),
+    symbols: symbols.slice(0, shown),
+    leftOut: symbols.length - shown,
+  }
+}
+
+function byteLength(text: string): number {
+  return Buffer.byteLength(text, "utf8")
+}
+
+function isGlob(argument: string): boolean {
+  return argument.includes("*") || argument.includes("?")
+}
+
+/** Whether a whole name is spelled by `pattern`: `*` for any run of characters, `?` for one. */
+function globMatcher(pattern: string): (name: string) => boolean {
+  const wanted = Array.from(pattern)
+  return (name) => {
+    const spelled = Array.from(name)
+    let at = 0
+    let read = 0
+    // The last `*` read, and where in the name the pattern after it is tried next.
+    let star = -1
+    let retryAt = 0
+    while (read < spelled.length) {
+      const next = wanted[at]
+      if (next === "*") {
+        star = at++
+        retryAt = read
+      } else if (next !== undefined && (next === "?" || next === spelled[read])) {
+        at++
+        read++
+      } else if (star !== -1) {
+        at = star + 1
+        read = ++retryAt
+      } else {
+        return false
+      }
+    }
+    while (wanted[at] === "*") at++
+    return at === wanted.length
   }
 }
 
