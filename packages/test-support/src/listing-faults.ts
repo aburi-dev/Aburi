@@ -98,7 +98,8 @@ function statFailingOn(actual: typeof fs, faults: ListingFaults) {
   }
 }
 
-function errnoError(code: string, syscall: string, path: string): NodeJS.ErrnoException {
+/** An error as `node:fs` raises one for `code`, from `syscall` on `path`. */
+export function errnoError(code: string, syscall: string, path: string): NodeJS.ErrnoException {
   const errno = (constants.errno as Record<string, number | undefined>)[code]
   return Object.assign(new Error(`${code}: injected, ${syscall} '${path}'`), {
     code,

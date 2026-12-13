@@ -28,7 +28,7 @@ controller that reaches `prisma.invoice.create` through a service carries the
 **Diff.** All seven statuses (`added`, `removed`, `moved`, `changed`,
 `moved+changed`, `dropped-toggled`, and `unknown` for a file one revision could
 not read), a `--fail-on` gate, a `--filter` that narrows the report to chosen
-statuses, and Slice View, which
+statuses, a configurable threshold for pairing renamed symbols, and Slice View, which
 clusters changed symbols along the call graph so a feature cutting through
 controller, service, and repository reads as one section.
 

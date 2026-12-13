@@ -100,3 +100,4 @@ export {
   VOCAB_DISCOVERED_FILENAME,
 } from "./vocab-discovered"
 export type { WarnFn } from "./warn"
+export { type DirectoryFault, directoryFault } from "./working-directory"
