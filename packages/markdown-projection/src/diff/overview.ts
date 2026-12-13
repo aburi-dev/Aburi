@@ -1,5 +1,6 @@
 import type { ArrayDelta, Symbol as IRSymbol } from "@aburi/types"
 import { counted, inlineCode, tableHeader, tableRow } from "../format"
+import type { SectionNames } from "./headings"
 import { entryPointsText, type Impact, type ImpactOf } from "./impact"
 import type { Locator } from "./locations"
 import type { Buckets, ChangedEntry } from "./partition"
@@ -23,6 +24,7 @@ export function renderOverview(
   buckets: Buckets,
   impactOf: ImpactOf | null,
   locate: Locator,
+  names: SectionNames,
 ): string[] {
   const rowed = new Set<ChangedEntry>([
     ...buckets.apiChanged,
@@ -31,12 +33,12 @@ export function renderOverview(
     ...buckets.confidenceOnly,
   ])
   const rows: OverviewRow[] = [
-    ...buckets.apiChanged.map((entry) => deltaRow("⚠", entry)),
-    ...buckets.logicOnly.map((entry) => deltaRow("🔧", entry)),
+    ...buckets.apiChanged.map((entry) => deltaRow(names.mark("api"), entry)),
+    ...buckets.logicOnly.map((entry) => deltaRow(names.mark("logic"), entry)),
     ...buckets.movedChanged
       .filter((entry) => !rowed.has(entry))
-      .map((entry) => deltaRow("🔀", entry)),
-    ...buckets.confidenceOnly.map((entry) => deltaRow("🎚", entry)),
+      .map((entry) => deltaRow(names.mark("movedChanged"), entry)),
+    ...buckets.confidenceOnly.map((entry) => deltaRow(names.mark("confidence"), entry)),
   ]
   if (rows.length < OVERVIEW_MIN_ROWS) return []
   const columns = ["", "Symbol", "File", "Rules", "Effects", "Calls"]

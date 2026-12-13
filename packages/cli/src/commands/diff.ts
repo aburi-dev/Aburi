@@ -14,7 +14,8 @@ import {
   extractionCacheDir,
   resolveOutputDir,
 } from "../artifact-paths"
-import { configuredOutputDir, type PinnedConfig, pinConfig } from "../config-load"
+import type { OutputFormat } from "../cli-options"
+import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, unplacedErrorCode } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
@@ -61,6 +62,8 @@ export function classifyDiffError(error: DiffError): CliError {
   switch (error.code) {
     case "schema-mismatch":
     case "invalid-line-fuzz":
+    case "invalid-name-signature-threshold":
+    case "name-signature-candidates-exceeded":
     case "ir-shape-invalid":
     case "ir-identity-collision":
       return new CliError(error.message, "config-error", { cause: error })
@@ -77,10 +80,12 @@ export interface DiffOptions {
   base?: string | null
   head?: string | null
   outputDir?: string
-  format?: "json" | "md" | "both"
+  /** Undefined writes what the config's `output.format` says, or both. */
+  format?: OutputFormat
   failOn?: string | readonly string[]
   failOnScope?: FailOnScope
   configPath?: string
+  /** Undefined follows the config's `output.compact`. */
   compact?: boolean
   maxBytes?: number
   /** The statuses whose changes `diff.md` lists: the `--filter` value, or a list of them. */
@@ -137,10 +142,11 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   if (options.sourceUrl !== undefined && inputs.kind !== "refs") {
     refuseCommitWithoutRefs(options.sourceUrl)
   }
+  const { config } = await loadPinnedConfig(await pinConfigOnce())
   const outputDir = resolveOutputDir(
     cwd,
     options.outputDir,
-    options.outputDir === undefined ? await configuredOutputDir(await pinConfigOnce()) : undefined,
+    options.outputDir === undefined ? config.output?.dir : undefined,
   )
   await createOutputDir("diff", outputDir, cwd)
   await removeEarlierReport(outputDir)
@@ -168,6 +174,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
       head: irRef(compared.headRef, compared.headIR),
       generator,
       ...(compared.gitRenames === null ? {} : { gitRenames: compared.gitRenames }),
+      nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
       // The matcher writes only debug lines, and tracing them walks what it left unpaired, so a run
       // at any other level is spared the walk.
       ...(options.logLevel === "debug"
@@ -183,10 +190,15 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   const written = await writeReport(
     diff,
     outputDir,
-    options,
+    {
+      format: reportFormat(options.format, config.output?.format),
+      compact: options.compact ?? config.output?.compact ?? false,
+      ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
+    },
     {
       ...filter,
       head: compared.headIR,
+      emoji: config.output?.emoji ?? true,
       ...(options.sourceUrl === undefined
         ? {}
         : { sourceUrl: sourceUrlFrom(options.sourceUrl, compared.commits) }),
@@ -269,14 +281,32 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
 
 type WrittenReport = Pick<DiffReport, "diffJsonPath" | "diffMdPath" | "diffFullMdPath">
 
+/** What the report holds, and whether the flag or the config said so, which a warning names. */
+interface ReportFormat {
+  readonly kind: OutputFormat
+  readonly setBy: "flag" | "config"
+}
+
+function reportFormat(
+  flag: OutputFormat | undefined,
+  configured: OutputFormat | undefined,
+): ReportFormat {
+  if (flag !== undefined) return { kind: flag, setBy: "flag" }
+  return { kind: configured ?? "both", setBy: "config" }
+}
+
 async function writeReport(
   diff: BuiltDiff,
   outputDir: string,
-  options: Pick<DiffOptions, "format" | "compact" | "maxBytes">,
-  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl">,
+  options: {
+    readonly format: ReportFormat
+    readonly compact: boolean
+    readonly maxBytes?: number
+  },
+  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl" | "emoji">,
   warn: WarnFn,
 ): Promise<WrittenReport> {
-  const format = options.format ?? "both"
+  const format = options.format.kind
   const written: WrittenReport = { diffJsonPath: null, diffMdPath: null, diffFullMdPath: null }
   if (format !== "md") {
     const diffJsonPath = resolve(outputDir, DIFF_JSON_FILENAME)
@@ -297,19 +327,21 @@ async function writeReport(
     written.diffJsonPath = diffJsonPath
   }
   if (format === "json") {
+    const under =
+      options.format.setBy === "flag" ? "--format json" : 'the config\'s output.format "json"'
     if (options.maxBytes !== undefined) {
       warn(
-        `⚠ --max-bytes has no effect under --format json: the cap applies to ${DIFF_MD_FILENAME}, which this run does not write.`,
+        `⚠ --max-bytes has no effect under ${under}: the cap applies to ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
     if (projection.statuses !== undefined) {
       warn(
-        `⚠ --filter has no effect under --format json: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
+        `⚠ --filter has no effect under ${under}: it narrows ${DIFF_MD_FILENAME}, which this run does not write, and ${DIFF_JSON_FILENAME} holds every change.`,
       )
     }
     if (projection.sourceUrl !== undefined) {
       warn(
-        `⚠ --source-url has no effect under --format json: it links the locations of ${DIFF_MD_FILENAME}, which this run does not write.`,
+        `⚠ --source-url has no effect under ${under}: it links the locations of ${DIFF_MD_FILENAME}, which this run does not write.`,
       )
     }
     return written
@@ -332,7 +364,7 @@ async function writeReport(
     const bytes = Buffer.byteLength(markdown, "utf8")
     if (bytes > options.maxBytes) {
       warn(
-        `⚠ ${DIFF_MD_FILENAME} is ${bytes} bytes, over the ${options.maxBytes} requested: every section was dropped and ${projection.statuses === undefined ? "the title and summary" : "the title, the summary and the filter's note"} alone exceed it. Raise --max-bytes.`,
+        `⚠ ${DIFF_MD_FILENAME} is ${bytes} bytes, over the ${options.maxBytes} requested: every section was dropped and ${headingParts(diff, projection)} alone exceed it. Raise --max-bytes.`,
       )
     }
   }
@@ -342,6 +374,16 @@ async function writeReport(
   )
   written.diffMdPath = diffMdPath
   return written
+}
+
+function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "statuses">): string {
+  const parts = [
+    "the title",
+    "the summary",
+    ...(diff.matching === undefined ? [] : ["the threshold's note"]),
+    ...(projection.statuses === undefined ? [] : ["the filter's note"]),
+  ]
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }
 
 function irRef(refName: string, ir: IR): IRRef {

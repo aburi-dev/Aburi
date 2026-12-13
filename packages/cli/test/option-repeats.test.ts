@@ -91,6 +91,10 @@ describe("an option that takes one value, given twice", () => {
       repeated("--output", "a.md", "b.md"),
     ],
     [
+      ["explain", "alpha", "--max-bytes", "1000", "--max-bytes", "2000"],
+      repeated("--max-bytes", "1000", "2000"),
+    ],
+    [
       ["explain", "alpha", "--config=a.json", "--config", "a.json"],
       repeated("--config", "a.json", "a.json"),
     ],
@@ -114,6 +118,9 @@ describe("an option that takes one value, given twice", () => {
       ["diff", "main..HEAD", "--log-level", "warn", "--log-level", "loud"],
       repeated("--log-level", "warn", "loud"),
     ],
+    [["--cwd", "a", "--cwd", "b", "scan"], repeated("--cwd", "a", "b")],
+    [["--cwd", "a", "scan", "--cwd", "b"], repeated("--cwd", "a", "b")],
+    [["diff", "main..HEAD", "--cwd=a", "--cwd", "a"], repeated("--cwd", "a", "a")],
   ])("%j exits 2 naming the option, and writes or removes nothing", async (argv, message) => {
     const earlier = await writeEarlierReports(workspace.root, [
       ".",

@@ -230,10 +230,32 @@ describe("the aburi MCP server", () => {
     }
   })
 
+  it.each(["json", "md"])(
+    "answers scan, workspace and diff whatever the config's output.format, here %s, leaves out",
+    async (format) => {
+      await writeRepository(workspace, { output: { format } })
+      await editService(workspace.root)
+      const client = await connected()
+
+      const scanned = await call(client, "scan")
+      expect(scanned.isError).toBe(false)
+      expect(scanned.structured.components).toEqual(["api", "web"])
+      const overview = await call(client, "workspace", { scan: "scan-1" })
+      expect(overview.isError).toBe(false)
+      expect(overview.text.split("\n", 1)[0]).toBe("# Workspace")
+      const markdown = await call(client, "diff", { refspec: "HEAD..HEAD" })
+      const json = await call(client, "diff", { refspec: "HEAD..HEAD", format: "json" })
+      expect([markdown.isError, json.isError]).toEqual([false, false])
+      expect(markdown.text.split("\n", 1)[0]).toBe("# Aburi diff: `HEAD`..`HEAD`")
+      expect(JSON.parse(json.text).symbols).not.toEqual([])
+    },
+  )
+
   it.each([
     [ID, 0],
     ["pkgs/api/src/invoice.service.ts", 0],
     ["InvoiceService.create", 2],
+    ["InvoiceService.create*", 0],
   ])("answers explain %s with what aburi explain prints", async (target, exitCode) => {
     await writeRepository(workspace)
     const client = await connected()
@@ -243,6 +265,29 @@ describe("the aburi MCP server", () => {
     expect(explained.isError).toBe(false)
     expect(explained.text).toBe(alone.stdout)
     expect(explained.structured.runs.map((run) => run.exitCode)).toEqual([0, exitCode])
+  })
+
+  it("caps an explain at 65536 bytes, or at the maxBytes it is given, as aburi explain does", async () => {
+    await writeRepository(workspace)
+    const client = await connected()
+
+    const unasked = await call(client, "explain", { target: "*" })
+    const asked = await call(client, "explain", { target: "*", maxBytes: 300, scan: "scan-1" })
+    const alone = await aburi(workspace.root, [
+      "explain",
+      "*",
+      "--ir",
+      irOf(unasked),
+      "--max-bytes",
+      "300",
+    ])
+
+    expect(unasked.structured.runs[1]?.argv).toEqual(
+      expect.arrayContaining(["--max-bytes", "65536"]),
+    )
+    expect(asked.isError).toBe(false)
+    expect(asked.text).toBe(alone.stdout)
+    expect(asked.text).toMatch(/^> ⚠ \*\*The first (\d+ )?of \d+ Symbols that match "\*"/)
   })
 
   it("answers explain naming a scan from that scan, whatever the tree says since", async () => {
@@ -657,6 +702,35 @@ process.stdout.write("1 kept · 0 dropped · 1 files\\ncalls 0\\n→ " + join(ou
     expect(scanned.isError).toBe(false)
     expect(scanned.text).toBe("1 kept · 0 dropped · 1 files\ncalls 0\n")
     expect(scanned.structured.components).toEqual(["api"])
+  })
+
+  it("answers explain uncapped from a workspace aburi that knows no explain --max-bytes", async () => {
+    await writeRepository(workspace)
+    await installWorkspaceCli(
+      workspace,
+      `import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+if (process.argv[2] === "explain") {
+  if (process.argv.includes("--max-bytes")) {
+    process.stderr.write("error: unknown option '--max-bytes'\\n")
+    process.exit(2)
+  }
+  process.stdout.write("every page\\n")
+} else {
+  const output = process.argv[process.argv.indexOf("--output-dir") + 1]
+  mkdirSync(output, { recursive: true })
+  writeFileSync(join(output, "aburi.ir.json"), '{"components":[]}')
+}
+`,
+    )
+    const client = await connected()
+
+    const explained = await call(client, "explain", { target: "*" })
+
+    expect(explained.isError).toBe(false)
+    expect(explained.text).toBe("every page\n")
+    expect(explained.structured.runs.map((run) => run.exitCode)).toEqual([0, 2, 0])
+    expect(explained.structured.runs[2]?.argv).not.toContain("--max-bytes")
   })
 
   it("runs the aburi the workspace installed, when it has one", async () => {

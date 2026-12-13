@@ -30,9 +30,12 @@ export {
   matchStageId,
   matchStageLogicFingerprint,
   matchStageNameSignature,
+  NAME_SIGNATURE_CANDIDATE_LIMIT,
   type NameSignatureOptions,
+  nameSignatureThreshold,
   type SymbolPair,
 } from "./match"
+export type { Ratio } from "./ratio"
 export { signatureSimilarity } from "./signature"
 export {
   jaccard,

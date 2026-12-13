@@ -33,8 +33,9 @@ The server speaks MCP over stdio: requests on stdin, answers on stdout, one JSON
 line. It serves the workspace of the directory it is started in, or of `--cwd`; `--config` is
 passed to every run it makes, as `--config` is to the CLI ([`cli-spec.md`](./cli-spec.md) §13).
 `--help` and `--version` print and exit `0`; any other argument exits `2` with the reason on
-stderr. A `--cwd` that is missing, not a directory, or cannot be read makes `aburi-mcp` exit `2`
-at startup too, since no run could start there. A directory that becomes one of those while the
+stderr. A `--cwd` that is missing, not a directory, or cannot be read or entered makes `aburi-mcp`
+exit `2` at startup too, since no run could start there, and one the filesystem fails to answer
+for (`EIO`) exits `1` without the usage. It is the CLI's own `--cwd` check. A directory that becomes one of those while the
 server runs fails each call that starts a run, naming the directory and what is wrong with it.
 
 The server exits `0` once stdin closes: the calls then in flight are cancelled (MC-3), and it ends
@@ -108,12 +109,18 @@ during a long session among them. The cache goes with the server's directory.
 
 | Tool | Input | Runs | Answers with |
 |---|---|---|---|
-| `scan` | — | `aburi scan --output-dir <a directory of its own>` | The run's stdout (the census lines, §5.5 of cli-spec), the id of the scan, and its Components' ids |
+| `scan` | — | `aburi scan --output-dir <a directory of its own> --format both` | The run's stdout (the census lines, §5.5 of cli-spec), the id of the scan, and its Components' ids |
 | `workspace` | `scan`? | A `scan`, when no `scan` is named | That scan's `workspace.md` |
 | `component` | `id`, `scan`? | Likewise | That scan's `components/<id>.md`: the Component's public API, its Symbols and the effects they reach |
-| `explain` | `target`, `scan`? | Likewise, then `aburi explain <target> --ir <that scan's IR>` | The run's stdout: the Symbol's, or the file's, Markdown, or the candidates an ambiguous `target` matches |
+| `explain` | `target`, `scan`?, `maxBytes`? | Likewise, then `aburi explain <target> --ir <that scan's IR> --max-bytes <maxBytes, 65536 unless given>`; a workspace CLI that refuses `--max-bytes` (`unknown option`, exit `2`) is run again without it | The run's stdout: the Markdown of the Symbol, of the file's Symbols or of every Symbol a glob `target` matches, capped as [`cli-spec.md`](./cli-spec.md) §7.3 says, or the candidates an ambiguous `target` matches |
 | `diff` | `refspec`, or `base` and `head`; `format`?, `failOn`?, `failOnScope`?, `maxBytes`?, `symbol`? | `aburi diff` with them and `--output-dir <a directory of its own> --format both` | `diff.md`, or `diff.json` under `format: "json"`, or the Slice holding `symbol` |
 
+- Every scan and diff run asks for both formats, since a scan's IR answers `explain` and `diff`
+  and its pages answer `workspace` and `component`: a config whose `output.format` leaves one out
+  ([`config.md`](./config.md) §9) would otherwise leave a later call without its answer. `explain`
+  reads the IR it is given and writes nothing, so it needs no format. Of the rest of the config's
+  `output`, `compact`, `mermaid` and `emoji` still apply, so the pages are drawn as the project
+  draws them; `output.dir` does not, since every run is given a directory of the server's own.
 - `scan` names a scan an earlier call made, `scan-1` and so on in the order they were made, so
   that several questions are asked of one scan. Without it, `workspace`, `component` and `explain`
   scan first and answer from that scan, whose id their answer carries for the next call. A scan is
@@ -164,7 +171,7 @@ naming that Symbol alone.
 |---|---|---|
 | MC1 | `tools/list` | The five tools of §3, each with an input and an output schema |
 | MC2 | `scan` over a TypeScript workspace, then `workspace` and `component` naming that scan | The census lines of `aburi scan` over the same tree; `workspace.md` and every `components/<id>.md` that run writes, byte for byte |
-| MC3 | `explain` of a full Symbol id, of a file, and of a pattern several Symbols match | The stdout of `aburi explain <target> --ir <the scan's IR>`, with exit `0`, `0` and `2`; a `target` nothing matches fails with `No matches` |
+| MC3 | `explain` of a full Symbol id, of a file, of a pattern several Symbols match, and of a glob they all match | The stdout of `aburi explain <target> --ir <the scan's IR>`, with exit `0`, `0`, `2` and `0`; a `target` nothing matches fails with `No matches` |
 | MC4 | `workspace`, `component` or `explain` naming no scan, twice | Each scans afresh and says which scan it read, `scan-1` then `scan-2` |
 | MC5 | `diff` with `refspec: "HEAD..HEAD"` over an uncommitted edit, as Markdown and as JSON | `diff.md` and `diff.json` of `aburi diff HEAD..HEAD`; nothing written in the workspace |
 | MC6 | `diff` with `base` and `head` naming two scans, before and after an edit, with another `diff` between the scans | The report of `aburi diff --base <first IR> --head <second IR>`, its title naming `scan-1/aburi.ir.json` and `scan-2/aburi.ir.json` |
@@ -174,7 +181,7 @@ naming that Symbol alone.
 | MC10 | A workspace whose language plugin cannot be loaded | `scan` fails with the CLI's message and exit `3` |
 | MC11 | Two `diff` calls sent at once | The second run starts once the first has exited |
 | MC12 | `aburi-mcp` over stdio, then stdin closed | The tools listed and a `scan` answered; the process exits and its directory is gone |
-| MC13 | `aburi-mcp --bogus`; `aburi-mcp --cwd` naming a path that does not exist, one under a file, a file, or a directory it may not enter | exit 2, the argument named on stderr; the directory named with what is wrong with it, and the usage. A path under a file is missing, as on Windows |
+| MC13 | `aburi-mcp --bogus`; `aburi-mcp --cwd` naming a path that does not exist, one under a file, a file, a directory it may not enter, or one `opendir` refuses with `EPERM`; one `opendir` fails on with `EIO` | exit 2, the argument named on stderr; the directory named with what is wrong with it (`cannot be read (EACCES).`), and the usage. A path under a file is missing, as on Windows; exit 1, `--cwd <path> cannot be read (EIO).` and no usage |
 | MC14 | A `scan` the client cancels while a plugin that holds `SIGTERM` is loading, then another call | The run's process has exited before the next call is answered, and the cancelled scan is given no id |
 | MC15 | A workspace whose `node_modules` holds an `@aburi/cli` | Every run starts that CLI, and each run names its bin |
 | MC15a | A `scan` after each step: the workspace's `@aburi/cli` linked to a directory, linked to another, then removed; the same mapped by a PnP runtime, then dropped from its map; the same linked under a PnP runtime of another project | Each scan starts the first CLI, the second, then the server's own |
@@ -192,6 +199,8 @@ naming that Symbol alone.
 | MC26 | `scan`, then the server's `cache/` removed, then `scan` twice, under `ABURI_LOG_LEVEL=debug` | The second scan extracts every file, and the third takes every file from the cache the second made again; nothing is reported |
 | MC27 | Two `scan`s where the link to the server's cache cannot be made, under `ABURI_LOG_LEVEL=debug` | Each run keeps a cache in its own directory, so the second extracts every file again; the server reports the first link it could not make on its stderr, once |
 | MC28 | A `scan` that fails before its run starts (the workspace's `@aburi/cli` has a `package.json` that does not parse), then `scan` once that `@aburi/cli` is removed | The server's directory holds nothing but the cache after the first; the second is `scan-1` |
+| MC29 | `scan`, then `workspace` naming it, then `diff` of the working tree in each format, over a workspace whose config sets `output.format` to `json`, and to `md` | Each scan answers with its Components, `workspace` with the scan's `workspace.md`, and `diff` with `diff.md` and with `diff.json` |
+| MC30 | `explain` of `*` with no `maxBytes`, and with `maxBytes: 300`; `explain` of `*` where the workspace's CLI refuses `--max-bytes` | The run given `--max-bytes 65536`; the stdout of `aburi explain '*' --ir <the scan's IR> --max-bytes 300`, opening with `> ⚠ **The first`; the stdout of the run made again without it, uncapped, after the refused one |
 
 ## 5. Design Decisions
 

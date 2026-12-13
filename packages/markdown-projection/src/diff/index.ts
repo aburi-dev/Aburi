@@ -25,6 +25,7 @@ import {
 } from "./entries"
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
+import { type SectionNames, sectionNames } from "./headings"
 import { type CallGraph, impactIndex, typeImpactIndex } from "./impact"
 import { splitListedCalls } from "./listed-calls"
 import { makeLocator, type SourceUrl } from "./locations"
@@ -63,6 +64,8 @@ export interface ProjectDiffOptions {
   readonly statuses?: readonly SymbolChangeStatus[]
   /** Where a location links to; absent, locations are plain text. */
   readonly sourceUrl?: SourceUrl
+  /** `false` names each section in words alone, without its emoji. */
+  readonly emoji?: boolean
 }
 
 export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}): string {
@@ -117,6 +120,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     "",
     `**Summary**: ${summaryLine(diff, every.test.length, every.generated.length)}`,
     "",
+    ...matchingNote(diff),
     ...filterNote(options.statuses, diff.symbols.length - listed.length, {
       tests: fromTests.leftOut,
       generated: fromGenerated.leftOut,
@@ -128,8 +132,9 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const typeImpactOf = options.head === undefined ? null : typeImpactIndex(options.head)
   const locate = makeLocator(rendering.sourceUrl ?? null)
+  const names = sectionNames(options.emoji ?? true)
   const context = { notes: calleeNotesOf(diff.symbols), impactOf, typeImpactOf, locate }
-  const moves = movedChangedPlacement(buckets)
+  const moves = movedChangedPlacement(buckets, names)
   const listedAuthored = new Set(shown.authored)
   // Type changes lists a pair whose only change is its members; a Slice of nothing else repeats it.
   const typeChanges = new Set<SymbolChange>(buckets.shapeOnly)
@@ -145,27 +150,27 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   // The sections whose entries write the calls Dependency changes leaves out.
   const entries = {
     api: plainSection(
-      API_CHANGES,
+      names.title("api"),
       renderChangedList(buckets.apiChanged, context),
       indexChanged(buckets.apiChanged, locate),
     ),
     logic: plainSection(
-      LOGIC_CHANGES,
+      names.title("logic"),
       renderChangedList(buckets.logicOnly, context),
       indexChanged(buckets.logicOnly, locate),
     ),
     added: plainSection(
-      "## ➕ Added",
+      names.title("added"),
       renderAdded(buckets.added, context),
       indexSymbols(buckets.added, locate),
     ),
     removed: plainSection(
-      "## ➖ Removed",
+      names.title("removed"),
       renderRemoved(buckets.removed, context),
       indexRemoved(buckets.removed, locate),
     ),
     movedChanged: plainSection(
-      MOVED_CHANGED,
+      names.title("movedChanged"),
       [
         ...renderChangedList(moves.inFull, context),
         ...writtenElsewhere(
@@ -175,7 +180,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       indexMoved(buckets.movedChanged, locate),
     ),
     confidence: plainSection(
-      "## 🎚 Confidence changes",
+      names.title("confidence"),
       [
         ...renderChangedList(
           buckets.confidenceOnly.filter((entry) => entry.status === "changed"),
@@ -186,7 +191,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
             .filter((entry) => entry.status === "moved+changed")
             .map((entry) => ({
               row: confidenceRow(entry, locate),
-              section: headingName(MOVED_CHANGED),
+              section: names.title("movedChanged"),
             })),
         ),
       ],
@@ -194,17 +199,17 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     ),
   }
   const sections = [
-    yieldingSection("## 📋 Overview", renderOverview(buckets, impactOf, locate)),
+    yieldingSection(names.title("overview"), renderOverview(buckets, impactOf, locate, names)),
     entries.api,
     entries.logic,
     foldedSection(
-      TYPE_CHANGES,
+      names.title("types"),
       renderTypeChangeList(buckets.shapeOnly, context),
       `${counted(buckets.shapeOnly.length, "type", "types")} (members added, removed or edited)`,
       indexChanged(buckets.shapeOnly, locate),
     ),
     plainSection(
-      "## 🧵 Slice View",
+      names.title("slices"),
       renderSliceView(
         slices,
         diff.symbols,
@@ -215,48 +220,48 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     entries.added,
     entries.removed,
     plainSection(
-      "## ❔ Unknown",
+      names.title("unknown"),
       renderUnknown(buckets.unknown, locate),
       indexUnknown(buckets.unknown, locate),
     ),
-    plainSection("## 🚫 Not compared", renderNotCompared(diff.notCompared ?? [])),
+    plainSection(names.title("notCompared"), renderNotCompared(diff.notCompared ?? [])),
     entries.movedChanged,
     foldedSection(
-      "## 🔀 Moved",
+      names.title("moved"),
       renderMoved(buckets.moved, locate),
       `${buckets.moved.length} moved (no semantic change)`,
     ),
-    plainSection("## 🧱 Component changes", renderComponentChanges(diff)),
+    plainSection(names.title("components"), renderComponentChanges(diff)),
     relyingSection(
-      "## 🔗 Dependency changes",
+      names.title("dependencies"),
       renderDependencyChanges(calls.unlisted, calls.listed),
       Object.values(entries),
       renderDependencyChanges(calls.unlisted, calls.listed, "shortened"),
     ),
     foldedSection(
-      "## 💧 Dropped changes",
+      names.title("dropped"),
       renderDroppedToggled(buckets.droppedToggled),
       counted(buckets.droppedToggled.length, "entry", "entries"),
     ),
     entries.confidence,
     foldedSection(
-      "## 🏷 Rename-only changes",
+      names.title("renamedOnly"),
       renderRenamedOnly(buckets.renamedOnly, locate),
       `${counted(buckets.renamedOnly.length, "symbol", "symbols")} (logic changed only by a rename)`,
     ),
     foldedSection(
-      "## 🎨 Syntax-only changes",
+      names.title("syntaxOnly"),
       renderSyntaxOnly(buckets.syntaxOnly, locate),
       `${counted(buckets.syntaxOnly.length, "symbol", "symbols")} (edited outside the API, rules, effects and middleware)`,
     ),
     foldedSection(
-      "## 🧪 Test files",
+      names.title("tests"),
       renderTestFiles(shown.test, fromTests.folded, locate),
       counted(shown.test.length, "symbol in a test file", "symbols in test files"),
     ),
     plainSection(
-      "## ⚙ Generated files",
-      renderGeneratedFiles(shown.generated, fromGenerated.folded),
+      names.title("generated"),
+      renderGeneratedFiles(shown.generated, fromGenerated.folded, names),
     ),
   ].filter((entry): entry is Section => entry !== null)
 
@@ -267,27 +272,21 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   })
 }
 
-const API_CHANGES = "## ⚠ API changes"
-const LOGIC_CHANGES = "## 🔧 Logic changes"
-const TYPE_CHANGES = "## 🧬 Type changes"
-const MOVED_CHANGED = "## 🔀 Moved + Changed"
-
-function headingName(heading: string): string {
-  return heading.replace(/^#+ /u, "")
-}
-
 /**
  * A moved pair whose API, logic or members changed is written in full in that section, which the
  * size cap keeps longer; Moved + Changed writes the rest in full, and names these.
  */
-function movedChangedPlacement(buckets: Buckets): {
+function movedChangedPlacement(
+  buckets: Buckets,
+  names: SectionNames,
+): {
   readonly inFull: readonly SymbolMovedChanged[]
   readonly elsewhere: readonly { readonly entry: SymbolMovedChanged; readonly section: string }[]
 } {
   const sectionOf = new Map<ChangedEntry, string>([
-    ...buckets.apiChanged.map((entry) => [entry, headingName(API_CHANGES)] as const),
-    ...buckets.logicOnly.map((entry) => [entry, headingName(LOGIC_CHANGES)] as const),
-    ...buckets.shapeOnly.map((entry) => [entry, headingName(TYPE_CHANGES)] as const),
+    ...buckets.apiChanged.map((entry) => [entry, names.title("api")] as const),
+    ...buckets.logicOnly.map((entry) => [entry, names.title("logic")] as const),
+    ...buckets.shapeOnly.map((entry) => [entry, names.title("types")] as const),
   ])
   const inFull: SymbolMovedChanged[] = []
   const elsewhere: { entry: SymbolMovedChanged; section: string }[] = []
@@ -328,6 +327,15 @@ function listedChanges(
   }
   const kept = new Set(statuses)
   return symbols.filter((change) => kept.has(change.status))
+}
+
+function matchingNote(diff: DiffResult): string[] {
+  const threshold = diff.matching?.nameSignatureThreshold
+  if (threshold === undefined) return []
+  return [
+    `> ℹ **Renames were paired at a name-and-signature threshold of ${threshold}**, set by \`diff.nameSignatureThreshold\` in place of the automatic one.`,
+    "",
+  ]
 }
 
 function filterNote(
