@@ -1035,9 +1035,11 @@ scan (§14.1) is said the same way. An error from a scan on the main thread keep
 fields for a `runDiff` caller; one from the base's thread is rebuilt from what the thread sent.
 
 Both scans load the plugins their config lists from the working tree, and by default both read the
-working tree's config (§6.4 step 3), so when a revision's scan fails the run loads them once more,
-on the main thread. A failure that repeats there is no revision's: it is said as `aburi scan` says
-it, with no side's label, as the working tree's own scan says its errors, its paths still there.
+working tree's config (§6.4 step 3), so a scan that fails to load its config or its plugins, before
+it reads a file, fails for no revision's sake, on whichever thread it ran: it is said as
+`aburi scan` says it, with no side's label, as the working tree's own scan says its errors, its
+paths still there. The scan tells such a failure apart by its kind, so the run loads no plugin to
+judge it, and `aburi serve`, whose own thread never loads one, says it the same way.
 Under `--base-config base` the base scan reads the base revision's own copy, and the run has loaded
 the head's plugins before either scan began (§6.4 step 3), so a base scan failure is the revision's
 whatever failed: a plugin only its config lists, as much as a file of its tree.

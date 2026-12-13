@@ -11,6 +11,7 @@ export {
   type ProjectDiffOptions,
   projectDiff,
   projectDiffSummaryLine,
+  projectSliceTitles,
 } from "./diff"
 export type { CallGraph } from "./diff/impact"
 export type { SourceLocation, SourceUrl } from "./diff/locations"

@@ -33,7 +33,7 @@ aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config 
 | `--stdio` | Speak the protocol on stdin and stdout. The server always does; the flag is accepted because clients pass it |
 | `--base <ref>` | The revision the working tree is compared with. Default `HEAD`: what the uncommitted edits did. `main` or `origin/main` shows what the branch does, as its pull request's report will |
 | `--concurrency <n>` | Parser workers each scan extracts on, as for `aburi diff` (cli-spec §14.2) |
-| `--no-cache` | The scans neither read nor write the extraction cache (cli-spec §14.3) |
+| `--no-cache` | The scans neither read nor write the extraction cache (cli-spec §14.3), and no base scan is kept (§3.2) |
 | `--config <path>` | The config file every scan reads (cli-spec §13) |
 
 The global `--log-level` sets how much of the scans' log reaches stderr, which an editor shows as
@@ -48,19 +48,34 @@ messages ends the session.
 
 ### 3.1 When
 
-The server scans once the client says `initialized`, then each time the client says a document was
-saved (`textDocument/didSave`) or that a watched file changed (`workspace/didChangeWatchedFiles`).
-A client that can register for watched files dynamically is asked to watch every file (`**/*`), and
-a change starts a scan unless it lies
+The server scans once the client says `initialized`, then after the files the client says were
+saved (`textDocument/didSave`) or changed (`workspace/didChangeWatchedFiles`). Both are gathered
+into batches, as `aburi watch` gathers its changes (cli-spec §5a): a batch closes 200 ms after its
+first file, so the save and the watched-file change some clients send for one edit are one scan. A
+batch starts a scan when any file in it
 
-- outside the workspace root,
-- under a `node_modules` directory,
-- in the directory the scans write their extraction cache under, or
-- under `.git`, except `.git/HEAD`, `.git/packed-refs` and the refs under `.git/refs/`: a checkout,
-  a commit or a fetch moves what the base or the head names.
+- moves a ref: the workspace's own `HEAD` and the refs under its `refs/`, and the `packed-refs` and
+  refs its worktrees share, where a checkout, a commit or a fetch moves what the base or the head
+  names. In a linked worktree these are in the main repository's git directory, outside the root;
+- is the config file the scans read, wherever it lies; or
+- lies below the workspace root, and the scan's walk would read it: not under a `node_modules`
+  directory, a `.git` or a nested checkout, not matched by a `.gitignore` (unless
+  `respectGitignore` is off) or by `ignore`, and not one of the files the scans write, such as the
+  extraction cache under the output directory, an output directory of `.` included.
 
-One scan runs at a time. A trigger while one runs asks for exactly one more after it, however many
-arrive. A request that comes before the first scan has ended is answered once it has.
+Each batch reads the config, the `.gitignore` files and the output directory afresh, as the next
+scan would. Any other file in a git directory starts no scan: the index, `FETCH_HEAD`, the logs, or
+another worktree's `HEAD`.
+
+A client that can register for watched files dynamically is asked to watch every file (`**/*`).
+One that also takes a pattern relative to a directory outside its workspace
+(`relativePatternSupport`) is asked to watch the files that move a ref in each git directory outside
+the root: those of a linked worktree, or of a repository the workspace is a subdirectory of. With
+any other client a commit there is seen at the next save.
+
+One scan runs at a time. The changes reported while one runs are the next batch, so however many
+arrive they ask for one more scan. A request that comes before the first scan has ended is answered
+once it has.
 
 The server reads saved files only: it opens no document (`textDocumentSync` asks for neither
 `didOpen` nor `didChange`), and an unsaved edit is answered for when it is saved.
@@ -68,14 +83,34 @@ The server reads saved files only: it opens no document (`textDocumentSync` asks
 ### 3.2 What
 
 Each scan is `aburi diff <base>..HEAD` with the head read from the working tree (cli-spec §6.4): two
-scans, the base's in a worktree, and the comparison between them. It reads the config afresh, so an
-edit to `aburi.json` applies from the next scan.
+scans, the base's in a worktree, and the comparison between them, matched by name and signature at
+the config's `diff.nameSignatureThreshold` as `aburi diff` matches. It reads the config afresh, so
+an edit to `aburi.json` applies from the next scan.
 
-Where there is nothing to compare — the workspace has no commit checked out, `--base` names no
-commit, or the repository is shallow or sparse (cli-spec §6.4.1) — the scan is an `aburi scan` of
-the working tree alone, and the client is told once, as an Info message, until the reason changes:
-`Aburi compares nothing with HEAD: the workspace has no git commit checked out.` Without a
-comparison there are no diagnostics and no "Since" section in a hover; everything else answers.
+The base's scan is kept for the scans after it, and read in place of checking the base out and
+scanning it again while nothing it read has changed: the commit the base names, the config (as it
+reads, and the file it is read from), the submodules the working tree's index leaves out, and the
+code that extracts — this CLI and each plugin module with what it imports, as the extraction cache
+names it (cli-spec §14.3). The working tree's scan names the code it ran; where that differs from
+the kept scan's, the base is checked out and scanned again before the two are compared. A save
+therefore scans the working tree alone, from the extraction cache. With `--no-cache` nothing names
+the code, so nothing is kept and each scan reads both sides.
+
+Where there is nothing to compare, the scan is an `aburi scan` of the working tree alone, and the
+client is told once, as an Info message, until the reason changes:
+`Aburi compares nothing with HEAD: <why>.` The reasons are
+
+- `the workspace is not in a git repository`;
+- `the workspace has no git commit checked out`, for a repository whose `HEAD` names no commit;
+- `git cannot read the workspace's repository: <what git said>`, for any other failure of git to
+  read the commit checked out, such as a `.git/config` that does not parse or a repository git
+  will not open for its owner (`safe.directory`), whose message says the fix;
+- `git cannot be run: it is not installed, or not on PATH`; and
+- a `--base` that names no commit, or a repository that is shallow or sparse (cli-spec §6.4.1), in
+  the words `aburi diff` refuses it with.
+
+Without a comparison there are no diagnostics and no "Since" section in a hover; everything else
+answers.
 
 Every scan runs on worker threads it starts, both sides of a diff included, so the server's own
 thread never loads a plugin. A plugin's module state lasts one scan, a plugin rebuilt since the last
@@ -90,11 +125,21 @@ directory of the server's own, removed when the session ends.
 ### 3.3 When a scan fails
 
 A scan that fails leaves the answers of the last scan that completed, and tells the client as an
-Error message: `Aburi's scan failed, so its answers are the last scan's: <why>`. The next trigger
-scans again: the next save may be the fix.
+Error message: `Aburi's scan failed, so its answers are the last scan's: <why>`. Before any scan
+has completed there are no answers to leave, and the message says so: `Aburi's scan failed, and no
+scan has completed, so it has no answers yet: <why>`. A failure the client was last told of is not
+told again: a scan that fails with the same message says nothing new, and one that completes lets
+the next failure be told. Each failure is logged on stderr at the `error` level all the same. The
+next trigger scans again: the next save may be the fix.
 
 A client that announced `window.workDoneProgress` is shown each scan as a progress, `Aburi:
-scanning`, which ends with the number of Symbols the scan found, or with `failed`.
+scanning`, which ends with the number of Symbols the scan found, or with `failed`. The scan does
+not wait for the client to grant the progress token: the progress begins once it is granted, and
+ends then if the scan already has. A client that never grants one sees no progress, and nothing
+else changes.
+
+The server's own lines on stderr — each scan's `info: serve: scanned <n> Symbols`, a refused
+watcher registration — go through the level `--log-level` sets, `warn` by default.
 
 ## 4. Answers
 
@@ -111,9 +156,13 @@ A file outside the workspace root, or a URI that names no file, is answered with
 `textDocument/hover` answers with the Markdown `aburi explain <id>` prints for the Symbol at the line
 (cli-spec §7). Where the Symbol changed since the base, a `## Since <base>` section follows: the
 words the report's callee notes use (`new function with network.http`, `logic and syntax changed`)
-and the `diff` block of the Symbol's entry in `diff.md`. Last, the Slice the diff placed it in, and
-up to ten of the other Symbols in it, with a count of the rest
-([`slice-view.md`](./slice-view.md)).
+and the `diff` block of the Symbol's entry in `diff.md`. Last, the Slice the diff placed it in,
+headed as the report's Slice View heads it, by the routes and handlers it holds or is reached from,
+or else the members its trees start from, and never by its id ([`slice-view.md`](./slice-view.md)
+§12): `` **Slice** `POST /invoices/:id/refund` (3 symbols), with `refund`, `charge` ``, naming up to
+ten of the other Symbols in it, with a count of the rest. A Slice the Slice View heads with none,
+because the report lists its members elsewhere alone, is `**Slice** of <n> symbols`; a Slice of the
+Symbol alone is `**Slice**: this Symbol alone`.
 
 ### 4.2 Code lens
 
@@ -159,10 +208,14 @@ reaches the root through a link, so that diagnostics land on the documents the c
 ## 5. The session
 
 The server answers `initialize` with its capabilities and `serverInfo` (`aburi`, the CLI's
-version). `shutdown` waits for a running scan. The process exits on `exit`, or when the client
-closes the connection, once a running scan has ended: `0` after `shutdown`, `1` without it, as the
-protocol asks (cli-spec §8b.2). A scan's outcome ends nothing: a failure is told to the client
-(§3.3), and the incidents a scan would warn of go to stderr.
+version). It reads the client's folders from `workspaceFolders` and `rootUri`, either of which a
+client may leave out. `shutdown` waits for a running scan, and no scan starts after it. The process
+exits on `exit`, or when the client closes the connection: a running scan is stopped, its threads
+ended before its worktree and temporary directories are removed, and what it ends with is sent to
+no one; then the server's own temporary directory is removed. The exit code is `0` after
+`shutdown`, `1` without it, as the protocol asks (cli-spec §8b.2). A scan's outcome ends nothing: a
+failure is told to the client (§3.3), and the incidents a scan would warn of go to stderr. A message
+the client can no longer take is dropped, and changes nothing the server does next.
 
 ## 6. Verifiable Properties
 
@@ -172,19 +225,30 @@ protocol asks (cli-spec §8b.2). A scan's outcome ends nothing: a failure is tol
 | SV2 | Code lenses of a file whose functions reach effects, one of them twice, and a dropped Symbol with one | `effects: <ids>` on each kept Symbol's first line, each id once and sorted; none on the dropped Symbol |
 | SV3 | Incoming calls of a function another calls, outgoing calls of the caller, a caller calling twice | The caller with the line of its call; the callee with its URI; one entry per caller with both lines |
 | SV4 | A hover in a file outside the workspace root, and on a URI that is not a file | `null` |
-| SV5 | A function added and saved, then the file restored and reported changed as a watched file | A diagnostic on its first line, `added`, `cancelOrder: new function with network.http` then its `diff` lines; a hover with `## Since HEAD`, the diff block and its Slice; after the restore, the file's diagnostics empty |
+| SV5 | A function added and saved, then the file restored and reported changed as a watched file | A diagnostic on its first line, `added`, `cancelOrder: new function with network.http` then its `diff` lines; a hover with `## Since HEAD`, the diff block and `**Slice**: this Symbol alone`; after the restore, the file's diagnostics empty |
 | SV6 | Changes since the base of each kind | Diagnostics for an addition, an API change, a logic change, a drop toggled and an unknown; none for a reformat, a logic change renames alone account for, a move alone, or a removal; a file's ordered by line |
 | SV7 | `--base HEAD~1` after a commit that added a function; `--base` naming no commit | The function's diagnostic and `## Since HEAD~1`; one Info message, `Aburi compares nothing with no-such-branch: Base ref …`, and hovers answered |
-| SV8 | A workspace with no commit, scanned twice | One Info message, `Aburi compares nothing with HEAD: the workspace has no git commit checked out.`; hovers answered, no diagnostics |
+| SV8 | A workspace in no repository, and one in a repository with no commit, each scanned twice; a repository whose `.git/config` does not parse | One Info message each, `Aburi compares nothing with HEAD: the workspace is not in a git repository.` and `… the workspace has no git commit checked out.`; hovers answered, no diagnostics; `git cannot read the workspace's repository: fatal: bad config line <n> in file .git/config` |
 | SV9 | `aburi.json` made unparseable, then saved | The scan's progress ends `failed`; one Error message, `Aburi's scan failed, so its answers are the last scan's: …`; hovers answered from the scan before |
 | SV10 | A plugin that calls `process.exit(7)` on a file, then that file saved | The scan fails, saying the worker thread ended with exit code 7; hovers answered from the scan before |
-| SV11 | A client that registers watched files dynamically | One registration, of `workspace/didChangeWatchedFiles` |
-| SV12 | Watched-file changes to a source file, `aburi.json`, `.git/HEAD`, a ref under `.git/refs/`, `.git/packed-refs`, `.git/index`, `.git/FETCH_HEAD`, a linked worktree's `HEAD`, a dependency, a nested repository's `HEAD`, the extraction cache, a file outside the root | A scan for the first five; none for the rest |
+| SV11 | A client that registers watched files dynamically, for a workspace in a subdirectory of its repository, with and without `relativePatternSupport` | One registration, of `workspace/didChangeWatchedFiles`: `**/*`, and `{HEAD,packed-refs,refs/**}` under the repository's git directory; `**/*` alone |
+| SV12 | Changes to a source file, `aburi.json`, `.git/HEAD`, a ref under `.git/refs/`, `.git/packed-refs`, a remote-tracking ref, `.git/index`, `.git/FETCH_HEAD`, a ref's log, another worktree's `HEAD`, a dependency, a nested repository's `HEAD`, a gitignored build output, the extraction cache, a file outside the root; under `ignore` and `output.dir: "."`, an ignored file, the extraction cache and a source file; a file the `.gitignore` names once edited | A scan for the first six; none for the rest; none, none and a scan; none |
 | SV13 | A workspace reached through a symbolic link, with and without the link as the client's root | Its files read under either spelling; answers in the client's |
 | SV14 | `exit` after `shutdown`; `exit` without it | Exit `0`; exit `1` |
 | SV15 | `aburi serve` as a process, with a plugin that prints to stdout as it parses, on parser workers | Every message read as the protocol; the plugin's lines on stderr; diagnostics for the added file; exit `0` after `shutdown` and `exit` |
 | SV16 | A hover on a changed Symbol in a Slice of 13 | Ten of the other twelve named, and `and 2 more` |
 | SV17 | The Symbol at a class's line, a method's line, the line one method ends and the next starts on, a line past the last Symbol | The class; the method; the later method; nothing |
+| SV18 | A hover on a Symbol in a Slice that holds an Express route | `` **Slice** `POST /refunds` (2 symbols), with `app__post__d0` ``, the heading the report gives it |
+| SV19 | A linked worktree's own `HEAD`, a branch it shares with the main repository, the main repository's `HEAD`; a workspace with no repository yet, then its `.git/HEAD` and `.git/index` | A scan; a scan; none; a scan; none |
+| SV20 | Five saves during a scan; a save and a watched-file change of one file together | One more scan; one scan |
+| SV21 | Scans after an edit to the working tree, to `aburi.json`, to a plugin module, and after a commit; two scans under `--no-cache` | The base checked out once for the first scan and the edit, then again for each of the others; checked out for each scan |
+| SV22 | A first scan that fails; the same failure again; a scan that completes; the same failure again | `… and no scan has completed, so it has no answers yet: <why>` and hovers answered with nothing; no message; answers; `… so its answers are the last scan's: <why>` |
+| SV23 | The client closes the connection while idle; while a scan runs; while a scan that does not stop runs, which then completes; a client that never grants a progress token, or grants it after the scan ended | Exit `1` and the scanner closed each time, the running scan stopped and nothing logged as an error; the scan runs and is answered from, then exit `1`; the progress begins and ends |
+| SV24 | `shutdown` while a scan runs, with a save after it | Answered once the scan ends; no further scan |
+| SV25 | `initialize` without `rootUri` | Answered with the capabilities, and the first scan starts |
+| SV26 | `aburi.json` listing an effects plugin that does not resolve, both sides reading it | The scan fails with `Failed to import plugin "<name>" …`, no revision named |
+| SV27 | A config with `diff.nameSignatureThreshold: 0.5` | The diff records `matching.nameSignatureThreshold` `0.5`, as `aburi diff`'s does |
+| SV28 | The default `--log-level`, and `--log-level info` | No `serve: scanned` line on stderr; `info: serve: scanned <n> Symbols` |
 
 ## 7. Design Decisions
 
@@ -217,7 +281,17 @@ What the uncommitted edits did is the question a developer has while editing: th
 be made is the next thing a reviewer will read. A branch's whole change is the pull request's
 report, and `--base` asks for it where that is the question instead.
 
-### 7.5 Why Information diagnostics
+### 7.5 Why keep the base's scan
+
+An editor scans on every save, and the base rarely moves between two saves while the working tree
+always does. Scanning both sides each time spends a checkout and a full scan of the base on a save
+that changed nothing it reads: on a repository of fourteen thousand Symbols, a save answered in
+about twice the time of the working tree's scan alone. The key is everything the base's IR depends
+on that can move without its commit moving — the config and the code that extracts — so a kept
+scan is never read where a fresh one would differ. The code is named by the working tree's own
+scan, on its own thread, so the server's thread still loads no plugin to tell.
+
+### 7.6 Why Information diagnostics
 
 A change is not a fault. A Warning or an Error would put the editor's problem count, and a
 pre-commit check that reads it, against the very edit being made. An Information marks the line

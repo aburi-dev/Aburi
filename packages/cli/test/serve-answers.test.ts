@@ -135,8 +135,38 @@ describe("hoverAt — the Slice a changed Symbol is in", () => {
       .map(({ name }) => `\`${name}\``)
       .join(", ")
     expect(markdownOf(hover)).toContain(
-      `**Slice** \`slice:${first.id}\`, with ${named} and 2 more\n`,
+      `**Slice** From \`member00\`, \`member01\`, \`member02\` and 10 more (13 symbols), with ${named} and 2 more\n`,
     )
+  })
+
+  it("heads the Slice as the report does, by the route it holds", () => {
+    const helper = declared("roundCents", 10, 12)
+    const route = withCallsTo(
+      {
+        ...declared("app__post__d0", 1, 3),
+        kind: "call",
+        extKind: "framework:express:route",
+        derivedBy: [
+          "call-statement:app.post",
+          "path-literal:/refunds",
+          "framework:express:route:app.post",
+        ],
+      },
+      [helper, 2],
+    )
+    const document = served(
+      [route, helper],
+      [added(route), added(helper)],
+      [sliceOf(route, helper)],
+    )
+    expect(markdownOf(hoverAt(document, FILE, 11))).toContain(
+      "**Slice** `POST /refunds` (2 symbols), with `app__post__d0`\n",
+    )
+  })
+
+  it("says a Slice of one member is the Symbol alone", () => {
+    const document = served([place], [added(place)], [sliceOf(place)])
+    expect(markdownOf(hoverAt(document, FILE, 3))).toContain("**Slice**: this Symbol alone\n")
   })
 
   it("adds nothing to the explanation of a Symbol that did not change", () => {

@@ -16,8 +16,10 @@ review report will say beside the code while you write it:
   `cancelOrder: new function with network.http`, with the lines its report entry will show.
 
 It scans when the editor connects and again each time you save, taking every file you did not
-change from the extraction cache, so a scan after a save reads only what the save touched. It
-answers about saved files: an unsaved edit shows once it is saved.
+change from the extraction cache, so a scan after a save reads only what the save touched. Saves
+that come close together are one scan, and a change to a file the scan skips, such as a build
+output your `.gitignore` names, starts none. It answers about saved files: an unsaved edit shows
+once it is saved.
 
 ## Set it up
 
@@ -33,11 +35,17 @@ Neovim 0.11 or later:
 vim.lsp.config("aburi", {
   cmd = { "npx", "aburi", "serve", "--stdio" },
   filetypes = { "typescript", "typescriptreact", "javascript", "javascriptreact" },
-  root_markers = { "aburi.json" },
+  root_markers = { "aburi.jsonc", "aburi.json" },
 })
 vim.lsp.enable("aburi")
 
--- Code lenses are drawn on request.
+-- Neovim 0.12 and later draw code lenses, and redraw them after each scan, once enabled.
+vim.lsp.codelens.enable(true)
+```
+
+Neovim 0.11 draws them only when asked:
+
+```lua
 vim.api.nvim_create_autocmd({ "LspAttach", "BufWritePost" }, {
   callback = function(args)
     vim.lsp.codelens.refresh({ bufnr = args.buf })
@@ -78,8 +86,19 @@ branch does, as its pull request's report will show it, pass the base:
 npx aburi serve --stdio --base main
 ```
 
-The server notices a commit, a checkout or a fetch and scans again, so the changes it shows follow
-the branch.
+Where the editor watches files for the server, as Neovim, Helix and VS Code do, the server notices
+a commit, a checkout or a fetch and scans again, so the changes it shows follow the branch. In a
+linked worktree, or a workspace in a subdirectory of its repository, the refs live outside the
+workspace: an editor that can watch a pattern outside it (`relativePatternSupport`) is asked to
+watch them, and with any other editor a commit shows from the next save.
+
+## On a large repository
+
+The first scan reads both sides: the base, checked out in a temporary worktree, and the working
+tree. After that, a save scans the working tree alone, taking the files you did not change from
+the extraction cache, and reads the base from the scan before. The base is scanned again when its
+commit moves, when `aburi.json` changes, or when the CLI or a plugin is rebuilt or upgraded.
+`--no-cache` keeps neither, so every save scans both sides in full.
 
 ## When something is missing
 

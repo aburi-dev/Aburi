@@ -95,5 +95,7 @@ export interface ScanReport {
   packagesInNoComponent: readonly PackageInNoComponent[]
   loadedPlugins: readonly string[]
   strayPluginOptions: readonly StrayPluginOptions[]
+  /** The code that extracted the files, as the extraction cache names it; null where none was kept. */
+  codeIdentity: string | null
   exitCode: ExitCode
 }

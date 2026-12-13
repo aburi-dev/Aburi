@@ -1,10 +1,13 @@
 import type { LogLevel } from "../env"
 import type { ExitCode } from "../exit-codes"
-import type { LogWrite } from "../logger"
+import { defaultGitRunner } from "../git/runner"
+import { createLogger, type LogWrite } from "../logger"
 import { requireWorkerCount } from "../parser-concurrency"
 import { createWorkspaceScanner } from "../serve/scanner"
 import { serveLanguageServer } from "../serve/server"
+import { watchedWorkspace } from "../serve/watched"
 import type { WarnFn } from "../warn"
+import { canonicalPath } from "../workspace-changes"
 import { resolveWorkspaceRoot } from "../workspace-root"
 
 export interface ServeOptions {
@@ -29,7 +32,13 @@ export interface ServeOptions {
 export async function runServe(options: ServeOptions): Promise<ExitCode> {
   requireWorkerCount(options.concurrency)
   const cwd = options.cwd ?? process.cwd()
-  const root = await resolveWorkspaceRoot(cwd)
+  const root = await canonicalPath(await resolveWorkspaceRoot(cwd))
+  const watched = await watchedWorkspace({
+    cwd,
+    root,
+    git: defaultGitRunner,
+    shape: options.configPath === undefined ? {} : { configPath: options.configPath },
+  })
   const scanner = await createWorkspaceScanner({
     cwd,
     base: options.base ?? "HEAD",
@@ -45,11 +54,11 @@ export async function runServe(options: ServeOptions): Promise<ExitCode> {
     input: options.input,
     output: options.output,
     scanner,
-    unwatched: () => {
-      const directory = scanner.outputDirectory()
-      return directory === null ? [] : [directory]
-    },
+    watched,
     version: options.version,
-    log: options.log,
+    logger: createLogger({
+      ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
+      write: options.log,
+    }),
   })
 }

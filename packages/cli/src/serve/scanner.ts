@@ -4,15 +4,20 @@ import { join } from "node:path"
 import { buildDiff, DiffError } from "@aburi/diff"
 import { extractionCacheDir, resolveOutputDir } from "../artifact-paths"
 import { classifyDiffError } from "../commands/diff"
-import { scanRevisions } from "../commands/diff-revisions"
+import { type KeptBase, scanRevisions } from "../commands/diff-revisions"
 import { reportScanIncidents } from "../commands/scan-incidents"
 import { scanInThread } from "../commands/scan-thread"
 import { loadPinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorCode, errorMessage, withoutFullStop } from "../errors"
 import { readGeneratorInfo } from "../generator-info"
-import { assertNotShallow, assertNotSparse, assertRefResolvable } from "../git/preflight"
-import { defaultGitRunner, type GitRunner } from "../git/runner"
+import {
+  assertNotShallow,
+  assertNotSparse,
+  assertRefResolvable,
+  gitRepositoryAbove,
+} from "../git/preflight"
+import { defaultGitRunner, GitCommandError, type GitRunner } from "../git/runner"
 import { readIR } from "../ir-io"
 import type { LogWrite } from "../logger"
 import { createOutputDir } from "../output-file"
@@ -22,7 +27,7 @@ import { ServedDocument } from "./document"
 /** What one scan of the working tree gave the server. */
 export interface ServedScan {
   readonly document: ServedDocument
-  /** Why the scan compared nothing with HEAD; null when it did. */
+  /** Why the scan compared nothing with the base; null when it did. */
   readonly uncompared: string | null
 }
 
@@ -32,7 +37,7 @@ export interface WorkspaceScannerOptions {
   readonly base: string
   readonly configPath?: string
   readonly concurrency?: number
-  /** `false` keeps no extraction cache, as `--no-cache` does for a scan. */
+  /** `false` keeps no extraction cache, as `--no-cache` does for a scan, and no base scan either. */
   readonly cache: boolean
   readonly logLevel?: LogLevel
   readonly log: LogWrite
@@ -42,9 +47,8 @@ export interface WorkspaceScannerOptions {
 export interface WorkspaceScanner {
   /** The revision the working tree is compared with, as the caller named it. */
   readonly base: string
-  scan(): Promise<ServedScan>
-  /** The directory the last scan kept its extraction cache under; null before one, or with none. */
-  outputDirectory(): string | null
+  /** Rejects with the reason `signal` aborts with, once the scan's threads have stopped. */
+  scan(signal?: AbortSignal): Promise<ServedScan>
   /** Removes the directory the scans write into. */
   close(): Promise<void>
 }
@@ -55,7 +59,8 @@ const HEAD = "HEAD"
  * Each scan is `aburi diff <base>..HEAD`, which reads the head from the working tree, where the
  * workspace has both commits to compare, and an `aburi scan` of the working tree where it has not.
  * Both read the config afresh and share the extraction cache under the configured output
- * directory, so only edited files are extracted again. Every scan runs on worker threads it
+ * directory, so only edited files are extracted again; the base's scan is kept while its commit,
+ * the config and the code that extracts are unchanged. Every scan runs on worker threads it
  * starts, so the server's own thread never loads a plugin.
  */
 export async function createWorkspaceScanner(
@@ -63,24 +68,20 @@ export async function createWorkspaceScanner(
 ): Promise<WorkspaceScanner> {
   const git = defaultGitRunner
   const scratch = await mkdtemp(join(tmpdir(), "aburi-serve-"))
-  let outputDirectory: string | null = null
+  let kept: KeptBase | null = null
   const tuning = {
     ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
   }
 
-  const scan = async (): Promise<ServedScan> => {
+  const scan = async (signal?: AbortSignal): Promise<ServedScan> => {
     const { cwd } = options
     const pinned = await pinConfig(cwd, options.configPath)
+    const { config } = await loadPinnedConfig(pinned)
     let cacheDirectory: string | null = null
     if (options.cache) {
-      const outputDir = resolveOutputDir(
-        cwd,
-        undefined,
-        (await loadPinnedConfig(pinned)).config.output?.dir,
-      )
+      const outputDir = resolveOutputDir(cwd, undefined, config.output?.dir)
       await createOutputDir("scan", outputDir, cwd)
-      outputDirectory = outputDir
       cacheDirectory = extractionCacheDir(outputDir)
     }
     const uncompared = await whyNotComparable(git, cwd, options.base)
@@ -100,8 +101,11 @@ export async function createWorkspaceScanner(
           cacheDirectory,
           baseConfig: undefined,
           scansOffThread: true,
+          keptBase: kept,
+          ...(signal === undefined ? {} : { signal }),
         },
       )
+      kept = scanned.keptBase
       const generator = await readGeneratorInfo()
       try {
         const diff = buildDiff({
@@ -110,6 +114,7 @@ export async function createWorkspaceScanner(
           base: { ref: options.base, irSchema: scanned.baseIR.$schema },
           head: { ref: HEAD, irSchema: scanned.headIR.$schema },
           generator,
+          nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
           ...(scanned.gitRenames === null ? {} : { gitRenames: scanned.gitRenames }),
         })
         return { document: new ServedDocument(scanned.headIR, diff), uncompared: null }
@@ -118,6 +123,7 @@ export async function createWorkspaceScanner(
         throw error
       }
     }
+    kept = null
     const report = await scanInThread(
       {
         cwd,
@@ -129,7 +135,13 @@ export async function createWorkspaceScanner(
         cacheDirectory,
         ...tuning,
       },
-      { name: "the working tree", log: options.log, warn: options.warn, mainThreadHint: null },
+      {
+        name: "the working tree",
+        log: options.log,
+        warn: options.warn,
+        mainThreadHint: null,
+        ...(signal === undefined ? {} : { signal }),
+      },
     )
     reportScanIncidents(report, options.warn, null, new Set())
     if (report.irPath === null) {
@@ -141,7 +153,6 @@ export async function createWorkspaceScanner(
   return {
     base: options.base,
     scan,
-    outputDirectory: () => outputDirectory,
     close: () => rm(scratch, { recursive: true, force: true }),
   }
 }
@@ -149,11 +160,16 @@ export async function createWorkspaceScanner(
 /** Null where the working tree can be compared with `base`; otherwise why not. */
 async function whyNotComparable(git: GitRunner, cwd: string, base: string): Promise<string | null> {
   try {
-    await git.run(["rev-parse", "--verify", `${HEAD}^{commit}`], { cwd })
+    await git.run(["rev-parse", "--verify", "--quiet", `${HEAD}^{commit}`], { cwd })
   } catch (error) {
-    return errorCode(error) === "ENOENT"
-      ? "git cannot be run: it is not installed, or not on PATH"
-      : "the workspace has no git commit checked out"
+    if (errorCode(error) === "ENOENT")
+      return "git cannot be run: it is not installed, or not on PATH"
+    // `--quiet` turns a HEAD that names no commit, and only that, into a silent exit 1.
+    if (error instanceof GitCommandError && error.exitCode === 1) {
+      return "the workspace has no git commit checked out"
+    }
+    if (!(await gitRepositoryAbove(cwd))) return "the workspace is not in a git repository"
+    return `git cannot read the workspace's repository: ${gitSaid(error)}`
   }
   try {
     await assertRefResolvable(git, cwd, base, "base")
@@ -163,4 +179,12 @@ async function whyNotComparable(git: GitRunner, cwd: string, base: string): Prom
     return withoutFullStop(errorMessage(error))
   }
   return null
+}
+
+/** What git printed of a failure, on one line; the error's message where it printed nothing. */
+function gitSaid(error: unknown): string {
+  const said = error instanceof GitCommandError ? error.stderr.trim() : ""
+  return withoutFullStop(
+    said.length > 0 ? said.replace(/\s*\n\s*/g, " ") : errorMessage(error).trim(),
+  )
 }

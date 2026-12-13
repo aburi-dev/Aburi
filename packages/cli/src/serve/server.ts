@@ -1,3 +1,5 @@
+import { pathToFileURL } from "node:url"
+import type { Logger } from "@aburi/types"
 import {
   CallHierarchyIncomingCallsRequest,
   CallHierarchyOutgoingCallsRequest,
@@ -6,9 +8,11 @@ import {
   CodeLensRefreshRequest,
   CodeLensRequest,
   createProtocolConnection,
+  type Diagnostic,
   DidChangeWatchedFilesNotification,
   DidSaveTextDocumentNotification,
   ExitNotification,
+  type FileSystemWatcher,
   HoverRequest,
   InitializedNotification,
   InitializeRequest,
@@ -26,7 +30,7 @@ import {
 } from "vscode-languageserver-protocol/node"
 import { errorMessage } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
-import type { LogWrite } from "../logger"
+import { ChangeBatches, DEFAULT_CHANGE_DELAY_MS } from "../workspace-changes"
 import {
   codeLensesIn,
   diagnosticsOf,
@@ -39,23 +43,25 @@ import {
 import type { ServedDocument } from "./document"
 import { WorkspacePaths } from "./paths"
 import type { WorkspaceScanner } from "./scanner"
-import { changesTheAnswers } from "./watched"
+import type { WatchedWorkspace } from "./watched"
 
 export interface LanguageServerOptions {
-  /** The workspace root, absolute: the directory every answer's paths are relative to. */
+  /** The workspace root, absolute and canonical: the directory every answer's paths are relative to. */
   readonly root: string
   readonly input: NodeJS.ReadableStream
   readonly output: NodeJS.WritableStream
   readonly scanner: WorkspaceScanner
-  /** Directories, absolute, whose changes the scan neither reads nor is changed by. */
-  readonly unwatched: () => readonly string[]
+  /** Which of the changes the client reports can change the answers. */
+  readonly watched: WatchedWorkspace
   readonly version: string
-  readonly log: LogWrite
+  readonly logger: Logger
+  /** How long a batch of reported changes stays open after its first: one batch is one scan. */
+  readonly delayMs?: number
 }
 
 /** Speaks LSP on `input` and `output` until the client ends the session, and says how it ended. */
 export function serveLanguageServer(options: LanguageServerOptions): Promise<ExitCode> {
-  const { scanner, log } = options
+  const { scanner, watched, logger } = options
   const paths = new WorkspacePaths(options.root)
   const connection = createProtocolConnection(
     new StreamMessageReader(options.input),
@@ -63,100 +69,131 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
   )
   let capabilities: ClientCapabilities = {}
   let document: ServedDocument | null = null
-  let shutDown = false
   let uncomparedSaid: string | null = null
+  let failureSaid: string | null = null
   const withDiagnostics = new Set<string>()
-
-  let scans = 0
+  // Set once the session ends: the client hears nothing more.
+  let closed = false
+  // Shutdown, exit or a closed connection: no scan starts after it.
+  const stopped = new AbortController()
+  // Exit or a closed connection: the running scan is stopped, and what it ends with reaches no one.
+  const abandoned = new AbortController()
+  const changes = new ChangeBatches(options.delayMs ?? DEFAULT_CHANGE_DELAY_MS, stopped.signal)
   let running: Promise<void> | null = null
-  let again = false
   let firstScanDone: () => void = () => {}
   const firstScan = new Promise<void>((resolve) => {
     firstScanDone = resolve
   })
 
+  // A message the client cannot take changes nothing the server does next.
+  const send = (deliver: () => Promise<unknown>): void => {
+    if (closed) return
+    const lost = (error: unknown): void =>
+      logger.debug(`serve: a message to the client was not delivered: ${errorMessage(error)}`)
+    try {
+      deliver().catch(lost)
+    } catch (error) {
+      lost(error)
+    }
+  }
+
   const say = (type: MessageType, message: string): void => {
-    void connection.sendNotification(ShowMessageNotification.type, { type, message })
+    send(() => connection.sendNotification(ShowMessageNotification.type, { type, message }))
   }
 
   const publish = (next: ServedDocument): void => {
     const byFile = diagnosticsOf(next)
-    for (const file of withDiagnostics) {
-      if (!byFile.has(file)) {
-        void connection.sendNotification(PublishDiagnosticsNotification.type, {
+    const sent = (file: string, diagnostics: Diagnostic[]): void =>
+      send(() =>
+        connection.sendNotification(PublishDiagnosticsNotification.type, {
           uri: paths.uriOf(file),
-          diagnostics: [],
-        })
-      }
+          diagnostics,
+        }),
+      )
+    for (const file of withDiagnostics) {
+      if (!byFile.has(file)) sent(file, [])
     }
     withDiagnostics.clear()
     for (const [file, diagnostics] of byFile) {
       withDiagnostics.add(file)
-      void connection.sendNotification(PublishDiagnosticsNotification.type, {
-        uri: paths.uriOf(file),
-        diagnostics,
-      })
+      sent(file, diagnostics)
     }
   }
 
-  const progress = async (): Promise<(message: string) => void> => {
+  let progressTokens = 0
+  // The scan never waits for the client to grant a token: its end is sent once the begin is.
+  const progress = (): ((message: string) => void) => {
     if (capabilities.window?.workDoneProgress !== true) return () => {}
-    scans += 1
-    const token = `aburi-scan-${scans}`
-    try {
+    progressTokens += 1
+    const token = `aburi-scan-${progressTokens}`
+    let granted = false
+    let ended: string | null = null
+    const sendEnd = (message: string): void =>
+      send(() => connection.sendProgress(WorkDoneProgress.type, token, { kind: "end", message }))
+    send(async () => {
       await connection.sendRequest(WorkDoneProgressCreateRequest.type, { token })
-    } catch {
-      // A client that refuses the token shows no progress for this scan; the scan still runs.
-      return () => {}
-    }
-    void connection.sendProgress(WorkDoneProgress.type, token, {
-      kind: "begin",
-      title: "Aburi: scanning",
+      granted = true
+      send(() =>
+        connection.sendProgress(WorkDoneProgress.type, token, {
+          kind: "begin",
+          title: "Aburi: scanning",
+        }),
+      )
+      if (ended !== null) sendEnd(ended)
     })
     return (message) => {
-      void connection.sendProgress(WorkDoneProgress.type, token, { kind: "end", message })
+      if (ended !== null) return
+      ended = message
+      if (granted) sendEnd(message)
     }
   }
 
   const scanOnce = async (): Promise<void> => {
-    const end = await progress()
+    const end = progress()
     try {
-      const scanned = await scanner.scan()
+      const scanned = await scanner.scan(abandoned.signal)
+      const symbols = scanned.document.ir.symbols.length
       document = scanned.document
+      failureSaid = null
       publish(scanned.document)
       if (scanned.uncompared !== null && scanned.uncompared !== uncomparedSaid) {
         say(MessageType.Info, `Aburi compares nothing with ${scanner.base}: ${scanned.uncompared}.`)
       }
       uncomparedSaid = scanned.uncompared
       if (capabilities.workspace?.codeLens?.refreshSupport === true) {
-        void connection.sendRequest(CodeLensRefreshRequest.type).catch(() => undefined)
+        send(() => connection.sendRequest(CodeLensRefreshRequest.type))
       }
-      log(`serve: scanned ${scanned.document.ir.symbols.length} Symbols`, "info")
-      end(`${scanned.document.ir.symbols.length} Symbols`)
+      logger.info(`serve: scanned ${symbols} Symbols`)
+      end(`${symbols} Symbols`)
     } catch (error) {
-      const message = `Aburi's scan failed, so its answers are the last scan's: ${errorMessage(error)}`
-      log(`serve: ${message}`, "error")
-      say(MessageType.Error, message)
+      if (abandoned.signal.aborted) return
+      const why = errorMessage(error)
+      const message =
+        document === null
+          ? `Aburi's scan failed, and no scan has completed, so it has no answers yet: ${why}`
+          : `Aburi's scan failed, so its answers are the last scan's: ${why}`
+      logger.error(`serve: ${message}`)
+      if (message !== failureSaid) say(MessageType.Error, message)
+      failureSaid = message
       end("failed")
     } finally {
       firstScanDone()
     }
   }
 
-  // One scan at a time: a trigger while one runs asks for exactly one more after it.
-  const rescan = (): void => {
-    if (shutDown) return
-    if (running !== null) {
-      again = true
-      return
+  // One scan at a time: the changes reported while one runs are one batch, so one more scan.
+  const scanLoop = async (): Promise<void> => {
+    await scanOnce()
+    for (;;) {
+      const batch = await changes.next()
+      if (batch === null) return
+      const reaches = await watched.changesTheAnswers(batch).catch((error: unknown) => {
+        logger.warn(`serve: scanning, since what changed could not be told: ${errorMessage(error)}`)
+        return true
+      })
+      if (stopped.signal.aborted) return
+      if (reaches) await scanOnce()
     }
-    running = (async () => {
-      do {
-        again = false
-        await scanOnce()
-      } while (again && !shutDown)
-      running = null
-    })()
   }
 
   const answering = async <T>(answer: (served: ServedDocument) => T): Promise<T | null> => {
@@ -164,11 +201,17 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
     return document === null ? null : answer(document)
   }
 
+  const reported = (uri: string): void => {
+    const path = paths.physicalPathOf(uri)
+    if (path !== null) changes.add(path)
+  }
+
   connection.onRequest(InitializeRequest.type, (params): InitializeResult => {
     capabilities = params.capabilities
     paths.adoptClientFolders([
       ...(params.workspaceFolders ?? []).map((folder) => folder.uri),
-      ...(params.rootUri === null ? [] : [params.rootUri]),
+      // Deprecated in favour of `workspaceFolders`, so a client may leave it out.
+      ...(typeof params.rootUri === "string" ? [params.rootUri] : []),
     ])
     return {
       capabilities: {
@@ -186,28 +229,43 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
   })
 
   connection.onNotification(InitializedNotification.type, () => {
-    if (capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration === true) {
-      void connection
-        .sendRequest(RegistrationRequest.type, {
-          registrations: [
-            {
-              id: "aburi-watched-files",
-              method: DidChangeWatchedFilesNotification.method,
-              registerOptions: { watchers: [{ globPattern: "**/*" }] },
-            },
-          ],
-        })
-        .catch((error: unknown) =>
-          log(`serve: the client refused to watch files: ${errorMessage(error)}`, "warn"),
-        )
+    const watching = capabilities.workspace?.didChangeWatchedFiles
+    if (watching?.dynamicRegistration === true) {
+      const watchers: FileSystemWatcher[] = [{ globPattern: "**/*" }]
+      // The refs of a repository outside the workspace, as a linked worktree's are, move the base.
+      if (watching.relativePatternSupport === true) {
+        for (const { directory, pattern } of watched.refWatchers) {
+          watchers.push({ globPattern: { baseUri: pathToFileURL(directory).href, pattern } })
+        }
+      }
+      send(() =>
+        connection
+          .sendRequest(RegistrationRequest.type, {
+            registrations: [
+              {
+                id: "aburi-watched-files",
+                method: DidChangeWatchedFilesNotification.method,
+                registerOptions: { watchers },
+              },
+            ],
+          })
+          .catch((error: unknown) =>
+            logger.warn(`serve: the client refused to watch files: ${errorMessage(error)}`),
+          ),
+      )
     }
-    rescan()
+    if (running === null && !stopped.signal.aborted) {
+      running = scanLoop().catch((error: unknown) =>
+        logger.error(`serve: the scans stopped: ${errorMessage(error)}`),
+      )
+    }
   })
 
-  connection.onNotification(DidSaveTextDocumentNotification.type, () => rescan())
-  connection.onNotification(DidChangeWatchedFilesNotification.type, ({ changes }) => {
-    const unwatched = options.unwatched()
-    if (changes.some(({ uri }) => changesTheAnswers(paths, unwatched, uri))) rescan()
+  connection.onNotification(DidSaveTextDocumentNotification.type, ({ textDocument }) =>
+    reported(textDocument.uri),
+  )
+  connection.onNotification(DidChangeWatchedFilesNotification.type, ({ changes: changed }) => {
+    for (const { uri } of changed) reported(uri)
   })
 
   connection.onRequest(HoverRequest.type, ({ textDocument, position }) =>
@@ -247,18 +305,30 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
     const end = async (): Promise<void> => {
       if (ended) return
       ended = true
-      shutDown = true
-      await running
-      await scanner.close()
-      connection.dispose()
-      // A stdin still read from keeps the process alive after the session.
-      options.input.pause()
-      // The LSP exit code: 0 after a shutdown request, 1 when the client went without one.
-      resolve(shutDownRequested ? EXIT.SUCCESS : EXIT.RUNTIME)
+      closed = true
+      stopped.abort()
+      abandoned.abort()
+      try {
+        await running
+      } finally {
+        try {
+          await scanner.close()
+        } catch (error) {
+          logger.warn(
+            `serve: the scans' temporary directory was not removed: ${errorMessage(error)}`,
+          )
+        }
+        changes.dispose()
+        connection.dispose()
+        // A stdin still read from keeps the process alive after the session.
+        options.input.pause()
+        // The LSP exit code: 0 after a shutdown request, 1 when the client went without one.
+        resolve(shutDownRequested ? EXIT.SUCCESS : EXIT.RUNTIME)
+      }
     }
     connection.onRequest(ShutdownRequest.type, async () => {
       shutDownRequested = true
-      shutDown = true
+      stopped.abort()
       await running
       return undefined
     })

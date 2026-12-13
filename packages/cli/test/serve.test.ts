@@ -70,6 +70,8 @@ interface Session {
   readonly diagnostics: Map<string, Diagnostic[]>
   readonly messages: ShowMessageParams[]
   readonly registered: string[]
+  /** What the process wrote to stderr. */
+  readonly stderr: MemStream
   /** How each scan the server reported ended, once `count` of them have. */
   scans(count: number): Promise<readonly string[]>
 }
@@ -88,15 +90,17 @@ afterEach(async () => {
 async function serve(
   capabilities: ClientCapabilities = EDITOR,
   options: readonly string[] = [],
+  global: readonly string[] = [],
 ): Promise<Session> {
   const toServer = new PassThrough()
   const toClient = new PassThrough()
+  const stderr = new MemStream()
   const exited = runCli({
-    argv: ["serve", "--stdio", "--concurrency", "1", ...options],
+    argv: [...global, "serve", "--stdio", "--concurrency", "1", ...options],
     cwd: workspace.root,
     stdin: toServer,
     stdout: toClient,
-    stderr: new MemStream(),
+    stderr,
     env: {},
   })
   const client = createProtocolConnection(
@@ -138,6 +142,7 @@ async function serve(
     diagnostics,
     messages,
     registered,
+    stderr,
     scans: (count) =>
       new Promise((resolve) => {
         onEnd = () => {
@@ -261,7 +266,7 @@ describe("aburi serve — what changed since HEAD", () => {
         "+ effect     network.http fetch  L12 [effects-fetch]",
         "```",
         "",
-        "**Slice** `slice:ts:src/orders.ts#cancelOrder`: this Symbol alone",
+        "**Slice**: this Symbol alone",
       ].join("\n"),
     )
 
@@ -302,23 +307,30 @@ describe("aburi serve — what changed since HEAD", () => {
     expect(await hoverText(client, 1)).toContain("network.http")
   })
 
-  it("says once why a workspace without a commit has nothing to compare, and answers anyway", async () => {
-    await ordersWorkspace({ committed: false })
-    const { client, scans, messages, diagnostics } = await serve()
-    await scans(1)
-    expect(await hoverText(client, 1)).toContain("network.http")
-    void client.sendNotification(DidSaveTextDocumentNotification.type, {
-      textDocument: { uri: ordersUri() },
-    })
-    await scans(2)
-    expect(messages).toEqual([
-      {
-        type: MessageType.Info,
-        message: "Aburi compares nothing with HEAD: the workspace has no git commit checked out.",
-      },
-    ])
-    expect(diagnostics.size).toBe(0)
-  })
+  it.each([
+    ["in no repository", false, "the workspace is not in a git repository"],
+    ["in a repository without a commit", true, "the workspace has no git commit checked out"],
+  ])(
+    "says once why a workspace %s has nothing to compare, and answers anyway",
+    async (_, repository, why) => {
+      if (repository) await initRepository(workspace.root)
+      await ordersWorkspace({ committed: false })
+      const { client, scans, messages, diagnostics } = await serve()
+      await scans(1)
+      expect(await hoverText(client, 1)).toContain("network.http")
+      void client.sendNotification(DidSaveTextDocumentNotification.type, {
+        textDocument: { uri: ordersUri() },
+      })
+      await scans(2)
+      expect(messages).toEqual([
+        {
+          type: MessageType.Info,
+          message: `Aburi compares nothing with HEAD: ${why}.`,
+        },
+      ])
+      expect(diagnostics.size).toBe(0)
+    },
+  )
 
   it("keeps the last scan's answers when a scan fails, and says why", async () => {
     await ordersWorkspace({ committed: true })
@@ -365,6 +377,16 @@ describe("aburi serve — the session", () => {
     })
     expect(JSON.stringify(hover)).toContain("a_stub")
     await client.sendRequest(ShutdownRequest.type)
+  })
+
+  it.each([
+    ["at the default level", [], false],
+    ["at --log-level info", ["--log-level", "info"], true],
+  ])("logs what each scan found %s: %s", async (_, global, logged) => {
+    await ordersWorkspace({ committed: true })
+    const { scans, stderr } = await serve(EDITOR, [], global)
+    await scans(1)
+    expect(stderr.text().includes("info: serve: scanned 2 Symbols\n")).toBe(logged)
   })
 
   it("asks an editor that can watch files to watch every file", async () => {
