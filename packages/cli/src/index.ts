@@ -63,6 +63,14 @@ export {
   type VocabularyKind,
 } from "./commands/vocab"
 export {
+  DEFAULT_WATCH_DELAY_MS,
+  runWatch,
+  type WatchedDiff,
+  type WatchedScan,
+  type WatchOptions,
+  type WatchProgress,
+} from "./commands/watch"
+export {
   classifyConfigError,
   loadPinnedConfig,
   type PinnedConfig,

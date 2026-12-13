@@ -1,5 +1,6 @@
 import type { ScanProgress } from "@aburi/core"
 import { type DiffProgress, type DiffSide, SIDES } from "./commands/diff-revisions"
+import type { WatchProgress } from "./commands/watch"
 import type { Terminal } from "./terminal"
 
 function describeScanProgress(progress: ScanProgress): string {
@@ -25,6 +26,19 @@ export function showScanProgress(terminal: Terminal): (progress: ScanProgress) =
   return (progress) => {
     terminal.progress(describeScanProgress(progress), milestone(progress, before))
     before = progress
+  }
+}
+
+/** A watch's scans on `terminal`'s progress line, and between them that it waits for a change. */
+export function showWatchProgress(terminal: Terminal): (progress: WatchProgress) => void {
+  let scan = showScanProgress(terminal)
+  return (event) => {
+    if (event.kind === "scan") {
+      scan(event.progress)
+      return
+    }
+    terminal.progress("watching for changes…", true)
+    scan = showScanProgress(terminal)
   }
 }
 
