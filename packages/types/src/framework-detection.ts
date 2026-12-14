@@ -5,6 +5,8 @@
 export const CORE_FRAMEWORK_DETECTION: ReadonlyMap<string, string> = new Map([
   ["@nestjs/core", "nestjs"],
   ["next", "nextjs"],
+  ["@react-router/dev", "react-router"],
+  ["@remix-run/dev", "remix"],
   ["react", "react"],
   ["vue", "vue"],
   ["express", "express"],

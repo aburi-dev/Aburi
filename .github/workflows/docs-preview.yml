@@ -53,17 +53,22 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+          # The only structured output of `cf workers versions create`, and not in cf's own documentation.
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/cf-output.ndjson
           PREVIEW_ALIAS: pr-${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          pnpm dlx wrangler@4 versions upload --preview-alias "$PREVIEW_ALIAS" --message "Preview of $HEAD_SHA"
-          entry=$(jq -c 'select(.type == "version-upload")' "$WRANGLER_OUTPUT_FILE_PATH")
+          pnpm exec cf workers versions create --preview-alias "$PREVIEW_ALIAS" --message "Preview of $HEAD_SHA"
+          entry=$(jq -c 'select(.type == "version-upload")' "$WRANGLER_OUTPUT_FILE_PATH" || true)
+          if [ -z "$entry" ]; then
+            echo "::error::cf uploaded the version but wrote no version-upload entry to WRANGLER_OUTPUT_FILE_PATH, so its preview URLs are unknown." >&2
+            exit 1
+          fi
           alias_url=$(jq -r '.preview_alias_url // empty' <<< "$entry")
           version_url=$(jq -r '.preview_url // empty' <<< "$entry")
           if [ -z "$alias_url" ] || [ -z "$version_url" ]; then
-            echo "::error::Wrangler uploaded the version but reported no preview URL. preview_urls in docs/wrangler.jsonc has to stay true for previews to be served." >&2
+            echo "::error::cf uploaded the version but reported no preview URL. previewUrls in docs/cloudflare.config.ts has to stay true for previews to be served." >&2
             exit 1
           fi
           {

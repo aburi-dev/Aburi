@@ -118,6 +118,7 @@ export async function extractFile<TTree, TNode>(
     imports,
     component: null,
     nearestPackage: null,
+    companions: new Map(),
   }
   return { ctx, candidates: language.extractSymbols(tree, ctx) }
 }
