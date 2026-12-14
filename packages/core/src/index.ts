@@ -247,6 +247,7 @@ export {
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
+  syntaxTreeRoot,
   topLevelValue,
   unwrapValue,
   walkReceiverChain,
