@@ -40,6 +40,11 @@ const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
   "set",
   "enable",
   "disable",
+  // Fastify's: a plugin, a hook and the handlers for an error and an unmatched route.
+  "register",
+  "addHook",
+  "setErrorHandler",
+  "setNotFoundHandler",
 ])
 
 interface RunnerSpelling {
@@ -123,7 +128,7 @@ export function visitCallStatement(
   state.seen.set(stem, ordinal + 1)
   const qname = nestedQname([`${stem}__d${ordinal}`])
 
-  const handlers = inlineHandlers(call)
+  const handlers = registeredFunctions(call)
   return {
     id: makeTsSymbolId(ctx.file.path, qname),
     kind: "call",
@@ -193,11 +198,20 @@ export function layOutBodies(
 }
 
 function inlineHandlers(call: Node): Node[] {
-  return functionsHandedTo(chainCalls(call))
+  return functionsHandedTo(chainCalls(call), false)
+}
+
+// A registration runs the functions an object or array written in its arguments holds as it runs
+// those it is handed directly: a hook among a route's options is the route's as its handler is.
+function registeredFunctions(call: Node): Node[] {
+  return functionsHandedTo(chainCalls(call), true)
 }
 
 function wrappedHandlers(call: Node): Node[] {
-  return functionsHandedTo(chainCalls(call).filter((step) => !runsOrSchedulesItsArgument(step)))
+  return functionsHandedTo(
+    chainCalls(call).filter((step) => !runsOrSchedulesItsArgument(step)),
+    false,
+  )
 }
 
 function runsOrSchedulesItsArgument(call: Node): boolean {
@@ -227,17 +241,28 @@ function calleeName(callee: Node): { name: string; method: boolean } | null {
   }
 }
 
-function functionsHandedTo(steps: readonly Node[]): Node[] {
+function functionsHandedTo(steps: readonly Node[], throughLiterals: boolean): Node[] {
   const bodies: Node[] = []
-  for (const step of steps) {
-    const args = argumentsOf(step)
-    if (args === null) continue
-    for (const argument of args.namedChildren) {
-      if (argument === null) continue
-      const handler = asFunctionValue(argument)
-      const body = handler === null ? null : writtenBody(handler)
+  const collect = (node: Node | null): void => {
+    if (node === null) return
+    const handler = asFunctionValue(node)
+    if (handler !== null) {
+      const body = writtenBody(handler)
+      if (body !== null) bodies.push(body)
+      return
+    }
+    if (!throughLiterals) return
+    const value = unwrapValue(node)
+    if (value.type === "array") for (const element of value.namedChildren) collect(element)
+    if (value.type !== "object") return
+    for (const entry of value.namedChildren) {
+      if (entry?.type === "pair") collect(entry.childForFieldName("value"))
+      const body = entry?.type === "method_definition" ? writtenBody(entry) : null
       if (body !== null) bodies.push(body)
     }
+  }
+  for (const step of steps) {
+    for (const argument of argumentsOf(step)?.namedChildren ?? []) collect(argument)
   }
   return bodies.sort((a, b) => a.startIndex - b.startIndex)
 }
@@ -286,14 +311,18 @@ function rootReceiver(node: Node): { name: string; chained: boolean } | null {
   return { name: root.text, chained: steps.some((step) => step.type === "call_expression") }
 }
 
+// `void` marks a call whose promise is left unawaited on purpose; the call registers all the same.
 function firstCallExpression(exprStatement: Node): Node | null {
   for (const child of exprStatement.namedChildren) {
     if (child === null) continue
     if (child.type === "call_expression") return child
-    if (child.type === "await_expression") {
-      const inner = firstNonCommentChild(child)
-      if (inner !== null && inner.type === "call_expression") return inner
-    }
+    const inner =
+      child.type === "await_expression"
+        ? firstNonCommentChild(child)
+        : child.type === "unary_expression" && child.childForFieldName("operator")?.type === "void"
+          ? child.childForFieldName("argument")
+          : null
+    if (inner !== null && inner.type === "call_expression") return inner
   }
   return null
 }

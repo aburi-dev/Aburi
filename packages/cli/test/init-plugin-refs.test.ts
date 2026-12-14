@@ -55,6 +55,7 @@ describe("aburi init — the plugins it writes", () => {
   it.each([
     ["@nestjs/core", "nestjs", "framework-nestjs"],
     ["@trpc/server", "trpc", "framework-trpc"],
+    ["fastify", "fastify", "framework-fastify"],
   ])(
     "writes the plugin for %s at the top level and its detector id inside components[]",
     async (dependency, framework, plugin) => {
@@ -115,6 +116,34 @@ describe("aburi init — the plugins it writes", () => {
     expect(config.effects).toEqual([plugin])
     expect(report.effectsPlugins).toEqual([plugin])
   })
+
+  it.each([
+    [
+      { next: "^15.0.0", react: "^19.0.0" },
+      ["nextjs", "react"],
+      ["framework-next", "framework-react"],
+    ],
+    [
+      { "@react-router/dev": "^7.0.0", "react-router": "^7.0.0", react: "^19.0.0" },
+      ["react", "react-router"],
+      ["framework-react-router", "framework-react"],
+    ],
+    [
+      { "@remix-run/dev": "^2.0.0", "@remix-run/react": "^2.0.0", react: "^18.0.0" },
+      ["react", "remix"],
+      ["framework-react-router", "framework-react"],
+    ],
+    [{ "react-router": "^7.0.0", react: "^19.0.0" }, ["react"], ["framework-react"]],
+  ])(
+    "writes the plugin of a framework built on React before React's, for %o",
+    async (dependencies, frameworks, plugins) => {
+      const { report, config } = await initWithDependencies(dependencies)
+
+      expect(config.frameworks).toEqual(plugins)
+      expect(config.components).toEqual([expect.objectContaining({ frameworks })])
+      expect(report.unmappedFrameworks).toEqual([])
+    },
+  )
 
   it.each([
     [

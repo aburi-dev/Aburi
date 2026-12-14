@@ -31,6 +31,15 @@ export type ExtractionEvent =
       readonly once: string
     }
   | {
+      /**
+       * A file a framework plugin reads beside the one extracted did not parse, so what the plugin
+       * answered may differ once it does, whatever its text.
+       */
+      readonly kind: "companion-unparsed"
+      readonly message: string
+      readonly once: string
+    }
+  | {
       readonly kind: "tree-release-failure"
       readonly failure: TreeReleaseFailure
       readonly once?: string
@@ -39,6 +48,11 @@ export type ExtractionEvent =
 /** The `once` of what reading a file's import edges said: a file the run extracted needs no read. */
 export function edgesReadOnce(path: string): string {
   return `edges\0${path}`
+}
+
+/** The `once` of what reading a file a framework plugin classifies another beside said. */
+export function companionReadOnce(path: string): string {
+  return `companion\0${path}`
 }
 
 /** The `once` of what creating a language's import resolver said. */

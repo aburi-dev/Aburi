@@ -19,7 +19,8 @@ modules through the Go plugin, and Cargo workspaces through the Rust plugin.
 The Rust plugin writes the functional vocabulary: enums as algebraic data
 types, `match` arms as rules, exhaustive matches, and `async` and `Future`
 effect wrappers. Aburi recognises NestJS, Next.js App
-Router, Express, React, and the tRPC server as frameworks, and reads Prisma,
+Router, Express, Fastify, React, React Router and Remix, and the tRPC server as
+frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
 requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
 pino, winston and OpenTelemetry, and on the loggers and spans they make, out of

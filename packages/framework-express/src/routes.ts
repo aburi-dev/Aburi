@@ -1,6 +1,7 @@
 import {
   asSyntaxNode,
   chainCalls,
+  isHandlerShaped,
   type SyntaxNode,
   unwrapValue,
   writtenChildren,
@@ -28,7 +29,10 @@ export function isRouteMethod(leaf: string): boolean {
 export function hasRouteArguments(callExpression: unknown): boolean {
   const node = asSyntaxNode(callExpression)
   if (node === null) return false
-  return handlerArguments(node).some(isHandlerShaped)
+  // Express flattens arrays of handlers, at any depth.
+  return handlerArguments(node).some((argument) =>
+    isHandlerShaped(argument, { flattensArrays: true }),
+  )
 }
 
 export function handlerArguments(call: SyntaxNode): SyntaxNode[] {
@@ -36,44 +40,6 @@ export function handlerArguments(call: SyntaxNode): SyntaxNode[] {
   // A `.route(path)` chain has written the path already, and a leading spread may carry it.
   const noPathToSkip = hasRouteCallUpTheChain(call) || args[0]?.type === "spread_element"
   return noPathToSkip ? args : args.slice(1)
-}
-
-function isHandlerShaped(node: SyntaxNode): boolean {
-  const value = unwrapValue(node)
-  switch (value.type) {
-    // Express calls a handler and never iterates what it returns, so a generator is not one here.
-    case "arrow_function":
-    case "function_expression":
-    case "identifier":
-    case "member_expression":
-    case "subscript_expression":
-    // What a call is handed is not examined: a handler factory is often handed options alone.
-    case "call_expression":
-      return true
-    case "array":
-    case "spread_element":
-      return writtenChildren(value).some(isHandlerShaped)
-    case "ternary_expression":
-      return eitherIsHandlerShaped(
-        value.childForFieldName("consequence"),
-        value.childForFieldName("alternative"),
-      )
-    case "binary_expression":
-      return (
-        FALLBACK_OPERATORS.has(value.childForFieldName("operator")?.type ?? "") &&
-        eitherIsHandlerShaped(value.childForFieldName("left"), value.childForFieldName("right"))
-      )
-    // `new` and `await` ordinarily hand a route method data (`new FormData(form)`, `await load()`).
-    default:
-      return false
-  }
-}
-
-// `&&` is left out: `enabled && handler` hands Express `false` when it is off.
-const FALLBACK_OPERATORS: ReadonlySet<string> = new Set(["||", "??"])
-
-function eitherIsHandlerShaped(a: SyntaxNode | null, b: SyntaxNode | null): boolean {
-  return [a, b].some((branch) => branch !== null && isHandlerShaped(branch))
 }
 
 const ROUTE_CHAIN_METHOD = "route"

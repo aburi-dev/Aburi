@@ -79,6 +79,26 @@ const originFramework = (): FrameworkPlugin =>
     },
   })
 
+const TABLE = "src/routes.stub"
+/** A second file reading the table, so each reader is seen to learn what it held. */
+const ROUTED = "src/routed.stub"
+const READERS: readonly string[] = [CONSUMER, ROUTED]
+
+/** Gives the readers' Symbols an extKind named after the first name the table beside them exports. */
+const tableFramework = (): FrameworkPlugin =>
+  stubFrameworkPlugin("framework-table", {
+    companionFiles: (ctx) => (READERS.includes(ctx.file.path) ? [TABLE] : []),
+    classifySymbol: (_symbol, ctx) => {
+      if (!READERS.includes(ctx.file.path)) return null
+      const table = ctx.companions.get(TABLE)
+      const first =
+        table === null || table === undefined
+          ? "none"
+          : ((JSON.parse(table.file.content) as { exports?: string[] }).exports?.[0] ?? "empty")
+      return { extKind: `framework:table:${first}` as ExtKind, derivedBy: "framework-table:table" }
+    },
+  })
+
 /** Reads a call through an imported name as a read or a write by the package the name holds. */
 const valueEffects = (): EffectPlugin => ({
   ...stubEffectsPlugin("effects-stub", (_call, ctx) => {
@@ -111,6 +131,8 @@ interface Change {
   readonly edits?: StubModules
   readonly was?: ScanOptions
   readonly now?: ScanOptions
+  /** The files extracted again for the change, where more than the consumer are. */
+  readonly readers?: readonly string[]
 }
 
 interface Scanned {
@@ -308,6 +330,26 @@ describe("scan — the extraction cache", () => {
         edits: { "src/local.stub": { imports: [reexportEdge("@vendor/other", "Decorate")] } },
       },
     ],
+    [
+      "a file a framework plugin reads beside it",
+      {
+        before: { [TABLE]: { exports: ["home"] }, [ROUTED]: { exports: ["routed"] } },
+        edits: { [TABLE]: { exports: ["about"] } },
+        was: { frameworks: [tableFramework()] },
+        now: { frameworks: [tableFramework()] },
+        readers: READERS,
+      },
+    ],
+    [
+      "whether a file a framework plugin reads beside it is there",
+      {
+        before: { [ROUTED]: { exports: ["routed"] } },
+        edits: { [TABLE]: { exports: ["home"] } },
+        was: { frameworks: [tableFramework()] },
+        now: { frameworks: [tableFramework()] },
+        readers: READERS,
+      },
+    ],
   ])(
     "extracts a file again where %s changed, and writes what a scan without the cache writes",
     async (_case, change) => {
@@ -320,7 +362,7 @@ describe("scan — the extraction cache", () => {
 
       expect(warm.ir).toBe(cold.ir)
       expect(warm.ir).not.toBe(earlier.ir)
-      expect(warm.parsed).toContain(CONSUMER)
+      for (const reader of change.readers ?? [CONSUMER]) expect(warm.parsed).toContain(reader)
       expect(warm.parsed).not.toContain(UNRELATED)
     },
   )
@@ -498,6 +540,16 @@ describe("scan — the extraction cache", () => {
       expect(again.parsed).not.toContain(UNRELATED)
     },
   )
+
+  it("keeps nothing of a file whose framework plugin read a file beside it that did not parse", async () => {
+    await writeModules(workspace, { ...MODULES, [TABLE]: { exports: ["home"] } })
+    const options: ScanOptions = { frameworks: [tableFramework()], language: { unparsable: TABLE } }
+    await scanned(options)
+    const again = await scanned(options)
+
+    expect(again.parsed).toContain(CONSUMER)
+    expect(again.parsed).not.toContain(UNRELATED)
+  })
 
   it("reads no entry that other code wrote", async () => {
     await writeModules(workspace, MODULES)

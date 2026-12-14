@@ -276,6 +276,34 @@ describe("the walk up to the entry points", () => {
       at("app__use__d0", { kind: "call", extKind: "framework:express:middleware" }),
       true,
     ],
+    [
+      "a Fastify route",
+      at("app__get__$users__d0", { kind: "call", extKind: "framework:fastify:route" }),
+      true,
+    ],
+    [
+      "a Fastify plugin, which holds the routes it serves",
+      at("users", { kind: "function", extKind: "framework:fastify:plugin" }),
+      true,
+    ],
+    [
+      "a Fastify hook",
+      at("app__addHook__onRequest__d0", { kind: "call", extKind: "framework:fastify:hook" }),
+      true,
+    ],
+    [
+      "a Fastify error handler",
+      at("app__setErrorHandler__d0", { kind: "call", extKind: "framework:fastify:error-handler" }),
+      true,
+    ],
+    [
+      "a Fastify not-found handler",
+      at("app__setNotFoundHandler__d0", {
+        kind: "call",
+        extKind: "framework:fastify:not-found-handler",
+      }),
+      true,
+    ],
     ["a NestJS route", route, true],
     [
       "a tRPC procedure",
@@ -303,6 +331,16 @@ describe("the walk up to the entry points", () => {
       false,
     ],
     [
+      "a Fastify plugin registration",
+      at("app__register__users__d0", { kind: "call", extKind: "framework:fastify:register" }),
+      false,
+    ],
+    [
+      "a Fastify instance",
+      at("app", { kind: "const", extKind: "framework:fastify:instance" }),
+      false,
+    ],
+    [
       "a NestJS provider class",
       at("InvoicesService", {
         kind: "class",
@@ -322,6 +360,30 @@ describe("the walk up to the entry points", () => {
       dependencies: [callDependency(symbol, target)],
     })
     expect(impactOf(md, symbol).includes("**Entry points**: itself")).toBe(itself)
+  })
+
+  it.each([
+    "loader",
+    "action",
+    "client-loader",
+    "client-action",
+    "middleware",
+    "client-middleware",
+    "component",
+    "layout",
+    "error-boundary",
+    "hydrate-fallback",
+    "meta",
+    "links",
+    "headers",
+    "should-revalidate",
+  ])("takes a React Router route module's %s export as its own entry point", (role) => {
+    const symbol = at("routeExport", { extKind: `framework:react-router:${role}` })
+    const md = project([changed(symbol, { logicChanged: true })], {
+      symbols: [symbol, target],
+      dependencies: [callDependency(symbol, target)],
+    })
+    expect(impactOf(md, symbol)).toContain("**Entry points**: itself")
   })
 })
 
