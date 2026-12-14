@@ -198,6 +198,14 @@ describe("frameworks from package.json dependencies", () => {
       ["svelte"],
     ],
     [
+      "the build tools of React Router's framework mode and of Remix, not the router alone",
+      {
+        dependencies: { "react-router": "^7.0.0", "@remix-run/react": "^2.0.0" },
+        devDependencies: { "@react-router/dev": "^7.0.0", "@remix-run/dev": "^2.0.0" },
+      },
+      ["react-router", "remix"],
+    ],
+    [
       "Nuxt apart from the Vue it builds on",
       { dependencies: { nuxt: "^4.0.0", vue: "^3.5.0" } },
       ["nuxt", "vue"],

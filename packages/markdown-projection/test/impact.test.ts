@@ -371,6 +371,30 @@ describe("the walk up to the entry points", () => {
     })
     expect(impactOf(md, symbol).includes("**Entry points**: itself")).toBe(itself)
   })
+
+  it.each([
+    "loader",
+    "action",
+    "client-loader",
+    "client-action",
+    "middleware",
+    "client-middleware",
+    "component",
+    "layout",
+    "error-boundary",
+    "hydrate-fallback",
+    "meta",
+    "links",
+    "headers",
+    "should-revalidate",
+  ])("takes a React Router route module's %s export as its own entry point", (role) => {
+    const symbol = at("routeExport", { extKind: `framework:react-router:${role}` })
+    const md = project([changed(symbol, { logicChanged: true })], {
+      symbols: [symbol, target],
+      dependencies: [callDependency(symbol, target)],
+    })
+    expect(impactOf(md, symbol)).toContain("**Entry points**: itself")
+  })
 })
 
 describe("entry points named alike, and a walk cut short", () => {

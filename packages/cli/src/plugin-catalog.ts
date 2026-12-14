@@ -44,6 +44,8 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["nestjs", "framework-nestjs"],
   ["nextjs", "framework-next"],
   ["react", "framework-react"],
+  ["react-router", "framework-react-router"],
+  ["remix", "framework-react-router"],
   ["express", "framework-express"],
   ["fastify", "framework-fastify"],
   ["trpc", "framework-trpc"],

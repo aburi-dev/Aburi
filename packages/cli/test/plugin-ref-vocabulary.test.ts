@@ -69,9 +69,9 @@ describe("aburi scan — a plugin name where a framework id belongs", () => {
     ],
     [
       "a first-party plugin for two frameworks that is not loaded",
-      { ...TYPESCRIPT, ...appWith(["framework-nitro"]) },
-      "framework-nitro",
-      'Write "nuxt" or "nitro".',
+      { ...TYPESCRIPT, ...appWith(["framework-react-router"]) },
+      "framework-react-router",
+      'Write "react-router" or "remix".',
     ],
   ])(
     "warns about %s, naming the framework id, and keeps the value",
