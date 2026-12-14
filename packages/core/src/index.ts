@@ -24,6 +24,7 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  CORE_IMPLIED_FRAMEWORKS,
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,
   frameworkDetectionTable,
@@ -60,6 +61,7 @@ export {
   syntaxFingerprint,
   ZERO_FINGERPRINT,
 } from "./fingerprint"
+export { type HandlerShapeOptions, isHandlerShaped } from "./handler-shape"
 export {
   DEFAULT_EXPORT_QNAME,
   type GrammarViolation,
@@ -124,6 +126,7 @@ export {
 } from "./lsp"
 export { middlewareNames } from "./middleware-names"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
+export { projectRoot } from "./project-root"
 export {
   type PropagateInput,
   type PropagateResult,
@@ -244,6 +247,7 @@ export {
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
+  syntaxTreeRoot,
   unwrapValue,
   walkReceiverChain,
   writtenChildren,

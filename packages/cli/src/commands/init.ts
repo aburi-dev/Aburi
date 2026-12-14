@@ -2,6 +2,7 @@ import { statSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { extname, join, resolve } from "node:path"
 import {
+  CORE_IMPLIED_FRAMEWORKS,
   type CommandSearch,
   CoreError,
   commandSearchOf,
@@ -146,7 +147,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
       : await installCommand(workspaceRoot, serverPackages, yarnWorkspace)
   const contents = renderConfig({
     languages,
-    frameworks: pluginRefsFor(frameworkSet, FRAMEWORK_TO_PLUGIN),
+    frameworks: frameworkPluginRefs(frameworkSet),
     effects,
     components: components.map((component) => ({
       id: component.id,
@@ -200,6 +201,24 @@ function pluginRefsFor(
   return [...out].sort()
 }
 
+/**
+ * In name order, but a plugin for a framework built on another comes before that framework's own:
+ * the first framework plugin to classify a Symbol wins, and React's would take a route module's
+ * component.
+ */
+function frameworkPluginRefs(detected: ReadonlySet<string>): string[] {
+  const underneath = new Set(
+    [...detected].flatMap((id) =>
+      (CORE_IMPLIED_FRAMEWORKS.get(id) ?? []).flatMap(
+        (base) => FRAMEWORK_TO_PLUGIN.get(base) ?? [],
+      ),
+    ),
+  )
+  return pluginRefsFor(detected, FRAMEWORK_TO_PLUGIN).sort(
+    (a, b) => Number(underneath.has(a)) - Number(underneath.has(b)),
+  )
+}
+
 function serversFor(languagePlugins: readonly string[], workspaceRoot: string): LanguageServer[] {
   const tsserver = shipsTsserver(workspaceRoot)
   return languagePlugins.flatMap((plugin) => {
@@ -238,7 +257,7 @@ function suggestPluginsFor(
 ): string[] {
   return [
     ...pluginRefsFor(languages, LANGUAGE_TO_PLUGIN),
-    ...pluginRefsFor(frameworks, FRAMEWORK_TO_PLUGIN),
+    ...frameworkPluginRefs(frameworks),
     ...effects,
   ].map((name) => `@aburi/${name}`)
 }

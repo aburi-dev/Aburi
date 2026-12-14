@@ -13,8 +13,10 @@ export type FrameworkDetectionTable = ReadonlyMap<string, string>
 export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(CORE_FRAMEWORK_DETECTION.values())
 
 /** The frameworks a recorded one is built on, which a package may get from a manifest above it. */
-const CORE_IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
+export const CORE_IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
   ["nextjs", ["react"]],
+  ["react-router", ["react"]],
+  ["remix", ["react"]],
 ])
 
 /** Aburi's own table, then each dependency a registered plugin adds, in registration order. */

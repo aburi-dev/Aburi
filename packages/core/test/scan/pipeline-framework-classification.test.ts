@@ -270,13 +270,15 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
       null,
       false,
     ],
-    [
-      "a Component recording a framework built on the plugin's",
-      ["react"],
-      inComponent(["nextjs"]),
-      null,
-      true,
-    ],
+    ...(["nextjs", "react-router", "remix"] as const).map(
+      (built): [string, readonly string[], FileComponent, null, boolean] => [
+        `a Component recording ${built}, which is built on the plugin's framework`,
+        ["react"],
+        inComponent([built]),
+        null,
+        true,
+      ],
+    ),
     ["a plugin providing no framework", [], inComponent(["express"]), null, true],
     [
       "a plugin providing a framework detection never records",
@@ -379,11 +381,11 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
   })
 
   describe("for a recorded framework a plugin's detection says is built on another", () => {
-    const remix = providing("remix-plugin", ["remix"])
-    const detectingRemix = (implies: string[]): VocabRegistry => ({
+    const gatsby = providing("gatsby-plugin", ["gatsby"])
+    const detectingGatsby = (implies: string[]): VocabRegistry => ({
       ...noopRegistry,
       listFrameworkDetection: () => [
-        { dependency: "@remix-run/react", framework: "remix", implies, owner: remix.manifest },
+        { dependency: "gatsby", framework: "gatsby", implies, owner: gatsby.manifest },
       ],
     })
 
@@ -393,8 +395,8 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
     ])("where the entry %s, the React plugin classifies: %s", async (_case, implies, runs) => {
       const { symbols } = await extractOneSymbol({
         frameworks: [providing("react-plugin", ["react"])],
-        component: inComponent(["remix"]),
-        registry: detectingRemix(implies),
+        component: inComponent(["gatsby"]),
+        registry: detectingGatsby(implies),
       })
       expect(symbols[0]?.extKind ?? null).toBe(runs ? "framework:react-plugin:role" : null)
     })
