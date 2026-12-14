@@ -89,15 +89,15 @@ describe("aburi scan with a framework plugin that detects its framework through 
   })
 })
 
-/** A plugin for `remix`, detected through `@remix-run/react` as built on what `implies` names. */
-function remixPlugin(implies: string[]): string {
+/** A plugin for `gatsby`, detected through its own package as built on what `implies` names. */
+function gatsbyPlugin(implies: string[]): string {
   const manifest: FrameworkManifest = {
     ...FRAMEWORK_MANIFEST,
-    name: "framework-remix",
+    name: "framework-gatsby",
     provides: {
       ...FRAMEWORK_MANIFEST.provides,
-      frameworks: ["remix"],
-      frameworkDetection: [{ dependency: "@remix-run/react", framework: "remix", implies }],
+      frameworks: ["gatsby"],
+      frameworkDetection: [{ dependency: "gatsby", framework: "gatsby", implies }],
     },
   }
   return pluginModuleSource(manifest, "  init: async () => {},\n  classifySymbol: () => null,")
@@ -116,12 +116,12 @@ describe("aburi scan with a plugin whose detected framework is built on another"
     await writePackageJson(workspace.root, { name: "root", dependencies: { react: "*" } })
     await writeConfig(workspace.root, {
       ...TYPESCRIPT,
-      frameworks: ["framework-react", "./framework-remix.mjs"],
+      frameworks: ["framework-react", "./framework-gatsby.mjs"],
     })
-    await writeFileAt(workspace.root, "framework-remix.mjs", remixPlugin(implies))
+    await writeFileAt(workspace.root, "framework-gatsby.mjs", gatsbyPlugin(implies))
     await writePackageJson(`${workspace.root}/apps/web`, {
       name: "web",
-      dependencies: { "@remix-run/react": "*" },
+      dependencies: { gatsby: "*" },
     })
     await writeFileAt(
       workspace.root,
@@ -131,7 +131,7 @@ describe("aburi scan with a plugin whose detected framework is built on another"
 
     const ir = await scanned()
 
-    expect(ir.components.map((c) => [c.id, c.frameworks])).toEqual([["web", ["remix"]]])
+    expect(ir.components.map((c) => [c.id, c.frameworks])).toEqual([["web", ["gatsby"]]])
     expect(ir.symbols.find((symbol) => symbol.name === "Page")?.extKind ?? null).toBe(extKind)
   })
 })

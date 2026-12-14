@@ -14,6 +14,8 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
     hostname: SITE,
   },
   vite: {
+    // The vite.config.ts beside this directory builds the Worker that serves the finished site.
+    configFile: false,
     // The local search index, about 1.2 MB, is the one chunk over Vite's 500 kB default, and it
     // loads only when the search box opens.
     build: { chunkSizeWarningLimit: 1536 },

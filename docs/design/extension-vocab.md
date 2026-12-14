@@ -154,16 +154,16 @@ A declaration owns nothing. Two plugins may name the same module, or the same ex
 
 A recorded framework rules plugins in and out as Aburi's own do ([`lang-plugin.md`](./lang-plugin.md) §5.2.1): where a file's record is not empty and leaves `elysia` out, a plugin providing only `elysia` does not classify it. That is what the declaration buys, and what it costs: once every framework a plugin provides is one detection records, Aburi's own or a plugin's, the plugin is left out of a package whose record names other frameworks and none of its own. A plugin providing a framework that neither it nor Aburi's table detects is never ruled out, and so classifies every package's files.
 
-`implies` is optional and names the frameworks `framework` is built on, as Aburi's own rule has `nextjs` imply `react`. Where a record names `framework`, plugins are ruled in and out as though it named those too, so a package that records `remix` alone, getting `react` from a manifest above its own, still hands its files to the React plugin:
+`implies` is optional and names the frameworks `framework` is built on, as Aburi's own rules have `nextjs`, `react-router` and `remix` imply `react`. Where a record names `framework`, plugins are ruled in and out as though it named those too, so a package that records `gatsby` alone, getting `react` from a manifest above its own, still hands its files to the React plugin:
 
 ```jsonc
-"frameworks": ["remix"],
+"frameworks": ["gatsby"],
 "frameworkDetection": [
-  { "dependency": "@remix-run/react", "framework": "remix", "implies": ["react"] }
+  { "dependency": "gatsby", "framework": "gatsby", "implies": ["react"] }
 ]
 ```
 
-Without `implies`, detecting `remix` leaves a plugin providing only `react` out of that package. What the entries for one framework imply adds up, beside Aburi's own rule, and is never recorded: `Component.frameworks[]` still holds what the dependencies name.
+Without `implies`, detecting `gatsby` leaves a plugin providing only `react` out of that package. What the entries for one framework imply adds up, beside Aburi's own rule, and is never recorded: `Component.frameworks[]` still holds what the dependencies name.
 
 Detection decides a Component's record only where `aburi.json` declares none. A declared Component, such as each one `aburi init` writes, records the `frameworks` it lists ([`config.md`](./config.md) §6.1), so a plugin's framework its list leaves out is not added by detection, while the plugin is still ruled out wherever the list names other frameworks detection records. `aburi doctor` warns of such a Component ([`cli-spec.md`](./cli-spec.md) §8a.3).
 

@@ -221,6 +221,9 @@ export class ExtractionCollator {
           } else this.#logger.debug(`scan/import-origins: ${event.message}`)
           break
         }
+        case "companion-unparsed":
+          this.#logger.debug(event.message)
+          break
         case "tree-release-failure":
           released.push(event.failure)
           break
