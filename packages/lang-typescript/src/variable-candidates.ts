@@ -1,3 +1,4 @@
+import { unwrapValue } from "@aburi/core"
 import type { ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import {
@@ -8,7 +9,7 @@ import {
   makeSourceRange,
   nameFieldText,
 } from "./ast-helpers"
-import { callBodies, layOutBodies } from "./call-symbols"
+import { callBodies, layOutBodies, writtenBody } from "./call-symbols"
 import { callSiteOf } from "./callee"
 import { classHeritageOf, classMemberCandidates } from "./class-candidates"
 import { foldMemberGroup, groupMemberDeclaration, type MemberGroup } from "./declaration-merge"
@@ -21,6 +22,7 @@ import { collectPatternBindings } from "./pattern-bindings"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { heldCall, heldTypeOf, referenceOf } from "./receiver-type"
 import { buildSignature } from "./signature"
+import { holdsValue } from "./value-rules"
 
 export function makeVariableCandidates(
   declarator: Node,
@@ -115,7 +117,9 @@ function makeVariableCandidate(
     ]
   }
   const { bodies, evidence } =
-    initializer === null ? { bodies: [], evidence: [] } : callBodies(initializer, initializer)
+    initializer === null
+      ? { bodies: [], evidence: [] }
+      : (arrayBodies(initializer) ?? callBodies(initializer, initializer))
   const valueType = heldTypeOf(declarator)
   const heldCallNode = heldCall(declarator)
   const valueCall = heldCallNode === null ? null : callSiteOf(heldCallNode)
@@ -137,6 +141,22 @@ function makeVariableCandidate(
       ...(reference === null ? {} : { returns: { reference } }),
     },
   ]
+}
+
+/**
+ * An array literal's bodies: the array, evaluated where it is written, and each function written as
+ * one of its elements, which is a body of its own as a function handed to a call is. An array of
+ * data alone has none, its value being what the binding declares.
+ */
+function arrayBodies(initializer: Node): { bodies: Node[]; evidence: string[] } | null {
+  const array = unwrapValue(initializer)
+  if (array.type !== "array" || holdsValue(array)) return null
+  const functions = array.namedChildren.flatMap((element) => {
+    const fn = element === null ? null : asFunctionValue(element)
+    const body = fn === null ? null : writtenBody(fn)
+    return body === null ? [] : [body]
+  })
+  return { bodies: [array, ...functions], evidence: [] }
 }
 
 function objectMemberCandidates(

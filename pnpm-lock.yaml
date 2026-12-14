@@ -170,6 +170,9 @@ importers:
       '@aburi/framework-react':
         specifier: workspace:*
         version: link:../packages/framework-react
+      '@aburi/framework-react-router':
+        specifier: workspace:*
+        version: link:../packages/framework-react-router
       '@aburi/framework-trpc':
         specifier: workspace:*
         version: link:../packages/framework-trpc
@@ -301,6 +304,9 @@ importers:
       '@aburi/framework-react':
         specifier: workspace:*
         version: link:../framework-react
+      '@aburi/framework-react-router':
+        specifier: workspace:*
+        version: link:../framework-react-router
       '@aburi/framework-trpc':
         specifier: workspace:*
         version: link:../framework-trpc
@@ -1042,6 +1048,40 @@ importers:
       '@aburi/types':
         specifier: workspace:*
         version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/framework-react-router:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+      minimatch:
+        specifier: ^10.2.6
+        version: 10.2.6
     devDependencies:
       '@aburi/lang-typescript':
         specifier: workspace:*
@@ -3343,6 +3383,10 @@ packages:
     peerDependenciesMeta:
       kerberos:
         optional: true
+
+  minimatch@10.2.6:
+    resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
+    engines: {node: 18 || 20 || >=22}
 
   minimatch@11.0.8:
     resolution: {integrity: sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==}
@@ -5732,6 +5776,10 @@ snapshots:
       - '@types/node'
       - bufferutil
       - utf-8-validate
+
+  minimatch@10.2.6:
+    dependencies:
+      brace-expansion: 5.0.13
 
   minimatch@11.0.8:
     dependencies:
