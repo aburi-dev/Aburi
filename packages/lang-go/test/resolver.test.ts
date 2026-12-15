@@ -4,10 +4,15 @@ import { createGoResolver } from "../src/index"
 
 const workspace = useScratchWorkspace("go-resolver")
 
-async function resolverOver(files: Record<string, string>) {
+async function resolverOver(files: Record<string, string>, respectGitignore?: boolean) {
   for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
   const log = recordingLogger()
-  return { resolver: createGoResolver({ workspaceRoot: workspace.root, log }), log }
+  const resolver = createGoResolver({
+    workspaceRoot: workspace.root,
+    log,
+    ...(respectGitignore === undefined ? {} : { respectGitignore }),
+  })
+  return { resolver, log }
 }
 
 const MODULES = {
@@ -45,15 +50,23 @@ describe("where an import path is looked for", () => {
     expect(await resolver.resolve(path, "main.go")).toEqual([])
   })
 
-  it("passes over a module a .gitignore leaves out", async () => {
-    const { resolver } = await resolverOver({
-      ".gitignore": "generated/\n",
-      "go.mod": "module example.com/app\n",
-      "generated/go.mod": "module example.com/app/generated\n",
-    })
+  it.each([
+    ["passes over", undefined, []],
+    ["passes over", true, []],
+    ["finds", false, ["generated/api"]],
+  ])(
+    "%s a module a .gitignore leaves out where respectGitignore is %s",
+    async (_verb, respectGitignore, directories) => {
+      const { resolver } = await resolverOver(
+        {
+          ".gitignore": "generated/\n",
+          "go.mod": "module example.com/app\n",
+          "generated/go.mod": "module example.com/gen\n",
+        },
+        respectGitignore,
+      )
 
-    expect(await resolver.resolve("example.com/app/generated/api", "main.go")).toEqual([
-      "generated/api",
-    ])
-  })
+      expect(await resolver.resolve("example.com/gen/api", "main.go")).toEqual(directories)
+    },
+  )
 })
