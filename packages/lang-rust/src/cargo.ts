@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { parse as parseToml } from "smol-toml"
+import type { Logger } from "@aburi/types"
+import { parse as parseToml, TomlError } from "smol-toml"
 
 export const CARGO_MANIFEST = "Cargo.toml"
 
@@ -23,13 +24,21 @@ type Table = Readonly<Record<string, unknown>>
 
 const DEFAULT_LIB_PATH = "src/lib.rs"
 
+/** A `Cargo.toml` Cargo would refuse: TOML that does not parse, or a key of another shape. */
+export class MalformedCargoManifest extends Error {}
+
 export function parseCargoManifest(text: string, file: string = CARGO_MANIFEST): CargoManifest {
   let config: Table
   try {
     config = parseToml(text) as Table
   } catch (cause) {
-    const reason = cause instanceof Error ? cause.message.split("\n", 1)[0] : String(cause)
-    throw new Error(`${file} is not TOML that parses: ${reason}`, { cause })
+    if (!(cause instanceof TomlError)) throw cause
+    // The message goes on with the lines around the fault, which the line and column point to.
+    const reason = cause.message.split("\n", 1)[0]?.replace(/^Invalid TOML document: /, "")
+    throw new MalformedCargoManifest(
+      `${file} is not TOML that parses, at line ${cause.line}, column ${cause.column}: ${reason}`,
+      { cause },
+    )
   }
   const pkg = tableIn(config, "package")
   const lib = tableIn(config, "lib")
@@ -73,11 +82,37 @@ export async function readCargoManifest(
   let text: string
   try {
     text = await readFile(join(workspaceRoot, file), "utf8")
-  } catch (error) {
-    if (isMissing(error)) return null
-    throw error
+  } catch (cause) {
+    if (isMissing(cause)) return null
+    const reason = cause instanceof Error ? cause.message : String(cause)
+    throw new Error(`${file} could not be read: ${reason}`, { cause })
   }
   return parseCargoManifest(text, file)
+}
+
+/**
+ * The manifests a search of the tree found, in its order, each null where Cargo would refuse it:
+ * such a file is no package Cargo builds, as a test's fixture may be, so the search passes over it
+ * and says so.
+ */
+export async function readFoundCargoManifests(
+  workspaceRoot: string,
+  files: readonly string[],
+  log: Logger,
+): Promise<(CargoManifest | null)[]> {
+  const read = await Promise.all(
+    files.map((file) =>
+      readCargoManifest(workspaceRoot, file).catch((error: unknown) => {
+        if (error instanceof MalformedCargoManifest) return error
+        throw error
+      }),
+    ),
+  )
+  return read.map((manifest) => {
+    if (!(manifest instanceof MalformedCargoManifest)) return manifest
+    log.warn(`${manifest.message}, so the search for Cargo packages passes over it.`)
+    return null
+  })
 }
 
 function isMissing(error: unknown): boolean {
@@ -93,9 +128,7 @@ function tableIn(table: Table, key: string): Table | null {
 function stringList(value: unknown, at: string, file: string): string[] {
   if (value === undefined) return []
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
-    throw new Error(
-      `${file}: \`${at}\` is not a list of strings, so the members it declares cannot be read.`,
-    )
+    throw new MalformedCargoManifest(`${file}: \`${at}\` is not a list of strings`)
   }
   return value as string[]
 }

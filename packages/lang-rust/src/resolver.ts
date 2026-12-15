@@ -1,12 +1,12 @@
 import { posix } from "node:path"
 import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
 import type { ImportResolver, ImportResolverContext, Logger } from "@aburi/types"
-import { CARGO_MANIFEST, crateNameOf, readCargoManifest } from "./cargo"
+import { CARGO_MANIFEST, crateNameOf, readFoundCargoManifests } from "./cargo"
 import { PATH_SEPARATOR } from "./imports"
 import { CARGO_SEARCH_IGNORES } from "./workspaces"
 
 export function createRustResolver(ctx: ImportResolverContext): ImportResolver {
-  return new RustImportResolver(ctx.workspaceRoot, ctx.log)
+  return new RustImportResolver(ctx.workspaceRoot, ctx.respectGitignore ?? true, ctx.log)
 }
 
 interface Crate {
@@ -40,11 +40,13 @@ const TARGET_DIRECTORIES: ReadonlySet<string> = new Set(["tests", "examples", "b
  */
 class RustImportResolver implements ImportResolver {
   readonly #workspaceRoot: string
+  readonly #respectGitignore: boolean
   readonly #log: Logger
   #crates: Promise<readonly Crate[]> | null = null
 
-  constructor(workspaceRoot: string, log: Logger) {
+  constructor(workspaceRoot: string, respectGitignore: boolean, log: Logger) {
     this.#workspaceRoot = workspaceRoot
+    this.#respectGitignore = respectGitignore
     this.#log = log
   }
 
@@ -94,24 +96,27 @@ class RustImportResolver implements ImportResolver {
   // Deepest root first, so a nested package answers for its own files.
   async #findCrates(): Promise<readonly Crate[]> {
     const found = await findWorkspaceManifests(this.#workspaceRoot, CARGO_MANIFEST, {
-      respectGitignore: true,
+      respectGitignore: this.#respectGitignore,
       ignore: CARGO_SEARCH_IGNORES,
     })
-    const crates = await Promise.all(
-      found.map(async (member): Promise<Crate | null> => {
-        const manifest = await readCargoManifest(this.#workspaceRoot, member.manifest).catch(
-          () => null,
-        )
-        if (manifest === null) return null
-        return {
-          root: member.root,
-          libRoot: withoutExtension(posix.join(member.root, manifest.libPath)),
-          name: manifest.packageName === null ? null : crateNameOf(manifest.packageName),
-        }
-      }),
+    const manifests = await readFoundCargoManifests(
+      this.#workspaceRoot,
+      found.map((member) => member.manifest),
+      this.#log,
     )
-    return crates
-      .filter((crate): crate is Crate => crate !== null)
+    return found
+      .flatMap((member, index): Crate[] => {
+        const manifest = manifests[index]
+        if (manifest == null) return []
+        const { libPath, packageName } = manifest
+        return [
+          {
+            root: member.root,
+            libRoot: withoutExtension(posix.join(member.root, libPath)),
+            name: packageName === null ? null : crateNameOf(packageName),
+          },
+        ]
+      })
       .sort((a, b) => b.root.length - a.root.length || compareCodeUnit(a.root, b.root))
   }
 }

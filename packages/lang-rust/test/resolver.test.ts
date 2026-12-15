@@ -4,10 +4,15 @@ import { createRustResolver } from "../src/index"
 
 const workspace = useScratchWorkspace("rust-resolver")
 
-async function resolverOver(files: Record<string, string>) {
+async function resolverOver(files: Record<string, string>, respectGitignore?: boolean) {
   for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
   const log = recordingLogger()
-  return { resolver: createRustResolver({ workspaceRoot: workspace.root, log }), log }
+  const resolver = createRustResolver({
+    workspaceRoot: workspace.root,
+    log,
+    ...(respectGitignore === undefined ? {} : { respectGitignore }),
+  })
+  return { resolver, log }
 }
 
 const CARGO = {
@@ -67,16 +72,41 @@ describe("where a path is looked for", () => {
     expect(await resolver.resolve("crate::a", "src/b.rs")).toEqual(["src/a"])
   })
 
-  it("passes over a manifest that does not parse, and a package a .gitignore leaves out", async () => {
+  it.each([
+    ["passes over", undefined, ["src/ignored/x"]],
+    ["passes over", true, ["src/ignored/x"]],
+    ["reads", false, ["ignored/src/x"]],
+  ])(
+    "%s a package a .gitignore leaves out where respectGitignore is %s",
+    async (_verb, respectGitignore, files) => {
+      const { resolver, log } = await resolverOver(
+        {
+          ".gitignore": "ignored/\n",
+          "Cargo.toml": '[package]\nname = "root"\n',
+          "ignored/Cargo.toml": '[package]\nname = "ignored"\n',
+        },
+        respectGitignore,
+      )
+
+      expect(await resolver.resolve("ignored::x", "src/lib.rs")).toEqual(files)
+      expect(log.warnings).toEqual([])
+    },
+  )
+
+  it("passes over a manifest Cargo would refuse, saying so", async () => {
     const { resolver, log } = await resolverOver({
-      ".gitignore": "ignored/\n",
       "Cargo.toml": '[package]\nname = "root"\n',
       "broken/Cargo.toml": "[package\n",
-      "ignored/Cargo.toml": '[package]\nname = "ignored"\n',
+      "odd/Cargo.toml": '[package]\nname = "odd"\n[workspace]\nmembers = "a"\n',
     })
 
-    expect(await resolver.resolve("ignored::x", "src/lib.rs")).toEqual(["src/ignored/x"])
     expect(await resolver.resolve("root::x", "src/lib.rs")).toEqual(["src/x"])
-    expect(log.warnings).toEqual([])
+    expect(await resolver.resolve("odd::x", "src/lib.rs")).toEqual(["src/odd/x"])
+    expect(log.warnings).toEqual([
+      expect.stringMatching(
+        /^broken\/Cargo\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Cargo packages passes over it\.$/,
+      ),
+      "odd/Cargo.toml: `workspace.members` is not a list of strings, so the search for Cargo packages passes over it.",
+    ])
   })
 })

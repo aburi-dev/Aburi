@@ -5,7 +5,12 @@ import type {
   WorkspaceDetector,
   WorkspaceMember,
 } from "@aburi/types"
-import { CARGO_MANIFEST, type CargoManifest, readCargoManifest } from "./cargo"
+import {
+  CARGO_MANIFEST,
+  type CargoManifest,
+  readCargoManifest,
+  readFoundCargoManifests,
+} from "./cargo"
 
 export const RUST_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
   { tool: "cargo", markers: [CARGO_MANIFEST] },
@@ -46,25 +51,33 @@ export async function detectCargoWorkspaces(
     respectGitignore: ctx.respectGitignore,
     ignore: CARGO_SEARCH_IGNORES,
   })
-  // A manifest elsewhere in the tree that does not parse is no package Cargo would build.
-  const members = await described(workspaceRoot, found, () => null)
-  return [{ tool: "cargo", manifest: CARGO_MANIFEST, members }]
+  const manifests = await readFoundCargoManifests(
+    workspaceRoot,
+    found.map((member) => member.manifest),
+    ctx.log,
+  )
+  return [{ tool: "cargo", manifest: CARGO_MANIFEST, members: packagesOf(found, manifests) }]
 }
 
 async function described(
   workspaceRoot: string,
   members: readonly WorkspaceMember[],
-  unreadable: (error: unknown) => null = (error) => {
-    throw error
-  },
 ): Promise<WorkspaceMember[]> {
-  const read = await Promise.all(
-    members.map(async (member) => {
-      const manifest = await readCargoManifest(workspaceRoot, member.manifest).catch(unreadable)
-      return manifest?.packageName == null ? null : describedBy(manifest, member)
-    }),
+  const manifests = await Promise.all(
+    members.map((member) => readCargoManifest(workspaceRoot, member.manifest)),
   )
-  return read.filter((member): member is WorkspaceMember => member !== null)
+  return packagesOf(members, manifests)
+}
+
+/** The members whose manifest, read at the same index, declares a package. */
+function packagesOf(
+  members: readonly WorkspaceMember[],
+  manifests: readonly (CargoManifest | null)[],
+): WorkspaceMember[] {
+  return members.flatMap((member, index) => {
+    const manifest = manifests[index]
+    return manifest?.packageName == null ? [] : [describedBy(manifest, member)]
+  })
 }
 
 function describedBy(manifest: CargoManifest, member: WorkspaceMember): WorkspaceMember {

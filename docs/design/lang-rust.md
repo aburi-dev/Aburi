@@ -112,7 +112,7 @@ Every specifier goes to the plugin's resolver, which maps it by its first segmen
 - `std`, `core`, `alloc`, `proc_macro` and `test` are the toolchain's: outside the workspace.
 - Any other first segment is read from the file's module, as Rust 2018 reads a bare path, then from the crate's root, as Rust 2015 did. A dependency's name maps to a directory the workspace does not hold, so a call through it is `external`.
 
-The packages are every `Cargo.toml` the workspace holds, honouring `.gitignore` and passing over `target` and `node_modules`; a nested package answers for its own files. The resolver reads them once per scan; a failure to read them is warned about once, and paths are resolved without them.
+The packages are every `Cargo.toml` the workspace holds, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`; a nested package answers for its own files. A manifest among them that Cargo would refuse is passed over with the warning §6 gives. The resolver reads them once per scan; a failure to read them is warned about once, and paths are resolved without them.
 
 ## 5. Bodies
 
@@ -197,9 +197,9 @@ The effect wrapper takes precedence over the match: what a caller sees first is 
 The manifest declares one detector (component-detect.md §3.3), `cargo`, with the marker `Cargo.toml`:
 
 - With a `[workspace]` table in the root `Cargo.toml`, its `members` patterns name the members, less its `exclude` patterns, each a directory holding a `Cargo.toml`, resolved as the pnpm detector resolves its patterns (component-detect.md §3.1.1). The root is a member too when it declares a `[package]`.
-- Without one, every `Cargo.toml` of the tree that declares a `[package]` is a member, the root's among them, found by the search the nx detector makes, honouring `.gitignore` and passing over `target` and `node_modules`. A manifest there that does not parse is no package Cargo would build, and is passed over.
+- Without one, every `Cargo.toml` of the tree that declares a `[package]` is a member, the root's among them, found by the search the nx detector makes, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`. A manifest there that Cargo would refuse, TOML that does not parse or a `workspace.members` or `workspace.exclude` that is not a list of strings, is no package Cargo would build, and is passed over with a warning naming it and saying why (`broken/Cargo.toml is not TOML that parses, at line 1, column 9: …, so the search for Cargo packages passes over it.`), which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7).
 
-A member is named by its `package.name`, from which component-detect.md §4.1 takes its id. A manifest that declares no `[package]` is no member. It records the frameworks component-detect.md §4.5 maps the packages it depends on to, `[dependencies]` and `[dev-dependencies]` alike, each by the name it is published under (`web = { package = "actix-web" }` is `actix-web`): `axum`, `actix` for `actix-web`, `rocket` and `warp`. A root manifest that does not parse fails the detection, naming the file.
+A member is named by its `package.name`, from which component-detect.md §4.1 takes its id. A manifest that declares no `[package]` is no member. It records the frameworks component-detect.md §4.5 maps the packages it depends on to, `[dependencies]` and `[dev-dependencies]` alike, each by the name it is published under (`web = { package = "actix-web" }` is `actix-web`): `axum`, `actix` for `actix-web`, `rocket` and `warp`. A root manifest Cargo would refuse fails the detection, naming the file and, for TOML that does not parse, the line and the column (`Cargo.toml is not TOML that parses, at line 3, column 9: …`), or the key (`` Cargo.toml: `workspace.members` is not a list of strings ``); one that cannot be read names the file and the reason.
 
 ## 7. Data models and drops
 
@@ -244,14 +244,14 @@ The suites under `packages/lang-rust/test` pin each row.
 | RS4 | structs with named and positional fields, traits implemented for a struct and an enum, and a trait's supertraits | §3.4's `fields` and `interfaces` |
 | RS5 | §3.5's values and bodiless declarations | the body, `value` rule, `valueType`, `valueCall` and `derivedBy` §3.5 gives |
 | RS6 | §4.1's `use` forms, `mod` and `extern crate` declarations, paths from `crate`, `super` and a crate's name beside names the file binds and a primitive's, and `use` inside an inline module and a function | the edges §4.1 gives |
-| RS7 | the resolver over `crate`, `self`, `super`, workspace crates, the toolchain's crates, a bare path, a custom `lib.path`, binaries, tests and a nested package | the paths §4.2 gives |
+| RS7 | the resolver over `crate`, `self`, `super`, workspace crates, the toolchain's crates, a bare path, a custom `lib.path`, binaries, tests and a nested package; a gitignored package with `respectGitignore` on and off; manifests Cargo would refuse | the paths §4.2 gives, and a warning for each refused manifest |
 | RS8 | §5.1's call shapes, constructors, receivers, flags and arguments, and a member of a call's result whose chain starts from an imported name | the targets and fields §5.1 gives; a value's constructor records no call; the member carries the `receiverCall` and no `importedReceiver` |
 | RS9 | §5.2's statements, guards through each exit, a closure's `return`, and matches whose arms may and may not run in any order | the rules §5.2 gives, in variant order at the match's line where §5.2 says |
 | RS10 | §5.3's parameter forms, return types, type parameters, `where` clauses and receivers given back, and enums' variants | the signature and `returns` §5.3 gives |
 | RS11 | §5.4's enums and functions, an `async fn` whose body is a match, and matches that leave a variant out, guard an arm or catch all | the `extKind` §5.4 gives, every value declared by the manifest |
 | RS12 | calls across a crate's modules through `use`, `mod`, an inline module, `crate::` and `super::` paths; through `self`, a field, a parameter, a constructed local, a call's result, `Self::`; on an enum's value; through `dyn Trait` to its implementer; between two workspace packages | each resolves to the declaration |
 | RS13 | calls into the standard library and a registry dependency | `external` |
-| RS14 | §6's workspaces through `detectManagers` and `detectComponents`, and manifests with renamed dependencies, `exclude`, a virtual root and one that does not parse | the members, names, ids and frameworks §6 gives |
+| RS14 | §6's workspaces through `detectManagers` and `detectComponents`, and manifests with renamed dependencies, `exclude`, a virtual root, one that does not parse, one whose `workspace.members` is not a list, and a root one that cannot be read | the members, names, ids, frameworks, warnings and failures §6 gives |
 | RS15 | §7's declarations | the drop hint and shape §7 gives |
 | RS16 | fingerprint.md §7.7.1's rows in Rust, and §8's | syntax unchanged or changed as each says |
 | RS17 | a formatter's rewrite, a comment reworded, a variant added to a private enum, a match arm added, two unordered arms swapped, a match made exhaustive, an `fn` made `async`, a guard's condition, a parameter retyped and a struct field added | no change; then the axes each moves, as fingerprint.md §3–§6 and fp-extension-impl.md §8 assign them |
