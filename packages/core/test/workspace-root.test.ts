@@ -32,6 +32,14 @@ describe("a directory is a workspace root when it holds a marker", () => {
     ["pyproject.toml", '[tool.hatch.envs.default]\nworkspace.members = ["pkg-a"]\n'],
     ["pyproject.toml", '[tool.hatch.envs.dev.workspace]\nmembers = ["pkg-a"]\n'],
     ["pyproject.toml", '[tool.poetry]\nname = "root"\n'],
+    ["pyproject.toml", 'tool.uv.workspace = { members = ["pkg-a"] }\n'],
+    ["pyproject.toml", '[tool.hatch.envs."the env".workspace]\nmembers = ["pkg-a"]\n'],
+    ["pyproject.toml", '[tool.hatch]\nenvs.default.workspace.members = ["pkg-a"]\n'],
+    [
+      "pyproject.toml",
+      '[tool.hatch.envs.default]\nmatrix = [\n  ["a"],\n]\nworkspace.members = ["pkg-a"]\n',
+    ],
+    ["hatch.toml", '[envs.default.workspace]\nmembers = ["pkg-a"]\n'],
   ])("%s holding %j, with or without a byte order mark opening it", async (file, content) => {
     await tree.writeSource(file, content)
     expect(await rootFrom()).toBe(tree.root)
@@ -48,6 +56,8 @@ describe("a directory is a workspace root when it holds a marker", () => {
       "pyproject.toml",
       "[tool.hatch.envs.default]\ndependencies = []\n[tool.other]\nworkspace = 1\n",
     ],
+    ["pyproject.toml", "[tool.uv.workspace\nmembers = ['pkg-a']\n"],
+    ["hatch.toml", "[envs.default]\ndependencies = []\n"],
   ])("but not %s holding %j", async (file, content) => {
     await tree.writeSource(file, content)
 

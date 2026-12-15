@@ -33,6 +33,7 @@ import { buildSymbolTable } from "./callgraph-index"
 import { CallResolver } from "./callgraph-outcomes"
 import {
   filesReachedFrom,
+  importsReadBy,
   isWorkspaceSpecifier,
   mappedTargetOf,
   type ResolutionRun,
@@ -187,7 +188,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
       continue
     }
     totalCalls += symbol.calls.length
-    const imports = input.importsByFile.get(symbol.source.file) ?? []
+    const imports = importsReadBy(run, symbol)
     const updatedCalls = symbol.calls.map((call) => {
       if (call.resolved !== null) {
         resolvedCalls++
@@ -211,7 +212,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
             trace,
             dynamicReceiver: dynamicCallSites.has(callSiteKey),
             reachesWorkspace: (specifier) =>
-              isWorkspaceSpecifier(run, specifier) ||
+              isWorkspaceSpecifier(run, symbol.language, specifier) ||
               mappedTargetOf(run, symbol.language, symbol.source.file, specifier) !== null,
             unboundHead: unboundHeads.has(makeSymbolCallKey(symbol.id, call.line, call.target)),
             names: workspaceNames(),

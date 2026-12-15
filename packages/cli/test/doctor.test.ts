@@ -476,6 +476,37 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
     ])
   })
 
+  it("warns of a pyproject.toml the search for Poetry projects passes over", async () => {
+    await repositoryWith({ languages: ["lang-python"] })
+    await writeFileAt(workspace.root, "pyproject.toml", '[tool.poetry]\nname = "root"\n')
+    await writeFileAt(workspace.root, "poetry.lock", "")
+    await writeFileAt(workspace.root, "billing/pyproject.toml", '[tool.poetry]\nname = "billing"\n')
+    await writeFileAt(workspace.root, "fixtures/pyproject.toml", "[tool.poetry\n")
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "components")).toContainEqual(
+      expect.stringMatching(
+        /^warn: fixtures\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Poetry projects passes over it\.$/,
+      ),
+    )
+  })
+
+  it("says nothing of a language a component too small for the census holds", async () => {
+    await repositoryWith(TYPESCRIPT)
+    await writePackageJson(workspace.root, { name: "fixture" })
+    for (let index = 0; index < 2; index += 1) {
+      await writeFileAt(workspace.root, `src/module${index}.ts`, "export const value = 1\n")
+      await writeFileAt(workspace.root, `scripts/task${index}.py`, "x = 1\n")
+    }
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "languages")).toEqual([
+      "pass: the language census named no language in any component",
+    ])
+  })
+
   const elysiaPlugin = (provides: Record<string, unknown>): string =>
     pluginModuleSource(
       {

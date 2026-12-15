@@ -8,6 +8,8 @@ import type { LanguageRouter } from "./route"
 export interface PublicApiSourcesInput {
   workspaceRoot: string
   installedRoot?: string
+  /** `config.respectGitignore`, handed to each language's resolver. */
+  respectGitignore: boolean
   components: readonly Component[]
   /** Every file the scan read. */
   files: ReadonlySet<string>
@@ -39,6 +41,7 @@ export async function withPublicApiSources(input: PublicApiSourcesInput): Promis
           plugin,
           language.createImportResolver({
             workspaceRoot: input.workspaceRoot,
+            respectGitignore: input.respectGitignore,
             ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
             log,
           }),

@@ -41,10 +41,14 @@ function readClass(classNode: Node): ClassInfo {
   const body = classNode.childForFieldName("body")
   const classScope = body === null ? null : scopes.scopeOf(body)
   const members = new Set<string>()
+  const annotatedOnly = new Set<string>()
   const typed = new Map<string, (string | null)[]>()
   const declarations = new Map<string, Node>()
+  // An annotation without a value gives the name a type and no value, so the class does not hide
+  // a member it inherits by it.
   const note = (name: string, type: string | null | undefined, declaration: Node | null) => {
-    members.add(name)
+    if (declaration !== null && isAnnotationAlone(declaration)) annotatedOnly.add(name)
+    else members.add(name)
     if (type !== undefined) typed.set(name, [...(typed.get(name) ?? []), type])
     if (declaration !== null && !declarations.has(name)) declarations.set(name, declaration)
   }
@@ -69,8 +73,11 @@ function readClass(classNode: Node): ClassInfo {
   const selfAssigned = new Map<string, Node>()
   for (const method of methods.sort((a, b) => a.startIndex - b.startIndex)) {
     for (const { name, assignment, type } of receiverAssignments(method)) {
-      note(name, type, null)
-      if (!selfAssigned.has(name)) selfAssigned.set(name, statementOf(assignment))
+      const statement = statementOf(assignment)
+      if (isAnnotationAlone(statement)) annotatedOnly.add(name)
+      else members.add(name)
+      if (type !== undefined) typed.set(name, [...(typed.get(name) ?? []), type])
+      if (!selfAssigned.has(name)) selfAssigned.set(name, statement)
     }
   }
   const memberTypes = new Map<string, string>()
@@ -81,7 +88,7 @@ function readClass(classNode: Node): ClassInfo {
   const methodNames = new Set(
     methods.flatMap((method) => method.childForFieldName("name")?.text ?? []),
   )
-  const fields = [...members]
+  const fields = [...new Set([...members, ...annotatedOnly])]
     .filter((name) => !methodNames.has(name))
     .flatMap((name) => {
       const declaration = declarations.get(name) ?? selfAssigned.get(name)
@@ -109,6 +116,12 @@ function agreedOf(types: readonly (string | null)[]): string | null {
   const [first, ...rest] = types
   if (first === undefined || first === null) return null
   return rest.every((type) => type === first) ? first : null
+}
+
+function isAnnotationAlone(statement: Node): boolean {
+  const [assignment] =
+    statement.type === "expression_statement" ? writtenChildren(statement) : [statement]
+  return assignment?.type === "assignment" && assignment.childForFieldName("right") === null
 }
 
 function holdsLambda(assignment: Node): boolean {
@@ -173,9 +186,11 @@ function assignedTargets(left: Node): Node[] {
   return []
 }
 
+// An annotation that names no one type leaves it to the value, as a binding's type does.
 function assignedType(assignment: Node, scope: Scope): string | null | undefined {
   const annotation = assignment.childForFieldName("type")
-  if (annotation !== null) return namedTypeOf(annotation)
+  const annotated = annotation === null ? null : namedTypeOf(annotation)
+  if (annotated !== null) return annotated
   const right = assignment.childForFieldName("right")
   if (right === null) return null
   const value = throughParentheses(right)
@@ -224,15 +239,4 @@ function qualifiedClassName(classNode: Node): string | null {
     }
   }
   return names.join(".")
-}
-
-/** The class a method is defined in, read through its decorators. */
-export function ownerClassOf(definition: Node): Node | null {
-  let node = definition.parent
-  if (node?.type === "decorated_definition") node = node.parent
-  while (node !== null && node.type !== "class_definition") {
-    if (node.type === "function_definition" || node.type === "module") return null
-    node = node.parent
-  }
-  return node
 }

@@ -52,7 +52,11 @@ export function stringPiecesOf(node: Node): StringPieces | null {
   if (parts === null || node.hasError) return null
   const raw = parts.prefix.includes("r")
   const kind = parts.prefix.replace("r", "")
-  const read = (written: string): string => (raw ? written : decodeEscapes(written, parts.prefix))
+  const templated = substitutes(kind)
+  const read = (written: string): string => {
+    const text = templated ? written.replace(DOUBLED_BRACE, (pair) => pair.charAt(0)) : written
+    return raw ? text : decodeEscapes(text, parts.prefix)
+  }
   const source = node.text
   const pieces: (string | Node)[] = []
   let at = node.child(0)?.endIndex ?? node.startIndex
@@ -77,11 +81,24 @@ export function stringPiecesOf(node: Node): StringPieces | null {
 export function canonicalString(node: Node, respell: (expression: Node) => string): string {
   const read = stringPiecesOf(node)
   if (read === null) return node.text
+  const templated = substitutes(read.kind)
   const text = read.pieces
-    .map((piece) => (typeof piece === "string" ? piece : `{${interpolationText(piece, respell)}}`))
+    .map((piece) => {
+      if (typeof piece !== "string") return `{${interpolationText(piece, respell)}}`
+      return templated ? piece.replace(BRACE, (brace) => brace.repeat(2)) : piece
+    })
     .join("")
   return `${read.kind}${quoted(text)}`
 }
+
+// An f-string or a t-string writes a brace of its text twice, as one alone opens a substitution.
+function substitutes(kind: string): boolean {
+  return kind.includes("f") || kind.includes("t")
+}
+
+const DOUBLED_BRACE = /\{\{|\}\}/g
+
+const BRACE = /[{}]/g
 
 function interpolationText(interpolation: Node, respell: (expression: Node) => string): string {
   const expression = interpolation.childForFieldName("expression")

@@ -86,11 +86,12 @@ function assertModuleLayoutWellFormed(plugin: LanguagePlugin<unknown, unknown>):
   const directoryPackages = directoryPackage === true && directoryModule === undefined
   const wellFormed =
     Array.isArray(extensions) &&
+    extensions.length > 0 &&
     extensions.every((ext) => typeof ext === "string" && ext.length > 0 && !ext.startsWith(".")) &&
     (fileModules || directoryPackages)
   if (wellFormed) return
   throw new CoreError(
-    `Language plugin "${plugin.manifest.name}" declares moduleLayout ${JSON.stringify(layout)}, but a module layout is { extensions: string[], directoryModule: string } or { extensions: string[], directoryPackage: true }: extensions without their dot, e.g. ["py"], and either the file name a directory's module has, e.g. "__init__", or that a directory is one package of its files, as Go's is.`,
+    `Language plugin "${plugin.manifest.name}" declares moduleLayout ${JSON.stringify(layout)}, but a module layout is { extensions: string[], directoryModule: string } or { extensions: string[], directoryPackage: true }: one extension or more, without their dot, e.g. ["py"], and either the file name a directory's module has, e.g. "__init__", or that a directory is one package of its files, as Go's is.`,
     { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
   )
 }

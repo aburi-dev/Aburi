@@ -35,6 +35,9 @@ describe("a function's signature", () => {
     ["def m(self, a): pass", "A.m", ["a"]],
     ["@classmethod\n    def m(cls, a): pass", "A.m", ["a"]],
     ["@staticmethod\n    def m(a): pass", "A.m", ["a"]],
+    ["def m(*args, **kw): pass", "A.m", ["args", "kw"]],
+    ["def m(*args: object): pass", "A.m", ["args"]],
+    ["m = lambda self, a: a", "A.m", ["a"]],
   ])("leaves out the receiver a method is bound to in %j", async (method, qname, names) => {
     const signature = await signatureOf(py("class A:", `    ${method}`), qname)
 

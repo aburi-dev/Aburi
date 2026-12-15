@@ -10,6 +10,7 @@ import {
   type ImportResolver,
   type ImportResolverContext,
   type LanguagePlugin,
+  type ModuleLayout,
   type SymbolCandidate,
 } from "@aburi/types"
 import { fileCandidate, stubCandidate, stubLanguagePlugin } from "./plugins"
@@ -90,6 +91,8 @@ export interface ModuleLanguage {
   unreleasable?: readonly string[]
   /** A file whose every parse takes this long. */
   slow?: { readonly path: string; readonly ms: number }
+  /** How it lays modules out, where not as TypeScript does. */
+  moduleLayout?: ModuleLayout
 }
 
 /** A `.stub` language that reads each file as a `StubModule`. */
@@ -98,6 +101,7 @@ export function moduleLanguage(options: ModuleLanguage = {}): LanguagePlugin {
   const aliases = options.aliases ?? {}
   const resolve = options.resolve ?? (async (specifier: string) => aliases[specifier] ?? [])
   return stubLanguagePlugin({
+    ...(options.moduleLayout === undefined ? {} : { moduleLayout: options.moduleLayout }),
     parseFile: async (file) => {
       recorder.parsed.push(file.path)
       if (file.path === options.unparsable) throw new Error("grammar crashed")

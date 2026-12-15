@@ -386,8 +386,16 @@ async function checkComponents(
   results: DoctorResult[],
 ): Promise<ResolvedComponents | null> {
   const { config, workspaceRoot, plugins } = setup
+  // What a workspace detector passes over is a finding of this check, not a line of the run's log.
+  const passedOver: string[] = []
+  const detection: Logger = {
+    debug: () => {},
+    info: () => {},
+    warn: (message) => passedOver.push(message),
+    error: (message) => passedOver.push(message),
+  }
   try {
-    const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
+    const managers = await resolveManagers(config, workspaceRoot, plugins.languages, detection)
     const resolved = await resolveComponents(config, workspaceRoot, plugins, managers)
     const { unreadManifests } = await resolveWorkspacePackages(
       workspaceRoot,
@@ -414,6 +422,7 @@ async function checkComponents(
         "components",
         `${ids.length} component(s), ${declared ? "as the config declares them" : "detected"}: ${joinCapped(ids)}`,
       ),
+      ...passedOver.map((message) => warn("components", message)),
       ...unreadManifests.map((entry) => warn("components", unreadPackageManifestLine(entry))),
     )
     return {

@@ -1,6 +1,7 @@
 import { access } from "node:fs/promises"
 import { join, posix } from "node:path"
 import type { ImportResolver, ImportResolverContext, Logger } from "@aburi/types"
+import { describeError, isMissing } from "./fs-errors"
 import { pythonMemberRoots } from "./workspaces"
 
 const PACKAGE_MARKER = "__init__.py"
@@ -9,7 +10,7 @@ const SOURCE_LAYOUT_DIRECTORY = "src"
 const MODULE_NAME = /^[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}]*$/u
 
 export function createPythonResolver(ctx: ImportResolverContext): ImportResolver {
-  return new PythonImportResolver(ctx.workspaceRoot, ctx.log)
+  return new PythonImportResolver(ctx.workspaceRoot, ctx.respectGitignore ?? true, ctx.log)
 }
 
 /**
@@ -19,13 +20,15 @@ export function createPythonResolver(ctx: ImportResolverContext): ImportResolver
  */
 class PythonImportResolver implements ImportResolver {
   readonly #workspaceRoot: string
+  readonly #respectGitignore: boolean
   readonly #log: Logger
   readonly #exists = new Map<string, Promise<boolean>>()
   readonly #roots = new Map<string, Promise<readonly string[]>>()
   #memberRoots: Promise<readonly string[]> | null = null
 
-  constructor(workspaceRoot: string, log: Logger) {
+  constructor(workspaceRoot: string, respectGitignore: boolean, log: Logger) {
     this.#workspaceRoot = workspaceRoot
+    this.#respectGitignore = respectGitignore
     this.#log = log
   }
 
@@ -76,7 +79,11 @@ class PythonImportResolver implements ImportResolver {
   }
 
   #members(): Promise<readonly string[]> {
-    this.#memberRoots ??= pythonMemberRoots(this.#workspaceRoot, true).catch((error: unknown) => {
+    this.#memberRoots ??= pythonMemberRoots(
+      this.#workspaceRoot,
+      this.#respectGitignore,
+      this.#log,
+    ).catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error)
       this.#log.warn(
         `Python imports are resolved without the workspace's members, which could not be read: ${reason}`,
@@ -86,13 +93,20 @@ class PythonImportResolver implements ImportResolver {
     return this.#memberRoots
   }
 
+  // A file that cannot be told present or missing, behind a directory the scan may not search,
+  // fails the resolution rather than read as missing.
   #holds(directory: string, file: string): Promise<boolean> {
     const path = posix.join(directory, file)
     let exists = this.#exists.get(path)
     if (exists === undefined) {
       exists = access(join(this.#workspaceRoot, path)).then(
         () => true,
-        () => false,
+        (error: unknown) => {
+          if (isMissing(error)) return false
+          throw new Error(`Whether ${path} exists could not be told: ${describeError(error)}`, {
+            cause: error,
+          })
+        },
       )
       this.#exists.set(path, exists)
     }

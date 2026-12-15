@@ -5,6 +5,7 @@ import {
   FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
   type ImportEdge,
   type Symbol as IRSymbol,
+  isSubmoduleReading,
   type SymbolId,
 } from "@aburi/types"
 import type {
@@ -23,6 +24,7 @@ import {
   layoutOf,
   type MappedSpecifier,
   type ModuleLayouts,
+  namesWorkspacePackages,
   resolveRelativeSpecifier,
 } from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
@@ -31,6 +33,7 @@ import {
   DEFAULT_EXPORT_NAME,
   EXPORT_ASSIGNMENT_NAME,
   importBindsLocal,
+  importsSeenBy,
   pastNamespaceBinding,
   reexportsAny,
   splitAliasedImportName,
@@ -249,6 +252,11 @@ export function resolveThroughValueOf(
   return implementedMemberOf(ctx.run, type, member, ctx.caller)
 }
 
+/** The edges a Symbol's code reads: its file's, as `importsSeenBy` narrows them to the Symbol. */
+export function importsReadBy(run: ResolutionRun, symbol: IRSymbol): readonly ImportEdge[] {
+  return importsSeenBy(run.importsByFile.get(symbol.source.file) ?? [], symbol.name)
+}
+
 // A variable naming a function is read where it is declared, whatever a drop rule removed.
 export function resolveReference(
   run: ResolutionRun,
@@ -259,7 +267,7 @@ export function resolveReference(
     run,
     caller: variable,
     target: reference,
-    imports: run.importsByFile.get(variable.source.file) ?? [],
+    imports: importsReadBy(run, variable),
     parameterNames: EMPTY_NAME_SET,
     reachable: run.table.allById,
   }
@@ -419,7 +427,7 @@ function boundDeclarationWhere(
       run,
       caller: declaration,
       target: name,
-      imports: run.importsByFile.get(declaration.source.file) ?? [],
+      imports: importsReadBy(run, declaration),
       parameterNames: EMPTY_NAME_SET,
     },
     name,
@@ -449,7 +457,7 @@ export function boundTypeWhere(
       run,
       caller: declaration,
       target: type,
-      imports: run.importsByFile.get(declaration.source.file) ?? [],
+      imports: importsReadBy(run, declaration),
       parameterNames: EMPTY_NAME_SET,
     },
     type,
@@ -595,8 +603,8 @@ function resolveInImportScope(
   if (only !== undefined && others.length === 0) {
     return { hit: { id: only, confidence: candidates.get(only) === true ? "medium" : "high" } }
   }
-  // Only a language binding one name through two edges reaches here with candidates as well, as
-  // Python's `from a import b` is read both as a name `a` declares and as the submodule `a.b`.
+  // A name two statements bind, as a module binding it again does, reaches here with candidates as
+  // well: a package's export stands only where neither reaches a declaration.
   if (imported.foreign !== null && candidates.size === 0) {
     return { hit: null, foreign: imported.foreign }
   }
@@ -646,6 +654,8 @@ function importedNamesOf(
     if (edge.symbols === "*") {
       const past = pastNamespaceBinding(edge, [head, ...tail])
       if (past === null) continue
+      const named = namedReadingOf(ctx.imports, edge, head)
+      if (named !== null && !submoduleStands(ctx, named, edge)) continue
       renamed = true
       const target = importTargetOf(ctx, edge)
       if (target === null) continue
@@ -664,13 +674,51 @@ function importedNamesOf(
     for (const raw of edge.symbols) {
       const { imported, local } = splitAliasedImportName(raw)
       if (local !== head) continue
+      const whole = ctx.imports.find((other) => isSubmoduleReading(other, edge, head))
+      if (whole !== undefined && submoduleStands(ctx, { edge, imported }, whole)) continue
       if (imported !== local) renamed = true
       const target = importTargetOf(ctx, edge)
       if (target !== null) names.push({ ...target, name: imported, rest: tail })
-      else if (foreign === null && isForeignSpecifier(ctx.run, edge.source)) foreign = edge.source
+      else if (foreign === null && isForeignSpecifier(ctx.run, ctx.caller.language, edge.source)) {
+        foreign = edge.source
+      }
     }
   }
   return { names, renamed, foreign, typeOnly }
+}
+
+interface NamedReading {
+  readonly edge: ImportEdge
+  readonly imported: string
+}
+
+// The named edge whose statement reads `local` as the submodule `whole` binds as well.
+function namedReadingOf(
+  edges: readonly ImportEdge[],
+  whole: ImportEdge,
+  local: string,
+): NamedReading | null {
+  for (const edge of edges) {
+    if (edge.symbols === "*" || !isSubmoduleReading(whole, edge, local)) continue
+    for (const raw of edge.symbols) {
+      const binding = splitAliasedImportName(raw)
+      if (binding.local === local) return { edge, imported: binding.imported }
+    }
+  }
+  return null
+}
+
+// Of a statement's two readings of a name, the submodule is the name where it is a workspace module
+// and the named import reaches no declaration of it.
+function submoduleStands(
+  ctx: ResolveTargetContext,
+  named: NamedReading,
+  whole: ImportEdge,
+): boolean {
+  if (importTargetOf(ctx, whole) === null) return false
+  const module = importTargetOf(ctx, named.edge)
+  if (module === null) return true
+  return exportAnswerOf(ctx.run, ctx.caller.language, module.file, named.imported).kind === "none"
 }
 
 // Whether or not the value can be followed, the module exports nothing else.
@@ -688,14 +736,20 @@ function writesExportAssignment(run: ResolutionRun, file: string): boolean {
 // A workspace package whose manifest names only files the scan did not read, such as built output,
 // is still the workspace's, and its Symbols are found by name. That the language maps a specifier
 // says nothing of whose it is, since `baseUrl` maps every bare specifier.
-function isForeignSpecifier(run: ResolutionRun, specifier: string): boolean {
+function isForeignSpecifier(run: ResolutionRun, language: string, specifier: string): boolean {
   if (isRelativeSpecifier(specifier)) return false
+  if (!namesWorkspacePackages(layoutOf(run.layouts, language))) return true
   const name = packageName(specifier)
   return name !== null && !run.workspacePackageNames.has(name)
 }
 
 /** Whether a bare specifier names one of the workspace's packages, or a subpath of one. */
-export function isWorkspaceSpecifier(run: ResolutionRun, specifier: string): boolean {
+export function isWorkspaceSpecifier(
+  run: ResolutionRun,
+  language: string,
+  specifier: string,
+): boolean {
+  if (!namesWorkspacePackages(layoutOf(run.layouts, language))) return false
   const name = packageName(specifier)
   return name !== null && run.workspacePackageNames.has(name)
 }

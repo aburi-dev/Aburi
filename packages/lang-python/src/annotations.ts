@@ -16,7 +16,8 @@ const WRAPPING_FORMS: ReadonlySet<string> = new Set([
 /**
  * The named type an annotation gives a value, type arguments aside: `Repo` for `Repo`,
  * `Optional[Repo]`, `Repo | None`, `Annotated[Repo, …]` and `"Repo"`, and `app.Repo` for `app.Repo`.
- * Null for a union of two types, a callable, a literal, and anything else that is not one name.
+ * Null for a union of two types, a callable, a literal, a wrapping form written bare (`Final`),
+ * which leaves the type to the value, and anything else that is not one name.
  */
 export function namedTypeOf(annotation: Node): string | null {
   const written = annotation.type === "type" ? writtenChildren(annotation)[0] : annotation
@@ -25,7 +26,7 @@ export function namedTypeOf(annotation: Node): string | null {
   switch (node.type) {
     case "identifier":
     case "attribute":
-      return dottedName(node)
+      return typeNamed(dottedName(node))
     case "type":
       return namedTypeOf(node)
     case "string": {
@@ -49,6 +50,10 @@ export function namedTypeOf(annotation: Node): string | null {
     default:
       return null
   }
+}
+
+function typeNamed(name: string | null): string | null {
+  return name === null || WRAPPING_FORMS.has(name.slice(name.lastIndexOf(".") + 1)) ? null : name
 }
 
 function genericType(name: string, args: readonly Node[]): string | null {
@@ -99,7 +104,7 @@ function namedTypeOfText(text: string): string | null {
   if (only === undefined || more.length > 0) return null
   const optional = /^(?:[\w.]+\.)?Optional\[(.*)\]$/u.exec(only)?.[1]?.trim()
   const named = optional ?? only
-  return DOTTED_NAME.test(named) ? named : null
+  return DOTTED_NAME.test(named) ? typeNamed(named) : null
 }
 
 /**

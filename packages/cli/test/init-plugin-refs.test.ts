@@ -267,6 +267,19 @@ describe("aburi init — the plugins it writes", () => {
       expect(report.languageServers).toEqual([])
     },
   )
+
+  it("writes a plugin for each language of a workspace too small for the census to name one", async () => {
+    for (let i = 0; i < 9; i++) {
+      await workspace.writeSource(`app/m${i}.py`, "def f():\n    return 1\n")
+      if (i < 8) await workspace.writeSource(`web/m${i}.ts`, "export const f = 1\n")
+    }
+
+    const report = await runInit({ cwd: workspace.root })
+    const config = JSON.parse(await readFile(report.outputPath, "utf8")) as WrittenConfig
+
+    expect(config.components[0]?.languages).toEqual(["py", "ts"])
+    expect([...config.languages].sort()).toEqual(["lang-python", "lang-typescript"])
+  })
 })
 
 describe("the dependencies aburi init writes an effects plugin for", () => {

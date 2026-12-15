@@ -15,6 +15,15 @@ export function layoutOf(layouts: ModuleLayouts, language: string): ModuleLayout
 }
 
 /**
+ * Whether a language's bare specifiers may name the workspace's packages, which are npm's, read
+ * from `package.json`: an ECMAScript language's may. A language laying its modules out its own way
+ * maps its packages through its own resolver alone.
+ */
+export function namesWorkspacePackages(layout: ModuleLayout): boolean {
+  return layout === ECMASCRIPT_MODULE_LAYOUT
+}
+
+/**
  * The workspace-relative paths a bare specifier written in a file maps to, each probed in turn as
  * a relative specifier's path is: `paths`, which the language's build config and the manifests of
  * the workspace's packages name, then `guessed`, the sources built output they name is commonly
