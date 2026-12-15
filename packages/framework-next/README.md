@@ -128,7 +128,7 @@ Component's `frameworks`. So a `"use server"` module in a package with no Next.j
 left alone.
 
 A route handler declares, for each verb it is exported as, the path its `app/` directories
-spell, which the scan writes to its `routes` and matches requests to: route groups `(name)` and
+spell, served from the root, which the scan writes to its `routes` and matches requests to: route groups `(name)` and
 slots `@name` add no segment, `[id]` is `{id}`, `[...slug]` and `[[...slug]]` are `{slug...}`. A
 handler below an intercepting route declares none. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 

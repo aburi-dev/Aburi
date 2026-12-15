@@ -412,7 +412,7 @@ Symbols with `dropped: true` have `rules`/`effects`/`calls`/`fingerprint` set to
 
 `true` on every Symbol whose `source.file` matches the config's `testFiles` patterns, or the default list when the config gives none ([`config.md`](./config.md) §4.1); absent on every other Symbol. Dropped Symbols are marked like any other.
 
-The mark says the Symbol is test code, and nothing about how it was analysed: a Symbol of a test file has the same rules, effects, calls and edges it would have anywhere else, so a call graph through a fixture stays whole. No fingerprint reads it, so a change to `testFiles` alone moves no Symbol in `aburi diff`. Its readers are downstream: the Markdown projection lists the changes of marked Symbols apart ([`markdown-projection.md`](./markdown-projection.md) §6.2), and `aburi diff --fail-on-scope non-test` leaves them out of the gate ([`cli-spec.md`](./cli-spec.md) §6.7). A diff entry with both a base and a head Symbol is judged by the head's mark, as the report places it by the head's file.
+The mark says the Symbol is test code, and nothing about how it was analysed: a Symbol of a test file has the same rules, effects, calls and edges it would have anywhere else, so a call graph through a fixture stays whole. The one exception is a route it serves, which only a request sent from a test file is matched to ([`endpoint-matching.md`](./endpoint-matching.md) §6): a test's stub server does not serve the application. No fingerprint reads it, so a change to `testFiles` alone moves no Symbol in `aburi diff`. Its readers are downstream: the Markdown projection lists the changes of marked Symbols apart ([`markdown-projection.md`](./markdown-projection.md) §6.2), and `aburi diff --fail-on-scope non-test` leaves them out of the gate ([`cli-spec.md`](./cli-spec.md) §6.7). A diff entry with both a base and a head Symbol is judged by the head's mark, as the report places it by the head's file.
 
 ### 5.8 `middleware`
 
@@ -489,11 +489,14 @@ The endpoints a kept Symbol serves, as a framework plugin declares them and the 
 ]
 ```
 
-`protocol` is `http` or `trpc`. For `http`, `method` is a token opening with a letter
-(`^[A-Za-z][A-Za-z0-9-]*$`) or `*` for any method, and `path` opens with `/`, or with `*/` for a
-prefix the declaring file does not say; between slashes each segment is a literal, `{name}` or, last,
-`{name...}`. For `trpc`, `method` is `query`, `mutation`, `subscription` or `*`, and `path` the
-procedure's keys joined by `.`. Every mount prefix is already applied, so a Symbol a router serves
+`protocol` is a lower-case name (`^[a-z][a-z0-9-]*$`): the scan writes `http` and `trpc`, a later
+release may write another, and a reader passes over a route of a protocol it does not know. For
+`http`, `method` is a token opening with a letter (`^[A-Za-z][A-Za-z0-9-]*$`) or `*` for any method,
+and `path` opens with `/`, or with `*/` for a prefix the declaring file does not say; between
+slashes each segment is a literal holding no `{`, `}`, `*`, `?` or `#` and neither `.` nor `..`,
+`{name}`, or, last, `{name...}`, and no segment is empty. For `trpc`, `method` is `query`,
+`mutation`, `subscription` or `*`, and `path` the procedure's keys joined by `.`, none empty or
+`<computed>`. The schema holds both grammars, so a reader can split a path without checking it. Every mount prefix is already applied, so a Symbol a router serves
 under two prefixes lists both. The strings are in NFC; the entries are sorted by (`protocol`,
 `path`, `method`), each once (§1).
 
@@ -684,10 +687,12 @@ What a request the effect's call sends asks for, where an effect plugin says it
 
 `protocol` and `method` read as a route's do (§5.12). An `http` `path` opens with `/`, or with `*/`
 for a base the source leaves to a substitution, and `*` stands for each run of substitutions within
-a segment; it holds no query and no fragment. A `trpc` `path` is the procedure path the client names.
-`servedBy` lists the kept Symbols, other than the sender, whose `routes` the request matches,
-ascending and each once; it is Class B, absent where none does, on a dropped Symbol's effects and
-wherever `matchEndpoints` is off. `request` is Class B itself: absent where the plugin says
+a segment; it holds no query, no fragment, no brace, no empty segment and neither `.` nor `..`, which
+are resolved. A `trpc` `path` is the procedure path the client names, none of its keys empty.
+`servedBy` lists the kept Symbols, other than the sender, whose `routes` the request matches most
+closely ([`endpoint-matching.md`](./endpoint-matching.md) §5, §6), ascending and each once; it is
+Class B, absent where none does, on a dropped Symbol's effects and wherever `matchEndpoints` is
+off. `request` is Class B itself: absent where the plugin says
 nothing, the URL names a host outside the workspace or no path can be read from it, and on every
 propagated entry. No fingerprint reads it, and the diff compares an effect without it.
 
@@ -741,7 +746,7 @@ An edge between symbols or between components. `aburi scan` writes three kinds: 
 
 `"http"` joins the Symbol that sends a request to the Symbol that serves it, HTTP and tRPC alike, with `direction: "outbound"` and `effect` naming the request's effect (`network.http`, `network.rpc`); no effect propagates along it.
 
-`"call"` is reserved for symbol-to-symbol edges emitted from the resolved call graph (see `call-resolution.md` §7). Symbol-to-symbol Dependencies are always emitted with `direction: "outbound"` and `effect: null`. Per-edge confidence and caller-site line are held on the resolver's internal `CallEdge` shape (`call-resolution.md` §7.1) and deliberately NOT projected onto Dependency — `Call.resolved` is `SymbolId | null` alone. The caller-site line still survives on `Symbol.calls[].line`; per-edge confidence is not persisted at all in v1 and is a candidate for a `Call.confidence` extension in a later phase.
+`"call"` is reserved for symbol-to-symbol edges emitted from the resolved call graph (see `call-resolution.md` §7). Its Dependencies are always emitted with `direction: "outbound"` and `effect: null`. Per-edge confidence and caller-site line are held on the resolver's internal `CallEdge` shape (`call-resolution.md` §7.1) and deliberately NOT projected onto Dependency — `Call.resolved` is `SymbolId | null` alone. The caller-site line still survives on `Symbol.calls[].line`; per-edge confidence is not persisted at all in v1 and is a candidate for a `Call.confidence` extension in a later phase.
 
 ### 11.2 `direction` (enum)
 
@@ -832,7 +837,7 @@ Guaranteed by Aburi internals. Item 20 restates the schema's own structural requ
 23. The Symbols that share a `source.file` agree on `inTestFile` (§5.7), and on `inGeneratedFile` (§5.9): either every one of them carries the mark or none does. Both marks describe the file, and a reader files each Symbol's changes by them, so a file half marked would be reported in two places at once and counted in neither correctly
 24. A Symbol carries `shape` exactly when its `fingerprint` carries `shape`, and `fingerprint.shape` is the hash of `shape` ([`fingerprint.md`](./fingerprint.md) §6.1). The diff tells whether the members changed from the hash and which did from the members (§5.10), so a hash without its members gives it a change it cannot name, members without their hash a change it cannot see, and a hash over other members a change it names wrongly or one it misses. Of the four fingerprints this is the one a reader can recompute from the Document alone. The members' order is #11's, their spelling #19's
 25. Only a kept class carries `fields`, and never an empty list (§5.11). The diff reads a class's `fields` as what it declares ([`diff-algorithm.md`](./diff-algorithm.md) §5.8), so a list on any other Symbol declares members of something that has none, and an empty one says a class declares nothing where a writer that found nothing omits the key. The members' order is #11's, their spelling #19's
-26. Only a kept Symbol carries `routes`, never an empty list, and the `via: "http"` Dependencies are exactly the requests' `servedBy`: for each Symbol a kept Symbol's request lists, which is another kept Symbol holding `routes`, one Dependency `{ from: sender, to: server, via: "http", direction: "outbound" }` whose `effect` is the least id among the sender's effects whose request lists it, and no other (§5.12, §9.5). A `servedBy` is ascending and never empty. The two say the same thing as #14's pair does, so one without the other is an edge the Document cannot account for or a match it does not draw. Whether every match was found is not checked, since `matchEndpoints: false` finds none ([`endpoint-matching.md`](./endpoint-matching.md) §7). The routes' order is #11's, their spelling #19's
+26. Only a kept Symbol carries `routes`, never an empty list, and the `via: "http"` Dependencies are exactly the requests' `servedBy`: for each Symbol a kept Symbol's request lists, which is another kept Symbol holding `routes`, one Dependency `{ from: sender, to: server, via: "http", direction: "outbound" }` whose `effect` is the least id among the sender's effects whose request lists it, and no other (§5.12, §9.5). A `servedBy` is ascending and never empty. The two say the same thing as #14's pair does, so one without the other is an edge the Document cannot account for or a match it does not draw. Where any request lists what serves it, the matching was on, and each locally detected request of a kept Symbol is matched again against the `routes` the Document records ([`endpoint-matching.md`](./endpoint-matching.md) §5, §6): its `servedBy` is exactly the Symbols that answer gives, so an entry naming the sender, no Symbol, a dropped one, one serving no route, no route the request matches, a test file's route for a request a test file does not send, or a route matched less closely than another's, and a Symbol the answer gives that `servedBy` leaves out, are each a violation. A Document where no request lists one may have been scanned with `matchEndpoints: false` (§7 there), and is not matched again. The routes' order is #11's, their spelling #19's
 
 An invariant violation is a **fatal error**, not a warning.
 

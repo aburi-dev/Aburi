@@ -66,6 +66,7 @@ const SERVERS = {
     `const t = initTRPC.create()`,
     `export const postRouter = t.router({ byId: t.procedure.query(() => 1) })`,
     `export const appRouter = t.router({ post: postRouter })`,
+    `export type AppRouter = typeof appRouter`,
     ``,
   ].join("\n"),
   "src/post.ts": [

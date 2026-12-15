@@ -505,9 +505,10 @@ export type RequestDeclaration =
  * under a path, or a scope routes are registered on. `path` is in the one syntax every framework's
  * routes are translated to: over HTTP it opens with `/`, or with `*` and then `/` for a prefix the
  * file does not say, and writes a parameter `{name}` and a last one matching any segments
- * `{name...}`; over tRPC it is the keys joined by `.`. `on` names, as the file binds it, the router
- * or app the declaration is made on: one the file declares at module level, or one it imports, which
- * the plugin then also reports as a call so that call resolution says which Symbol it is.
+ * `{name...}`; over tRPC it is the keys joined by `.`. `on` names, as the file binds it where the
+ * Symbol is written, the router or app the declaration is made on; the core resolves it, and a
+ * mount's `name`, as call resolution resolves the head of a call there, so an import reaches the
+ * Symbol it names.
  */
 export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDeclaration
 
@@ -534,7 +535,7 @@ export interface MountDeclaration {
   readonly protocol: DeclaredProtocol
   readonly path: string
   readonly on?: string
-  /** A name the plugin also reports as a call. */
+  /** The mounted router or procedure, as the file binds it where the Symbol is written. */
   readonly name: string
 }
 

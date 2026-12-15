@@ -356,6 +356,7 @@ setting in CI.
 | `suppress` | `[]` | Identifier prefixes to drop from effects and calls. |
 | `keep` | `[]` | Exceptions to `suppress` and to the built-in drop rules. |
 | `frameworkHints` | `[]` | Decorator and class-name rules for an in-house framework. |
+| `matchEndpoints` | `true` | Match the requests effects plugins report to the routes framework plugins declare, and draw an edge from each sender to what serves it. `false` records the routes and requests and matches none. |
 | `output.dir` | `.aburi` | Where Aburi writes artifacts and reads them back. |
 | `output.format` | `both` | What `scan` and `diff` write: `json`, `md` or `both`, unless a format flag says. |
 | `output.compact` | `false` | Write the IR and `diff.json` on one line, unless `--compact` or `--no-compact` says. |

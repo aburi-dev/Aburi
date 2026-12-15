@@ -53,8 +53,9 @@ A route method declares the endpoints it serves, which the scan writes to its `r
 matches requests to: each path of its class's `@Controller` joined with each path of its route
 decorator, behind `*/`, since a global prefix and URI versioning are set where the app is
 created. `@Controller("billing")` and `@Get(":id")` serve `GET */billing/{id}`, `@All()` every
-method, `@Sse()` `GET`. A path held in a variable, or one with an optional or a pattern-checked
-parameter, declares no route. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+method, `@Sse()` `GET`. Of a method under two route decorators only the topmost serves, as
+NestJS keeps what the decorator it applies last writes. A path held in a variable, or one with an
+optional or a pattern-checked parameter, declares no route. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Install
 

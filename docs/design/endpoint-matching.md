@@ -16,7 +16,7 @@ as it holds across languages ([`multi-language-id.md`](./multi-language-id.md) �
 
 - [ir-schema.md](./ir-schema.md) §5.12 (`routes`), §9.5 (`request`), §11 (`via: "http"`), §14 #26
 - [lang-plugin.md](./lang-plugin.md) §5.2.8 — `SymbolClassification.routes`
-- [effect-plugin.md](./effect-plugin.md) §3.4 — `EffectClassification.request`
+- [effect-plugin.md](./effect-plugin.md) §4.4 — `EffectClassification.request`
 - [config.md](./config.md) §10.4 — `matchEndpoints`
 - [slice-view.md](./slice-view.md) §5.5 — the edges join Slices
 - [multi-language-id.md](./multi-language-id.md) §4–§6, §8 — the cross-language rules this serves
@@ -33,10 +33,13 @@ Two protocols are matched. Each names the method and path of an endpoint its own
 Methods compare by code unit. Express and NestJS answer `PATCH`, and `fetch` sends `patch` as
 written where it upper-cases `post`, so a `fetch` with `method: "patch"` matches no `PATCH` route,
 as it reaches none at run time. A declaration whose method or path is outside its protocol's
-grammar is left out.
+grammar is refused (§2.3).
 
 A gRPC service or any other RPC protocol is a third row added the same way: the protocols share
-the composition of §4 and the edge of §6, and differ only in how a path is matched (§5).
+the composition of §4 and the edge of §6, and differ only in how a path is matched (§5). The IR
+leaves `protocol` open to any lower-case name ([ir-schema.md](./ir-schema.md) §5.12), so a Document
+that a later release writes with a third protocol still reads as v1, and a reader passes over a
+protocol it does not know.
 
 ## 2. Routes: what a Symbol serves
 
@@ -44,26 +47,35 @@ A framework plugin's `classifySymbol` answers `routes`, a list of route declarat
 ([lang-plugin.md](./lang-plugin.md) §5.2.8):
 
 ```ts
-interface RouteDeclaration {
-  protocol: "http" | "trpc"
-  method: string
-  path: string
-  /** The name, in this file, of the router or app the route is registered on. */
-  on?: string
-  /** Declares a mount: what the name serves is served under `path`. */
-  mount?: string
-}
+type RouteDeclaration =
+  | { kind: "endpoint"; protocol: "http"; method: string; path: string; on?: string }
+  | { kind: "endpoint"; protocol: "trpc"; method: "query" | "mutation" | "subscription" | "*"
+      path: string; on?: string }
+  | { kind: "mount"; protocol: "http" | "trpc"; path: string; on?: string; name: string }
+  | { kind: "scope"; protocol: "http" | "trpc"; on?: string; root?: boolean }
 ```
 
-A declaration without `mount` is an **endpoint** the Symbol serves at `path`, relative to the
-Symbol's **scope**. The scope is the Symbol itself, or, with `on`, the Symbol its file declares at
-module level under that name (`router` in `router.get("/x", h)`); where the file declares none, the
-scope is the Symbol itself.
+A **scope** says the Symbol, or the one `on` names, is a router or an app: what routes are
+registered on and what mounts reach. With `root`, it is served from the root wherever no mount
+reaches it, as an application is (an `express()` app, a Next.js route handler, the tRPC router a
+server is built from).
 
-A declaration with `mount` is a **mount**: whatever the named Symbol's scope serves is served under
-`path`, inside the scope of the declaring Symbol. The name is one the plugin also reports as a
-`FrameworkCall` ([lang-plugin.md](./lang-plugin.md) §5.2.6), and the mount reaches the Symbol that
-call resolved to; a mount whose call stays unresolved reaches nothing. Its `method` is `*`.
+An **endpoint** is one the Symbol serves at `path`, relative to a scope: the Symbol's own, or, with
+`on`, the Symbol the name binds where the declaring Symbol is written (`router` in
+`router.get("/x", h)`). The core resolves the name as call resolution resolves the head of a call
+there ([call-resolution.md](./call-resolution.md)), so one the file imports reaches the Symbol its
+module exports, and only a kept Symbol is reached. An endpoint `on` a name is placed only where the
+name binds a Symbol some plugin declares a scope of the endpoint's protocol: a client call
+`axios.get("/api/items", cfg)` that a registration's shape matches in a file importing Express is
+`on` `axios`, which no plugin declares a router, and serves nothing. One whose name binds nothing
+is left out too.
+
+A **mount** says that whatever the Symbol `name` binds serves is served under `path`, inside the
+mounting scope (the Symbol's own or `on`'s, as for an endpoint). `name` resolves as `on` does, a
+member path such as `routers.users` included; a mount whose name binds no kept Symbol reaches
+nothing.
+
+A dropped Symbol declares nothing: none of its endpoints, mounts or scopes is composed.
 
 ### 2.1 The HTTP route path
 
@@ -72,12 +84,16 @@ A path the plugin declares is in the framework's own syntax translated to one fo
 - it begins with `/`, or with `*/`;
 - each segment between slashes is a literal, `{name}` — a parameter matching one segment — or,
   last, `{name...}`, matching zero or more; `name` may be empty;
+- a literal holds no `{`, `}`, `*`, `?` or `#`, and is neither `.` nor `..`, which a URL resolves
+  before any router reads it;
 - a leading `*` is a prefix the declaring file cannot see, matching zero or more segments: NestJS's
   `setGlobalPrefix` and URI versioning are written in `main.ts`, not beside the controller.
 
 `:id` (Express, NestJS) becomes `{id}`, `[id]` (Next.js) `{id}`, `[...slug]` and `[[...slug]]`
-`{slug...}`, and Express's `*` `{...}`. A segment the plugin cannot translate — a regular
-expression, an optional group — leaves the route undeclared rather than declared wrong.
+`{slug...}`, and Express's `*` `{...}`. An endpoint whose path the plugin cannot translate — a
+regular expression, an optional group — is left undeclared rather than declared wrong. A mount whose
+path it cannot translate is declared at `*/`, so what it mounts is served under a prefix no file
+says rather than at the root (§4).
 
 A tRPC path is the procedure's keys joined by `.`, or empty for a procedure the Symbol itself is.
 
@@ -93,24 +109,35 @@ prefix applied, to `Symbol.routes` ([ir-schema.md](./ir-schema.md) §5.12):
 ]
 ```
 
-`on` and `mount` are composition and are not written: a Symbol mounted under two prefixes lists
-each path, and a mount serves nothing itself. The list is sorted by `protocol`, `path`, `method`,
-each entry once, and absent when empty (Class B, [ir-schema.md](./ir-schema.md) §1.1). A dropped
-Symbol has none.
+Scopes, mounts and `on` are composition and are not written: a Symbol mounted under two prefixes
+lists each path, and a mount serves nothing itself. The list is sorted by `protocol`, `path`,
+`method`, each entry once, and absent when empty (Class B, [ir-schema.md](./ir-schema.md) §1.1). A
+dropped Symbol has none.
+
+### 2.3 Refused declarations
+
+A route or request declaration outside the grammar — a protocol neither `http` nor `trpc`, a `kind`
+none of the three, an `on` that is no name, a path or a method outside its protocol's grammar, a
+mount naming nothing — is refused: the scan leaves it out, as the matcher would read it wrong. The
+first a plugin makes in a run is a warning naming the plugin, the Symbol or the call, what the
+declaration holds (its JSON, cut at 200 characters) and why it was refused; later ones are debug
+lines, and where a plugin made more than one, the end of the run warns how many. So a plugin
+learns from its first scan which of its declarations the grammar rejects.
 
 ## 3. Requests: what a call asks for
 
 An effect plugin's `classify` answers `request` beside the effect
-([effect-plugin.md](./effect-plugin.md) §3.4):
+([effect-plugin.md](./effect-plugin.md) §4.4):
 
 ```ts
 type RequestDeclaration =
   | { protocol: "http"; method: string; url: string }
-  | { protocol: "trpc"; method: string; path: string }
+  | { protocol: "trpc"; method: "query" | "mutation" | "subscription" | "*"; path: string }
 ```
 
-The `url` and the `path` are as the source spells them, `*` standing for each run of substitutions
-in a template (`spelledArgument`), and the method `*` where the source does not say it.
+The `url` and the `path` are as the source spells them, whole, `*` standing for each run of
+substitutions in a template (`spelledArgument`), and the method `*` where the source does not say
+it. A URL is never cut as evidence is: a cut one would be matched as another request.
 
 ### 3.1 The HTTP request path
 
@@ -121,9 +148,10 @@ The core reads a path from the URL, or none:
 | `/api/invoices?draft=1` | `/api/invoices` — the query and the fragment are cut |
 | `` `/api/invoices/${id}` `` → `/api/invoices/*` | `/api/invoices/*` — `*` in a segment matches within it |
 | `` `${API_URL}/invoices` `` → `*/invoices` | `*/invoices` — a base the source does not spell, matching zero or more segments |
-| `` `http://${host}/invoices` ``, `http://localhost:3000/invoices` | `/invoices` — a host the scan cannot place, or this machine |
-| `https://api.stripe.com/v1/charges` | none: a named host is outside the workspace |
-| `invoices`, `*`, `*api`, a URL with no letter or digit outside `*` and `/` | none |
+| `` `http://${host}:${port}/invoices` ``, `http://localhost:3000/invoices` | `/invoices` — a host the source leaves wholly to a substitution, or this machine |
+| `/api/v1/../invoices` | `/api/invoices` — `.` and `..` resolved as a URL's are |
+| `https://api.stripe.com/v1/charges`, `` `https://${region}.stripe.com/v1/charges` ``, `` `https://api.stripe.com:${port}/v1/charges` `` | none: a host that names a domain, around a substitution or on any port, is outside the workspace |
+| `invoices`, `*`, `*api`, `/{id}`, a URL with no letter or digit outside `*` and `/` | none |
 
 `//host/path` reads as `http://host/path` does. A request with no path is recorded with none
 (§3.2) and is matched to nothing.
@@ -146,40 +174,72 @@ A propagated effect carries none: a request is matched from the Symbol that send
 
 After call resolution, the core builds every scope's prefixes per protocol:
 
-1. Each mount joins its declaring scope to the scope of the Symbol its call resolved to, under its
-   path. Mounts of one protocol compose only with routes of that protocol.
-2. A scope no mount reaches is served at the root: its prefix is empty. A scope one or more mounts
-   reach is served under each of their prefixes, each the mounting scope's prefix joined with the
-   mount's path — and only there, as Express serves a mounted router only where it is mounted.
-3. A mount that would reach a scope through itself is not followed.
-4. Each endpoint is served at each of its scope's prefixes joined with its path. A tRPC endpoint
+1. Each scope declaration marks the Symbol it binds a scope of its protocol, and a root where it
+   says `root`.
+2. Each endpoint is placed in its scope (§2): the Symbol's own, or the declared scope `on` binds.
+3. Each mount joins its mounting scope to the scope `name` binds, under its path. Mounts of one
+   protocol compose only with routes of that protocol.
+4. A scope one or more mounts reach is served under each of their prefixes, each the mounting
+   scope's prefix joined with the mount's path — and only there, as Express serves a mounted
+   router only where it is mounted.
+5. A scope no mount reaches is served at the root where it is a root: its prefix is empty.
+   Otherwise a mount the scan could not read — written inside a function, through `require`, at a
+   path no file spells — may place it anywhere: over HTTP it is served under `*/`, a prefix no file
+   says, and over tRPC, whose paths have no spelling for one, at no path, so its procedures serve
+   nothing.
+6. A mount that would reach a scope through itself is not followed, and a scope reached only
+   through such a ring is placed as one no mount reaches.
+7. Each endpoint is served at each of its scope's prefixes joined with its path. A tRPC endpoint
    whose path is then empty — a procedure no router mounts — is served at no path a client can
    name, and is not written.
 
 Joining HTTP paths puts one `/` between them (`/api` and `/users` are `/api/users`; `/api` and `/`
-are `/api`); joining tRPC paths puts one `.` (`post` and `byId` are `post.byId`; an empty side adds
-nothing).
+are `/api`). A path a `*/` leads already says its prefix is unknown, and is served as written under
+any prefix (`/api` and `*/billing` are `*/billing`). Past a prefix whose last segment is
+`{name...}`, which takes any number of segments, where the inner path begins is unknown, so it is
+served under `*/` (`/files/{rest...}` and `/x` are `*/x`). Joining tRPC paths puts one `.` (`post`
+and `byId` are `post.byId`; an empty side adds nothing).
 
 ## 5. Matching
 
 A request matches an endpoint of its protocol whose method it shares, `*` sharing any.
 
-**HTTP.** Both paths are split on `/`, empty segments dropped. A request segment `*` matches any one
-segment, and `*` inside a segment matches any run of characters of an endpoint's literal; a leading
-`*` and a `{name...}` match zero or more segments; a `{name}` matches any one. Literals compare by
-code unit, case and percent-encoding as written. Of the endpoints a request matches, it is joined to
-those whose literal segments match the most of its literal segments — the most specific, as a
-router prefers a written route to a catch-all. Ties join each. Where either path is led by a `*`, a
-match lines up at least one literal of each: a route with none behind its prefix, as
-`@Controller() @Get()` declares at `*/`, would otherwise serve every request of its method.
+**HTTP.** Both paths are split on `/`, empty segments dropped, and lined up segment by segment. A
+request segment `*` matches any one segment, and `*` inside a segment matches any run of characters
+of an endpoint's literal; a `{name}` matches any one segment and a last `{name...}` zero or more.
+Literals compare by code unit, case and percent-encoding as written. A `*/` leading either path
+matches zero or more segments of the other: every way of lining the two up is tried, and the
+closest kept. Where a `*/` leads either, a match lines up at least one segment holding written
+text on both sides: a route with none behind its prefix, as `@Controller() @Get()` declares at
+`*/`, would otherwise serve every request of its method, and a router placed under `*/` (§4) that
+registers only `/{id}` serves no request.
+
+Of the endpoints a request matches, it is joined to those that match it most closely, compared by
+three counts in turn, the first that differs deciding:
+
+1. **exact** — the request's literal segments a literal of the endpoint equals;
+2. **partial** — the request's segments holding written text around a `*` (`items*`) that a
+   literal of the endpoint matches;
+3. **parameters** — the request's segments a `{name}` of the endpoint takes; a `{name...}` takes
+   none.
+
+So a written route is preferred to a parameter and a parameter to a catch-all, as a router prefers
+them, and a substitution most likely fills a parameter: `` `/api/users/${id}` `` joins
+`/api/users/{id}` rather than `/api/users/me`, `/api/users/search` or `/api/users/{rest...}`, and
+`/api/users/42` joins `{id}` rather than `{rest...}`. Ties join each.
 
 **tRPC.** The paths are equal.
 
 ## 6. The edge
 
 For each request a kept Symbol sends, from its locally detected effects, the scan lists the other
-kept Symbols serving an endpoint it matches as the request's `servedBy`, ascending, and absent where
-there are none. For each Symbol a request is served by, it writes one Dependency:
+kept Symbols serving an endpoint it matches most closely (§5) as the request's `servedBy`,
+ascending, and absent where there are none. The closest endpoints are chosen first and the sender
+then left out: a request to a route the sender serves itself is to the sender, and joins no other
+Symbol's looser route, such as a single-page app's `app.get("*", sendIndex)`. A route a Symbol in a
+test file serves ([ir-schema.md](./ir-schema.md) §5.7) is matched only by a request a test file
+sends, so a test's stub server is not read as what serves the application's client. For each
+Symbol a request is served by, the scan writes one Dependency:
 
 ```jsonc
 { "from": "ts:apps/web/src/invoice-form.ts#submit",
@@ -190,17 +250,19 @@ there are none. For each Symbol a request is served by, it writes one Dependency
 `via` is `http` for both protocols ([multi-language-id.md](./multi-language-id.md) §4.2), and
 `effect` is the request's effect id; where one Symbol's requests reach another under several, the
 least by code unit. The pair is one edge however many requests make it ([ir-schema.md](./ir-schema.md)
-§14 #13). A Symbol's request to a route it serves itself draws none. `servedBy` and the edges say
-the same thing two ways, as `Call.resolved` and `via: "call"` do: the edges are what every reader of
-`dependencies[]` sees, `servedBy` which request each came from ([ir-schema.md](./ir-schema.md) §14
-#26).
+§14 #13). `servedBy` and the edges say the same thing two ways, as `Call.resolved` and `via: "call"`
+do: the edges are what every reader of `dependencies[]` sees, `servedBy` which request each came
+from. The integrity check matches each request again against the routes the Document records and
+holds `servedBy` to that answer ([ir-schema.md](./ir-schema.md) §14 #26).
 
 The edge is a dependency, not a call: effects do not propagate along it
 ([multi-language-id.md](./multi-language-id.md) §6), `aburi explain` does not list it under Calls,
 and `Symbol.calls[]` is unchanged. `aburi diff` compares it as it compares any dependency
 ([diff-algorithm.md](./diff-algorithm.md) §6.2), so a route renamed under its caller is a
-dependency removed, and the Slice View clusters its ends and draws the request under its sender
-([slice-view.md](./slice-view.md) §5.5, §12.2).
+dependency removed. Where both ends changed, the Slice View clusters them through a request either
+revision matched and draws the request under its sender ([slice-view.md](./slice-view.md) §5.5,
+§12.2). An unchanged caller is no Slice member, so a route renamed away from it is read in the
+dependencies alone.
 
 ## 7. Configuration
 
@@ -212,21 +274,35 @@ say what each Symbol serves and sends whatever is matched.
 
 | Plugin | Declares |
 | --- | --- |
-| `@aburi/framework-nestjs` | For a route method, each path of its controller joined with each of its own, behind `*`: `@Controller("billing")` and `@Get(":id")` serve `GET */billing/{id}`; `@All` serves `*` |
-| `@aburi/framework-express` | For a registration, each route its chain registers on the receiver it starts from (`on`), and for `use(path, router)` a mount of the name; `all` serves `*` |
-| `@aburi/framework-next` | For a route handler, each verb it exports at the path its `app/` directories spell: route groups `(name)` and slots `@name` leave none, `%5F` is `_` |
-| `@aburi/framework-trpc` | For a router, each procedure written in it at its path, and a mount of each name a key or `mergeRouters` hands it; for a procedure, its own at the empty path |
-| `@aburi/effects-fetch`, `@aburi/effects-axios` | For a request, its method and URL |
+| `@aburi/framework-nestjs` | For a route method, the route of its topmost route decorator, each path of its controller joined with each of its own, behind `*`: `@Controller("billing")` and `@Get(":id")` serve `GET */billing/{id}`; `@All` serves `*`. NestJS keeps the metadata of the decorator applied last, the topmost, so a method under `@Get("a")` and `@Post("b")` serves only `GET */…/a`, and nothing where the topmost's path cannot be read |
+| `@aburi/framework-express` | A root scope for the app `express()` makes, through the default or namespace import of `express`, and a scope for a `Router()`. For a registration, each route its chain registers on the receiver it starts from (`on`); for a `use`, a mount of each name or member path it hands Express, at each path it writes: `/` where it hands only handlers, `*/` where the path is one the module does not spell; `all` serves `*` |
+| `@aburi/framework-next` | For a route handler, a root scope and each verb it exports at the path its `app/` directories spell: route groups `(name)` and slots `@name` leave none, `%5F` is `_` |
+| `@aburi/framework-trpc` | For a router, a scope, a root one where its own file writes its type for clients (`typeof appRouter`), makes callers of it, or hands it to an adapter as `router`; each procedure written in it at its path, and a mount of each name a key or `mergeRouters` hands it. For a procedure, its own at the empty path |
+| `@aburi/effects-fetch`, `@aburi/effects-axios` | For a request, its method and whole URL; axios's joined to a `baseURL` the call's own config writes |
 | `@aburi/effects-trpc` | For a client call, the procedure family and path |
+
+The other framework plugins declare no routes yet.
 
 ## 9. What it does not match
 
 - A prefix decided outside the files the plugins read: Next.js's `basePath`, a proxy's rewrite, an
-  axios instance's `baseURL`. A request through one reads its base as unknown only when the source
-  spells it as a substitution.
-- A router mounted through what is no name: `app.use("/api", require("./api"))`.
-- A URL longer than the 120 code points a plugin's spelling is cut at: it is matched as cut, so the
-  segments past the cut match nothing.
+  axios instance's `baseURL` or one in a config the call hands as a name. A request through one
+  reads its base as unknown only when the source spells it as a substitution.
+- Where a router is mounted, when the scan cannot read the mount: inside a function, through
+  `require`, through a member of an object the module builds, or at a path held in an import, a
+  template with substitutions, a concatenation, an optional group or a regular expression. Its
+  routes are served under `*/`, so a request reaches them only through the segments they write.
+- An Express app made by a function of the workspace (`const app = createApp()`): it is no scope a
+  plugin declares, so the routes registered on it are left out.
+- A tRPC router no root reaches through mounts the scan reads: one whose root names it only in
+  another file (an `AppRouter` type or an adapter written apart from the router), and one mounted
+  through `lazy()`, a spread, a computed key, or built inside a function. Its procedures serve no
+  path.
+- A scope reached only through a ring of mounts, or mounted past a catch-all: it is served as one
+  no mount reaches, or under `*/`, and its routes no longer say where the ring or the catch-all
+  sits.
+- A substitution that ends a segment and may be a query (`` `/api/items${qs}` ``): it is read as
+  part of the segment, so `/api/items` and `/api/items-export` match it equally, and it joins both.
 - A tRPC client reached through a receiver of more than one name (`api.trpc.post.byId.useQuery()`):
   the plugin reads the extra name as a key, so the path matches no procedure.
 - Events, shared tables and scripts ([multi-language-id.md](./multi-language-id.md) §4.1): their
@@ -238,20 +314,26 @@ say what each Symbol serves and sends whatever is matched.
 | --- | --- | --- |
 | EM1 | `fetch("/api/invoices", { method: "POST" })` in one Component, a Next.js `app/api/invoices/route.ts` exporting `POST` in another | `{ from: <caller>, to: <POST>, via: "http", direction: "outbound", effect: "network.http" }`; the handler's `routes` is `[{ protocol: "http", method: "POST", path: "/api/invoices" }]`, and the request's `servedBy` is `[<POST>]` |
 | EM2 | `` fetch(`${API}/billing/invoices/${id}`) `` and a NestJS `@Controller("billing")` method `@Get(":id")` | The request path is `*/billing/invoices/*`, the route `GET */billing/{id}`; no edge. With `@Controller("billing/invoices")`, an edge |
-| EM3 | `axios.get("https://api.stripe.com/v1/charges")` beside an Express `app.get("/v1/charges", h)` | No `request` on the effect, no edge |
-| EM4 | `app.use("/api", users)` where `users` is the router `routes/users.ts` exports, which registers `router.get("/:id", h)`; a request to `/api/42` | The registration's `routes` is `GET /api/{id}`, and the request has an edge to it; `/42` has none |
+| EM3 | `axios.get("https://api.stripe.com/v1/charges")`, `` fetch(`https://${region}.stripe.com/v1/charges`) `` and `axios.get("/v1/charges", { baseURL: "https://api.stripe.com" })` beside an Express `app.get("/v1/charges", h)` | No `request` on the effects, no edge |
+| EM4 | `app.use("/api", users)` on the app `express()` makes, where `users` is the router `routes/users.ts` exports, which registers `router.get("/:id", h)`; a request to `/api/42` | The registration's `routes` is `GET /api/{id}`, and the request has an edge to it; `/42` has none |
 | EM5 | The same router also mounted at `/v2` | Its registration lists `GET /api/{id}` and `GET /v2/{id}` |
 | EM6 | A request to `/api/invoices`, with `GET /api/invoices` and `GET /api/{name...}` served | An edge to the first only; with only the second, an edge to it |
 | EM7 | `app.all("/health", h)` and `fetch("/health", { method: "DELETE" })` | An edge |
-| EM8 | `appRouter = createTRPCRouter({ post: postRouter })`, `postRouter = createTRPCRouter({ byId: publicProcedure.query(fn) })`, and `api.post.byId.useQuery()` | The edge runs to `postRouter`, whose `routes` is `[{ protocol: "trpc", method: "query", path: "post.byId" }]`, with `effect: "network.rpc"`; `api.post.byId.useMutation()` matches none |
+| EM8 | `appRouter = createTRPCRouter({ post: postRouter })` beside `export type AppRouter = typeof appRouter`, `postRouter = createTRPCRouter({ byId: publicProcedure.query(fn) })`, and `api.post.byId.useQuery()` | The edge runs to `postRouter`, whose `routes` is `[{ protocol: "trpc", method: "query", path: "post.byId" }]`, with `effect: "network.rpc"`; `api.post.byId.useMutation()` matches none. Without the type, nor a caller or an adapter of `appRouter`, no `routes` and no edge |
 | EM9 | A router `{ byId }` mounting the procedure const `byId` | `byId` serves `byId` and the edge runs to it |
-| EM10 | Two routers mounting each other | Neither is followed through the other; the scan completes |
+| EM10 | Two routers mounting each other; the same with a root mounting one of them | Over tRPC neither serves a path, and over HTTP each serves its routes under `*/`; then each is served through the root's mount alone. The scan completes |
 | EM11 | `matchEndpoints: false` | No `via: "http"` dependency and no `servedBy`; `routes` and the rest of `request` as with it on |
-| EM12 | A handler that fetches its own route | No edge |
+| EM12 | A handler serving `GET /api/items` that fetches `/api/items`, beside `app.get("*", spa)` | No edge |
 | EM13 | A Symbol sending two requests to one handler, `network.http` and `x-acme:call` | One edge, `effect: "network.http"` |
-| EM14 | A request matched to a dropped Symbol's route | No edge, and no `routes` on the dropped Symbol |
-| EM15 | An IR whose `via: "http"` edge no request's `servedBy` names, or a `servedBy` naming a Symbol with no `routes` and no edge | `checkIRIntegrity` reports #26 |
+| EM14 | A request matched to a dropped Symbol's route; a dropped Symbol's mount of a router | No edge, and no `routes` on the dropped Symbol; the router is served as one no mount reaches |
+| EM15 | An IR whose `via: "http"` edge no request's `servedBy` names; a `servedBy` naming a Symbol with no `routes`, one whose routes the request does not match, one whose routes match it less closely than another's, or one in a test file for a request outside one; a `servedBy` leaving out a Symbol serving the closest route | `checkIRIntegrity` reports #26 for each |
 | EM16 | A NestJS `@Controller()` method `@Get()`, whose route is `GET */`, and `fetch("/api/invoices")` | No edge; with `@Get("invoices")` and `fetch("/api/invoices")`, an edge |
+| EM17 | A router registering `router.get("/:id", h)` and `router.get("/:id/posts", h)`, mounted at `/api/users` inside `function createApp() { … }`, or at a prefix an import holds | Its routes are `GET */{id}` and `GET */{id}/posts`; `fetch("/health")` has no edge, `fetch("/api/users/1/posts")` an edge to the second |
+| EM18 | `import { router } from "./router"; router.get("/list", h)`, where `./router` exports a `Router()` the app mounts at `/api` | The route is `GET /api/list` |
+| EM19 | `` `/api/users/${id}` ``, `/api/users/42` and `/api/users/me`, beside `GET` routes `/api/users/{id}`, `/api/users/{rest...}`, `/api/users/me` and `/api/users/search` | Each request joins one route: `{id}`, `{id}` and `/me` |
+| EM20 | `app.get("/a", h)` in a test file, and `fetch("/a")` from a test file and from the application | The test's request has an edge to the route; the application's has none |
+| EM21 | A framework plugin declaring `{ kind: "endpoint", protocol: "http", method: "GET", path: "/users/{id" }` beside `GET /users` on two Symbols, and routes that are no list on a third; an effect plugin declaring requests whose method is `GET /` | `GET /users` is composed and the rest left out, and no request recorded. One warning for each plugin names it, the first Symbol or call, the declaration and why; the rest are debug lines; the run ends with a warning for each plugin that it made three |
+| EM22 | `@Get("a")` stacked over `@Post("b")` on a NestJS method | `routes` holds `GET */…/a` alone |
 
 ## 11. Design Decisions
 
@@ -260,37 +342,49 @@ say what each Symbol serves and sends whatever is matched.
 A route's method and path are already in the evidence strings of some plugins
 (`effects-plugin:fetch:POST:/api/invoices`), but `derivedBy` is each plugin's rationale in its own
 words, and a matcher parsing it would tie the core to every plugin's spelling. A declared field
-holds one grammar that every plugin writes and the schema checks.
+holds one grammar that every plugin writes, the core holds every declaration to (§2.3), and the
+schema checks in the IR.
 
-### 11.2 Why mounts resolve through a call
+### 11.2 Why names resolve as references
 
-A router mounted from another file is named there, and only call resolution reads which Symbol a
-name in a file is. A mount names a call its plugin already reports, so the matcher reuses that
-answer instead of resolving names a second way; and a framework that runs what it mounts —
-Express calls the router, tRPC the procedures — is described by that call anyway.
+A router mounted from another file, or registered on one another file makes, is named there, and
+only call resolution reads which Symbol a name in a file is. So the core asks the resolver, once
+every Symbol is known, what each name a declaration holds binds where the declaring Symbol is
+written, as it asks for the head of a call. The plugin need not report a call for the name, and a
+name is resolved the same way whichever framework declared it.
 
-### 11.3 Why the most specific match alone
+### 11.3 Why an unread mount is no root
+
+A scope the scan sees no mount of is either an application, served at the root, or a router whose
+mount it could not read. Serving the router at the root wrote routes it does not serve and drew
+edges from requests to the root to it, while the requests that do reach it found nothing. Only the
+framework knows which a scope is, so a plugin says `root`, and every other scope is served under a
+prefix no file says: its routes are matched by what they write, and never by where they sit.
+
+### 11.4 Why the closest match alone
 
 A string-level matcher cannot know which deployment answers a request, so it joins every route it
-could reach — except a less specific one where a more specific one matches. Without that rule a
-single-page app's `app.get("*", sendIndex)` would draw an edge from every request in the front end,
-which no reviewer reads as the request's target.
+could reach — except a looser one where a closer one matches. Without that rule a single-page app's
+`app.get("*", sendIndex)` would draw an edge from every request in the front end, which no reviewer
+reads as the request's target, and `` `/api/users/${id}` `` would reach `/api/users/me` as surely
+as `/api/users/{id}`.
 
-### 11.4 Why a named host matches nothing
+### 11.5 Why a named host matches nothing
 
 A path is all the scan can compare, and `https://api.stripe.com/v1/charges` shares its path with
 whatever route a service in the workspace happens to serve at `/v1/charges`. A request the source
-sends to a named host is to that host; one sent to a host the source leaves to configuration, or to
-this machine, may be to a service in the workspace, and is matched.
+sends to a named host is to that host, whatever a substitution fills in around the name; one sent
+to a host the source leaves wholly to configuration, or to this machine, may be to a service in the
+workspace, and is matched.
 
-### 11.5 Why an unmatched request draws no edge
+### 11.6 Why an unmatched request draws no edge
 
 [multi-language-id.md](./multi-language-id.md) once planned an edge to the bare path for a request
 nothing serves. A Dependency's ends are Symbols or Components, which the integrity check, the diff
 and the projection all read as such; the request is already on the effect, where a consumer that
 wants unmatched requests finds them.
 
-### 11.6 Why the request lists what serves it
+### 11.7 Why the request lists what serves it
 
 The Dependency alone would say that two Symbols are joined, but not by which of the sender's requests,
 and a reader holding only the Symbols — the diff document carries Symbols, not `dependencies[]` —

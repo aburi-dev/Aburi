@@ -150,7 +150,7 @@ The simple add+remove behavior is the correct one: it reflects that the two Symb
 
 ## 8. Slice View composition
 
-[slice-view.md](./slice-view.md) §14.13 defers cross-language slice composition to the present document with a specific commitment: once cross-language edges exist, "Slice View will then automatically produce cross-language clusters via the same WCC rule with no code change." This document honours that commitment.
+[slice-view.md](./slice-view.md) §14.13 leaves cross-language slice composition to the edges the present document defines: a matched request is one more edge the Slice pass reads (§5.5 there), so cross-language clusters come out of the same WCC rule with no rule of their own.
 
 Rule L-8 (unified WCC clustering, no bespoke rule): cross-language edges from §4 participate in Slice View's Weakly-Connected-Components clustering exactly as intra-language edges do. There is no per-language partitioning, no special disjoint-slice mode, and no additional connectivity heuristic. A slice may contain Symbols from more than one language when cross-language edges tie them together; a slice contains one language only when the WCC subgraph happens to be single-language.
 

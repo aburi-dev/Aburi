@@ -146,7 +146,7 @@ The drop is silent in the **data** but not in the **output**. A reviewer who exp
 
 ### 5.5 Requests join Slices
 
-A request a member sends, matched to a route another member serves ([`endpoint-matching.md`](./endpoint-matching.md) §6), joins the two as a call would: the reviewer changing a route reads its caller beside it. A request is an edge in either revision, as a call is (§5.3), so a route renamed out from under its caller still joins them. Requests are the only edges that cross a language ([`call-resolution.md`](./call-resolution.md) §7.3), so a PR touching TypeScript and Python files clusters into one Slice where a request joins them and into disjoint Slices per language where none does ([`multi-language-id.md`](./multi-language-id.md) Rule L-8). See §14.13.
+A request a member sends, matched to a route another member serves ([`endpoint-matching.md`](./endpoint-matching.md) §6), joins the two as a call would: the reviewer changing a route reads its caller beside it. A request is an edge in either revision, as a call is (§5.3), so where both ends changed, a route renamed out from under its caller still joins them. A caller the PR leaves unchanged is no Node (§4.1), so a request joins it to nothing. Requests are the only edges that cross a language ([`call-resolution.md`](./call-resolution.md) §7.3), so a PR touching TypeScript and Python files clusters into one Slice where a request joins them and into disjoint Slices per language where none does ([`multi-language-id.md`](./multi-language-id.md) Rule L-8). See §14.13.
 
 ## 6. Clustering: Weakly-Connected Components
 

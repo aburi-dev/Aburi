@@ -189,9 +189,19 @@ Not classified today (documented for completeness):
 A registration declares the endpoints it serves on the app or router its chain starts from,
 which the scan writes to its `routes` and matches requests to: `router.get("/:id", h)` serves
 `GET /{id}`, `app.all("/health", h)` every method, and `router.route("/").get(a).post(b)` both
-verbs. `app.use("/api", users)` serves what `users` serves under `/api`, where the call to
-`users` resolves to the router: a router mounted twice is served at both prefixes. A path
-written as a regular expression or with an optional parameter declares no route.
+verbs. Only a name the scan knows for an app or a router serves routes: a `const` an `express()`
+call initializes is an app, served from the root, and one `Router()` initializes a router, served
+where it is mounted. So a client call that has a registration's shape (`axios.get("/x", cfg)`)
+serves nothing, and neither does an app a function of the workspace makes.
+
+`app.use("/api", users)` serves what `users` serves under `/api`, the name resolved where the call
+is written, an import included: a router mounted twice is served at both prefixes. A path in a
+`const` the module declares is read as that path, and `app.use(auth, users)` mounts both at the
+root where the module declares `auth` as a function. A router whose mount the scan cannot read —
+inside a function, through `require`, at a path an import holds, a template with substitutions, a
+concatenation or a regular expression — is served under a prefix no file says (`*/{id}`), which a
+request matches only through the segments the route writes. A route path written as a regular
+expression or with an optional parameter declares no route.
 [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Install

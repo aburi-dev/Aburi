@@ -309,6 +309,28 @@ describe("matchEndpoints: matching requests", () => {
     expect(result.servedBy()).toEqual([ends.map(id).sort()])
   })
 
+  it("joins a request to a router no mount places only through the segments its routes write", () => {
+    const router = "ts:api/users.ts#router"
+    const byId = "ts:api/users.ts#byId"
+    const posts = "ts:api/users.ts#posts"
+    const result = run(
+      [
+        client([request("/health"), request("/api/users/1"), request("/api/users/1/posts")]),
+        server(router),
+        server(byId),
+        server(posts),
+      ],
+      {
+        [router]: [scope()],
+        [byId]: [get("/{id}", "router")],
+        [posts]: [get("/{id}/posts", "router")],
+      },
+      { [byId]: { router }, [posts]: { router } },
+    )
+    expect(result.pathsOf(byId)).toEqual(["*/{id}"])
+    expect(result.servedBy()).toEqual([null, null, [posts]])
+  })
+
   it.each([
     ["a method no route serves", request("/api/invoices", "DELETE")],
     ["a method spelt in another case", request("/api/invoices", "get")],

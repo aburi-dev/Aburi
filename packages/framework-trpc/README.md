@@ -188,7 +188,9 @@ procedure it holds by name, or merges through `mergeRouters`, under its key; the
 them from the root router down, writes each procedure's full path to the Symbol that declares
 it, and matches `effects-trpc`'s client calls to it. `router({ post: postRouter })` with
 `postRouter = router({ byId: publicProcedure.query(fn) })` serves `query post.byId` from
-`postRouter`. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+`postRouter`. The root is the router its own file writes the client's type of
+(`export type AppRouter = typeof appRouter`), makes callers of, or hands an adapter as `router`;
+a router no root reaches serves no procedure, since the path a client names it by is unknown. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Install
 
