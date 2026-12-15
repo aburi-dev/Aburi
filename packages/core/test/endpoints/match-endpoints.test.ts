@@ -1,5 +1,12 @@
-import { call, effect, makeSymbol, symbolId } from "@aburi/test-support"
-import type { EffectId, EndpointRequest, Symbol as IRSymbol, RouteDeclaration } from "@aburi/types"
+import { effect, makeSymbol, symbolId } from "@aburi/test-support"
+import type {
+  DeclaredProtocol,
+  EffectId,
+  EndpointRequest,
+  Symbol as IRSymbol,
+  RouteDeclaration,
+  SymbolId,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { matchEndpoints, reconstructRequestEdgesFromIR } from "../../src"
 
@@ -8,14 +15,17 @@ const CLIENT = "ts:web/form.ts#submit"
 function client(
   requests: ReadonlyArray<Omit<EndpointRequest, "servedBy">>,
   id: string = CLIENT,
-  effectIds: readonly EffectId[] = [],
+  extra: { effectIds?: readonly EffectId[]; inTestFile?: boolean } = {},
 ): IRSymbol {
   return makeSymbol({
     id,
     name: id.slice(id.indexOf("#") + 1),
+    ...(extra.inTestFile === true ? { inTestFile: true } : {}),
     effects: requests.map((request, index) =>
       effect({
-        id: effectIds[index] ?? (request.protocol === "http" ? "network.http" : "network.rpc"),
+        id:
+          extra.effectIds?.[index] ??
+          (request.protocol === "http" ? "network.http" : "network.rpc"),
         target: "fetch",
         plugin: "effects-fetch",
         line: index + 1,
@@ -25,120 +35,249 @@ function client(
   })
 }
 
-function server(id: string, calls: Record<string, string> = {}, dropped = false): IRSymbol {
+function server(id: string, extra: { dropped?: boolean; inTestFile?: boolean } = {}): IRSymbol {
   return makeSymbol({
     id,
     name: id.slice(id.indexOf("#") + 1),
-    dropped,
-    calls: Object.entries(calls).map(([target, resolved]) => call({ target, resolved })),
+    dropped: extra.dropped === true,
+    ...(extra.inTestFile === true ? { inTestFile: true } : {}),
   })
 }
 
-function run(symbols: IRSymbol[], declarations: Record<string, RouteDeclaration[]>, match = true) {
+/** By declaring Symbol: what each name its declarations are on, or mount, binds. */
+type References = Record<string, Record<string, string>>
+
+function run(
+  symbols: IRSymbol[],
+  declarations: Record<string, RouteDeclaration[]>,
+  references: References = {},
+  match = true,
+) {
   const sorted = [...symbols].sort((a, b) => (a.id < b.id ? -1 : 1))
   const routeDeclarations = new Map(
     Object.entries(declarations).map(([id, routes]) => [symbolId(id), routes]),
   )
-  const result = matchEndpoints({ symbols: sorted, routeDeclarations, match })
+  const resolved = new Map(
+    Object.entries(references).map(([id, names]) => [
+      symbolId(id),
+      new Map<string, SymbolId>(Object.entries(names).map(([name, to]) => [name, symbolId(to)])),
+    ]),
+  )
+  const result = matchEndpoints({ symbols: sorted, routeDeclarations, references: resolved, match })
   const byId = new Map(result.symbols.map((symbol) => [symbol.id as string, symbol]))
   return {
     ...result,
     routesOf: (id: string) => byId.get(id)?.routes,
+    pathsOf: (id: string) => byId.get(id)?.routes?.map((route) => route.path),
     servedBy: (id: string = CLIENT) =>
       byId.get(id)?.effects.map((each) => each.request?.servedBy ?? null),
   }
 }
 
-const http = (method: string, path: string, extra: Partial<RouteDeclaration> = {}) =>
-  ({ protocol: "http", method, path, ...extra }) as const
+const get = (path: string, on?: string): RouteDeclaration => ({
+  kind: "endpoint",
+  protocol: "http",
+  method: "GET",
+  path,
+  ...(on === undefined ? {} : { on }),
+})
+const mount = (name: string, path: string, on?: string): RouteDeclaration => ({
+  kind: "mount",
+  protocol: "http",
+  path,
+  name,
+  ...(on === undefined ? {} : { on }),
+})
+const scope = (extra: { on?: string; root?: true } = {}): RouteDeclaration => ({
+  kind: "scope",
+  protocol: "http",
+  ...extra,
+})
+const procedure = (path: string): RouteDeclaration => ({
+  kind: "endpoint",
+  protocol: "trpc",
+  method: "query",
+  path,
+})
+const trpcMount = (name: string, path: string): RouteDeclaration => ({
+  kind: "mount",
+  protocol: "trpc",
+  path,
+  name,
+})
+const trpcScope = (root?: true): RouteDeclaration => ({
+  kind: "scope",
+  protocol: "trpc",
+  ...(root === undefined ? {} : { root }),
+})
 
-describe("matchEndpoints — composing routes", () => {
-  const app = "ts:api/app.ts#<module>"
-  const users = "ts:api/users.ts#router"
-  const handler = "ts:api/users.ts#getUser"
+describe("matchEndpoints: composing routes", () => {
+  const APP = "ts:api/app.ts#app"
+  const APP_MODULE = "ts:api/app.ts#<module>"
+  const USERS = "ts:api/users.ts#router"
+  const USERS_MODULE = "ts:api/users.ts#<module>"
+  const lineup = [server(APP), server(APP_MODULE), server(USERS), server(USERS_MODULE)]
+  const appRoot = { [APP]: [scope({ root: true })] }
+  const usersRouter = { [USERS]: [scope()], [USERS_MODULE]: [get("/{id}", "router")] }
+  const bound = { [APP_MODULE]: { app: APP, users: USERS }, [USERS_MODULE]: { router: USERS } }
 
-  it("serves a router's routes under each path it is mounted at, on the Symbol that registers them", () => {
-    const result = run([server(app, { users }), server(users), server(handler)], {
-      [app]: [http("*", "/api", { mount: "users" }), http("*", "/v2", { mount: "users" })],
-      [handler]: [http("GET", "/{id}", { on: "router" })],
-    })
-    expect(result.routesOf(handler)).toEqual([
-      { protocol: "http", method: "GET", path: "/api/{id}" },
-      { protocol: "http", method: "GET", path: "/v2/{id}" },
-    ])
-    expect(result.routesOf(app)).toBeUndefined()
-    expect(result.routesOf(users)).toBeUndefined()
+  it("serves a router's routes under each path the app mounts it at, on the Symbol registering them", () => {
+    const result = run(
+      lineup,
+      {
+        ...appRoot,
+        ...usersRouter,
+        [APP_MODULE]: [mount("users", "/api", "app"), mount("users", "/v2", "app")],
+      },
+      bound,
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(["/api/{id}", "/v2/{id}"])
+    expect([result.routesOf(APP_MODULE), result.routesOf(USERS)]).toEqual([undefined, undefined])
   })
 
-  it("serves a route at its own path when the name it is registered on is no Symbol", () => {
-    const result = run([server(handler)], {
-      [handler]: [http("GET", "/{id}", { on: "missing" })],
-    })
-    expect(result.routesOf(handler)).toEqual([{ protocol: "http", method: "GET", path: "/{id}" }])
+  it("joins the prefixes of routers mounted within routers", () => {
+    const API = "ts:api/api.ts#api"
+    const API_MODULE = "ts:api/api.ts#<module>"
+    const result = run(
+      [...lineup, server(API), server(API_MODULE)],
+      {
+        ...appRoot,
+        ...usersRouter,
+        [API]: [scope()],
+        [APP_MODULE]: [mount("api", "/api", "app")],
+        [API_MODULE]: [mount("users", "/users", "api")],
+      },
+      { ...bound, [APP_MODULE]: { app: APP, api: API }, [API_MODULE]: { api: API, users: USERS } },
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(["/api/users/{id}"])
   })
 
-  it("mounts nothing through a call that resolved to no Symbol", () => {
-    const result = run([server(app), server(handler)], {
-      [app]: [http("*", "/api", { mount: "users" })],
-      [handler]: [http("GET", "/{id}")],
-    })
-    expect(result.routesOf(handler)).toEqual([{ protocol: "http", method: "GET", path: "/{id}" }])
+  it.each<[string, RouteDeclaration[], References]>([
+    ["no mount reaches", [], {}],
+    ["a mount reaches through a name that binds nothing", [mount("users", "/api", "app")], {}],
+  ])("serves a router under a prefix no file says where %s", (_, declared, references) => {
+    const result = run(
+      lineup,
+      { ...appRoot, ...usersRouter, [APP_MODULE]: declared },
+      { [APP_MODULE]: { app: APP, ...references }, [USERS_MODULE]: { router: USERS } },
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(["*/{id}"])
+  })
+
+  it("serves a router mounted at a prefix the file does not say there, and at each other mount", () => {
+    const result = run(
+      lineup,
+      {
+        ...appRoot,
+        ...usersRouter,
+        [APP_MODULE]: [mount("users", "*/", "app"), mount("users", "/v2", "app")],
+      },
+      bound,
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(["*/{id}", "/v2/{id}"])
+  })
+
+  it("serves an app's own routes at the root", () => {
+    const result = run(lineup, { ...appRoot, [APP_MODULE]: [get("/health", "app")] }, bound)
+    expect(result.pathsOf(APP_MODULE)).toEqual(["/health"])
+  })
+
+  it.each([
+    ["binds no Symbol", { [USERS_MODULE]: {} }],
+    ["binds a Symbol no plugin declares a router or an app", { [USERS_MODULE]: { router: USERS } }],
+  ])("serves no route registered on a name that %s", (_, references) => {
+    const result = run(lineup, { [USERS_MODULE]: [get("/{id}", "router")] }, references)
+    expect(result.routesOf(USERS_MODULE)).toBeUndefined()
+  })
+
+  it("serves a route a Symbol declares on no name in its own scope", () => {
+    const handler = "ts:api/handler.ts#GET"
+    const result = run([server(handler)], { [handler]: [scope({ root: true }), get("/x")] })
+    expect(result.pathsOf(handler)).toEqual(["/x"])
+  })
+
+  it("serves what a router mounts past a catch-all under a prefix no file says", () => {
+    const result = run(
+      lineup,
+      { ...appRoot, ...usersRouter, [APP_MODULE]: [mount("users", "/files/{rest...}", "app")] },
+      bound,
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(["*/{id}"])
   })
 
   it("follows no mount of two routers mounting each other through the other", () => {
     const root = "ts:api/root.ts#appRouter"
     const a = "ts:api/a.ts#a"
     const b = "ts:api/b.ts#b"
-    const trpc = (path: string, extra: Partial<RouteDeclaration> = {}) =>
-      ({ protocol: "trpc", method: "query", path, ...extra }) as const
-    const declarations = {
-      [a]: [trpc("b", { method: "*", mount: "b" }), trpc("x")],
-      [b]: [trpc("a", { method: "*", mount: "a" }), trpc("y")],
+    const ringed = {
+      [a]: [trpcScope(), trpcMount("b", "b"), procedure("x")],
+      [b]: [trpcScope(), trpcMount("a", "a"), procedure("y")],
     }
-    const ring = run([server(a, { b }), server(b, { a })], declarations)
+    const names = { [a]: { b }, [b]: { a } }
+    const ring = run([server(a), server(b)], ringed, names)
     expect([ring.routesOf(a), ring.routesOf(b)]).toEqual([undefined, undefined])
 
-    const entered = run([server(root, { a }), server(a, { b }), server(b, { a })], {
-      ...declarations,
-      [root]: [trpc("r", { method: "*", mount: "a" })],
-    })
+    const entered = run(
+      [server(root), server(a), server(b)],
+      { ...ringed, [root]: [trpcScope(true), trpcMount("a", "r")] },
+      { ...names, [root]: { a } },
+    )
     expect([entered.routesOf(a), entered.routesOf(b)]).toEqual([
       [{ protocol: "trpc", method: "query", path: "r.x" }],
       [{ protocol: "trpc", method: "query", path: "r.b.y" }],
     ])
   })
 
-  it("writes no routes on a dropped Symbol", () => {
-    const result = run([server(handler, {}, true)], { [handler]: [http("GET", "/x")] })
-    expect(result.routesOf(handler)).toBeUndefined()
+  it("serves an HTTP ring no mount enters under a prefix no file says", () => {
+    const a = "ts:api/a.ts#a"
+    const b = "ts:api/b.ts#b"
+    const result = run(
+      [server(a), server(b)],
+      { [a]: [scope(), mount("b", "/b"), get("/x")], [b]: [scope(), mount("a", "/a"), get("/y")] },
+      { [a]: { b }, [b]: { a } },
+    )
+    expect([result.pathsOf(a), result.pathsOf(b)]).toEqual([["*/x"], ["*/y"]])
+  })
+
+  it("composes nothing a dropped Symbol declares", () => {
+    const result = run(
+      [server(APP), server(APP_MODULE, { dropped: true }), server(USERS), server(USERS_MODULE)],
+      { ...appRoot, ...usersRouter, [APP_MODULE]: [mount("users", "/api", "app")] },
+      bound,
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(["*/{id}"])
+    expect(result.routesOf(APP_MODULE)).toBeUndefined()
   })
 
   it("leaves a tRPC procedure no router serves without a route", () => {
-    const procedure = "ts:api/procedures.ts#byId"
-    const result = run([server(procedure)], {
-      [procedure]: [{ protocol: "trpc", method: "query", path: "" }],
+    const byId = "ts:api/procedures.ts#byId"
+    const router = "ts:api/router.ts#postRouter"
+    const result = run([server(byId), server(router)], {
+      [byId]: [{ kind: "endpoint", protocol: "trpc", method: "query", path: "" }],
+      [router]: [trpcScope(), procedure("list")],
     })
-    expect(result.routesOf(procedure)).toBeUndefined()
+    expect([result.routesOf(byId), result.routesOf(router)]).toEqual([undefined, undefined])
   })
 })
 
-describe("matchEndpoints — matching requests", () => {
+describe("matchEndpoints: matching requests", () => {
   const exact = "ts:api/invoices.ts#list"
   const catchAll = "ts:api/fallback.ts#any"
   const other = "py:api/invoices.py#list"
+  const http = (method: string, path: string): RouteDeclaration[] => [
+    scope({ root: true }),
+    { kind: "endpoint", protocol: "http", method, path },
+  ]
+  const request = (path: string, method = "GET", protocol: DeclaredProtocol = "http") =>
+    ({ protocol, method, path }) as const
 
   it("joins a request to the most specific routes, ties to each, and draws one edge per server", () => {
     const result = run(
-      [
-        client([{ protocol: "http", method: "GET", path: "/api/invoices" }]),
-        server(exact),
-        server(catchAll),
-        server(other),
-      ],
+      [client([request("/api/invoices")]), server(exact), server(catchAll), server(other)],
       {
-        [exact]: [http("GET", "/api/invoices")],
-        [other]: [http("*", "/api/invoices")],
-        [catchAll]: [http("GET", "/api/{name...}")],
+        [exact]: http("GET", "/api/invoices"),
+        [other]: http("*", "/api/invoices"),
+        [catchAll]: http("GET", "/api/{name...}"),
       },
     )
     expect(result.servedBy()).toEqual([[other, exact]])
@@ -149,13 +288,34 @@ describe("matchEndpoints — matching requests", () => {
   })
 
   it.each([
-    ["a method no route serves", { protocol: "http", method: "DELETE", path: "/api/invoices" }],
-    ["a path no route serves", { protocol: "http", method: "GET", path: "/api/users" }],
-    ["a protocol no route serves", { protocol: "trpc", method: "query", path: "api.invoices" }],
-  ] as const)("leaves a request to %s without servers or edges", (_, request) => {
-    const result = run([client([request]), server(exact)], {
-      [exact]: [http("GET", "/api/invoices")],
+    ["/api/users/42", ["{id}"]],
+    ["/api/users/*", ["{id}"]],
+    ["/api/users/me", ["me"]],
+    ["/api/users/42/posts", ["{rest...}"]],
+    ["/api/items*", ["items", "items-export"]],
+  ])("joins %s to the routes ending %j alone", (path, ends) => {
+    const routes = ["{id}", "{rest...}", "me", "search", "items", "items-export"]
+    const id = (end: string) => `ts:api/routes.ts#r${routes.indexOf(end)}`
+    const declared = Object.fromEntries(
+      routes.map((end) => [
+        id(end),
+        http("GET", end.startsWith("items") ? `/api/${end}` : `/api/users/${end}`),
+      ]),
+    )
+    const result = run([client([request(path)]), ...routes.map((end) => server(id(end)))], {
+      ...declared,
+      [id("items")]: http("GET", "/api/items"),
     })
+    expect(result.servedBy()).toEqual([ends.map(id).sort()])
+  })
+
+  it.each([
+    ["a method no route serves", request("/api/invoices", "DELETE")],
+    ["a method spelt in another case", request("/api/invoices", "get")],
+    ["a path no route serves", request("/api/users")],
+    ["a protocol no route serves", request("api.invoices", "query", "trpc")],
+  ])("leaves a request to %s without servers or edges", (_, sent) => {
+    const result = run([client([sent]), server(exact)], { [exact]: http("GET", "/api/invoices") })
     expect(result.servedBy()).toEqual([null])
     expect(result.dependencies).toEqual([])
   })
@@ -164,39 +324,50 @@ describe("matchEndpoints — matching requests", () => {
     const router = "ts:api/router.ts#postRouter"
     const result = run(
       [
-        client([
-          { protocol: "trpc", method: "query", path: "post.byId" },
-          { protocol: "trpc", method: "mutation", path: "post.byId" },
-        ]),
+        client([request("post.byId", "query", "trpc"), request("post.byId", "mutation", "trpc")]),
         server(router),
       ],
-      { [router]: [{ protocol: "trpc", method: "query", path: "post.byId" }] },
+      { [router]: [trpcScope(true), procedure("post.byId")] },
     )
     expect(result.servedBy()).toEqual([[router], null])
   })
 
-  it("draws no edge from a Symbol to a route it serves itself", () => {
-    const result = run([client([{ protocol: "http", method: "GET", path: "/health" }])], {
-      [CLIENT]: [http("GET", "/health")],
+  it("draws no edge from a Symbol to a route it serves itself, nor to a looser one past it", () => {
+    const result = run([client([request("/health")]), server(catchAll)], {
+      [CLIENT]: http("GET", "/health"),
+      [catchAll]: http("GET", "/{rest...}"),
     })
     expect(result.servedBy()).toEqual([null])
     expect(result.dependencies).toEqual([])
   })
 
+  it("serves a request a test file sends from a test file's route, and no other", () => {
+    const testServer = "ts:api/invoices.test.ts#mock"
+    const declared = { [testServer]: http("GET", "/api/invoices") }
+    const production = run(
+      [client([request("/api/invoices")]), server(testServer, { inTestFile: true })],
+      declared,
+    )
+    expect(production.servedBy()).toEqual([null])
+    const fromTest = run(
+      [
+        client([request("/api/invoices")], CLIENT, { inTestFile: true }),
+        server(testServer, { inTestFile: true }),
+      ],
+      declared,
+    )
+    expect(fromTest.servedBy()).toEqual([[testServer]])
+  })
+
   it("names the least effect among the requests that reach one server", () => {
     const result = run(
       [
-        client(
-          [
-            { protocol: "http", method: "GET", path: "/api/invoices" },
-            { protocol: "http", method: "*", path: "/api/invoices" },
-          ],
-          CLIENT,
-          ["x-acme:call", "network.http"],
-        ),
+        client([request("/api/invoices"), request("/api/invoices", "*")], CLIENT, {
+          effectIds: ["x-acme:call", "network.http"],
+        }),
         server(exact),
       ],
-      { [exact]: [http("GET", "/api/invoices")] },
+      { [exact]: http("GET", "/api/invoices") },
     )
     expect(result.dependencies).toEqual([
       { from: CLIENT, to: exact, via: "http", direction: "outbound", effect: "network.http" },
@@ -209,25 +380,20 @@ describe("matchEndpoints — matching requests", () => {
 
   it("matches nothing with matching off, and still writes the routes", () => {
     const result = run(
-      [client([{ protocol: "http", method: "GET", path: "/api/invoices" }]), server(exact)],
-      { [exact]: [http("GET", "/api/invoices")] },
+      [client([request("/api/invoices")]), server(exact)],
+      { [exact]: http("GET", "/api/invoices") },
+      {},
       false,
     )
     expect(result.servedBy()).toEqual([null])
     expect(result.dependencies).toEqual([])
-    expect(result.routesOf(exact)).toEqual([
-      { protocol: "http", method: "GET", path: "/api/invoices" },
-    ])
+    expect(result.pathsOf(exact)).toEqual(["/api/invoices"])
   })
 
   it("matches nothing to a dropped Symbol's route", () => {
-    const result = run(
-      [
-        client([{ protocol: "http", method: "GET", path: "/api/invoices" }]),
-        server(exact, {}, true),
-      ],
-      { [exact]: [http("GET", "/api/invoices")] },
-    )
+    const result = run([client([request("/api/invoices")]), server(exact, { dropped: true })], {
+      [exact]: http("GET", "/api/invoices"),
+    })
     expect(result.servedBy()).toEqual([null])
   })
 })

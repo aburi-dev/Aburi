@@ -4,7 +4,6 @@ import type {
   Confidence,
   Decorator,
   EffectId,
-  EndpointProtocol,
   ExtKind,
   FieldMember,
   LanguageId,
@@ -464,28 +463,68 @@ export interface EffectClassification {
   request?: RequestDeclaration
 }
 
+/** The protocols a plugin declares routes and requests in, and the core matches. */
+export type DeclaredProtocol = "http" | "trpc"
+
+/** A tRPC procedure's family, or `*` for any. */
+export type TrpcMethod = "query" | "mutation" | "subscription" | "*"
+
 /**
  * A request as the source spells it, `*` where it leaves the method, or each run of substitutions in
- * the URL or path, open: an HTTP method and URL, or a tRPC procedure family and path.
+ * the URL or path, open: an HTTP method and URL, or a tRPC procedure family and path. The URL is
+ * whole, never cut for display: a cut one would be matched as a different request.
  */
 export type RequestDeclaration =
   | { readonly protocol: "http"; readonly method: string; readonly url: string }
-  | { readonly protocol: "trpc"; readonly method: string; readonly path: string }
+  | { readonly protocol: "trpc"; readonly method: TrpcMethod; readonly path: string }
 
 /**
- * An endpoint a Symbol serves, or, with `mount`, what it serves the named Symbol's endpoints under.
- * `path` is in the one syntax every framework's routes are translated to: over HTTP it opens with
- * `/`, or with `*` and then `/` for a prefix the file does not say, and writes a parameter `{name}`
- * and a last one matching any segments `{name...}`; over tRPC it is the keys joined by `.`.
+ * What a Symbol says of the endpoints it serves: an endpoint, a mount of what another Symbol serves
+ * under a path, or a scope routes are registered on. `path` is in the one syntax every framework's
+ * routes are translated to: over HTTP it opens with `/`, or with `*` and then `/` for a prefix the
+ * file does not say, and writes a parameter `{name}` and a last one matching any segments
+ * `{name...}`; over tRPC it is the keys joined by `.`. `on` names, as the file binds it, the router
+ * or app the declaration is made on: one the file declares at module level, or one it imports, which
+ * the plugin then also reports as a call so that call resolution says which Symbol it is.
  */
-export interface RouteDeclaration {
-  readonly protocol: EndpointProtocol
-  readonly method: string
+export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDeclaration
+
+/** An endpoint served at `path` within the scope of the Symbol, or of the one `on` names. */
+export type EndpointDeclaration =
+  | {
+      readonly kind: "endpoint"
+      readonly protocol: "http"
+      readonly method: string
+      readonly path: string
+      readonly on?: string
+    }
+  | {
+      readonly kind: "endpoint"
+      readonly protocol: "trpc"
+      readonly method: TrpcMethod
+      readonly path: string
+      readonly on?: string
+    }
+
+/** What the Symbol a call to `name` reaches serves is served under `path`, within this scope. */
+export interface MountDeclaration {
+  readonly kind: "mount"
+  readonly protocol: DeclaredProtocol
   readonly path: string
-  /** The name, in this file, of the router or app the route is registered on. */
   readonly on?: string
-  /** A name the plugin also reports as a call: what it reaches is served under `path`. */
-  readonly mount?: string
+  /** A name the plugin also reports as a call. */
+  readonly name: string
+}
+
+/**
+ * The Symbol, or the one `on` names, is a router or app routes are registered on; with `root`, it
+ * is served from the root where no mount reaches it, as an application is.
+ */
+export interface ScopeDeclaration {
+  readonly kind: "scope"
+  readonly protocol: DeclaredProtocol
+  readonly on?: string
+  readonly root?: boolean
 }
 
 /**
@@ -517,7 +556,7 @@ export interface SymbolClassification {
   injections?: readonly Injection[]
   /** On a module: each token it registers with the container, and what the container hands for it. */
   providers?: readonly ProviderRegistration[]
-  /** The endpoints a request reaches the Symbol at, and what it mounts under a path. */
+  /** The endpoints a request reaches the Symbol at, what it mounts under a path, and the scopes it declares. */
   routes?: readonly RouteDeclaration[]
 }
 

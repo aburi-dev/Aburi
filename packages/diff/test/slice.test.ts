@@ -1,8 +1,9 @@
 import type { CallEdge, RequestEdge } from "@aburi/core"
-import { delta, fp, makeSymbol, symbolId, zeroFp } from "@aburi/test-support"
+import { delta, effect, fp, makeIR, makeSymbol, symbolId, zeroFp } from "@aburi/test-support"
 import type { SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { computeSlices } from "../src"
+import { diffOf } from "./helpers"
 
 const LOGIC_ONLY = delta({ logicChanged: true })
 
@@ -308,5 +309,48 @@ describe("Slice identity and order", () => {
       ...slicesOf(changes, [], edges),
       { id: `slice:${Z}`, members: [Z] },
     ])
+  })
+})
+
+describe("the requests a diff reads from its two Documents", () => {
+  const client = "ts:web/form.ts#submit"
+  const server = "py:api/invoices.py#create"
+  const sends = (servedBy: string[] | undefined) =>
+    effect({
+      id: "network.http",
+      target: "fetch",
+      plugin: "effects-fetch",
+      line: 4,
+      request: {
+        protocol: "http",
+        method: "POST",
+        path: "/invoices",
+        ...(servedBy === undefined ? {} : { servedBy: servedBy.map(symbolId) }),
+      },
+    })
+  const revision = (seed: string, servedBy: string[] | undefined) =>
+    makeIR({
+      symbols: [
+        makeSymbol({
+          id: client,
+          name: "submit",
+          fingerprint: fp(seed),
+          effects: [sends(servedBy)],
+        }),
+        makeSymbol({ id: server, name: "create", fingerprint: fp(seed) }),
+      ],
+    })
+  const membersOf = (base: string[] | undefined, head: string[] | undefined) =>
+    diffOf(revision("base", base), revision("head", head)).slices.map((slice) => slice.members)
+
+  it.each<[string, string[] | undefined, string[] | undefined]>([
+    ["only the base", [server], undefined],
+    ["only the head", undefined, [server]],
+  ])("joins a sender to its server through a request %s matched", (_, base, head) => {
+    expect(membersOf(base, head)).toEqual([[server, client]])
+  })
+
+  it("keeps a sender apart from a route no request reached", () => {
+    expect(membersOf(undefined, undefined)).toEqual([[server], [client]])
   })
 })

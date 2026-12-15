@@ -18,7 +18,7 @@ import { resolveCallGraph } from "../callgraph"
 import { type SerializeOptions, serializeCanonical } from "../canonical"
 import { groupBy } from "../collections"
 import type { WorkspacePackage } from "../component-manifest"
-import { matchEndpoints } from "../endpoints/endpoints"
+import { matchEndpoints, routeReferences } from "../endpoints/endpoints"
 import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
 import { assertIRIntegrity } from "../integrity"
@@ -197,6 +197,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   const isTestFile = testFilePredicate(input.config)
   const callGraph = resolveCallGraph({
     symbols: enrichedSymbols,
+    references: routeReferences(extracted.routeDeclarations),
     importsByFile: extracted.importsByFile,
     receiverHints: enrichment.receiverHints,
     implementerHints: enrichment.implementerHints,
@@ -245,21 +246,19 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     edges: callGraph.edges,
   })
   const endpoints = matchEndpoints({
-    symbols: propagation.symbols,
+    symbols: markTestFiles(propagation.symbols, isTestFile),
     routeDeclarations: extracted.routeDeclarations,
+    references: callGraph.references,
     match: input.config.matchEndpoints !== false,
   })
   const propagatedSymbols = markGeneratedFiles(
-    markTestFiles(
-      endpoints.symbols.map((s) =>
-        s.dropped
-          ? s
-          : {
-              ...s,
-              fingerprint: { ...s.fingerprint, logic: logicFingerprint(s) },
-            },
-      ),
-      isTestFile,
+    endpoints.symbols.map((s) =>
+      s.dropped
+        ? s
+        : {
+            ...s,
+            fingerprint: { ...s.fingerprint, logic: logicFingerprint(s) },
+          },
     ),
     extracted.fileContents,
   )

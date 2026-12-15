@@ -37,6 +37,7 @@ import {
   type RouteDeclarationsEntry,
   type ValueTypeEntry,
 } from "../call-site"
+import type { RefusedDeclarationNote } from "../endpoints/declarations"
 import { reexportsAny } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
 import { type ClassifyCallsInput, type ClassifyFailure, classifyCalls } from "./classify-calls"
@@ -134,6 +135,8 @@ export interface FilePipelineInput {
   nearestPackage: FilePackage | null
   log: Logger
   treeReleaseFailures: TreeReleaseFailure[]
+  /** Each route or request a plugin declared that the scan leaves out, with the plugin. */
+  refusedDeclarations: RefusedDeclarationNote[]
   vocab: VocabCheck
   origins?: ImportOrigins
 }
@@ -284,7 +287,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const { candidate, confidence, extKindBy, middleware, calls } = merged
       if (merged.injections.length > 0) injections.push([candidate.id, merged.injections])
       if (merged.providers.length > 0) providers.push([candidate.id, merged.providers])
-      if (merged.routes.length > 0) routeDeclarations.push([candidate.id, merged.routes])
+      input.refusedDeclarations.push(...merged.refusedRoutes)
       if (candidate.extKind !== null && extKindBy !== null) {
         vocab.extKind({
           value: candidate.extKind,
@@ -303,6 +306,10 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       )
       if (shape !== null && "code" in shape) return faultedFile(shape)
 
+      // A dropped Symbol's calls are never resolved, so nothing it names could be found.
+      if (dropReason === null && merged.routes.length > 0) {
+        routeDeclarations.push([candidate.id, merged.routes])
+      }
       if (dropReason !== null) {
         symbols.push(
           buildDroppedSymbol(
@@ -356,6 +363,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         dropCFilter,
         timeoutEvents,
         classifyFailures,
+        refusedDeclarations: input.refusedDeclarations,
         vocab,
       }
       if (config.classifyTimeoutMs !== undefined)

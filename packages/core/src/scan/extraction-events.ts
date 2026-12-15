@@ -31,6 +31,12 @@ export type ExtractionEvent =
       readonly once: string
     }
   | {
+      /** A route or request a plugin declared that the scan leaves out. */
+      readonly kind: "declaration-refused"
+      readonly plugin: string
+      readonly message: string
+    }
+  | {
       readonly kind: "tree-release-failure"
       readonly failure: TreeReleaseFailure
       readonly once?: string

@@ -22,7 +22,12 @@ import type {
 } from "@aburi/types"
 import { toNfc } from "../codepoints"
 import { DETECTED_FRAMEWORKS, IMPLIED_FRAMEWORKS } from "../component-manifest"
-import { writtenRouteDeclaration } from "../endpoints/declarations"
+import {
+  describeDeclared,
+  isRefused,
+  type RefusedDeclarationNote,
+  writtenRouteDeclaration,
+} from "../endpoints/declarations"
 import { normalizeFingerprintString } from "../fingerprint/string"
 import { decideSymbolDrop } from "./drop-b"
 
@@ -35,6 +40,8 @@ export interface FrameworkMergeResult {
   injections: Injection[]
   providers: ProviderRegistration[]
   routes: RouteDeclaration[]
+  /** Each route the plugin declared that the scan leaves out, said as a warning would say it. */
+  refusedRoutes: RefusedDeclarationNote[]
 }
 
 /**
@@ -126,7 +133,7 @@ export function mergeFrameworkClassification(
       calls: (result.calls ?? []).flatMap(frameworkCall),
       injections: (result.injections ?? []).flatMap(writtenInjection),
       providers: (result.providers ?? []).flatMap(writtenProvider),
-      routes: writtenRoutes(result.routes),
+      ...writtenRoutes(result.routes, framework.manifest.name, candidate.id),
     }
   }
   return {
@@ -138,16 +145,42 @@ export function mergeFrameworkClassification(
     injections: [],
     providers: [],
     routes: [],
+    refusedRoutes: [],
   }
 }
 
-// A route outside the grammar is left out rather than matched as something it does not say.
-function writtenRoutes(routes: unknown): RouteDeclaration[] {
-  if (!Array.isArray(routes)) return []
-  return routes.flatMap((route) => {
-    const written = writtenRouteDeclaration(route)
-    return written === null ? [] : [written]
-  })
+// A route outside the grammar is left out rather than matched as something it does not say, and
+// said, since nothing else would tell the plugin's author why it serves nothing.
+function writtenRoutes(
+  routes: unknown,
+  plugin: string,
+  symbol: string,
+): Pick<FrameworkMergeResult, "routes" | "refusedRoutes"> {
+  if (routes === undefined) return { routes: [], refusedRoutes: [] }
+  if (!Array.isArray(routes)) {
+    return {
+      routes: [],
+      refusedRoutes: [
+        {
+          plugin,
+          message: `Plugin ${plugin} declared routes on ${symbol} that are no list, so the scan leaves them out: ${describeDeclared(routes)}.`,
+        },
+      ],
+    }
+  }
+  const written: RouteDeclaration[] = []
+  const refusedRoutes: RefusedDeclarationNote[] = []
+  for (const route of routes as readonly unknown[]) {
+    const read = writtenRouteDeclaration(route)
+    if (!isRefused(read)) written.push(read)
+    else {
+      refusedRoutes.push({
+        plugin,
+        message: `Plugin ${plugin} declared a route on ${symbol} that the scan leaves out, since ${read.refused}: ${describeDeclared(route)}.`,
+      })
+    }
+  }
+  return { routes: written, refusedRoutes }
 }
 
 // What a plugin names is read where the language plugin's names are, so it is spelled in NFC as

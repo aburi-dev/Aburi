@@ -3,9 +3,14 @@ import {
   type CalleeName,
   calleeName,
   declaratorValue,
+  decodeStringLiteral,
   lastQnameSegment,
+  rootNode,
   type SyntaxNode,
+  splitAliasedImportName,
+  unwrapValue,
 } from "@aburi/core"
+import type { ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
 
 export const EXPRESS_ROUTER_FACTORIES: ReadonlySet<string> = new Set(["Router"])
@@ -32,13 +37,20 @@ export interface ModuleBindings {
   readonly routers: ReadonlySet<string>
   /** Declared as a function or bound to one: a handler the module wrote, so `.use(path, name)` handed it is middleware. */
   readonly functions: ReadonlySet<string>
+  /** Bound to an app the `express` import makes, as `const app = express()` is. */
+  readonly apps: ReadonlySet<string>
+  /** Bound by `const` to a string: its text where the literal writes it whole, else `null`. */
+  readonly strings: ReadonlyMap<string, string | null>
 }
 
-/** Only the module's own top-level declarations; an imported name is in neither set. */
-export function moduleBindings(node: SyntaxNode): ModuleBindings {
+/** Only the module's own top-level declarations; an imported name is in no set. */
+export function moduleBindings(node: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
   const routers = new Set<string>()
   const functions = new Set<string>()
-  for (const statement of moduleRoot(node).namedChildren) {
+  const apps = new Set<string>()
+  const strings = new Map<string, string | null>()
+  const factories = expressAppFactories(imports)
+  for (const statement of rootNode(node).namedChildren) {
     const declaration =
       statement?.type === "export_statement"
         ? statement.childForFieldName("declaration")
@@ -52,6 +64,7 @@ export function moduleBindings(node: SyntaxNode): ModuleBindings {
     if (declaration.type !== "lexical_declaration" && declaration.type !== "variable_declaration") {
       continue
     }
+    const constant = declaration.childForFieldName("kind")?.text === "const"
     for (const declarator of declaration.namedChildren) {
       if (declarator?.type !== "variable_declarator") continue
       const name = declarator.childForFieldName("name")
@@ -60,16 +73,50 @@ export function moduleBindings(node: SyntaxNode): ModuleBindings {
       if (value === null) continue
       if (isFunctionLike(value)) functions.add(name.text)
       else if (routerFactoryCall(value) !== null) routers.add(name.text)
+      else if (isAppFactoryCall(value, factories)) apps.add(name.text)
+      else if (constant && isStringValue(value)) strings.set(name.text, wholeString(value))
     }
   }
-  return { routers, functions }
+  return { routers, functions, apps, strings }
 }
 
-function moduleRoot(node: SyntaxNode): SyntaxNode {
-  let cursor = node
-  for (;;) {
-    const parent = "parent" in cursor ? asSyntaxNode(cursor.parent) : null
-    if (parent === null) return cursor
-    cursor = parent
+/** The local names an import of `express` binds its default export, the app factory, under. */
+export function expressAppFactories(imports: readonly ImportEdge[]): ReadonlySet<string> {
+  const names = new Set<string>()
+  for (const edge of imports) {
+    if (edge.dynamic || edge.source !== EXPRESS_SPECIFIER) continue
+    if (edge.symbols === "*") {
+      if (edge.namespaceBinding !== undefined) names.add(edge.namespaceBinding)
+      continue
+    }
+    for (const raw of edge.symbols) {
+      const { imported, local } = splitAliasedImportName(raw)
+      if (imported === "default") names.add(local)
+    }
   }
+  return names
+}
+
+const EXPRESS_SPECIFIER = "express"
+
+/** `value` is a call of the app factory an import binds, as `express()` is. */
+export function isAppFactoryCall(value: SyntaxNode, factories: ReadonlySet<string>): boolean {
+  if (value.type !== "call_expression") return false
+  const callee = value.childForFieldName("function")
+  return callee?.type === "identifier" && factories.has(callee.text)
+}
+
+function isStringValue(value: SyntaxNode): boolean {
+  if (value.type === "string" || value.type === "template_string") return true
+  if (value.type !== "binary_expression") return false
+  if (value.childForFieldName("operator")?.type !== "+") return false
+  const left = value.childForFieldName("left")
+  const right = value.childForFieldName("right")
+  return [left, right].some((side) => side !== null && isStringValue(unwrapValue(side)))
+}
+
+function wholeString(value: SyntaxNode): string | null {
+  if (value.type !== "string" && value.type !== "template_string") return null
+  const { value: text, whole } = decodeStringLiteral(value)
+  return whole ? text : null
 }

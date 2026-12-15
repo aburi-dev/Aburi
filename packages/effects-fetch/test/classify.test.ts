@@ -291,12 +291,18 @@ describe("classifyFetchCall — the request's method and URL", () => {
     expect(derivedBy(call, [renamed])).toBe("effects-plugin:fetch:PUT:/feed")
   })
 
-  it("cuts a long URL once a template's pieces are joined", () => {
+  it("cuts a long URL in the evidence once a template's pieces are joined, and hands it whole to the matcher", () => {
     const call = globalCall({
       argumentCount: 1,
       literalArgs: [null],
       templateArgs: [["a".repeat(118), "b".repeat(10)]],
     })
-    expect(derivedBy(call)).toBe(`effects-plugin:fetch:GET:${"a".repeat(118)}*b...`)
+    const classified = classifyFetchCall(call, makeCtx({ imports: [] }))
+    expect(classified?.derivedBy).toBe(`effects-plugin:fetch:GET:${"a".repeat(118)}*b...`)
+    expect(classified?.request).toEqual({
+      protocol: "http",
+      method: "GET",
+      url: `${"a".repeat(118)}*${"b".repeat(10)}`,
+    })
   })
 })

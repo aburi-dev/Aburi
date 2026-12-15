@@ -1,4 +1,10 @@
-import { asSyntaxNode, routePathOfPattern, type SyntaxNode, writtenChildren } from "@aburi/core"
+import {
+  asSyntaxNode,
+  parentNode,
+  routePathOfPattern,
+  type SyntaxNode,
+  writtenChildren,
+} from "@aburi/core"
 import type { Decorator, RouteDeclaration } from "@aburi/types"
 import { type ImportedBindings, resolveDecoratorName } from "./imports"
 import { propertiesOf, readWrittenValue, type WrittenValue } from "./written-value"
@@ -20,7 +26,7 @@ const ROUTE_METHODS: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
- * Each path of the method's class `@Controller` joined with each its route decorators name. A
+ * Each path of the method's class `@Controller` joined with each its route decorator names. A
  * global prefix and URI versioning are set where the app is created, so each is led by a prefix
  * the file does not say.
  */
@@ -28,20 +34,23 @@ export function routesOfMethod(
   method: { readonly decorators: readonly Decorator[]; readonly fullNode: unknown },
   names: ImportedBindings,
 ): RouteDeclaration[] {
-  const verbs = method.decorators.flatMap((decorator) => {
-    const verb = ROUTE_METHODS.get(resolvedName(decorator, names) ?? "")
-    const paths = verb === undefined ? null : pathsOf(decorator.arguments[0])
-    return verb === undefined || paths === null ? [] : [{ verb, paths }]
-  })
-  const prefixes = verbs.length === 0 ? null : controllerPaths(method.fullNode, names)
-  if (prefixes === null) return []
+  // Decorators apply from the bottom up and each route decorator overwrites the method's path and
+  // method, so the topmost is the route NestJS serves.
+  const decorator = method.decorators.find((each) =>
+    ROUTE_METHODS.has(resolvedName(each, names) ?? ""),
+  )
+  const verb =
+    decorator === undefined ? undefined : ROUTE_METHODS.get(resolvedName(decorator, names) ?? "")
+  const paths = decorator === undefined ? null : pathsOf(decorator.arguments[0])
+  const prefixes =
+    verb === undefined || paths === null ? null : controllerPaths(method.fullNode, names)
+  if (verb === undefined || paths === null || prefixes === null) return []
   const routes = new Map<string, RouteDeclaration>()
-  for (const { verb, paths } of verbs) {
-    for (const prefix of prefixes) {
-      for (const path of paths) {
-        const route = routePathOfPattern([prefix, path], { unknownPrefix: true })
-        if (route !== null)
-          routes.set(`${verb} ${route}`, { protocol: "http", method: verb, path: route })
+  for (const prefix of prefixes) {
+    for (const path of paths) {
+      const route = routePathOfPattern([prefix, path], { unknownPrefix: true })
+      if (route !== null) {
+        routes.set(route, { kind: "endpoint", protocol: "http", method: verb, path: route })
       }
     }
   }
@@ -95,19 +104,15 @@ const CLASS_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function enclosingClass(node: SyntaxNode | null): SyntaxNode | null {
-  for (let cursor = node; cursor !== null; cursor = parentOf(cursor)) {
+  for (let cursor = node; cursor !== null; cursor = parentNode(cursor)) {
     if (CLASS_TYPES.has(cursor.type)) return cursor
   }
   return null
 }
 
-function parentOf(node: SyntaxNode): SyntaxNode | null {
-  return "parent" in node ? asSyntaxNode(node.parent) : null
-}
-
 // An exported class carries its decorators on the export statement when they are written ahead of it.
 function classDecorators(owner: SyntaxNode): SyntaxNode[] {
-  const holder = parentOf(owner)
+  const holder = parentNode(owner)
   const outer = holder?.type === "export_statement" ? writtenChildren(holder) : []
   return [...outer, ...writtenChildren(owner)].filter((child) => child.type === "decorator")
 }

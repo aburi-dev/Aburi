@@ -1,4 +1,4 @@
-import { COMPUTED_TARGET_SEGMENT, type EndpointProtocol } from "@aburi/types"
+import { COMPUTED_TARGET_SEGMENT, type DeclaredProtocol } from "@aburi/types"
 
 /** Any method, and over HTTP a prefix a file does not say or a run of substitutions. */
 export const ANY = "*"
@@ -6,7 +6,7 @@ export const ANY = "*"
 const HTTP_METHOD = /^[A-Za-z][A-Za-z0-9-]*$/
 const TRPC_METHODS: ReadonlySet<string> = new Set(["query", "mutation", "subscription"])
 
-export function isEndpointMethod(protocol: EndpointProtocol, method: string): boolean {
+export function isEndpointMethod(protocol: DeclaredProtocol, method: string): boolean {
   if (method === ANY) return true
   return protocol === "http" ? HTTP_METHOD.test(method) : TRPC_METHODS.has(method)
 }
@@ -33,7 +33,14 @@ export function routeSegment(segment: string): RouteSegment | null {
   if (parameter !== null) {
     return parameter[1]?.endsWith(REST_SUFFIX) === true ? { kind: "rest" } : { kind: "parameter" }
   }
-  return /[{}*]/.test(segment) ? null : { kind: "literal", text: segment }
+  return /[{}*?#]/.test(segment) || isDotSegment(segment)
+    ? null
+    : { kind: "literal", text: segment }
+}
+
+// A URL's `.` and `..` are resolved before any router reads the path, so neither is a segment.
+function isDotSegment(segment: string): boolean {
+  return segment === "." || segment === ".."
 }
 
 /** A route's HTTP path in its one spelling, or `null` where it is outside the route grammar. */
@@ -60,15 +67,24 @@ export function formatHttpPath({ unknownPrefix, segments }: HttpPath): string {
   return `${unknownPrefix ? ANY : ""}/${segments.join("/")}`
 }
 
+/** The prefix of a scope served under a prefix no file says. */
+export const UNKNOWN_HTTP_PREFIX: string = `${ANY}/`
+
 /**
  * `path` served under `prefix`. A path led by a prefix its file does not say is served wherever
- * that prefix is, so a mount adds nothing it can place.
+ * that prefix is, so a mount adds nothing it can place; and past a prefix ending in `{name...}`,
+ * which matches any number of segments, where the path begins is unsaid too.
  */
 export function joinHttpPaths(prefix: string, path: string): string | null {
   const outer = splitHttpPath(prefix === "" ? "/" : prefix)
   const inner = splitHttpPath(path)
   if (outer === null || inner === null) return null
   if (inner.unknownPrefix) return canonicalRoutePath(path)
+  const last = outer.segments.at(-1)
+  const outerEndsInRest = last !== undefined && routeSegment(last)?.kind === "rest"
+  if (outerEndsInRest && inner.segments.length > 0) {
+    return canonicalRoutePath(formatHttpPath({ unknownPrefix: true, segments: inner.segments }))
+  }
   return canonicalRoutePath(
     formatHttpPath({
       unknownPrefix: outer.unknownPrefix,
@@ -102,8 +118,9 @@ const LOCAL_HOSTS: ReadonlySet<string> = new Set([
 const NAMES_SOMETHING = /[\p{L}\p{N}]/u
 
 /**
- * The path a request's URL asks for, or `null` where it asks for none the scan could serve: a
- * relative URL, one to a host the source names, or one that names nothing past its substitutions.
+ * The path a request's URL asks for, its `.` and `..` resolved as a URL's are, or `null` where it
+ * asks for none the scan could serve: a relative URL, one to a host the source names, one that names
+ * nothing past its substitutions, or one holding a brace, which no route's literal holds.
  */
 export function requestPathOf(url: string): string | null {
   const cut = url.search(/[?#]/)
@@ -111,9 +128,19 @@ export function requestPathOf(url: string): string | null {
   const path = pathPastHost(written)
   if (path === null) return null
   const parsed = splitHttpPath(path)
-  if (parsed === null) return null
-  const named = parsed.segments.some((segment) => NAMES_SOMETHING.test(segment))
-  return named ? formatHttpPath(parsed) : null
+  if (parsed === null || parsed.segments.some((segment) => /[{}]/.test(segment))) return null
+  const segments = withoutDotSegments(parsed.segments)
+  const named = segments.some((segment) => NAMES_SOMETHING.test(segment))
+  return named ? formatHttpPath({ unknownPrefix: parsed.unknownPrefix, segments }) : null
+}
+
+function withoutDotSegments(segments: readonly string[]): string[] {
+  const resolved: string[] = []
+  for (const segment of segments) {
+    if (segment === "..") resolved.pop()
+    else if (segment !== ".") resolved.push(segment)
+  }
+  return resolved
 }
 
 function pathPastHost(url: string): string | null {
@@ -126,11 +153,11 @@ function pathPastHost(url: string): string | null {
   return slash < 0 ? "/" : url.slice(slash)
 }
 
-// A host the source leaves to a substitution may be a service in the workspace, and so may this
-// machine; any other is outside it.
+// A host the source leaves wholly to a substitution may be a service in the workspace, and so may
+// this machine; any other is outside it, one that names its domain around a substitution included.
 function isPlaceableHost(authority: string): boolean {
   const host = authority.slice(authority.lastIndexOf("@") + 1)
-  if (host.includes(ANY)) return true
   const port = host.startsWith("[") ? host.indexOf("]:") + 1 : host.lastIndexOf(":")
-  return LOCAL_HOSTS.has((port > 0 ? host.slice(0, port) : host).toLowerCase())
+  const name = port > 0 ? host.slice(0, port) : host
+  return name === ANY || LOCAL_HOSTS.has(name.toLowerCase())
 }

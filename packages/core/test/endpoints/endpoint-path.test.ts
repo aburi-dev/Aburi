@@ -24,7 +24,11 @@ describe("canonicalRoutePath", () => {
     ["/files/{path...}/raw", "a rest parameter before the last segment"],
     ["/a*b", "a wildcard within a segment"],
     ["/{id", "an unclosed parameter"],
-  ])("refuses %s — %s", (path) => {
+    ["/a?b", "a query in a segment"],
+    ["/a#b", "a fragment in a segment"],
+    ["/api/./users", "a dot segment"],
+    ["/api/../users", "a dot-dot segment"],
+  ])("refuses %s: %s", (path) => {
     expect(canonicalRoutePath(path)).toBeNull()
   })
 })
@@ -36,6 +40,10 @@ describe("joinHttpPaths", () => {
     ["/", "/", "/"],
     ["*/v1", "/users", "*/v1/users"],
     ["/api", "*/users", "*/users"],
+    ["*/", "/users", "*/users"],
+    ["", "*/", "*/"],
+    ["/files/{rest...}", "/raw", "*/raw"],
+    ["/files/{rest...}", "/", "/files/{rest...}"],
   ])("serves %s under %s at %s", (prefix, path, joined) => {
     expect(joinHttpPaths(prefix, path)).toBe(joined)
   })
@@ -78,6 +86,10 @@ describe("requestPathOf", () => {
     ["//localhost/invoices", "/invoices"],
     ["http://localhost:3000", null],
     ["http://localhost/v1", "/v1"],
+    ["http://localhost:*/v1", "/v1"],
+    ["http://*:8080/v1", "/v1"],
+    ["/api/./a/../b", "/api/b"],
+    ["*/a/../b", "*/b"],
   ])("reads %s as %s", (url, path) => {
     expect(requestPathOf(url)).toBe(path)
   })
@@ -89,7 +101,11 @@ describe("requestPathOf", () => {
     ["*", "a substitution alone"],
     ["*api", "a substitution leading a segment it does not end"],
     ["/*/*", "a path with nothing but substitutions"],
-  ])("reads no path from %s — %s", (url) => {
+    ["https://*.stripe.com/v1/charges", "a named domain around a substitution"],
+    ["https://api.stripe.com:*/v1/charges", "a named host on a substituted port"],
+    ["https://*-api.example.com/v1", "a host a substitution only opens"],
+    ["/api/{id}", "a brace no route literal holds"],
+  ])("reads no path from %s: %s", (url) => {
     expect(requestPathOf(url)).toBeNull()
   })
 })

@@ -7,6 +7,7 @@ import {
   fp,
   makeSymbol,
   sig,
+  symbolId,
   withShape,
   zeroFp,
 } from "@aburi/test-support"
@@ -232,6 +233,24 @@ describe("effects", () => {
       effectDelta(
         [local({ derivedBy: "convention:prisma-client" })],
         [local({ derivedBy: "convention:prisma-client-v2" })],
+      ),
+    ).toEqual(NOTHING)
+  })
+
+  it("compares an effect without the request it sends or the Symbols serving it", () => {
+    expect(
+      effectDelta(
+        [
+          local({
+            request: {
+              protocol: "http",
+              method: "GET",
+              path: "/users",
+              servedBy: [symbolId("ts:src/server.ts#users")],
+            },
+          }),
+        ],
+        [local({ request: { protocol: "http", method: "POST", path: "/accounts" } })],
       ),
     ).toEqual(NOTHING)
   })

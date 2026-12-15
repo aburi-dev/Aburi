@@ -144,6 +144,7 @@ export class ExtractionCollator {
   readonly #onceSeen = new Set<string>()
   readonly #resolverLinesSaid = new Set<string>()
   readonly #resolverFaults: string[] = []
+  readonly #refusedDeclarations: string[] = []
   readonly #releaseWarned = new Set<string>()
   readonly #classifyWarned = new Set<string>()
   #next = 0
@@ -190,6 +191,13 @@ export class ExtractionCollator {
         )
       }
     }
+    for (const [plugin, count] of countBy(this.#refusedDeclarations, (name) => name)) {
+      if (count > 1) {
+        this.#logger.warn(
+          `Plugin ${plugin} declared ${count} routes or requests that the scan leaves out over this run.`,
+        )
+      }
+    }
     return this.#out
   }
 
@@ -224,6 +232,13 @@ export class ExtractionCollator {
                 "to the specifier as written.",
             )
           } else this.#logger.debug(`scan/import-origins: ${event.message}`)
+          break
+        }
+        case "declaration-refused": {
+          const first = !this.#refusedDeclarations.includes(event.plugin)
+          this.#refusedDeclarations.push(event.plugin)
+          if (first) this.#logger.warn(event.message)
+          else this.#logger.debug(`scan/endpoints: ${event.message}`)
           break
         }
         case "tree-release-failure":

@@ -7,6 +7,7 @@ import {
   relativePath,
   rule,
   sig,
+  symbolId,
 } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
@@ -47,13 +48,39 @@ function richIR(): IR {
       component: "a",
       decorators: [decorator({ name: "D", line: 1 })],
       rules: [rule({ type: "guard", line: 2, condition: "x" })],
-      effects: [effect({ id: "db.write", target: "t", plugin: "p", line: 3 })],
+      effects: [
+        effect({ id: "db.write", target: "t", plugin: "p", line: 3 }),
+        effect({
+          id: "network.http",
+          target: "fetch",
+          plugin: "p",
+          line: 5,
+          request: {
+            protocol: "http",
+            method: "GET",
+            path: "/api/helper",
+            servedBy: [symbolId("ts:src/a.ts#helper")],
+          },
+        }),
+      ],
       calls: [{ target: "helper", line: 4, resolved: "ts:src/a.ts#helper" }],
       signature: sig({ inputs: [{ name: "x", type: "string" }] }),
     }),
-    makeSymbol("ts:src/a.ts#helper", { component: "a" }),
+    makeSymbol("ts:src/a.ts#helper", {
+      component: "a",
+      routes: [{ protocol: "http", method: "GET", path: "/api/{name}" }],
+    }),
   ]
-  ir.dependencies = [dependency({ from: "ts:src/a.ts#foo", to: "ts:src/a.ts#helper", via: "call" })]
+  ir.dependencies = [
+    dependency({ from: "ts:src/a.ts#foo", to: "ts:src/a.ts#helper", via: "call" }),
+    dependency({
+      from: "ts:src/a.ts#foo",
+      to: "ts:src/a.ts#helper",
+      via: "http",
+      direction: "outbound",
+      effect: "network.http",
+    }),
+  ]
   ir.stats.callResolution = {
     totalCalls: 1,
     resolvedCalls: 1,

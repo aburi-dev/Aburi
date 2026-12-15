@@ -11,50 +11,47 @@ import {
 import { COMPUTED_TARGET_SEGMENT, type RouteDeclaration } from "@aburi/types"
 import { isPathLiteral } from "./ast-helpers"
 import { EXPRESS_MIDDLEWARE_METHOD } from "./middleware"
-import { isUsePath, type Registration } from "./registration-middleware"
+import type { Registration } from "./registration-middleware"
 import { hasRouteCallUpTheChain } from "./routes"
 
 const ALL_METHODS = "all"
 const ANY_METHOD = "*"
-const ROOT_PATH = "/"
 
 /**
- * The routes a statement's registrations serve, on the app or router its chain starts from, and
- * what each `use` mounts at the paths it writes.
+ * The routes a statement's registrations serve on the app or router its chain starts from, and
+ * what each `use` mounts there. A chain that starts from no name declares nothing.
  */
 export function routesOf(registrations: readonly Registration[]): RouteDeclaration[] {
-  return registrations.flatMap(({ call, callee, handlers }) => {
+  return registrations.flatMap(({ call, callee, handlers, mountedAt }): RouteDeclaration[] => {
     const on = receiverOf(callee.name, callee.leaf)
-    const scope = on === null ? {} : { on }
+    if (on === null) return []
     if (callee.leaf === EXPRESS_MIDDLEWARE_METHOD) {
-      const paths = usePaths(call)
-      return referenceCalls(handlers).flatMap(({ target }) =>
-        paths.map((path) => ({
+      return referenceCalls(handlers).flatMap(({ target: name }) =>
+        mountedAt.map((path) => ({
+          kind: "mount" as const,
           protocol: "http" as const,
-          method: ANY_METHOD,
           path,
-          ...scope,
-          mount: target,
+          on,
+          name,
         })),
       )
     }
     const method = callee.leaf === ALL_METHODS ? ANY_METHOD : callee.leaf.toUpperCase()
-    return routePaths(call).map((path) => ({ protocol: "http" as const, method, path, ...scope }))
+    return routePaths(call).map((path) => ({
+      kind: "endpoint" as const,
+      protocol: "http" as const,
+      method,
+      path,
+      on,
+    }))
   })
 }
 
-// Only a name the module could declare is a router or app the route is registered on.
+// Only a name the module could bind is an app or a router the route is registered on.
 function receiverOf(name: string, leaf: string): string | null {
   const root = name.slice(0, name.length - leaf.length - 1)
-  return root.length === 0 || root === "this" || root === COMPUTED_TARGET_SEGMENT ? null : root
-}
-
-// Express mounts what `use` is handed without a path at the root.
-function usePaths(call: SyntaxNode): string[] {
-  const [first] = writtenChildren(call.childForFieldName("arguments"))
-  if (first === undefined || !isUsePath(first)) return [ROOT_PATH]
-  const written = writtenPaths(first)
-  return written === null ? [] : translated(written)
+  const valid = root.length > 0 && !root.includes(".") && root !== "this"
+  return valid && root !== COMPUTED_TARGET_SEGMENT ? root : null
 }
 
 function routePaths(call: SyntaxNode): string[] {

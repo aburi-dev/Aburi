@@ -392,6 +392,11 @@ export const UNSPELLED = "*"
 /** A rule's text is cut at the same length, and a data URL can be megabytes long. */
 const SPELLING_MAX_CODE_POINTS = 120
 
+/** How text is spelled: cut as `capSpelling` cuts it, or with `whole`, its whitespace collapsed alone. */
+export interface SpellingOptions {
+  readonly whole?: boolean
+}
+
 /**
  * An argument as the source spells it: a literal's value, or a template's text with each run of
  * substitutions read as one `*`, its whitespace collapsed and cut as `capSpelling` does. `null`
@@ -400,11 +405,12 @@ const SPELLING_MAX_CODE_POINTS = 120
 export function spelledArgument(
   call: Pick<CallCandidate, "literalArgs" | "templateArgs">,
   index: number,
+  options: SpellingOptions = {},
 ): string | null {
   const literal = call.literalArgs[index] ?? null
-  if (literal !== null) return capSpelling(literal)
+  if (literal !== null) return spelled(literal, options)
   const pieces = call.templateArgs?.[index] ?? null
-  return pieces === null ? null : capSpelling(spelledTemplate(pieces))
+  return pieces === null ? null : spelled(spelledTemplate(pieces), options)
 }
 
 /**
@@ -416,14 +422,19 @@ export function spelledMember(
   call: Pick<CallCandidate, "objectArgs" | "objectTemplateArgs">,
   index: number,
   name: string,
+  options: SpellingOptions = {},
 ): string | null {
   const members = call.objectArgs?.[index] ?? null
   if (members === null || !Object.hasOwn(members, name)) return null
   const literal = members[name] ?? null
-  if (literal !== null) return capSpelling(literal)
+  if (literal !== null) return spelled(literal, options)
   const templates = call.objectTemplateArgs?.[index] ?? null
   const pieces = templates !== null && Object.hasOwn(templates, name) ? templates[name] : undefined
-  return pieces === undefined ? null : capSpelling(spelledTemplate(pieces))
+  return pieces === undefined ? null : spelled(spelledTemplate(pieces), options)
+}
+
+function spelled(text: string, { whole = false }: SpellingOptions): string {
+  return whole ? collapsedWhitespace(text) : capSpelling(text)
 }
 
 function spelledTemplate([first = "", ...rest]: readonly string[]): string {
@@ -442,10 +453,14 @@ function spelledTemplate([first = "", ...rest]: readonly string[]): string {
  * is, so a URL a template spreads over lines reads alike under LF and CRLF.
  */
 export function capSpelling(text: string): string {
-  const points = Array.from(text.replace(/\s+/gu, " "))
+  const points = Array.from(collapsedWhitespace(text))
   return points.length > SPELLING_MAX_CODE_POINTS
     ? `${points.slice(0, SPELLING_MAX_CODE_POINTS).join("")}...`
     : points.join("")
+}
+
+function collapsedWhitespace(text: string): string {
+  return text.replace(/\s+/gu, " ")
 }
 
 export function identifierWords(name: string): string[] {

@@ -1,6 +1,16 @@
-import type { Dependency, DependencyEndpoint, IR, Symbol as IRSymbol } from "@aburi/types"
+import type {
+  Dependency,
+  DependencyEndpoint,
+  EndpointRequest,
+  IR,
+  Symbol as IRSymbol,
+} from "@aburi/types"
 import { CALL_SITE_KEY_SEPARATOR, callEdgeKey, dependencyKey } from "./call-site"
-import { requestDependencies } from "./endpoints/endpoints"
+import {
+  recordedRouteMatcher,
+  requestDependencies,
+  routeServesRequest,
+} from "./endpoints/endpoints"
 import type { IntegrityViolation } from "./errors"
 
 /**
@@ -112,6 +122,25 @@ export function checkCallGraphProjectionAgrees(ir: IR, out: IntegrityViolation[]
   }
 }
 
+function servedByFault(
+  sender: IRSymbol,
+  request: EndpointRequest,
+  target: IRSymbol | undefined,
+  server: string,
+): string {
+  if (server === sender.id) return "names the Symbol that sends it"
+  if (target === undefined) return "names no Symbol in the Document"
+  if (target.dropped) return "names a dropped Symbol"
+  if (target.routes === undefined) return "names a Symbol that serves no route"
+  if (!target.routes.some((route) => routeServesRequest(route, request))) {
+    return "names a Symbol that serves no route the request matches"
+  }
+  if (target.inTestFile === true && sender.inTestFile !== true) {
+    return "names a Symbol in a test file, whose routes serve only requests a test file sends"
+  }
+  return "names a Symbol whose routes match the request less closely than another's"
+}
+
 function looksLikeSymbolId(endpoint: DependencyEndpoint): boolean {
   return SYMBOL_ID_PATTERN.test(endpoint)
 }
@@ -119,6 +148,11 @@ function looksLikeSymbolId(endpoint: DependencyEndpoint): boolean {
 export function checkRequestsAndRoutes(ir: IR, out: IntegrityViolation[]): void {
   const symbolsById = new Map<string, IRSymbol>(ir.symbols.map((s) => [s.id, s]))
   const report = (subject: string, message: string) => out.push({ invariant: 26, subject, message })
+  const serversOf = recordedRouteMatcher(ir.symbols)
+  // `matchEndpoints: false` lists no server for any request, so a Document lists them for all or none.
+  const matched = ir.symbols.some((symbol) =>
+    symbol.effects.some((effect) => effect.request?.servedBy !== undefined),
+  )
   for (const symbol of ir.symbols) {
     if (symbol.routes !== undefined) {
       if (symbol.dropped) report(symbol.id, "a dropped Symbol carries routes; it serves none")
@@ -128,32 +162,36 @@ export function checkRequestsAndRoutes(ir: IR, out: IntegrityViolation[]): void 
     }
     for (const [index, effect] of symbol.effects.entries()) {
       const at = `${symbol.id} effects[${index}]`
-      if (effect.request === undefined) continue
+      const request = effect.request
+      if (request === undefined) continue
       if (effect.propagated === true) {
         report(at, "a propagated effect carries a request; a request is matched where it is sent")
       }
-      const servedBy = effect.request.servedBy
-      if (servedBy === undefined) continue
-      if (symbol.dropped) report(at, "a dropped Symbol's request lists what serves it")
-      if (servedBy.length === 0)
-        report(at, "request.servedBy is empty; a request nothing serves carries none")
+      const servedBy = request.servedBy ?? []
+      if (request.servedBy !== undefined) {
+        if (symbol.dropped) report(at, "a dropped Symbol's request lists what serves it")
+        if (servedBy.length === 0) {
+          report(at, "request.servedBy is empty; a request nothing serves carries none")
+        }
+      }
       for (const [position, server] of servedBy.entries()) {
         const previous = servedBy[position - 1]
         if (previous !== undefined && previous >= server) {
           report(at, `request.servedBy is not ascending and unique at "${server}"`)
         }
-        const target = symbolsById.get(server)
-        const fault =
-          server === symbol.id
-            ? "names the Symbol that sends it"
-            : target === undefined
-              ? "names no Symbol in the Document"
-              : target.dropped
-                ? "names a dropped Symbol"
-                : target.routes === undefined
-                  ? "names a Symbol that serves no route"
-                  : null
-        if (fault !== null) report(at, `request.servedBy ${fault}: ${server}`)
+      }
+      if (!matched || symbol.dropped || effect.propagated === true) continue
+      const expected = new Set(serversOf(request, symbol))
+      for (const server of new Set(servedBy)) {
+        if (expected.delete(server)) continue
+        const fault = servedByFault(symbol, request, symbolsById.get(server), server)
+        report(at, `request.servedBy ${fault}: ${server}`)
+      }
+      for (const server of expected) {
+        report(
+          at,
+          `request.servedBy leaves out a Symbol serving a route the request matches most closely: ${server}`,
+        )
       }
     }
   }

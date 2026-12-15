@@ -1,7 +1,7 @@
 import type {
+  DeclaredProtocol,
   Dependency,
   Effect,
-  EndpointProtocol,
   EndpointRequest,
   IR,
   Symbol as IRSymbol,
@@ -9,16 +9,30 @@ import type {
   RouteDeclaration,
   SymbolId,
 } from "@aburi/types"
-import { symbolIdParts, trySymbolId } from "../id"
+import type { ResolvedReferences } from "../callgraph"
 import { compareCodeUnit } from "../order"
-import { httpMatchScore, type ReadRoute, readRoutePath } from "./endpoint-match"
-import { ANY, joinHttpPaths, joinTrpcPaths, splitHttpPath } from "./endpoint-path"
+import {
+  compareMatchScores,
+  httpMatchScore,
+  type MatchScore,
+  type ReadRoute,
+  readRoutePath,
+} from "./endpoint-match"
+import {
+  ANY,
+  joinHttpPaths,
+  joinTrpcPaths,
+  splitHttpPath,
+  UNKNOWN_HTTP_PREFIX,
+} from "./endpoint-path"
 
 export interface MatchEndpointsInput {
-  /** Sorted by id, their calls resolved and their effects propagated. */
+  /** Sorted by id, their calls resolved, their effects propagated and their test files marked. */
   readonly symbols: readonly IRSymbol[]
-  /** What each Symbol's framework plugin declares, spelled as the Document spells it. */
+  /** What each kept Symbol's framework plugin declares, spelled as the Document spells it. */
   readonly routeDeclarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>
+  /** The kept Symbol each name of `routeReferences` binds where it is written. */
+  readonly references: ResolvedReferences
   /** `false` composes and writes the routes and matches no request to them. */
   readonly match: boolean
 }
@@ -31,9 +45,8 @@ export interface MatchEndpointsResult {
 }
 
 export function matchEndpoints(input: MatchEndpointsInput): MatchEndpointsResult {
-  const byId = new Map<SymbolId, IRSymbol>(input.symbols.map((symbol) => [symbol.id, symbol]))
-  const served = composeRoutes(input.symbols, input.routeDeclarations, byId)
-  const endpoints = input.match ? indexEndpoints(served) : null
+  const served = composeRoutes(input.symbols, input.routeDeclarations, input.references)
+  const endpoints = input.match ? indexEndpoints(served, input.symbols) : null
   const symbols = input.symbols.map((symbol) => {
     if (symbol.dropped) return symbol
     const routes = served.get(symbol.id)
@@ -44,6 +57,22 @@ export function matchEndpoints(input: MatchEndpointsInput): MatchEndpointsResult
   return { symbols, dependencies: requestDependencies(symbols) }
 }
 
+/** The names each Symbol's declarations bind elsewhere: the scopes they are on and what they mount. */
+export function routeReferences(
+  declarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>,
+): Map<SymbolId, string[]> {
+  const references = new Map<SymbolId, string[]>()
+  for (const [id, declared] of declarations) {
+    const names = new Set<string>()
+    for (const declaration of declared) {
+      if (declaration.on !== undefined) names.add(declaration.on)
+      if (declaration.kind === "mount") names.add(declaration.name)
+    }
+    if (names.size > 0) references.set(id, [...names].sort(compareCodeUnit))
+  }
+  return references
+}
+
 interface Mount {
   readonly from: SymbolId
   readonly path: string
@@ -52,40 +81,72 @@ interface Mount {
 interface Endpoint {
   readonly server: SymbolId
   readonly scope: SymbolId
-  readonly route: RouteDeclaration
+  readonly protocol: DeclaredProtocol
+  readonly method: string
+  readonly path: string
 }
 
 /** Each kept Symbol's routes, every prefix the scopes it is served in are mounted under applied. */
 function composeRoutes(
   symbols: readonly IRSymbol[],
   declarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>,
-  byId: ReadonlyMap<SymbolId, IRSymbol>,
+  references: ResolvedReferences,
 ): Map<SymbolId, Route[]> {
+  const declaring = symbols.flatMap((symbol) => {
+    const declared = symbol.dropped ? undefined : declarations.get(symbol.id)
+    return declared === undefined ? [] : [{ symbol, declared }]
+  })
+  // The declaring Symbol's own scope, or the Symbol the name it is on binds there.
+  const boundScope = (symbol: IRSymbol, on: string | undefined): SymbolId | null =>
+    on === undefined ? symbol.id : (references.get(symbol.id)?.get(on) ?? null)
+
+  const roots = new Set<string>()
+  const scopes = new Set<string>()
+  for (const { symbol, declared } of declaring) {
+    for (const declaration of declared) {
+      if (declaration.kind !== "scope") continue
+      const scope = boundScope(symbol, declaration.on)
+      if (scope === null) continue
+      const key = scopeKey(declaration.protocol, scope)
+      scopes.add(key)
+      if (declaration.root === true) roots.add(key)
+    }
+  }
+  // A name a route is registered on is a router or an app only where a plugin says one is.
+  const scopeOf = (symbol: IRSymbol, declaration: RouteDeclaration): SymbolId | null => {
+    const scope = boundScope(symbol, declaration.on)
+    if (scope === null || declaration.on === undefined) return scope
+    return scopes.has(scopeKey(declaration.protocol, scope)) ? scope : null
+  }
+
   const mounts = new Map<string, Mount[]>()
   const endpoints: Endpoint[] = []
-  for (const symbol of symbols) {
-    for (const route of declarations.get(symbol.id) ?? []) {
-      const scope = scopeOf(symbol.id, route.on, byId)
-      if (route.mount === undefined) {
-        if (!symbol.dropped) endpoints.push({ server: symbol.id, scope, route })
+  for (const { symbol, declared } of declaring) {
+    for (const declaration of declared) {
+      if (declaration.kind === "scope") continue
+      const scope = scopeOf(symbol, declaration)
+      if (scope === null) continue
+      if (declaration.kind === "endpoint") {
+        const { protocol, method, path } = declaration
+        endpoints.push({ server: symbol.id, scope, protocol, method, path })
         continue
       }
-      for (const reached of mountedSymbols(symbol, route.mount)) {
-        const key = scopeKey(route.protocol, reached)
-        const into = mounts.get(key) ?? []
-        into.push({ from: scope, path: route.path })
-        mounts.set(key, into)
-      }
+      const reached = references.get(symbol.id)?.get(declaration.name)
+      if (reached === undefined) continue
+      const key = scopeKey(declaration.protocol, reached)
+      const into = mounts.get(key) ?? []
+      into.push({ from: scope, path: declaration.path })
+      mounts.set(key, into)
     }
   }
 
-  const prefixes = new ScopePrefixes(mounts)
+  const prefixes = new ScopePrefixes(mounts, roots)
   const routes = new Map<SymbolId, Map<string, Route>>()
-  for (const { server, scope, route } of endpoints) {
-    for (const prefix of prefixes.of(route.protocol, scope)) {
-      const path = joinedPath(route.protocol, prefix, route.path)
-      if (path === null) continue
-      const written: Route = { protocol: route.protocol, method: route.method, path }
+  for (const { server, scope, protocol, method, path } of endpoints) {
+    for (const prefix of prefixes.of(protocol, scope)) {
+      const joined = joinedPath(protocol, prefix, path)
+      if (joined === null) continue
+      const written: Route = { protocol, method, path: joined }
       const own = routes.get(server) ?? new Map<string, Route>()
       own.set(routeKey(written), written)
       routes.set(server, own)
@@ -96,31 +157,11 @@ function composeRoutes(
   )
 }
 
-/** The Symbol a route's `on` names at the top of the declaring Symbol's file, else the Symbol itself. */
-function scopeOf(
-  declaring: SymbolId,
-  on: string | undefined,
-  byId: ReadonlyMap<SymbolId, IRSymbol>,
-): SymbolId {
-  if (on === undefined) return declaring
-  const parts = symbolIdParts(declaring)
-  const named = parts === null ? null : trySymbolId({ ...parts, qualifiedName: on })
-  return named !== null && byId.has(named) ? named : declaring
-}
-
-function mountedSymbols(symbol: IRSymbol, name: string): SymbolId[] {
-  const reached = new Set<SymbolId>()
-  for (const call of symbol.calls) {
-    if (call.target === name && call.resolved != null) reached.add(call.resolved)
-  }
-  return [...reached]
-}
-
-function scopeKey(protocol: EndpointProtocol, scope: SymbolId): string {
+function scopeKey(protocol: DeclaredProtocol, scope: SymbolId): string {
   return `${protocol} ${scope}`
 }
 
-function joinedPath(protocol: EndpointProtocol, prefix: string, path: string): string | null {
+function joinedPath(protocol: DeclaredProtocol, prefix: string, path: string): string | null {
   if (protocol === "http") return joinHttpPaths(prefix, path)
   const joined = joinTrpcPaths(prefix, path)
   // A procedure no router serves has no path a client can name.
@@ -128,24 +169,38 @@ function joinedPath(protocol: EndpointProtocol, prefix: string, path: string): s
 }
 
 /**
- * The prefixes a scope is served under: one for each way down the mounts from a scope nothing
- * mounts, the root's prefix empty. A mount that would reach a scope through itself is not followed.
+ * The prefixes a scope is served under: one for each way down the mounts from a scope no mount
+ * reaches. A mount that would reach a scope through itself is not followed, and a scope reached
+ * only through such rings is placed as one no mount reaches. Such a scope is served at the root
+ * where a plugin declares it a root; otherwise a mount the scan could not read may place it
+ * anywhere, which over HTTP is a prefix no file says and over tRPC, whose paths have no spelling for
+ * one, no path at all.
  */
 class ScopePrefixes {
   readonly #mounts: ReadonlyMap<string, readonly Mount[]>
+  readonly #roots: ReadonlySet<string>
   readonly #settled = new Map<string, readonly string[]>()
 
-  constructor(mounts: ReadonlyMap<string, readonly Mount[]>) {
+  constructor(mounts: ReadonlyMap<string, readonly Mount[]>, roots: ReadonlySet<string>) {
     this.#mounts = mounts
+    this.#roots = roots
   }
 
-  of(protocol: EndpointProtocol, scope: SymbolId): readonly string[] {
-    return this.#prefixes(protocol, scope, new Set()).prefixes
+  of(protocol: DeclaredProtocol, scope: SymbolId): readonly string[] {
+    const found = this.#prefixes(protocol, scope, new Set())
+    return found.prefixes.length === 0 && found.cut
+      ? this.#unmounted(protocol, scope)
+      : found.prefixes
+  }
+
+  #unmounted(protocol: DeclaredProtocol, scope: SymbolId): readonly string[] {
+    if (this.#roots.has(scopeKey(protocol, scope))) return [""]
+    return protocol === "http" ? [UNKNOWN_HTTP_PREFIX] : []
   }
 
   /** `cut` says a mount was left because it closed a ring through the scopes being walked. */
   #prefixes(
-    protocol: EndpointProtocol,
+    protocol: DeclaredProtocol,
     scope: SymbolId,
     walking: Set<SymbolId>,
   ): { prefixes: readonly string[]; cut: boolean } {
@@ -153,7 +208,7 @@ class ScopePrefixes {
     const settled = this.#settled.get(key)
     if (settled !== undefined) return { prefixes: settled, cut: false }
     const into = this.#mounts.get(key)
-    if (into === undefined) return { prefixes: [""], cut: false }
+    if (into === undefined) return { prefixes: this.#unmounted(protocol, scope), cut: false }
     walking.add(scope)
     const prefixes = new Set<string>()
     let cut = false
@@ -195,29 +250,46 @@ interface ServedRoute {
   readonly method: string
   readonly path: string
   readonly read: ReadRoute | null
+  readonly inTestFile: boolean
 }
 
-type EndpointIndex = ReadonlyMap<EndpointProtocol, readonly ServedRoute[]>
+type EndpointIndex = ReadonlyMap<string, readonly ServedRoute[]>
 
-function indexEndpoints(served: ReadonlyMap<SymbolId, readonly Route[]>): EndpointIndex {
-  const index = new Map<EndpointProtocol, ServedRoute[]>()
+function indexEndpoints(
+  served: ReadonlyMap<SymbolId, readonly Route[]>,
+  symbols: readonly IRSymbol[],
+): EndpointIndex {
+  const inTestFile = new Set(symbols.flatMap((s) => (s.inTestFile === true ? [s.id] : [])))
+  const index = new Map<string, ServedRoute[]>()
   for (const [server, routes] of served) {
     for (const { protocol, method, path } of routes) {
       const read = protocol === "http" ? readRoutePath(path) : null
       if (protocol === "http" && read === null) continue
       const list = index.get(protocol) ?? []
-      list.push({ server, method, path, read })
+      list.push({ server, method, path, read, inTestFile: inTestFile.has(server) })
       index.set(protocol, list)
     }
   }
   return index
 }
 
+/** The Symbols serving a request, as the scan matches it against the routes a Document records. */
+export function recordedRouteMatcher(
+  symbols: readonly IRSymbol[],
+): (request: EndpointRequest, sender: IRSymbol) => SymbolId[] {
+  const served = new Map<SymbolId, readonly Route[]>()
+  for (const symbol of symbols) {
+    if (!symbol.dropped && symbol.routes !== undefined) served.set(symbol.id, symbol.routes)
+  }
+  const endpoints = indexEndpoints(served, symbols)
+  return (request, sender) => serversOf(request, sender, endpoints)
+}
+
 function withServers(symbol: IRSymbol, endpoints: EndpointIndex): Effect[] {
   let changed = false
   const effects = symbol.effects.map((effect) => {
     if (effect.request === undefined || effect.propagated === true) return effect
-    const servedBy = serversOf(effect.request, symbol.id, endpoints)
+    const servedBy = serversOf(effect.request, symbol, endpoints)
     if (servedBy.length === 0) return effect
     changed = true
     return { ...effect, request: { ...effect.request, servedBy } }
@@ -225,32 +297,43 @@ function withServers(symbol: IRSymbol, endpoints: EndpointIndex): Effect[] {
   return changed ? effects : symbol.effects
 }
 
-/** The Symbols serving the routes the request matches most closely, the sender aside. */
+/**
+ * The Symbols serving the routes the request matches most closely, the sender aside: a request to
+ * a route the sender serves itself is to the sender, and joins no other Symbol's looser route. A
+ * route a test file registers serves only a request a test file sends.
+ */
 function serversOf(
   request: EndpointRequest,
-  sender: SymbolId,
+  sender: IRSymbol,
   endpoints: EndpointIndex,
 ): SymbolId[] {
+  const fromTest = sender.inTestFile === true
   const candidates = (endpoints.get(request.protocol) ?? []).filter(
-    ({ server, method }) =>
-      server !== sender && (request.method === ANY || method === ANY || method === request.method),
+    ({ method, inTestFile }) => (fromTest || !inTestFile) && methodsMeet(request.method, method),
   )
   const servers = new Set<SymbolId>()
   if (request.protocol === "trpc") {
     for (const { server, path } of candidates) if (path === request.path) servers.add(server)
-  } else {
+  } else if (request.protocol === "http") {
     const path = splitHttpPath(request.path)
     if (path === null) return []
-    let best = 0
+    let best: MatchScore | null = null
     for (const { server, read } of candidates) {
-      const score = read === null ? -1 : httpMatchScore(path, read)
-      if (score < 0 || score < best) continue
-      if (score > best) servers.clear()
+      const score = read === null ? null : httpMatchScore(path, read)
+      if (score === null) continue
+      const compared = best === null ? 1 : compareMatchScores(score, best)
+      if (compared < 0) continue
+      if (compared > 0) servers.clear()
       best = score
       servers.add(server)
     }
   }
+  servers.delete(sender.id)
   return [...servers].sort(compareCodeUnit)
+}
+
+function methodsMeet(requested: string, served: string): boolean {
+  return requested === ANY || served === ANY || requested === served
 }
 
 /**
@@ -274,6 +357,20 @@ export function requestDependencies(symbols: readonly IRSymbol[]): Dependency[] 
     }
   }
   return dependencies.sort((a, b) => compareCodeUnit(a.from, b.from) || compareCodeUnit(a.to, b.to))
+}
+
+/**
+ * Whether a route serves a request at all, as the matcher reads both, ahead of choosing the closest
+ * of the routes that do: the protocol, the method, and the path.
+ */
+export function routeServesRequest(route: Route, request: EndpointRequest): boolean {
+  if (route.protocol !== request.protocol || !methodsMeet(request.method, route.method))
+    return false
+  if (request.protocol === "trpc") return route.path === request.path
+  if (request.protocol !== "http") return false
+  const path = splitHttpPath(request.path)
+  const read = readRoutePath(route.path)
+  return path !== null && read !== null && httpMatchScore(path, read) !== null
 }
 
 /** A request from one Symbol to one that serves it, at the line of the effect that sends it. */

@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import { recordingLogger, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { trpcFrameworkPlugin } from "../src/index"
@@ -51,6 +51,7 @@ describe("scan — the procedures tRPC routers serve", () => {
         `import { userRouter } from "./user"`,
         `export const appRouter = router({ post: postRouter })`,
         `export const merged = mergeRouters(appRouter, userRouter)`,
+        `export type AppRouter = typeof merged`,
       ].join("\n"),
     )
     ;({ ir } = await scanWith(workspace.root, {
@@ -77,5 +78,79 @@ describe("scan — the procedures tRPC routers serve", () => {
 
   it.each(["appRouter", "merged"])("serves nothing on %s, which only mounts", (name) => {
     expect(symbolNamed({ ir }, name).routes).toBeUndefined()
+  })
+})
+
+describe("scan — the router tRPC serves from the root", () => {
+  const ROUTER = [
+    `import { initTRPC } from "@trpc/server"`,
+    `import { createHTTPServer } from "@trpc/server/adapters/standalone"`,
+    `const t = initTRPC.create()`,
+    `export const appRouter = t.router({ health: t.procedure.query(() => "ok") })`,
+  ]
+
+  async function healthRoutes(lines: readonly string[]) {
+    await workspace.writeSource("src/root.ts", [...ROUTER, ...lines].join("\n"))
+    const { ir } = await scanWith(workspace.root, {
+      languages: [langTypescriptPlugin],
+      frameworks: [trpcFrameworkPlugin],
+    })
+    return symbolNamed({ ir }, "appRouter").routes
+  }
+
+  it.each([
+    ["writes its type for clients", [`export type AppRouter = typeof appRouter`]],
+    [
+      "makes a caller factory of it",
+      [`export const createCaller = t.createCallerFactory(appRouter)`],
+    ],
+    ["makes a caller of it", [`export const caller = appRouter.createCaller({})`]],
+    ["hands it to an adapter", [`createHTTPServer({ router: appRouter })`]],
+  ])("serves a router at the root where its file %s", async (_, lines) => {
+    expect(await healthRoutes(lines)).toEqual([procedure("query", "health")])
+  })
+
+  it("serves a router its file hands an adapter under the shorthand name router", async () => {
+    await workspace.writeSource(
+      "src/root.ts",
+      [
+        ...ROUTER.slice(0, 3),
+        `export const router = t.router({ health: t.procedure.query(() => "ok") })`,
+        `createHTTPServer({ router })`,
+      ].join("\n"),
+    )
+    const { ir } = await scanWith(workspace.root, {
+      languages: [langTypescriptPlugin],
+      frameworks: [trpcFrameworkPlugin],
+    })
+    expect(symbolNamed({ ir }, "router").routes).toEqual([procedure("query", "health")])
+  })
+
+  it.each([
+    ["nothing mounts it and its file serves it as no root", []],
+    ["its file names it only as data", [`console.log({ router: appRouter })`]],
+  ])("serves no procedure of a router where %s", async (_, lines) => {
+    expect(await healthRoutes(lines)).toBeUndefined()
+  })
+
+  it("serves no procedure under a key the source does not spell, and says nothing of it", async () => {
+    const logger = recordingLogger()
+    await workspace.writeSource(
+      "src/root.ts",
+      [
+        ...ROUTER.slice(0, 3),
+        `const key = "dynamic"`,
+        `export const appRouter = t.router({ [key]: t.procedure.query(() => 1), ok: t.procedure.query(() => 1) })`,
+        `export type AppRouter = typeof appRouter`,
+      ].join("\n"),
+    )
+    const { ir } = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [trpcFrameworkPlugin] },
+      {},
+      { logger },
+    )
+    expect(symbolNamed({ ir }, "appRouter").routes).toEqual([procedure("query", "ok")])
+    expect(logger.warnings).toEqual([])
   })
 })

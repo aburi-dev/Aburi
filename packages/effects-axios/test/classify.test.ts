@@ -267,11 +267,6 @@ describe("classifyAxiosCall — the request's method and URL", () => {
       "GET:/orders/*/items",
     ],
     [
-      "a long config URL, cut",
-      makeCall({ target: "axios", argumentCount: 1, objectArgs: [{ url: "a".repeat(121) }] }),
-      `GET:${"a".repeat(120)}...`,
-    ],
-    [
       "no method for a config's method that is not a literal",
       makeCall({
         target: "axios.request",
@@ -324,6 +319,72 @@ describe("classifyAxiosCall — the request's method and URL", () => {
     expect(classify(call, [AXIOS_DEFAULT])).toMatchObject(
       httpRequestClassification("effects-plugin:axios", request),
     )
+  })
+
+  it("cuts a long URL in the evidence, and hands it whole to the matcher", () => {
+    const call = makeCall({
+      target: "axios",
+      argumentCount: 1,
+      objectArgs: [{ url: "a".repeat(121) }],
+    })
+    expect(classify(call, [AXIOS_DEFAULT])).toMatchObject({
+      derivedBy: `effects-plugin:axios:GET:${"a".repeat(120)}...`,
+      request: { protocol: "http", method: "GET", url: "a".repeat(121) },
+    })
+  })
+
+  it.each<[string, CallCandidate, string]>([
+    [
+      "a relative URL under the baseURL the call's config names",
+      makeCall({
+        target: "axios.get",
+        argumentCount: 2,
+        literalArgs: ["/v1/charges", null],
+        objectArgs: [null, { baseURL: "https://api.stripe.com/" }],
+      }),
+      "https://api.stripe.com/v1/charges",
+    ],
+    [
+      "a relative URL under a baseURL that is a path",
+      makeCall({
+        target: "axios.post",
+        argumentCount: 3,
+        literalArgs: ["users", null, null],
+        objectArgs: [null, null, { baseURL: "/api" }],
+      }),
+      "/api/users",
+    ],
+    [
+      "an absolute URL past the baseURL, as axios sends it",
+      makeCall({
+        target: "axios.get",
+        argumentCount: 2,
+        literalArgs: ["//cdn.test/a.js", null],
+        objectArgs: [null, { baseURL: "/api" }],
+      }),
+      "//cdn.test/a.js",
+    ],
+    [
+      "a relative URL under a baseURL the source does not spell",
+      makeCall({
+        target: "axios.get",
+        argumentCount: 2,
+        literalArgs: ["/users", null],
+        objectArgs: [null, { baseURL: null }],
+      }),
+      "*/users",
+    ],
+    [
+      "a config's URL under the baseURL beside it",
+      makeCall({
+        target: "axios",
+        argumentCount: 1,
+        objectArgs: [{ url: "/users", baseURL: "/api/" }],
+      }),
+      "/api/users",
+    ],
+  ])("requests %s", (_, call, url) => {
+    expect(classify(call, [AXIOS_DEFAULT])?.request).toMatchObject({ url })
   })
 
   it.each<[string, "high" | "medium", CallCandidate]>([

@@ -10,7 +10,7 @@ async function routesOf(controller: string, member: string): Promise<unknown> {
   await workspace.writeSource(
     "src/invoices.controller.ts",
     [
-      `import { All, Controller, Delete, Get, Post, Sse } from "@nestjs/common"`,
+      `import { All, Controller, Delete, Get, Patch, Post, Put, Sse } from "@nestjs/common"`,
       ``,
       controller,
       `export class InvoicesController {`,
@@ -26,7 +26,8 @@ async function routesOf(controller: string, member: string): Promise<unknown> {
   return symbolNamed(scan, "InvoicesController.handle").routes
 }
 
-const get = (path: string) => ({ protocol: "http", method: "GET", path })
+const route = (method: string, path: string) => ({ protocol: "http", method, path })
+const get = (path: string) => route("GET", path)
 
 describe("scan — the routes a NestJS controller method serves", () => {
   it.each<[string, string, string, unknown]>([
@@ -57,11 +58,15 @@ describe("scan — the routes a NestJS controller method serves", () => {
       [{ protocol: "http", method: "*", path: "*/health" }],
     ],
     ["@Sse, a GET", `@Controller("events")`, `@Sse("stream")`, [get("*/events/stream")]],
+    ["@Post", `@Controller("items")`, `@Post()`, [route("POST", "*/items")]],
+    ["@Put", `@Controller("items")`, `@Put(":id")`, [route("PUT", "*/items/{id}")]],
+    ["@Patch", `@Controller("items")`, `@Patch(":id")`, [route("PATCH", "*/items/{id}")]],
+    ["@Delete", `@Controller("items")`, `@Delete(":id")`, [route("DELETE", "*/items/{id}")]],
     [
-      "two route decorators",
+      "the topmost of two route decorators, which NestJS applies last",
       `@Controller("items")`,
-      `  @Get(":id")\n  @Delete(":id")`,
-      [{ protocol: "http", method: "DELETE", path: "*/items/{id}" }, get("*/items/{id}")],
+      `  @Get(":id")\n  @Delete("all/:id")`,
+      [get("*/items/{id}")],
     ],
     [
       "a wildcard as a rest parameter",
@@ -81,6 +86,11 @@ describe("scan — the routes a NestJS controller method serves", () => {
     ],
     ["a path held in a variable", `@Controller(PREFIX)`, `@Get()`],
     ["a class with no @Controller", ``, `@Post("x")`],
+    [
+      "a topmost route decorator whose path is held in a variable",
+      `@Controller("items")`,
+      `  @Get(PATH)\n  @Delete(":id")`,
+    ],
   ])("declares none for %s", async (_, controller, member) => {
     expect(await routesOf(controller, member)).toBeUndefined()
   })

@@ -6,6 +6,8 @@ const DEFAULT_EXPORT: SymbolShape = { derivedBy: ["export-default"] }
 
 const KEYWORD_EXPORT: SymbolShape = { derivedBy: ["export-keyword"] }
 
+const ROOT_SCOPE = { kind: "scope", protocol: "http", root: true }
+
 describe("classifyNextSymbol — App Router special files", () => {
   it.each(["page", "layout", "template", "loading", "error", "not-found"])(
     "gives the default export of app/**/%s.tsx the extKind its role names",
@@ -38,7 +40,10 @@ describe("classifyNextSymbol — App Router special files", () => {
       expect(classifyNextSymbol(symbolIn(file, verb, KEYWORD_EXPORT), makeCtx(file))).toEqual({
         extKind: "framework:next:route",
         derivedBy: `framework:next:route:${verb}`,
-        routes: [{ protocol: "http", method: verb, path: "/api/users" }],
+        routes: [
+          ROOT_SCOPE,
+          { kind: "endpoint", protocol: "http", method: verb, path: "/api/users" },
+        ],
       })
     },
   )
@@ -74,7 +79,15 @@ describe("classifyNextSymbol — App Router special files", () => {
     expect(classifyNextSymbol(symbolIn(file, name, shape), makeCtx(file))).toEqual({
       extKind: "framework:next:route",
       derivedBy: verbs.map((verb) => `framework:next:route:${verb}`).join(";"),
-      routes: verbs.map((method) => ({ protocol: "http", method, path: "/api/users" })),
+      routes: [
+        ROOT_SCOPE,
+        ...verbs.map((method) => ({
+          kind: "endpoint",
+          protocol: "http",
+          method,
+          path: "/api/users",
+        })),
+      ],
     })
   })
 

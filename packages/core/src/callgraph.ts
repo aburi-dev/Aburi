@@ -32,10 +32,13 @@ import {
 import { buildSymbolTable } from "./callgraph-index"
 import { CallResolver } from "./callgraph-outcomes"
 import {
+  collectParameterNames,
   filesReachedFrom,
   isWorkspaceSpecifier,
   mappedTargetOf,
+  newTrace,
   type ResolutionRun,
+  resolveTarget,
 } from "./callgraph-scopes"
 import { DEFAULT_EXTENSIONS, type MappedSpecifier } from "./callgraph-specifier"
 import { CoreError } from "./errors"
@@ -103,7 +106,12 @@ export interface ResolveCallGraphInput {
    * that only re-exports still reaches it.
    */
   moduleFiles?: ReadonlyMap<string, ReadonlySet<string>>
+  /** By Symbol id: names it refers to without calling them, as a route names its router. */
+  references?: ReadonlyMap<SymbolId, readonly string[]>
 }
+
+/** By Symbol id, then by name: the kept Symbol each of its references binds. */
+export type ResolvedReferences = ReadonlyMap<SymbolId, ReadonlyMap<string, SymbolId>>
 
 export interface ResolveCallGraphResult {
   symbols: IRSymbol[]
@@ -116,6 +124,7 @@ export interface ResolveCallGraphResult {
    * that a Symbol of the workspace shares the spelling of.
    */
   foreignNamesakes: ReadonlyMap<string, number>
+  references: ResolvedReferences
 }
 
 export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraphResult {
@@ -241,7 +250,33 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     diagnostics,
     lspHintUsage,
     foreignNamesakes: new Map([...foreignNamesakes].sort(([a], [b]) => compareCodeUnit(a, b))),
+    references: resolveReferences(run, input.references),
   }
+}
+
+// A reference is bound as a call's head is, but nothing runs: no hint or declared type stands in.
+function resolveReferences(
+  run: ResolutionRun,
+  references: ReadonlyMap<SymbolId, readonly string[]> | undefined,
+): ResolvedReferences {
+  const resolved = new Map<SymbolId, Map<string, SymbolId>>()
+  for (const [id, names] of references ?? []) {
+    const caller = run.table.allById.get(id)
+    if (caller === undefined) continue
+    const ctx = {
+      run,
+      caller,
+      imports: run.importsByFile.get(caller.source.file) ?? [],
+      parameterNames: collectParameterNames(caller),
+    }
+    const bound = new Map<string, SymbolId>()
+    for (const name of names) {
+      const hit = resolveTarget({ ...ctx, target: name }, newTrace())
+      if (hit !== null) bound.set(name, hit.id)
+    }
+    if (bound.size > 0) resolved.set(id, bound)
+  }
+  return resolved
 }
 
 const EMPTY_CALL_SITE_KEYS: ReadonlySet<string> = new Set()

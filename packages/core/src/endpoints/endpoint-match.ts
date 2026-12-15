@@ -19,31 +19,45 @@ export function readRoutePath(path: string): ReadRoute | null {
 }
 
 /**
- * How many of the request's literal segments a literal of the route matches, or `-1` where the
- * route does not serve the request at all. A prefix either side leaves unsaid may stand for any
- * segments of the other, so every way of lining the two up is tried and the closest kept, and only
- * a line-up that shares a literal counts.
+ * How closely a route serves a request, compared field by field, the first that differs deciding:
+ * the request's literal segments a literal of the route equals, then those whose written text a
+ * literal of the route holds around a substitution, then the segments a parameter of the route
+ * takes, where a catch-all takes none. A router prefers a written route to a parameter and a
+ * parameter to a catch-all, and a substitution most likely fills a parameter.
  */
-export function httpMatchScore(request: HttpPath, route: ReadRoute): number {
-  let best = -1
-  const offsets = (unsaid: boolean, other: number) => (unsaid ? other : 0)
-  for (
-    let skipped = 0;
-    skipped <= offsets(request.unknownPrefix, route.segments.length);
-    skipped++
-  ) {
-    best = Math.max(best, alignedScore(request.segments, 0, route.segments, skipped))
+export interface MatchScore {
+  readonly exact: number
+  readonly partial: number
+  readonly parameters: number
+}
+
+export function compareMatchScores(a: MatchScore, b: MatchScore): number {
+  return a.exact - b.exact || a.partial - b.partial || a.parameters - b.parameters
+}
+
+/**
+ * How closely the route serves the request, or `null` where it does not serve it at all. A prefix
+ * either side leaves unsaid may stand for any segments of the other, so every way of lining the two
+ * up is tried and the closest kept, and only a line-up that shares written text counts.
+ */
+export function httpMatchScore(request: HttpPath, route: ReadRoute): MatchScore | null {
+  const lineUps: (MatchScore | null)[] = []
+  const routeSkips = request.unknownPrefix ? route.segments.length : 0
+  for (let skipped = 0; skipped <= routeSkips; skipped++) {
+    lineUps.push(alignedScore(request.segments, 0, route.segments, skipped))
   }
-  for (
-    let skipped = 1;
-    skipped <= offsets(route.unknownPrefix, request.segments.length);
-    skipped++
-  ) {
-    best = Math.max(best, alignedScore(request.segments, skipped, route.segments, 0))
+  const requestSkips = route.unknownPrefix ? request.segments.length : 0
+  for (let skipped = 1; skipped <= requestSkips; skipped++) {
+    lineUps.push(alignedScore(request.segments, skipped, route.segments, 0))
   }
-  // Behind an unsaid prefix, a match without a shared literal says nothing about where either is.
-  const placed = request.unknownPrefix || route.unknownPrefix ? 1 : 0
-  return best < placed ? -1 : best
+  let best: MatchScore | null = null
+  for (const score of lineUps) {
+    if (score !== null && (best === null || compareMatchScores(score, best) > 0)) best = score
+  }
+  if (best === null) return null
+  // Behind an unsaid prefix, a match without shared text says nothing about where either is.
+  const unsaid = request.unknownPrefix || route.unknownPrefix
+  return unsaid && best.exact + best.partial === 0 ? null : best
 }
 
 function alignedScore(
@@ -51,28 +65,27 @@ function alignedScore(
   from: number,
   route: readonly RouteSegment[],
   start: number,
-): number {
+): MatchScore | null {
   const remaining = request.length - from
   const routeLength = route.length - start
   const rest = route.at(-1)?.kind === "rest" && routeLength > 0
   const fixed = rest ? routeLength - 1 : routeLength
-  if (rest ? remaining < fixed : remaining !== fixed) return -1
-  let score = 0
+  if (rest ? remaining < fixed : remaining !== fixed) return null
+  let exact = 0
+  let partial = 0
+  let parameters = 0
   for (let index = 0; index < fixed; index++) {
-    const matched = segmentScore(
-      request[from + index] as string,
-      route[start + index] as RouteSegment,
-    )
-    if (matched < 0) return -1
-    score += matched
+    const written = request[from + index] as string
+    const segment = route[start + index] as RouteSegment
+    if (segment.kind === "parameter") parameters += 1
+    if (segment.kind !== "literal") continue
+    if (!written.includes(ANY)) {
+      if (written !== segment.text) return null
+      exact += 1
+    } else if (!globMatches(written, segment.text)) return null
+    else if (written !== ANY) partial += 1
   }
-  return score
-}
-
-function segmentScore(request: string, route: RouteSegment): number {
-  if (route.kind !== "literal") return 0
-  if (!request.includes(ANY)) return request === route.text ? 1 : -1
-  return globMatches(request, route.text) ? 0 : -1
+  return { exact, partial, parameters }
 }
 
 /** `*` in a request's segment stands for a substitution, which may write any run of characters. */

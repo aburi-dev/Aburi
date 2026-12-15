@@ -5,6 +5,7 @@ import {
   type ExtractionContext,
   type FrameworkClassifyContext,
   type OpaqueAstNode,
+  type RouteDeclaration,
   type SymbolCandidate,
   type SymbolClassification,
   type SymbolKind,
@@ -76,12 +77,20 @@ function classifyRouteSymbol(
     {
       extKind: "framework:next:route",
       derivedBy: verbs.map((verb) => `${NEXT_DERIVED_BY_PREFIX}:route:${verb}`).join(";"),
-      ...(path === null
-        ? {}
-        : { routes: verbs.map((method) => ({ protocol: "http" as const, method, path })) }),
+      ...(path === null ? {} : { routes: routesOf(verbs, path) }),
     },
     ctx,
   )
+}
+
+// A route handler is served where its file's path puts it, from the root of the app.
+function routesOf(verbs: readonly string[], path: string): RouteDeclaration[] {
+  return [
+    { kind: "scope", protocol: "http", root: true },
+    ...verbs.map(
+      (method): RouteDeclaration => ({ kind: "endpoint", protocol: "http", method, path }),
+    ),
+  ]
 }
 
 function classifyComponentSymbol(

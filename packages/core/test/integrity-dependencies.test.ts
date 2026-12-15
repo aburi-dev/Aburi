@@ -80,16 +80,22 @@ describe("checkIRIntegrity — dependencies[]", () => {
 describe("checkIRIntegrity — requests and routes", () => {
   const CLIENT = "ts:web/form.ts#submit"
   const SERVER = "ts:api/invoices.ts#create"
+  const LOOSE = "ts:api/fallback.ts#any"
+  const TWIN = "ts:api/a.ts#a"
   const ROUTES = [{ protocol: "http" as const, method: "POST", path: "/api/invoices" }]
 
-  function sender(servedBy: string[] | undefined, extra: Partial<Effect> = {}): IRSymbol {
-    return makeSymbol(CLIENT, {
+  function sender(
+    servedBy: string[] | undefined,
+    extra: Partial<Effect> = {},
+    id: string = CLIENT,
+  ): IRSymbol {
+    return makeSymbol(id, {
       effects: [
         effect({
           id: "network.http",
           target: "fetch",
           plugin: "effects-fetch",
-          line: 4,
+          ...(extra.propagated === true ? {} : { line: 4 }),
           request: {
             protocol: "http",
             method: "POST",
@@ -102,65 +108,149 @@ describe("checkIRIntegrity — requests and routes", () => {
     })
   }
 
-  const httpEdge = (effectId = "network.http"): Dependency =>
-    dependency({ from: CLIENT, to: SERVER, via: "http", direction: "outbound", effect: effectId })
-
-  it("accepts a request, the route that serves it, and the one edge they draw", () => {
-    const ir = makeIR({
-      symbols: [makeSymbol(SERVER, { routes: ROUTES }), sender([SERVER])],
-      dependencies: [httpEdge()],
-    })
-    expect(checkIRIntegrity(ir)).toEqual([])
-  })
+  const httpEdge = (to = SERVER, effectId = "network.http", from = CLIENT): Dependency =>
+    dependency({ from, to, via: "http", direction: "outbound", effect: effectId })
+  const served = (id = SERVER, routes = ROUTES, extra: Partial<IRSymbol> = {}) =>
+    makeSymbol(id, { routes, ...extra })
 
   it.each<[string, IRSymbol[], Dependency[]]>([
     [
-      "an http edge no request draws",
-      [makeSymbol(SERVER, { routes: ROUTES }), sender(undefined)],
+      "a request, the route that serves it, and the one edge they draw",
+      [served(), sender([SERVER])],
       [httpEdge()],
+    ],
+    ["routes and requests that would match, with matching off", [served(), sender(undefined)], []],
+    [
+      "a request a test file sends, served by a test file's route",
+      [served(SERVER, ROUTES, { inTestFile: true }), { ...sender([SERVER]), inTestFile: true }],
+      [httpEdge()],
+    ],
+  ])("accepts %s", (_what, symbols, dependencies) => {
+    expect(checkIRIntegrity(makeIR({ symbols, dependencies }))).toEqual([])
+  })
+
+  it.each<[string, IRSymbol[], Dependency[], string]>([
+    [
+      "an http edge no request draws",
+      [served(), sender(undefined)],
+      [httpEdge()],
+      "no request of its from Symbol lists its to Symbol as serving it",
     ],
     [
       "a request served with no edge",
-      [makeSymbol(SERVER, { routes: ROUTES }), sender([SERVER])],
+      [served(), sender([SERVER])],
       [],
+      "a request of its from Symbol lists its to Symbol as serving it, but the Dependency is missing",
     ],
     [
       "an edge naming another effect",
-      [makeSymbol(SERVER, { routes: ROUTES }), sender([SERVER])],
-      [httpEdge("db.write")],
+      [served(), sender([SERVER])],
+      [httpEdge(SERVER, "db.write")],
+      'expected direction "outbound" and effect "network.http", the least effect among the requests it is drawn for',
     ],
-    ["a server with no routes", [makeSymbol(SERVER), sender([SERVER])], [httpEdge()]],
+    [
+      "a server with no routes",
+      [makeSymbol(SERVER), sender([SERVER])],
+      [httpEdge()],
+      `request.servedBy names a Symbol that serves no route: ${SERVER}`,
+    ],
+    [
+      "a server whose routes the request does not match",
+      [
+        served(SERVER, [{ protocol: "http", method: "GET", path: "/api/invoices" }]),
+        sender([SERVER]),
+      ],
+      [httpEdge()],
+      `request.servedBy names a Symbol that serves no route the request matches: ${SERVER}`,
+    ],
+    [
+      "a server in a test file, for a request outside them",
+      [served(SERVER, ROUTES, { inTestFile: true }), sender([SERVER])],
+      [httpEdge()],
+      `request.servedBy names a Symbol in a test file, whose routes serve only requests a test file sends: ${SERVER}`,
+    ],
+    [
+      "a server less specific than another it is listed with",
+      [
+        served(),
+        served(LOOSE, [{ protocol: "http", method: "POST", path: "/api/{rest...}" }]),
+        sender([LOOSE, SERVER]),
+      ],
+      [httpEdge(), httpEdge(LOOSE)],
+      `request.servedBy names a Symbol whose routes match the request less closely than another's: ${LOOSE}`,
+    ],
+    [
+      "a request leaving out a server as specific as the one it lists",
+      [served(), served(TWIN), sender([SERVER])],
+      [httpEdge()],
+      `request.servedBy leaves out a Symbol serving a route the request matches most closely: ${TWIN}`,
+    ],
+    [
+      "a request listing no server, in a Document whose other requests list theirs",
+      [served(), sender([SERVER]), sender(undefined, {}, "ts:web/other.ts#send")],
+      [httpEdge()],
+      `request.servedBy leaves out a Symbol serving a route the request matches most closely: ${SERVER}`,
+    ],
     [
       "a request served by its sender",
-      [sender([CLIENT])],
-      [dependency({ from: CLIENT, to: CLIENT, via: "http", effect: "network.http" })],
+      [{ ...sender([CLIENT]), routes: ROUTES }],
+      [httpEdge(CLIENT)],
+      `request.servedBy names the Symbol that sends it: ${CLIENT}`,
     ],
     [
       "a server no Symbol is",
       [sender(["ts:api/gone.ts#x"])],
-      [dependency({ from: CLIENT, to: "ts:api/gone.ts#x", via: "http", effect: "network.http" })],
+      [httpEdge("ts:api/gone.ts#x")],
+      "request.servedBy names no Symbol in the Document: ts:api/gone.ts#x",
     ],
-    ["an empty servedBy", [sender([])], []],
+    [
+      "a dropped server",
+      [makeSymbol(SERVER, { dropped: true, dropReason: "test" }), sender([SERVER])],
+      [httpEdge()],
+      `request.servedBy names a dropped Symbol: ${SERVER}`,
+    ],
+    [
+      "an empty servedBy",
+      [sender([])],
+      [],
+      "request.servedBy is empty; a request nothing serves carries none",
+    ],
     [
       "a servedBy out of order",
-      [
-        makeSymbol(SERVER, { routes: ROUTES }),
-        makeSymbol("ts:api/a.ts#a", { routes: ROUTES }),
-        sender([SERVER, "ts:api/a.ts#a"]),
-      ],
-      [
-        httpEdge(),
-        dependency({ from: CLIENT, to: "ts:api/a.ts#a", via: "http", effect: "network.http" }),
-      ],
+      [served(), served(TWIN), sender([SERVER, TWIN])],
+      [httpEdge(), httpEdge(TWIN)],
+      `request.servedBy is not ascending and unique at "${TWIN}"`,
     ],
-    ["empty routes", [makeSymbol(SERVER, { routes: [] })], []],
+    [
+      "a propagated effect carrying a request",
+      [sender(undefined, { propagated: true })],
+      [],
+      "a propagated effect carries a request; a request is matched where it is sent",
+    ],
+    [
+      "a dropped Symbol's request listing its servers",
+      [
+        served(),
+        { ...sender([SERVER]), dropped: true, dropReason: "test" },
+        sender([SERVER], {}, "ts:web/other.ts#send"),
+      ],
+      [httpEdge(SERVER, "network.http", "ts:web/other.ts#send")],
+      "a dropped Symbol's request lists what serves it",
+    ],
+    [
+      "empty routes",
+      [served(SERVER, [])],
+      [],
+      "routes is empty; a Symbol that serves no endpoint carries none",
+    ],
     [
       "routes on a dropped Symbol",
-      [makeSymbol(SERVER, { routes: ROUTES, dropped: true, dropReason: "test" })],
+      [served(SERVER, ROUTES, { dropped: true, dropReason: "test" })],
       [],
+      "a dropped Symbol carries routes; it serves none",
     ],
-  ])("flags %s as a fault of requests and routes", (_what, symbols, dependencies) => {
+  ])("flags %s", (_what, symbols, dependencies, message) => {
     const violations = checkIRIntegrity(makeIR({ symbols, dependencies }))
-    expect(violations.filter((v) => v.invariant === 26)).toHaveLength(1)
+    expect(violations.filter((v) => v.invariant === 26).map((v) => v.message)).toEqual([message])
   })
 })

@@ -192,3 +192,17 @@ export function anyCallCalleeMatches(
   }
   return false
 }
+
+/** The node's parent, where the tree it was read from keeps parents. */
+export function parentNode(node: SyntaxNode): SyntaxNode | null {
+  return "parent" in node ? asSyntaxNode(node.parent) : null
+}
+
+/** The root of the tree the node was read from: its file's, where the tree keeps parents. */
+export function rootNode(node: SyntaxNode): SyntaxNode {
+  let cursor = node
+  for (let parent = parentNode(cursor); parent !== null; parent = parentNode(cursor)) {
+    cursor = parent
+  }
+  return cursor
+}
