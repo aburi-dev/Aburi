@@ -1,5 +1,6 @@
 import { readFile, realpath } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { parse as parseToml, TomlError } from "smol-toml"
 import { stripUtf8Bom } from "./codepoints"
 import { CoreError } from "./errors"
 import { readDotGit } from "./git-directory"
@@ -17,7 +18,12 @@ const ROOT_MARKERS = [
   ".aburi-workspace",
 ] as const
 
-const CONDITIONAL_ROOT_MARKERS = ["package.json", "Cargo.toml", "pyproject.toml"] as const
+const CONDITIONAL_ROOT_MARKERS = [
+  "package.json",
+  "Cargo.toml",
+  "pyproject.toml",
+  "hatch.toml",
+] as const
 
 type RootMarker =
   | typeof REPOSITORY_MARKER
@@ -78,7 +84,7 @@ export async function detectWorkspaceRoot(
   if (workTree === "start" && !stoppedAtRepository) outermost = start
   if (outermost === null) {
     throw new CoreError(
-      `No workspace marker (.git, pnpm-workspace.yaml, turbo.json, nx.json, lerna.json, go.work, .aburi-workspace, or workspace-aware package.json/Cargo.toml/pyproject.toml) found at ${start} or any ancestor`,
+      `No workspace marker (.git, pnpm-workspace.yaml, turbo.json, nx.json, lerna.json, go.work, .aburi-workspace, or workspace-aware package.json/Cargo.toml/pyproject.toml/hatch.toml) found at ${start} or any ancestor`,
       { code: "workspace-root-not-found", value: start },
     )
   }
@@ -164,6 +170,8 @@ async function fileSatisfiesWorkspacePredicate(
       return tomlContainsWorkspaceSection(path)
     case "pyproject.toml":
       return pyprojectDeclaresWorkspace(path)
+    case "hatch.toml":
+      return hatchConfigDeclaresWorkspace(path)
   }
 }
 
@@ -179,27 +187,50 @@ async function tomlContainsWorkspaceSection(path: string): Promise<boolean> {
 }
 
 async function pyprojectDeclaresWorkspace(path: string): Promise<boolean> {
-  const text = stripUtf8Bom(await readFile(path, "utf8"))
+  const config = await readTomlTable(path)
+  if (config === null) return false
+  const tool = tableIn(config, "tool")
   return (
-    /^\s*\[tool\.uv\.workspace\]/m.test(text) ||
-    /^\s*\[tool\.poetry\]/m.test(text) ||
-    declaresHatchWorkspace(text)
+    tableIn(tableIn(tool, "uv"), "workspace") !== null ||
+    tableIn(tool, "poetry") !== null ||
+    hatchDeclaresWorkspace(tableIn(tableIn(tool, "hatch"), "envs"))
   )
 }
 
-// Hatch declares a workspace on an environment: a `[tool.hatch.envs.<env>.workspace]` table, or a
-// `workspace` key in `[tool.hatch.envs.<env>]`.
-function declaresHatchWorkspace(text: string): boolean {
-  let inEnvironment = false
-  for (const line of text.split(/\r?\n|\r/)) {
-    const header = /^\s*\[([^\]]*)\]/.exec(line)
-    if (header !== null) {
-      const table = (header[1] ?? "").replace(/\s+/g, "")
-      if (/^tool\.hatch\.envs\.[^.]+\.workspace$/.test(table)) return true
-      inEnvironment = /^tool\.hatch\.envs\.[^.]+$/.test(table)
-    } else if (inEnvironment && /^\s*workspace\s*[.=]/.test(line)) {
-      return true
-    }
+async function hatchConfigDeclaresWorkspace(path: string): Promise<boolean> {
+  return hatchDeclaresWorkspace(tableIn(await readTomlTable(path), "envs"))
+}
+
+// Hatch declares a workspace on an environment, as `[tool.hatch.envs.<env>.workspace]` in
+// `pyproject.toml` or `[envs.<env>.workspace]` in `hatch.toml`, however the keys are spelled.
+function hatchDeclaresWorkspace(environments: TomlTable | null): boolean {
+  if (environments === null) return false
+  return Object.values(environments).some(
+    (environment) => isTomlTable(environment) && isTomlTable(environment.workspace),
+  )
+}
+
+type TomlTable = Readonly<Record<string, unknown>>
+
+// A file that is not TOML that parses declares nothing a tool would read: the language plugin's
+// detector names the fault, where the file is at the root it detects in.
+async function readTomlTable(path: string): Promise<TomlTable | null> {
+  const text = stripUtf8Bom(await readFile(path, "utf8"))
+  try {
+    return parseToml(text)
+  } catch (error) {
+    if (error instanceof TomlError) return null
+    throw error
   }
-  return false
+}
+
+function tableIn(table: TomlTable | null, key: string): TomlTable | null {
+  const value = table?.[key]
+  return isTomlTable(value) ? value : null
+}
+
+function isTomlTable(value: unknown): value is TomlTable {
+  return (
+    typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date)
+  )
 }

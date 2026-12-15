@@ -78,13 +78,14 @@ function assertModuleLayoutWellFormed(plugin: LanguagePlugin<unknown, unknown>):
   const { extensions, directoryModule } = (layout ?? {}) as Partial<Record<string, unknown>>
   const wellFormed =
     Array.isArray(extensions) &&
+    extensions.length > 0 &&
     extensions.every((ext) => typeof ext === "string" && ext.length > 0 && !ext.startsWith(".")) &&
     typeof directoryModule === "string" &&
     directoryModule.length > 0 &&
     !directoryModule.includes("/")
   if (wellFormed) return
   throw new CoreError(
-    `Language plugin "${plugin.manifest.name}" declares moduleLayout ${JSON.stringify(layout)}, but a module layout is { extensions: string[], directoryModule: string }: extensions without their dot, e.g. ["py"], and the file name a directory's module has, e.g. "__init__".`,
+    `Language plugin "${plugin.manifest.name}" declares moduleLayout ${JSON.stringify(layout)}, but a module layout is { extensions: string[], directoryModule: string }: one extension or more, without their dot, e.g. ["py"], and the file name a directory's module has, e.g. "__init__".`,
     { code: "scan-plugin-misconfigured", value: plugin.manifest.name },
   )
 }

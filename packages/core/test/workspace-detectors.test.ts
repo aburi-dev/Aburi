@@ -1,4 +1,4 @@
-import { errorFrom } from "@aburi/test-support"
+import { errorFrom, recordingLogger } from "@aburi/test-support"
 import {
   CORE_FRAMEWORK_DETECTION,
   type DetectedWorkspace,
@@ -11,6 +11,7 @@ import {
   CoreError,
   detectComponents,
   detectManagers,
+  findWorkspaceManifests,
   type WorkspaceDetectingPlugin,
 } from "../src/index"
 import { langManifest } from "./fixtures/plugins"
@@ -55,10 +56,14 @@ describe("a language plugin's workspace detectors", () => {
       () => [],
     )
 
-    await detectManagers(tree.root, { languages: [plugin], respectGitignore: false })
+    const logger = recordingLogger()
+
+    await detectManagers(tree.root, { languages: [plugin], respectGitignore: false, logger })
 
     expect(plugin.asked).toEqual(
-      tools === null ? [] : [{ workspaceRoot: tree.root, tools, respectGitignore: false }],
+      tools === null
+        ? []
+        : [{ workspaceRoot: tree.root, tools, respectGitignore: false, log: logger }],
     )
   })
 
@@ -348,6 +353,18 @@ describe("a language plugin's workspace detectors", () => {
 
     expect(error.code).toBe("workspace-detector-invalid")
     expect(error.value).toBe("lang-rust")
+  })
+
+  it("finds no member among the packages a search for manifests meets installed", async () => {
+    await tree.writeSource("apps/web/pyproject.toml", "")
+    await tree.writeSource("node_modules/tool/pyproject.toml", "")
+    await tree.writeSource("apps/web/node_modules/dep/pyproject.toml", "")
+
+    const members = await findWorkspaceManifests(tree.root, "pyproject.toml", {
+      respectGitignore: false,
+    })
+
+    expect(members).toEqual([{ root: "apps/web", manifest: "apps/web/pyproject.toml" }])
   })
 
   it("never asks a plugin that declares no detector", async () => {

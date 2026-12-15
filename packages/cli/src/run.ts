@@ -171,6 +171,8 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           const report = await runInit({
             cwd,
             commandSearch: commandSearchOf(options.env ?? process.env),
+            log,
+            ...definedOnly({ logLevel: logLevel() }),
             ...definedOnly({
               output: cmdOptions.output,
               force: cmdOptions.force,

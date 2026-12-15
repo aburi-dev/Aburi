@@ -2,6 +2,7 @@ import { dirname, isAbsolute, join, posix, relative, sep } from "node:path"
 import type {
   DetectedWorkspace,
   LanguagePlugin,
+  Logger,
   RelativePath,
   WorkspaceDetectionContext,
   WorkspaceDetector,
@@ -13,6 +14,7 @@ import { toNfc } from "./codepoints"
 import { isRecord } from "./collections"
 import { CoreError } from "./errors"
 import { documentPathOrViolation, type UnnameableSite, unnameableSite } from "./id"
+import { silentLogger } from "./logger"
 import { compareBy, compareCodeUnit } from "./order"
 import { describeJsonType, describeThrown } from "./scan/faults"
 import { openGitignoreTree } from "./scan/gitignore"
@@ -47,6 +49,8 @@ export interface DetectManagersOptions {
   respectGitignore?: boolean | undefined
   /** The language plugins whose workspace detectors are asked beside Aburi's own. */
   languages?: readonly WorkspaceDetectingPlugin[] | undefined
+  /** Where a detector says what it passes over; silent by default. */
+  logger?: Logger | undefined
 }
 
 /** A package directory no Document path can spell, left off `managers[].roots`. */
@@ -104,9 +108,13 @@ export async function detectManagers(
 ): Promise<DetectManagersResult> {
   const detectors = [...CORE_DETECTORS, ...languageDetectors(options.languages ?? [])]
   const markers = markerProbe(workspaceRoot)
-  const respectGitignore = options.respectGitignore ?? true
+  const asked: AskedContext = {
+    workspaceRoot,
+    respectGitignore: options.respectGitignore ?? true,
+    log: options.logger ?? silentLogger,
+  }
   const searches = await Promise.allSettled(
-    detectors.map((detector) => ask(detector, workspaceRoot, respectGitignore, markers)),
+    detectors.map((detector) => ask(detector, asked, markers)),
   )
   const answers: (readonly DetectedWorkspace[])[] = []
   const failures: unknown[] = []
@@ -166,10 +174,11 @@ function markerProbe(workspaceRoot: string): MarkerProbe {
   }
 }
 
+type AskedContext = Omit<WorkspaceDetectionContext, "tools">
+
 async function ask(
   detector: Detector,
-  workspaceRoot: string,
-  respectGitignore: boolean,
+  asked: AskedContext,
   markers: MarkerProbe,
 ): Promise<readonly DetectedWorkspace[]> {
   const present = await Promise.all(
@@ -180,7 +189,7 @@ async function ask(
   )
   const tools = [...new Set(present.flat())]
   if (tools.length === 0) return []
-  const ctx: WorkspaceDetectionContext = { workspaceRoot, tools, respectGitignore }
+  const ctx: WorkspaceDetectionContext = { ...asked, tools }
   if (detector.plugin === null) return detector.detect(ctx)
   let answer: unknown
   try {
@@ -475,13 +484,7 @@ async function detectNx({
   const members = await findWorkspaceManifests(workspaceRoot, "project.json", {
     respectGitignore,
     // The directories nx's own file walk passes over, and `dist`.
-    ignore: [
-      "**/node_modules/**",
-      "**/.nx/cache/**",
-      "**/.nx/workspace-data/**",
-      "**/.yarn/cache/**",
-      "**/dist/**",
-    ],
+    ignore: ["**/.nx/cache/**", "**/.nx/workspace-data/**", "**/.yarn/cache/**", "**/dist/**"],
     // Nx looks for projects in dot directories, and discovery scans them.
     dot: true,
   })
@@ -500,9 +503,12 @@ export interface FindWorkspaceManifestsOptions {
 /**
  * Every file named `fileName` below the workspace root, at most ten levels down, each as the member
  * whose directory holds it: what a detector reports for a tool that finds its projects by their
- * manifests rather than by patterns a file declares. It walks no link and no nested checkout, as
- * discovery does not, so a member it finds owns the files discovery reads.
+ * manifests rather than by patterns a file declares. It walks no link, no nested checkout and no
+ * `node_modules`, as discovery does not, so a member it finds owns the files discovery reads.
  */
+// What a package manager installs: a manifest there is a dependency's, never a member's.
+const INSTALLED_PACKAGES = "**/node_modules/**"
+
 export async function findWorkspaceManifests(
   workspaceRoot: string,
   fileName: string,
@@ -511,7 +517,7 @@ export async function findWorkspaceManifests(
   const gitignore = options.respectGitignore ? openGitignoreTree(workspaceRoot) : null
   const manifests = await walk([`**/${fileName}`], {
     cwd: workspaceRoot,
-    ignore: [...(options.ignore ?? [])],
+    ignore: [INSTALLED_PACKAGES, ...(options.ignore ?? [])],
     onlyFiles: true,
     absolute: true,
     dot: options.dot ?? false,

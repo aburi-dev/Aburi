@@ -2,24 +2,33 @@ import type { Node } from "web-tree-sitter"
 import { definitionOf, throughParentheses, walkDescendants, writtenChildren } from "./ast"
 import { assignedValue } from "./scopes"
 
-/** The names an assignment statement binds to its value as a whole: `x = …`, `x = y = …`, `x: T`. */
+/**
+ * The names an assignment statement binds to its value as a whole: `x = …`, `x = y = …`, `x: T`,
+ * and the plain names of a chain whose other targets unpack the value or store it elsewhere,
+ * `handler = REGISTRY[key] = …`. Null where it binds no plain name.
+ */
 export function assignedNames(statement: Node): string[] | null {
-  if (statement.type !== "expression_statement") return null
-  const [assignment, ...more] = writtenChildren(statement)
-  if (more.length > 0 || assignment?.type !== "assignment") return null
-  const names: string[] = []
+  const assignment = assignmentOf(statement)
+  if (assignment === null) return null
+  const names = new Set<string>()
+  for (const target of assignmentTargets(assignment)) {
+    if (target.type === "identifier") names.add(target.text)
+  }
+  return names.size === 0 ? null : [...names]
+}
+
+/** Each target of an assignment and of the chain it heads, its parentheses looked through. */
+export function assignmentTargets(assignment: Node): Node[] {
+  const targets: Node[] = []
   for (
     let at: Node | null = assignment;
     at?.type === "assignment";
     at = at.childForFieldName("right")
   ) {
     const left = at.childForFieldName("left")
-    if (left === null) return null
-    const target = throughParentheses(left)
-    if (target.type !== "identifier") return null
-    names.push(target.text)
+    if (left !== null) targets.push(throughParentheses(left))
   }
-  return names
+  return targets
 }
 
 /** The assignment a statement is, where it is one. */
@@ -53,11 +62,24 @@ const EXPORT_LIST = "__all__"
  */
 export function isModuleDeclaration(statement: Node): boolean {
   if (MODULE_DECLARATION_TYPES.has(statement.type)) return true
-  if (assignedNames(statement) !== null) return true
-  const [only] = statement.type === "expression_statement" ? writtenChildren(statement) : []
-  return (
-    only?.type === "augmented_assignment" && only.childForFieldName("left")?.text === EXPORT_LIST
-  )
+  return assignedNames(statement) !== null || exportListEdit(statement) !== null
+}
+
+/**
+ * The expression of a statement that changes `__all__` in place: an augmented assignment
+ * (`__all__ += […]`) or a call of one of its methods (`__all__.extend(…)`).
+ */
+export function exportListEdit(statement: Node): Node | null {
+  const [only, ...more] =
+    statement.type === "expression_statement" ? writtenChildren(statement) : []
+  if (only === undefined || more.length > 0) return null
+  if (only.type === "augmented_assignment") {
+    return only.childForFieldName("left")?.text === EXPORT_LIST ? only : null
+  }
+  if (only.type !== "call") return null
+  const callee = only.childForFieldName("function")
+  if (callee?.type !== "attribute") return null
+  return callee.childForFieldName("object")?.text === EXPORT_LIST ? only : null
 }
 
 /** A statement of a class body that declares a member Symbol: a method, a nested class, a lambda. */

@@ -137,7 +137,7 @@ These are machine-validated by [`aburi.plugin.v1.json`](https://github.com/aburi
 
 A declaration owns nothing. Two plugins may name the same module, or the same export of it, and the registry answers for the union. A plugin of any type may declare one, since a library's control flow is not the vocabulary of a type. The registry reads `exitCalls` only as a key of `provides` itself, as the shape check reads it, so an `exitCalls` that `provides` inherits from `Object.prototype` declares nothing.
 
-`isExitCall` is the one registry method `@aburi/lang-typescript` calls, so a host whose registry predates it cannot run that plugin: the plugin's `init` refuses such a registry, and the scan ends with `plugin-init-failed` naming the host to update ([`lang-plugin.md`](./lang-plugin.md) LP16e), rather than failing the walk of every file that calls an import.
+`isExitCall` is the one registry method a language plugin calls, as it walks a body: `@aburi/lang-typescript` and `@aburi/lang-python` both do. A host whose registry predates it cannot run `@aburi/lang-typescript`: the plugin's `init` refuses such a registry, and the scan ends with `plugin-init-failed` naming the host to update ([`lang-plugin.md`](./lang-plugin.md) LP16e), rather than failing the walk of every file that calls an import. `@aburi/lang-python` was first released after every host lacking the method.
 
 ### 3.6 Framework detection
 

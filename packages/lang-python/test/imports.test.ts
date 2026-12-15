@@ -108,9 +108,19 @@ describe("the import edges a module writes", () => {
     const edges = await edgesOf(py("def f():", "    from app import db", "    return db.load()"))
 
     expect(edges).toEqual([
-      { source: "app", symbols: ["db"], dynamic: false },
-      { source: "app.db", symbols: "*", dynamic: false, namespaceBinding: "db" },
+      { source: "app", symbols: ["db"], dynamic: false, bindsIn: "f" },
+      { source: "app.db", symbols: "*", dynamic: false, namespaceBinding: "db", bindsIn: "f" },
     ])
+  })
+
+  it.each([
+    ["a method", py("class A:", "    def m(self):", "        import os"), "A.m"],
+    ["a class body", py("class A:", "    import os"), "A"],
+    ["a class nested in a class", py("class A:", "    class B:", "        import os"), "A.B"],
+    ["a function nested in a function", py("def f():", "    def g():", "        import os"), "f"],
+    ["a class in a function", py("def f():", "    class B:", "        import os"), "f"],
+  ])("binds what %s imports in the Symbol whose body holds it", async (_label, source, owner) => {
+    expect((await edgesOf(source)).map((edge) => edge.bindsIn)).toEqual([owner])
   })
 
   it("marks what only a type checker imports as naming no value", async () => {

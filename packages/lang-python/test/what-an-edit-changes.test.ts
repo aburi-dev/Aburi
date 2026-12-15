@@ -55,6 +55,39 @@ describe("an edit a formatter makes", () => {
     expect(await changesOf(before, after)).toEqual([])
   })
 
+  it.each([
+    [
+      "parentheses around a conditional assigned",
+      ["fee = (amount if amount > 0 else 0)", "return gateway.charge(fee)"],
+      ["fee = amount if amount > 0 else 0", "return gateway.charge(fee)"],
+    ],
+    [
+      "parentheses around a conditional argument",
+      ["raise ValueError((amount if amount else currency))"],
+      ["raise ValueError(amount if amount else currency)"],
+    ],
+    [
+      "parentheses around a for loop's targets",
+      ["for (code, rate) in rates:", "    gateway.charge(amount * rate)"],
+      ["for code, rate in rates:", "    gateway.charge(amount * rate)"],
+    ],
+    [
+      "parentheses around a context manager",
+      ["with (gateway.session()) as session:", "    session.charge(amount)"],
+      ["with gateway.session() as session:", "    session.charge(amount)"],
+    ],
+  ])("changes nothing when it drops %s", async (_label, before, after) => {
+    expect(await changesOf(charge(...before), charge(...after))).toEqual([])
+  })
+
+  it("changes nothing when it drops a class's empty base list", async () => {
+    const body = ["    def charge(self, amount: int) -> None:", "        gateway.charge(amount)"]
+
+    expect(await changesOf(py("class Billing():", ...body), py("class Billing:", ...body))).toEqual(
+      [],
+    )
+  })
+
   it("changes nothing when only a docstring's prose is reworded", async () => {
     const before = charge('"""Charge a card."""', "return gateway.charge(amount)")
     const after = charge('"""Charge the customer\'s card once."""', "return gateway.charge(amount)")
@@ -84,6 +117,12 @@ describe("an edit to what a function does", () => {
       "syntax",
     ],
     ["the exception it raises", ["raise ValueError()"], ["raise KeyError()"], "api logic syntax"],
+    [
+      "what a subscript is read off",
+      ["if (amount or limits)[0]:", "    raise ValueError()", "return gateway.charge(amount)"],
+      ["if amount or limits[0]:", "    raise ValueError()", "return gateway.charge(amount)"],
+      "logic syntax",
+    ],
   ])("shows on %s", async (_label, before, after, axes) => {
     expect(await changesOf(charge(...before), charge(...after))).toEqual([
       `changed charge: ${axes}`,

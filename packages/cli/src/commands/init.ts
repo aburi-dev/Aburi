@@ -20,9 +20,11 @@ import {
   type Config,
   type LanguagePlugin,
 } from "@aburi/types"
+import type { LogLevel } from "../env"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import { pathKind } from "../fs-probe"
+import { createLogger, type LogWrite } from "../logger"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
 import {
   DEPENDENCY_TO_EFFECTS_PLUGIN,
@@ -48,6 +50,8 @@ export interface InitOptions {
    * is looked for in (default: this process's `PATH`).
    */
   commandSearch?: CommandSearch
+  logLevel?: LogLevel
+  log?: LogWrite
 }
 
 /**
@@ -111,9 +115,14 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
 
   const { respectGitignore } = options
   const languagePlugins = await installedLanguagePlugins(workspaceRoot)
+  const logger = createLogger({
+    ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
+    ...(options.log === undefined ? {} : { write: options.log }),
+  })
   const managers = await detectManagers(workspaceRoot, {
     respectGitignore,
     languages: languagePlugins.languages,
+    logger,
   }).catch((error: unknown) => {
     throw detectionFailure(error)
   })

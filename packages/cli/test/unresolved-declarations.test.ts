@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises"
-import { resolve } from "node:path"
-import { useScratchWorkspace } from "@aburi/test-support"
+import { createRequire } from "node:module"
+import { dirname, resolve } from "node:path"
+import { linkDirectory, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_OUTPUT_DIRNAME, EXIT, type ExitCode, IR_JSON_FILENAME } from "../src"
 import { runCliIn } from "./run-cli"
@@ -168,4 +169,45 @@ describe("aburi scan and aburi init — a workspace package no Document path can
       expect(run.roots).toEqual([["."]])
     },
   )
+})
+
+describe("a pyproject.toml the search for Poetry projects passes over", () => {
+  const BROKEN = "tests/fixtures/broken/pyproject.toml"
+
+  async function writePoetryProjects(): Promise<void> {
+    await workspace.writeSource("pyproject.toml", '[tool.poetry]\nname = "root"\n')
+    await workspace.writeSource("poetry.lock", "")
+    await workspace.writeSource(
+      "services/billing/pyproject.toml",
+      '[tool.poetry]\nname = "billing"\n',
+    )
+    await workspace.writeSource("services/billing/app.py", "def charge():\n    return 1\n")
+    await workspace.writeSource(BROKEN, "[tool.poetry\n")
+  }
+
+  const PASSED_OVER = new RegExp(
+    `${BROKEN.replaceAll(".", "\\.")} is not TOML that parses, at line 1, column \\d+: .+, so the search for Poetry projects passes over it\\.`,
+  )
+
+  it("is named on the warnings of scan", async () => {
+    await writePoetryProjects()
+    await writeConfig(workspace.root, { languages: ["lang-python"] })
+
+    const { stderr } = await runCliIn(workspace.root, ["scan"])
+
+    expect(stderr).toMatch(PASSED_OVER)
+  })
+
+  it("is named on the warnings of init, where the workspace has lang-python installed", async () => {
+    await writePoetryProjects()
+    const installed = dirname(
+      createRequire(import.meta.url).resolve("@aburi/lang-python/package.json"),
+    )
+    await mkdir(resolve(workspace.root, "node_modules/@aburi"), { recursive: true })
+    await linkDirectory(installed, resolve(workspace.root, "node_modules/@aburi/lang-python"))
+
+    const { stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(stderr).toMatch(PASSED_OVER)
+  })
 })

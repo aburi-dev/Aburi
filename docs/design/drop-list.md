@@ -66,7 +66,7 @@ The generated-file patterns go by name. A generated file whose name does not say
 Each language plugin may add skip patterns specific to its own language. Examples:
 
 - `lang-typescript`: `**/*.d.ts`, `**/*.config.{js,ts,mjs,cjs}` (optional)
-- `lang-python`: `**/__pycache__/**`, `**/*.pyi`
+- `lang-python`: `**/*_pb2.py`, `**/*_pb2_grpc.py`, the modules protoc generates (`__pycache__/` and `.venv/` are Category A's, and `.pyi` stubs are no file the plugin claims)
 - `lang-rust`: `**/target/**`, `**/Cargo.lock`
 
 ### 3.3 .gitignore integration

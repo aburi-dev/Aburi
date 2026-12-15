@@ -34,13 +34,22 @@ import {
   assignedNames,
   assignedValueOfStatement,
   assignmentOf,
+  assignmentTargets,
   blocksOf,
   EXPORT_LIST,
+  exportListEdit,
   holdsValue,
 } from "./declarations"
 import { readDecorators } from "./decorators"
 import { readExportList } from "./export-list"
-import { boundAsAtModule, importOf, lookupName, parameterName, scopesOf } from "./scopes"
+import {
+  boundAsAtModule,
+  importOf,
+  lookupName,
+  parameterName,
+  receiverParameter,
+  scopesOf,
+} from "./scopes"
 import { buildSignature, isAsync, returnedValueOf, yieldsIn } from "./signature"
 
 export const PYTHON_LANGUAGE_ID: LanguageId = makeLanguageId("py")
@@ -119,20 +128,16 @@ function visitModuleBlock(block: Node, nested: boolean, file: FileState): void {
     const names = assignedNames(statement)
     if (names !== null) {
       for (const name of names) if (name !== EXPORT_LIST) addAssignment(statement, name, file)
+      for (const name of unpackedNames(statement)) {
+        if (!names.includes(name)) addUnpacked(statement, name, file)
+      }
       continue
     }
-    if (extendsExportList(statement)) continue
+    if (exportListEdit(statement) !== null) continue
     for (const name of unpackedNames(statement)) addUnpacked(statement, name, file)
     if (!nested) file.moduleStatements.push(statement)
     for (const inner of blocksOf(statement)) visitModuleBlock(inner, true, file)
   }
-}
-
-function extendsExportList(statement: Node): boolean {
-  const [only] = statement.type === "expression_statement" ? writtenChildren(statement) : []
-  return (
-    only?.type === "augmented_assignment" && only.childForFieldName("left")?.text === EXPORT_LIST
-  )
 }
 
 function visitClassBlock(block: Node, owner: Owner, file: FileState): void {
@@ -191,7 +196,7 @@ function addFunction(
     getter || decorators.some((d) => ["setter", "getter", "deleter"].includes(d.name))
   const overload = decorates(decorators, "overload")
   const abstract = decorates(decorators, "abstractmethod")
-  const receiver = owner === null || isStatic ? null : firstParameterName(definition)
+  const receiver = owner === null || isStatic ? null : receiverName(definition)
   const derivedBy = [
     owner === null ? PYTHON_DERIVED_BY.function : PYTHON_DERIVED_BY.method,
     ...(isStatic ? [PYTHON_DERIVED_BY.staticMethod] : []),
@@ -233,10 +238,9 @@ function decorates(decorators: readonly Decorator[], name: string): boolean {
   return decorators.some((decorator) => decorator.name === name)
 }
 
-function firstParameterName(definition: Node): string | null {
-  const parameters = definition.childForFieldName("parameters")
-  const [first] = parameters === null ? [] : writtenChildren(parameters)
-  return first === undefined ? null : parameterName(first)
+function receiverName(definition: Node): string | null {
+  const receiver = receiverParameter(definition)
+  return receiver === null ? null : parameterName(receiver)
 }
 
 interface BaseKind {
@@ -436,26 +440,30 @@ function aliasNameOf(statement: Node): string | null {
 }
 
 // `a, b = f()` binds each name to a part of the value; the call is the module's own code.
+// The names the targets of an assignment's chain unpack its value into: `a, (b, *c) = …`.
 function unpackedNames(statement: Node): string[] {
   const assignment = assignmentOf(statement)
-  const left = assignment?.childForFieldName("left")
-  if (left === null || left === undefined) return []
-  const names: string[] = []
+  if (assignment === null) return []
+  const names = new Set<string>()
   const collect = (target: Node): void => {
     const written = throughParentheses(target)
-    if (written.type === "identifier") names.push(written.text)
-    else if (
-      written.type === "pattern_list" ||
-      written.type === "tuple_pattern" ||
-      written.type === "list_pattern" ||
-      written.type === "list_splat_pattern"
-    ) {
+    if (written.type === "identifier") names.add(written.text)
+    else if (UNPACKING_TARGETS.has(written.type)) {
       for (const child of writtenChildren(written)) collect(child)
     }
   }
-  if (throughParentheses(left).type !== "identifier") collect(left)
-  return names
+  for (const target of assignmentTargets(assignment)) {
+    if (UNPACKING_TARGETS.has(target.type)) collect(target)
+  }
+  return [...names]
 }
+
+const UNPACKING_TARGETS: ReadonlySet<string> = new Set([
+  "pattern_list",
+  "tuple_pattern",
+  "list_pattern",
+  "list_splat_pattern",
+])
 
 function addUnpacked(statement: Node, name: string, file: FileState): void {
   file.sink.add(

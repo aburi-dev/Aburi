@@ -18,6 +18,7 @@ import type {
   FrameworkPlugin,
   ImportResolver,
   ImportResolverContext,
+  ModuleLayout,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { type ExtractionCacheSettings, pruneExtractionCache, serializeCanonical } from "../../src"
@@ -80,6 +81,9 @@ const originFramework = (): FrameworkPlugin =>
   })
 
 const TABLE = "src/routes.stub"
+/** Modules written without their extension, as Python's are. */
+const STUB_LAYOUT: ModuleLayout = { extensions: ["stub"], directoryModule: "index" }
+
 /** A second file reading the table, so each reader is seen to learn what it held. */
 const ROUTED = "src/routed.stub"
 const READERS: readonly string[] = [CONSUMER, ROUTED]
@@ -328,6 +332,17 @@ describe("scan — the extraction cache", () => {
           [CONSUMER]: { ...MODULES[CONSUMER], imports: [named("./local.stub", "Decorate")] },
         },
         edits: { "src/local.stub": { imports: [reexportEdge("@vendor/other", "Decorate")] } },
+      },
+    ],
+    [
+      "which file a relative specifier it writes finds by the module layout of its language",
+      {
+        before: {
+          [CONSUMER]: { ...MODULES[CONSUMER], imports: [named("./local", "Decorate")] },
+        },
+        edits: { "src/local.stub": { imports: [reexportEdge("@vendor/other", "Decorate")] } },
+        was: { language: { moduleLayout: STUB_LAYOUT } },
+        now: { language: { moduleLayout: STUB_LAYOUT } },
       },
     ],
     [

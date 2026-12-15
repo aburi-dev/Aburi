@@ -5,14 +5,22 @@ import { constructedClassOf, namedTypeOf } from "./annotations"
 import { dottedName, isLoneString, statementsOf, throughParentheses, writtenChildren } from "./ast"
 import { callSiteOf } from "./calls"
 import { canonicalText } from "./canonical-text"
-import { importOf, lookupName, parameterName, scopesOf } from "./scopes"
+import {
+  importOf,
+  isSplatParameter,
+  lookupName,
+  parameterName,
+  receiverParameter,
+  scopesOf,
+} from "./scopes"
 import { stringValueOf } from "./strings"
 
-/** A definition's signature; `dropsReceiver` leaves out the first parameter, a method's `self` or `cls`. */
+/** A definition's signature; `dropsReceiver` leaves out the parameter a method's `self` or `cls` binds. */
 export function buildSignature(definition: Node, dropsReceiver: boolean): Signature {
   const parameters = definition.childForFieldName("parameters")
   const written = parameters === null ? [] : writtenChildren(parameters)
-  const inputs = (dropsReceiver ? written.slice(1) : written).flatMap(readParameter)
+  const receiver = dropsReceiver ? receiverParameter(definition) : null
+  const inputs = written.filter((parameter) => parameter.id !== receiver?.id).flatMap(readParameter)
   const returnType = definition.childForFieldName("return_type")
   const body = definition.childForFieldName("body")
   return {
@@ -34,17 +42,8 @@ function readParameter(parameter: Node): Signature["inputs"] {
     type: annotation === null ? "" : canonicalText(annotation),
   }
   if (parameter.childForFieldName("value") !== null) input.optional = true
-  if (isSplat(parameter)) input.rest = true
+  if (isSplatParameter(parameter)) input.rest = true
   return [input]
-}
-
-function isSplat(parameter: Node): boolean {
-  if (parameter.type === "list_splat_pattern" || parameter.type === "dictionary_splat_pattern") {
-    return true
-  }
-  return writtenChildren(parameter).some(
-    (child) => child.type === "list_splat_pattern" || child.type === "dictionary_splat_pattern",
-  )
 }
 
 export function isAsync(definition: Node): boolean {

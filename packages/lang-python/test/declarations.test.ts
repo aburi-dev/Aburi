@@ -32,6 +32,9 @@ describe("what a module declares", () => {
     ],
     ["from typing_extensions import TypedDict\nclass T(TypedDict):\n    a: int", ["interface T"]],
     ["a, b = 1, 2", ["variable a", "variable b", "module <module>"]],
+    ["handler = REGISTRY['h'] = make()", ["variable handler"]],
+    ["a = b, (c, *d) = make()", ["variable a", "variable b", "variable c", "variable d"]],
+    ["a = a, b = make()", ["variable a", "variable b"]],
     ["print(1)", ["module <module>"]],
   ])("reads %j as %j", async (source, expected) => {
     expect((await declared(source)).sort()).toEqual([...expected].sort())
@@ -41,6 +44,7 @@ describe("what a module declares", () => {
     ["def outer():\n    def inner(): return 1\n    return inner()", ["function outer"]],
     ["def outer():\n    class Local: pass\n    return Local()", ["function outer"]],
     ["__all__ = ['f']\ndef f(): return 1", ["function f"]],
+    ["__all__ = ['f']\n__all__.extend(['g'])\ndef f(): return 1", ["function f"]],
     ["class Enum: pass\nclass E(Enum):\n    A = 1", ["class Enum", "class E"]],
   ])("declares nothing it cannot reach by name in %j", async (source, expected) => {
     expect((await declared(source)).sort()).toEqual([...expected].sort())
@@ -142,6 +146,24 @@ describe("one name declared more than once", () => {
   })
 })
 
+describe("what a module variable holds", () => {
+  it.each([
+    ["user = User()", { valueType: "User" }],
+    ["user: Final = User()", { valueType: "User" }],
+    ["user: Repo = make()", { valueType: "Repo" }],
+    ["user = make()", { valueCall: { target: "make", line: 1 } }],
+    ["user = clients.make()", { valueCall: { target: "clients.make", line: 1 } }],
+    ["user = make", {}],
+  ])("reads %j as %j", async (source, held) => {
+    const { valueType, valueCall } = await symbolNamed(source, "user")
+
+    expect({
+      ...(valueType === undefined ? {} : { valueType }),
+      ...(valueCall === undefined ? {} : { valueCall }),
+    }).toEqual(held)
+  })
+})
+
 describe("a declaration's visibility", () => {
   it.each([
     ["def f(): pass", "f", "public"],
@@ -153,6 +175,15 @@ describe("a declaration's visibility", () => {
     ["__all__ = ['a']\n__all__.extend(['f'])\ndef f(): pass", "f", "public"],
     ["__all__ = ['a']\n__all__.append('f')\ndef f(): pass", "f", "public"],
     ["__all__ = names()\ndef _f(): pass", "_f", "internal"],
+    ["__all__ = 'g', 'h'\ndef f(): pass", "f", "internal"],
+    ["__all__ = ['f', 'g']\n__all__.remove('f')\ndef f(): pass", "f", "internal"],
+    [
+      "__all__ = ['a']\ntry:\n    from ._fast import f\n    __all__ += ['f']\nexcept ImportError:\n    pass\ndef f(): pass",
+      "f",
+      "public",
+    ],
+    ["if True:\n    __all__ = ['g']\ndef f(): pass", "f", "internal"],
+    ["__all__ = ['f']\nif True:\n    __all__.extend(names())\ndef g(): pass", "g", "public"],
     ["class A:\n    def m(self): pass", "A.m", "public"],
     ["class A:\n    def _m(self): pass", "A._m", "protected"],
     ["class A:\n    def __m(self): pass", "A.__m", "private"],
@@ -183,15 +214,27 @@ describe("what a class says about itself", () => {
     })
   })
 
-  it("names no superclass a function's local binding of the name would shadow", async () => {
-    const source = py(
-      "def make():",
-      "    class Base: pass",
-      "    return Base",
-      "class A(object): pass",
-    )
-
-    expect((await symbolNamed(source, "A")).superclass).toBeUndefined()
+  it.each([
+    [
+      "the name as the module reads it, though only a function binds it",
+      ["def make():", "    class Base: pass", "    return Base", "class A(Base): pass"],
+      "A",
+      "Base",
+    ],
+    [
+      "no superclass where the body of a class around it binds the name",
+      ["class Base: pass", "class Outer:", "    Base = make()", "    class Inner(Base): pass"],
+      "Outer.Inner",
+      undefined,
+    ],
+    [
+      "the module's class from a class nested in another",
+      ["class Base: pass", "class Outer:", "    class Inner(Base): pass"],
+      "Outer.Inner",
+      "Base",
+    ],
+  ])("names %s", async (_label, lines, name, superclass) => {
+    expect((await symbolNamed(py(...lines), name)).superclass).toBe(superclass)
   })
 
   it("lists the fields its body and its methods' assignments to self declare", async () => {
@@ -207,5 +250,21 @@ describe("what a class says about itself", () => {
     const fields = (await symbolNamed(source, "A")).fields?.map((field) => field.name)
 
     expect(fields).toEqual(["kind", "repo", "count"])
+  })
+
+  it("lists a name annotated without a value as a field, and as no member it hides a base's by", async () => {
+    const source = py(
+      "class Base: pass",
+      "class A(Base):",
+      "    save: object",
+      "    def __init__(self):",
+      "        self.repo: Repo",
+      "        self.count = 0",
+    )
+
+    const a = await symbolNamed(source, "A")
+
+    expect(a.fields?.map((field) => field.name)).toEqual(["save", "repo", "count"])
+    expect(a.instanceMembers).toEqual(["__init__", "count"])
   })
 })

@@ -66,6 +66,7 @@ describe("buildLanguageRouter", () => {
   it.each([
     ["extensions written with their dot", { extensions: [".py"], directoryModule: "__init__" }],
     ["no extensions list", { directoryModule: "__init__" }],
+    ["an empty extensions list", { extensions: [], directoryModule: "__init__" }],
     ["an empty extension", { extensions: [""], directoryModule: "__init__" }],
     ["a directory module holding a path", { extensions: ["py"], directoryModule: "a/b" }],
     ["an empty directory module", { extensions: ["py"], directoryModule: "" }],

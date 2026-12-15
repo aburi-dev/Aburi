@@ -1720,8 +1720,9 @@ The checks run in this order. Each writes one line per finding, or, having found
    manifest's `languageId`, or claims an extension of — is `warn`, naming the plugin Aburi ships for
    it where there is one, since a scan reads none of those files. A component's languages are the
    ones the config declares, or the ones the language census names
-   ([`component-detect.md`](./component-detect.md) §4.4); the `ts` a component is given when neither
-   the config nor the census names a language says nothing of its files and is not checked. No line
+   ([`component-detect.md`](./component-detect.md) §4.4). A component too small for any language to
+   reach the census's threshold, given every language it holds or `ts` where it holds none, is not
+   checked: its few files say nothing a scan's own unread-language line would not. No line
    says a language plugin goes unused: below the census's threshold a component's few files of a
    language are still read.
 5. **`frameworks`**:

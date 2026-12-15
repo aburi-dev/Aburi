@@ -98,6 +98,64 @@ describe("a call into another module of the same package", () => {
   })
 })
 
+describe("a call through a name its statement may import as a submodule", () => {
+  it("reads the submodule where the package declares no such name", async () => {
+    const edges = await edgesFrom({
+      "pkg/__init__.py": "",
+      "pkg/sub.py": py("def fn(): return 1"),
+      "pkg/app.py": py("from pkg import sub", "def run():", "    return sub.fn()"),
+    })
+
+    expect(edges).toEqual(["py:pkg/app.py#run -> py:pkg/sub.py#fn"])
+  })
+
+  it("reads the name the package declares over a submodule of that name", async () => {
+    const edges = await edgesFrom({
+      "pkg/__init__.py": py("class Client:", "    def get(self): return 1", "client = Client()"),
+      "pkg/client.py": py("def get(): return 2"),
+      "pkg/app.py": py("from pkg import client", "def run():", "    return client.get()"),
+    })
+
+    expect(edges).not.toContain("py:pkg/app.py#run -> py:pkg/client.py#get")
+  })
+})
+
+describe("a call through an import a function makes", () => {
+  it("reads each function's own import alone", async () => {
+    const edges = await edgesFrom({
+      "pkg/__init__.py": "",
+      "pkg/local.py": py("def load(x): return x"),
+      "pkg/app.py": py(
+        "def one(x):",
+        "    from pkg.local import load",
+        "    return load(x)",
+        "def two(x):",
+        "    from json import load",
+        "    return load(x)",
+      ),
+    })
+
+    expect(edges).toEqual(["py:pkg/app.py#one -> py:pkg/local.py#load"])
+  })
+
+  it("hides a module-level import of the same name from the function alone", async () => {
+    const edges = await edgesFrom({
+      "pkg/__init__.py": "",
+      "pkg/local.py": py("def load(x): return x"),
+      "pkg/app.py": py(
+        "from pkg.local import load",
+        "def one(x):",
+        "    return load(x)",
+        "def two(x):",
+        "    from json import load",
+        "    return load(x)",
+      ),
+    })
+
+    expect(edges).toEqual(["py:pkg/app.py#one -> py:pkg/local.py#load"])
+  })
+})
+
 describe("a call through a conditional import", () => {
   const MAIN = py(
     "try:",
@@ -142,6 +200,16 @@ describe("a call on an instance", () => {
       py(
         "from .models import User",
         "class Admin(User):",
+        "    def promote(self):",
+        "        return self.save()",
+      ),
+    ],
+    [
+      "self in a class that annotates the name alone",
+      py(
+        "from .models import User",
+        "class Admin(User):",
+        "    save: object",
         "    def promote(self):",
         "        return self.save()",
       ),
@@ -193,6 +261,30 @@ describe("a call on an instance", () => {
     })
 
     expect(edges).toEqual(["py:app/service.py#Service.run -> py:app/models.py#User.save"])
+  })
+})
+
+describe("a call on a value another module holds", () => {
+  it.each([
+    ["it constructs", "user = User()"],
+    ["it constructs under a bare Final", "user: Final = User()"],
+    ["it annotates", "user: User = load()"],
+  ])("resolves through the type of the value %s", async (_label, binding) => {
+    const edges = await edgesFrom({
+      "app/__init__.py": "",
+      "app/models.py": py(
+        "from typing import Final",
+        "class User:",
+        "    def save(self):",
+        "        return persist(self)",
+        binding,
+      ),
+      "app/service.py": py("from .models import user", "def run():", "    return user.save()"),
+    })
+
+    expect(edges.filter((edge) => edge.startsWith("py:app/service.py"))).toEqual([
+      "py:app/service.py#run -> py:app/models.py#User.save",
+    ])
   })
 })
 

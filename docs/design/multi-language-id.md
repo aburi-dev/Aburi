@@ -21,7 +21,7 @@ This document specifies how Aburi keeps Symbol identifiers unique when a single 
 
 ## 1. Purpose
 
-Aburi's roadmap Later phase adds Python and Go language plugins, extended effect plugins, and functional-language proofs of concept. From that point on the IR describes symbols drawn from **more than one language at the same time**. Three things must be locked before the first non-TypeScript plugin ships:
+Aburi reads Python beside TypeScript and JavaScript (`@aburi/lang-python`), and its roadmap adds more language plugins, extended effect plugins and functional-language proofs of concept. The IR therefore describes symbols drawn from **more than one language at the same time**. Three things were locked before the first non-TypeScript plugin shipped:
 
 1. Symbol IDs from different languages must never collide, even when files share a path stem.
 2. References that cross a language boundary (a TypeScript service calling a Python HTTP handler, a Go worker consuming a Node-published event) must have a single, canonical representation in `dependencies[]`.
