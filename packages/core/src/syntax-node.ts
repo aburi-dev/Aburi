@@ -28,6 +28,15 @@ export function asSyntaxNode(value: unknown): SyntaxNode | null {
   return candidate as SyntaxNode
 }
 
+/**
+ * The root node of a tree a tree-sitter grammar parsed, which is what a language plugin built on
+ * one hands the core as its tree; null for any other value.
+ */
+export function syntaxTreeRoot(tree: unknown): SyntaxNode | null {
+  if (tree === null || typeof tree !== "object" || !("rootNode" in tree)) return null
+  return asSyntaxNode(tree.rootNode)
+}
+
 /** A node's named children as written, comments left out. */
 export function writtenChildren<N extends ValueNode<N>>(node: N | null): N[] {
   if (node === null) return []

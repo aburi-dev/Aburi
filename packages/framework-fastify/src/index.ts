@@ -1,0 +1,5 @@
+export { classifyFastifySymbol } from "./classify"
+export { FASTIFY_DERIVED_BY_PREFIX, FASTIFY_EXT_KINDS, type FastifyExtKind } from "./ext-kinds"
+export { frameworkFastifyManifest } from "./manifest"
+export { FastifyFrameworkPlugin, fastifyFrameworkPlugin } from "./plugin"
+export { FASTIFY_ROUTE_METHODS, MIDDLEWARE_HOOKS, REQUEST_HOOKS } from "./registrations"

@@ -272,15 +272,18 @@ function resolverLine(event: ExtractionEvent): string | null {
   }
 }
 
-// A timeout depends on the machine and its load, and a tree that was not released on the plugin's
-// own state, so neither is an outcome of the file's text.
+// A timeout depends on the machine and its load, a tree that was not released on the plugin's own
+// state, and a companion parse that threw on the parser as much as the text, so none is an outcome
+// of the texts read.
 function isKept(
   result: FilePipelineResult,
   events: readonly ExtractionEvent[],
 ): result is ExtractedFile | ParseFailedFile {
   if (result.kind === "parse-timeout") return false
   if (result.kind === "extracted" && result.timeoutEvents.length > 0) return false
-  return !events.some((event) => event.kind === "tree-release-failure")
+  return !events.some(
+    (event) => event.kind === "tree-release-failure" || event.kind === "companion-unparsed",
+  )
 }
 
 async function loadSourceFile(
