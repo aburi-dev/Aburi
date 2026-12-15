@@ -1,58 +1,82 @@
 import type { Node } from "web-tree-sitter"
 import { throughParentheses, writtenChildren } from "./ast"
-import { assignmentOf, EXPORT_LIST } from "./declarations"
+import { assignmentOf, blocksOf, EXPORT_LIST, exportListEdit } from "./declarations"
 import { stringValueOf } from "./strings"
 
 /**
- * The names the module's `__all__` lists, as its top level writes them: assigned a list or a tuple
- * of strings, extended with `+=`, `.extend(…)` or `.append(…)`. Null where the module writes none,
- * and where it writes one some other way, which only running the module could read.
+ * The names the module's `__all__` lists, as the statements at its own level write them, those in
+ * its `if`, `try` and other compound statements included, in the order written: assigned a list or
+ * a tuple of strings, extended with `+=`, `.extend(…)` or `.append(…)`, and narrowed with
+ * `.remove(…)`. Null where the module writes none, and where it writes one some other way, which
+ * only running the module could read.
  */
 export function readExportList(root: Node): ReadonlySet<string> | null {
-  let names: Set<string> | null = null
-  for (const statement of writtenChildren(root)) {
+  const reading: ExportListReading = { names: null, unread: false }
+  readStatements(writtenChildren(root), reading)
+  return reading.unread ? null : reading.names
+}
+
+interface ExportListReading {
+  names: Set<string> | null
+  unread: boolean
+}
+
+function readStatements(statements: readonly Node[], reading: ExportListReading): void {
+  for (const statement of statements) {
+    if (reading.unread) return
     const assignment = assignmentOf(statement)
     if (assignment !== null && assignment.childForFieldName("left")?.text === EXPORT_LIST) {
       const listed = stringsOf(assignment.childForFieldName("right"))
-      if (listed === null) return null
-      names = new Set(listed)
+      if (listed === null) reading.unread = true
+      else reading.names = new Set(listed)
       continue
     }
-    const added = additionOf(statement)
-    if (added === undefined) continue
-    if (added === null || names === null) return null
-    for (const name of added) names.add(name)
+    const edit = exportListEdit(statement)
+    if (edit === null) {
+      readStatements(blocksOf(statement).flatMap(writtenChildren), reading)
+      continue
+    }
+    const read = editOf(edit)
+    if (read === null || reading.names === null) {
+      reading.unread = true
+      continue
+    }
+    for (const name of read.names) {
+      if (read.removes) reading.names.delete(name)
+      else reading.names.add(name)
+    }
   }
-  return names
 }
 
-// Undefined where the statement does not touch `__all__`, null where it does in a way not read here.
-function additionOf(statement: Node): readonly string[] | null | undefined {
-  const [only] = statement.type === "expression_statement" ? writtenChildren(statement) : []
-  if (only === undefined) return undefined
-  if (only.type === "augmented_assignment") {
-    if (only.childForFieldName("left")?.text !== EXPORT_LIST) return undefined
-    return only.childForFieldName("operator")?.type === "+="
-      ? stringsOf(only.childForFieldName("right"))
-      : null
+interface ExportListEdit {
+  readonly names: readonly string[]
+  readonly removes: boolean
+}
+
+// Null for an edit not read here: another operator, another method, or names that are no strings.
+function editOf(edit: Node): ExportListEdit | null {
+  if (edit.type === "augmented_assignment") {
+    if (edit.childForFieldName("operator")?.type !== "+=") return null
+    const names = stringsOf(edit.childForFieldName("right"))
+    return names === null ? null : { names, removes: false }
   }
-  if (only.type !== "call") return undefined
-  const callee = only.childForFieldName("function")
-  if (callee?.type !== "attribute") return undefined
-  if (callee.childForFieldName("object")?.text !== EXPORT_LIST) return undefined
-  const method = callee.childForFieldName("attribute")?.text
-  const [first, ...more] = writtenChildren(only.childForFieldName("arguments") ?? only)
+  const method = edit.childForFieldName("function")?.childForFieldName("attribute")?.text
+  const [first, ...more] = writtenChildren(edit.childForFieldName("arguments") ?? edit)
   if (first === undefined || more.length > 0) return null
-  if (method === "extend") return stringsOf(first)
-  if (method !== "append") return null
+  if (method === "extend") {
+    const names = stringsOf(first)
+    return names === null ? null : { names, removes: false }
+  }
+  if (method !== "append" && method !== "remove") return null
   const value = stringValueOf(throughParentheses(first))
-  return value === null ? null : [value]
+  return value === null ? null : { names: [value], removes: method === "remove" }
 }
 
+// `__all__ = 'f', 'g'` assigns a tuple as `('f', 'g')` does.
 function stringsOf(value: Node | null): string[] | null {
   if (value === null) return null
   const written = throughParentheses(value)
-  if (written.type !== "list" && written.type !== "tuple") return null
+  if (!SEQUENCE_TYPES.has(written.type)) return null
   const names: string[] = []
   for (const element of writtenChildren(written)) {
     const name = stringValueOf(throughParentheses(element))
@@ -61,3 +85,5 @@ function stringsOf(value: Node | null): string[] | null {
   }
   return names
 }
+
+const SEQUENCE_TYPES: ReadonlySet<string> = new Set(["list", "tuple", "expression_list"])

@@ -39,6 +39,7 @@ describe("what a call's receiver is known to be", () => {
     ["self.save()", "self.save", "A"],
     ["self.repo.save()", "self.repo.save", "Repo"],
     ["self.cache.get()", "self.cache.get", "Cache"],
+    ["self.store.get()", "self.store.get", "Store"],
     ["super().save()", "super.save", "Base"],
   ])("%s carries the receiver type %s", async (call, target, type) => {
     const source = py(
@@ -46,6 +47,7 @@ describe("what a call's receiver is known to be", () => {
       "    cache = Cache()",
       "    def __init__(self, repo: Repo):",
       "        self.repo = repo",
+      "        self.store: Final = Store()",
       "    def run(self):",
       `        ${call}`,
       "    @classmethod",
@@ -65,6 +67,8 @@ describe("what a call's receiver is known to be", () => {
     ["repo = Repo()", "Repo"],
     ["repo: Optional[Repo] = None", "Repo"],
     ["repo: 'Repo | None' = None", "Repo"],
+    ["repo: Final = Repo()", "Repo"],
+    ["repo: typing.ClassVar = Repo()", "Repo"],
   ])("a local bound by %s calls into %s", async (binding, type) => {
     const source = py("def caller():", `    ${binding}`, "    repo.save()")
 
@@ -72,14 +76,40 @@ describe("what a call's receiver is known to be", () => {
   })
 
   it("names no type for a local its bindings disagree about", async () => {
-    const source = py(
-      "def caller(flag):",
-      "    repo = A() if flag else None",
-      "    repo = B()",
-      "    repo.save()",
-    )
+    const source = py("def caller(flag):", "    repo = A()", "    repo = B()", "    repo.save()")
 
     expect((await callTo(source, "caller", "repo.save")).receiverType).toBeUndefined()
+  })
+
+  it.each(["*args", "*args, **kw"])(
+    "names no type for the parameters of a method written def m(%s), which bind no instance",
+    async (parameters) => {
+      const source = py("class A:", `    def m(${parameters}):`, "        args.save()")
+
+      expect((await callTo(source, "A.m", "args.save")).receiverType).toBeUndefined()
+    },
+  )
+})
+
+describe("a receiver that is what a call gives back", () => {
+  it.each([
+    ["self.encoder(x).mean()", "self.encoder.mean", "self.encoder"],
+    ["repo().save()", "repo.save", "repo"],
+    ["super().build().save()", "super.build.save", "super.build"],
+  ])("%s carries the call it was made on, and no type", async (call, target, made) => {
+    const source = py(
+      "class Model(Base):",
+      "    def __init__(self):",
+      "        self.encoder = Encoder()",
+      "    def forward(self, x):",
+      "        repo = Repo()",
+      `        return ${call}`,
+    )
+
+    const found = await callTo(source, "Model.forward", target)
+
+    expect(found.receiverType).toBeUndefined()
+    expect(found.receiverCall).toEqual({ target: made, line: 6 })
   })
 })
 
@@ -119,6 +149,27 @@ describe("what binds a call's head", () => {
     )
 
     expect((await callTo(source, "caller", "client.send")).localHead).toBeUndefined()
+  })
+
+  it.each([
+    ["the function that binds it, after a nested function rebinds it", "outer", "c.mean"],
+    ["the nested function that rebinds it", "outer", "c.load"],
+  ])("reads a name nonlocal moves as %s does", async (_label, caller, target) => {
+    const source = py(
+      "def outer():",
+      "    c = A()",
+      "    def inner():",
+      "        nonlocal c",
+      "        c = B()",
+      "        c.load()",
+      "    inner()",
+      "    c.mean()",
+    )
+
+    const call = await callTo(source, caller, target)
+
+    expect(call.receiverType).toBeUndefined()
+    expect(call.localHead).toBe(true)
   })
 
   it("does not see a class body's names from inside its methods", async () => {
@@ -164,6 +215,9 @@ describe("a call's arguments", () => {
     ["True", "True"],
     ["0x1F", "0x1F"],
     ["'a' 'b'", "ab"],
+    ["f'{{id}}'", "{id}"],
+    ["rf'\\d{{2}}'", "\\d{2}"],
+    ["'{{id}}'", "{{id}}"],
     ["b'a'", null],
   ])("reads the literal %s as %j", async (argument, literal) => {
     const call = await callTo(py("def caller():", `    send(${argument})`), "caller", "send")
@@ -179,6 +233,16 @@ describe("a call's arguments", () => {
     )
 
     expect(call.templateArgs).toEqual([["/users/", "/posts"]])
+  })
+
+  it("reads a brace an f-string writes twice as one", async () => {
+    const call = await callTo(
+      py("def caller(id):", '    get(f"/{{v1}}/users/{id}")'),
+      "caller",
+      "get",
+    )
+
+    expect(call.templateArgs).toEqual([["/{v1}/users/", ""]])
   })
 
   it("marks a call it awaits", async () => {

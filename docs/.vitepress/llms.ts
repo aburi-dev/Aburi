@@ -31,7 +31,7 @@ plugins for what a call does.
 
 ## When not to use it
 
-- Repositories in languages other than TypeScript and JavaScript: no language plugin parses them yet.
+- Repositories in languages other than TypeScript, JavaScript and Python: no language plugin parses them yet.
 - Line-level style or lint feedback, type errors, or runtime behaviour: Aburi reads source statically.
 
 ## How an agent calls it

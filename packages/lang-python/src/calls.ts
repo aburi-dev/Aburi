@@ -4,7 +4,7 @@ import {
   COMPUTED_TARGET_SEGMENT,
   type VocabRegistry,
 } from "@aburi/types"
-import type { Node } from "web-tree-sitter"
+import type { Node, Tree } from "web-tree-sitter"
 import { line, throughParentheses, writtenChildren } from "./ast"
 import { classInfoOf } from "./classes"
 import {
@@ -154,18 +154,22 @@ type ReceiverFields = Pick<
 >
 
 function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): ReceiverFields {
+  const head = callee.head
+  const inline = callee.receiverCall === null ? null : callSiteOf(callee.receiverCall)
+  // The receiver is what that call gives back, which no type its callee is declared with says.
+  if (inline !== null) {
+    if (head === null) return { receiverCall: inline }
+    return { ...headFlags(lookupName(scopes, head, head.text), true), receiverCall: inline }
+  }
   if (callee.throughSuper) {
     const type = superclassAround(call, scopes)
     return type === null ? {} : { receiverType: type }
   }
-  const head = callee.head
-  const inline = callee.receiverCall === null ? null : callSiteOf(callee.receiverCall)
-  if (head === null) return inline === null ? {} : { receiverCall: inline }
+  if (head === null) return {}
   const found = lookupName(scopes, head, head.text)
   const flags = headFlags(found, callee.segments.length > 1)
   const type = receiverTypeOf(head, found, callee.segments, scopes)
   if (type !== null) return { ...flags, receiverType: type }
-  if (inline !== null) return { ...flags, receiverCall: inline }
   const held =
     callee.segments.length === 2 && found.where !== "unbound" ? heldCallOf(found.bindings) : null
   const site = held === null ? null : callSiteOf(held)
@@ -223,23 +227,48 @@ function superclassAround(call: Node, scopes: Scopes): string | null {
 
 function chainedCallsOf(call: Node): Pick<CallCandidate, "chainedCalls"> {
   const names: string[] = []
-  let current = call
-  for (;;) {
-    const member = parentThroughParentheses(current)
-    if (member?.type !== "attribute") break
-    const object = member.childForFieldName("object")
-    if (object === null || throughParentheses(object).id !== current.id) break
-    const next = parentThroughParentheses(member)
-    const callee = next?.childForFieldName("function")
-    const attribute = member.childForFieldName("attribute")
-    if (next?.type !== "call" || callee === null || callee === undefined || attribute === null) {
-      break
-    }
-    if (throughParentheses(callee).id !== member.id) break
-    names.push(attribute.text)
-    current = next
+  for (let link = chainLinkOf(call); link !== null; link = chainLinkOf(link.next)) {
+    names.push(link.name)
   }
   return names.length === 0 ? {} : { chainedCalls: names }
+}
+
+/** The member called on what a call gives back, `.order()` of `q.filter().order()`, and that call. */
+interface ChainLink {
+  readonly name: string
+  readonly next: Node
+}
+
+// Every call of a chain reads the links above it, and each read of a parent descends from the root,
+// so a link is read once per tree.
+const linksByTree = new WeakMap<Tree, Map<number, ChainLink | null>>()
+
+function chainLinkOf(call: Node): ChainLink | null {
+  let links = linksByTree.get(call.tree)
+  if (links === undefined) {
+    links = new Map()
+    linksByTree.set(call.tree, links)
+  }
+  let link = links.get(call.id)
+  if (link === undefined) {
+    link = readChainLink(call)
+    links.set(call.id, link)
+  }
+  return link
+}
+
+function readChainLink(call: Node): ChainLink | null {
+  const member = parentThroughParentheses(call)
+  if (member?.type !== "attribute") return null
+  const object = member.childForFieldName("object")
+  if (object === null || throughParentheses(object).id !== call.id) return null
+  const next = parentThroughParentheses(member)
+  const callee = next?.childForFieldName("function")
+  const attribute = member.childForFieldName("attribute")
+  if (next?.type !== "call" || callee === null || callee === undefined || attribute === null) {
+    return null
+  }
+  return throughParentheses(callee).id === member.id ? { name: attribute.text, next } : null
 }
 
 interface Argument {

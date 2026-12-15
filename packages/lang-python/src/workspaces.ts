@@ -3,11 +3,13 @@ import { join } from "node:path"
 import { findWorkspaceManifests, resolveMemberPatterns } from "@aburi/core"
 import type {
   DetectedWorkspace,
+  Logger,
   WorkspaceDetectionContext,
   WorkspaceDetector,
   WorkspaceMember,
 } from "@aburi/types"
-import { parse as parseToml } from "smol-toml"
+import { parse as parseToml, TomlError } from "smol-toml"
+import { describeError, isMissing } from "./fs-errors"
 
 const PYPROJECT = "pyproject.toml"
 const HATCH_CONFIG = "hatch.toml"
@@ -64,9 +66,11 @@ async function detectHatch(workspaceRoot: string): Promise<DetectedWorkspace[]> 
     const patterns: string[] = []
     const members = new Map<string, WorkspaceMember>()
     for (const [env, settings] of Object.entries(environments)) {
-      const workspace = isTable(settings) ? tableAt(settings, ["workspace"], file) : null
+      const workspace = isTable(settings)
+        ? tableAt(settings, ["workspace"], file, [...path, env])
+        : null
       if (workspace === null) continue
-      const at = `${path.join(".")}.${env}.workspace`
+      const at = [...path, env, "workspace"].map(tomlKey).join(".")
       const declared = hatchMembers(workspace.members, `${at}.members`, file)
       const exclude = stringList(workspace.exclude, `${at}.exclude`, file)
       patterns.push(...declared)
@@ -98,7 +102,6 @@ function hatchMembers(value: unknown, at: string, file: string): string[] {
 }
 
 const POETRY_SEARCH_IGNORES: readonly string[] = [
-  "**/node_modules/**",
   "**/.venv/**",
   "**/venv/**",
   "**/.tox/**",
@@ -118,8 +121,16 @@ async function detectPoetry(ctx: WorkspaceDetectionContext): Promise<DetectedWor
   })
   const members: WorkspaceMember[] = []
   for (const member of found) {
-    // A file elsewhere in the tree that does not parse is no project Poetry would build.
-    const config = await readToml(workspaceRoot, member.manifest).catch(() => null)
+    let config: Table | null
+    try {
+      config = await readToml(workspaceRoot, member.manifest)
+    } catch (error) {
+      // A file elsewhere in the tree that does not parse is no project Poetry would build, as a
+      // fixture of a test may be.
+      if (!(error instanceof UnparsedToml)) throw error
+      ctx.log.warn(`${error.message}, so the search for Poetry projects passes over it.`)
+      continue
+    }
     const tool = config?.tool
     if (!isTable(tool) || !isTable(tool.poetry)) continue
     members.push(describedBy(config, member))
@@ -223,37 +234,51 @@ function projectName(config: Table | null): string | null {
   return isTable(poetry) && typeof poetry.name === "string" ? poetry.name : null
 }
 
+class UnparsedToml extends Error {}
+
 async function readToml(workspaceRoot: string, file: string): Promise<Table | null> {
   let text: string
   try {
     text = await readFile(join(workspaceRoot, file), "utf8")
-  } catch (error) {
-    if (isMissing(error)) return null
-    throw error
+  } catch (cause) {
+    if (isMissing(cause)) return null
+    throw new Error(`${file} could not be read: ${describeError(cause)}`, { cause })
   }
   try {
     return parseToml(text) as Table
   } catch (cause) {
-    const reason = cause instanceof Error ? cause.message.split("\n", 1)[0] : String(cause)
-    throw new Error(`${file} is not TOML that parses: ${reason}`, { cause })
+    if (!(cause instanceof TomlError)) throw cause
+    // The message goes on with the lines around the fault, which the line and column point to.
+    const reason = cause.message.split("\n", 1)[0]?.replace(/^Invalid TOML document: /, "")
+    throw new UnparsedToml(
+      `${file} is not TOML that parses, at line ${cause.line}, column ${cause.column}: ${reason}`,
+      { cause },
+    )
   }
 }
 
-function isMissing(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
-}
-
-function tableAt(config: Table | null, path: readonly string[], file: string): Table | null {
+// `within` spells the key of `config` itself, where it is a table inside the file.
+function tableAt(
+  config: Table | null,
+  path: readonly string[],
+  file: string,
+  within: readonly string[] = [],
+): Table | null {
   let current: unknown = config
   for (const [index, key] of path.entries()) {
     if (!isTable(current)) return null
     current = current[key]
     if (current !== undefined && !isTable(current)) {
-      throw malformed(file, path.slice(0, index + 1).join("."), "is not a table")
+      const at = [...within, ...path.slice(0, index + 1)].map(tomlKey).join(".")
+      throw malformed(file, at, "is not a table")
     }
   }
   return isTable(current) ? current : null
+}
+
+// A key as TOML writes it: bare where it can be, quoted where not.
+function tomlKey(key: string): string {
+  return /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key)
 }
 
 function stringList(value: unknown, at: string, file: string): string[] {
@@ -278,11 +303,13 @@ function malformed(file: string, at: string, fault: string): Error {
 export async function pythonMemberRoots(
   workspaceRoot: string,
   respectGitignore: boolean,
+  log: Logger,
 ): Promise<string[]> {
   const detected = await detectPythonWorkspaces({
     workspaceRoot,
     tools: PYTHON_WORKSPACE_DETECTORS.map((detector) => detector.tool),
     respectGitignore,
+    log,
   })
   return [...new Set(detected.flatMap((workspace) => workspace.members.map((m) => m.root)))]
 }

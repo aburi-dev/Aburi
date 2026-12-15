@@ -307,6 +307,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     components: sortComponents(
       await withPublicApiSources({
         workspaceRoot: input.workspaceRoot,
+        respectGitignore: input.config.respectGitignore ?? true,
         ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
         components: input.components ?? [],
         files: readFiles,

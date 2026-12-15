@@ -5,6 +5,7 @@ import {
   isRelativeSpecifier,
   joinPosix,
   type MappedSpecifier,
+  namesWorkspacePackages,
   resolveRelativeSpecifier,
 } from "../callgraph-specifier"
 import { NPM_MANIFEST, packageName, type WorkspacePackage } from "../component-manifest"
@@ -56,7 +57,7 @@ export function componentImportEdges(input: ComponentImportEdgesInput): Componen
       const name = packageName(specifier)
       const to = isRelativeSpecifier(specifier)
         ? relativeOwner(file, specifier, attribute)
-        : name !== null && packageNames.has(name)
+        : name !== null && packageNames.has(name) && namesWorkspacePackages(input.layoutOf(file))
           ? packageOwner(name, claims, contested)
           : mappedOwner(
               input.specifierPaths.get(file)?.get(specifier),

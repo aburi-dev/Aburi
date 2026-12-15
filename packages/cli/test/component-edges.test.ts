@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises"
-import { dependency, errorFrom, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import {
+  dependency,
+  errorFrom,
+  recordingLogger,
+  symbolNamed,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { CliError, runScan } from "../src"
@@ -63,6 +69,24 @@ describe("aburi scan — Component edges from imports between workspace packages
     expect(edges).toEqual([dependency({ from: "web", to: "platform" })])
   })
 
+  it("reads a Python import by the Python module it names, never by an npm package's name", async () => {
+    await writePackage("packages/config", "config", "export const env = String\n")
+    await writePackage("packages/types", "types", "export const kind = String\n")
+    await writeFileAt(workspace.root, "svc/api/config.py", "DEBUG = True\n")
+    await writeFileAt(workspace.root, "svc/api/app.py", "import config\nimport types\n")
+
+    const { edges } = await scan({
+      languages: ["lang-typescript", "lang-python"],
+      components: [
+        { id: "api", roots: ["svc/api"] },
+        { id: "config", roots: ["packages/config"] },
+        { id: "types", roots: ["packages/types"] },
+      ],
+    })
+
+    expect(edges).toEqual([])
+  })
+
   it("refuses a package.json at a declared root that it cannot parse", async () => {
     await writeFileAt(workspace.root, "libs/core/package.json", "{ name: ")
     await writeConfig(workspace.root, {
@@ -98,7 +122,7 @@ describe("aburi scan — a workspace package no Component holds", () => {
     await writeFileAt(workspace.root, "packages/legacy/package.json", "{ name: ")
     await writePackage("packages/shared", "@acme/shared", "export const format = String\n")
 
-    const managers = await resolveManagers({}, workspace.root)
+    const managers = await resolveManagers({}, workspace.root, [], recordingLogger())
     const { packages, unreadManifests } = await resolveWorkspacePackages(
       workspace.root,
       managers,

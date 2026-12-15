@@ -15,6 +15,7 @@ import {
   boundTypeWhere,
   collectParameterNames,
   importedValueTypeOf,
+  importsReadBy,
   newTrace,
   type ResolutionHit,
   type ResolutionRun,
@@ -132,7 +133,7 @@ export class CallResolver {
       run,
       caller: symbol,
       target: call.target,
-      imports: run.importsByFile.get(symbol.source.file) ?? [],
+      imports: importsReadBy(run, symbol),
       parameterNames: this.#parametersOf(symbol),
       localHead: localHeads.has(makeSymbolCallKey(symbol.id, call.line, call.target)),
     }

@@ -1,5 +1,7 @@
+import { noopRegistry } from "@aburi/test-support"
+import type { VocabRegistry } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { py, rulesOf } from "./fixtures/python"
+import { py, rulesOf, walkOf } from "./fixtures/python"
 
 type RuleRow = [type: string, text: string | null]
 
@@ -27,6 +29,47 @@ describe("the rules a body states", () => {
       ["import sys", "if x:", "    sys.exit(1)", "go()"],
       [["guard", "x"]],
     ],
+    [
+      "a guard that continues the loop around it",
+      ["for item in items:", "    if not item:", "        continue", "    go(item)"],
+      [
+        ["loop for", "item in items"],
+        ["guard", "not item"],
+      ],
+    ],
+    [
+      "a guard that breaks out of the loop around it",
+      ["while x:", "    if x > 9:", "        break", "    x = go()"],
+      [
+        ["loop while", "x"],
+        ["guard", "x > 9"],
+      ],
+    ],
+    [
+      "a guard that breaks from the else of a loop inside it",
+      [
+        "while x:",
+        "    if x > 9:",
+        "        for item in items:",
+        "            go(item)",
+        "        else:",
+        "            break",
+        "    x = go()",
+      ],
+      [
+        ["loop while", "x"],
+        ["guard", "x > 9"],
+        ["loop for", "item in items"],
+      ],
+    ],
+    [
+      "a branch whose break leaves only a loop inside it",
+      ["if x:", "    for item in items:", "        break", "go()"],
+      [
+        ["branch", "x"],
+        ["loop for", "item in items"],
+      ],
+    ],
     ["a branch", ["if x:", "    go()", "else:", "    stop()"], [["branch", "x"]]],
     [
       "a branch and its elif",
@@ -53,8 +96,25 @@ describe("the rules a body states", () => {
         ["case", "str() if x"],
       ],
     ],
+    ...(
+      [
+        ["(x or items)[0]", "(x or items)[0]"],
+        ["(x + 1)[0]", "(x + 1)[0]"],
+        ["(-x)[0]", "(-x)[0]"],
+        ["(x.y)[0]", "x.y[0]"],
+      ] as const
+    ).map(([written, read]): [string, string[], RuleRow[]] => [
+      `a branch on ${written}`,
+      [`if ${written}:`, "    go()", "else:", "    stop()"],
+      [["branch", read]],
+    ]),
     ["an assert", ["assert x > 0, 'positive'"], [["guard", "assert x > 0"]]],
     ["a returned expression", ["return x + 1"], [["return", "x + 1"]]],
+    [
+      "a returned f-string, its doubled braces as written",
+      ['return f"{{x}}={x}"'],
+      [["return", 'f"{{x}}={x}"']],
+    ],
   ])("%s", async (_label, body, expected) => {
     expect(await rulesIn(...body)).toEqual(expected)
   })
@@ -76,6 +136,33 @@ describe("the rules a body states", () => {
 
   it("leaves a returned call to the calls the body records", async () => {
     expect(await rulesIn("return go(x)")).toEqual([])
+  })
+})
+
+describe("a guard through a call a plugin declares never returns", () => {
+  const declaring: VocabRegistry = {
+    ...noopRegistry,
+    isExitCall: (module, exported) => module === "flask" && exported === "abort",
+  }
+  const ifRules = async (imported: string, call: string, registry = declaring) => {
+    const source = py(imported, "def f(x):", "    if not x:", `        ${call}`, "    go()")
+    const { rules } = await walkOf(source, "f", registry)
+    return rules.map((rule) => [rule.type, rule.condition])
+  }
+
+  it.each([
+    ["a from-import", "from flask import abort", "abort(404)"],
+    ["an aliased from-import", "from flask import abort as deny", "deny(404)"],
+    ["a member of the module", "import flask", "flask.abort(404)"],
+  ])("guards through %s", async (_label, imported, call) => {
+    expect(await ifRules(imported, call)).toEqual([["guard", "not x"]])
+  })
+
+  it.each([
+    ["a name of another module", "from other import abort", "abort(404)", declaring],
+    ["a call no plugin declares", "from flask import abort", "abort(404)", noopRegistry],
+  ])("branches through %s", async (_label, imported, call, registry) => {
+    expect(await ifRules(imported, call, registry)).toEqual([["branch", "not x"]])
   })
 })
 

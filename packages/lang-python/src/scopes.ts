@@ -37,8 +37,6 @@ export interface Scope {
 export interface MethodReceiver {
   readonly owner: Node
   readonly receiver: string
-  /** `instance` where the receiver is the instance, `class` in a classmethod and in `__new__`. */
-  readonly binding: "instance" | "class"
 }
 
 interface MutableScope extends Scope {
@@ -61,12 +59,6 @@ const COMPREHENSION_TYPES: ReadonlySet<string> = new Set([
   "generator_expression",
 ])
 
-const CLASS_RECEIVER_METHODS: ReadonlySet<string> = new Set([
-  "__new__",
-  "__init_subclass__",
-  "__class_getitem__",
-])
-
 const scopesByTree = new WeakMap<Tree, Scopes>()
 
 export function scopesOf(tree: Tree): Scopes {
@@ -87,6 +79,7 @@ function buildScopes(root: Node): Scopes {
   return {
     module,
     scopeOf(node: Node): Scope {
+      // Each read of a parent descends from the root, so the walk down noted where most nodes run.
       for (let at: Node | null = node; at !== null; at = at.parent) {
         const scope = regions.get(at.id)
         if (scope !== undefined) return scope
@@ -127,6 +120,7 @@ class ScopeBuilder {
   }
 
   visit(node: Node, scope: MutableScope): void {
+    if (!this.#regions.has(node.id)) this.#regions.set(node.id, scope)
     switch (node.type) {
       case "decorated_definition":
         for (const child of writtenChildren(node)) {
@@ -334,10 +328,23 @@ class ScopeBuilder {
   }
 
   #bind(name: string, scope: MutableScope, binding: Binding): void {
-    const target = scope.globals.has(name) ? this.#module : scope
+    const target = this.#bindingScope(name, scope)
     const bound = target.bindings.get(name)
     if (bound === undefined) target.bindings.set(name, [binding])
     else bound.push(binding)
+  }
+
+  // `global` moves a name's bindings to the module, `nonlocal` to the function around that binds it.
+  #bindingScope(name: string, scope: MutableScope): MutableScope {
+    if (scope.globals.has(name)) return this.#module
+    if (!scope.nonlocals.has(name)) return scope
+    for (let outer = scope.parent; outer !== null; outer = outer.parent) {
+      if (outer.kind === "module") break
+      if (outer.kind !== "function") continue
+      if (outer.nonlocals.has(name)) return this.#bindingScope(name, outer as MutableScope)
+      if (outer.bindings.has(name)) return outer as MutableScope
+    }
+    return scope
   }
 }
 
@@ -350,17 +357,33 @@ function walrusScope(scope: MutableScope): MutableScope {
 
 function methodReceiverOf(node: Node, scope: Scope): MethodReceiver | null {
   if (scope.kind !== "class") return null
-  const decorators = decoratorNamesOf(node)
-  if (decorators.includes("staticmethod")) return null
-  const parameters = node.childForFieldName("parameters")
-  const first = parameters === null ? undefined : writtenChildren(parameters)[0]
-  const receiver = first === undefined ? null : parameterName(first)
-  if (receiver === null || first?.type === "list_splat_pattern") return null
-  const name = node.childForFieldName("name")?.text ?? ""
-  const binding =
-    decorators.includes("classmethod") || CLASS_RECEIVER_METHODS.has(name) ? "class" : "instance"
-  return { owner: scope.node, receiver, binding }
+  if (decoratorNamesOf(node).includes("staticmethod")) return null
+  const first = receiverParameter(node)
+  const receiver = first === null ? null : parameterName(first)
+  return receiver === null ? null : { owner: scope.node, receiver }
 }
+
+/**
+ * A definition's first parameter, where a call through an instance or a class binds the receiver to
+ * it: one written by name, not `*args` or `**kwargs`, which take the receiver among the rest.
+ */
+export function receiverParameter(definition: Node): Node | null {
+  const parameters = definition.childForFieldName("parameters")
+  const [first] = parameters === null ? [] : writtenChildren(parameters)
+  if (first === undefined || isSplatParameter(first)) return null
+  return parameterName(first) === null ? null : first
+}
+
+/** `*args` or `**kwargs`, annotated or not. */
+export function isSplatParameter(parameter: Node): boolean {
+  if (SPLAT_PATTERNS.has(parameter.type)) return true
+  return writtenChildren(parameter).some((child) => SPLAT_PATTERNS.has(child.type))
+}
+
+const SPLAT_PATTERNS: ReadonlySet<string> = new Set([
+  "list_splat_pattern",
+  "dictionary_splat_pattern",
+])
 
 /** The names the decorators above a definition are written with, each its last segment. */
 export function decoratorNamesOf(definition: Node): string[] {
@@ -484,9 +507,10 @@ export function lookupName(scopes: Scopes, at: Node, name: string): NameLookup {
     if (scope.kind === "class" && !first) continue
     first = false
     if (scope.globals.has(name)) break
+    // The function around that binds the name holds every binding of it.
+    if (scope.nonlocals.has(name)) continue
     const bound = scope.bindings.get(name)
     if (bound !== undefined) return { where: "local", scope, bindings: bound }
-    if (scope.nonlocals.has(name)) return { where: "local", scope, bindings: [] }
   }
   const bound = scopes.module.bindings.get(name)
   return bound === undefined ? { where: "unbound" } : { where: "module", bindings: bound }

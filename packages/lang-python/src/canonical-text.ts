@@ -111,17 +111,33 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
     writeLeaf(node, writer)
     return
   }
+  // `class A():` is `class A:`, and `for (k, v) in z:` is `for k, v in z:`.
+  if (node.type === "argument_list" && node.parent?.type === "class_definition") {
+    if (node.namedChildCount === 0) return
+  }
   const children = node.children.filter((child): child is Node => child !== null)
+  const bracketsDropped = isUnbracketedTarget(node)
   const statements = node.type === "block" || node.type === "module"
+  const commas = new CommaReader(node, children)
   let wroteStatement = false
-  children.forEach((child, index) => {
-    if (child.type === "," && isDroppedComma(node, children, index)) return
+  for (const [index, child] of children.entries()) {
+    if (writer.full) return
+    if (child.type === "," && commas.isDropped(index)) continue
+    if (bracketsDropped && (child.type === "(" || child.type === ")")) continue
     if (statements && child.isNamed && !isComment(child)) {
       if (wroteStatement) writer.push(SEMICOLON)
       wroteStatement = true
     }
     write(child, span, writer)
-  })
+  }
+}
+
+/** A for loop's target tuple, which reads the same with its parentheses as without. */
+export function isUnbracketedTarget(node: Node): boolean {
+  if (node.type !== "tuple_pattern") return false
+  const parent = node.parent
+  if (parent?.type !== "for_statement" && parent?.type !== "for_in_clause") return false
+  return parent.childForFieldName("left")?.id === node.id
 }
 
 const SEMICOLON: Token = { text: ";", hugsPrevious: true, hugsNext: false, endsOperand: false }
@@ -151,20 +167,52 @@ function operand(text: string): Token {
   return { text, hugsPrevious: false, hugsNext: false, endsOperand: true }
 }
 
-// A trailing comma a formatter adds or drops; one that makes a tuple of one element stays.
-function isDroppedComma(parent: Node, children: readonly Node[], index: number): boolean {
-  const next = children.slice(index + 1).find((child) => !isComment(child))
-  if (next !== undefined && !CLOSING.has(next.type)) return false
-  if (
-    parent.type === "tuple" ||
-    parent.type === "pattern_list" ||
-    parent.type === "tuple_pattern"
-  ) {
-    return writtenChildren(parent).length > 1
+/**
+ * Which of a node's commas is a trailing comma a formatter adds or drops: one before a closing
+ * bracket, or ending a list, save one that makes a tuple of one element, or a subscript's one
+ * index a tuple. What it counts of the node it counts once, as a long list holds a comma per item.
+ */
+class CommaReader {
+  readonly #parent: Node
+  readonly #children: readonly Node[]
+  #elements: number | null = null
+
+  constructor(parent: Node, children: readonly Node[]) {
+    this.#parent = parent
+    this.#children = children
   }
-  if (parent.type === "expression_list") return writtenChildren(parent).length > 1
-  if (parent.type === "subscript") return parent.childrenForFieldName("subscript").length > 1
-  return next !== undefined
+
+  isDropped(index: number): boolean {
+    const next = this.#nextWritten(index)
+    if (next !== undefined && !CLOSING.has(next.type)) return false
+    switch (this.#parent.type) {
+      case "tuple":
+      case "pattern_list":
+      case "tuple_pattern":
+      case "expression_list":
+        return this.#elementCount() > 1
+      case "subscript":
+        return this.#elementCount() > 1
+      default:
+        return next !== undefined
+    }
+  }
+
+  #nextWritten(index: number): Node | undefined {
+    for (let at = index + 1; at < this.#children.length; at++) {
+      const child = this.#children[at]
+      if (child !== undefined && !isComment(child)) return child
+    }
+    return undefined
+  }
+
+  #elementCount(): number {
+    this.#elements ??=
+      this.#parent.type === "subscript"
+        ? this.#parent.childrenForFieldName("subscript").length
+        : writtenChildren(this.#parent).length
+    return this.#elements
+  }
 }
 
 const CLOSING: ReadonlySet<string> = new Set([")", "]", "}"])
@@ -193,6 +241,7 @@ const OPEN_SLOTS: ReadonlySet<string> = new Set([
   "raise_statement",
   "assert_statement",
   "with_item",
+  "as_pattern",
   "interpolation",
   "decorator",
   "case_clause",
@@ -206,15 +255,26 @@ const OPEN_SLOTS: ReadonlySet<string> = new Set([
   "delete_statement",
 ])
 
-// Parentheses that make what they hold something else stay: a generator, a `yield`, a starred
-// item, an empty pair (the empty tuple), and one around a name an assignment targets.
+// Of an open slot's fields, one that takes what a subscript is read off: an operand, which binds
+// tighter than any operator, so `(a or b)[0]` keeps its parentheses and `(a.b)[0]` does not.
+const OPERAND_FIELDS: Readonly<Record<string, string>> = { subscript: "value" }
+
+// Parentheses that make what they hold something else stay: a `yield`, a starred item and a walrus,
+// which most slots take only in parentheses, and a tuple of several.
 const MEANINGFUL_INSIDE: ReadonlySet<string> = new Set([
   "yield",
   "list_splat",
   "named_expression",
-  "conditional_expression",
-  "lambda",
   "expression_list",
+])
+
+// A conditional or a lambda written bare in these would run on into what follows it.
+const UNBOUNDED_INSIDE: ReadonlySet<string> = new Set(["conditional_expression", "lambda"])
+const BOUNDED_SLOTS: ReadonlySet<string> = new Set([
+  "conditional_expression",
+  "for_in_clause",
+  "if_clause",
+  "slice",
 ])
 
 export function redundantlyParenthesized(node: Node): Node | null {
@@ -223,10 +283,14 @@ export function redundantlyParenthesized(node: Node): Node | null {
   const held = writtenChildren(node)
   const [inner] = held
   if (held.length !== 1 || inner === undefined) return null
-  if (!OPEN_SLOTS.has(parent.type)) return groupsNothing(node, inner, parent) ? inner : null
-  if (MEANINGFUL_INSIDE.has(inner.type) && parent.type !== "parenthesized_expression") {
-    return null
+  const operandField = OPERAND_FIELDS[parent.type]
+  if (operandField !== undefined && parent.childForFieldName(operandField)?.id === node.id) {
+    return precedenceOf(inner) === PRIMARY ? inner : null
   }
+  if (!OPEN_SLOTS.has(parent.type)) return groupsNothing(node, inner, parent) ? inner : null
+  if (parent.type === "parenthesized_expression") return inner
+  if (MEANINGFUL_INSIDE.has(inner.type)) return null
+  if (UNBOUNDED_INSIDE.has(inner.type) && BOUNDED_SLOTS.has(parent.type)) return null
   return inner
 }
 

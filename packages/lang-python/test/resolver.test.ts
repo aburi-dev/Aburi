@@ -1,14 +1,21 @@
+import { symlink } from "node:fs/promises"
+import { join } from "node:path"
 import { recordingLogger, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { createPythonResolver } from "../src/index"
+import { langPythonPlugin } from "../src/index"
 import { py } from "./fixtures/python"
 
 const workspace = useScratchWorkspace("python-resolver")
 
-async function resolverOver(files: Record<string, string>) {
+async function resolverOver(files: Record<string, string>, respectGitignore?: boolean) {
   for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
   const log = recordingLogger()
-  return { resolver: createPythonResolver({ workspaceRoot: workspace.root, log }), log }
+  const resolver = langPythonPlugin.createImportResolver({
+    workspaceRoot: workspace.root,
+    log,
+    ...(respectGitignore === undefined ? {} : { respectGitignore }),
+  })
+  return { resolver, log }
 }
 
 describe("where an absolute module is looked for", () => {
@@ -48,6 +55,45 @@ describe("where an absolute module is looked for", () => {
       const { resolver } = await resolverOver({ "a.py": "" })
 
       expect(await resolver.resolve(specifier, "a.py")).toEqual([])
+    },
+  )
+
+  it.each([
+    [undefined, false],
+    [true, false],
+    [false, true],
+  ])(
+    "takes a Poetry project .gitignore excludes as a member, under respectGitignore %j: %j",
+    async (respectGitignore, included) => {
+      const poetry = (name: string) => py("[tool.poetry]", `name = "${name}"`)
+      const { resolver } = await resolverOver(
+        {
+          "pyproject.toml": poetry("root"),
+          "poetry.lock": "",
+          ".gitignore": "services/billing/\n",
+          "services/billing/pyproject.toml": poetry("billing"),
+          "services/shop/pyproject.toml": poetry("shop"),
+          "a.py": "",
+        },
+        respectGitignore,
+      )
+
+      const places = await resolver.resolve("x", "a.py")
+
+      expect(places).toContain("services/shop/x")
+      expect(places.includes("services/billing/x")).toBe(included)
+    },
+  )
+
+  it.skipIf(process.platform === "win32")(
+    "fails where it cannot tell whether a package marker is there",
+    async () => {
+      const { resolver } = await resolverOver({ "a.py": "" })
+      await symlink("loop", join(workspace.root, "loop"))
+
+      await expect(resolver.resolve("b", "loop/a.py")).rejects.toThrow(
+        /^Whether loop\/__init__\.py exists could not be told: ELOOP/,
+      )
     },
   )
 

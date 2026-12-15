@@ -246,6 +246,20 @@ Contracts to know:
   re-export. Leave `origins` out: the scan sets it and drops one you return. To
   map bare specifiers such as path aliases to workspace files, implement
   `createImportResolver`.
+- **Write a relative import as a path, and say how modules are laid out.** An
+  edge whose `source` starts `./` or `../`, or is `.` or `..`, is a path the core
+  probes with your `moduleLayout`, `{ extensions, directoryModule }`: Python's
+  `from .models import x` is `./models`, probed as `models.py`, then
+  `models/__init__.py`. Without one, the core probes TypeScript's extensions and
+  `index`. Any other `source` is bare and mapped by your resolver alone; it is
+  read as an npm package's name only where you keep that ECMAScript layout.
+  `namespaceBinding` may be dotted, as `import a.b` binds `a.b` through `a`; an
+  import that binds for one function alone sets `bindsIn` to that Symbol's
+  qualified name; and a statement that names either a declaration or a submodule,
+  as `from a import b` does, writes both edges on its line: `a` naming `b`, and
+  `a.b` bound whole to `b`. The scan keeps the one that holds. The
+  [`ImportEdge` contract](../design/lang-plugin.md#_4-2-sourcefile-parseresult)
+  has the rules.
 - `symbolDropHint` returns `{ reason, category: "B" | "C" }` or `null`. Any
   hint drops the Symbol: it stays in the IR with `dropped: true` and `reason` as
   its `dropReason`, its body is not walked, and it carries no rules, effects or
@@ -784,7 +798,14 @@ Contracts:
   written, origin)` reads a name the file writes back to the package export it
   reaches through the import of its leading name, a workspace barrel's
   re-exports followed, renamed or not: `{ source: "axios", path: ["default",
-  "create"] }` for `axios.create` after `import axios from "axios"`.
+  "create"] }` for `axios.create` after `import axios from "axios"`, and
+  `{ source: "sqlalchemy.orm", path: ["Session"] }` for `Session` after Python's
+  `from sqlalchemy.orm import Session`. It reads the import that binds the most
+  of a dotted name, as `importBindingOfPath(imports, segments, origin)` does, so
+  `a.b.c` after `import a.b` is `c` read off `a.b`; `importBindingOf(imports,
+  local, origin)` is the import binding one local name. Where a statement binds
+  a name both as a declaration and as a submodule, both take the declaration,
+  unless the scan settled the pair before handing you `imports`.
   `importedReceiverOf(imports, segments, origin)` reads what a name imported
   from a workspace module holds there (`ImportEdge.values`), and
   `packagePathOfReference` puts that in the shape `packagePathOf` gives. The

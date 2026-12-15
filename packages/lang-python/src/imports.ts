@@ -22,15 +22,19 @@ export function submoduleSpecifier(module: string, name: string): string {
 }
 
 interface ImportScope {
-  /** At the module's top level, outside every function and class: what it binds, it exports. */
-  readonly moduleLevel: boolean
+  /**
+   * The Symbol whose body binds what an import here binds, as `extractSymbols` names it: the
+   * function or class it is written in, a function nested in a function being no Symbol of its own.
+   * Null at the module's top level, where what an import binds, the module exports.
+   */
+  readonly owner: { readonly name: string; readonly isFunction: boolean } | null
   /** Under `if TYPE_CHECKING:`, which never runs: what it binds names no value. */
   readonly typeOnly: boolean
 }
 
 export function extractImports(tree: Tree): WrittenImportEdge[] {
   const edges: WrittenImportEdge[] = []
-  visit(tree.rootNode, { moduleLevel: true, typeOnly: false }, edges)
+  visit(tree.rootNode, { owner: null, typeOnly: false }, edges)
   return edges
 }
 
@@ -61,11 +65,24 @@ function visit(node: Node, scope: ImportScope, edges: WrittenImportEdge[]): void
     }
     return
   }
-  const inner =
-    node.type === "function_definition" || node.type === "class_definition"
-      ? { ...scope, moduleLevel: false }
-      : scope
-  for (const child of writtenChildren(node)) visit(child, inner, edges)
+  for (const child of writtenChildren(node)) visit(child, innerScope(node, scope), edges)
+}
+
+function innerScope(node: Node, scope: ImportScope): ImportScope {
+  const isFunction = node.type === "function_definition"
+  if (!isFunction && node.type !== "class_definition") return scope
+  if (scope.owner?.isFunction === true) return scope
+  const name = node.childForFieldName("name")?.text ?? ""
+  const owner = scope.owner === null ? name : `${scope.owner.name}.${name}`
+  return { ...scope, owner: { name: owner, isFunction } }
+}
+
+/** What an edge says of where it binds, beyond its module: the Symbol it binds in, a type alone. */
+function bindingFields(scope: ImportScope, locals: readonly string[]): Partial<WrittenImportEdge> {
+  return {
+    ...(scope.owner === null ? {} : { bindsIn: scope.owner.name }),
+    ...(scope.typeOnly ? { typeOnlyLocals: [...locals] } : {}),
+  }
 }
 
 function isTypeCheckingCondition(condition: Node | null): boolean {
@@ -108,8 +125,8 @@ function wholeModule(
     line: at,
     dynamic: false,
     namespaceBinding: binding,
-    ...(scope.typeOnly ? { typeOnlyLocals: [local] } : {}),
-    ...(scope.moduleLevel && !scope.typeOnly && binds
+    ...bindingFields(scope, [local]),
+    ...(scope.owner === null && !scope.typeOnly && binds
       ? { reexports: [{ imported: "*", exported: local }] }
       : {}),
   }
@@ -126,7 +143,8 @@ function fromImportEdges(statement: Node, scope: ImportScope): WrittenImportEdge
         symbols: [],
         line: at,
         dynamic: false,
-        ...(scope.moduleLevel && !scope.typeOnly ? { reexportsAll: true as const } : {}),
+        ...(scope.owner === null ? {} : { bindsIn: scope.owner.name }),
+        ...(scope.owner === null && !scope.typeOnly ? { reexportsAll: true as const } : {}),
       },
     ]
   }
@@ -140,8 +158,7 @@ function fromImportEdges(statement: Node, scope: ImportScope): WrittenImportEdge
     named.push({ imported, local })
   }
   if (named.length === 0) return []
-  const exported = scope.moduleLevel && !scope.typeOnly
-  const typeOnly = scope.typeOnly ? { typeOnlyLocals: named.map((name) => name.local) } : {}
+  const exported = scope.owner === null && !scope.typeOnly
   // A name a package binds may be a submodule rather than a name its `__init__` declares, and
   // which it is, the files say: the name is read both ways, and a call goes the way that reaches one.
   const submodules = named.map(
@@ -151,7 +168,7 @@ function fromImportEdges(statement: Node, scope: ImportScope): WrittenImportEdge
       line: at,
       dynamic: false,
       namespaceBinding: local,
-      ...(scope.typeOnly ? { typeOnlyLocals: [local] } : {}),
+      ...bindingFields(scope, [local]),
       ...(exported ? { reexports: [{ imported: "*", exported: local }] } : {}),
     }),
   )
@@ -164,7 +181,10 @@ function fromImportEdges(statement: Node, scope: ImportScope): WrittenImportEdge
       ),
       line: at,
       dynamic: false,
-      ...typeOnly,
+      ...bindingFields(
+        scope,
+        named.map((name) => name.local),
+      ),
       ...(exported ? { reexports } : {}),
     },
     ...submodules,

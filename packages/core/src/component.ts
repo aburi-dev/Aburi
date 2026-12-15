@@ -1,6 +1,6 @@
 import type { Component, ComponentId, LanguageId, RelativePath } from "@aburi/types"
 import { type CandidateRoot, decideId, decideName, resolveIdCollisions } from "./component-id"
-import { countLanguagesPerRoot } from "./component-languages"
+import { countLanguagesPerRoot, type LanguageCensus } from "./component-languages"
 import {
   collectFrameworks,
   collectPublicApi,
@@ -23,6 +23,8 @@ import {
 } from "./workspace"
 
 const FALLBACK_LANGUAGE: LanguageId = makeLanguageId("ts")
+
+const NO_LANGUAGE: LanguageCensus = { languages: [], named: false }
 
 export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
@@ -54,7 +56,10 @@ export interface DetectComponentsResult {
    * in `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, sorted.
    */
   dependencyNames: string[]
-  /** The Components the language census named no language for, whose `languages` fell back to `ts`. */
+  /**
+   * The Components too small for any language to reach the census's threshold: their `languages`
+   * name every language they hold, or `ts` where they hold none.
+   */
   languageFallbacks: ComponentId[]
 }
 
@@ -70,7 +75,11 @@ export async function detectComponents(
   const [built, rootDependencies] = await Promise.all([
     Promise.all(
       mergedCandidates.map((entry) =>
-        buildComponent(entry, languages.get(entry.relativeRoot) ?? [], options.frameworkDetection),
+        buildComponent(
+          entry,
+          languages.get(entry.relativeRoot) ?? NO_LANGUAGE,
+          options.frameworkDetection,
+        ),
       ),
     ),
     mergedCandidates.some((entry) => entry.relativeRoot === ".")
@@ -210,7 +219,7 @@ interface BuiltComponent {
 
 async function buildComponent(
   entry: MergedCandidate,
-  languages: readonly LanguageId[],
+  census: LanguageCensus,
   frameworkDetection: FrameworkDetectionTable,
 ): Promise<BuiltComponent> {
   const npmManifest = await readNpmManifest(entry.absoluteRoot)
@@ -227,7 +236,7 @@ async function buildComponent(
     id,
     name,
     roots: [entry.relativeRoot],
-    languages: languages.length > 0 ? [...languages] : [FALLBACK_LANGUAGE],
+    languages: census.languages.length > 0 ? [...census.languages] : [FALLBACK_LANGUAGE],
     description: null,
   }
   if (publicApiEntries.length > 0) component.publicApi = publicApiEntries
@@ -237,7 +246,7 @@ async function buildComponent(
     root: entry.relativeRoot,
     ignored: publicApi.ignored,
     dependencies: dependencyNamesOf(npmManifest),
-    languageFallback: languages.length === 0,
+    languageFallback: !census.named,
   }
 }
 

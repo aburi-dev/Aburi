@@ -153,7 +153,11 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const { loaded, config, plugins } = await loadScanSetup(pinnedConfig, options, pluginRefRoot)
   if (options.refuseChangedCode === true) await refuseChangedCode(plugins.modules)
 
-  const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
+  const logger = createLogger({
+    ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
+    ...(options.log === undefined ? {} : { write: options.log }),
+  })
+  const managers = await resolveManagers(config, workspaceRoot, plugins.languages, logger)
   const { components, ignoredPublicApi } = await resolveComponents(
     config,
     workspaceRoot,
@@ -171,10 +175,6 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const command = options.command ?? "scan"
   const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
   await createOutputDir(command, outputDir, cwd)
-  const logger = createLogger({
-    ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
-    ...(options.log === undefined ? {} : { write: options.log }),
-  })
   const cacheDirectory =
     options.cacheDirectory === undefined ? extractionCacheDir(outputDir) : options.cacheDirectory
   const cache =

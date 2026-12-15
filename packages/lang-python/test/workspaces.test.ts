@@ -1,5 +1,7 @@
+import { mkdir } from "node:fs/promises"
+import { join } from "node:path"
 import { CoreError, detectManagers } from "@aburi/core"
-import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
+import { errorFrom, recordingLogger, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { langPythonPlugin } from "../src/index"
 import { py } from "./fixtures/python"
@@ -111,6 +113,29 @@ describe("several Poetry projects in one repository", () => {
     expect(found.members).toEqual(["poetry . root", "poetry services/billing billing"])
   })
 
+  it("pass over a pyproject.toml elsewhere that does not parse, and say so", async () => {
+    await workspace.writeSource("pyproject.toml", poetryProject("root"))
+    await workspace.writeSource("poetry.lock", "")
+    await workspace.writeSource("services/billing/pyproject.toml", poetryProject("billing"))
+    await workspace.writeSource("tests/fixtures/broken/pyproject.toml", "[tool.poetry\n")
+    const logger = recordingLogger()
+
+    const { workspaces } = await detectManagers(workspace.root, {
+      languages: [langPythonPlugin],
+      logger,
+    })
+
+    expect(workspaces.map((member) => member.relativeRoot).sort()).toEqual([
+      ".",
+      "services/billing",
+    ])
+    expect(logger.warnings).toEqual([
+      expect.stringMatching(
+        /^tests\/fixtures\/broken\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Poetry projects passes over it\.$/,
+      ),
+    ])
+  })
+
   it("are no workspace when there is one", async () => {
     const found = await detected({ "pyproject.toml": poetryProject("only"), "poetry.lock": "" })
 
@@ -120,7 +145,16 @@ describe("several Poetry projects in one repository", () => {
 
 describe("a workspace declaration that cannot be read", () => {
   it.each([
-    ["TOML that does not parse", "[tool.uv.workspace\n", /pyproject\.toml is not TOML that parses/],
+    [
+      "TOML that does not parse",
+      "[tool.uv.workspace\n",
+      /pyproject\.toml is not TOML that parses, at line 1, column \d+: /,
+    ],
+    [
+      "an environment's workspace that is not a table",
+      '[tool.hatch.envs."the env"]\nworkspace = 1\n',
+      /`tool\.hatch\.envs\."the env"\.workspace` is not a table/,
+    ],
     [
       "members that are not a list",
       '[tool.uv.workspace]\nmembers = "packages/*"\n',
@@ -140,5 +174,15 @@ describe("a workspace declaration that cannot be read", () => {
 
     expect(error.code).toBe("workspace-detector-failed")
     expect(error.message).toMatch(message)
+  })
+
+  it("fails detection naming a file that is there and cannot be read", async () => {
+    await mkdir(join(workspace.root, "pyproject.toml"))
+
+    const error = await errorFrom(CoreError, () =>
+      detectManagers(workspace.root, { languages: [langPythonPlugin] }),
+    )
+
+    expect(error.message).toMatch(/pyproject\.toml could not be read: EISDIR/)
   })
 })

@@ -2,57 +2,73 @@ import { describe, expect, it } from "vitest"
 import { normalizeAst } from "../src/index"
 import { symbolNamed } from "./fixtures/python"
 
-const normalized = async (source: string): Promise<string> =>
-  normalizeAst(await symbolNamed(source, "f"))
+const normalized = async (source: string, name = "f"): Promise<string> =>
+  normalizeAst(await symbolNamed(source, name))
 
 describe("normalizeAst syntax fingerprint contract", () => {
   it.each([
+    ["adding a comment", "def f():\n    return 1\n", "def f():\n    # note\n    return 1  # one\n"],
     [
-      "S1: adding a comment",
-      "def f():\n    return 1\n",
-      "def f():\n    # note\n    return 1  # one\n",
-    ],
-    [
-      "S2: a whitespace formatting change",
+      "a whitespace formatting change",
       "def f(a,b):\n    return a+b\n",
       "def f(a, b):\n    return (\n        a + b\n    )\n",
     ],
     [
-      "S2: a line continuation",
+      "a line continuation",
       "def f():\n    return a and b\n",
       "def f():\n    return a \\\n        and b\n",
     ],
-    ["S2a: the quotes around a string", "def f():\n    save('x')\n", 'def f():\n    save("x")\n'],
+    ["the quotes around a string", "def f():\n    save('x')\n", 'def f():\n    save("x")\n'],
     [
-      "S2a: a string's quotes and the escapes they take",
+      "a string's quotes and the escapes they take",
       "def f():\n    save('it\\'s')\n",
       'def f():\n    save("it\'s")\n',
     ],
-    ["S2b: a trailing comma", "def f():\n    save(a, b)\n", "def f():\n    save(a, b,)\n"],
+    ["a trailing comma", "def f():\n    save(a, b)\n", "def f():\n    save(a, b,)\n"],
     [
-      "S2c: optional semicolons",
+      "optional semicolons",
       "def f():\n    save(a); save(b);\n",
       "def f():\n    save(a)\n    save(b)\n",
     ],
     [
-      "S2g: parentheses the grouping does not need",
+      "parentheses the grouping does not need",
       "def f():\n    return a * b + c\n",
       "def f():\n    return ((a * b) + c)\n",
     ],
     [
-      "S2g: parentheses an operator's associativity makes idle",
+      "parentheses an operator's associativity makes idle",
       "def f():\n    return a - b - c\n",
       "def f():\n    return (a - b) - c\n",
     ],
     [
-      "S2g: parentheses around a power a sign applies to",
+      "parentheses around a power a sign applies to",
       "def f():\n    return -x ** 2\n",
       "def f():\n    return -(x ** 2)\n",
     ],
     [
-      "S2g: a number's case and zeros",
+      "a number's case and zeros",
       "def f():\n    return 0XFF + 1.50\n",
       "def f():\n    return 0xff + 1.5\n",
+    ],
+    [
+      "parentheses around a conditional assigned",
+      "def f():\n    x = a if b else c\n",
+      "def f():\n    x = (a if b else c)\n",
+    ],
+    [
+      "parentheses around a conditional argument",
+      "def f():\n    raise E(a if c else b)\n",
+      "def f():\n    raise E((a if c else b))\n",
+    ],
+    [
+      "parentheses around a for loop's targets",
+      "def f(z):\n    for k, v in z:\n        go(k)\n",
+      "def f(z):\n    for (k, v) in z:\n        go(k)\n",
+    ],
+    [
+      "parentheses around a context manager",
+      "def f(x):\n    with open(x) as h:\n        go(h)\n",
+      "def f(x):\n    with (open(x)) as h:\n        go(h)\n",
     ],
     [
       "editing a docstring",
@@ -64,30 +80,41 @@ describe("normalizeAst syntax fingerprint contract", () => {
   })
 
   it.each([
-    ["S3: adding a statement", "def f():\n    return 1\n", "def f():\n    x = 0\n    return 1\n"],
-    ["S4: renaming an identifier", "def f():\n    return x\n", "def f():\n    return y\n"],
-    ["S5: changing a literal", "def f():\n    return 1\n", "def f():\n    return 2\n"],
-    ["S5: changing a string's prefix", "def f():\n    return 'x'\n", "def f():\n    return b'x'\n"],
-    ["S5a: changing an operator", "def f():\n    save(a + b)\n", "def f():\n    save(a - b)\n"],
+    ["adding a statement", "def f():\n    return 1\n", "def f():\n    x = 0\n    return 1\n"],
+    ["renaming an identifier", "def f():\n    return x\n", "def f():\n    return y\n"],
+    ["changing a literal", "def f():\n    return 1\n", "def f():\n    return 2\n"],
+    ["changing a string's prefix", "def f():\n    return 'x'\n", "def f():\n    return b'x'\n"],
+    ["changing an operator", "def f():\n    save(a + b)\n", "def f():\n    save(a - b)\n"],
+    ["changing a slice's bounds", "def f(a):\n    return a[1:]\n", "def f(a):\n    return a[:1]\n"],
     [
-      "S5a: changing a slice's bounds",
-      "def f(a):\n    return a[1:]\n",
-      "def f(a):\n    return a[:1]\n",
-    ],
-    [
-      "S5b: changing a parameter's default",
+      "changing a parameter's default",
       "def f(limit=20):\n    return limit\n",
       "def f(limit=10):\n    return limit\n",
     ],
     [
-      "S5b: making a parameter keyword-only",
+      "making a parameter keyword-only",
       "def f(a, b):\n    return a\n",
       "def f(a, *, b):\n    return a\n",
     ],
     [
-      "S5c: changing text the parser could not place",
+      "changing text the parser could not place",
       "def f():\n    save(a b)\n",
       "def f():\n    save(a c)\n",
+    ],
+    [
+      "changing a substitution's format",
+      'def f():\n    g(f"{x:.2f}")\n',
+      'def f():\n    g(f"{x:.0f}")\n',
+    ],
+    [
+      "changing a format around a nested substitution",
+      'def f():\n    g(f"{x:{w}.2f}")\n',
+      'def f():\n    g(f"{x:{w}.0f}")\n',
+    ],
+    [
+      "turning a subscript's index into a tuple",
+      "def f(a):\n    return a[1]\n",
+      "def f(a):\n    return a[1,]\n",
     ],
     [
       "regrouping by parentheses",
@@ -114,7 +141,35 @@ describe("normalizeAst syntax fingerprint contract", () => {
       "def f(xs):\n    return sum((x for x in xs))\n",
       "def f(xs):\n    return sum([x for x in xs])\n",
     ],
+    ...(
+      [
+        ["a boolean", "(a or b)[0]", "a or b[0]"],
+        ["a sum", "(a + b)[0]", "a + b[0]"],
+        ["a sign", "(-x)[0]", "-x[0]"],
+      ] as const
+    ).map(([what, grouped, bare]) => [
+      `unwrapping ${what} a subscript reads`,
+      `def f():\n    return ${grouped}\n`,
+      `def f():\n    return ${bare}\n`,
+    ]),
   ])("%s changes syntax", async (_label, before, after) => {
     expect(await normalized(after)).not.toBe(await normalized(before))
+  })
+
+  const method = "    def m(self):\n        return 1\n"
+
+  it("leaves syntax unchanged when a class's empty base list goes", async () => {
+    expect(await normalized(`class A():\n${method}`, "A")).toBe(
+      await normalized(`class A:\n${method}`, "A"),
+    )
+  })
+
+  it.each([
+    ["a type parameter", "class A[T]:"],
+    ["a base", "class A(Base):"],
+  ])("changes syntax when a class gains %s", async (_label, head) => {
+    expect(await normalized(`${head}\n${method}`, "A")).not.toBe(
+      await normalized(`class A:\n${method}`, "A"),
+    )
   })
 })

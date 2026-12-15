@@ -121,6 +121,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
   )
   const origins = new ImportOrigins({
     workspaceRoot: job.workspaceRoot,
+    respectGitignore: job.config.respectGitignore ?? true,
     ...(job.installedRoot === undefined ? {} : { installedRoot: job.installedRoot }),
     files: job.files,
     workspacePackages: job.workspacePackages,
