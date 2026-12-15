@@ -5,7 +5,7 @@ import { parseGoMod } from "./gomod"
 import { GO_MOD, GO_SEARCH_IGNORES, readText } from "./workspaces"
 
 export function createGoResolver(ctx: ImportResolverContext): ImportResolver {
-  return new GoImportResolver(ctx.workspaceRoot, ctx.log)
+  return new GoImportResolver(ctx.workspaceRoot, ctx.respectGitignore ?? true, ctx.log)
 }
 
 interface Module {
@@ -20,11 +20,13 @@ interface Module {
  */
 class GoImportResolver implements ImportResolver {
   readonly #workspaceRoot: string
+  readonly #respectGitignore: boolean
   readonly #log: Logger
   #modules: Promise<readonly Module[]> | null = null
 
-  constructor(workspaceRoot: string, log: Logger) {
+  constructor(workspaceRoot: string, respectGitignore: boolean, log: Logger) {
     this.#workspaceRoot = workspaceRoot
+    this.#respectGitignore = respectGitignore
     this.#log = log
   }
 
@@ -50,7 +52,7 @@ class GoImportResolver implements ImportResolver {
   // Longest path first, so a nested module answers for its own packages.
   async #findModules(): Promise<readonly Module[]> {
     const found = await findWorkspaceManifests(this.#workspaceRoot, GO_MOD, {
-      respectGitignore: true,
+      respectGitignore: this.#respectGitignore,
       ignore: GO_SEARCH_IGNORES,
     })
     const modules = await Promise.all(
