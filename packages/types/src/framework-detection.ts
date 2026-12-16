@@ -18,6 +18,9 @@ export const CORE_FRAMEWORK_DETECTION: ReadonlyMap<string, string> = new Map([
   ["@sveltejs/kit", "sveltekit"],
   ["solid-js", "solid"],
   ["@trpc/server", "trpc"],
+  ["nuxt", "nuxt"],
+  ["nitropack", "nitro"],
+  ["nitro", "nitro"],
 ])
 
 /** What `provides.frameworks[]` and `Component.frameworks[]` hold, unanchored so that a message can quote it. */
