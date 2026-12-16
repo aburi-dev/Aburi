@@ -1,5 +1,6 @@
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { declaredNames, writtenChildren } from "./ast"
+import { declaredNames } from "./ast"
 
 /** The types the universe block declares, which no package spells. */
 export const PREDECLARED_TYPES: ReadonlySet<string> = new Set([

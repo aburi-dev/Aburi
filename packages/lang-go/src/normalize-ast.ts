@@ -1,6 +1,6 @@
+import { isComment, unlexedPieces } from "@aburi/tree-sitter-support"
 import type { SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { isComment } from "./ast"
 import { NUMBER_TYPES, redundantlyParenthesized } from "./canonical-text"
 import { canonicalNumber, isStringLiteral, stringValueOf } from "./strings"
 
@@ -75,12 +75,3 @@ const FORMATTING_TOKENS: ReadonlySet<string> = new Set([
   "}",
   "\n",
 ])
-
-// Recovery merges the characters it cannot lex into one leaf, across whitespace and line breaks.
-function unlexedPieces(text: string): string {
-  return text
-    .split(/\s+/)
-    .filter((piece) => piece.length > 0)
-    .map((piece) => `(ERROR ${JSON.stringify(piece)})`)
-    .join(" ")
-}

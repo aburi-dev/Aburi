@@ -1,7 +1,7 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Rule } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { throughParentheses, writtenChildren } from "./ast"
 import { canonicalText } from "./canonical-text"
 
 export function makeRule(

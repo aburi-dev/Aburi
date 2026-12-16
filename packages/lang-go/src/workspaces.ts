@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises"
-import { join, posix } from "node:path"
+import { posix } from "node:path"
 import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
+import { readText } from "@aburi/tree-sitter-support"
 import type {
   DetectedWorkspace,
   WorkspaceDetectionContext,
@@ -119,18 +119,4 @@ function frameworksOf(requires: readonly string[]): string[] {
     if (framework !== undefined) frameworks.add(framework)
   }
   return [...frameworks].sort()
-}
-
-async function readText(workspaceRoot: string, file: string): Promise<string | null> {
-  try {
-    return await readFile(join(workspaceRoot, file), "utf8")
-  } catch (error) {
-    if (isMissing(error)) return null
-    throw error
-  }
-}
-
-function isMissing(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
 }

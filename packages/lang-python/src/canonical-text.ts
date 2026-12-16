@@ -1,5 +1,11 @@
+import {
+  isComment,
+  operandToken,
+  type Token,
+  TokenWriter,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { isComment, writtenChildren } from "./ast"
 import { canonicalNumber, canonicalString } from "./strings"
 
 /**
@@ -23,47 +29,6 @@ export function canonicalText(
 interface Span {
   readonly from: number
   readonly to: number
-}
-
-interface Token {
-  readonly text: string
-  /** A space before this token is left out. */
-  readonly hugsPrevious: boolean
-  /** A space before the next token is left out. */
-  readonly hugsNext: boolean
-  /** A name, a literal or a closing bracket: a `(` or `[` after it is a call or a subscript. */
-  readonly endsOperand: boolean
-}
-
-class TokenWriter {
-  #text = ""
-  #last: Token | null = null
-  readonly #budget: number
-
-  constructor(budget: number) {
-    this.#budget = budget
-  }
-
-  get full(): boolean {
-    return this.#text.length >= this.#budget
-  }
-
-  get text(): string {
-    return this.#text
-  }
-
-  push(token: Token): void {
-    if (token.text.length === 0) return
-    const last = this.#last
-    if (last !== null && !hugs(last, token)) this.#text += " "
-    this.#text += token.text
-    this.#last = token
-  }
-}
-
-function hugs(before: Token, after: Token): boolean {
-  if (before.hugsNext || after.hugsPrevious) return true
-  return (after.text === "(" || after.text === "[") && before.endsOperand
 }
 
 const CLOSERS: ReadonlySet<string> = new Set([")", "]", "}", ",", ":", ".", ";"])
@@ -92,11 +57,11 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
   const inside = node.startIndex >= span.from && node.endIndex <= span.to
   if (inside) {
     if (node.type === "string") {
-      writer.push(operand(canonicalString(node, (expression) => canonicalText(expression))))
+      writer.push(operandToken(canonicalString(node, (expression) => canonicalText(expression))))
       return
     }
     if (node.type === "integer" || node.type === "float") {
-      writer.push(operand(canonicalNumber(node.text)))
+      writer.push(operandToken(canonicalNumber(node.text)))
       return
     }
     if (node.type === "parenthesized_expression") {
@@ -161,10 +126,6 @@ function writeLeaf(node: Node, writer: TokenWriter): void {
       sliceColon,
     endsOperand: node.isNamed || OPERAND_END_TYPES.has(text),
   })
-}
-
-function operand(text: string): Token {
-  return { text, hugsPrevious: false, hugsNext: false, endsOperand: true }
 }
 
 /**

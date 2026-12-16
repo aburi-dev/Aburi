@@ -1,4 +1,5 @@
 import { compareBy, compareCodeUnit, makeLanguageId, makeSymbolId } from "@aburi/core"
+import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   AMBIENT_DECLARATION_DERIVED_BY,
   type ExtractionContext,
@@ -11,15 +12,7 @@ import {
   type Visibility,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import {
-  BLANK,
-  declaredNames,
-  expressionsOf,
-  sourceRange,
-  specsOf,
-  throughParentheses,
-  writtenChildren,
-} from "./ast"
+import { BLANK, declaredNames, expressionsOf, specsOf } from "./ast"
 import { callSiteOf, isRecordedCall } from "./calls"
 import { canonicalText } from "./canonical-text"
 import { declaredValueOf, holdsCode } from "./declarations"

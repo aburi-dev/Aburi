@@ -1,7 +1,7 @@
 import { access } from "node:fs/promises"
 import { join, posix } from "node:path"
+import { describeError, isMissing } from "@aburi/tree-sitter-support"
 import type { ImportResolver, ImportResolverContext, Logger } from "@aburi/types"
-import { describeError, isMissing } from "./fs-errors"
 import { pythonMemberRoots } from "./workspaces"
 
 const PACKAGE_MARKER = "__init__.py"

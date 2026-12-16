@@ -1,6 +1,7 @@
+import { line, writtenChildren } from "@aburi/tree-sitter-support"
 import type { WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { BLANK, line, writtenChildren } from "./ast"
+import { BLANK } from "./ast"
 import { withoutMajorVersion } from "./gomod"
 import { stringValueOf } from "./strings"
 

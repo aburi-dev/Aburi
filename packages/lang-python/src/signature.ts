@@ -1,8 +1,9 @@
 import { compareCodeUnit } from "@aburi/core"
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { dottedName, isLoneString, statementsOf, throughParentheses, writtenChildren } from "./ast"
+import { dottedName, isLoneString, statementsOf } from "./ast"
 import { callSiteOf } from "./calls"
 import { canonicalText } from "./canonical-text"
 import {

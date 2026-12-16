@@ -1,3 +1,4 @@
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -7,7 +8,7 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { fieldChildren, throughParentheses, writtenChildren } from "./ast"
+import { fieldChildren } from "./ast"
 import { callsExit, isRecordedCall, readCall, readCallee } from "./calls"
 import { declaredValueOf } from "./declarations"
 import { conditionText, isTrivialExpr, makeRule, ruleText } from "./rules"

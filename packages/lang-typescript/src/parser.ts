@@ -1,9 +1,7 @@
-import { existsSync } from "node:fs"
-import { readFile } from "node:fs/promises"
-import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
+import { VendoredGrammar } from "@aburi/tree-sitter-support"
 import type { ParseError, ParseResult, SourceFile } from "@aburi/types"
-import { Language, type Node, Parser, type Tree } from "web-tree-sitter"
+import { type Node, Parser, type Tree } from "web-tree-sitter"
 import { walkDescendants } from "./ast-helpers"
 import { callSignatureSeparators } from "./call-signature-separator"
 import { type ImportTypePatch, importTypePatches, rememberImportTypes } from "./import-type-reparse"
@@ -17,86 +15,40 @@ import {
 import { type Patch, reparsePatched } from "./reparse"
 import { rememberJavaScript, typedTagCalledBy, typedTagOf } from "./typed-tag"
 
-const nodeRequire = createRequire(import.meta.url)
-
-const RUNTIME_WASM_PATH = nodeRequire.resolve("web-tree-sitter/web-tree-sitter.wasm")
-
 // Kept literal: bundlers rewrite only `new URL("<literal>", import.meta.url)` into an emitted asset,
 // and a consumer's re-bundle of any other form looks for `wasm/` beside their own bundle.
-const TYPESCRIPT_WASM_PATH = fileURLToPath(
-  new URL("../wasm/tree-sitter-typescript.wasm", import.meta.url),
+const TYPESCRIPT_GRAMMAR = new VendoredGrammar(
+  "@aburi/lang-typescript",
+  fileURLToPath(new URL("../wasm/tree-sitter-typescript.wasm", import.meta.url)),
 )
-const TSX_WASM_PATH = fileURLToPath(new URL("../wasm/tree-sitter-tsx.wasm", import.meta.url))
+const TSX_GRAMMAR = new VendoredGrammar(
+  "@aburi/lang-typescript",
+  fileURLToPath(new URL("../wasm/tree-sitter-tsx.wasm", import.meta.url)),
+)
 
-for (const wasmPath of [TYPESCRIPT_WASM_PATH, TSX_WASM_PATH]) {
-  if (!existsSync(wasmPath)) {
-    throw new Error(
-      `@aburi/lang-typescript: no grammar wasm at ${wasmPath}. That directory is build ` +
-        "output rather than source: run `pnpm --filter @aburi/lang-typescript build` in a " +
-        "checkout of this repository, or reinstall the package, whose published tarball " +
-        "ships it.",
-    )
-  }
-}
-
-const EXTENSION_GRAMMAR: ReadonlyMap<string, string> = new Map([
-  [".ts", TYPESCRIPT_WASM_PATH],
-  [".mts", TYPESCRIPT_WASM_PATH],
-  [".cts", TYPESCRIPT_WASM_PATH],
-  [".tsx", TSX_WASM_PATH],
-  [".js", TSX_WASM_PATH],
-  [".mjs", TSX_WASM_PATH],
-  [".cjs", TSX_WASM_PATH],
-  [".jsx", TSX_WASM_PATH],
+const EXTENSION_GRAMMAR: ReadonlyMap<string, VendoredGrammar> = new Map([
+  [".ts", TYPESCRIPT_GRAMMAR],
+  [".mts", TYPESCRIPT_GRAMMAR],
+  [".cts", TYPESCRIPT_GRAMMAR],
+  [".tsx", TSX_GRAMMAR],
+  [".js", TSX_GRAMMAR],
+  [".mjs", TSX_GRAMMAR],
+  [".cjs", TSX_GRAMMAR],
+  [".jsx", TSX_GRAMMAR],
 ])
 
 export const TYPESCRIPT_FILE_EXTENSIONS: readonly string[] = [...EXTENSION_GRAMMAR.keys()]
 
 const JAVASCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([".js", ".mjs", ".cjs", ".jsx"])
 
-let runtimeInitPromise: Promise<void> | null = null
-const languageCache = new Map<string, Promise<Language>>()
-
-async function ensureRuntimeInitialized(): Promise<void> {
-  if (runtimeInitPromise !== null) return runtimeInitPromise
-  const attempt = Parser.init({
-    locateFile(name: string) {
-      if (name === "tree-sitter.wasm" || name === "web-tree-sitter.wasm") {
-        return RUNTIME_WASM_PATH
-      }
-      return name
-    },
-  }).catch((err: unknown) => {
-    runtimeInitPromise = null
-    throw err
-  })
-  runtimeInitPromise = attempt
-  return attempt
-}
-
-async function loadLanguage(wasmPath: string): Promise<Language> {
-  const cached = languageCache.get(wasmPath)
-  if (cached !== undefined) return cached
-  const attempt = readFile(wasmPath)
-    .then((bytes) => Language.load(new Uint8Array(bytes)))
-    .catch((err: unknown) => {
-      languageCache.delete(wasmPath)
-      throw err
-    })
-  languageCache.set(wasmPath, attempt)
-  return attempt
-}
-
 export async function loadGrammars(): Promise<void> {
-  await ensureRuntimeInitialized()
-  await Promise.all([...new Set(EXTENSION_GRAMMAR.values())].map(loadLanguage))
+  await Promise.all([TYPESCRIPT_GRAMMAR, TSX_GRAMMAR].map((grammar) => grammar.load()))
 }
 
 export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult<Tree>> {
-  const wasmPath = pickGrammarForPath(file.path)
+  const grammar = pickGrammarForPath(file.path)
   const javascript = JAVASCRIPT_EXTENSIONS.has(extensionOf(file.path))
-  await ensureRuntimeInitialized()
-  const language = await loadLanguage(wasmPath)
+  const language = await grammar.load()
 
   const parser = new Parser()
   try {
@@ -201,7 +153,7 @@ function extensionOf(path: string): string {
   return dot < 0 ? "" : path.slice(dot).toLowerCase()
 }
 
-function pickGrammarForPath(path: string): string {
+function pickGrammarForPath(path: string): VendoredGrammar {
   const ext = extensionOf(path)
   const grammar = EXTENSION_GRAMMAR.get(ext)
   if (grammar === undefined) {

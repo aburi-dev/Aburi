@@ -1,5 +1,5 @@
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { throughParentheses, writtenChildren } from "./ast"
 import { assignmentOf, blocksOf, EXPORT_LIST, exportListEdit } from "./declarations"
 import { stringValueOf } from "./strings"
 

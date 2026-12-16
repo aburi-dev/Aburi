@@ -41,3 +41,14 @@ export function symbolNamed(result: { readonly ir: IR }, name: string): IRSymbol
   }
   return found
 }
+
+/** Each resolved call of a scan, as `caller -> callee` by Symbol id. */
+export function callEdges(ir: IR): string[] {
+  return ir.symbols
+    .flatMap((symbol) =>
+      symbol.calls.flatMap((call) =>
+        call.resolved === null ? [] : [`${symbol.id} -> ${call.resolved}`],
+      ),
+    )
+    .sort()
+}

@@ -1,7 +1,7 @@
-import { useScratchWorkspace } from "@aburi/test-support"
+import { callEdges, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { callEdges, scanWithoutWarnings } from "./fixtures/go"
+import { scanWithoutWarnings } from "./fixtures/go"
 
 const workspace = useScratchWorkspace("go-call-resolution")
 

@@ -116,6 +116,25 @@ export function changeLines(changes: readonly SymbolChange[]): string[] {
   )
 }
 
+/** Each Symbol `diff` reports, by name, with the axes a change moved on (`changed f: api logic`). */
+export function reportedChanges(diff: DiffResult): string[] {
+  return diff.symbols
+    .map((change) => {
+      if (change.status !== "changed")
+        return `${change.status} ${"symbol" in change ? change.symbol.name : change.after.name}`
+      const { delta } = change
+      const axes = [
+        delta.apiChanged && "api",
+        delta.logicChanged && "logic",
+        delta.syntaxChanged && "syntax",
+        delta.visibilityChanged && "visibility",
+        delta.shapeChanged && "shape",
+      ].filter((axis): axis is string => typeof axis === "string")
+      return `changed ${change.after.name}: ${axes.join(" ")}`
+    })
+    .sort()
+}
+
 /** The one Symbol `diff` changed in place, when it adds and removes none. */
 export function onlyChange(diff: DiffResult): SymbolChanged {
   expect(diff.summary).toMatchObject({ added: 0, removed: 0, changed: 1 })

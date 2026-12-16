@@ -1,14 +1,6 @@
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import {
-  BLANK,
-  declaredNames,
-  expressionsOf,
-  fieldChildren,
-  leftNames,
-  specsOf,
-  throughParentheses,
-  writtenChildren,
-} from "./ast"
+import { BLANK, declaredNames, expressionsOf, fieldChildren, leftNames, specsOf } from "./ast"
 import { type ImportSpec, importSpecsOf } from "./imports"
 import { typeParameterNames } from "./types"
 
