@@ -3,11 +3,11 @@ import type {
   DetectedWorkspace,
   DropHint,
   ExtractionContext,
+  FileModuleLayout,
   ImportResolver,
   ImportResolverContext,
   LanguageCapabilities,
   LanguagePlugin,
-  ModuleLayout,
   ParseResult,
   PluginContext,
   ShapeMember,
@@ -44,7 +44,7 @@ class LangPythonPlugin implements LanguagePlugin<Tree, Node> {
     hasJsDoc: true,
   }
   readonly fileDropPatterns: string[] = [...PYTHON_FILE_DROP_PATTERNS]
-  readonly moduleLayout: ModuleLayout = { extensions: ["py"], directoryModule: "__init__" }
+  readonly moduleLayout: FileModuleLayout = { extensions: ["py"], directoryModule: "__init__" }
 
   async init(_ctx: PluginContext): Promise<void> {
     // A file's parse budget starts before `parseFile`, and every parser worker runs `init` first.
