@@ -730,7 +730,8 @@ Every option of `aburi scan` (§5.2), meaning what it means there, and:
    runs wait for it to end, and start the next one, one scan for all of them. Before the scan, one
    line on stderr names the batch's paths, sorted, five at most: those below the workspace root
    relative to it, a config file outside it by its absolute path:
-   `↻ 7 file(s) changed: src/a.ts, src/b.ts, src/c.ts, src/d.ts, src/e.ts and 2 more`. Then go to 2
+   `↻ 7 file(s) changed: src/a.ts, src/b.ts, src/c.ts, src/d.ts, src/e.ts and 2 more`. Then read
+   the config again (below), and go to 2
 
 The watch takes a change to any file below the workspace root unless the scan's walk would pass
 over the path (§5.3 step 3): a drop pattern names it or a directory above it — the core's, `ignore`
@@ -744,13 +745,23 @@ record, the extraction cache, wherever it is kept, the `--diff` report, each fil
 one of them, and the `.gitignore` of the default directory. Directories are not watched below a
 path a drop pattern, `.git` or a nested checkout excludes, so `node_modules` costs no watch; a
 directory only `.gitignore` excludes is watched, and its changes are passed over as they arrive.
-Creating or removing a directory is no change in itself: the files in it are.
+Creating or removing a directory is no change in itself: the files in it are. Removing a file
+always is one, while an event that leaves a file's size, modification time and inode as the watch
+last saw them is none: one that changes its access time or its mode alone, or one macOS reports for
+a file written just before the watch began. A rewrite that keeps both the size and the modification
+time therefore starts no scan either, as a second save at the same length within one tick of a
+filesystem whose timestamps are coarse (HFS+, FAT, some network mounts), or a copy that keeps the
+modification time (`cp -p`, `touch -r`); the next scan another change starts reads the file as it
+is. The change time is not compared, because setting the access time or the mode moves it.
 
 A change to the config file starts a scan wherever the file lies: outside the root, in a directory
 the walk passes over, or named by a `.gitignore`. That holds for a config that does not load, at the
-start or since, which is watched where it was found: the next change may be the fix. After each
-scan the watch reads the config again, to follow an output directory, an `ignore` or a
-`respectGitignore` it changed.
+start or since, which is watched where it was found: the next change may be the fix. Before each
+scan a change starts, the watch reads the config again, to follow an output directory, an `ignore`
+or a `respectGitignore` it changed. Whenever the watch starts watching — at the start, and for what
+such a config changed — it is ready before the next scan reads a file, so that scan reads what it
+saw of each file until then, and a change it sees afterwards starts another scan. What it watched
+before goes on watching until it is ready.
 
 A change below a directory a drop pattern excludes is not seen. That includes `node_modules`, so an
 install that changes what an import resolves to is read by the next scan another change starts.
@@ -2349,6 +2360,9 @@ a command's option, not a global one (§3).
 | CL114 | `aburi watch`, then `aburi.json` made unparseable, then fixed; `aburi watch` in a repository whose discovered config, in the directory above it, does not parse at the start, then fixed | The scan after the first edit writes nothing and says `Failed to load Aburi config: …` on stderr; the watch goes on, and the scan after the fix completes. The first scan says the same; the fix starts a scan, its `↻` line naming the config by its absolute path, and it completes |
 | CL115 | `aburi watch` whose config then sets `output.dir` to `reports`, then a source file written; `aburi watch --config ../shared/aburi.json`, then that file edited; `--config aburi.local.json` beside a `.gitignore` naming it, and `--config build/aburi.json`, each then edited | The scan after the config edit writes into `reports/`, and the next `↻` line names the source file alone, nothing the scan wrote; the edit to the config outside the workspace root starts a scan, its `↻` line naming the file by its absolute path; each edit inside the root starts a scan, its `↻` line naming the config relative to the root |
 | CL116 | `aburi watch` loading an effects plugin from `./plugins/effects.mjs`, then that file edited; the same with `./plugins/a.mjs`, then in one batch `a.mjs` edited and `./plugins/b.mjs` added to the config; the plugin file removed while watching, then restored; `aburi watch --no-md --no-json` and `--concurrency 0`; `aburi watch` sent `SIGINT` | Exit 1 with `The code that extracts the files changed since aburi watch loaded it: … Start aburi watch again to scan with it.`, both times; with the file removed, `… could not be read to tell whether it changed since aburi watch loaded it (…), so this scan did not run. The next change scans again.` under `--no-cache` too, and a scan that completes once it is restored; exit 2 for each invocation, before anything is watched; the process ends on `SIGINT` |
+| CL120 | `aburi watch --config build/aburi.json`, that config and a source file given a modification time below a millisecond before the watch, then a source file written and given the same times; then the access time of those three set before their modification time, the written file's mode changed, and another source file written | The first written file starts a scan naming it alone; the access times and the mode start none, on Windows too, where the watch sees a file first in other stats than its later events; the other source file starts a scan naming it alone |
+| CL121 | `aburi watch` over a source file, then that file rewritten at the same length to declare another function | A scan naming that file alone, whose IR holds the new function and not the old |
+| CL122 | `aburi watch` with `ignore: ["legacy"]` over `legacy/a.ts`, then `ignore` dropped from the config, and `legacy/a.ts` rewritten while the scan that edit starts runs | After the scan the edit starts, one more naming `legacy/a.ts` alone, whose IR holds what the rewrite declares |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
 
 ## 18. Design Decisions
