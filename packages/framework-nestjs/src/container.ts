@@ -1,4 +1,10 @@
-import { asSyntaxNode, declaratorValue, type SyntaxNode, writtenChildren } from "@aburi/core"
+import {
+  asSyntaxNode,
+  declaratorValue,
+  moduleRoot,
+  type SyntaxNode,
+  writtenChildren,
+} from "@aburi/core"
 import type {
   Decorator,
   ImportEdge,
@@ -175,15 +181,6 @@ function topLevelConstants(node: SyntaxNode | null): ReadonlyMap<string, SyntaxN
     }
   }
   return constants
-}
-
-function moduleRoot(node: SyntaxNode): SyntaxNode {
-  let cursor = node
-  for (;;) {
-    const parent = "parent" in cursor ? asSyntaxNode(cursor.parent) : null
-    if (parent === null) return cursor
-    cursor = parent
-  }
 }
 
 function registrationOf(entry: WrittenValue): ProviderRegistration[] {

@@ -15,7 +15,7 @@ tested, and exercised end to end against a NestJS-shaped fixture project.
 detects pnpm, npm, Yarn, and Bun workspaces and nx projects on its own, uv,
 hatch, and poetry workspaces through the Python plugin, and `go.work` and `go.mod`
 modules through the Go plugin, recognises NestJS, Next.js App
-Router, Express, Fastify, React, React Router and Remix, and the tRPC server as
+Router, Express, Fastify, React, React Router and Remix, SvelteKit, and the tRPC server as
 frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
 requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
