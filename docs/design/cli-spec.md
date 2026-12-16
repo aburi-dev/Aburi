@@ -156,7 +156,9 @@ found: it installs the server's package (`typescript-language-server`, or `types
 even one that is installed without its command, with the package manager command of the table
 below. Warnings go to
 stderr: a `--force` that replaced a file (`⚠ Overwrote /repo/aburi.json; the config that was there
-is gone.`), and a detected language or framework no first-party plugin covers.
+is gone.`), and a detected language or framework no first-party plugin covers. A framework counts
+as covered where its Component also records one with a plugin that builds on it (`svelte` beside
+`sveltekit`, `react` beside `nextjs`), since that plugin reads its files.
 
 `languages`, `frameworks` and `effects` always name the first-party plugins for what was detected,
 installed or not, because a scan loads nothing it is not told to. `effects` comes from the

@@ -51,6 +51,7 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["trpc", "framework-trpc"],
   ["nuxt", "framework-nitro"],
   ["nitro", "framework-nitro"],
+  ["sveltekit", "framework-sveltekit"],
 ])
 
 /**
