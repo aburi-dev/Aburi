@@ -3,11 +3,11 @@ import type {
   DetectedWorkspace,
   DropHint,
   ExtractionContext,
+  FileModuleLayout,
   ImportResolver,
   ImportResolverContext,
   LanguageCapabilities,
   LanguagePlugin,
-  ModuleLayout,
   ParseResult,
   PluginContext,
   ShapeMember,
@@ -45,7 +45,7 @@ class LangRustPlugin implements LanguagePlugin<Tree, Node> {
   }
   readonly fileDropPatterns: string[] = [...RUST_FILE_DROP_PATTERNS]
   // `mod a;` is `a.rs` beside the declaring module, or `a/mod.rs`.
-  readonly moduleLayout: ModuleLayout = { extensions: ["rs"], directoryModule: "mod" }
+  readonly moduleLayout: FileModuleLayout = { extensions: ["rs"], directoryModule: "mod" }
 
   async init(_ctx: PluginContext): Promise<void> {
     // A file's parse budget starts before `parseFile`, and every parser worker runs `init` first.
