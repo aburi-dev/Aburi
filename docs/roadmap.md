@@ -13,7 +13,7 @@ tested, and exercised end to end against a NestJS-shaped fixture project.
 [`@aburi/lang-python`](./design/lang-python.md), parsed with tree-sitter WASM. Aburi
 detects pnpm, npm, Yarn, and Bun workspaces and nx projects on its own, and uv,
 hatch, and poetry workspaces through the Python plugin, recognises NestJS, Next.js App
-Router, Express, Fastify, React, React Router and Remix, SvelteKit, and the tRPC server as
+Router, Express, Fastify, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
 frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
 requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
