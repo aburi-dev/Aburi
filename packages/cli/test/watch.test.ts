@@ -1,5 +1,5 @@
 import { existsSync, writeFileSync } from "node:fs"
-import { mkdir, readFile, realpath, rm } from "node:fs/promises"
+import { chmod, mkdir, readFile, realpath, rm, utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { initRepository, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
@@ -235,6 +235,49 @@ describe("aburi watch", () => {
     ])
   })
 
+  it("starts no scan for an event that changes a file's access time or mode alone", async () => {
+    await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+    // Watched alone, from its own directory, as a config in a directory the walk passes over is.
+    await writeConfig(workspace.root, TYPESCRIPT, "build/aburi.json")
+    // Below a millisecond, where Windows gives the first sight of a file in other stats than later events.
+    const modified = Math.floor(Date.now() / 1000) - 60 + 0.1234567
+    const untouched = ["build/aburi.json", "src/quiet.ts"].map((path) => join(workspace.root, path))
+    for (const path of untouched) await utimes(path, modified, modified)
+    const watching = watchIn(workspace.root, { configPath: "build/aburi.json", delayMs: 500 })
+    await watching.untilWatching()
+    const edited = join(workspace.root, "src/a.ts")
+    await writeFileAt(workspace.root, "src/a.ts", "export function a(): number { return 1 }\n")
+    await utimes(edited, modified, modified)
+    expect(await watching.untilWatching()).toEqual([
+      { kind: "change", paths: ["src/a.ts"] },
+      scanned({ keptSymbols: 1 }),
+    ])
+
+    for (const path of [...untouched, edited]) await utimes(path, modified - 60, modified)
+    await chmod(edited, 0o600)
+    await writeFileAt(workspace.root, "src/b.ts", "export function b(): number { return 1 }\n")
+
+    expect(await watching.untilWatching()).toEqual([
+      { kind: "change", paths: ["src/b.ts"] },
+      scanned({ keptSymbols: 2 }),
+    ])
+  })
+
+  it("scans for an edit that keeps a file's length, naming that file alone", async () => {
+    await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+    await writeFileAt(workspace.root, "src/a.ts", "export function a(): number { return 1 }\n")
+    const watching = watchIn(workspace.root)
+    expect(await watching.untilWatching()).toEqual([scanned({ keptSymbols: 1 })])
+
+    await writeFileAt(workspace.root, "src/a.ts", "export function b(): number { return 1 }\n")
+
+    expect(await watching.untilWatching()).toEqual([
+      { kind: "change", paths: ["src/a.ts"] },
+      scanned({ keptSymbols: 1 }),
+    ])
+    expect(await symbolNames()).toEqual(["b"])
+  })
+
   it("starts no scan for what the scans write where no .gitignore passes over it, the extraction cache it is told of included", async () => {
     await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
     const cacheDirectory = join(workspace.root, "kept-extractions")
@@ -415,6 +458,37 @@ describe("aburi watch", () => {
       { kind: "change", paths: ["src/b.ts"] },
       scanned({ keptSymbols: 1 }),
     ])
+  })
+
+  it("watches what a config edit uncovers before the scan that edit starts reads it", async () => {
+    await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+    await writeConfig(workspace.root, { ...TYPESCRIPT, ignore: ["legacy"] })
+    await writeFileAt(workspace.root, "legacy/a.ts", "export function a(): number { return 1 }\n")
+    let uncovered = false
+    let editedDuringScan = false
+    const watching = watchIn(workspace.root, {
+      progress: (event) => {
+        if (event.kind !== "scan" || !uncovered || editedDuringScan) return
+        editedDuringScan = true
+        writeFileSync(
+          join(workspace.root, "legacy/a.ts"),
+          "export function b(): number { return 22 }\n",
+        )
+      },
+    })
+    expect(await watching.untilWatching()).toEqual([scanned({ keptSymbols: 0 })])
+
+    uncovered = true
+    await writeConfig(workspace.root, TYPESCRIPT)
+    expect(await watching.untilWatching()).toEqual([
+      { kind: "change", paths: ["aburi.json"] },
+      expect.objectContaining({ kind: "scan" }),
+    ])
+    expect(await watching.untilWatching()).toEqual([
+      { kind: "change", paths: ["legacy/a.ts"] },
+      scanned({ keptSymbols: 1 }),
+    ])
+    expect(await symbolNames()).toEqual(["b"])
   })
 
   it("scans again when a config outside the workspace root changes", async () => {
