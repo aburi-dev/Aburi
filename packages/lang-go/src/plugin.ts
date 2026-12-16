@@ -1,13 +1,13 @@
 import type {
   BodyExtraction,
   DetectedWorkspace,
+  DirectoryPackageLayout,
   DropHint,
   ExtractionContext,
   ImportResolver,
   ImportResolverContext,
   LanguageCapabilities,
   LanguagePlugin,
-  ModuleLayout,
   ParseResult,
   PluginContext,
   ShapeMember,
@@ -45,7 +45,7 @@ class LangGoPlugin implements LanguagePlugin<Tree, Node> {
   }
   readonly fileDropPatterns: string[] = [...GO_FILE_DROP_PATTERNS]
   // A package is every file of a directory: what one declares, the others read by name alone.
-  readonly moduleLayout: ModuleLayout = { extensions: ["go"], directoryPackage: true }
+  readonly moduleLayout: DirectoryPackageLayout = { extensions: ["go"], directoryPackage: true }
 
   async init(_ctx: PluginContext): Promise<void> {
     // A file's parse budget starts before `parseFile`, and every parser worker runs `init` first.

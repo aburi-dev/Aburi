@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
-import { join } from "node:path"
-import { findWorkspaceManifests, resolveMemberPatterns } from "@aburi/core"
+import { join, posix } from "node:path"
+import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
 import type {
   DetectedWorkspace,
   WorkspaceDetectionContext,
@@ -10,14 +10,14 @@ import type {
 import { parseGoMod, parseGoWork, withoutMajorVersion } from "./gomod"
 
 const GO_WORK = "go.work"
-export const GO_MOD = "go.mod"
+const GO_MOD = "go.mod"
 
 export const GO_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
   { tool: "go", markers: [GO_WORK, GO_MOD] },
 ]
 
 /** What the go tool passes over when it lists a module's packages, and where no module of the tree is. */
-export const GO_SEARCH_IGNORES: readonly string[] = [
+const GO_SEARCH_IGNORES: readonly string[] = [
   "**/vendor/**",
   "**/testdata/**",
   "**/_*/**",
@@ -35,8 +35,8 @@ export async function detectGoWorkspaces(
   const { workspaceRoot } = ctx
   const work = await readText(workspaceRoot, GO_WORK)
   if (work !== null) {
-    const patterns = parseGoWork(work)
-    const members = await resolveMemberPatterns(workspaceRoot, patterns, { manifest: GO_MOD })
+    const patterns = parseGoWork(work, GO_WORK)
+    const members = await usedModules(ctx, patterns)
     return [
       {
         tool: "go",
@@ -54,6 +54,39 @@ export async function detectGoWorkspaces(
   return [{ tool: "go", manifest: GO_MOD, members: await described(workspaceRoot, found) }]
 }
 
+// A `use` directive names a directory, not a pattern, and the go tool refuses a workspace that
+// uses none or uses one without a `go.mod`.
+async function usedModules(
+  ctx: WorkspaceDetectionContext,
+  directories: readonly string[],
+): Promise<WorkspaceMember[]> {
+  if (directories.length === 0) {
+    throw new Error(`${GO_WORK} uses no module, so the workspace it declares has none`)
+  }
+  const members = new Map<string, WorkspaceMember>()
+  for (const directory of directories) {
+    const root = posix.normalize(directory).replace(/(?<=.)\/$/, "")
+    if (isOutside(root)) {
+      ctx.log.warn(
+        `${GO_WORK} uses ${directory}, outside the workspace, which the scan does not read`,
+      )
+      continue
+    }
+    const manifest = root === "." ? GO_MOD : `${root}/${GO_MOD}`
+    if ((await readText(ctx.workspaceRoot, manifest)) === null) {
+      throw new Error(`${GO_WORK} uses ${directory}, which holds no ${GO_MOD}`)
+    }
+    members.set(root, { root, manifest })
+  }
+  return [...members.values()].sort((a, b) => compareCodeUnit(a.root, b.root))
+}
+
+function isOutside(root: string): boolean {
+  return (
+    root === ".." || root.startsWith("../") || posix.isAbsolute(root) || /^[A-Za-z]:\//.test(root)
+  )
+}
+
 async function described(
   workspaceRoot: string,
   members: readonly WorkspaceMember[],
@@ -61,7 +94,7 @@ async function described(
   return Promise.all(
     members.map(async (member) => {
       const text = await readText(workspaceRoot, member.manifest)
-      const mod = text === null ? null : parseGoMod(text)
+      const mod = text === null ? null : parseGoMod(text, member.manifest)
       const frameworks = mod === null ? [] : frameworksOf(mod.requires)
       return {
         ...member,
@@ -88,7 +121,7 @@ function frameworksOf(requires: readonly string[]): string[] {
   return [...frameworks].sort()
 }
 
-export async function readText(workspaceRoot: string, file: string): Promise<string | null> {
+async function readText(workspaceRoot: string, file: string): Promise<string | null> {
   try {
     return await readFile(join(workspaceRoot, file), "utf8")
   } catch (error) {

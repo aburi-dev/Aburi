@@ -69,19 +69,29 @@ describe("what is a Symbol", () => {
     expect(symbol.derivedBy).toEqual(["go:function-declaration", AMBIENT_DECLARATION_DERIVED_BY])
   })
 
-  it("ranges a declaration written alone from its keyword, and one of a group by itself", async () => {
-    const source = go("const Alone = 1", "", "const (", "  First = 1", "  Second = 2", ")")
-    const ranges = (await symbolsOf(source)).map((symbol) => [
-      symbol.name,
-      symbol.source.startLine,
-      symbol.source.endLine,
-    ])
-    expect(ranges).toEqual([
-      ["Alone", 3, 3],
-      ["First", 6, 6],
-      ["Second", 7, 7],
-    ])
-  })
+  it.each(["const", "var"])(
+    "ranges a %s written alone from its keyword, and one of a group by itself",
+    async (keyword) => {
+      const source = go(
+        `${keyword} Alone = 1`,
+        "",
+        `${keyword} (`,
+        "  First = 1",
+        "  Second = 2",
+        ")",
+      )
+      const ranges = (await symbolsOf(source)).map((symbol) => [
+        symbol.name,
+        symbol.source.startLine,
+        symbol.source.endLine,
+      ])
+      expect(ranges).toEqual([
+        ["Alone", 3, 3],
+        ["First", 6, 6],
+        ["Second", 7, 7],
+      ])
+    },
+  )
 })
 
 describe("visibility", () => {
@@ -119,6 +129,25 @@ describe("what a struct says about itself", () => {
         { name: "Mixin", text: "store.Mixin" },
         { name: "db", text: 'db, cache *store.DB "json:\\"db\\""' },
         { name: "cache", text: 'db, cache *store.DB "json:\\"db\\""' },
+      ],
+    })
+  })
+
+  it("names a field by the predeclared type it embeds, and follows none", async () => {
+    const symbol = await symbolNamed(
+      go("type Fault struct {", "  error", "  Code int", "}"),
+      "Fault",
+    )
+    expect({
+      superclass: symbol.superclass,
+      instanceMembers: symbol.instanceMembers,
+      fields: symbol.fields,
+    }).toEqual({
+      superclass: undefined,
+      instanceMembers: undefined,
+      fields: [
+        { name: "error", text: "error" },
+        { name: "Code", text: "Code int" },
       ],
     })
   })

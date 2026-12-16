@@ -6,6 +6,7 @@ import type { ParseError, ParseResult, SourceFile } from "@aburi/types"
 import { Language, type Node, Parser, type Tree } from "web-tree-sitter"
 import { walkDescendants } from "./ast"
 import { extractImports } from "./imports"
+import { separatePackageOf } from "./package-clause"
 
 const nodeRequire = createRequire(import.meta.url)
 
@@ -82,7 +83,13 @@ export async function parseGoFile(file: SourceFile): Promise<ParseResult<Tree>> 
       }
     }
     try {
-      return { tree, errors: collectParseErrors(tree), imports: extractImports(tree) }
+      const separatePackage = separatePackageOf(tree, file.path)
+      return {
+        tree,
+        errors: collectParseErrors(tree),
+        imports: extractImports(tree),
+        ...(separatePackage === undefined ? {} : { separatePackage }),
+      }
     } catch (postParseError) {
       tree.delete()
       throw postParseError

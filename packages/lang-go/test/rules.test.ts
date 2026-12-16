@@ -1,5 +1,6 @@
+import { noopRegistry } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { go, rulesOf } from "./fixtures/go"
+import { go, rulesOf, walkOf } from "./fixtures/go"
 
 type RuleRow = [type: string, text: string | null]
 
@@ -12,7 +13,7 @@ function rows(rules: Awaited<ReturnType<typeof rulesOf>>): RuleRow[] {
 
 async function rulesIn(...body: string[]): Promise<RuleRow[]> {
   const source = go(
-    'import (\n\t"log"\n\t"os"\n\t"testing"\n)',
+    'import (\n\t"log"\n\tstdlog "log"\n\t"os"\n\t"runtime"\n\t"testing"\n)',
     "func f(x int, items []int, m map[string]int, ch chan int, v any, t *testing.T) int {",
     ...body.map((line) => `\t${line}`),
     "\treturn 0",
@@ -134,8 +135,53 @@ describe("the rules a body states", () => {
       ],
     ],
     ["a returned expression", ["return x + 1"], [["return", "x + 1"]]],
+    ["a returned receive", ["return <-ch"], [["return", "<-ch"]]],
   ])("%s", async (_label, body, expected) => {
     expect(await rulesIn(...body)).toEqual(expected)
+  })
+
+  it.each([
+    "goto done",
+    "runtime.Goexit()",
+    'log.Panicf("x")',
+    'stdlog.Fatal("x")',
+    "t.FailNow()",
+    't.Skip("x")',
+    "t.SkipNow()",
+  ])("states a guard for an if that leaves through %s", async (exit) => {
+    expect(await rulesIn("if x == 0 {", `\t${exit}`, "}", "done:")).toEqual([["guard", "x == 0"]])
+  })
+
+  it.each([
+    ["a switch", ["switch x {", "case 1:", "\tbreak", "}"], ["switch", "x"]],
+    ["a select", ["select {", "default:", "\tbreak", "}"], ["switch", null]],
+  ])(
+    "states a branch for an if whose break leaves only %s inside it",
+    async (_, statement, opened) => {
+      const rules = await rulesIn("if x > 0 {", ...statement.map((line) => `\t${line}`), "}")
+
+      expect(rules.slice(0, 2)).toEqual([["branch", "x > 0"], opened])
+    },
+  )
+
+  it("states a guard for an if that leaves through a call the vocabulary registry marks", async () => {
+    const source = go(
+      'import "example.com/fail"',
+      "func f(x int) int {",
+      "\tif x == 0 {",
+      "\t\tfail.Abort()",
+      "\t}",
+      "\treturn x",
+      "}",
+    )
+    const exiting = {
+      ...noopRegistry,
+      isExitCall: (path: string, member: string) =>
+        path === "example.com/fail" && member === "Abort",
+    }
+
+    expect(rows((await walkOf(source, "f", exiting)).rules)).toEqual([["guard", "x == 0"]])
+    expect(rows(await rulesOf(source, "f"))).toEqual([["branch", "x == 0"]])
   })
 
   it("states a branch for an if whose return sits in a function literal it only builds", async () => {
@@ -157,6 +203,8 @@ describe("the rules a body states", () => {
     ["return x, nil"],
     ["return items[0]"],
     ["return m.Len"],
+    ["return -x"],
+    ["return &items"],
   ])("states nothing for %s", async (statement) => {
     expect(await rulesIn(statement)).toEqual([])
   })
@@ -176,9 +224,17 @@ describe("the rules a declaration without a body states", () => {
     expect(rows(await rulesOf(source, "Name"))).toEqual([["value", '"a"']])
   })
 
-  it("writes each implicit constant of an iota block with the value it holds", async () => {
-    const source = go("const (", "\tRead Mode = 1 << iota", "\tWrite", "\tExec", ")")
+  it.each([
+    [["\tRead Mode = 1 << iota", "\tWrite", "\tExec"], "Exec", "1 << 2"],
+    [["\t_ = iota", "\tKB = 1 << (10 * iota)", "\tMB"], "MB", "1 << (10 * 2)"],
+    [["\tA, B = iota, iota * 10", "\tC, D"], "C", "1"],
+    [["\tA, B = iota, iota * 10", "\tC, D"], "D", "1 * 10"],
+  ])(
+    "writes an implicit constant of an iota block with the value it holds: %j's %s",
+    async (specs, name, value) => {
+      const source = go("const (", ...specs, ")")
 
-    expect(rows(await rulesOf(source, "Exec"))).toEqual([["value", "1 << 2"]])
-  })
+      expect(rows(await rulesOf(source, name))).toEqual([["value", value]])
+    },
+  )
 })

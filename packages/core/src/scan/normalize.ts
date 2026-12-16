@@ -204,6 +204,26 @@ export interface ImportEdgeFault {
  * field holding anything but a string, which every later read of it would throw on, far from the
  * plugin and the file.
  */
+export interface SeparatePackageFault {
+  code: "separate-package-malformed"
+  message: string
+}
+
+/** The package a parse result sets its file apart in, null for none, or why it cannot be read. */
+export function normalizeSeparatePackage(
+  written: unknown,
+  plugin: string,
+): string | null | SeparatePackageFault {
+  if (written === undefined) return null
+  if (typeof written === "string" && written !== "" && !written.includes("\0")) {
+    return toNfc(written)
+  }
+  return {
+    code: "separate-package-malformed",
+    message: `${plugin} wrote ParseResult.separatePackage as ${typeof written === "string" ? JSON.stringify(written) : describeJsonType(written)}, where a non-empty string without NUL or no key belongs`,
+  }
+}
+
 export function normalizeImportEdges(
   written: readonly WrittenImportEdge[],
   plugin: string,

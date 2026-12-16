@@ -58,8 +58,9 @@ const GOPKG_VERSION_SUFFIX = /\.v[0-9]+$/
 
 /**
  * The name an import without an alias binds, as the path's last element spells it: past a major
- * version's `/vN` and a gopkg.in path's `.vN`, without the `go-` or `-go` its repository's name
- * carries, as `github.com/mattn/go-sqlite3` is package `sqlite3`.
+ * version's `/vN` and a `.vN` suffix, as gopkg.in writes one on any host's path, without the
+ * `go-` or `-go` its repository's name carries, as `github.com/mattn/go-sqlite3` is package
+ * `sqlite3`.
  */
 export function packageNameOf(path: string): string {
   const named =

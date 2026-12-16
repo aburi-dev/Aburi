@@ -11,11 +11,14 @@ interface Directive {
   readonly comment: string
 }
 
-/** A `go.mod`'s `module` and direct `require` directives, in a single line or in a block. */
-export function parseGoMod(text: string): GoModFile {
+/**
+ * A `go.mod`'s `module` and direct `require` directives, in a single line or in a block. Throws,
+ * naming `file`, where a quote or a block is left open.
+ */
+export function parseGoMod(text: string, file: string): GoModFile {
   let module: string | null = null
   const requires: string[] = []
-  for (const directive of directivesOf(text)) {
+  for (const directive of directivesOf(text, file)) {
     if (directive.verb === "module" && module === null) module = directive.args[0] ?? null
     if (directive.verb !== "require") continue
     const [path] = directive.args
@@ -24,40 +27,56 @@ export function parseGoMod(text: string): GoModFile {
   return { module, requires }
 }
 
-/** The directories a `go.work`'s `use` directives name, as written. */
-export function parseGoWork(text: string): string[] {
-  return directivesOf(text).flatMap((directive) =>
-    directive.verb === "use" && directive.args[0] !== undefined ? [directive.args[0]] : [],
-  )
+/**
+ * The directories a `go.work`'s `use` directives name, with `/` for the `\` the go tool also
+ * reads as a separator. Throws, naming `file`, where a quote or a block is left open.
+ */
+export function parseGoWork(text: string, file: string): string[] {
+  return directivesOf(text, file).flatMap((directive) => {
+    const [directory] = directive.args
+    return directive.verb === "use" && directory !== undefined
+      ? [directory.replaceAll("\\", "/")]
+      : []
+  })
 }
 
 // The go tool's line grammar: a verb and its arguments, or a verb opening a parenthesized block
 // whose lines each take that verb; `//` starts a comment, and an argument may be quoted.
-function directivesOf(text: string): Directive[] {
+function directivesOf(text: string, file: string): Directive[] {
   const directives: Directive[] = []
-  let block: string | null = null
-  for (const raw of text.split(/\r?\n/)) {
-    const { tokens, comment } = lexLine(raw)
+  let block: { readonly verb: string; readonly line: number } | null = null
+  for (const [index, raw] of text.split(/\r?\n/).entries()) {
+    const { tokens, comment } = lexLine(raw, file, index + 1)
     if (block !== null) {
       if (tokens[0] === ")") {
         block = null
         continue
       }
-      if (tokens.length > 0) directives.push({ verb: block, args: tokens, comment })
+      if (tokens.length > 0) directives.push({ verb: block.verb, args: tokens, comment })
       continue
     }
     const [verb, ...args] = tokens
     if (verb === undefined) continue
     if (args[0] === "(") {
-      block = verb
+      block = { verb, line: index + 1 }
       continue
     }
     directives.push({ verb, args, comment })
   }
+  if (block !== null)
+    throw malformed(file, block.line, `the \`${block.verb} (\` block is not closed`)
   return directives
 }
 
-function lexLine(line: string): { tokens: string[]; comment: string } {
+function malformed(file: string, line: number, fault: string): Error {
+  return new Error(`${file}:${line}: ${fault}, so what it declares cannot be read`)
+}
+
+function lexLine(
+  line: string,
+  file: string,
+  number: number,
+): { tokens: string[]; comment: string } {
   const tokens: string[] = []
   let at = 0
   while (at < line.length) {
@@ -69,6 +88,7 @@ function lexLine(line: string): { tokens: string[]; comment: string } {
     if (line.startsWith("//", at)) return { tokens, comment: line.slice(at + 2) }
     if (char === '"' || char === "`") {
       const end = closingQuote(line, at, char)
+      if (end === null) throw malformed(file, number, "a quoted argument is not closed")
       const quoted = line.slice(at, end + 1)
       tokens.push(char === '"' ? unquote(quoted) : quoted.slice(1, -1))
       at = end + 1
@@ -88,7 +108,7 @@ function lexLine(line: string): { tokens: string[]; comment: string } {
   return { tokens, comment: "" }
 }
 
-function closingQuote(line: string, open: number, quote: string): number {
+function closingQuote(line: string, open: number, quote: string): number | null {
   for (let at = open + 1; at < line.length; at++) {
     if (quote === '"' && line[at] === "\\") {
       at++
@@ -96,7 +116,7 @@ function closingQuote(line: string, open: number, quote: string): number {
     }
     if (line[at] === quote) return at
   }
-  return line.length - 1
+  return null
 }
 
 function unquote(quoted: string): string {

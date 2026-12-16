@@ -105,6 +105,11 @@ export interface ResolveCallGraphInput {
    * that only re-exports still reaches it.
    */
   moduleFiles?: ReadonlyMap<string, ReadonlySet<string>>
+  /**
+   * By file: the package it declares apart from its directory's, for a language whose packages
+   * are directories (`ParseResult.separatePackage`).
+   */
+  separatePackages?: ReadonlyMap<string, string>
 }
 
 export interface ResolveCallGraphResult {
@@ -128,7 +133,12 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
   const importedReceivers = input.importedReceivers ?? EMPTY_CALL_SITE_KEYS
   const unboundHeads = input.unboundHeads ?? EMPTY_CALL_SITE_KEYS
   const run: ResolutionRun = {
-    table: buildSymbolTable(input.symbols, input.moduleFiles, input.moduleLayouts),
+    table: buildSymbolTable({
+      symbols: input.symbols,
+      ...(input.moduleFiles === undefined ? {} : { moduleFiles: input.moduleFiles }),
+      ...(input.moduleLayouts === undefined ? {} : { layouts: input.moduleLayouts }),
+      ...(input.separatePackages === undefined ? {} : { separatePackages: input.separatePackages }),
+    }),
     classHeritages: input.classHeritages ?? new Map(),
     declaredInterfaces: input.declaredInterfaces ?? new Map(),
     valueTypes: input.valueTypes ?? new Map(),

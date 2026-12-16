@@ -212,11 +212,11 @@ function declareParameters(
   }
 }
 
-// A clause of `switch v := x.(type)` that lists one type binds `v` to that type.
 function untyped(name: string, kind: BindingKind, visibleFrom: number): Binding {
   return { name, kind, visibleFrom, type: null, value: null, resultOf: null, variadic: false }
 }
 
+// A clause of `switch v := x.(type)` that lists one type binds `v` to that type.
 function declareCaseAlias(clause: Node, scope: Scope): void {
   const statement = clause.parent
   if (statement?.type !== "type_switch_statement") return

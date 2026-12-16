@@ -24,7 +24,7 @@ import { callSiteOf, isRecordedCall } from "./calls"
 import { canonicalText } from "./canonical-text"
 import { declaredValueOf, holdsCode } from "./declarations"
 import { buildSignature, returnedValueOf } from "./signature"
-import { constructedTypeOf, namedTypeOf, typeParameterNames } from "./types"
+import { constructedTypeOf, embeddedFieldName, namedTypeOf, typeParameterNames } from "./types"
 
 export const GO_LANGUAGE_ID: LanguageId = makeLanguageId("go")
 
@@ -79,8 +79,12 @@ export function visibilityOf(name: string): Visibility {
 }
 
 // A declaration written alone is read with its keyword; one of a parenthesized group, by itself.
+// A grammar wraps a `var` group's specs in a list of their own.
 function rangeNode(declaration: Node, spec: Node): Node {
-  return writtenChildren(declaration).length === 1 ? declaration : spec
+  const specs = writtenChildren(declaration).flatMap((child) =>
+    child.type.endsWith("_spec_list") ? writtenChildren(child) : [child],
+  )
+  return specs.length === 1 ? declaration : spec
 }
 
 function addFunction(declaration: Node, ctx: ExtractionContext, sink: DeclarationSink): void {
@@ -212,9 +216,9 @@ export function structFields(struct: Node, typeParameters: ReadonlySet<string>):
     if (names.length > 0) {
       return names.map((name) => ({ name: name.text, text, embedded: null }))
     }
-    const type = namedTypeOf(declaration.childForFieldName("type"), typeParameters)
-    const name = type?.split(".").at(-1)
-    return type === null || name === undefined ? [] : [{ name, text, embedded: type }]
+    const written = declaration.childForFieldName("type")
+    const name = embeddedFieldName(written, typeParameters)
+    return name === null ? [] : [{ name, text, embedded: namedTypeOf(written, typeParameters) }]
   })
 }
 

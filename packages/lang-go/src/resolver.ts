@@ -1,8 +1,7 @@
 import { posix } from "node:path"
-import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
+import { compareCodeUnit } from "@aburi/core"
 import type { ImportResolver, ImportResolverContext, Logger } from "@aburi/types"
-import { parseGoMod } from "./gomod"
-import { GO_MOD, GO_SEARCH_IGNORES, readText } from "./workspaces"
+import { detectGoWorkspaces } from "./workspaces"
 
 export function createGoResolver(ctx: ImportResolverContext): ImportResolver {
   return new GoImportResolver(ctx.workspaceRoot, ctx.respectGitignore ?? true, ctx.log)
@@ -15,8 +14,9 @@ interface Module {
 
 /**
  * Maps an import path to the directory of the package it names, through the module whose path is
- * the longest prefix of it among the workspace's `go.mod` files. A path no workspace module holds,
- * the standard library's or a dependency's, is outside the workspace.
+ * the longest prefix of it among the workspace's modules: those its `go.work` uses, or without
+ * one every `go.mod` of the tree, as workspace detection finds them. A path no workspace module
+ * holds, the standard library's or a dependency's, is outside the workspace.
  */
 class GoImportResolver implements ImportResolver {
   readonly #workspaceRoot: string
@@ -51,19 +51,20 @@ class GoImportResolver implements ImportResolver {
 
   // Longest path first, so a nested module answers for its own packages.
   async #findModules(): Promise<readonly Module[]> {
-    const found = await findWorkspaceManifests(this.#workspaceRoot, GO_MOD, {
+    const workspaces = await detectGoWorkspaces({
+      workspaceRoot: this.#workspaceRoot,
+      tools: ["go"],
       respectGitignore: this.#respectGitignore,
-      ignore: GO_SEARCH_IGNORES,
+      log: this.#log,
     })
-    const modules = await Promise.all(
-      found.map(async (member): Promise<Module | null> => {
-        const text = await readText(this.#workspaceRoot, member.manifest)
-        const path = text === null ? null : parseGoMod(text).module
-        return path === null ? null : { path, root: member.root }
-      }),
-    )
-    return modules
-      .filter((module): module is Module => module !== null)
-      .sort((a, b) => b.path.length - a.path.length || compareCodeUnit(a.root, b.root))
+    const modules: Module[] = []
+    for (const member of workspaces.flatMap((workspace) => workspace.members)) {
+      if (member.name === undefined) {
+        this.#log.warn(
+          `${member.manifest} declares no module path, so imports of its packages are resolved as outside the workspace`,
+        )
+      } else modules.push({ path: member.name, root: member.root })
+    }
+    return modules.sort((a, b) => b.path.length - a.path.length || compareCodeUnit(a.root, b.root))
   }
 }

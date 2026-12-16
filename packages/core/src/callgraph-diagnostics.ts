@@ -53,7 +53,8 @@ export function classifyUnresolved(input: ClassifyUnresolvedInput): UnresolvedCa
     target: input.target,
     line: input.line,
   }
-  if (input.trace.localShadow) {
+  // A receiver's declared type, local as the receiver is, may still name candidates to choose from.
+  if (input.trace.localShadow && input.trace.ambiguousCandidates.size === 0) {
     return { ...base, bucket: "local-scope", candidates: [] }
   }
   // Neither a receiver the resolver could name nor a choice between candidates would reach a callee

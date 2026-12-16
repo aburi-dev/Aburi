@@ -222,6 +222,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     workspacePackageNames: new Set((input.workspacePackages ?? []).map((pkg) => pkg.name)),
     moduleFiles: moduleFilesOf(extracted.importsByFile.keys(), router),
     moduleLayouts: router.moduleLayouts,
+    separatePackages: extracted.separatePackages,
   })
   // Neither the census, which leaves `external` out of its rate, nor the diff says a call stopped
   // here, and a path alias the language cannot read looks like a package.

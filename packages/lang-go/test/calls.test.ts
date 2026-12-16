@@ -11,7 +11,7 @@ function caller(...body: string[]): string {
     "",
     "func Map[T any](xs []T) []T { return xs }",
     "",
-    "func caller(items []*Repo, make func() *Repo, x any, p *Repo, n int) {",
+    "func caller(items []*Repo, open func() *Repo, x any, p *Repo, n int, fp *func(int)) {",
     ...body.map((line) => `\t${line}`),
     "}",
   )
@@ -25,7 +25,7 @@ describe("the target a call is recorded under", () => {
   it.each([
     ["f()", "f"],
     ["p.db.Exec()", "p.db.Exec"],
-    ["make().Save()", "make.Save"],
+    ["open().Save()", "open.Save"],
     ["items[0].Save()", "items.<computed>.Save"],
     ["func() {}()", "<computed>"],
     ["Repo{}.Save()", "Repo.Save"],
@@ -34,6 +34,9 @@ describe("the target a call is recorded under", () => {
     ["x.(Saver).Save()", "x.Save"],
     ["Map[int](nil)", "Map"],
     ["store.Map[int](nil)", "store.Map"],
+    ["new(Repo).Save()", "Repo.Save"],
+    ["new(store.Repo).Save()", "store.Repo.Save"],
+    ["(*fp)(n)", "<computed>"],
   ])("%s is %s", async (call, target) => {
     expect(await targetsOf(call)).toContain(target)
   })
@@ -45,16 +48,18 @@ describe("the target a call is recorded under", () => {
     "_ = Status(n)",
     "_ = List[int](nil)",
     "_ = map[string]int(nil)",
+    "_ = (*store.Repo)(p)",
+    "_ = (*Other)(p)",
   ])("records no call for the conversion %s", async (conversion) => {
     expect(await targetsOf(conversion)).toEqual([])
   })
 
   it("records a call through a called receiver with the call it was made on", async () => {
-    const call = await callTo(caller("make().Save()"), "caller", "make.Save")
+    const call = await callTo(caller("open().Save()"), "caller", "open.Save")
 
     expect(call).toMatchObject({
       dynamicReceiver: true,
-      receiverCall: { target: "make", line: 12 },
+      receiverCall: { target: "open", line: 12 },
     })
   })
 
@@ -69,6 +74,65 @@ describe("the target a call is recorded under", () => {
   })
 })
 
+describe("a call through an element the grammar reads as an instantiation", () => {
+  const dispatcher = (call: string): string =>
+    go(
+      'import "example.com/store"',
+      "",
+      "var handlers = map[string]func(int, int){}",
+      "",
+      "type Router struct{ fns []func(int) }",
+      "",
+      "func Map[T any](xs []T) []T { return xs }",
+      "",
+      "func caller(fns []func(int), r *Router, i int, k string) {",
+      `\t${call}`,
+      "}",
+    )
+
+  it.each([
+    ["fns[i](1)", "fns.<computed>"],
+    ["fns[i](1, 2)", "fns.<computed>"],
+    ["handlers[r.Method](i, i)", "handlers.<computed>"],
+    ["handlers[k](i, i)", "handlers.<computed>"],
+    ["r.fns[i](1)", "r.fns.<computed>"],
+    ["fns[i](1).Close()", "fns.<computed>.Close"],
+  ])("%s is %s, through a receiver no name spells", async (call, target) => {
+    const [recorded] = await callsOf(dispatcher(call), "caller")
+
+    expect(recorded).toMatchObject({ target, dynamicReceiver: true })
+  })
+
+  it.each([
+    ["Map[int](nil)", "Map"],
+    ["store.Map[int](nil)", "store.Map"],
+    ["Other[int](nil)", "Other"],
+  ])("%s instantiates the function %s", async (call, target) => {
+    const [recorded] = await callsOf(dispatcher(call), "caller")
+
+    expect(recorded?.target).toBe(target)
+    expect(recorded?.dynamicReceiver).toBeUndefined()
+  })
+})
+
+describe("a method called on what new allocates", () => {
+  it("reads new(T).M() as T{}.M() reads, with no call for its receiver", async () => {
+    const call = await callTo(caller("new(Repo).Save()"), "caller", "Repo.Save")
+
+    expect(call.dynamicReceiver).toBeUndefined()
+    expect(call.receiverCall).toBeUndefined()
+  })
+
+  it("reads a new the function declares as any call", async () => {
+    const source = go("func caller(new func(int) *Repo) {", "\tnew(1).Save()", "}")
+
+    expect(await callTo(source, "caller", "new.Save")).toMatchObject({
+      dynamicReceiver: true,
+      receiverCall: { target: "new", line: 4 },
+    })
+  })
+})
+
 describe("what a call's receiver is known to be", () => {
   it.each([
     ["p.Save()", "p.Save", "Repo"],
@@ -80,6 +144,7 @@ describe("what a call's receiver is known to be", () => {
     ["r := List[int]{}\n\tr.Len()", "r.Len", "List"],
     ["p.db.Exec()", "p.db.Exec", "DB"],
     ["x.(*Repo).Save()", "x.Save", "Repo"],
+    ["switch s := x.(type) {\n\tcase *Repo:\n\t\ts.Save()\n\t}", "s.Save", "Repo"],
   ])("%j carries the receiver type of %s, %s", async (body, target, type) => {
     expect((await callTo(caller(body), "caller", target)).receiverType).toBe(type)
   })
@@ -146,6 +211,8 @@ describe("what binds a call's head", () => {
     ["store.Open()", "store.Open", { importedReceiver: true }],
     ["p.Save()", "p.Save", { localHead: true }],
     ["for _, r := range items {\n\t\tr.Save()\n\t}", "r.Save", { localHead: true }],
+    ["const helper = 1\n\t_ = helper.String()", "helper.String", { localHead: true }],
+    ["type helper struct{}\n\thelper{}.Run()", "helper.Run", { localHead: true }],
     ["_ = len(items)", "len", { unboundHead: true }],
     ["panic(1)", "panic", { unboundHead: true }],
     ["helper()", "helper", {}],
@@ -185,6 +252,27 @@ describe("a call's arguments", () => {
       argumentCount: 8,
       literalArgs: ["/users", "raw", "3", "0x1F", "true", "nil", "'a'", null],
     })
+  })
+
+  it("tells apart strings that differ in a byte no UTF-8 sequence takes", async () => {
+    const call = await callTo(
+      caller(
+        'send("\\x89PNG", "\\x8aPNG", "\\\\x89PNG", "\\xe2\\x82\\xac", "\\xef\\xbb\\xbfa", "\\xc0\\xaf", "\\xe0\\x80\\xaf", "\\xed\\xa0\\x80")',
+      ),
+      "caller",
+      "send",
+    )
+
+    expect(call.literalArgs).toEqual([
+      "\udc89PNG",
+      "\udc8aPNG",
+      "\\x89PNG",
+      "€",
+      "\ufeffa",
+      "\udcc0\udcaf",
+      "\udce0\udc80\udcaf",
+      "\udced\udca0\udc80",
+    ])
   })
 
   it("reads a keyed struct or map literal argument by each key's name", async () => {

@@ -2,8 +2,14 @@ import type { DropHint, ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { statementsOf, writtenChildren } from "./ast"
 
-/** Test data and the files the go tool skips by name. */
-export const GO_FILE_DROP_PATTERNS: readonly string[] = ["**/testdata/**", "**/_*.go", "**/.*.go"]
+/** Test data and the files and directories the go tool skips by name. */
+export const GO_FILE_DROP_PATTERNS: readonly string[] = [
+  "**/testdata/**",
+  "**/_*.go",
+  "**/.*.go",
+  "**/_*/**",
+  "**/.*/**",
+]
 
 export function classifySymbolDropHint(
   symbol: SymbolCandidate<Node>,

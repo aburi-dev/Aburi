@@ -163,14 +163,18 @@ export function resolveTarget(
 export function resolveThroughDeclaredType(
   ctx: ResolveTargetContext,
   type: string,
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
-  if (segments[0] === "super") return resolveThroughSuper(ctx, type, segments)
-  return resolveThroughValueOf(ctx, boundType(ctx, type))
+  if (segments[0] === "super") return resolveThroughSuper(ctx, type, segments, trace)
+  return resolveThroughValueOf(ctx, boundType(ctx, type), trace)
 }
 
-export function resolveThroughImportedValue(ctx: ResolveTargetContext): ResolutionHit | null {
-  return resolveThroughValueOf(ctx, importedValueTypeOf(ctx))
+export function resolveThroughImportedValue(
+  ctx: ResolveTargetContext,
+  trace: ResolutionTrace,
+): ResolutionHit | null {
+  return resolveThroughValueOf(ctx, importedValueTypeOf(ctx), trace)
 }
 
 // A language plugin reads one file at a time, so it types no call through a variable another module
@@ -244,12 +248,13 @@ function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: 
 export function resolveThroughValueOf(
   ctx: ResolveTargetContext,
   type: IRSymbol | null,
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
   const member = segments.at(-1)
   if (segments.length < 2 || member === undefined || type === null) return null
-  if (type.kind === "class") return instanceMemberOf(ctx.run, type, member)
-  return implementedMemberOf(ctx.run, type, member, ctx.caller)
+  if (type.kind === "class") return instanceMemberOf(ctx.run, type, member, trace)
+  return implementedMemberOf(ctx.run, type, member, ctx.caller, trace)
 }
 
 /** The edges a Symbol's code reads: its file's, as `importsSeenBy` narrows them to the Symbol. */
@@ -278,6 +283,7 @@ function instanceMemberOf(
   run: ResolutionRun,
   type: IRSymbol | null,
   member: string,
+  trace?: ResolutionTrace,
 ): ResolutionHit | null {
   for (const owner of classChain(run, type)) {
     const declared = instanceMembersNamed(run, owner, member)
@@ -286,8 +292,12 @@ function instanceMemberOf(
       if (declaresMember(run, owner, member)) return null
       continue
     }
+    if (others.length > 0) {
+      for (const symbol of declared) trace?.ambiguousCandidates.add(symbol.id)
+      return null
+    }
     // The value may be a subclass's, whose override then runs.
-    if (others.length > 0 || !run.table.keptSymbolIds.has(only.id)) return null
+    if (!run.table.keptSymbolIds.has(only.id)) return null
     return { id: only.id, confidence: "medium" }
   }
   return null
@@ -300,12 +310,13 @@ function implementedMemberOf(
   type: IRSymbol,
   member: string,
   caller: IRSymbol,
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const outsideTests = !run.isTestFile(caller.source.file)
   const reached = new Map<SymbolId, IRSymbol>()
   for (const implementer of implementers(run).of(type)) {
     if (outsideTests && run.isTestFile(implementer.source.file)) continue
-    const hit = instanceMemberOf(run, implementer, member)
+    const hit = instanceMemberOf(run, implementer, member, trace)
     const implemented = hit === null ? undefined : run.table.allById.get(hit.id)
     if (implemented === undefined) return null
     reached.set(implemented.id, implemented)
@@ -331,6 +342,7 @@ function resolveThroughSuper(
   ctx: ResolveTargetContext,
   type: string,
   segments: readonly string[],
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const extended = boundClass(ctx, type)
   if (segments.length === 1) {
@@ -341,12 +353,17 @@ function resolveThroughSuper(
   const member = segments[1]
   if (segments.length !== 2 || member === undefined) return null
   for (const owner of classChain(ctx.run, extended)) {
-    const [declared, ...others] = instanceMembersNamed(ctx.run, owner, member)
+    const named = instanceMembersNamed(ctx.run, owner, member)
+    const [declared, ...others] = named
     if (declared === undefined) {
       if (declaresMember(ctx.run, owner, member)) return null
       continue
     }
-    if (others.length > 0 || isHeldByField(declared)) return null
+    if (others.length > 0) {
+      for (const symbol of named) trace.ambiguousCandidates.add(symbol.id)
+      return null
+    }
+    if (isHeldByField(declared)) return null
     if (!ctx.run.table.keptSymbolIds.has(declared.id)) return null
     return { id: declared.id, confidence: "high" }
   }
@@ -1055,7 +1072,7 @@ export function mappedTargetOf(
   const key = `${language}\0${fromFile}\0${specifier}`
   const cached = run.mappedTargets.get(key)
   if (cached !== undefined) return cached
-  const knownFiles = run.table.filesByLanguage.get(language) ?? NO_FILES
+  const knownFiles = run.table.importableFilesByLanguage.get(language) ?? NO_FILES
   const probe = (paths: readonly string[]): string | null => {
     for (const path of paths) {
       const resolved = resolveRelativeSpecifier({
@@ -1091,7 +1108,7 @@ function relativeTargetOf(
   const key = `${language}\0${fromDirectory}\0${specifier}`
   const cached = run.relativeTargets.get(key)
   if (cached !== undefined) return cached
-  const knownFiles = run.table.filesByLanguage.get(language)
+  const knownFiles = run.table.importableFilesByLanguage.get(language)
   const resolved =
     knownFiles === undefined
       ? null

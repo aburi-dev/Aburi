@@ -74,7 +74,13 @@ describe("runFilePipeline — a refused parse withdraws the file", () => {
     const imports: ImportEdge[] = [{ source: "./x", symbols: ["X"], line: 1, dynamic: false }]
     const { result, reached } = await run({ errors, imports })
 
-    expect(result).toEqual({ kind: "parse-failed", path: "bad.stub", parseErrors: errors, imports })
+    expect(result).toEqual({
+      kind: "parse-failed",
+      path: "bad.stub",
+      parseErrors: errors,
+      imports,
+      separatePackage: null,
+    })
     expect(reached).toEqual(noReach())
   })
 
