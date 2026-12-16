@@ -5,7 +5,7 @@ import {
   declaratorValue,
   decodeStringLiteral,
   lastQnameSegment,
-  rootNode,
+  moduleRoot,
   type SyntaxNode,
   splitAliasedImportName,
   unwrapValue,
@@ -50,7 +50,7 @@ export function moduleBindings(node: SyntaxNode, imports: readonly ImportEdge[])
   const apps = new Set<string>()
   const strings = new Map<string, string | null>()
   const factories = expressAppFactories(imports)
-  for (const statement of rootNode(node).namedChildren) {
+  for (const statement of moduleRoot(node).namedChildren) {
     const declaration =
       statement?.type === "export_statement"
         ? statement.childForFieldName("declaration")

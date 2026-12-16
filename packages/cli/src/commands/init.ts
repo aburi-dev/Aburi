@@ -178,7 +178,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     })),
     languageServerInstallCommand: serverCommand,
     unmappedLanguages: unmappedIds(languageSet, LANGUAGE_TO_PLUGIN),
-    unmappedFrameworks: unmappedIds(frameworkSet, FRAMEWORK_TO_PLUGIN),
+    unmappedFrameworks: unmappedFrameworksOf(components, FRAMEWORK_TO_PLUGIN),
     unresolvedDeclarations: managers.unresolved,
     unnameableRoots: managers.unnameableRoots,
     fellBackToSingleComponent: managers.workspaces.length === 0,
@@ -310,6 +310,24 @@ async function isYarnClassic(workspaceRoot: string): Promise<boolean> {
 
 function unmappedIds(detected: ReadonlySet<string>, table: ReadonlyMap<string, string>): string[] {
   return [...detected].filter((id) => !table.has(id)).sort()
+}
+
+/**
+ * The frameworks a component records that no plugin ships for, leaving out one the component also
+ * records a framework with a plugin that builds on it: that plugin reads its files.
+ */
+function unmappedFrameworksOf(
+  components: readonly { readonly frameworks?: readonly string[] }[],
+  table: ReadonlyMap<string, string>,
+): string[] {
+  const unmapped = new Set<string>()
+  for (const { frameworks = [] } of components) {
+    const covered = new Set(
+      frameworks.filter((id) => table.has(id)).flatMap((id) => IMPLIED_FRAMEWORKS.get(id) ?? []),
+    )
+    for (const id of frameworks) if (!table.has(id) && !covered.has(id)) unmapped.add(id)
+  }
+  return [...unmapped].sort()
 }
 
 interface RenderedConfigInput {

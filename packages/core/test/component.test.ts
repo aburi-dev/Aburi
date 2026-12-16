@@ -193,9 +193,14 @@ describe("frameworks from package.json dependencies", () => {
       ["hono", "nextjs", "react", "trpc", "vue"],
     ],
     [
-      "two packages of one framework, once",
-      { dependencies: { svelte: "^4.0.0", "@sveltejs/kit": "^2.0.0" } },
-      ["svelte"],
+      "a framework declared twice, once",
+      { dependencies: { next: "^15.0.0" }, devDependencies: { next: "^15.0.0" } },
+      ["nextjs"],
+    ],
+    [
+      "SvelteKit apart from the Svelte it builds on",
+      { dependencies: { svelte: "^5.0.0" }, devDependencies: { "@sveltejs/kit": "^2.0.0" } },
+      ["svelte", "sveltekit"],
     ],
     [
       "the build tools of React Router's framework mode and of Remix, not the router alone",

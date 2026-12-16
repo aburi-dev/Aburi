@@ -26,8 +26,8 @@ dropped, database writes gained, files that only moved. It holds no model and ca
   the behaviour changes.
 
 Each framework it understands is a plugin package to install beside the CLI: NestJS, Next.js App
-Router, Express, tRPC, React Router (with Remix) and React, with Prisma, Drizzle and other effect
-plugins for what a call does.
+Router, Express, tRPC, React Router (with Remix), SvelteKit and React, with Prisma, Drizzle and
+other effect plugins for what a call does.
 
 ## When not to use it
 
