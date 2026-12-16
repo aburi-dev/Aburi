@@ -145,7 +145,7 @@ export async function relevantChanges(
       relevant.add(relativeTo(shape.root, path) ?? path)
       continue
     }
-    // Written before the watcher learnt where the scans write, as when the output directory moved.
+    // Written where the config moved the output after the watch last read it.
     if (isWritten(shape, path)) continue
     const inRoot = relativeTo(shape.root, path)
     // Outside the root, the config file of a watcher the shape has since replaced.

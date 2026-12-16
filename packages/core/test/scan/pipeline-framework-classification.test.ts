@@ -269,13 +269,15 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
       null,
       false,
     ],
-    [
-      "a Component recording a framework built on the plugin's",
-      ["react"],
-      inComponent(["nextjs"]),
-      null,
-      true,
-    ],
+    ...(["nextjs", "react-router", "remix"] as const).map(
+      (built): [string, readonly string[], FileComponent, null, boolean] => [
+        `a Component recording ${built}, which is built on the plugin's framework`,
+        ["react"],
+        inComponent([built]),
+        null,
+        true,
+      ],
+    ),
     ["a plugin providing no framework", [], inComponent(["express"]), null, true],
     [
       "a plugin providing a framework detection never records",
