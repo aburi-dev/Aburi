@@ -1,14 +1,6 @@
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import {
-  BLANK,
-  declaredNames,
-  expressionsOf,
-  fieldChildren,
-  leftNames,
-  specsOf,
-  throughParentheses,
-  writtenChildren,
-} from "./ast"
+import { BLANK, declaredNames, expressionsOf, fieldChildren, leftNames, specsOf } from "./ast"
 import { type ImportSpec, importSpecsOf } from "./imports"
 import { typeParameterNames } from "./types"
 
@@ -212,11 +204,11 @@ function declareParameters(
   }
 }
 
-// A clause of `switch v := x.(type)` that lists one type binds `v` to that type.
 function untyped(name: string, kind: BindingKind, visibleFrom: number): Binding {
   return { name, kind, visibleFrom, type: null, value: null, resultOf: null, variadic: false }
 }
 
+// A clause of `switch v := x.(type)` that lists one type binds `v` to that type.
 function declareCaseAlias(clause: Node, scope: Scope): void {
   const statement = clause.parent
   if (statement?.type !== "type_switch_statement") return

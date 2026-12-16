@@ -1,7 +1,7 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Rule } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { throughParentheses, writtenChildren } from "./ast"
 import { canonicalText } from "./canonical-text"
 
 export function makeRule(
@@ -39,8 +39,9 @@ export function conditionText(condition: Node): string {
 }
 
 /**
- * A value a `return` gives back that says nothing a reader needs: a name, a literal, a member of
- * one, or a list of them, as `return user, nil` is.
+ * A value a `return` gives back that says nothing a reader needs: a name, `iota`, a literal, a
+ * member or an element of one, a unary operator other than a receive on one (`-n`, `&v`), or a
+ * list of them, as `return user, nil` is.
  */
 export function isTrivialExpr(written: Node): boolean {
   const node = throughParentheses(written)

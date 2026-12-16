@@ -1,6 +1,7 @@
+import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import { type Decorator, UNNAMED_DECORATOR } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { decoratorNodesOf, line, throughParentheses, writtenChildren } from "./ast"
+import { decoratorNodesOf } from "./ast"
 import { canonicalText } from "./canonical-text"
 
 /** The decorators written above a definition statement, in source order. */

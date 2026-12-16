@@ -1,6 +1,7 @@
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { declaredNames, writtenChildren } from "./ast"
+import { declaredNames } from "./ast"
 import { canonicalText } from "./canonical-text"
 
 /**

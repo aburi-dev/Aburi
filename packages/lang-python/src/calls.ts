@@ -1,3 +1,4 @@
+import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
@@ -5,7 +6,6 @@ import {
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { line, throughParentheses, writtenChildren } from "./ast"
 import { classInfoOf } from "./classes"
 import {
   agreedType,

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { irSchemaViolations, useScratchWorkspace } from "@aburi/test-support"
+import { irSchemaViolations, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { runScan } from "../../src"
@@ -85,16 +85,17 @@ describe("e2e: aburi scan over a go.work workspace", () => {
       ["billing-api", "example.com/billing-api", ["api"], ["go"], ["gin"]],
       ["billing-core", "example.com/billing-core", ["core"], ["go"], undefined],
     ])
-    const symbolNamed = (name: string) => ir.symbols.find((symbol) => symbol.name === name)
-    expect(symbolNamed("CreateInvoice")?.calls).toEqual([
+    const createInvoice = symbolNamed({ ir }, "CreateInvoice")
+    const issue = symbolNamed({ ir }, "Issue")
+    expect(createInvoice.calls).toEqual([
       expect.objectContaining({
         target: "invoices.Issue",
         resolved: "go:core/invoices/issue.go#Issue",
       }),
     ])
-    expect(symbolNamed("Issue")?.calls).toContainEqual(
+    expect(issue.calls).toContainEqual(
       expect.objectContaining({ target: "render", resolved: "go:core/invoices/render.go#render" }),
     )
-    expect(symbolNamed("CreateInvoice")?.component).not.toBe(symbolNamed("Issue")?.component)
+    expect(createInvoice.component).not.toBe(issue.component)
   })
 })

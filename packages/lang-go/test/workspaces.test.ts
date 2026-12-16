@@ -1,5 +1,5 @@
 import { detectComponents, detectManagers } from "@aburi/core"
-import { useScratchWorkspace } from "@aburi/test-support"
+import { recordingLogger, useScratchWorkspace } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { langGoPlugin, parseGoMod, parseGoWork } from "../src/index"
@@ -9,9 +9,9 @@ const workspace = useScratchWorkspace("go-workspaces")
 const goMod = (path: string, ...lines: string[]) =>
   [`module ${path}`, "", "go 1.22", ...lines, ""].join("\n")
 
-async function detected(files: Record<string, string>) {
+async function detected(files: Record<string, string>, logger = recordingLogger()) {
   for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
-  const { workspaces } = await detectManagers(workspace.root, { languages: [langGoPlugin] })
+  const { workspaces } = await detectManagers(workspace.root, { languages: [langGoPlugin], logger })
   return workspaces
     .map((member) => `${member.managerTool} ${member.relativeRoot} ${member.name ?? "-"}`)
     .sort()
@@ -32,6 +32,57 @@ describe("a go.work workspace", () => {
       "go libs/core example.com/core/v2",
       "go tools example.com/tools",
     ])
+  })
+
+  it("lists the root's module where it uses the root, and a directory written with \\", async () => {
+    const members = await detected({
+      "go.work": "go 1.22\n\nuse .\nuse .\\libs\\core\n",
+      "go.mod": goMod("example.com/app"),
+      "libs/core/go.mod": goMod("example.com/core"),
+    })
+
+    expect(members).toEqual(["go . example.com/app", "go libs/core example.com/core"])
+  })
+
+  it("passes over a module outside the workspace, saying so", async () => {
+    const logger = recordingLogger()
+    const members = await detected(
+      {
+        "go.work": "go 1.22\n\nuse ./api\nuse ../shared\n",
+        "api/go.mod": goMod("example.com/api"),
+      },
+      logger,
+    )
+
+    expect(members).toEqual(["go api example.com/api"])
+    expect(logger.warnings).toEqual([
+      "go.work uses ../shared, outside the workspace, which the scan does not read",
+    ])
+  })
+
+  it.each([
+    [
+      "uses no module",
+      "go 1.22\n",
+      "go.work uses no module, so the workspace it declares has none",
+    ],
+    [
+      "uses a directory without a go.mod",
+      "go 1.22\n\nuse ./api\nuse ./missing\n",
+      "go.work uses ./missing, which holds no go.mod",
+    ],
+    [
+      "leaves a block open",
+      "go 1.22\n\nuse (\n\t./api\n\nreplace example.com/x => ../x\n",
+      "go.work:3: the `use (` block is not closed, so what it declares cannot be read",
+    ],
+  ])("fails detection where it %s", async (_, work, reason) => {
+    await workspace.writeSource("go.work", work)
+    await workspace.writeSource("api/go.mod", goMod("example.com/api"))
+
+    await expect(detectManagers(workspace.root, { languages: [langGoPlugin] })).rejects.toThrow(
+      `Language plugin "lang-go" failed to detect workspaces: ${reason}`,
+    )
   })
 })
 
@@ -122,19 +173,34 @@ describe("reading go.mod and go.work", () => {
       "replace example.com/one => ../one",
     ].join("\n")
 
-    expect(parseGoMod(text)).toEqual({
+    expect(parseGoMod(text, "go.mod")).toEqual({
       module: "example.com/app",
       requires: ["example.com/one", "example.com/two", "example.com/three"],
     })
   })
 
   it("reads no module from a file that declares none", () => {
-    expect(parseGoMod("go 1.22\n")).toEqual({ module: null, requires: [] })
+    expect(parseGoMod("go 1.22\n", "go.mod")).toEqual({ module: null, requires: [] })
   })
 
   it("reads each use directive's directory, in a line or a block", () => {
-    const text = 'go 1.22\r\n\r\nuse ./a\r\nuse (\r\n\t./b\r\n\t"./c d"\r\n)\r\n'
+    const text = 'go 1.22\r\n\r\nuse ./a\r\nuse (\r\n\t./b\r\n\t"./c d"\r\n\t.\\e\\f\r\n)\r\n'
 
-    expect(parseGoWork(text)).toEqual(["./a", "./b", "./c d"])
+    expect(parseGoWork(text, "go.work")).toEqual(["./a", "./b", "./c d", "./e/f"])
+  })
+
+  it.each([
+    [
+      "a quote left open",
+      'module "example.com/app\n',
+      "api/go.mod:1: a quoted argument is not closed, so what it declares cannot be read",
+    ],
+    [
+      "a block left open",
+      "module example.com/app\n\nrequire (\n\texample.com/one v1.0.0\n",
+      "api/go.mod:3: the `require (` block is not closed, so what it declares cannot be read",
+    ],
+  ])("refuses a go.mod with %s, naming the file and the line", (_, text, message) => {
+    expect(() => parseGoMod(text, "api/go.mod")).toThrow(message)
   })
 })

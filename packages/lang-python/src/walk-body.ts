@@ -1,4 +1,5 @@
 import { MODULE_SCOPE_QNAME } from "@aburi/core"
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -8,7 +9,6 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { throughParentheses, writtenChildren } from "./ast"
 import { callsExit, isRecordedCall, readCall } from "./calls"
 import { holdsValue, isMemberDeclaration, isModuleDeclaration } from "./declarations"
 import { conditionText, isTrivialExpr, makeRule, ruleText } from "./rules"

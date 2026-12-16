@@ -1,3 +1,4 @@
+import { unlexedPieces } from "@aburi/tree-sitter-support"
 import type { MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Language, Node, TreeCursor } from "web-tree-sitter"
 import {
@@ -254,15 +255,6 @@ function serializeAt(cursor: TreeCursor, type: string, reading: Reading): string
 // escapes they take read alike; the shape is the one a string with a single fragment has.
 function stringLeaf(value: string): string {
   return value.length === 0 ? "(string)" : `(string (string_fragment ${JSON.stringify(value)}))`
-}
-
-// Recovery merges the characters it cannot lex into one leaf, across whitespace and line breaks.
-function unlexedPieces(text: string): string {
-  return text
-    .split(/\s+/)
-    .filter((piece) => piece.length > 0)
-    .map((piece) => `(${ERROR_TYPE} ${JSON.stringify(piece)})`)
-    .join(" ")
 }
 
 // Reduced to its operand, the level would lose the text recovery parked beside it.

@@ -1,5 +1,4 @@
-import { useScratchWorkspace } from "@aburi/test-support"
-import type { DiffResult } from "@aburi/types"
+import { reportedChanges, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { editOf, py } from "./fixtures/python"
 
@@ -7,27 +6,8 @@ const workspace = useScratchWorkspace("python-edit-axes")
 
 const FILE = "pkg/a.py"
 
-/** Each Symbol the diff reports, by name, with the axes it changed on. */
-function reported(diff: DiffResult): string[] {
-  return diff.symbols
-    .map((change) => {
-      if (change.status !== "changed")
-        return `${change.status} ${"symbol" in change ? change.symbol.name : change.after.name}`
-      const { delta } = change
-      const axes = [
-        delta.apiChanged && "api",
-        delta.logicChanged && "logic",
-        delta.syntaxChanged && "syntax",
-        delta.visibilityChanged && "visibility",
-        delta.shapeChanged && "shape",
-      ].filter((axis): axis is string => typeof axis === "string")
-      return `changed ${change.after.name}: ${axes.join(" ")}`
-    })
-    .sort()
-}
-
 async function changesOf(before: string, after: string): Promise<string[]> {
-  return reported((await editOf(workspace, FILE, before, after)).diff)
+  return reportedChanges((await editOf(workspace, FILE, before, after)).diff)
 }
 
 const charge = (...body: string[]) =>

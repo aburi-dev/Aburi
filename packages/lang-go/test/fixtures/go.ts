@@ -1,139 +1,46 @@
-import type { ScanResult } from "@aburi/core"
 import {
-  diffOfEditWith,
   type EditDiff,
+  editWithoutWarnings,
+  type LanguageFixtures,
+  languageFixtures,
   type PluginLineup,
-  type ScanExtras,
-  scanWith,
+  scanWithoutWarnings as scanLineupWithoutWarnings,
 } from "@aburi/test-harness"
-import {
-  makeExtractionCtx,
-  noopRegistry,
-  recordingLogger,
-  relativePath,
-  type ScratchWorkspace,
-} from "@aburi/test-support"
-import type {
-  BodyExtraction,
-  CallCandidate,
-  Config,
-  IR,
-  ParseResult,
-  Rule,
-  SymbolCandidate,
-  VocabRegistry,
-} from "@aburi/types"
-import { expect } from "vitest"
+import type { ScratchWorkspace } from "@aburi/test-support"
+import type { Config, IR } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { extractSymbols, langGoPlugin, parseGoFile, walkBody } from "../../src/index"
+import { langGoPlugin } from "../../src/index"
 
 export const DEFAULT_PATH = "pkg/a.go"
 
 const GO_ONLY: PluginLineup = { languages: [langGoPlugin] }
 
-export function parseSource(
-  source: string,
-  path: string = DEFAULT_PATH,
-): Promise<ParseResult<Tree>> {
-  return parseGoFile({ path: relativePath(path), content: source })
-}
+type GoFixtures = LanguageFixtures<Tree, Node>
 
-export async function symbolsOf(
-  source: string,
-  path: string = DEFAULT_PATH,
-): Promise<SymbolCandidate<Node>[]> {
-  const { tree } = await parseSource(source, path)
-  if (tree === null) throw new Error("the parse built no tree")
-  return extractSymbols(tree, makeExtractionCtx(path, source))
-}
+const GO: GoFixtures = languageFixtures(langGoPlugin, DEFAULT_PATH)
 
-/** The Symbol with this qualified name, or a failure naming the ones the fixture did produce. */
-export async function symbolNamed(
-  source: string,
-  qname: string,
-  path: string = DEFAULT_PATH,
-): Promise<SymbolCandidate<Node>> {
-  const symbols = await symbolsOf(source, path)
-  const found = symbols.find((symbol) => symbol.id === `go:${path}#${qname}`)
-  if (found === undefined) {
-    throw new Error(`no Symbol ${qname}; have ${symbols.map((s) => s.id).join(", ")}`)
-  }
-  return found
-}
-
-/** What a walk of the Symbol with this qualified name found. */
-export async function walkOf(
-  source: string,
-  qname: string,
-  registry: VocabRegistry = noopRegistry,
-): Promise<BodyExtraction> {
-  const symbol = await symbolNamed(source, qname)
-  return walkBody(symbol, { ...makeExtractionCtx(DEFAULT_PATH, source), registry, symbol })
-}
-
-export async function callsOf(source: string, qname: string): Promise<CallCandidate[]> {
-  return (await walkOf(source, qname)).calls
-}
-
-export async function rulesOf(source: string, qname: string): Promise<Rule[]> {
-  return (await walkOf(source, qname)).rules
-}
-
-/** The call whose target this is, or a failure naming the targets the walk did find. */
-export async function callTo(
-  source: string,
-  qname: string,
-  target: string,
-): Promise<CallCandidate> {
-  const calls = await callsOf(source, qname)
-  const found = calls.find((call) => call.target === target)
-  if (found === undefined) {
-    throw new Error(`no call to ${target}; have ${calls.map((c) => c.target).join(", ")}`)
-  }
-  return found
-}
+export const parseSource: GoFixtures["parse"] = GO.parse
+export const symbolsOf: GoFixtures["symbolsOf"] = GO.symbolsOf
+export const symbolNamed: GoFixtures["symbolNamed"] = GO.symbolNamed
+export const walkOf: GoFixtures["walkOf"] = GO.walkOf
+export const callsOf: GoFixtures["callsOf"] = GO.callsOf
+export const rulesOf: GoFixtures["rulesOf"] = GO.rulesOf
+export const callTo: GoFixtures["callTo"] = GO.callTo
 
 /** Lines joined into one file of package `pkg`, so a fixture writes only its declarations. */
 export function go(...lines: string[]): string {
   return `package pkg\n\n${lines.join("\n")}\n`
 }
 
-export function scanGo(
-  workspaceRoot: string,
-  config: Config = {},
-  extras: ScanExtras = {},
-): Promise<ScanResult> {
-  return scanWith(workspaceRoot, GO_ONLY, config, extras)
+export function scanWithoutWarnings(workspaceRoot: string, config: Config = {}): Promise<IR> {
+  return scanLineupWithoutWarnings(workspaceRoot, GO_ONLY, config)
 }
 
-/** The IR of a scan that warned about nothing, so a case cannot pass on a file it half read. */
-export async function scanWithoutWarnings(workspaceRoot: string, config: Config = {}): Promise<IR> {
-  const logger = recordingLogger()
-  const { ir } = await scanGo(workspaceRoot, config, { logger })
-  expect(logger.warnings).toEqual([])
-  return ir
-}
-
-/** `diffOfEditWith` this plugin alone, where neither scan may warn. */
-export async function editOf(
+export function editOf(
   workspace: ScratchWorkspace,
   file: string,
   before: string,
   after: string,
 ): Promise<EditDiff> {
-  const logger = recordingLogger()
-  const edit = await diffOfEditWith(workspace, GO_ONLY, file, before, after, { logger })
-  expect(logger.warnings).toEqual([])
-  return edit
-}
-
-/** Each resolved call of a scan, as `caller -> callee` by Symbol id. */
-export function callEdges(ir: IR): string[] {
-  return ir.symbols
-    .flatMap((symbol) =>
-      symbol.calls.flatMap((call) =>
-        call.resolved === null ? [] : [`${symbol.id} -> ${call.resolved}`],
-      ),
-    )
-    .sort()
+  return editWithoutWarnings(workspace, GO_ONLY, file, before, after)
 }

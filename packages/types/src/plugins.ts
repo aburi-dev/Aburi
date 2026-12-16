@@ -182,6 +182,13 @@ export interface ParseResult<TTree = ParsedTree> {
   errors: ParseError[]
   /** The scan writes `origins`, `originNames`, `upstream` and `values`, and drops any a plugin returns. */
   imports: WrittenImportEdge[]
+  /**
+   * For a language whose packages are directories (`moduleLayout.directoryPackage`): the package
+   * the file declares where it is not its directory's own, as Go's external test package
+   * (`package store_test`) is not. Its top-level declarations are then read apart from the
+   * directory's package, and a path naming the directory imports none of them.
+   */
+  separatePackage?: string
 }
 
 export type WrittenSourceRange = Omit<SourceRange, "startColumn" | "endColumn"> & {

@@ -1,12 +1,7 @@
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import {
-  definitionOf,
-  isPlaceholder,
-  statementsOf,
-  throughParentheses,
-  writtenChildren,
-} from "./ast"
+import { definitionOf, isPlaceholder, statementsOf } from "./ast"
 import { canonicalText } from "./canonical-text"
 import { assignedNames, assignmentOf } from "./declarations"
 import { classifyClassBody } from "./drop-hints"

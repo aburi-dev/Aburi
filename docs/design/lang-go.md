@@ -29,7 +29,7 @@ The plugin parses in process with tree-sitter rather than through `go/packages`,
 
 ## 2. Files and parsing
 
-The plugin claims `.go`. The files the go tool itself passes over are dropped whole (`fileDropPatterns`): anything under a `testdata` directory, and a file whose name starts with `_` or `.`. A `_test.go` file is read, and its Symbols are marked as a test file's by the configuration's default `testFiles` ([config.md](./config.md) §3).
+The plugin claims `.go`. The files the go tool itself passes over are dropped whole (`fileDropPatterns`): anything under a `testdata` directory or under a directory whose name starts with `_` or `.`, and a file whose name starts with `_` or `.`. A directory so named is dropped even where a `go.work` uses it as a module. A `_test.go` file is read, and its Symbols are marked as a test file's by the configuration's default `testFiles` ([config.md](./config.md) §4.1). One whose `package` clause names its directory's package with `_test` appended (`package store_test`) is the external test package, a package of its own: the parse result names it as `separatePackage` (lang-plugin.md §4.2), and §4.2 reads it apart.
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other declarations are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 
@@ -61,7 +61,7 @@ A name whose first letter is an upper-case letter is exported: `public`. Any oth
 ### 3.4 What a type says about itself
 
 - A struct that embeds a type has that type as its `superclass`, the first one written, as `*Base` or `pkg.Base` names it: Go promotes the embedded type's methods, so a call through the struct resolves to them as to an inherited method (call-resolution.md §4.7.1). `instanceMembers` then lists the struct's field names, an embedded one by its type's name, each of which hides a promoted member of that name.
-- `fields` lists each field by name, with its declaration as written: `a, b int` gives `a` and `b`, an embedded field is named by its type.
+- `fields` lists each field by name, with its declaration as written: `a, b int` gives `a` and `b`, an embedded field is named by its type, a predeclared one included (`error`), which promotes no method the call graph follows and so is no `superclass`.
 - An interface's `interfaces` lists the interfaces it embeds, each written alone; a union or an approximation (`~int`) constrains, and names none.
 
 ### 3.5 Values and declarations without a body
@@ -83,13 +83,13 @@ A function declared without a body is implemented outside Go, in assembly or thr
 | `import _ "github.com/lib/pq"` | the path, binding nothing |
 | `import . "example.com/dsl"` | the path, binding nothing (§9) |
 
-An import without a name binds the package's name, which the plugin reads off the path, since the imported package's own `package` clause is in another file: the last element, past a major version's `/vN` and a `gopkg.in` path's `.vN`, without a `go-` prefix or a `-go` or `.go` suffix, any other character that is no letter, digit or `_` written as `_`. `github.com/mattn/go-sqlite3` binds `sqlite3`, `example.com/billing/v2` binds `billing`.
+An import without a name binds the package's name, which the plugin reads off the path, since the imported package's own `package` clause is in another file: the last element, past a major version's `/vN` and a `.vN` suffix, as `gopkg.in` paths write the major version on any host's path, without a `go-` prefix or a `-go` or `.go` suffix, any other character that is no letter, digit or `_` written as `_`. `github.com/mattn/go-sqlite3` binds `sqlite3`, `example.com/billing/v2` binds `billing`.
 
 ### 4.2 Where a package is
 
-A package is a directory, so the plugin declares the module layout `{ extensions: ["go"], directoryPackage: true }` (lang-plugin.md §4.8): a specifier naming a directory resolves to the package whose files are directly in it, and every file of the package is one module to the call graph. A function, type or method another file of the package declares is reached as the file's own are, without an import; a name two files declare is ambiguous (call-resolution.md §4.4.3).
+A package is a directory, so the plugin declares the module layout `{ extensions: ["go"], directoryPackage: true }` (lang-plugin.md §4.1): a specifier naming a directory resolves to the package whose files are directly in it, and every file of the package is one module to the call graph. A function, type or method another file of the package declares is reached as the file's own are, without an import; a name two files declare is ambiguous (call-resolution.md §4.4.3), through a typed receiver as through a bare name. The files of the external test package (§2) are a package of their own in the same directory: a helper it declares beside the tested package's function of the same name leaves calls on both sides resolved to their own, it reaches the tested package only through the import it writes, and a path naming the directory reaches the tested package alone.
 
-An import path goes to the plugin's resolver, which maps it to the directory of the workspace module whose path is the longest prefix of it: `example.com/app/internal/db` under the module `example.com/app` at `services/app` is `services/app/internal/db`. The modules are every `go.mod` the workspace holds, found as §6 finds them, honouring `.gitignore` as `respectGitignore` says; a nested module answers for its own packages before the module around it does. A path no workspace module holds, the standard library's or a dependency's, is outside the workspace, and a call through it is `external`. The resolver reads the modules once per scan; a failure to read them is warned about once, and imports are resolved without them.
+An import path goes to the plugin's resolver, which maps it to the directory of the workspace module whose path is the longest prefix of it: `example.com/app/internal/db` under the module `example.com/app` at `services/app` is `services/app/internal/db`. The modules are the members §6 detects: those the `go.work` uses, or without one every `go.mod` the workspace holds, honouring `.gitignore` as `respectGitignore` says; a nested module answers for its own packages before the module around it does, whatever directory it sits in (`example.com/app/api` at `services/api`). A `go.mod` that declares no `module` path holds no import path, which is warned about once for each such file. A path no workspace module holds, the standard library's or a dependency's, is outside the workspace, and a call through it is `external`. The resolver reads the modules once per scan; a failure to read them, a `go.mod` with a quote or a block left open among them, is warned about once, and imports are resolved without them.
 
 ## 5. Bodies
 
@@ -100,19 +100,21 @@ A call is recorded under its callee's dotted target, as lang-plugin.md §4.4 nor
 | Call | `target` | Also |
 |---|---|---|
 | `f()`, `a.b.C()` | `f`, `a.b.C` | |
-| `make().Save()` | `make.Save` | `dynamicReceiver`, `receiverCall` naming `make` |
+| `open().Save()` | `open.Save` | `dynamicReceiver`, `receiverCall` naming `open` |
 | `q.Where(1).Order().First()` | `q.Where`, `q.Where.Order`, `q.Where.Order.First` | `chainedCalls` on each: the members called down the chain past it |
 | `items[0].Save()` | `items.<computed>.Save` | `dynamicReceiver` |
+| `fns[i](x)`, `handlers[k](w, r)`, `s.fns[i](x)` | `fns.<computed>`, `handlers.<computed>`, `s.fns.<computed>` | `dynamicReceiver` |
+| `(*fp)(x)` | `<computed>` | |
 | `func() { … }()` | `<computed>` | |
-| `Repo{}.Save()`, `(&Repo{}).Save()` | `Repo.Save` | |
+| `Repo{}.Save()`, `(&Repo{}).Save()`, `new(Repo).Save()` | `Repo.Save` | |
 | `x.(Saver).Save()` | `x.Save` | `receiverType` = `Saver` |
 | `Map[int](xs)`, `store.Map[int](xs)` | `Map`, `store.Map` | |
 
-A conversion is no call: `int(x)`, `[]byte(s)`, `(*T)(p)`, and `T(x)` or `T[int](x)` for a type the file declares or a predeclared one. A generic function instantiated before its call reads as a conversion to the grammar, so it is a call unless the file declares its name as a type.
+A conversion is no call: `int(x)`, `[]byte(s)`, `(*T)(p)` unless `T` names a value, and `T(x)` or `T[int](x)` for a type the file declares or a predeclared one. A generic function instantiated before its call reads as a conversion to the grammar, so it is a call unless the file declares its name as a type. So does an element called where its index is a name, `fns[i](x)`; Go instantiates no value, so where the base is a variable or constant the function or the file declares, or a selection off anything but an import, the call is read as the element's, `fns.<computed>`. A base nothing in the file binds is read as the generic function another file of the package may declare. `(*fp)(x)` calls through a pointer where `fp` names a value as such a base does; a name nothing binds is more often another file's type than a pointer to a function, and reads as a conversion. `new(T).M()` with the builtin `new` calls `T`'s method, as `T{}.M()` does.
 
-`receiverType` is set for `v.M()` where `v` is a parameter, the method's receiver, a local declared with a type (`var r *Repo`) or bound to a composite literal or `new(T)`, or a package-level variable the file declares once; for `v.f.M()` where `v`'s type is a struct the file declares and `f` is one of its fields, an embedded one by its type's name; and through a type assertion. It names the type as the file binds it (`Repo`, `store.Repo`), pointer and type arguments aside. A type parameter and a variadic parameter give none. A local bound by a call's first result (`r, err := Open()`) carries that call as its `receiverCall`, so the call's `returns` names the type (§5.3).
+`receiverType` is set for `v.M()` where `v` is a parameter, the method's receiver, a local declared with a type (`var r *Repo`) or bound to a composite literal or `new(T)`, a type switch's alias in a case that lists one type, or a package-level variable the file declares once; for `v.f.M()` where `v`'s type is a struct the file declares and `f` is one of its fields, an embedded one by its type's name; and through a type assertion. It names the type as the file binds it (`Repo`, `store.Repo`), pointer and type arguments aside. A type parameter and a variadic parameter give none. A local bound by a call's first result (`r, err := Open()`) carries that call as its `receiverCall`, so the call's `returns` names the type (§5.3).
 
-`importedReceiver` marks a member call on a name an import binds. `localHead` marks a call whose head a binding of the function shadows from where it is declared on: a parameter, the receiver, a named result, `:=`, `var`, a `range` clause, a type switch's alias, a `select` case's receive. `unboundHead` marks one whose head is a builtin, a predeclared type or a predeclared value (`len`, `panic`, `nil`). A name no declaration of the file binds is left unmarked, since another file of the package may declare it.
+`importedReceiver` marks a member call on a name an import binds. `localHead` marks a call whose head a binding of the function shadows from where it is declared on: a parameter, the receiver, a named result, `:=`, `var`, `const`, a `type` declared in the function, a `range` clause, a type switch's alias, a `select` case's receive. `unboundHead` marks one whose head is a builtin, a predeclared type or a predeclared value (`len`, `panic`, `nil`). A name no declaration of the file binds is left unmarked, since another file of the package may declare it.
 
 `literalArgs` reads strings by value, interpreted and raw alike, and numbers, runes, `true`, `false` and `nil` as written. A struct or map literal written with keys (`&Options{Path: "/users"}`, `map[string]any{"mode": "fast"}`) is read into `objectArgs` by each key's name; one with an element written without a key is not.
 
@@ -123,7 +125,7 @@ A conversion is no call: `int(x)`, `[]byte(s)`, `(*T)(p)`, and `T(x)` or `T[int]
 | `if c {` whose block leaves: `return`, `goto`, `panic`, a `break` or `continue` that is labelled or whose loop, `switch` or `select` is outside the block, or a call that never returns (`os.Exit`, `log.Fatal*`, `log.Panic*`, `runtime.Goexit`, a `testing` `T`'s, `B`'s, `F`'s or `TB`'s `Fatal*`, `FailNow` or `Skip*`, and what the vocabulary registry marks as exiting) | `guard` on `c`, written `init; c` where the `if` has an initializer |
 | any other `if c {`, an `else if` among them | `branch` on `c` |
 | `panic(v)` through the builtin | `throw`, `what` = `v` |
-| `return e` | `return`, unless `e` is trivial (names, literals, selectors, index expressions and their lists) or a lone call, which the calls record |
+| `return e` | `return`, unless `e` is trivial (names, `iota`, literals, selectors and index expressions of them, a unary operator other than a receive on one, `-n` or `&v`, and their lists) or a lone call, which the calls record |
 | `for init; c; post {`, `for c {`, `for k, v := range xs {`, `for {` | `loop` `for`, header `init; c; post`, `c`, `k, v := range xs`, none |
 | `switch v {`, `switch x := v.(type) {`, `select {` | `switch` on `v`, on `x := v.(type)`, on nothing |
 | `case a, b:`, `case int, string:`, `case n := <-ch:`, `default:` | `case` on `a, b`, `int, string`, `n := <-ch`, `default` |
@@ -145,10 +147,10 @@ A function literal's body runs where the literal is called, not where it is writ
 
 The manifest declares one detector (component-detect.md §3.2), `go`, with the markers `go.work` and `go.mod`:
 
-- With a `go.work` at the root, its `use` directives, in a line or a block, quoted or not, name the members: each a directory holding a `go.mod`, resolved as the pnpm detector resolves its patterns (component-detect.md §3.1.1).
+- With a `go.work` at the root, its `use` directives, in a line or a block, quoted or not, name the members: each a directory, not a pattern, holding a `go.mod`, `.` the root's, a `\` read as `/`. A directory outside the workspace (`../shared`) is passed over with a warning, since the scan does not read it. A `go.work` that uses no module, or uses a directory without a `go.mod`, fails detection (`workspace-detector-failed`), as the go tool refuses it.
 - Without one, every `go.mod` of the tree is a member, the root's among them, found by the search the nx detector makes, honouring `.gitignore` and passing over `vendor`, `testdata`, `node_modules` and directories whose name starts with `_`: a `go.mod` below another module's root starts a module the root's does not hold.
 
-A member is named by its `go.mod`'s `module` path, from which component-detect.md §4.1 takes its id: the path's last element, past a major version's `/vN`, kebab-cased (`github.com/acme/billing/v2` is `billing`). It records the frameworks component-detect.md §4.5 maps the modules it requires directly to, a major version's suffix aside: `gin`, `echo` and `fiber`. A requirement marked `// indirect` is one of its dependencies' and names none.
+A `go.mod` or `go.work` with a quote or a parenthesized block left open fails detection the same way, naming the file and the line, rather than read a module path with its last character cut or a block that swallows the rest of the file. A member is named by its `go.mod`'s `module` path, from which component-detect.md §4.1 takes its id: the path's last element, past a major version's `/vN`, kebab-cased (`github.com/acme/billing/v2` is `billing`). It records the frameworks component-detect.md §4.5 maps the modules it requires directly to, a major version's suffix aside: `gin`, `echo` and `fiber`. A requirement marked `// indirect` is one of its dependencies' and names none.
 
 ## 7. Data models and drops
 
@@ -166,19 +168,20 @@ An interface and an alias are dropped by the core, as TypeScript's are (drop-lis
 
 `normalizeAst` describes a function or method by its body, its parameter list and its receiver, as TypeScript's are; its results and type parameters are on the api axis. A declaration without a body is described whole. Besides fingerprint.md §7.6–§7.7, Go's reading is:
 
-- A string is read by its value: an interpreted and a raw string of one value are one string, and a raw string's carriage returns are left out, as the compiler leaves them.
+- A string is read by its value: an interpreted and a raw string of one value are one string, and a raw string's carriage returns are left out, as the compiler leaves them. A string holds bytes: those of a UTF-8 sequence read as its character, and a byte that starts none as itself (U+DC00 plus the byte, as Python's `surrogateescape` writes it), so `"\x89PNG"` and `"\x8aPNG"` differ, as do `"\x89"` and `"\\x89"`. A byte-order mark is a character of the string.
 - A number is read in canonical form: case and `_` separators aside.
 - Parentheses that group nothing are left out: around a whole expression in a slot that takes any, `if (ok) {` among them, and around an operand whose operator binds tighter, or as tightly on the left (`(a * b) + c`, `(a - b) - c`). Parentheses that regroup (`(a + b) * c`, `a - (b - c)`) or that a composite literal needs stay.
 - `;`, `,` and brackets are formatting, so a trailing comma, a semicolon and a line break are one; a slice's `:` is not.
 
 ## 9. Limitations
 
-- A dot import binds the names the imported package exports, which the plugin cannot see: a call through one is unresolved.
+- A dot import binds the names the imported package exports, which the plugin cannot see: a call of a bare name through one (`Open()`) is unresolved, and a qualified one whose head nothing binds (`Repo{}.Save()`) is read by spelling, as call-resolution.md §4.4.3 says.
 - A call through a value of an interface type resolves to nothing: which types satisfy an interface is structural, and the plugin does not compute it.
 - A type the file does not declare is not read for a field: `v.f.M()` carries a `receiverType` only where `v`'s struct is declared in the file making the call, so a method in another file than its struct's declaration resolves a call through a field of its receiver to nothing. A package-level variable another file declares gives no `receiverType` either.
 - The name an import binds is read off its path (§4.1): a package whose `package` clause names it otherwise is reached only through an import that names it.
 - `var _ = f()` runs `f` as the package initializes, and no Symbol holds the call.
 - Build constraints are not evaluated: a name two files declare for different platforms is two Symbols, and a call to it is `ambiguous`.
+- The external test package is read apart only by the call graph (§4.2): a Component still holds its files with the tested package's, as one module of the workspace does.
 
 ## 10. Verifiable properties
 
@@ -186,20 +189,20 @@ The suites under `packages/lang-go/test` pin each row.
 
 | ID | Input | Expected |
 |---|---|---|
-| GO1 | each row of §3.1's table, a grouped declaration, the blank identifier and a function's local declarations | the `kind`, qualified name and `derivedBy` it gives; `_` and locals are no Symbols |
+| GO1 | each row of §3.1's table, a grouped declaration, the blank identifier and a function's local declarations; a `const` and a `var` written alone and in a group | the `kind`, qualified name and `derivedBy` it gives; `_` and locals are no Symbols; the range of the declaration alone and of each spec in a group |
 | GO2 | two `init` functions | one Symbol led by the first, carrying `go:declaration-merged` |
 | GO3 | exported and unexported functions, methods, types and values | `public` and `package` as §3.3 gives |
-| GO4 | a struct embedding `*Base` and `store.Mixin` beside named fields, and an interface embedding another and a constraint | §3.4's `superclass`, `instanceMembers`, `fields` and `interfaces` |
-| GO5 | §5.1's call shapes, conversions, receivers, flags and arguments | the targets and fields §5.1 gives; a conversion records no call |
+| GO4 | a struct embedding `*Base` and `store.Mixin` beside named fields, one embedding `error`, a generic one embedding its type parameter, and an interface embedding another and a constraint | §3.4's `superclass`, `instanceMembers`, `fields` and `interfaces`; `error` a field and no `superclass`; the type parameter neither |
+| GO5 | §5.1's call shapes, conversions, receivers, flags and arguments; an element called through a local, a package-level variable and a field, with a name and with an expression as its index; `(*fp)(x)`, `(*store.Repo)(p)` and `(*Other)(p)`; `new(T).M()` with the builtin and with a parameter named `new`; strings that differ in a byte no UTF-8 sequence takes, or in a byte-order mark | the targets and fields §5.1 gives; a conversion records no call; the element's call `dynamicReceiver`, the instantiation of a function the file declares, another file's or an import's not; `T.M` with no `receiverCall`, and `new.M` through the parameter; distinct `literalArgs` |
 | GO6 | §5.2's statements, guards through each exit call, and a block whose `break` leaves only a loop inside it | the rules §5.2 gives |
 | GO7 | §5.3's parameter forms, results, type parameters and first results | the signature and `returns` §5.3 gives |
 | GO8 | §7's declarations | the drop hint and shape §7 gives |
 | GO9 | §4.1's import forms, and the paths of its naming rule | the edges and bound names §4.1 gives |
-| GO10 | calls to a function and a method another file of the package declares, through an import and an aliased import of another package, into a module whose path carries `/v2`, between two `go.work` modules, and to a name two files declare | each resolves to the declaration; the last is `ambiguous`; a name the function binds resolves to nothing |
+| GO10 | calls to a function and a method another file of the package declares, through an import and an aliased import of another package, into a module whose path carries `/v2`, between two `go.work` modules, and to a name two files declare, bare and as a method through a typed receiver and through the struct embedding it; an external test package declaring a helper the tested package declares too | each resolves to the declaration; a name two files declare is `ambiguous` with both recorded; a name the function binds resolves to nothing; each package's call reaches its own helper, and the test package reaches the tested one through its import |
 | GO11 | calls through a parameter, a constructed and a declared local, a call's first result, a field of the receiver, a promoted method, and one the embedding struct declares itself | each resolves to the declared, promoted or overriding method |
 | GO12 | calls into the standard library and a module the workspace does not hold | `external` |
-| GO13 | the resolver over nested modules, a `/v2` module, `vendor`, `testdata` and a gitignored module, with `respectGitignore` on and off | the longest prefix's directory, nothing for a path no module holds |
-| GO14 | §6's workspaces through `detectManagers` and `detectComponents`, and `go.mod` and `go.work` text with comments, quotes, blocks and CRLF | the members, names, ids and frameworks §6 gives |
-| GO15 | fingerprint.md §7.7.1's rows in Go, and §8's | syntax unchanged or changed as each says |
+| GO13 | the resolver over nested modules, one whose path diverges from its directory, a `/v2` module, `vendor`, `testdata` and a gitignored module, with `respectGitignore` on and off; a `go.work` using `./api` and `./_examples` beside a module it leaves out; a `go.mod` with no `module`; one with a quote left open | the longest prefix's directory, nothing for a path no module holds; the used modules alone; a warning naming the file without a module; a warning naming the file and line that could not be read, and nothing resolved |
+| GO14 | §6's workspaces through `detectManagers` and `detectComponents`, `go.mod` and `go.work` text with comments, quotes, blocks, `\` separators and CRLF; a `go.work` using `.`, one using a directory outside the workspace, one using none, one using a directory without a `go.mod`, and one with a block left open; a `go.mod` with a quote or a block left open | the members, names, ids and frameworks §6 gives; the root a member; a warning and no member; detection failing with the reason §6 gives, naming the file and line where text is left open |
+| GO15 | fingerprint.md §7.7.1's rows in Go, and §8's: a character written as the bytes of its UTF-8 encoding, a changed byte no UTF-8 sequence takes, and a byte-order mark | syntax unchanged or changed as each says |
 | GO16 | a formatter's rewrite, a doc comment reworded, a guard's condition, a loop's header, a local renamed, a panic's value, a parameter added or retyped, a result changed, a struct field added or its tag changed, and a constant inserted into an `iota` block | no change; then the axes each moves, as fingerprint.md §3–§6 assign them |
-| GO17 | the manifest, the vendored grammar, a checkout without it, `releaseTree`, the dropped files, a `_test.go` file, and a parse error | `languageId` `go`, `grammarRevision` the installed `@vscode/tree-sitter-wasm`, the grammar copied byte for byte with its NOTICE, a load error naming the build, a freed tree, the files dropped, the test file's Symbols marked, and a recoverable error at its line |
+| GO17 | the manifest, the vendored grammar, a checkout without it, `releaseTree`, the dropped files and directories, a `_test.go` file, and a parse error | `languageId` `go`, `grammarRevision` the installed `@vscode/tree-sitter-wasm`, the grammar copied byte for byte with its NOTICE, a load error naming the build, a freed tree, the files dropped, the test file's Symbols marked, and a recoverable error at its line |

@@ -1,7 +1,7 @@
-import { useScratchWorkspace } from "@aburi/test-support"
+import { callEdges, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { callEdges, scanWithoutWarnings } from "./fixtures/go"
+import { scanWithoutWarnings } from "./fixtures/go"
 
 const workspace = useScratchWorkspace("go-call-resolution")
 
@@ -25,14 +25,15 @@ const STORE = pkg(
   "}",
 )
 
-const STORE_DB = pkg(
-  "store",
-  "type DB struct{}",
-  "",
-  "func (d *DB) Exec(v any) error {",
-  "\treturn check(v)",
-  "}",
-)
+const STORE_DB = pkg("store", "type DB struct{}")
+
+const STORE_DB_EXEC = pkg("store", "func (d *DB) Exec(v any) error {", "\treturn check(v)", "}")
+
+const STORE_FILES = {
+  "store/store.go": STORE,
+  "store/db.go": STORE_DB,
+  "store/db_exec.go": STORE_DB_EXEC,
+}
 
 async function scanOf(files: Record<string, string>): Promise<IR> {
   for (const [file, text] of Object.entries(files)) await workspace.writeSource(file, text)
@@ -55,13 +56,9 @@ describe("a call within a package", () => {
   })
 
   it("resolves a method declared in another file than its type", async () => {
-    const edges = await edgesFrom({
-      "go.mod": GO_MOD,
-      "store/store.go": STORE,
-      "store/db.go": STORE_DB,
-    })
+    const edges = await edgesFrom({ "go.mod": GO_MOD, ...STORE_FILES })
 
-    expect(edges).toEqual(["go:store/store.go#Store.Save -> go:store/db.go#DB.Exec"])
+    expect(edges).toEqual(["go:store/store.go#Store.Save -> go:store/db_exec.go#DB.Exec"])
   })
 
   it("is ambiguous where two files declare one name, as build constraints choose one", async () => {
@@ -74,6 +71,60 @@ describe("a call within a package", () => {
 
     expect(callEdges(ir)).toEqual([])
     expect(ir.stats.callResolution?.unresolved.ambiguous).toBe(1)
+  })
+
+  it.each([
+    ["a receiver of the type", "func run(r *Repo) {\n\tr.lock()\n}"],
+    [
+      "a struct that embeds the type",
+      "type Admin struct{ *Repo }\n\nfunc run(a *Admin) {\n\ta.lock()\n}",
+    ],
+  ])("is ambiguous where two files declare one method, reached through %s", async (_, caller) => {
+    const ir = await scanOf({
+      "go.mod": GO_MOD,
+      "app/repo.go": pkg("app", "type Repo struct{}"),
+      "app/repo_unix.go": pkg("app", "func (r *Repo) lock() {", "\tcheck()", "}"),
+      "app/repo_windows.go": pkg("app", "func (r *Repo) lock() {", "\tcheck()", "}"),
+      "app/run.go": pkg("app", caller),
+    })
+
+    expect(callEdges(ir)).toEqual([])
+    expect(ir.stats.callResolution?.unresolved.ambiguous).toBe(1)
+  })
+
+  it("reads an external test package apart from the package it tests", async () => {
+    const edges = await edgesFrom({
+      "go.mod": GO_MOD,
+      "store/db.go": pkg(
+        "store",
+        "func newDB() int {",
+        "\treturn 1",
+        "}",
+        "",
+        "func Open() {",
+        "\tnewDB()",
+        "}",
+      ),
+      "store/db_test.go": pkg(
+        "store_test",
+        'import "example.com/app/store"',
+        "",
+        "func newDB() int {",
+        "\tstore.Open()",
+        "\treturn 2",
+        "}",
+        "",
+        "func helper() {",
+        "\tnewDB()",
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "go:store/db.go#Open -> go:store/db.go#newDB",
+      "go:store/db_test.go#helper -> go:store/db_test.go#newDB",
+      "go:store/db_test.go#newDB -> go:store/db.go#Open",
+    ])
   })
 
   it("leaves a name the function binds itself unresolved", async () => {
@@ -94,19 +145,34 @@ describe("a call into another package of the module", () => {
   ])("resolves through %s", async (spec, name) => {
     const edges = await edgesFrom({
       "go.mod": GO_MOD,
-      "store/store.go": STORE,
-      "store/db.go": STORE_DB,
+      ...STORE_FILES,
       "cmd/main.go": pkg("main", spec, "", "func main() {", `\t${name}.Open()`, "}"),
     })
 
     expect(edges).toContain("go:cmd/main.go#main -> go:store/store.go#Open")
   })
 
+  it("resolves into the package at the module's root", async () => {
+    const edges = await edgesFrom({
+      "go.mod": GO_MOD,
+      "app.go": pkg("app", "func Run() {", "\tcheck()", "}"),
+      "cmd/main.go": pkg(
+        "main",
+        'import "example.com/app"',
+        "",
+        "func main() {",
+        "\tapp.Run()",
+        "}",
+      ),
+    })
+
+    expect(edges).toContain("go:cmd/main.go#main -> go:app.go#Run")
+  })
+
   it("resolves into a module whose path carries a major version", async () => {
     const edges = await edgesFrom({
       "go.mod": "module example.com/app/v2\n\ngo 1.22\n",
-      "store/store.go": STORE,
-      "store/db.go": STORE_DB,
+      ...STORE_FILES,
       "main.go": pkg(
         "main",
         'import "example.com/app/v2/store"',
@@ -152,8 +218,7 @@ describe("a call on a value of a declared type", () => {
   ])("resolves the method through %s", async (_label, caller) => {
     const edges = await edgesFrom({
       "go.mod": GO_MOD,
-      "store/store.go": STORE,
-      "store/db.go": STORE_DB,
+      ...STORE_FILES,
       "app/run.go": pkg("app", 'import "example.com/app/store"', "", caller),
     })
 

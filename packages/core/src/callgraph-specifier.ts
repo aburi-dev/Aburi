@@ -1,4 +1,4 @@
-import type { ModuleLayout } from "@aburi/types"
+import type { DirectoryPackageLayout, ModuleLayout } from "@aburi/types"
 import { compareCodeUnit } from "./order"
 
 /** What a language that declares no `moduleLayout` is probed with: TypeScript's and JavaScript's. */
@@ -61,14 +61,14 @@ interface ResolveSpecifierInput {
 /**
  * The file a path-relative specifier leads to among the files the scan read, or null. For a
  * language whose packages are directories, that is the package's first file by code unit, which
- * stands for the package: a reader keys what it declares by the file's directory (`packageKey`).
+ * stands for the package: a reader keys what it declares by the file's package (`packageKey`).
  */
 export function resolveRelativeSpecifier(input: ResolveSpecifierInput): string | null {
   const joined = joinPosix(input.fromDirectory, input.specifier)
   if (joined === null) return null
 
   const { layout } = input
-  if (layout.directoryPackage === true) {
+  if (isDirectoryPackage(layout)) {
     if (input.knownFiles.has(joined)) return joined
     return packageFilesIn(input.knownFiles, layout.extensions).get(joined)?.[0] ?? null
   }
@@ -93,16 +93,21 @@ export function resolveRelativeSpecifier(input: ResolveSpecifierInput): string |
 }
 
 /** Whether the layout's modules are directories: Go's packages. */
-export function isDirectoryPackage(layout: ModuleLayout): boolean {
+export function isDirectoryPackage(layout: ModuleLayout): layout is DirectoryPackageLayout {
   return layout.directoryPackage === true
 }
 
 /**
- * What the declarations of a package are keyed by: its directory, written so that no file's path
- * can spell it.
+ * What the declarations of a file's package are keyed by: its language and directory, and the
+ * package it declares apart from the directory's, written so that no file's path can spell it.
  */
-export function packageKey(file: string): string {
-  return `${dirname(file)}/`
+export function packageKey(
+  language: string,
+  file: string,
+  separatePackage: string | undefined,
+): string {
+  const directory = `${language}\0${dirname(file)}/`
+  return separatePackage === undefined ? directory : `${directory}\0${separatePackage}`
 }
 
 interface PackageIndex {

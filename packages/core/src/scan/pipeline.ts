@@ -56,7 +56,12 @@ import {
   type ReceiverClasses,
   type SpecifierPaths,
 } from "./import-origins"
-import { normalizeCandidates, normalizeImportEdges, writtenShape } from "./normalize"
+import {
+  normalizeCandidates,
+  normalizeImportEdges,
+  normalizeSeparatePackage,
+  writtenShape,
+} from "./normalize"
 import { type ClassifyTimeoutEvent, type ParseTimeoutEvent, startParseDeadline } from "./timeout"
 import type { VocabCheck } from "./vocab"
 
@@ -65,10 +70,15 @@ interface FileOutcomeCommon {
   parseErrors: readonly ParseError[]
 }
 
-export interface ExtractedFile extends FileOutcomeCommon {
+interface ParsedFileOutcome extends FileOutcomeCommon {
+  imports: readonly ImportEdge[]
+  /** The package the file declares apart from its directory's (`ParseResult.separatePackage`). */
+  separatePackage: string | null
+}
+
+export interface ExtractedFile extends ParsedFileOutcome {
   kind: "extracted"
   symbols: IRSymbol[]
-  imports: readonly ImportEdge[]
   timeoutEvents: readonly ClassifyTimeoutEvent[]
   classifyFailures: readonly ClassifyFailure[]
   dynamicCallSites: readonly string[]
@@ -109,9 +119,8 @@ export interface FileFault {
   message: string
 }
 
-export interface ParseFailedFile extends FileOutcomeCommon {
+export interface ParseFailedFile extends ParsedFileOutcome {
   kind: "parse-failed"
-  imports: readonly ImportEdge[]
 }
 
 export interface ParseTimeoutFile extends FileOutcomeCommon {
@@ -181,12 +190,18 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
   try {
     const normalizedImports = normalizeImportEdges(parseResult.imports, language.manifest.name)
     const writtenImports = Array.isArray(normalizedImports) ? normalizedImports : []
+    const writtenPackage = normalizeSeparatePackage(
+      parseResult.separatePackage,
+      language.manifest.name,
+    )
+    const separatePackage = typeof writtenPackage === "object" ? null : writtenPackage
     const faultedFile = (fault: FileFault): ExtractedFile => ({
       kind: "extracted",
       path: file.path,
       parseErrors,
       symbols: [],
       imports: writtenImports,
+      separatePackage,
       timeoutEvents,
       classifyFailures,
       dynamicCallSites: [],
@@ -207,9 +222,18 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       fault,
     })
     if (!Array.isArray(normalizedImports)) return faultedFile(normalizedImports)
+    if (writtenPackage !== null && typeof writtenPackage === "object") {
+      return faultedFile(writtenPackage)
+    }
 
     if (parseResult.tree === null || parseErrors.some((error) => error.recoverable === false)) {
-      return { kind: "parse-failed", path: file.path, parseErrors, imports: writtenImports }
+      return {
+        kind: "parse-failed",
+        path: file.path,
+        parseErrors,
+        imports: writtenImports,
+        separatePackage,
+      }
     }
 
     if (deadline.expired()) return abandonedFile()
@@ -439,6 +463,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       parseErrors,
       symbols,
       imports,
+      separatePackage,
       timeoutEvents,
       classifyFailures,
       dynamicCallSites,

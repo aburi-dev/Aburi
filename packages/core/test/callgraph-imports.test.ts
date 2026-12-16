@@ -638,11 +638,22 @@ describe("a language whose packages are directories", () => {
     callees: readonly IRSymbol[],
     ...edges: ImportClause[]
   ) {
+    return resolvedApart({}, callerFile, target, callees, ...edges)
+  }
+
+  function resolvedApart(
+    separatePackages: Readonly<Record<string, string>>,
+    callerFile: string,
+    target: string,
+    callees: readonly IRSymbol[],
+    ...edges: ImportClause[]
+  ) {
     const caller = withCalls(`go:${callerFile}#caller`, [{ target, line: 4 }], go)
     const result = resolveCallGraph({
       symbols: [caller, ...callees],
       importsByFile: importsOf(callerFile, ...edges),
       moduleLayouts: GO_LAYOUTS,
+      separatePackages: new Map(Object.entries(separatePackages)),
     })
     return {
       edges: result.edges.map((edge) => [edge.to, edge.confidence]),
@@ -683,6 +694,52 @@ describe("a language whose packages are directories", () => {
       edges: [],
       unresolved: [["ambiguous", ["go:pkg/x_linux.go#open", "go:pkg/x_windows.go#open"]]],
     })
+  })
+
+  describe("a file that declares a package apart from its directory's", () => {
+    const apart = { "pkg/db_test.go": "pkg_test" }
+    const helpers = [declared("go:pkg/db.go#newDB"), declared("go:pkg/db_test.go#newDB")]
+
+    it.each<[string, string, string]>([
+      ["the directory's package", "pkg/a.go", "go:pkg/db.go#newDB"],
+      ["the package apart", "pkg/db_test.go", "go:pkg/db_test.go#newDB"],
+    ])("reads a name from a file of %s in that package alone", (_, callerFile, to) => {
+      expect(resolvedApart(apart, callerFile, "newDB", helpers)).toEqual({
+        edges: [[to, "high"]],
+        unresolved: [],
+      })
+    })
+
+    it("leaves a name only the directory's package declares unbound in the package apart", () => {
+      const open = [declared("go:pkg/db.go#Open")]
+      expect(resolvedApart(apart, "pkg/db_test.go", "Open", open)).toEqual({
+        edges: [],
+        unresolved: [["no-match", []]],
+      })
+    })
+
+    it("imports the directory's package, though a file apart comes first", () => {
+      const callees = [declared("go:pkg/a_test.go#Save"), declared("go:pkg/b.go#Save")]
+      const edge = { source: "../pkg", symbols: "*" as const, namespaceBinding: "pkg" }
+      expect(
+        resolvedApart({ "pkg/a_test.go": "pkg_test" }, "cmd/main.go", "pkg.Save", callees, edge),
+      ).toEqual({ edges: [["go:pkg/b.go#Save", "high"]], unresolved: [] })
+    })
+  })
+
+  it("keeps two languages whose packages are directories apart in one directory", () => {
+    const layouts = new Map([
+      ...GO_LAYOUTS,
+      ["golike", { extensions: ["gl"], directoryPackage: true as const }],
+    ])
+    const caller = withCalls("go:pkg/a.go#caller", [{ target: "helper", line: 4 }], go)
+    const other = makeSymbol("golike:pkg/b.gl#helper", { language: makeLanguageId("golike") })
+    const result = resolveCallGraph({
+      symbols: [caller, other],
+      importsByFile: new Map(),
+      moduleLayouts: layouts,
+    })
+    expect(result.edges).toEqual([])
   })
 
   it.each(["pkg/inner/b.go", "other/b.go"])(

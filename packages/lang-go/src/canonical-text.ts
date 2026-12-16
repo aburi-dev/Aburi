@@ -1,5 +1,11 @@
+import {
+  isComment,
+  operandToken,
+  type Token,
+  TokenWriter,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { isComment, writtenChildren } from "./ast"
 import { canonicalNumber, canonicalString, isStringLiteral } from "./strings"
 
 /**
@@ -25,47 +31,6 @@ interface Span {
   readonly from: number
   readonly to: number
   readonly iota: number | null
-}
-
-interface Token {
-  readonly text: string
-  /** A space before this token is left out. */
-  readonly hugsPrevious: boolean
-  /** A space before the next token is left out. */
-  readonly hugsNext: boolean
-  /** A name, a literal or a closing bracket: a `(`, `[` or `{` after it applies to it. */
-  readonly endsOperand: boolean
-}
-
-class TokenWriter {
-  #text = ""
-  #last: Token | null = null
-  readonly #budget: number
-
-  constructor(budget: number) {
-    this.#budget = budget
-  }
-
-  get full(): boolean {
-    return this.#text.length >= this.#budget
-  }
-
-  get text(): string {
-    return this.#text
-  }
-
-  push(token: Token): void {
-    if (token.text.length === 0) return
-    const last = this.#last
-    if (last !== null && !hugs(last, token)) this.#text += " "
-    this.#text += token.text
-    this.#last = token
-  }
-}
-
-function hugs(before: Token, after: Token): boolean {
-  if (before.hugsNext || after.hugsPrevious) return true
-  return (after.text === "(" || after.text === "[") && before.endsOperand
 }
 
 const CLOSERS: ReadonlySet<string> = new Set([")", "]", ",", ";", ".", ":", "++", "--"])
@@ -105,15 +70,15 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
   const inside = node.startIndex >= span.from && node.endIndex <= span.to
   if (inside) {
     if (isStringLiteral(node)) {
-      writer.push(operand(canonicalString(node)))
+      writer.push(operandToken(canonicalString(node)))
       return
     }
     if (NUMBER_TYPES.has(node.type)) {
-      writer.push(operand(canonicalNumber(node.text)))
+      writer.push(operandToken(canonicalNumber(node.text)))
       return
     }
     if (node.type === "iota" && span.iota !== null) {
-      writer.push(operand(String(span.iota)))
+      writer.push(operandToken(String(span.iota)))
       return
     }
     if (node.type === "parenthesized_expression") {
@@ -180,10 +145,6 @@ function writeLeaf(node: Node, writer: TokenWriter): void {
     // A parameter list is never called: `(a int) (int, error)` keeps the space before its results.
     endsOperand: node.isNamed || (OPERAND_END_TYPES.has(text) && parent !== "parameter_list"),
   })
-}
-
-function operand(text: string): Token {
-  return { text, hugsPrevious: false, hugsNext: false, endsOperand: true }
 }
 
 // The slots where the grammar takes any expression, so parentheses group nothing there.

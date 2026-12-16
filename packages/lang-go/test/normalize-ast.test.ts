@@ -20,6 +20,11 @@ describe("normalizeAst syntax fingerprint contract", () => {
     ["a string's quotes", 'func f() {\n\tsave("x")\n}', "func f() {\n\tsave(`x`)\n}"],
     ["a string's escapes", 'func f() {\n\tsave("\\x41\\u00e9")\n}', 'func f() {\n\tsave("Aé")\n}'],
     [
+      "a character written as the bytes of its UTF-8 encoding",
+      'func f() {\n\tsave("\\xe2\\x82\\xac")\n}',
+      'func f() {\n\tsave("€")\n}',
+    ],
+    [
       "a carriage return in a raw string",
       "func f() {\n\tsave(`a\nb`)\n}",
       "func f() {\n\tsave(`a\r\nb`)\n}",
@@ -39,6 +44,16 @@ describe("normalizeAst syntax fingerprint contract", () => {
       "parentheses an operator's associativity makes idle",
       "func f() int {\n\treturn a - b - c\n}",
       "func f() int {\n\treturn (a - b) - c\n}",
+    ],
+    [
+      "parentheses a shift's precedence over an addition makes idle",
+      "func f() int {\n\treturn a << b + c\n}",
+      "func f() int {\n\treturn (a << b) + c\n}",
+    ],
+    [
+      "parentheses an and-not's precedence over an or makes idle",
+      "func f() int {\n\treturn a &^ b | c\n}",
+      "func f() int {\n\treturn (a &^ b) | c\n}",
     ],
     [
       "parentheses around a condition",
@@ -63,12 +78,27 @@ describe("normalizeAst syntax fingerprint contract", () => {
     ["renaming an identifier", "func f() int {\n\treturn x\n}", "func f() int {\n\treturn y\n}"],
     ["renaming a parameter", "func f(a int) {}", "func f(b int) {}"],
     ["changing a literal", "func f() int {\n\treturn 1\n}", "func f() int {\n\treturn 2\n}"],
+    [
+      "changing a byte no UTF-8 sequence takes",
+      'func f() {\n\tsave("\\x89PNG")\n}',
+      'func f() {\n\tsave("\\x8aPNG")\n}',
+    ],
+    [
+      "a byte-order mark",
+      'func f() {\n\tsave("a")\n}',
+      'func f() {\n\tsave("\\xef\\xbb\\xbfa")\n}',
+    ],
     ["changing an operator", "func f() {\n\tsave(a + b)\n}", "func f() {\n\tsave(a - b)\n}"],
     ["changing a slice's bounds", "func f() {\n\tsave(a[1:])\n}", "func f() {\n\tsave(a[:1])\n}"],
     [
       "regrouping by parentheses",
       "func f() int {\n\treturn a + b*c\n}",
       "func f() int {\n\treturn (a + b) * c\n}",
+    ],
+    [
+      "regrouping against a shift's precedence",
+      "func f() int {\n\treturn a << b + c\n}",
+      "func f() int {\n\treturn a << (b + c)\n}",
     ],
     [
       "regrouping against associativity",

@@ -1,3 +1,4 @@
+import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
@@ -5,14 +6,7 @@ import {
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import {
-  declaredNames,
-  expressionsOf,
-  line,
-  parentThroughParentheses,
-  throughParentheses,
-  writtenChildren,
-} from "./ast"
+import { declaredNames, expressionsOf, parentThroughParentheses } from "./ast"
 import {
   type Binding,
   lookupName,
@@ -57,12 +51,77 @@ export function isRecordedCall(node: Node): boolean {
 }
 
 // A conversion's type in a callee's place: a type literal, `(*T)`, or a name a type declares.
+// `(*fp)(x)` calls through a pointer where `fp` names a value; a name the file leaves unbound is
+// more often another file's type than a pointer to a function.
 function namesType(callee: Node, call: Node): boolean {
   const written = throughParentheses(callee)
   if (TYPE_LITERALS.has(written.type)) return true
-  if (written.type === "unary_expression")
-    return written.childForFieldName("operator")?.type === "*"
+  if (written.type === "unary_expression") {
+    const operand = written.childForFieldName("operand")
+    return written.childForFieldName("operator")?.type === "*" && !namesValue(operand)
+  }
   return written.type === "identifier" && isTypeName(written.text, call)
+}
+
+/**
+ * Whether the expression is a value, which Go can neither convert to nor instantiate: a variable
+ * or constant the function or the file declares, a selection off anything but an import, an
+ * element of such a value, or a call's result.
+ */
+function namesValue(written: Node | null): boolean {
+  const node = written === null ? null : throughParentheses(written)
+  switch (node?.type) {
+    case "identifier":
+    case "type_identifier":
+      return declaresValue(lookupName(scopesOf(node.tree), node, node.text))
+    case "qualified_type":
+      return !bindsImport(node.childForFieldName("package"))
+    case "selector_expression":
+      return !bindsImport(node.childForFieldName("operand"))
+    case "index_expression":
+      return namesValue(node.childForFieldName("operand"))
+    case "call_expression":
+      return true
+    default:
+      return false
+  }
+}
+
+function declaresValue(found: NameLookup): boolean {
+  switch (found.where) {
+    case "local":
+      return found.binding.kind !== "type"
+    case "file":
+      return found.declarations.some(
+        (declaration) => declaration.type === "var_spec" || declaration.type === "const_spec",
+      )
+    default:
+      return false
+  }
+}
+
+function bindsImport(written: Node | null): boolean {
+  const node = written === null ? null : throughParentheses(written)
+  if (node?.type !== "identifier" && node?.type !== "package_identifier") return false
+  return lookupName(scopesOf(node.tree), node, node.text).where === "import"
+}
+
+// The grammar reads an index by a name, `fns[i](x)`, as an instantiation, `F[T](x)`; Go
+// instantiates no value, so a callee written with type arguments whose base is one indexes it.
+function indexesValue(call: Node, callee: Node): boolean {
+  const typeArguments =
+    call.type === "type_conversion_expression" || call.childForFieldName("type_arguments") !== null
+  return typeArguments && namesValue(callee)
+}
+
+// `new(T)` with the builtin `new`: the `T` it allocates.
+function allocatedType(call: Node): Node | null {
+  const callee = call.childForFieldName("function")
+  if (call.type !== "call_expression" || callee?.type !== "identifier") return null
+  if (callee.text !== "new") return null
+  if (lookupName(scopesOf(call.tree), callee, callee.text).where !== "unbound") return null
+  const [only, ...more] = writtenChildren(call.childForFieldName("arguments") ?? call)
+  return more.length === 0 ? (only ?? null) : null
 }
 
 const TYPE_LITERALS: ReadonlySet<string> = new Set([
@@ -103,7 +162,9 @@ function calleeOf(call: Node): Node | null {
 
 export function readCallee(call: Node): CalleeReading | null {
   const callee = calleeOf(call)
-  return callee === null ? null : readExpression(callee)
+  if (callee === null) return null
+  const reading = readExpression(callee)
+  return indexesValue(call, callee) ? indexed(reading) : reading
 }
 
 export function callSiteOf(call: Node): CallSiteRef | null {
@@ -130,7 +191,7 @@ function readExpression(written: Node): CalleeReading {
       if (operand === null || field === null) return computed()
       const inner = readExpression(operand)
       const receiver = throughParentheses(operand)
-      const call = isRecordedCall(receiver) ? receiver : null
+      const call = isRecordedCall(receiver) && allocatedType(receiver) === null ? receiver : null
       return {
         ...inner,
         segments: [...inner.segments, field.text],
@@ -142,8 +203,9 @@ function readExpression(written: Node): CalleeReading {
     case "call_expression":
     case "type_conversion_expression": {
       if (!isRecordedCall(node)) return computed()
-      const callee = calleeOf(node)
-      const inner = callee === null ? computed() : readExpression(callee)
+      const allocated = allocatedType(node)
+      if (allocated !== null) return constructed(allocated)
+      const inner = readCallee(node) ?? computed()
       return { ...inner, dynamic: true, receiverCall: null, assertedType: null }
     }
     case "type_assertion_expression": {
@@ -161,17 +223,20 @@ function readExpression(written: Node): CalleeReading {
     }
     case "index_expression": {
       const operand = node.childForFieldName("operand")
-      const inner = operand === null ? computed() : readExpression(operand)
-      return {
-        ...inner,
-        segments: [...inner.segments, COMPUTED_TARGET_SEGMENT],
-        dynamic: true,
-        receiverCall: null,
-        assertedType: null,
-      }
+      return indexed(operand === null ? computed() : readExpression(operand))
     }
     default:
       return computed()
+  }
+}
+
+function indexed(inner: CalleeReading): CalleeReading {
+  return {
+    ...inner,
+    segments: [...inner.segments, COMPUTED_TARGET_SEGMENT],
+    dynamic: true,
+    receiverCall: null,
+    assertedType: null,
   }
 }
 

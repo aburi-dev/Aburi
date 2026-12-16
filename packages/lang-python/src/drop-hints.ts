@@ -1,3 +1,4 @@
+import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   type DropHint,
@@ -5,14 +6,7 @@ import {
   type SymbolCandidate,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import {
-  definitionOf,
-  isPlaceholder,
-  statementsOf,
-  throughParentheses,
-  walkDescendants,
-  writtenChildren,
-} from "./ast"
+import { definitionOf, isPlaceholder, statementsOf } from "./ast"
 import { assignedNames, assignedValueOfStatement, assignmentOf, holdsValue } from "./declarations"
 
 /** The modules `protoc` and its gRPC plugin generate, which say so by name alone. */

@@ -31,7 +31,7 @@ import type { ClassifyFailure } from "./classify-calls"
 import type { DiscoveredFile, SkippedFile } from "./discover"
 import type { FileExtraction, FileOutcome } from "./extract-file"
 import { type ExtractionEvent, edgesReadOnce } from "./extraction-events"
-import type { FileFault, TreeReleaseFailure } from "./pipeline"
+import type { ExtractedFile, FileFault, ParseFailedFile, TreeReleaseFailure } from "./pipeline"
 import {
   type ClassifyTimeoutEvent,
   EFFECT_PLUGIN_CALL_METHODS,
@@ -68,6 +68,8 @@ export interface ExtractedFiles {
   classifyFailures: ClassifyFailure[]
   undeclaredVocab: UndeclaredVocabOccurrence[]
   importsByFile: Map<string, readonly ImportEdge[]>
+  /** By file: the package it declares apart from its directory's, where it declares one. */
+  separatePackages: Map<string, string>
   fileContents: Map<string, ReadFile>
   dynamicCallSites: Set<string>
   declinedCalls: DeclinedCall[]
@@ -119,6 +121,7 @@ export class ExtractionCollator {
     classifyFailures: [],
     undeclaredVocab: [],
     importsByFile: new Map(),
+    separatePackages: new Map(),
     fileContents: new Map(),
     dynamicCallSites: new Set(),
     declinedCalls: [],
@@ -292,6 +295,13 @@ export class ExtractionCollator {
     }
   }
 
+  #parsed(result: ExtractedFile | ParseFailedFile): void {
+    this.#out.importsByFile.set(result.path, result.imports)
+    if (result.separatePackage !== null) {
+      this.#out.separatePackages.set(result.path, result.separatePackage)
+    }
+  }
+
   #classifyFailed(failures: readonly ClassifyFailure[]): void {
     for (const failure of failures) {
       this.#out.classifyFailures.push(failure)
@@ -335,7 +345,7 @@ export class ExtractionCollator {
         const detail = describeParseFailure(result.parseErrors)
         out.skipped.push({ path: file.path, reason: result.kind, detail })
         this.#logger.warn(`Skipped ${file.path}: ${detail}`)
-        out.importsByFile.set(result.path, result.imports)
+        this.#parsed(result)
         return
       }
       case "extracted": {
@@ -346,7 +356,7 @@ export class ExtractionCollator {
           this.#logger.warn(`Skipped ${file.path}: ${fault.message}`)
           out.timeoutEvents.push(...result.timeoutEvents)
           this.#classifyFailed(result.classifyFailures)
-          out.importsByFile.set(file.path, result.imports)
+          this.#parsed(result)
           return
         }
         out.undeclaredVocab.push(...undeclaredVocab)
@@ -354,7 +364,7 @@ export class ExtractionCollator {
         out.timeoutEvents.push(...result.timeoutEvents)
         this.#classifyFailed(result.classifyFailures)
         out.symbols.push(...result.symbols)
-        out.importsByFile.set(result.path, result.imports)
+        this.#parsed(result)
         for (const key of result.dynamicCallSites) out.dynamicCallSites.add(key)
         out.declinedCalls.push(...result.declinedCalls)
         for (const [key, binding] of result.thisBindings) this.#thisBindings[binding].add(key)

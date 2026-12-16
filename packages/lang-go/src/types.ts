@@ -1,5 +1,6 @@
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { declaredNames, writtenChildren } from "./ast"
+import { declaredNames } from "./ast"
 
 /** The types the universe block declares, which no package spells. */
 export const PREDECLARED_TYPES: ReadonlySet<string> = new Set([
@@ -58,6 +59,32 @@ export function namedTypeOf(
   written: Node | null,
   typeParameters: ReadonlySet<string> = NO_NAMES,
 ): string | null {
+  const base = baseTypeOf(written)
+  if (base?.type === "type_identifier") {
+    const name = base.text
+    return PREDECLARED_TYPES.has(name) || typeParameters.has(name) ? null : name
+  }
+  const pkg = base?.childForFieldName("package")
+  const name = base?.childForFieldName("name")
+  return pkg == null || name == null ? null : `${pkg.text}.${name.text}`
+}
+
+/**
+ * The name an embedded field is read by: its type's own, a predeclared type's included. Null for a
+ * name `typeParameters` holds, which Go does not let a struct embed.
+ */
+export function embeddedFieldName(
+  written: Node | null,
+  typeParameters: ReadonlySet<string>,
+): string | null {
+  const base = baseTypeOf(written)
+  if (base?.type !== "type_identifier") return base?.childForFieldName("name")?.text ?? null
+  return typeParameters.has(base.text) ? null : base.text
+}
+
+// The `type_identifier` or `qualified_type` a type expression names past a pointer, parentheses
+// and type arguments; null for any other type.
+function baseTypeOf(written: Node | null): Node | null {
   let node = written
   while (node !== null) {
     switch (node.type) {
@@ -68,15 +95,9 @@ export function namedTypeOf(
       case "generic_type":
         node = node.childForFieldName("type")
         continue
-      case "type_identifier": {
-        const name = node.text
-        return PREDECLARED_TYPES.has(name) || typeParameters.has(name) ? null : name
-      }
-      case "qualified_type": {
-        const pkg = node.childForFieldName("package")
-        const name = node.childForFieldName("name")
-        return pkg === null || name === null ? null : `${pkg.text}.${name.text}`
-      }
+      case "type_identifier":
+      case "qualified_type":
+        return node
       default:
         return null
     }

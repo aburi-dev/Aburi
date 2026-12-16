@@ -325,6 +325,38 @@ describe("runFilePipeline — the Symbol record", () => {
     },
   )
 
+  it.each<[string, unknown, string | null]>([
+    ["no package", undefined, null],
+    ["a package apart from its directory's", "store_test", "store_test"],
+  ])("hands back %s as the file's separate package", async (_, written, separatePackage) => {
+    const parsed = { tree: {}, errors: [], imports: [], separatePackage: written as string }
+    const result = await extractOneSymbol({ language: { parseFile: async () => parsed } })
+
+    expect(result.separatePackage).toBe(separatePackage)
+    expect(result.symbols).toHaveLength(1)
+  })
+
+  it.each<[unknown, string]>([
+    ["", '""'],
+    ["a\0b", '"a\\u0000b"'],
+    [3, "a number"],
+    [null, "null"],
+  ])(
+    "withdraws the file, naming the plugin, where the parse result's separatePackage is %j",
+    async (written, said) => {
+      const parsed = { tree: {}, errors: [], imports: [], separatePackage: written as string }
+      const { symbols, fault } = await extractOneSymbol({
+        language: { parseFile: async () => parsed },
+      })
+
+      expect(symbols).toEqual([])
+      expect(fault).toEqual({
+        code: "separate-package-malformed",
+        message: `lang-stub wrote ParseResult.separatePackage as ${said}, where a non-empty string without NUL or no key belongs`,
+      })
+    },
+  )
+
   it("fingerprints a kept Symbol's syntax from the AST the language plugin normalized", async () => {
     const [first, second] = await Promise.all(
       ["one-ast", "another-ast"].map((normalized) =>

@@ -39,24 +39,30 @@ export interface SymbolTable {
    */
   exportsByModule: ReadonlyMap<ModuleKey, ReadonlyMap<string, readonly string[]>>
   filesByLanguage: ReadonlyMap<Language, ReadonlySet<FilePath>>
+  /** `filesByLanguage` without the files of a package declared apart, which no path imports. */
+  importableFilesByLanguage: ReadonlyMap<Language, ReadonlySet<FilePath>>
   byComponent: ReadonlyMap<Language, ReadonlyMap<ComponentKey, ByName>>
   byWorkspace: ReadonlyMap<Language, ByName>
 }
 
-/**
- * `moduleFiles` adds, by language, files the scan read that hold no Symbol, such as a barrel;
- * `layouts` says which languages' packages are directories, whose files share one module.
- */
-export function buildSymbolTable(
-  symbols: readonly IRSymbol[],
-  moduleFiles: ReadonlyMap<Language, ReadonlySet<FilePath>> = new Map(),
-  layouts: ModuleLayouts = new Map(),
-): SymbolTable {
+export interface SymbolTableInput {
+  symbols: readonly IRSymbol[]
+  /** By language: the files the scan read that hold no Symbol, such as a barrel. */
+  moduleFiles?: ReadonlyMap<Language, ReadonlySet<FilePath>>
+  /** Which languages' packages are directories, whose files share one module. */
+  layouts?: ModuleLayouts
+  /** By file: the package it declares apart from its directory's. */
+  separatePackages?: ReadonlyMap<FilePath, string>
+}
+
+export function buildSymbolTable(input: SymbolTableInput): SymbolTable {
+  const { symbols } = input
+  const separatePackages = input.separatePackages ?? NO_SEPARATE_PACKAGES
   const resolvable = symbols.filter(isResolvable)
   const byName = (group: readonly IRSymbol[]) => groupBy(group, (symbol) => symbol.name)
   const keptByLanguage = groupBy(resolvable, (symbol) => symbol.language)
-  const filesByLanguage = filesByLanguageOf(symbols, moduleFiles)
-  const packages = packageKeysOf(filesByLanguage, layouts)
+  const filesByLanguage = filesByLanguageOf(symbols, input.moduleFiles ?? new Map())
+  const packages = packageKeysOf(filesByLanguage, input.layouts ?? new Map(), separatePackages)
   const moduleOf = (file: FilePath): ModuleKey => packages.get(file) ?? file
   const perModule = (group: readonly IRSymbol[]) =>
     groupBy(group, (symbol) => moduleOf(symbol.source.file))
@@ -79,6 +85,11 @@ export function buildSymbolTable(
     // What a module exports is what it writes, whatever a drop rule removed.
     exportsByModule: mapValues(declaredPerModule, clauseExportsOf),
     filesByLanguage,
+    importableFilesByLanguage: mapValues(filesByLanguage, (files) =>
+      [...files].some((file) => separatePackages.has(file))
+        ? new Set([...files].filter((file) => !separatePackages.has(file)))
+        : files,
+    ),
     byComponent: mapValues(keptByLanguage, (perLanguage) =>
       mapValues(
         groupBy(perLanguage, (symbol) => componentKeyOf(symbol.component)),
@@ -132,14 +143,17 @@ function mapValues<K, V, W>(map: ReadonlyMap<K, V>, transform: (value: V) => W):
   return new Map([...map].map(([key, value]) => [key, transform(value)]))
 }
 
+const NO_SEPARATE_PACKAGES: ReadonlyMap<FilePath, string> = new Map()
+
 function packageKeysOf(
   filesByLanguage: ReadonlyMap<Language, ReadonlySet<FilePath>>,
   layouts: ModuleLayouts,
+  separatePackages: ReadonlyMap<FilePath, string>,
 ): Map<FilePath, ModuleKey> {
   const keys = new Map<FilePath, ModuleKey>()
   for (const [language, files] of filesByLanguage) {
     if (!isDirectoryPackage(layoutOf(layouts, language))) continue
-    for (const file of files) keys.set(file, packageKey(file))
+    for (const file of files) keys.set(file, packageKey(language, file, separatePackages.get(file)))
   }
   return keys
 }
