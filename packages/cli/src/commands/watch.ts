@@ -1,4 +1,4 @@
-import type { Stats } from "node:fs"
+import type { BigIntStats, Stats } from "node:fs"
 import { realpath } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
@@ -110,13 +110,6 @@ export async function runWatch(options: WatchOptions): Promise<void> {
       const scanned = await scanOnce()
       if (scanned === "stopped") return
       if (options.diff === true && scanned !== null) previous = scanned
-      const next = await readShape(cwd, root, options, shape)
-      if (!sameShape(next, shape)) {
-        const replaced = watchers
-        watchers = await openWatchers(next, changes)
-        shape = next
-        await replaced.close()
-      }
       options.progress?.({ kind: "watching" })
       let changed: readonly string[] = []
       while (changed.length === 0) {
@@ -125,6 +118,14 @@ export async function runWatch(options: WatchOptions): Promise<void> {
         changed = await relevantChanges(batch, shape)
       }
       options.onChange?.(changed)
+      const next = await readShape(cwd, root, options, shape)
+      if (!sameShape(next, shape)) {
+        // Ready before the scan reads, as the first watchers are; the replaced ones watch meanwhile.
+        const replaced = watchers
+        watchers = await openWatchers(next, changes)
+        shape = next
+        await replaced.close()
+      }
     }
   } finally {
     changes.dispose()
@@ -392,7 +393,7 @@ function nativeMatcher(ignores: (path: string) => boolean): (path: string) => bo
 }
 
 const WATCH_OPTIONS = {
-  // What a watcher first reports is what each file holds before the first scan reads it.
+  // Every watcher is ready before the next scan reads, so what it sees until then, that scan reads.
   ignoreInitial: false,
   alwaysStat: true,
   // The walk reads a link as itself, and nothing behind it.
@@ -407,8 +408,8 @@ async function ready(
   changes: ChangeBatches,
   reads: (path: string) => boolean,
 ): Promise<FSWatcher> {
-  // A platform watcher also reports events that leave a file as it was: an access time that moved,
-  // or on macOS the files written just before the watch began.
+  // A platform watcher also reports events that change a file's metadata alone, and on macOS the
+  // files written just before the watch began.
   const seen = new Map<string, string>()
   let started = false
   watcher.on("all", (event, path, stats) => {
@@ -440,8 +441,13 @@ async function ready(
   return watcher
 }
 
-function fileIdentity(stats: Stats): string {
-  return `${stats.size}:${stats.mtimeMs}:${stats.ino}`
+/** Windows hands a watcher its first sight of a file as bigint stats, and later events as numbers. */
+function fileIdentity(stats: Stats | BigIntStats): string {
+  if (!("mtimeNs" in stats)) return `${stats.size}:${stats.mtimeMs}:${stats.ino}`
+  // Node's own formula for the number form, so that both forms of one file agree.
+  const mtimeMs =
+    Number(stats.mtimeNs / 1_000_000_000n) * 1e3 + Number(stats.mtimeNs % 1_000_000_000n) / 1e6
+  return `${Number(stats.size)}:${mtimeMs}:${Number(stats.ino)}`
 }
 
 /**
@@ -464,7 +470,7 @@ async function relevantChanges(
       relevant.add(relativeTo(shape.root, path) ?? path)
       continue
     }
-    // Written before the watcher learnt where the scans write, as when the output directory moved.
+    // Written where the config moved the output after the watch last read it.
     if (isWritten(shape, path)) continue
     const inRoot = relativeTo(shape.root, path)
     // Outside the root, the config file of a watcher the shape has since replaced.
