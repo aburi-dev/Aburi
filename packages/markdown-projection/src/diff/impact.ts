@@ -74,6 +74,8 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:react-router:links",
   "framework:react-router:headers",
   "framework:react-router:should-revalidate",
+  "framework:nitro:route",
+  "framework:nitro:middleware",
   "framework:sveltekit:endpoint",
   "framework:sveltekit:page-load",
   "framework:sveltekit:layout-load",

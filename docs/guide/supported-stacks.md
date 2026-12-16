@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, NestJS, Next.js, React Router and Remix, SvelteKit, Express, Fastify, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -62,6 +62,7 @@ built on React goes before `@aburi/framework-react`, as `aburi init` writes them
 | `@aburi/framework-next` | App Router files (`page`, `layout`, `route`, `template`, `loading`, `error`, `not-found`), noting a `"use client"` / `"use server"` directive at the top of one; server actions, the exports of any `"use server"` module; `middleware.ts` / `proxy.ts`; an `if` whose consequence calls `redirect()`, `notFound()` or another function of `next/navigation` that never returns is a guard |
 | `@aburi/framework-react-router` | React Router's framework mode and Remix: a route module's `loader`, `action`, `clientLoader`, `clientAction`, `middleware`, `clientMiddleware`, component, `ErrorBoundary`, `HydrateFallback`, `meta`, `links`, `headers` and `shouldRevalidate`, and the root module's `Layout`; a route module is one `app/routes.ts` names, a file route of the directory `flatRoutes()` reads (of `app/routes/` in a Remix app with no route config), one that imports its generated `./+types/` types, or, at low confidence, one exporting a data function where the route config holds what the plugin cannot read, its URL path kept in the IR's `derivedBy`; the middleware a route's server and browser functions run behind |
 | `@aburi/framework-sveltekit` | Under `src/routes`, a `+server` module's request handlers (`GET`, `POST`, … and `fallback`), the `load` of `+page`, `+layout`, `+page.server` and `+layout.server`, a page's form `actions` and each action, `entries` and the page options, each with its route's URL path kept in the IR's `derivedBy`; the server hooks' `handle` (naming the handles `sequence()` composes), `handleFetch`, `handleError` and `init`, the client hooks and the universal `reroute` and `transport`; an `if` whose consequence calls `error()`, `redirect()` or `invalid()` is a guard |
+| `@aburi/framework-nitro` | Nuxt's and Nitro's server routes and server middleware: the default export of each file under `server/api` (served under `/api`), `server/routes` and `server/middleware` (and a Nitro project's own `api/`, `routes/` and `middleware/`), with the route's URL path and the method a `.get` / `.post` / … suffix names kept in the IR's `derivedBy`; what an object handler runs ahead of it (h3 1's `onRequest`, h3 2's `middleware`) and the app's own handler wrapper; an `if` that throws `createError()` or returns `sendRedirect()` is a guard |
 | `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points |
 | `@aburi/framework-fastify` | Instances, routes (`get` / `post` / … and `route()`), hooks, plugin registrations and their prefixes, error and not-found handlers, and plugin functions; each route's `onRequest` / `preParsing` / `preValidation` / `preHandler` hooks, its context's included, named as its middleware, and a plugin's routes named under the full path a prefix written in the same file gives them, a plugin the file declares and registers by name included |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
@@ -140,6 +141,10 @@ pnpm add -D @aburi/cli @aburi/lang-typescript @aburi/framework-react-router @abu
 
 ```bash [SvelteKit + Prisma]
 pnpm add -D @aburi/cli @aburi/lang-typescript @aburi/framework-sveltekit @aburi/effects-prisma
+```
+
+```bash [Nuxt + Prisma]
+pnpm add -D @aburi/cli @aburi/lang-typescript @aburi/framework-nitro @aburi/effects-prisma
 ```
 
 ```bash [NestJS + Prisma]
