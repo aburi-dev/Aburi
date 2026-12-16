@@ -628,6 +628,10 @@ Contracts:
   is taken again only while each companion still holds what it held, or is
   still absent, so a companion costs the cache nothing; name only the files you
   read, since a change to any of them extracts the file again.
+- To read past the Symbol's own declaration, `@aburi/core` gives `parentNode(node)` and
+  `moduleRoot(node)` (the node a node is written in, and the module), `moduleExportNames(program)`
+  (the names each top-level binding is exported under, by the `export` keyword or a clause) and
+  `propertyKeyName(key)` (the property an object key makes, `"by-id"` and `["by-id"]` alike).
 - An optional `symbolDropHint(symbol, ctx)` drops a Symbol the way a language
   plugin's does. Every framework plugin is asked, not only the one that
   classified the Symbol, and the Symbol already carries the winning

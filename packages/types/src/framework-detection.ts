@@ -15,7 +15,7 @@ export const CORE_FRAMEWORK_DETECTION: ReadonlyMap<string, string> = new Map([
   ["hono", "hono"],
   ["astro", "astro"],
   ["svelte", "svelte"],
-  ["@sveltejs/kit", "svelte"],
+  ["@sveltejs/kit", "sveltekit"],
   ["solid-js", "solid"],
   ["@trpc/server", "trpc"],
 ])

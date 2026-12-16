@@ -18,6 +18,7 @@ export const CORE_IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = n
   ["nextjs", ["react"]],
   ["react-router", ["react"]],
   ["remix", ["react"]],
+  ["sveltekit", ["svelte"]],
 ])
 
 /** Aburi's own table, then each dependency a registered plugin adds, in registration order. */

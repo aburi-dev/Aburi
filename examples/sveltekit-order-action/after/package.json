@@ -1,0 +1,12 @@
+{
+  "name": "orders-app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "^7.10.1"
+  },
+  "devDependencies": {
+    "@sveltejs/kit": "^2.40.0",
+    "svelte": "^5.40.0"
+  }
+}
