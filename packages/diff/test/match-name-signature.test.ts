@@ -404,7 +404,11 @@ describe("a configured threshold replaces the one the head's member name chooses
     ).toMatchObject({ code: "invalid-name-signature-threshold", value: "0.855" })
   })
 
-  it("refuses a threshold that leaves more candidate pairs than it ranks", async () => {
+  // The refusal comes only past a million scored pairs: a macOS runner that shares its cores with the
+  // other packages' suites takes tens of seconds over them.
+  it("refuses a threshold that leaves more candidate pairs than it ranks", {
+    timeout: 120_000,
+  }, async () => {
     const heads = NAME_SIGNATURE_CANDIDATE_LIMIT / 1000 + 1
     const bases = Array.from({ length: 1000 }, (_, i) =>
       method(`src/a${i}.ts`, `UserRepo.removed${i}Entry`, `a${i}`),
