@@ -5,6 +5,8 @@ import {
   EXPORT_KEYWORD_DERIVED_BY,
 } from "@aburi/types"
 import { DEFAULT_EXPORT_NAME, EXPORT_ASSIGNMENT_NAME } from "./import-edge"
+import { decodeStringLiteral } from "./string-literal"
+import { type SyntaxNode, writtenChildren } from "./syntax-node"
 
 export interface ExportEvidence {
   readonly name: string
@@ -25,4 +27,70 @@ export function exportNames(symbol: ExportEvidence): string[] {
     }
   }
   return [...names]
+}
+
+/**
+ * The names each top-level binding of a module is exported under at run time: by the `export`
+ * keyword on its declaration (`default` for `export default`), by `export default` of a name, or
+ * by an export clause with no source (`export { local as name }`). A binding a destructuring
+ * declares is left out, as is what a type-only export names.
+ */
+export function moduleExportNames(program: SyntaxNode): ReadonlyMap<string, readonly string[]> {
+  const exported = new Map<string, string[]>()
+  const add = (local: string, name: string): void => {
+    const names = exported.get(local) ?? []
+    // An overloaded function declares its name once for each signature.
+    if (!names.includes(name)) exported.set(local, [...names, name])
+  }
+  for (const statement of writtenChildren(program)) {
+    if (statement.type !== "export_statement" || statement.childForFieldName("source") !== null) {
+      continue
+    }
+    if (hasToken(statement, "type")) continue
+    const isDefault = hasToken(statement, "default")
+    const declaration = statement.childForFieldName("declaration")
+    if (declaration !== null && !TYPE_DECLARATIONS.has(declaration.type)) {
+      for (const local of declaredNames(declaration)) {
+        add(local, isDefault ? DEFAULT_EXPORT_NAME : local)
+      }
+    }
+    const value = isDefault ? statement.childForFieldName("value") : null
+    if (value?.type === "identifier") add(value.text, DEFAULT_EXPORT_NAME)
+    const clause = writtenChildren(statement).find((child) => child.type === "export_clause")
+    for (const specifier of writtenChildren(clause ?? null)) {
+      const local = specifier.childForFieldName("name")
+      if (local === null || hasToken(specifier, "type")) continue
+      const alias = specifier.childForFieldName("alias")
+      const name = alias === null ? local.text : exportedName(alias)
+      if (name !== null) add(local.text, name)
+    }
+  }
+  return exported
+}
+
+const TYPE_DECLARATIONS: ReadonlySet<string> = new Set([
+  "interface_declaration",
+  "type_alias_declaration",
+])
+
+function hasToken(node: SyntaxNode, token: string): boolean {
+  return node.children.some((child) => child?.type === token)
+}
+
+function declaredNames(declaration: SyntaxNode): string[] {
+  if (declaration.type === "lexical_declaration" || declaration.type === "variable_declaration") {
+    return writtenChildren(declaration).flatMap((declarator) => {
+      const name = declarator.childForFieldName("name")
+      return name?.type === "identifier" ? [name.text] : []
+    })
+  }
+  const name = declaration.childForFieldName("name")
+  return name === null ? [] : [name.text]
+}
+
+// `export { local as "a name" }` exports a string the module's importers spell as written.
+function exportedName(alias: SyntaxNode): string | null {
+  if (alias.type !== "string") return alias.text
+  const { value, whole } = decodeStringLiteral(alias)
+  return whole ? value : null
 }

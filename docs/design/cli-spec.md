@@ -164,7 +164,9 @@ even one that is installed without its command, with the package manager command
 below. Warnings go to
 stderr: a `--force` that replaced a file (`⚠ Overwrote /repo/aburi.json; the config that was there
 is gone.`), installed language plugins that could not be loaded for their workspace detectors
-(§4.3), and a detected language or framework no first-party plugin covers.
+(§4.3), and a detected language or framework no first-party plugin covers. A framework counts as
+covered where its Component also records one with a plugin that builds on it (`svelte` beside
+`sveltekit`, `react` beside `nextjs`), since that plugin reads its files.
 
 `languages`, `frameworks` and `effects` always name the first-party plugins for what was detected,
 installed or not, because a scan loads nothing it is not told to. `effects` comes from the

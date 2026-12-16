@@ -3,9 +3,9 @@ import {
   calleeName,
   chainCalls,
   declaratorValue,
-  decodeStringLiteral,
   lastQnameSegment,
   middlewareNames,
+  propertyKeyName,
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
@@ -152,38 +152,8 @@ function objectProcedures(object: SyntaxNode, importsTrpc: boolean, prefix: stri
 // A call target names what it cannot read `<computed>`, and so does a key.
 function propertyKey(pair: SyntaxNode): string {
   const key = pair.childForFieldName("key")
-  return (key === null ? null : keyName(key)) ?? COMPUTED_TARGET_SEGMENT
+  return (key === null ? null : propertyKeyName(key)) ?? COMPUTED_TARGET_SEGMENT
 }
-
-function keyName(key: SyntaxNode): string | null {
-  switch (key.type) {
-    case "property_identifier":
-      return key.text
-    case "number":
-      return numberKeyName(key.text)
-    case "string":
-    case "template_string": {
-      const { value, whole } = decodeStringLiteral(key)
-      return whole ? value : null
-    }
-    case "computed_property_name": {
-      const [expression] = writtenChildren(key)
-      return expression === undefined ? null : keyName(unwrapValue(expression))
-    }
-    default:
-      return null
-  }
-}
-
-// A number key names its property by its value, so `0x10`, `1_6` and `16` are one key.
-function numberKeyName(text: string): string {
-  const digits = text.replaceAll("_", "")
-  return BIGINT_LITERAL.test(digits)
-    ? BigInt(digits.slice(0, -1)).toString()
-    : String(Number(digits))
-}
-
-const BIGINT_LITERAL = /^(?:0[box][\da-f]+|\d+)n$/i
 
 function roleOf(chain: Chain, importsTrpc: boolean): TrpcRole | null {
   const { call, leaf } = chain
