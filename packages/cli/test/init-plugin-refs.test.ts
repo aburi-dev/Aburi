@@ -56,6 +56,9 @@ describe("aburi init — the plugins it writes", () => {
     ["@nestjs/core", "nestjs", "framework-nestjs"],
     ["@trpc/server", "trpc", "framework-trpc"],
     ["fastify", "fastify", "framework-fastify"],
+    ["nuxt", "nuxt", "framework-nitro"],
+    ["nitropack", "nitro", "framework-nitro"],
+    ["nitro", "nitro", "framework-nitro"],
     ["@sveltejs/kit", "sveltekit", "framework-sveltekit"],
   ])(
     "writes the plugin for %s at the top level and its detector id inside components[]",
