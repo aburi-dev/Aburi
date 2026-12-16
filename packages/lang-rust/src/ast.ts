@@ -1,69 +1,10 @@
-import type { ExtractionContext, WrittenSourceRange } from "@aburi/types"
+import { isComment, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-
-/** The named children the parser wrote, comments aside. */
-export function writtenChildren(node: Node): Node[] {
-  return node.namedChildren.filter((child): child is Node => child !== null && !isComment(child))
-}
-
-export function isComment(node: Node): boolean {
-  return node.type === "line_comment" || node.type === "block_comment"
-}
-
-export function line(node: Node): number {
-  return node.startPosition.row + 1
-}
-
-export function sourceRange(
-  first: Node,
-  ctx: Pick<ExtractionContext, "file">,
-  last: Node = first,
-): WrittenSourceRange {
-  return {
-    file: ctx.file.path,
-    startLine: first.startPosition.row + 1,
-    endLine: last.endPosition.row + 1,
-    startColumn: null,
-    endColumn: null,
-  }
-}
-
-/** `(x)` read as `x`, however many parentheses are written around it. */
-export function throughParentheses(node: Node): Node {
-  let current = node
-  while (current.type === "parenthesized_expression") {
-    const [inner] = writtenChildren(current)
-    if (inner === undefined) return current
-    current = inner
-  }
-  return current
-}
 
 export function parentThroughParentheses(node: Node): Node | null {
   let parent = node.parent
   while (parent?.type === "parenthesized_expression") parent = parent.parent
   return parent
-}
-
-export function* walkDescendants(node: Node): Generator<Node> {
-  const cursor = node.walk()
-  try {
-    let depth = 0
-    for (;;) {
-      if (depth > 0 || cursor.currentNode.id !== node.id) yield cursor.currentNode
-      if (cursor.gotoFirstChild()) {
-        depth++
-        continue
-      }
-      while (!cursor.gotoNextSibling()) {
-        if (depth === 0 || !cursor.gotoParent()) return
-        depth--
-      }
-      if (depth === 0) return
-    }
-  } finally {
-    cursor.delete()
-  }
 }
 
 /** The nodes a field holds, without the punctuation a repeated field also holds. */

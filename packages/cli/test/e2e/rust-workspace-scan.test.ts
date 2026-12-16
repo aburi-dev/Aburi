@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { irSchemaViolations, useScratchWorkspace } from "@aburi/test-support"
+import { irSchemaViolations, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { runScan } from "../../src"
@@ -89,8 +89,8 @@ describe("e2e: aburi scan over a Cargo workspace", () => {
       ["billing-api", "billing-api", ["api"], ["rs"], ["axum"]],
       ["billing-core", "billing-core", ["core"], ["rs"], undefined],
     ])
-    const symbolNamed = (name: string) => ir.symbols.find((symbol) => symbol.name === name)
-    expect(symbolNamed("create_invoice")?.calls).toEqual([
+    const named = (name: string) => symbolNamed({ ir }, name)
+    expect(named("create_invoice").calls).toEqual([
       expect.objectContaining({
         target: "invoices.issue",
         resolved: "rs:core/src/invoices.rs#issue",
@@ -101,16 +101,16 @@ describe("e2e: aburi scan over a Cargo workspace", () => {
         resolved: "rs:core/src/invoices.rs#label",
       }),
     ])
-    expect(symbolNamed("issue")?.calls).toContainEqual(
+    expect(named("issue").calls).toContainEqual(
       expect.objectContaining({ target: "render", resolved: "rs:core/src/invoices.rs#render" }),
     )
     expect(
-      ["Invoice", "label", "create_invoice"].map((name) => [name, symbolNamed(name)?.extKind]),
+      ["Invoice", "label", "create_invoice"].map((name) => [name, named(name).extKind]),
     ).toEqual([
       ["Invoice", "fp:adt:sum"],
       ["label", "fp:match:exhaustive"],
       ["create_invoice", "fp:effect:future"],
     ])
-    expect(symbolNamed("create_invoice")?.component).not.toBe(symbolNamed("issue")?.component)
+    expect(named("create_invoice").component).not.toBe(named("issue").component)
   })
 })

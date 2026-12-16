@@ -1,6 +1,7 @@
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtKind } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { expressionOf, statementsOf, writtenChildren } from "./ast"
+import { expressionOf, statementsOf } from "./ast"
 import { armsOf, coversEveryVariant } from "./matches"
 import type { Scopes } from "./scopes"
 import { isAsync, variantsOf } from "./signature"

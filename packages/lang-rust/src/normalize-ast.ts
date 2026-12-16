@@ -1,6 +1,6 @@
+import { isComment, unlexedPieces } from "@aburi/tree-sitter-support"
 import type { SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { isComment } from "./ast"
 import { redundantlyParenthesized } from "./canonical-text"
 import { canonicalNumber, canonicalString, isStringLiteral, NUMBER_TYPES } from "./strings"
 
@@ -58,12 +58,3 @@ export function serialize(node: Node): string {
 // Brackets and commas are written where the structure already says what they do. A `;` is not:
 // it alone tells a block that gives back its last expression from one that gives back `()`.
 const FORMATTING_TOKENS: ReadonlySet<string> = new Set([",", "(", ")", "[", "]", "{", "}"])
-
-// Recovery merges the characters it cannot lex into one leaf, across whitespace and line breaks.
-function unlexedPieces(text: string): string {
-  return text
-    .split(/\s+/)
-    .filter((piece) => piece.length > 0)
-    .map((piece) => `(ERROR ${JSON.stringify(piece)})`)
-    .join(" ")
-}

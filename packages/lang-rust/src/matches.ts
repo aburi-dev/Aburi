@@ -1,6 +1,6 @@
 import { compareCodeUnit } from "@aburi/core"
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { writtenChildren } from "./ast"
 import { pathSegments } from "./types"
 
 /** One arm of a `match` as its rules read it. */

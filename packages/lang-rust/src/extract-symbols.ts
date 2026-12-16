@@ -1,4 +1,5 @@
 import { compareBy, makeLanguageId, makeSymbolId } from "@aburi/core"
+import { sourceRange, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
@@ -11,13 +12,7 @@ import {
   type Visibility,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import {
-  attributesOf,
-  sourceRange,
-  visibilityModifierOf,
-  walkDescendants,
-  writtenChildren,
-} from "./ast"
+import { attributesOf, visibilityModifierOf } from "./ast"
 import { readAttributes } from "./attributes"
 import { callSiteOf, heldCall, isRecordedCall } from "./calls"
 import { canonicalText } from "./canonical-text"

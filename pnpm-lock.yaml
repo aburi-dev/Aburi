@@ -1279,6 +1279,9 @@ importers:
       '@aburi/test-support':
         specifier: workspace:*
         version: link:../test-support
+      '@aburi/tree-sitter-support':
+        specifier: workspace:*
+        version: link:../tree-sitter-support
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6

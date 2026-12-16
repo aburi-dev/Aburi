@@ -1,3 +1,4 @@
+import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
@@ -5,7 +6,7 @@ import {
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { line, parentThroughParentheses, throughParentheses, writtenChildren } from "./ast"
+import { parentThroughParentheses } from "./ast"
 import { fromFile, inlineModulesAround, PATH_SEPARATOR, rootedPath } from "./imports"
 import {
   type Binding,

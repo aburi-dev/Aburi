@@ -1,7 +1,8 @@
 import { compareCodeUnit } from "@aburi/core"
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { WILDCARD, writtenChildren } from "./ast"
+import { WILDCARD } from "./ast"
 import { canonicalText } from "./canonical-text"
 import { fallibleTypeOf, typeContextOf } from "./types"
 

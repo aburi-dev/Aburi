@@ -1,13 +1,7 @@
+import { line, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Reexport, WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import {
-  ITEM_TYPES,
-  line,
-  visibilityModifierOf,
-  WILDCARD,
-  walkDescendants,
-  writtenChildren,
-} from "./ast"
+import { ITEM_TYPES, visibilityModifierOf, WILDCARD } from "./ast"
 import { pathSegments, ROOT_SEGMENTS } from "./types"
 
 /** One name a `use` binds, or the module a glob reads every name of. */

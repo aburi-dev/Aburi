@@ -1,5 +1,6 @@
+import { isComment, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import { ITEM_TYPES, isComment, WILDCARD, writtenChildren } from "./ast"
+import { ITEM_TYPES, WILDCARD } from "./ast"
 import { inlineModulesAround, type UseBinding, useBindingsOf } from "./imports"
 
 export type BindingKind = "self" | "parameter" | "let" | "pattern" | "item"

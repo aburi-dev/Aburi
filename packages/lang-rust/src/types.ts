@@ -1,5 +1,5 @@
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { writtenChildren } from "./ast"
 
 /** The types the prelude names, which no crate of the workspace declares. */
 export const PRELUDE_TYPES: ReadonlySet<string> = new Set([

@@ -1,6 +1,7 @@
+import { line, writtenChildren } from "@aburi/tree-sitter-support"
 import { type Decorator, UNNAMED_DECORATOR } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { attributesOf, line, writtenChildren } from "./ast"
+import { attributesOf } from "./ast"
 import { canonicalText } from "./canonical-text"
 import { pathSegments } from "./types"
 

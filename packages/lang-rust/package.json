@@ -49,6 +49,7 @@
   "devDependencies": {
     "@aburi/test-harness": "workspace:*",
     "@aburi/test-support": "workspace:*",
+    "@aburi/tree-sitter-support": "workspace:*",
     "@types/node": "catalog:",
     "@vscode/tree-sitter-wasm": "catalog:",
     "tsdown": "catalog:",

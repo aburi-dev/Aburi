@@ -1,6 +1,7 @@
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { DropHint, ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { statementsOf, writtenChildren } from "./ast"
+import { statementsOf } from "./ast"
 
 /** What Cargo builds into `target/`, which no crate's sources hold. */
 export const RUST_FILE_DROP_PATTERNS: readonly string[] = ["**/target/**"]

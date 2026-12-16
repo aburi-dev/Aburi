@@ -1,7 +1,7 @@
-import { useScratchWorkspace } from "@aburi/test-support"
+import { callEdges, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { callEdges, rust, scanWithoutWarnings } from "./fixtures/rust"
+import { rust, scanWithoutWarnings } from "./fixtures/rust"
 
 const workspace = useScratchWorkspace("rust-call-resolution")
 

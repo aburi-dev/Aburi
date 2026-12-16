@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
+import { describeError, isMissing } from "@aburi/tree-sitter-support"
 import type { Logger } from "@aburi/types"
 import { parse as parseToml, TomlError } from "smol-toml"
 
@@ -84,8 +85,7 @@ export async function readCargoManifest(
     text = await readFile(join(workspaceRoot, file), "utf8")
   } catch (cause) {
     if (isMissing(cause)) return null
-    const reason = cause instanceof Error ? cause.message : String(cause)
-    throw new Error(`${file} could not be read: ${reason}`, { cause })
+    throw new Error(`${file} could not be read: ${describeError(cause)}`, { cause })
   }
   return parseCargoManifest(text, file)
 }
@@ -113,11 +113,6 @@ export async function readFoundCargoManifests(
     log.warn(`${manifest.message}, so the search for Cargo packages passes over it.`)
     return null
   })
-}
-
-function isMissing(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
 }
 
 function tableIn(table: Table, key: string): Table | null {
