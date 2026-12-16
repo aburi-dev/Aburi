@@ -41,7 +41,7 @@ export {
   type CoreErrorDetail,
   type IntegrityViolation,
 } from "./errors"
-export { type ExportEvidence, exportNames } from "./export-names"
+export { type ExportEvidence, exportNames, moduleExportNames } from "./export-names"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,
@@ -133,6 +133,7 @@ export {
   type PropagationStats,
   propagateEffects,
 } from "./propagate"
+export { propertyKeyName } from "./property-key"
 export { referenceCalls } from "./reference-calls"
 export { normalizeRuleStrings, normalizeRuleText, RULE_TEXT_LIMIT } from "./rule-text"
 export {
@@ -243,11 +244,14 @@ export {
   declaratorValue,
   findFirstDescendantOfType,
   findNamedChildOfType,
+  moduleRoot,
+  parentNode,
   type ReceiverChain,
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
   syntaxTreeRoot,
+  topLevelValue,
   unwrapValue,
   walkReceiverChain,
   writtenChildren,
