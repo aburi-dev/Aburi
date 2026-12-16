@@ -36,13 +36,13 @@ export function conditionText(condition: Node): string {
   return ruleText(throughParentheses(condition))
 }
 
+const WRAPPING_VARIANTS: ReadonlySet<string> = new Set(["Some", "Ok", "Err"])
+
 /**
  * A value a function gives back that says nothing a reader needs: a name, a path, a literal, a
  * field of one, a reference to one, a tuple of them, as `(user, None)` is, or one of them in the
  * prelude's `Some`, `Ok` or `Err`, as `Ok(user)` is.
  */
-const WRAPPING_VARIANTS: ReadonlySet<string> = new Set(["Some", "Ok", "Err"])
-
 export function isTrivialExpr(written: Node): boolean {
   const node = throughParentheses(written)
   switch (node.type) {

@@ -31,6 +31,9 @@ describe("the target a call is recorded under", () => {
     ["User::new();", "User.new"],
     ["crate::db::query();", "crate.db.query"],
     ["super::go();", "super.go"],
+    ["self::helper();", "helper"],
+    ["self::models::count();", "models.count"],
+    ["::serde_json::to_string(&n);", "::serde_json.to_string"],
     ["p.db.exec();", "p.db.exec"],
     ["make().save();", "make.save"],
     ["make()?.save();", "make.save"],
@@ -38,6 +41,9 @@ describe("the target a call is recorded under", () => {
     ["make().unwrap().save();", "make.unwrap.save"],
     ["items[0].save();", "items.<computed>.save"],
     ["(|| 1)();", "<computed>"],
+    ["(self.f)();", "<computed>"],
+    ["(self.f)().save();", "<computed>.save"],
+    ["(helper)();", "helper"],
     ["parse::<u32>(n);", "parse"],
     ["Vec::<u8>::with_capacity(n);", "Vec.with_capacity"],
     ['println!("{}", n);', "println!"],
@@ -74,6 +80,26 @@ describe("the target a call is recorded under", () => {
   ])("names an inline module's own item through %s", async (call, target) => {
     const source = rust("mod util {", "  fn help() {}", `  fn run() { ${call} }`, "}")
     expect((await callsOf(source, "util.run")).map((recorded) => recorded.target)).toEqual([target])
+  })
+
+  it("names what a path from self or super reaches two inline modules in", async () => {
+    const source = rust(
+      "fn helper() {}",
+      "mod a {",
+      "  pub fn f() {}",
+      "  pub mod b {",
+      "    fn h() {}",
+      "    pub fn g() { super::f(); super::super::helper(); self::h(); super::super::super::x(); }",
+      "  }",
+      "}",
+    )
+
+    expect((await callsOf(source, "a.b.g")).map((recorded) => recorded.target)).toEqual([
+      "a.f",
+      "helper",
+      "a.b.h",
+      "super.x",
+    ])
   })
 
   it("records a call through a called receiver with the call it was made on", async () => {

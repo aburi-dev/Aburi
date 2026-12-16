@@ -57,11 +57,11 @@ A syntax error is reported where tree-sitter placed it, recoverable, so the file
 
 An inline module's items are named under it, `util.help` for `help` in `mod util { … }`, and its `impl` methods under both, `util.Cache.get`. `mod util;` declares a module another file holds, and names no Symbol: the file is the module (§4.2). An item written inside a function, a nested `fn` among them, is no Symbol: its calls and rules are the function's. A `macro_rules!` definition is none either.
 
-An `impl`'s methods are named under the type it is for, whichever trait they implement, so a call through a value of the type finds them as a class's members (§5.1). An inherent method and a trait's method of one name are one Symbol, led by the first written and carrying `rust:declaration-merged` (lang-plugin.md §4.3.1).
+An `impl`'s methods are named under the type it is for, whichever trait they implement, so a call through a value of the type finds them as a class's members (§5.1). The type is named as the file's own module would write it: `impl super::Foo` in `mod m` and `impl crate::Foo` both name `Foo`'s methods `Foo.m`, a path that leaves the file is named by what it writes past `crate`, `self` and `super` (`impl crate::models::User` gives `models.User.m`), and type arguments are left out. A blanket `impl` of a trait, for every type (`impl<T: Debug> Describe for T`, `for &T`), names its methods under the trait, `Describe.describe`, since no type of the file is theirs. An inherent method and a trait's method of one name are one Symbol, led by the first written and carrying `rust:declaration-merged` (lang-plugin.md §4.3.1); so are the methods of one name of two `impl`s of one type, `impl W<u8>` and `impl W<u16>`, whose type arguments the name leaves out.
 
 ### 3.2 Visibility
 
-`pub` is `public`; `pub(crate)`, `pub(super)` and `pub(in path)` are `internal`; no modifier and `pub(self)` are `private`. A trait's methods are as visible as the trait, and an `impl Trait for T`'s methods are `public`, whatever the `impl` writes, since a trait's methods are as visible as the trait.
+`pub` is `public`; `pub(crate)`, `pub(super)` and `pub(in path)` are `internal`; no modifier and `pub(self)` are `private`. A trait's methods are as visible as the trait. An `impl Trait for T` writes no visibility: its methods are `public`, since they are reachable wherever the trait is.
 
 ### 3.3 Attributes
 
@@ -70,7 +70,7 @@ Each outer attribute above an item is a decorator, in source order: `name` is th
 ### 3.4 What a type says about itself
 
 - A struct's `fields` lists each field by name with its declaration as written (`id: u32`), a tuple struct's by position (`0`, `1`) with its type.
-- A struct's or an enum's `interfaces` lists the traits the file implements for it, `impl Display for User` giving `Display`, once each, in the order written. A trait's `interfaces` lists its supertraits, `trait Shape: Display + Clone` giving `Display` and `Clone`.
+- A struct's or an enum's `interfaces` lists the traits the file implements for it, `impl Display for User` giving `Display`, once each, in the order written; a trait written from `crate`, `self` or `super` is named as §3.1 names an `impl`'s type. A trait's `interfaces` lists its supertraits, `trait Shape: Display + Clone` giving `Display` and `Clone`.
 - Rust has no inheritance: nothing has a `superclass`.
 
 ### 3.5 Values and declarations without a body
@@ -88,7 +88,8 @@ A `use` declaration's last segment may name a module or an item of the module be
 | Rust | Edges |
 |---|---|
 | `use crate::models::User;` | `crate::models` importing `User`; `crate::models::User`, bound whole to `User` |
-| `use crate::models::{self, Repo as R};` | `crate` importing `models`, and `crate::models` bound whole to `models`; `crate::models` importing `Repo as R`, and `crate::models::Repo` bound whole to `R` |
+| `use crate::models::{self, Repo as R};` | `crate::models` bound whole to `models`; `crate::models` importing `Repo as R`, and `crate::models::Repo` bound whole to `R` |
+| `use crate::models::{self as m};` | `crate::models` bound whole to `m` |
 | `use crate::models::*;` | `crate::models`, binding no name: which names the module declares only its file says (§9) |
 | `use serde::Serialize as _;` | `serde::Serialize`, binding nothing |
 | `pub use self::inner::Thing;`, `pub use a::*;` | as `use`, re-exporting the name, or every name |
@@ -96,8 +97,9 @@ A `use` declaration's last segment may name a module or an item of the module be
 | `extern crate serde as sd;` | `serde`, bound whole to `sd` |
 | `crate::db::query()`, `super::helpers::go()` | `crate` bound whole to `crate`, `crate::db` to `crate.db`; `super` to `super`, `super::helpers` to `super.helpers` |
 | `serde_json::to_string(&x)`, `core_lib::db::query()`, where nothing in the file binds the first segment | `serde_json` bound whole to `serde_json`; `core_lib` to `core_lib`, `core_lib::db` to `core_lib.db` |
+| `::serde::de::from_str(s)`, whatever the file binds | `::serde` bound whole to `::serde`, `::serde::de` to `::serde.de` |
 
-A path written in an expression names its modules without a `use` when it starts from `crate` or `super`, or from a crate's name, which Rust 2018 reads from the crates the package depends on. Each module it passes through is an edge bound under the dotted spelling the call's target writes (§5.1). A first segment is read as a crate's name where it is lower-case, as every crate's is, is no primitive type's (`u32::from`), and no item, `use`, `mod` or `extern crate` of the file binds it. A target starting `super` reads the edge as any target an import binds does, not the superclass a `super` names in a class-based language ([call-resolution.md](./call-resolution.md) §4.7). A `use` inside an inline module is read from the file's own module: `super::x` one module in names the file's own `x`, which the core finds by name and no edge carries, and a path from `self` inside one names the inline module's items the same way. A `use` inside a function is read as the module's.
+A path written in an expression names its modules without a `use` when it starts from `crate` or `super`, or from a crate's name, which Rust 2018 reads from the crates the package depends on, or from `::`, which names a crate whatever the file binds. Each module it passes through is an edge bound under the dotted spelling the call's target writes (§5.1). A first segment is read as a crate's name where it is lower-case, as every crate's is, is no primitive type's (`u32::from`), and no item, `use`, `mod` or `extern crate` of the file binds it. A target starting `super` reads the edge as any target an import binds does, not the superclass a `super` names in a class-based language ([call-resolution.md](./call-resolution.md) §4.7). A `use`, or a path in an expression, inside an inline module is read from the file's own module: `super::x` one module in names the file's own `x`, `super::f` two modules in (`mod a { mod b { … } }`) names `a.f`, and a path from `self` names the inline module's items, which the core finds by name and no edge carries. A `super` past the file's own module is the module above the file's, as at the file's level. A `use` inside a function is read as the module's.
 
 ### 4.2 Where a module is
 
@@ -105,14 +107,17 @@ A module is a file, so the plugin declares the module layout `{ extensions: ["rs
 
 Every specifier goes to the plugin's resolver, which maps it by its first segment:
 
-- `crate` is the directory of the root of the file's crate: the library's (`src`, or the directory of the package's `lib.path`), a binary's under `src/bin`, or the `tests`, `examples` or `benches` directory for a file under one. `crate` alone is the library's root file or `main`.
-- `self` is the directory of the file's module: beside the file for `mod.rs`, `lib.rs`, `main.rs`, `build.rs` and a target's root file, and in the directory the file's name gives otherwise (`src/a/b.rs`'s modules are under `src/a/b`). `self` alone is the file.
+- `crate` is the directory of the root file of the crate the file is compiled into, as Cargo lays a package's targets out. The library's root is `src/lib.rs` or the package's `lib.path`, and the files under its directory are its modules. `src/main.rs` is the main binary's root, as is `src` for a file under it where the library is elsewhere, and `build.rs` the build script's. Under `src/bin`, `tests`, `examples` and `benches`, each `.rs` file is a target's root, and so is each directory's `main.rs` (`src/bin/tool/main.rs`, `tests/it/main.rs`), whose directory holds that target's modules; a file of such a directory without a `main.rs` is a module of one of the single-file targets beside it, which only its `mod` says. A file is a root only there, so `src/commands/build.rs`, `src/a/main.rs` and `src/tests/helpers.rs` are modules like any other. `crate` alone is the root file: the library's, and where the library is `src/lib.rs`, the main binary's after it.
+- `self` is the directory of the file's module: beside the file for `mod.rs` and a crate's root file, and in the directory the file's name gives otherwise (`src/a/b.rs`'s modules are under `src/a/b`). `self` alone is the file.
 - `super` is the directory of the module above, once for each `super`; `super` alone is that module's file, or the crate's root file.
 - A workspace package's crate name, its `-` written `_`, is the directory of that package's library root, and the name alone the root file.
+- `::a` names the crate `a`, read as the next rule reads a crate's name, so a crate's own module named `a` is never it. Under Rust 2015 it is the crate's own `a`, read from the crate's root.
 - `std`, `core`, `alloc`, `proc_macro` and `test` are the toolchain's: outside the workspace.
-- Any other first segment is read from the file's module, as Rust 2018 reads a bare path, then from the crate's root, as Rust 2015 did. A dependency's name maps to a directory the workspace does not hold, so a call through it is `external`.
+- Any other first segment is a workspace package's crate name where one is it, and is otherwise read from the file's module, as Rust 2018 reads a bare path. A module declared at the crate's root is not in scope in another module without a `use`, so a dependency's name, which maps to a directory the workspace does not hold, is the dependency's even where a module of the crate shares it (`mod config;` beside `[dependencies] config`), and a call through it is `external`. Under Rust 2015, which read a `use` path from the crate's root, the crate's root is tried after the file's module.
 
-The packages are every `Cargo.toml` the workspace holds, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`; a nested package answers for its own files. A manifest among them that Cargo would refuse is passed over with the warning §6 gives. The resolver reads them once per scan; a failure to read them is warned about once, and paths are resolved without them.
+A package's edition is its `package.edition`; with `edition.workspace = true`, the `workspace.package.edition` of the nearest workspace above it; and where it writes none, Rust 2015, as Cargo reads it. A tree without a `Cargo.toml` is read as one 2015 crate whose library is `src/lib.rs`.
+
+The packages are every `Cargo.toml` the workspace holds, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`; a nested package answers for its own files, the root's package for those no other holds. A manifest among them that Cargo would refuse is passed over with the warning §6 gives. The resolver reads them once per scan; a failure to read them is warned about once, and paths are resolved without them.
 
 ## 5. Bodies
 
@@ -126,12 +131,14 @@ A call is recorded under its callee's dotted target, as lang-plugin.md §4.4 nor
 | `User::new()` | `User.new` | `importedReceiver` where a `use` binds `User` |
 | `Self::new()` in `impl User` | `User.new` | `receiverType` = `User` |
 | `self.save()`, `self.repo.find()` | `self.save`, `self.repo.find` | `localHead`; `receiverType` = the `impl`'s type, or the type of the field of the struct the file declares |
-| `help()` in `mod util { … }`, `self::help()` there | `util.help` | |
-| `crate::db::query()`, `super::go()` | `crate.db.query`, `super.go` | |
+| `help()` in `mod util { … }`, `self::help()` there; `self::help()` at the file's level | `util.help`; `help` | |
+| `super::f()` in `mod b { … }` in `mod a { … }`, `super::super::help()` there | `a.f`, `help` | |
+| `crate::db::query()`, `super::go()` at the file's level | `crate.db.query`, `super.go` | |
+| `::serde_json::to_string(&x)` | `::serde_json.to_string` | |
 | `make().save()`, `make()?.save()`, `make().await.save()`, `make().unwrap().save()` | `make.save`, `make.unwrap.save` | `dynamicReceiver`, `receiverCall` naming `make` |
 | `q.filter(1).order().first()` | `q.filter`, `q.filter.order`, `q.filter.order.first` | `chainedCalls` on each: the members called down the chain past it |
 | `items[0].save()` | `items.<computed>.save` | `dynamicReceiver` |
-| `(self.f)()`, `(|| 1)()` | `<computed>` | |
+| `(self.f)()`, `(|| 1)()` | `<computed>`: the value a field holds is no method of its type | |
 | `println!("{}", x)`, `sqlx::query!("…")` | `println!`, `sqlx.query!` | `unboundHead` where no `use` binds the head; `importedReceiver` for `sqlx.query!` where one binds `sqlx`, and nothing for `query!` where one binds `query`, as for a function |
 | `f().await` | `f` | `inAwait` |
 
@@ -153,7 +160,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 | any other `if c {`, an `else if` among them | `branch` on `c` |
 | `let P = v else { … };` | `guard` on `let P = v`: its `else` must leave |
 | `match v {` | `match` on `v` |
-| each arm `P => …`, `P if g => …`, `_ => …` | `case` on `P`, `P if g`, `_` |
+| each arm `P => …`, `P if g => …`, `_ => …`, `_ if g => …` | `case` on `P`, `P if g`, `_`, `_ if g` |
 | `panic!("…", x)`, `unreachable!()`, `todo!()`, `unimplemented!()` | `throw`, `what` = what the macro is given, or none |
 | `assert!(c, "…")`, `assert_eq!(a, b, "…")`, `assert_ne!`, `debug_assert*!` | `guard` on `c`, on `a, b`: the message is left out |
 | `return e`, and the value the function's body gives back without one: its tail, or each tail of the `if` branches and `match` arms it ends with | `return`, unless `e` is trivial (names, paths, literals, fields, references, tuples of them, and `Some`, `Ok` or `Err` of one) or a lone call, which the calls record |
@@ -163,7 +170,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 
 A closure's or an `async` block's body runs where it is called or awaited, so a `return` in one does not make its `if` a guard; its calls and rules are the function's, as Go's function literals' are. `?` may return, but only on an error, so it makes no `if` a guard.
 
-When every arm of a `match` names variants of its own (`Shape::Circle(r)`, `Self::Unit`, `None`; an or-pattern, `A | B`, names several), with no guard and no arm that catches all (`_`, a binding), no arm's position decides which arm runs, so the arms are read in variant order, an arm by the first variant it names, each `case` followed by the rules its arm holds, and every one of those rules is written at the `match`'s line: reordering such arms moves no rule, which fp-extension-impl.md FP-M6 requires. Any other match's arms stay in source order, each rule at its own line.
+When every arm of a `match` names variants of its own (`Shape::Circle(r)`, `Self::Unit`, `None`; an or-pattern, `A | B`, names several), with no guard and no arm that catches all (`_`, a binding), no arm's position decides which arm runs, so the arms are read in variant order, an arm by the first variant it names, each `case` followed by the rules its arm holds, and every rule of the match, those its scrutinee holds among them, is written at the `match`'s line: reordering such arms or breaking a line moves no rule, which fp-extension-impl.md FP-M6 requires. A variant is told by its own name, since a match reads one type: `Self::Circle(0.0)` and `Shape::Circle(_)` name one variant twice, which makes the match's order matter. Any other match's arms stay in source order, each rule at its own line.
 
 ### 5.3 Signature
 
@@ -184,7 +191,7 @@ The manifest declares `fp:adt:sum`, `fp:adt:product`, `fp:adt:enum`, `fp:match` 
 | any other enum, an empty one among them | `fp:adt:sum` |
 | an `async fn`, or a function or method whose return type is a `Future` (`impl Future<Output = T>`, `Pin<Box<dyn Future<…> + Send>>`, `BoxFuture<'_, T>`, `IntoFuture`) | `fp:effect:future` |
 | a function or method whose return type is a `Stream` (`impl Stream<Item = T>`, `BoxStream<'_, T>`) | `fp:effect:stream` |
-| any other function or method whose body is one `match` and nothing else | `fp:match:exhaustive` where the arms, with no guard and no arm that catches all, name every variant of one enum the module declares (as `Enum::Variant`, or `Self::Variant` in its `impl`, an or-pattern naming several), or of the prelude's `Option` (`Some`, `None`) or `Result` (`Ok`, `Err`); `fp:match` otherwise |
+| any other function or method whose body is one `match` and nothing else | `fp:match:exhaustive` where the arms, with no guard and no arm that catches all, name every variant of one enum the module declares, and declares no other type of its name (as `Enum::Variant`, or `Self::Variant` in its `impl`, an or-pattern naming several), or of the prelude's `Option` (`Some`, `None`) or `Result` (`Ok`, `Err`); `fp:match` otherwise |
 
 The effect wrapper takes precedence over the match: what a caller sees first is that the call gives back a deferred computation. An enum is kept by the core whatever its kind's drop rules (fp-extension-impl.md FP-A5), so adding a variant moves its api fingerprint, exported or not.
 
@@ -197,9 +204,9 @@ The effect wrapper takes precedence over the match: what a caller sees first is 
 The manifest declares one detector (component-detect.md §3.3), `cargo`, with the marker `Cargo.toml`:
 
 - With a `[workspace]` table in the root `Cargo.toml`, its `members` patterns name the members, less its `exclude` patterns, each a directory holding a `Cargo.toml`, resolved as the pnpm detector resolves its patterns (component-detect.md §3.1.1). The root is a member too when it declares a `[package]`.
-- Without one, every `Cargo.toml` of the tree that declares a `[package]` is a member, the root's among them, found by the search the nx detector makes, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`. A manifest there that Cargo would refuse, TOML that does not parse or a `workspace.members` or `workspace.exclude` that is not a list of strings, is no package Cargo would build, and is passed over with a warning naming it and saying why (`broken/Cargo.toml is not TOML that parses, at line 1, column 9: …, so the search for Cargo packages passes over it.`), which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7).
+- Without one, every `Cargo.toml` of the tree that declares a `[package]` is a member, the root's among them, found by the search the nx detector makes, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`. A manifest there that Cargo would refuse, TOML that does not parse or a key of the wrong shape, is no package Cargo would build, and is passed over with a warning naming it and saying why (`broken/Cargo.toml is not TOML that parses, at line 1, column 9: …, so the search for Cargo packages passes over it.`), which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7).
 
-A member is named by its `package.name`, from which component-detect.md §4.1 takes its id. A manifest that declares no `[package]` is no member. It records the frameworks component-detect.md §4.5 maps the packages it depends on to, `[dependencies]` and `[dev-dependencies]` alike, each by the name it is published under (`web = { package = "actix-web" }` is `actix-web`): `axum`, `actix` for `actix-web`, `rocket` and `warp`. A root manifest Cargo would refuse fails the detection, naming the file and, for TOML that does not parse, the line and the column (`Cargo.toml is not TOML that parses, at line 3, column 9: …`), or the key (`` Cargo.toml: `workspace.members` is not a list of strings ``); one that cannot be read names the file and the reason.
+A member is named by its `package.name`, from which component-detect.md §4.1 takes its id. A manifest that declares no `[package]` is no member. It records the frameworks component-detect.md §4.5 maps the packages it depends on to, `[dependencies]` and `[dev-dependencies]` alike, each by the name it is published under (`web = { package = "actix-web" }` is `actix-web`): `axum`, `actix` for `actix-web`, `rocket` and `warp`. A root manifest Cargo would refuse fails the detection, naming the file and, for TOML that does not parse, the line and the column (`Cargo.toml is not TOML that parses, at line 3, column 9: …`), or the key whose value is of the wrong shape: `package`, `lib`, `workspace`, `workspace.package` and the dependency tables that are no table, a `package.name`, `lib.path` or `workspace.package.edition` that is no string, a `package.edition` that is neither a string nor `{ workspace = true }`, and a `workspace.members` or `workspace.exclude` that is no list of strings (`` Cargo.toml: `workspace.members` is not a list of strings ``). One that cannot be read names the file and the reason. Under a declared `[workspace]`, a member's manifest is read as the root's: one Cargo would refuse fails the detection naming it, as Cargo refuses to build the workspace, where the search of a tree without one passes over it.
 
 ## 7. Data models and drops
 
@@ -219,7 +226,7 @@ A trait and an alias are dropped by the core, as TypeScript's interfaces and ali
 - A string is read by its value: a string written with escapes, one written raw (`r#"…"#`) and one continued over a line break are one string when their values are. A byte string and a C string keep their prefix, since each is another type.
 - A number is read in canonical form: case and `_` separators aside, its suffix kept.
 - Parentheses that group nothing are left out: around a whole expression in a slot that takes any (an argument, a `let`'s value, a statement, a `return`, an arm's value, a condition, a scrutinee), and around an operand whose operator binds tighter, or as tightly on the left (`(a * b) + c`, `(a - b) - c`). Parentheses that regroup (`(a + b) * c`), that hold a cast, that a comparison's operand needs, or that keep a struct literal off a block (`if x == (P { a: 1 }) {`) stay.
-- `,` and brackets are formatting, so a trailing comma and a line break are one. `;` is not: it alone tells a block that gives back its last expression from one that gives back `()`.
+- `,` and brackets are formatting, so a trailing comma and a line break are one: the comma before a list's closing bracket, ending a `where` clause, and ending a match arm whose value is a block or which is the last arm is left out. The comma of a one-element tuple, `(a,)` or `(T,)`, is kept, since it makes the tuple. `;` is not formatting: it alone tells a block that gives back its last expression from one that gives back `()`.
 
 ## 9. Limitations
 
@@ -227,7 +234,7 @@ A trait and an alias are dropped by the core, as TypeScript's interfaces and ali
 - An `impl` in another file than its type's declaration declares methods a call through a value of the type does not reach, since a type's members are read in its own file; the methods are Symbols all the same.
 - A trait's provided method called on an implementer that does not override it (`circle.describe()` where only `Shape` defines `describe`) resolves to nothing.
 - A type the file does not declare is not read for a field: `self.f.m()` carries a `receiverType` only where `self`'s struct is declared in the file making the call.
-- A glob `use` binds the names its module declares, which the plugin cannot see: a call through one resolves only where the core finds the name in the file's own scope.
+- A glob `use` binds the names its module declares, which the plugin cannot see: a call through one resolves only where the core finds the name in the file's own scope, as `use super::*;` in a `mod tests { … }` does, and not where the module is another file's.
 - The upper-case naming every crate follows is what tells a unit variant or a constant (`None`, `MAX`) from a binding in a pattern, and a tuple struct's or a variant's constructor from a function's call.
 - A `#[cfg(test)]` module written in a source file is not marked as test code: `testFiles` marks whole files, so its functions read as the file's.
 - `cfg` attributes are not evaluated: an item declared twice for two platforms is one Symbol whose declarations fold (§3.1), and `#[path = "…"]` on a `mod` is not followed.
@@ -238,21 +245,21 @@ The suites under `packages/lang-rust/test` pin each row.
 
 | ID | Input | Expected |
 |---|---|---|
-| RS1 | each row of §3.1's table, an inline module's items and `impl`, a nested function, a `macro_rules!` definition, and an inherent and a trait method of one name | the `kind`, qualified name and `derivedBy` it gives; nested items and macros are no Symbols; the two methods are one Symbol carrying `rust:declaration-merged` |
+| RS1 | each row of §3.1's table, an inline module's items and `impl`, an `impl` whose type a path from `crate`, `self` or `super` writes, blanket `impl`s of two traits, a nested function, a `macro_rules!` definition, and an inherent and a trait method of one name | the `kind`, qualified name and `derivedBy` it gives; nested items and macros are no Symbols; the two methods are one Symbol carrying `rust:declaration-merged` |
 | RS2 | each visibility modifier, a trait's methods and a trait `impl`'s | `public`, `internal` and `private` as §3.2 gives |
 | RS3 | §3.3's attributes | the decorators §3.3 gives, and a range starting at the first attribute |
 | RS4 | structs with named and positional fields, traits implemented for a struct and an enum, and a trait's supertraits | §3.4's `fields` and `interfaces` |
 | RS5 | §3.5's values and bodiless declarations | the body, `value` rule, `valueType`, `valueCall` and `derivedBy` §3.5 gives |
-| RS6 | §4.1's `use` forms, `mod` and `extern crate` declarations, paths from `crate`, `super` and a crate's name beside names the file binds and a primitive's, and `use` inside an inline module and a function | the edges §4.1 gives |
-| RS7 | the resolver over `crate`, `self`, `super`, workspace crates, the toolchain's crates, a bare path, a custom `lib.path`, binaries, tests and a nested package; a gitignored package with `respectGitignore` on and off; manifests Cargo would refuse | the paths §4.2 gives, and a warning for each refused manifest |
+| RS6 | §4.1's `use` forms, `self` and `self as m` in a group among them, `mod` and `extern crate` declarations, paths from `crate`, `super`, `::` and a crate's name beside names the file binds and a primitive's, and `use` inside an inline module and a function | the edges §4.1 gives |
+| RS7 | the resolver over `crate`, `self`, `super`, `::`, workspace crates, the toolchain's crates, a bare path under Rust 2015 and 2021 and an inherited edition, a custom `lib.path`, single-file and directory binaries, tests and examples, files named like a root away from a root's place, a nested package and a one-letter one beside a root package; a gitignored package with `respectGitignore` on and off; manifests Cargo would refuse | the paths §4.2 gives, and a warning for each refused manifest |
 | RS8 | §5.1's call shapes, constructors, receivers, flags and arguments, and a member of a call's result whose chain starts from an imported name | the targets and fields §5.1 gives; a value's constructor records no call; the member carries the `receiverCall` and no `importedReceiver` |
-| RS9 | §5.2's statements, guards through each exit, a closure's `return`, and matches whose arms may and may not run in any order | the rules §5.2 gives, in variant order at the match's line where §5.2 says |
+| RS9 | §5.2's statements, guards through each exit, a closure's `return`, guarded catch-alls, and matches whose arms may and may not run in any order, one with an or-pattern and one whose scrutinee holds rules among them | the rules §5.2 gives, in variant order at the match's line where §5.2 says |
 | RS10 | §5.3's parameter forms, return types, type parameters, `where` clauses and receivers given back, and enums' variants | the signature and `returns` §5.3 gives |
-| RS11 | §5.4's enums and functions, an `async fn` whose body is a match, and matches that leave a variant out, guard an arm or catch all | the `extKind` §5.4 gives, every value declared by the manifest |
-| RS12 | calls across a crate's modules through `use`, `mod`, an inline module, `crate::` and `super::` paths; through `self`, a field, a parameter, a constructed local, a call's result, `Self::`; on an enum's value; through `dyn Trait` to its implementer; between two workspace packages | each resolves to the declaration |
-| RS13 | calls into the standard library and a registry dependency | `external` |
-| RS14 | §6's workspaces through `detectManagers` and `detectComponents`, and manifests with renamed dependencies, `exclude`, a virtual root, one that does not parse, one whose `workspace.members` is not a list, and a root one that cannot be read | the members, names, ids, frameworks, warnings and failures §6 gives |
+| RS11 | §5.4's enums and functions, an `async fn` whose body is a match, matches that leave a variant out, guard an arm or catch all, and matches over an enum a `use` brings in, one of two enums of one name, and one beside a function of its name | the `extKind` §5.4 gives, every value declared by the manifest |
+| RS12 | calls across a crate's modules through `use`, `self as m`, `mod`, an inline module, `crate::`, `self::` and `super::` paths two inline modules in, a crate root's `pub use` of a name and of a glob, and `use super::*` in an inline module; in a Rust 2015 crate; through `self`, a field, a parameter, a constructed local, a call's result, `Self::`; on an enum's value; through `dyn Trait` to its implementer; between two workspace packages | each resolves to the declaration; a name a glob brings from another file resolves to nothing |
+| RS13 | calls into the standard library and a registry dependency, one a module of the crate shares its name with among them | `external` |
+| RS14 | §6's workspaces through `detectManagers` and `detectComponents`, and manifests with renamed dependencies, `exclude`, a virtual root, one that does not parse, each key of the wrong shape, a member's Cargo would refuse under a declared workspace, a root one that cannot be read, and a gitignored package with `respectGitignore` on and off | the members, names, ids, frameworks, warnings and failures §6 gives |
 | RS15 | §7's declarations | the drop hint and shape §7 gives |
 | RS16 | fingerprint.md §7.7.1's rows in Rust, and §8's | syntax unchanged or changed as each says |
-| RS17 | a formatter's rewrite, a comment reworded, a variant added to a private enum, a match arm added, two unordered arms swapped, a match made exhaustive, an `fn` made `async`, a guard's condition, a parameter retyped and a struct field added | no change; then the axes each moves, as fingerprint.md §3–§6 and fp-extension-impl.md §8 assign them |
+| RS17 | a formatter's rewrite, rustfmt's vertical layout of a guard, a scrutinee, match arms, an attribute and a `where` clause, a comment reworded, a variant added to a private enum, a match arm added, two unordered arms swapped, two arms naming one variant two ways swapped, a one-element tuple made its element, a match made exhaustive, an `fn` made `async`, a guard's condition, a parameter retyped and a struct field added | no change; then the axes each moves, as fingerprint.md §3–§6 and fp-extension-impl.md §8 assign them |
 | RS18 | the manifest, the vendored grammar, a checkout without it, `releaseTree`, the dropped files and a parse error | `languageId` `rs`, `grammarRevision` the installed `@vscode/tree-sitter-wasm`, the grammar copied byte for byte with its NOTICE, a load error naming the build, a freed tree, the files dropped, and a recoverable error at its line |

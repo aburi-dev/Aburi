@@ -8,7 +8,7 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { tailOf } from "./ast"
+import { tailOf, WILDCARD } from "./ast"
 import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
 import { conditionText, isTrivialExpr, makeRule, ruleText } from "./rules"
@@ -214,36 +214,31 @@ function visitLet(node: Node, walk: Walk): void {
 /**
  * A `match` is a rule on what it matches, then one for each arm, its pattern and its guard. When
  * no arm's position decides which arm runs, the arms are read in variant order, each with what it
- * holds, all at the match's line: moving an arm moves nothing the rules say.
+ * holds, and every rule, the scrutinee's among them, is at the match's line: neither moving an arm
+ * nor where a line breaks moves what the rules say.
  */
 function visitMatch(node: Node, walk: Walk): void {
   const value = node.childForFieldName("value")
+  const from = walk.rules.length
   walk.rules.push(
     makeRule("match", node, { condition: value === null ? null : conditionText(value) }),
   )
   if (value !== null) visitNode(value, walk)
   const arms = armsOf(node)
   const unordered = isUnordered(arms)
-  for (const reading of unordered ? inVariantOrder(arms) : arms) {
-    const { arm, pattern, guard } = reading
-    const label =
-      pattern === null
-        ? "_"
-        : guard === null
-          ? ruleText(pattern)
-          : `${ruleText(pattern)} if ${conditionText(guard)}`
-    const from = walk.rules.length
+  for (const { arm, pattern, guard } of unordered ? inVariantOrder(arms) : arms) {
+    const written = pattern === null ? WILDCARD : ruleText(pattern)
+    const label = guard === null ? written : `${written} if ${conditionText(guard)}`
     walk.rules.push(makeRule("case", arm, { condition: label }))
     for (const child of writtenChildren(arm)) {
       if (child.type === "match_pattern" && guard !== null) visitNode(guard, walk)
       else if (child.type !== "match_pattern") visitNode(child, walk)
     }
-    if (unordered) {
-      for (let at = from; at < walk.rules.length; at++) {
-        const rule = walk.rules[at]
-        if (rule !== undefined) walk.rules[at] = { ...rule, line: node.startPosition.row + 1 }
-      }
-    }
+  }
+  if (!unordered) return
+  for (let at = from; at < walk.rules.length; at++) {
+    const rule = walk.rules[at]
+    if (rule !== undefined) walk.rules[at] = { ...rule, line: node.startPosition.row + 1 }
   }
 }
 

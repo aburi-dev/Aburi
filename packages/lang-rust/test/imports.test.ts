@@ -22,7 +22,6 @@ describe("the import edges a `use` writes", () => {
 
   it("reads each name of a group, `self` and an alias among them", async () => {
     expect(await edgesOf("use crate::models::{self, Repo as R};")).toEqual([
-      { source: "crate", symbols: ["models"], line: 1, dynamic: false },
       {
         source: "crate::models",
         symbols: "*",
@@ -38,6 +37,12 @@ describe("the import edges a `use` writes", () => {
         dynamic: false,
         namespaceBinding: "R",
       },
+    ])
+  })
+
+  it("binds `self as m` to the module the group is in", async () => {
+    expect(await edgesOf("use crate::models::{self as m};")).toEqual([
+      { source: "crate::models", symbols: "*", line: 1, dynamic: false, namespaceBinding: "m" },
     ])
   })
 

@@ -135,6 +135,15 @@ describe("a call through a receiver of a declared type", () => {
       [],
       typed("UserRepository"),
     ],
+    [
+      "an enum whose name holds the member only as a namespace's function",
+      [
+        makeSymbol("ts:src/repo.ts#UserRepository", { kind: "enum", ...EXPORTED }),
+        makeSymbol("ts:src/repo.ts#UserRepository.find", { kind: "function" }),
+      ],
+      [FROM_REPO],
+      typed("UserRepository"),
+    ],
     ["no type at all", repository(), [FROM_REPO], new Map()],
   ])("leaves the call unresolved and `dynamic` for %s", (_case, symbols, imports, types) => {
     const result = resolve(symbols, { imports, declaredReceiverTypes: types })

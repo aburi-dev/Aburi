@@ -394,7 +394,9 @@ function instanceMembersNamed(
   owner: IRSymbol,
   member: string,
 ): readonly IRSymbol[] {
-  return declarationsNamed(run, owner.source.file, `${owner.name}.${member}`)
+  const named = declarationsNamed(run, owner.source.file, `${owner.name}.${member}`)
+  // An enum's name also holds a namespace merged into it, whose functions no value of the enum has.
+  return owner.kind === "enum" ? named.filter((symbol) => symbol.kind === "method") : named
 }
 
 /**

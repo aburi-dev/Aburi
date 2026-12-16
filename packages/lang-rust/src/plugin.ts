@@ -44,7 +44,7 @@ class LangRustPlugin implements LanguagePlugin<Tree, Node> {
     hasJsDoc: true,
   }
   readonly fileDropPatterns: string[] = [...RUST_FILE_DROP_PATTERNS]
-  // `mod a;` is `a.rs` beside the declaring module, or `a/mod.rs`.
+  // A module path `p` is the file `p.rs` or `p/mod.rs`.
   readonly moduleLayout: FileModuleLayout = { extensions: ["rs"], directoryModule: "mod" }
 
   async init(_ctx: PluginContext): Promise<void> {

@@ -17,8 +17,8 @@ export function normalizeAst(symbol: SymbolCandidate<Node>): string {
   return parts.filter((part) => part.length > 0).join(" ")
 }
 
-// A function is described by its body and the list its names are written in, its parameters;
-// their types, its return type, its attributes and its type parameters are on the api axis.
+// A function is described by its body and its parameter list, types and all; its return type, its
+// attributes and its type parameters are on the api axis.
 function describedNodes(fullNode: Node, bodyNode: Node | null): Node[] {
   if (bodyNode === null || bodyNode.parent?.id !== fullNode.id) return [fullNode]
   const parameters = fullNode.childForFieldName("parameters")

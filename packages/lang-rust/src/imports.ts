@@ -2,7 +2,7 @@ import { line, walkDescendants, writtenChildren } from "@aburi/tree-sitter-suppo
 import type { Reexport, WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { ITEM_TYPES, visibilityModifierOf, WILDCARD } from "./ast"
-import { pathSegments, ROOT_SEGMENTS } from "./types"
+import { CRATES_ROOT, pathSegments, placedPath, ROOT_SEGMENTS } from "./types"
 
 /** One name a `use` binds, or the module a glob reads every name of. */
 export interface UseBinding {
@@ -13,6 +13,8 @@ export interface UseBinding {
   readonly glob: boolean
   /** `pub use`, at the top of the file: the module gives the name to those that use it. */
   readonly exported: boolean
+  /** Whether the path names a module, as `use a::{self}` does, rather than maybe an item of one. */
+  readonly module: boolean
   readonly line: number
   /** The inline modules the `use` is written in, outermost first. */
   readonly modules: readonly string[]
@@ -58,7 +60,7 @@ function useEdges(binding: UseBinding): WrittenImportEdge[] {
     ...(binding.exported ? { reexports: [{ imported: "*", exported: local }] } : {}),
   }
   const item = path.at(-1)
-  if (path.length < 2 || item === undefined) return [whole]
+  if (binding.module || path.length < 2 || item === undefined) return [whole]
   const reexports: Reexport[] = [{ imported: item, exported: local }]
   return [
     {
@@ -125,6 +127,7 @@ interface ReadUse {
   readonly path: readonly string[]
   readonly local: string | null
   readonly glob: boolean
+  readonly module: boolean
 }
 
 function readUseTree(node: Node, prefix: readonly string[]): ReadUse[] {
@@ -133,7 +136,12 @@ function readUseTree(node: Node, prefix: readonly string[]): ReadUse[] {
       const path = pathSegments(node.childForFieldName("path"))
       const alias = node.childForFieldName("alias")?.text
       if (path === null || alias === undefined) return []
-      return [{ path: [...prefix, ...path], local: alias === WILDCARD ? null : alias, glob: false }]
+      const local = alias === WILDCARD ? null : alias
+      // `use a::b::{self as m}` binds the module `b` itself.
+      if (path.length === 1 && path[0] === "self" && prefix.length > 0) {
+        return [{ path: prefix, local, glob: false, module: true }]
+      }
+      return [{ path: [...prefix, ...path], local, glob: false, module: false }]
     }
     case "use_list":
       return writtenChildren(node).flatMap((child) => readUseTree(child, prefix))
@@ -147,18 +155,19 @@ function readUseTree(node: Node, prefix: readonly string[]): ReadUse[] {
     case "use_wildcard": {
       const [path] = writtenChildren(node)
       const segments = path === undefined ? [] : pathSegments(path)
-      return segments === null ? [] : [{ path: [...prefix, ...segments], local: null, glob: true }]
+      return segments === null
+        ? []
+        : [{ path: [...prefix, ...segments], local: null, glob: true, module: true }]
     }
     case "self": {
-      // `use a::b::{self}` binds the module `b` itself.
       const local = prefix.at(-1)
-      return local === undefined ? [] : [{ path: prefix, local, glob: false }]
+      return local === undefined ? [] : [{ path: prefix, local, glob: false, module: true }]
     }
     default: {
       const path = pathSegments(node)
       const local = path?.at(-1)
       if (path === null || local === undefined) return []
-      return [{ path: [...prefix, ...path], local, glob: false }]
+      return [{ path: [...prefix, ...path], local, glob: false, module: false }]
     }
   }
 }
@@ -181,18 +190,8 @@ export function inlineModulesAround(node: Node): string[] {
  */
 export function fromFile(path: readonly string[], modules: readonly string[]): string[] | null {
   if (modules.length === 0) return [...path]
-  const [head] = path
-  if (head === "self") return null
-  if (head !== "super") return [...path]
-  let depth = modules.length
-  let at = 0
-  while (path[at] === "super" && depth > 0) {
-    at++
-    depth--
-  }
-  if (depth > 0) return null
-  const rest = path.slice(at)
-  return rest[0] === "super" ? rest : null
+  const placed = placedPath(path, modules)
+  return placed.inFile ? null : [...placed.segments]
 }
 
 /**
@@ -242,12 +241,14 @@ const NOT_EXPRESSIONS: ReadonlySet<string> = new Set([
 ])
 
 // Rust 2018 reads a first segment nothing in the file binds as a crate's name, so
-// `serde_json::to_string()` needs no `use`. A lower-case first segment is a module's by the naming
-// every crate follows; a primitive type's name is none.
+// `serde_json::to_string()` needs no `use`, and `::serde_json::to_string()` a crate's whatever the
+// file binds. A lower-case first segment is a module's by the naming every crate follows; a
+// primitive type's name is none.
 function cratePath(node: Node, bound: ReadonlySet<string>): string[] | null {
   const written = pathSegments(node)
   const [head] = written ?? []
   if (written === null || head === undefined) return null
+  if (head.startsWith(CRATES_ROOT)) return written
   if (ROOT_SEGMENTS.has(head) || PRIMITIVE_TYPES.has(head) || bound.has(head)) return null
   return /^[\p{Ll}_]/u.test(head) ? written : null
 }

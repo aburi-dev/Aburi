@@ -518,6 +518,42 @@ describe("scan — a call through the name of a class a namespace merged into", 
   })
 })
 
+describe("scan — a call through a value of an enum a namespace merged into", () => {
+  it("leaves the namespace's function to calls through the enum's name", async () => {
+    await workspace.writeSource(
+      "src/color.ts",
+      [
+        'export enum Color { Red = "red" }',
+        "export namespace Color {",
+        "  export function toString(c: Color): string { return String(c) }",
+        "}",
+        "export function paint(c: Color): string { return c.toString() }",
+        "function pick(): Color { return Color.Red }",
+        "export function shade(): string {",
+        "  const c = pick()",
+        "  return c.toString()",
+        "}",
+        "export function named(): string { return Color.toString(Color.Red) }",
+        "",
+      ].join("\n"),
+    )
+
+    const { ir } = await scanTypeScript(workspace.root)
+    const calls = (name: string) =>
+      symbolById({ ir }, `ts:src/color.ts#${name}`).calls.map((call) => [
+        call.target,
+        call.resolved,
+      ])
+
+    expect(calls("paint")).toEqual([["c.toString", null]])
+    expect(calls("shade")).toEqual([
+      ["pick", "ts:src/color.ts#pick"],
+      ["c.toString", null],
+    ])
+    expect(calls("named")).toEqual([["Color.toString", "ts:src/color.ts#Color.toString"]])
+  })
+})
+
 describe("scan — a call through the name of a class that lacks the member", () => {
   const MODULES = {
     "src/audit-log.ts":

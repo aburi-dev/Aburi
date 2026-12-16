@@ -6,7 +6,7 @@ import { pathSegments } from "./types"
 /** One arm of a `match` as its rules read it. */
 export interface ArmReading {
   readonly arm: Node
-  /** The pattern, its guard aside. */
+  /** The pattern, its guard aside; null for `_`. */
   readonly pattern: Node | null
   readonly guard: Node | null
   /**
@@ -79,7 +79,9 @@ function single(variant: string[] | null): string[][] | null {
 
 /**
  * Whether the arms may run in any order: each names its own variant, with no guard and no arm that
- * catches all, so no arm's position decides which arm runs.
+ * catches all, so no arm's position decides which arm runs. A variant is told by its own name, as
+ * the one type a match reads lets `Self::Circle`, `Shape::Circle` and a `Circle` a glob `use`
+ * brings in name only one variant.
  */
 export function isUnordered(arms: readonly ArmReading[]): boolean {
   if (arms.length < 2) return false
@@ -96,7 +98,7 @@ export function isUnordered(arms: readonly ArmReading[]): boolean {
 }
 
 function variantKey(variant: readonly string[]): string {
-  return variant.join("::")
+  return variant.at(-1) ?? ""
 }
 
 /** The arms in variant order, each by the first of its variants, for a match whose arms may run in any order. */
@@ -113,9 +115,9 @@ const PRELUDE_VARIANTS: ReadonlyMap<string, readonly string[]> = new Map([
 ])
 
 /**
- * Whether the arms, guards and catch-alls aside, name every variant of one sum type: an enum
- * `variantsOf` knows by name (the arms writing `Enum::Variant` or `Self::Variant`), or the
- * prelude's `Option` or `Result` (the arms writing `Some` and `None`, `Ok` and `Err`).
+ * Whether the arms, none guarded and none catching all, together name every variant of one sum
+ * type: an enum `variantsOf` knows by name (the arms writing `Enum::Variant` or `Self::Variant`),
+ * or the prelude's `Option` or `Result` (the arms writing `Some` and `None`, `Ok` and `Err`).
  */
 export function coversEveryVariant(
   arms: readonly ArmReading[],

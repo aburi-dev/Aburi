@@ -88,16 +88,28 @@ describe("a function whose body is a match", () => {
       "fn f(s: Shape) -> f64 { match s { Shape::Circle(r) if r > 0.0 => r, Shape::Circle(r) => -r, Shape::Square(a) => a, Shape::Unit => 0.0 } }",
       "fp:match",
     ],
-    [
-      "an enum the module does not declare",
-      "fn f(s: other::Shape) -> u8 { match s { other::Shape::A => 1, other::Shape::B => 2 } }",
-      "fp:match",
-    ],
     ["values rather than variants", "fn f(n: u8) -> u8 { match n { 0 => 1, _ => 2 } }", "fp:match"],
   ])("naming %s is %s", async (_, body, extKind) => {
     const symbols = await symbolsOf(rust(SHAPE, body))
     const callable = symbols.find((symbol) => symbol.name === "f" || symbol.name === "Shape.f")
     expect(callable?.extKind).toBe(extKind)
+  })
+
+  it.each([
+    ["an enum a `use` brings in", "fp:match", "use other::Shape;"],
+    [
+      "either of two enums of the name",
+      "fp:match",
+      "#[cfg(unix)] enum Shape { A, B }\n#[cfg(not(unix))] enum Shape { A, B, C }",
+    ],
+    [
+      "an enum beside a function of its name",
+      "fp:match:exhaustive",
+      "enum Shape { A, B }\nfn Shape() {}",
+    ],
+  ])("naming every variant of %s is %s", async (_, extKind, declarations) => {
+    const body = "fn f(s: Shape) -> u8 { match s { Shape::A => 1, Shape::B => 2 } }"
+    expect((await symbolNamed(rust(declarations, body), "f")).extKind).toBe(extKind)
   })
 
   it("is none for a body that holds more than the match", async () => {

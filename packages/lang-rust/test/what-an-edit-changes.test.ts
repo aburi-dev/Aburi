@@ -39,6 +39,89 @@ describe("an edit a formatter makes", () => {
     expect(await changesOf(before, after)).toEqual([])
   })
 
+  it.each([
+    [
+      "a guard's call laid out vertically",
+      ["if check(amount, 1) {", "  return Err(Error::Amount);", "}", "Ok(Receipt::EMPTY)"],
+      [
+        "if check(",
+        "  amount,",
+        "  1,",
+        ") {",
+        "  return Err(Error::Amount);",
+        "}",
+        "Ok(Receipt::EMPTY)",
+      ],
+    ],
+    [
+      "a scrutinee laid out vertically",
+      [
+        "match pick(amount, currency) {",
+        "  0 => Err(Error::Amount),",
+        "  _ => Ok(Receipt::EMPTY),",
+        "}",
+      ],
+      [
+        "match pick(",
+        "  amount,",
+        "  currency,",
+        ") {",
+        "  0 => Err(Error::Amount),",
+        "  _ => Ok(Receipt::EMPTY),",
+        "}",
+      ],
+    ],
+    [
+      "the commas after an arm's block and the last arm",
+      ["match amount {", "  0 => { Err(Error::Amount) }", "  _ => Ok(Receipt::EMPTY)", "}"],
+      ["match amount {", "  0 => { Err(Error::Amount) },", "  _ => Ok(Receipt::EMPTY),", "}"],
+    ],
+  ])("changes nothing for %s", async (_label, before, after) => {
+    expect(await changesOf(charge(...before), charge(...after))).toEqual([])
+  })
+
+  it.each([
+    [
+      "an attribute's list laid out vertically",
+      rust("#[allow(dead_code, unused)]", "pub fn charge() -> u32 {", "  gateway::charge()", "}"),
+      rust(
+        "#[allow(",
+        "  dead_code,",
+        "  unused,",
+        ")]",
+        "pub fn charge() -> u32 {",
+        "  gateway::charge()",
+        "}",
+      ),
+    ],
+    [
+      "a derive's list laid out vertically",
+      rust("#[derive(Debug, Clone)]", "pub struct Receipt { pub id: u32 }"),
+      rust("#[derive(", "  Debug,", "  Clone,", ")]", "pub struct Receipt { pub id: u32 }"),
+    ],
+    [
+      "a where clause's last comma",
+      rust(
+        "pub fn first<T>(items: Vec<T>) -> T",
+        "where",
+        "  T: Clone",
+        "{",
+        "  items[0].clone()",
+        "}",
+      ),
+      rust(
+        "pub fn first<T>(items: Vec<T>) -> T",
+        "where",
+        "  T: Clone,",
+        "{",
+        "  items[0].clone()",
+        "}",
+      ),
+    ],
+  ])("changes nothing for %s", async (_label, before, after) => {
+    expect(await changesOf(before, after)).toEqual([])
+  })
+
   it("changes nothing when only a doc comment is reworded", async () => {
     const body = ["gateway::charge(amount, currency)"]
 
@@ -82,6 +165,12 @@ describe("an edit to what a function does", () => {
       "syntax",
     ],
     ["the value it panics with", ['panic!("declined")'], ['panic!("refused")'], "logic syntax"],
+    [
+      "a tuple of one element its guard reads, made the element",
+      ["if check((amount,)) {", "  return Err(Error::Amount);", "}", "Ok(Receipt::EMPTY)"],
+      ["if check((amount)) {", "  return Err(Error::Amount);", "}", "Ok(Receipt::EMPTY)"],
+      "logic syntax",
+    ],
     [
       "the value its body gives back",
       ["Ok(Receipt::new(amount + 1))"],
@@ -177,6 +266,29 @@ describe("an edit to an algebraic data type and the matches on it", () => {
     expect(
       await changesOf(shapes(variants, CIRCLE, SQUARE), shapes(variants, SQUARE, CIRCLE)),
     ).toEqual(["changed area: syntax"])
+  })
+
+  it("shows two arms of one variant swapped on the logic axis, the variant spelled two ways", async () => {
+    const kind = (...arms: string[]) =>
+      rust(
+        "pub enum Shape { Circle(f64), Square(f64) }",
+        "impl Shape {",
+        "  pub fn k(&self) -> u8 {",
+        "    match self {",
+        ...arms.map((arm) => `      ${arm},`),
+        "    }",
+        "  }",
+        "}",
+      )
+    const [zero, any, square] = [
+      "Self::Circle(0.0) => 1",
+      "Shape::Circle(_) => 2",
+      "Shape::Square(_) => 3",
+    ]
+
+    expect(await changesOf(kind(zero, any, square), kind(any, zero, square))).toEqual([
+      "changed Shape.k: logic syntax",
+    ])
   })
 
   it("shows two arms swapped on the logic axis where a catch-all decides which runs", async () => {

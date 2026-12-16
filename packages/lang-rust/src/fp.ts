@@ -42,7 +42,10 @@ export function callableExtKind(definition: Node, scopes: Scopes): ExtKind {
   const match = soleMatchOf(definition.childForFieldName("body"))
   if (match === null) return null
   const variantsByEnum = (name: string): readonly string[] | null => {
-    const [declared, ...more] = scopes.moduleOf(definition).items.get(name) ?? []
+    const types = (scopes.moduleOf(definition).items.get(name) ?? []).filter(
+      (item) => !VALUE_ITEMS.has(item.type),
+    )
+    const [declared, ...more] = types
     if (declared?.type !== "enum_item" || more.length > 0) return null
     return variantsOf(declared).map((variant) => variant.name)
   }
@@ -50,6 +53,9 @@ export function callableExtKind(definition: Node, scopes: Scopes): ExtKind {
     ? FP_EXT_KINDS.exhaustive
     : FP_EXT_KINDS.match
 }
+
+// A function, a const or a static is a value, which Rust lets share its name with a type.
+const VALUE_ITEMS: ReadonlySet<string> = new Set(["function_item", "const_item", "static_item"])
 
 // The body is the match when it holds nothing else: `fn area(&self) -> f64 { match self { … } }`.
 function soleMatchOf(body: Node | null): Node | null {

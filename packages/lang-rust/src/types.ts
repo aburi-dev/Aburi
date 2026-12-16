@@ -132,9 +132,44 @@ function scopedTypeName(node: Node): string | null {
 
 export const ROOT_SEGMENTS: ReadonlySet<string> = new Set(["crate", "self", "super"])
 
+/** Where a path from `self` or `super` leads: to what the file declares, or out of the file. */
+export interface PlacedPath {
+  readonly inFile: boolean
+  /**
+   * In the file, the segments of the qualified name the file declares it under: `self::f` in
+   * `mod a` is `a`, `f`, and `super::f` in `mod a { mod b }` too. Out of it, the path as the
+   * file's own module writes it: `super::super::x` in `mod a` is `super`, `x`.
+   */
+  readonly segments: readonly string[]
+}
+
+/** Where a path written inside the inline modules `modules`, outermost first, leads. */
+export function placedPath(path: readonly string[], modules: readonly string[]): PlacedPath {
+  const [head, ...rest] = path
+  if (head === "self") return { inFile: true, segments: [...modules, ...rest] }
+  if (head !== "super") return { inFile: false, segments: [...path] }
+  let depth = modules.length
+  let at = 0
+  while (path[at] === "super" && depth > 0) {
+    at++
+    depth--
+  }
+  if (path[at] === "super") return { inFile: false, segments: path.slice(at) }
+  return { inFile: true, segments: [...modules.slice(0, depth), ...path.slice(at)] }
+}
+
+/** How a path written from the crates' root, `::serde::de`, spells its first segment: `::serde`. */
+export const CRATES_ROOT = "::"
+
+/** The crate a first segment `::serde` names, `serde`; any other segment as it is. */
+export function withoutCratesRoot(segment: string): string {
+  return segment.startsWith(CRATES_ROOT) ? segment.slice(CRATES_ROOT.length) : segment
+}
+
 /**
- * The segments a path writes, `a::b::C` as `a`, `b` and `C`; null where a segment is no name, as
- * the type arguments `Vec::<u8>::new` writes between them are none.
+ * The segments a path writes, `a::b::C` as `a`, `b` and `C`, and `::a::b` as `::a` and `b`; null
+ * where a segment is no name. Type arguments between segments are read through: `Vec::<u8>::new`
+ * is `Vec` and `new`.
  */
 export function pathSegments(node: Node | null): string[] | null {
   if (node === null) return null
@@ -152,7 +187,8 @@ export function pathSegments(node: Node | null): string[] | null {
       const path = node.childForFieldName("path")
       const name = node.childForFieldName("name")
       if (name === null) return null
-      if (path === null) return [name.text]
+      // Only a path written from the crates' root leaves out what comes before its `::`.
+      if (path === null) return [`${CRATES_ROOT}${name.text}`]
       const head = path.type === "generic_type" ? path.childForFieldName("type") : path
       const before = pathSegments(head)
       return before === null ? null : [...before, name.text]
@@ -175,19 +211,76 @@ export function typeParameterNames(list: Node | null): string[] {
   })
 }
 
-/** The type an `impl` is for, type arguments and references aside: `impl<T> Shape<T>` is for `Shape`. */
+/**
+ * The type an `impl` is for, type arguments and references aside: `impl<T> Shape<T>` is for
+ * `Shape`, and `impl super::Shape` for `Shape`. Null for a type parameter of the `impl`'s own, as
+ * `impl<T: Debug> Describe for T` is for every type.
+ */
 export function implTypeName(impl: Node): string | null {
   const type = impl.childForFieldName("type")
-  return typeNameOf(type, { typeParameters: new Set(), self: null }, NO_HOLDERS)
+  const rooted = rootedPathOf(type)
+  if (rooted !== null) return rooted.at(-1) ?? null
+  const typeParameters = new Set(typeParameterNames(impl.childForFieldName("type_parameters")))
+  return typeNameOf(type, { typeParameters, self: null }, NO_HOLDERS)
+}
+
+/**
+ * The qualified name of the type an `impl` written in the inline modules `modules` is for, from
+ * the file's own module: `impl Shape` in `mod a` is `a.Shape`, and a path from `crate`, `self` or
+ * `super` is read as `nameFromFile` reads it.
+ */
+export function implOwnerName(impl: Node, modules: readonly string[]): string | null {
+  const rooted = rootedPathOf(impl.childForFieldName("type"))
+  if (rooted !== null) return nameFromFile(rooted, modules)
+  const type = implTypeName(impl)
+  return type === null ? null : [...modules, type].join(".")
+}
+
+/**
+ * The trait an `impl … for` implements, type arguments aside, as the `impl` names it, or for a
+ * path from `crate`, `self` or `super`, as `nameFromFile` reads it; null for an inherent `impl`.
+ */
+export function implTraitName(impl: Node, modules: readonly string[]): string | null {
+  const trait = impl.childForFieldName("trait")
+  if (trait === null) return null
+  const rooted = rootedPathOf(trait)
+  return rooted === null
+    ? typeNameOf(trait, NO_TYPE_CONTEXT, NO_HOLDERS)
+    : nameFromFile(rooted, modules)
+}
+
+/** As `implOwnerName`, for the trait an `impl … for` implements. */
+export function implTraitOwnerName(impl: Node, modules: readonly string[]): string | null {
+  const trait = impl.childForFieldName("trait")
+  if (trait === null) return null
+  if (rootedPathOf(trait) !== null) return implTraitName(impl, modules)
+  const name = typeNameOf(trait, NO_TYPE_CONTEXT, NO_HOLDERS)
+  return name === null ? null : [...modules, name].join(".")
+}
+
+/**
+ * The name a path from `crate`, `self` or `super`, written in the inline modules `modules`, reads
+ * as from the file's own module: placed in the file where it stays there (`super::Shape` in
+ * `mod a` is `Shape`), and otherwise what it writes past its root (`crate::models::User` is
+ * `models.User`).
+ */
+function nameFromFile(path: readonly string[], modules: readonly string[]): string | null {
+  const placed = placedPath(path, modules)
+  if (placed.inFile) return placed.segments.join(".")
+  const past = placed.segments.findIndex((segment) => !ROOT_SEGMENTS.has(segment))
+  return past < 0 ? null : placed.segments.slice(past).join(".")
+}
+
+// The path a type writes from `crate`, `self` or `super`, type arguments aside; null for any other.
+function rootedPathOf(written: Node | null): string[] | null {
+  const type = written?.type === "generic_type" ? written.childForFieldName("type") : written
+  if (type?.type !== "scoped_type_identifier") return null
+  const segments = pathSegments(type)
+  const [head] = segments ?? []
+  return head !== undefined && ROOT_SEGMENTS.has(head) ? segments : null
 }
 
 const NO_HOLDERS: ReadonlySet<string> = new Set()
-
-/** The trait an `impl … for` implements, type arguments aside; null for an inherent `impl`. */
-export function implTraitName(impl: Node): string | null {
-  const trait = impl.childForFieldName("trait")
-  return trait === null ? null : typeNameOf(trait, NO_TYPE_CONTEXT, NO_HOLDERS)
-}
 
 /** The supertraits a trait's bounds name: `trait A: B + C<T>` names `B` and `C`. */
 export function boundTraitNames(bounds: Node | null, context: TypeReading): string[] {

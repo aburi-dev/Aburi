@@ -12,10 +12,19 @@ export interface CargoManifest {
   readonly packageName: string | null
   /** Where the library's root file is, from the manifest's directory: `lib.path`, or `src/lib.rs`. */
   readonly libPath: string
-  /** `workspace.members` and `workspace.exclude`; null where the manifest declares no workspace. */
+  /**
+   * `package.edition`: the edition the package writes, `inherited` where it takes the workspace's
+   * (`edition.workspace = true`), null where it writes none, which Cargo reads as 2015.
+   */
+  readonly edition: string | typeof INHERITED | null
+  /**
+   * `workspace.members`, `workspace.exclude` and the edition `workspace.package` gives the members
+   * that inherit it; null where the manifest declares no workspace.
+   */
   readonly workspace: {
     readonly members: readonly string[]
     readonly exclude: readonly string[]
+    readonly edition: string | null
   } | null
   /** The packages the crate depends on, by the names they are published under, development's included. */
   readonly dependencies: readonly string[]
@@ -24,6 +33,8 @@ export interface CargoManifest {
 type Table = Readonly<Record<string, unknown>>
 
 const DEFAULT_LIB_PATH = "src/lib.rs"
+
+export const INHERITED = "inherited"
 
 /** A `Cargo.toml` Cargo would refuse: TOML that does not parse, or a key of another shape. */
 export class MalformedCargoManifest extends Error {}
@@ -41,34 +52,86 @@ export function parseCargoManifest(text: string, file: string = CARGO_MANIFEST):
       { cause },
     )
   }
-  const pkg = tableIn(config, "package")
-  const lib = tableIn(config, "lib")
-  const workspace = tableIn(config, "workspace")
+  const at = new ManifestKeys(file)
+  const pkg = at.table(config, "package")
+  const lib = at.table(config, "lib")
+  const workspace = at.table(config, "workspace")
+  const shared = workspace === null ? null : at.table(workspace, "package", "workspace.package")
   return {
-    packageName: typeof pkg?.name === "string" ? pkg.name : null,
-    libPath: typeof lib?.path === "string" ? lib.path : DEFAULT_LIB_PATH,
+    packageName: pkg === null ? null : at.string(pkg, "name", "package.name"),
+    libPath: (lib === null ? null : at.string(lib, "path", "lib.path")) ?? DEFAULT_LIB_PATH,
+    edition: pkg === null ? null : at.edition(pkg),
     workspace:
       workspace === null
         ? null
         : {
-            members: stringList(workspace.members, "workspace.members", file),
-            exclude: stringList(workspace.exclude, "workspace.exclude", file),
+            members: at.strings(workspace, "members", "workspace.members"),
+            exclude: at.strings(workspace, "exclude", "workspace.exclude"),
+            edition:
+              shared === null ? null : at.string(shared, "edition", "workspace.package.edition"),
           },
-    dependencies: dependencyNames(config),
+    dependencies: dependencyNames(config, at),
   }
 }
 
 // A dependency is keyed by the name the crate reads it by; `package` names what it is published as.
-function dependencyNames(config: Table): string[] {
-  const tables = [config.dependencies, config["dev-dependencies"]]
+function dependencyNames(config: Table, at: ManifestKeys): string[] {
+  const tables = ["dependencies", "dev-dependencies"].map((key) => at.table(config, key))
   const names = tables.flatMap((table) =>
-    isTable(table)
-      ? Object.entries(table).map(([key, value]) =>
+    table === null
+      ? []
+      : Object.entries(table).map(([key, value]) =>
           isTable(value) && typeof value.package === "string" ? value.package : key,
-        )
-      : [],
+        ),
   )
   return [...new Set(names)]
+}
+
+/** Reads a manifest's keys, refusing one of another shape than Cargo reads, as Cargo does. */
+class ManifestKeys {
+  readonly #file: string
+
+  constructor(file: string) {
+    this.#file = file
+  }
+
+  /** The table `key` holds; null where the key is absent. */
+  table(table: Table, key: string, at: string = key): Table | null {
+    const value = table[key]
+    if (value === undefined) return null
+    if (!isTable(value)) throw this.#malformed(at, "is not a table")
+    return value
+  }
+
+  /** The string `key` holds; null where the key is absent. */
+  string(table: Table, key: string, at: string): string | null {
+    const value = table[key]
+    if (value === undefined) return null
+    if (typeof value !== "string") throw this.#malformed(at, "is not a string")
+    return value
+  }
+
+  /** The strings `key` lists; none where the key is absent. */
+  strings(table: Table, key: string, at: string): string[] {
+    const value = table[key]
+    if (value === undefined) return []
+    if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
+      throw this.#malformed(at, "is not a list of strings")
+    }
+    return value as string[]
+  }
+
+  edition(pkg: Table): string | typeof INHERITED | null {
+    const value = pkg.edition
+    if (isTable(value) && value.workspace === true) return INHERITED
+    if (isTable(value))
+      throw this.#malformed("package.edition", "is not a string or `{ workspace = true }`")
+    return this.string(pkg, "edition", "package.edition")
+  }
+
+  #malformed(at: string, fault: string): MalformedCargoManifest {
+    return new MalformedCargoManifest(`${this.#file}: \`${at}\` ${fault}`)
+  }
 }
 
 /** The name a crate's code reads a package by: its name with each `-` written `_`. */
@@ -113,19 +176,6 @@ export async function readFoundCargoManifests(
     log.warn(`${manifest.message}, so the search for Cargo packages passes over it.`)
     return null
   })
-}
-
-function tableIn(table: Table, key: string): Table | null {
-  const value = table[key]
-  return isTable(value) ? value : null
-}
-
-function stringList(value: unknown, at: string, file: string): string[] {
-  if (value === undefined) return []
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
-    throw new MalformedCargoManifest(`${file}: \`${at}\` is not a list of strings`)
-  }
-  return value as string[]
 }
 
 function isTable(value: unknown): value is Table {

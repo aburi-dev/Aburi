@@ -66,6 +66,52 @@ describe("what is a Symbol", () => {
     ])
   })
 
+  it("names the methods of an impl whose type a path from crate, self or super writes under that type", async () => {
+    const source = rust(
+      "pub struct Foo;",
+      "pub trait Named {}",
+      "mod m {",
+      "  pub struct Bar;",
+      "  impl super::Foo { pub fn from_m(&self) {} }",
+      "  impl self::Bar { pub fn from_self(&self) {} }",
+      "  impl super::Named for super::Foo {}",
+      "}",
+      "impl crate::Foo { fn from_crate(&self) {} }",
+      "impl crate::models::User { fn from_models(&self) {} }",
+    )
+
+    expect((await symbolsOf(source)).map((symbol) => symbol.name)).toEqual([
+      "Foo",
+      "Foo.from_crate",
+      "Foo.from_m",
+      "Named",
+      "m",
+      "m.Bar",
+      "m.Bar.from_self",
+      "models.User.from_models",
+    ])
+    expect((await symbolNamed(source, "Foo")).interfaces).toEqual(["Named"])
+  })
+
+  it("names a blanket impl's methods the trait's, apart for each trait", async () => {
+    const source = rust(
+      "pub trait Describe { fn describe(&self) -> String; }",
+      'impl<T: Debug> Describe for T { fn describe(&self) -> String { format!("{:?}", self) } }',
+      "impl<T: Clone> X for T { fn go(&self) {} }",
+      "impl<T: Copy> Y for &T { fn go(&self) {} }",
+    )
+
+    expect((await symbolsOf(source)).map((symbol) => symbol.name)).toEqual([
+      "Describe",
+      "Describe.describe",
+      "X.go",
+      "Y.go",
+    ])
+    expect((await symbolNamed(source, "Describe.describe")).derivedBy).toContain(
+      "rust:declaration-merged",
+    )
+  })
+
   it("names nothing for a module another file holds, an item inside a function, or a macro", async () => {
     const source = rust(
       "mod models;",

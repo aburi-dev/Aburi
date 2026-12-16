@@ -7,7 +7,7 @@ import {
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { parentThroughParentheses } from "./ast"
-import { fromFile, inlineModulesAround, PATH_SEPARATOR, rootedPath } from "./imports"
+import { inlineModulesAround, PATH_SEPARATOR } from "./imports"
 import {
   type Binding,
   lookupName,
@@ -21,9 +21,11 @@ import {
   namedTypeOf,
   PRELUDE_VALUES,
   pathSegments,
+  placedPath,
   selfTypeOf,
   type TypeReading,
   typeContextOf,
+  withoutCratesRoot,
 } from "./types"
 
 /** How a callee reads as a target: its segments, and what its receiver starts from. */
@@ -66,7 +68,15 @@ const PRELUDE_VARIANTS: ReadonlySet<string> = new Set(["Some", "Ok", "Err"])
 export function readCallee(call: Node): CalleeReading | null {
   if (call.type === "macro_invocation") return readMacro(call)
   const callee = call.childForFieldName("function")
-  return callee === null ? null : readExpression(callee)
+  return callee === null ? null : readCalled(callee)
+}
+
+// `(self.f)()` calls the value the field holds, which is no method of the type.
+function readCalled(callee: Node): CalleeReading {
+  const callsField =
+    callee.type === "parenthesized_expression" &&
+    throughParentheses(callee).type === "field_expression"
+  return callsField ? computed() : readExpression(callee)
 }
 
 function readMacro(call: Node): CalleeReading | null {
@@ -116,7 +126,7 @@ function readExpression(written: Node): CalleeReading {
     }
     case "call_expression": {
       const callee = node.childForFieldName("function")
-      const inner = callee === null ? computed() : readExpression(callee)
+      const inner = callee === null ? computed() : readCalled(callee)
       return { ...inner, dynamic: true, receiverCall: null }
     }
     case "try_expression":
@@ -157,13 +167,8 @@ function readPath(node: Node): CalleeReading {
       ? named(null, segments)
       : { ...named(null, [self, ...rest]), startType: self }
   }
-  if (head === "crate" || head === "super") {
-    const rooted = rootedPath(node)
-    return rooted === null ? named(null, rest) : named(null, rooted)
-  }
-  if (head === "self") {
-    const modules = inlineModulesAround(node)
-    return named(null, fromFile(segments, modules) ?? [...modules, ...rest])
+  if (head === "super" || head === "self") {
+    return named(null, placedPath(segments, inlineModulesAround(node)).segments)
   }
   const name = leftmostName(node)
   return named(name, name === null ? segments : [qualifiedHead(name, head), ...rest])
@@ -228,7 +233,7 @@ function startsUpper(name: string): boolean {
   return /^\p{Lu}/u.test(name)
 }
 
-// What `?`, `.await`, `&`, `*` and `unwrap()` leave of a value: the expression they read through.
+// What `?`, `.await` and `&` leave of a value: the expression they read through.
 function transparentValueOf(written: Node): Node {
   let node = throughParentheses(written)
   for (;;) {
@@ -521,7 +526,8 @@ export function callsExit(call: Node, exitCalls: Pick<VocabRegistry, "isExitCall
   if (call.type !== "call_expression") return false
   const callee = readCallee(call)
   if (callee === null) return false
-  const written = callee.segments.join(PATH_SEPARATOR)
+  const [head, ...rest] = callee.segments
+  const written = [withoutCratesRoot(head ?? ""), ...rest].join(PATH_SEPARATOR)
   if (written === "std::process::exit" || written === "std::process::abort") return true
   const imported = importedCalleeOf(call)
   if (imported === null) return false
@@ -535,6 +541,6 @@ export function panickingMacro(call: Node): string | null {
   const segments = pathSegments(call.childForFieldName("macro"))
   const name = segments?.at(-1)
   if (name === undefined || !PANICKING_MACROS.has(name)) return null
-  const [head] = segments ?? []
-  return segments?.length === 1 || head === "std" || head === "core" ? name : null
+  const crate = withoutCratesRoot(segments?.[0] ?? "")
+  return segments?.length === 1 || crate === "std" || crate === "core" ? name : null
 }

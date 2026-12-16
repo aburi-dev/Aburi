@@ -115,6 +115,16 @@ describe("the rules a body states", () => {
         ["case", "_"],
       ],
     ],
+    [
+      "a match whose catch-alls are guarded, each guard kept",
+      ["match x {", "  _ if x < 0 => go1(),", "  _ if x == 0 => go2(),", "  _ => go3(),", "}"],
+      [
+        ["match", "x"],
+        ["case", "_ if x < 0"],
+        ["case", "_ if x == 0"],
+        ["case", "_"],
+      ],
+    ],
     ["a returned expression", ["return x + 1;"], [["return", "x + 1"]]],
   ])("%s", async (_label, body, expected) => {
     expect(await rulesIn(...body)).toEqual(expected)
@@ -225,18 +235,48 @@ describe("a match whose arms may run in any order", () => {
   })
 
   it("orders an or-pattern's arm by the first variant it names", async () => {
-    const rules = await rulesIn(
-      "match o {",
-      "  None | Some(0) => go1(),",
-      "  Some(_) => go2(),",
+    const source = rust(
+      "enum Shape { Circle(f64), Square(f64), Unit }",
+      "fn f(s: Shape) {",
+      "  match s {",
+      "    Shape::Unit => go1(),",
+      "    Shape::Square(_) | Shape::Circle(_) => go2(),",
+      "  }",
+      "}",
+    )
+    const rules = await rulesOf(source, "f")
+
+    expect(rows(rules)).toEqual([
+      ["match", "s"],
+      ["case", "Shape::Square(_) | Shape::Circle(_)"],
+      ["case", "Shape::Unit"],
+    ])
+    expect(new Set(rules.map((rule) => rule.line))).toEqual(new Set([3]))
+  })
+
+  it("states the scrutinee's rules at the match's line too, wherever its lines break", async () => {
+    const arms = ["  E::A => { if c { go1() } else { go2() } }", "  E::B => 0,", "}"]
+    const oneLine = rust(
+      "enum E { A, B }",
+      "fn f(c: bool) -> i32 {",
+      "match pick(if c { 1 } else { 2 }) {",
+      ...arms,
+      "}",
+    )
+    const wrapped = rust(
+      "enum E { A, B }",
+      "fn f(c: bool) -> i32 {",
+      "match pick(",
+      "  if c { 1 } else { 2 },",
+      ") {",
+      ...arms,
       "}",
     )
 
-    expect(rules).toEqual([
-      ["match", "o"],
-      ["case", "None | Some(0)"],
-      ["case", "Some(_)"],
-    ])
+    const [one, other] = [await rulesOf(oneLine, "f"), await rulesOf(wrapped, "f")]
+
+    expect(rows(other)).toEqual(rows(one))
+    expect(new Set([...one, ...other].map((rule) => rule.line))).toEqual(new Set([3]))
   })
 
   it.each([

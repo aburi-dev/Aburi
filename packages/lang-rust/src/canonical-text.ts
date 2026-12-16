@@ -6,8 +6,8 @@ import { canonicalNumber, canonicalString, isStringLiteral, NUMBER_TYPES } from 
  * The code a node holds, or the part of it between `from` and `to`, as one line in one spelling:
  * comments and layout left out, one space between two tokens but where rustfmt writes none, a
  * string as its value whichever escapes and quotes it was written with, a number in lower case
- * without separators, and the parentheses that group nothing left out. `budget` stops the read
- * once that many UTF-16 units of text are written.
+ * without separators, the parentheses that group nothing and the commas rustfmt adds or drops
+ * left out. `budget` stops the read once that many UTF-16 units of text are written.
  */
 export function canonicalText(
   node: Node,
@@ -100,9 +100,43 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
     writeLeaf(node, writer)
     return
   }
-  for (const child of node.children) {
-    if (child !== null) write(child, span, writer)
+  const children = node.children.filter((child): child is Node => child !== null)
+  for (const [index, child] of children.entries()) {
+    if (child.type === "," && isLayoutComma(node, children, index)) continue
+    write(child, span, writer)
   }
+}
+
+const CLOSING_BRACKETS: ReadonlySet<string> = new Set([")", "]", "}", ">"])
+
+// The lists whose one element a comma makes a tuple of: `(a,)` is a tuple, `(a)` its element.
+const TUPLES: ReadonlySet<string> = new Set(["tuple_expression", "tuple_type", "tuple_pattern"])
+
+const BLOCK_BODIES: ReadonlySet<string> = new Set(["block", "unsafe_block", "async_block"])
+
+/**
+ * Whether the comma at `index` among `parent`'s children is one rustfmt writes or leaves out by
+ * the layout it picks: the last of a list before its closing bracket or ending a `where` clause,
+ * and a match arm's after a block or ending the match. One that makes a tuple of one element is
+ * the code's, as is one a macro's argument holds in its own parentheses.
+ */
+function isLayoutComma(parent: Node, children: readonly Node[], index: number): boolean {
+  const next = children.slice(index + 1).find((child) => !isComment(child))
+  if (parent.type === "match_arm") {
+    if (next !== undefined) return false
+    const body = parent.childForFieldName("value")
+    if (body !== null && BLOCK_BODIES.has(body.type)) return true
+    let after = parent.nextSibling
+    while (after !== null && isComment(after)) after = after.nextSibling
+    return after?.type === "}"
+  }
+  if (next === undefined) return parent.type === "where_clause"
+  if (!CLOSING_BRACKETS.has(next.type)) return false
+  if (TUPLES.has(parent.type)) return writtenChildren(parent).length > 1
+  if (parent.type === "token_tree" && parent.parent?.type === "token_tree") {
+    return children[0]?.type !== "(" || children.filter((child) => child.type === ",").length > 1
+  }
+  return true
 }
 
 function writeLeaf(node: Node, writer: TokenWriter): void {

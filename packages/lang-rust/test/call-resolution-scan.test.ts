@@ -5,7 +5,7 @@ import { rust, scanWithoutWarnings } from "./fixtures/rust"
 
 const workspace = useScratchWorkspace("rust-call-resolution")
 
-const CARGO = '[package]\nname = "app"\nversion = "0.1.0"\n'
+const CARGO = '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n'
 
 const MODELS = rust(
   "pub struct User { pub id: u32 }",
@@ -71,10 +71,35 @@ describe("a call within a file", () => {
   })
 })
 
+describe("a call through a path from self or super", () => {
+  it("resolves at the file's level, and two inline modules in", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/lib.rs": rust(
+        "fn helper() -> u32 { tally() }",
+        "pub fn run() { self::helper(); }",
+        "mod a {",
+        "  pub fn f() -> u32 { tally() }",
+        "  pub mod b {",
+        "    pub fn g() { super::f(); super::super::helper(); }",
+        "  }",
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "rs:src/lib.rs#a.b.g -> rs:src/lib.rs#a.f",
+      "rs:src/lib.rs#a.b.g -> rs:src/lib.rs#helper",
+      "rs:src/lib.rs#run -> rs:src/lib.rs#helper",
+    ])
+  })
+})
+
 describe("a call into another module of the crate", () => {
   it.each([
     ["use crate::models::User;", "User::new(1);", "User.new"],
     ["use crate::models::{self};", "models::count();", "count"],
+    ["use crate::models::{self as m};", "m::count();", "count"],
     ["use crate::models::User as Person;", "Person::new(1);", "User.new"],
     ["use self::models::count;", "count();", "count"],
     ["", "crate::models::count();", "count"],
@@ -100,6 +125,68 @@ describe("a call into another module of the crate", () => {
     expect(edges).toEqual([
       "rs:src/api/users.rs#list -> rs:src/api/mod.rs#route",
       "rs:src/api/users.rs#list -> rs:src/lib.rs#top",
+    ])
+  })
+})
+
+describe("a call through a glob or a re-export", () => {
+  it("resolves what use super::* brings into an inline module, and leaves what a glob brings from another file unresolved", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/lib.rs": rust("mod api;"),
+      "src/api/mod.rs": rust("mod users;", "pub fn route() -> u32 { tally() }"),
+      "src/api/users.rs": rust(
+        "use super::*;",
+        "pub fn list() { route(); }",
+        "#[cfg(test)]",
+        "mod tests {",
+        "  use super::*;",
+        "  fn lists() { list(); }",
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual(["rs:src/api/users.rs#tests.lists -> rs:src/api/users.rs#list"])
+  })
+
+  it("resolves a name the crate's root re-exports by pub use, one by one or by a glob", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/models.rs": MODELS,
+      "src/lib.rs": rust(
+        "mod models;",
+        "mod service;",
+        "pub use models::User;",
+        "pub use models::*;",
+      ),
+      "src/service.rs": rust(
+        "use crate::{count, User};",
+        "pub fn run() { User::new(1); count(); }",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "rs:src/service.rs#run -> rs:src/models.rs#User.new",
+      "rs:src/service.rs#run -> rs:src/models.rs#count",
+    ])
+  })
+})
+
+describe("a call in a Rust 2015 crate", () => {
+  it("reads a use path and a path from the crates' root from the crate's root", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
+      "src/models.rs": MODELS,
+      "src/lib.rs": rust("mod models;", "mod service;"),
+      "src/service.rs": rust(
+        "use models::User;",
+        "pub fn run() { User::new(1); ::models::count(); }",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "rs:src/service.rs#run -> rs:src/models.rs#User.new",
+      "rs:src/service.rs#run -> rs:src/models.rs#count",
     ])
   })
 })
@@ -202,6 +289,18 @@ describe("a call outside the workspace", () => {
         "use serde_json::to_string;",
         'pub fn run() { HashMap::<u8, u8>::new(); to_string(&1); std::fs::read("a"); }',
       ),
+    })
+
+    expect(callEdges(ir)).toEqual([])
+    expect(ir.stats.callResolution?.unresolved.external).toBe(3)
+  })
+
+  it("is external through a dependency a module of the crate shares its name with", async () => {
+    const ir = await scanOf({
+      "Cargo.toml": `${CARGO}[dependencies]\nconfig = "0.14"\n`,
+      "src/lib.rs": rust("mod config;", "mod settings;", "pub fn top() { ::config::load(); }"),
+      "src/config.rs": rust("pub fn load() -> u32 { tally() }"),
+      "src/settings.rs": rust("pub fn read() { config::load(); ::config::load(); }"),
     })
 
     expect(callEdges(ir)).toEqual([])

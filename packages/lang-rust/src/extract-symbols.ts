@@ -19,7 +19,14 @@ import { canonicalText } from "./canonical-text"
 import { adtKindOf, callableExtKind } from "./fp"
 import { scopesOf } from "./scopes"
 import { buildSignature, enumSignature, returnedValueOf } from "./signature"
-import { boundTraitNames, implTraitName, implTypeName, namedTypeOf, typeContextOf } from "./types"
+import {
+  boundTraitNames,
+  implOwnerName,
+  implTraitName,
+  implTraitOwnerName,
+  namedTypeOf,
+  typeContextOf,
+} from "./types"
 
 export const RUST_LANGUAGE_ID: LanguageId = makeLanguageId("rs")
 
@@ -296,12 +303,12 @@ function runsCode(node: Node): boolean {
   )
 }
 
-// An `impl`'s functions are its type's members, `Type.name`, whichever trait they implement.
+// An `impl`'s functions are its type's members, `Type.name`, whichever trait they implement; a
+// blanket `impl` of a trait, for every type, names them the trait's.
 function addImpl(impl: Node, modules: readonly string[], reading: Reading): void {
-  const type = implTypeName(impl)
-  if (type === null) return
-  const owner = [...modules, type].join(".")
-  const trait = implTraitName(impl)
+  const trait = implTraitName(impl, modules)
+  const owner = implOwnerName(impl, modules) ?? implTraitOwnerName(impl, modules)
+  if (owner === null) return
   for (const member of membersOf(impl)) {
     const name = member.childForFieldName("name")?.text
     if (name === undefined) continue
@@ -311,7 +318,7 @@ function addImpl(impl: Node, modules: readonly string[], reading: Reading): void
         trait === null
           ? [RUST_DERIVED_BY.method]
           : [RUST_DERIVED_BY.method, RUST_DERIVED_BY.traitImpl]
-      // A trait's method is as visible as the trait, whatever the `impl` writes.
+      // An `impl` of a trait writes no visibility: its methods are public wherever the trait is reachable.
       const visibility = trait === null ? visibilityOf(member) : "public"
       addCallable(member, qname, "method", visibility, derivedBy, reading)
     } else if (member.type === "const_item") {
@@ -354,10 +361,9 @@ function traitsImplementedIn(root: Node): Map<string, string[]> {
         continue
       }
       if (item.type !== "impl_item") continue
-      const type = implTypeName(item)
-      const trait = implTraitName(item)
-      if (type === null || trait === null) continue
-      const owner = [...modules, type].join(".")
+      const owner = implOwnerName(item, modules)
+      const trait = implTraitName(item, modules)
+      if (owner === null || trait === null) continue
       const known = traits.get(owner)
       if (known === undefined) traits.set(owner, [trait])
       else if (!known.includes(trait)) known.push(trait)
