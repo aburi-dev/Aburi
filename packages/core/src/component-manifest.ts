@@ -21,6 +21,9 @@ const NPM_DEP_TO_FRAMEWORK: ReadonlyArray<readonly [string, string]> = [
   ["@sveltejs/kit", "sveltekit"],
   ["solid-js", "solid"],
   ["@trpc/server", "trpc"],
+  ["nuxt", "nuxt"],
+  ["nitropack", "nitro"],
+  ["nitro", "nitro"],
 ]
 
 /** Every framework id a detected Component can record. */
@@ -31,6 +34,7 @@ export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(
 /** The frameworks a recorded one is built on, which a package may get from a manifest above it. */
 export const IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
   ["nextjs", ["react"]],
+  ["nuxt", ["vue", "nitro"]],
   ["react-router", ["react"]],
   ["remix", ["react"]],
   ["sveltekit", ["svelte"]],
