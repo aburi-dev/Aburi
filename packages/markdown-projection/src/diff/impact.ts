@@ -74,6 +74,20 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:react-router:links",
   "framework:react-router:headers",
   "framework:react-router:should-revalidate",
+  "framework:sveltekit:endpoint",
+  "framework:sveltekit:page-load",
+  "framework:sveltekit:layout-load",
+  "framework:sveltekit:page-server-load",
+  "framework:sveltekit:layout-server-load",
+  "framework:sveltekit:actions",
+  "framework:sveltekit:action",
+  "framework:sveltekit:entries",
+  "framework:sveltekit:handle",
+  "framework:sveltekit:handle-fetch",
+  "framework:sveltekit:handle-error",
+  "framework:sveltekit:init",
+  "framework:sveltekit:reroute",
+  "framework:sveltekit:transport",
 ])
 
 /** Null where the head resolved no call, which would have every entry read `none resolved`. */

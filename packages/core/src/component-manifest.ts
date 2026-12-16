@@ -18,7 +18,7 @@ const NPM_DEP_TO_FRAMEWORK: ReadonlyArray<readonly [string, string]> = [
   ["hono", "hono"],
   ["astro", "astro"],
   ["svelte", "svelte"],
-  ["@sveltejs/kit", "svelte"],
+  ["@sveltejs/kit", "sveltekit"],
   ["solid-js", "solid"],
   ["@trpc/server", "trpc"],
 ]
@@ -33,6 +33,7 @@ export const IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Ma
   ["nextjs", ["react"]],
   ["react-router", ["react"]],
   ["remix", ["react"]],
+  ["sveltekit", ["svelte"]],
 ])
 
 export const NPM_MANIFEST = "package.json"

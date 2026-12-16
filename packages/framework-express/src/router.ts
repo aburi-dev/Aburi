@@ -4,6 +4,7 @@ import {
   calleeName,
   declaratorValue,
   lastQnameSegment,
+  moduleRoot,
   type SyntaxNode,
 } from "@aburi/core"
 import { isFunctionLike } from "./ast-helpers"
@@ -63,13 +64,4 @@ export function moduleBindings(node: SyntaxNode): ModuleBindings {
     }
   }
   return { routers, functions }
-}
-
-function moduleRoot(node: SyntaxNode): SyntaxNode {
-  let cursor = node
-  for (;;) {
-    const parent = "parent" in cursor ? asSyntaxNode(cursor.parent) : null
-    if (parent === null) return cursor
-    cursor = parent
-  }
 }

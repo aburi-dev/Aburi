@@ -49,6 +49,7 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["express", "framework-express"],
   ["fastify", "framework-fastify"],
   ["trpc", "framework-trpc"],
+  ["sveltekit", "framework-sveltekit"],
 ])
 
 /**
