@@ -56,6 +56,7 @@ describe("aburi init — the plugins it writes", () => {
     ["@nestjs/core", "nestjs", "framework-nestjs"],
     ["@trpc/server", "trpc", "framework-trpc"],
     ["fastify", "fastify", "framework-fastify"],
+    ["@sveltejs/kit", "sveltekit", "framework-sveltekit"],
   ])(
     "writes the plugin for %s at the top level and its detector id inside components[]",
     async (dependency, framework, plugin) => {
@@ -69,6 +70,23 @@ describe("aburi init — the plugins it writes", () => {
       expect(report.detectedLanguages).toEqual(["ts"])
       expect(report.detectedFrameworks).toEqual([framework])
       expect(report.unmappedFrameworks).toEqual([])
+    },
+  )
+
+  it.each<[string, Record<string, string>, string[], string[]]>([
+    [
+      "a SvelteKit app, whose svelte the SvelteKit plugin reads",
+      { "@sveltejs/kit": "^2.40.0", svelte: "^5.0.0" },
+      ["sveltekit", "svelte"],
+      [],
+    ],
+    ["a Svelte app without SvelteKit", { svelte: "^5.0.0" }, ["svelte"], ["svelte"]],
+  ])(
+    "warns of no plugin for a framework only where nothing reads it: %s",
+    async (_case, dependencies, frameworks, unmapped) => {
+      const { report } = await initWithDependencies(dependencies)
+      expect(report.detectedFrameworks).toEqual([...frameworks].sort())
+      expect(report.unmappedFrameworks).toEqual(unmapped)
     },
   )
 

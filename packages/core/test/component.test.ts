@@ -3,6 +3,7 @@ import { noopRegistry } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION, type FrameworkDetectionVocab } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
+  CORE_IMPLIED_FRAMEWORKS,
   collectFrameworks,
   collectPublicApi,
   frameworkDetectionTable,
@@ -247,9 +248,14 @@ describe("frameworks from package.json dependencies", () => {
       ["hono", "nextjs", "react", "trpc", "vue"],
     ],
     [
-      "two packages of one framework, once",
-      { dependencies: { svelte: "^4.0.0", "@sveltejs/kit": "^2.0.0" } },
-      ["svelte"],
+      "a framework declared twice, once",
+      { dependencies: { next: "^15.0.0" }, devDependencies: { next: "^15.0.0" } },
+      ["nextjs"],
+    ],
+    [
+      "SvelteKit apart from the Svelte it builds on",
+      { dependencies: { svelte: "^5.0.0" }, devDependencies: { "@sveltejs/kit": "^2.0.0" } },
+      ["svelte", "sveltekit"],
     ],
     [
       "the build tools of React Router's framework mode and of Remix, not the router alone",
@@ -316,9 +322,7 @@ describe("the dependencies registered plugins add to detection", () => {
       "elysia",
     ])
     expect(Object.fromEntries(evidence.implied)).toEqual({
-      nextjs: ["react"],
-      "react-router": ["react"],
-      remix: ["react"],
+      ...Object.fromEntries(CORE_IMPLIED_FRAMEWORKS),
       gatsby: ["react", "node"],
     })
   })
