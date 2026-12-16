@@ -1,3 +1,4 @@
+import type { BigIntStats, Stats } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { type ScanProgress, workspaceFilter } from "@aburi/core"
 import { buildDiff, DiffError } from "@aburi/diff"
@@ -104,13 +105,6 @@ export async function runWatch(options: WatchOptions): Promise<void> {
       const scanned = await scanOnce()
       if (scanned === "stopped") return
       if (options.diff === true && scanned !== null) previous = scanned
-      const next = await readShape(cwd, root, options, shape)
-      if (!sameShape(next, shape)) {
-        const replaced = watchers
-        watchers = await openWatchers(next, changes)
-        shape = next
-        await replaced.close()
-      }
       options.progress?.({ kind: "watching" })
       let changed: readonly string[] = []
       while (changed.length === 0) {
@@ -119,6 +113,14 @@ export async function runWatch(options: WatchOptions): Promise<void> {
         changed = await relevantChanges(batch, shape)
       }
       options.onChange?.(changed)
+      const next = await readShape(cwd, root, options, shape)
+      if (!sameShape(next, shape)) {
+        // Ready before the scan reads, as the first watchers are; the replaced ones watch meanwhile.
+        const replaced = watchers
+        watchers = await openWatchers(next, changes)
+        shape = next
+        await replaced.close()
+      }
     }
   } finally {
     changes.dispose()
@@ -292,7 +294,9 @@ function nativeMatcher(ignores: (path: string) => boolean): (path: string) => bo
 }
 
 const WATCH_OPTIONS = {
-  ignoreInitial: true,
+  // Every watcher is ready before the next scan reads, so what it sees until then, that scan reads.
+  ignoreInitial: false,
+  alwaysStat: true,
   // The walk reads a link as itself, and nothing behind it.
   followSymlinks: false,
   // A directory the scan may not read fails the scan, which says so.
@@ -305,10 +309,18 @@ async function ready(
   changes: ChangeBatches,
   reads: (path: string) => boolean,
 ): Promise<FSWatcher> {
-  // A directory's files report themselves, and a directory with none changes nothing a scan reads.
-  watcher.on("all", (event, path) => {
-    if (event === "addDir" || event === "unlinkDir") return
-    if (reads(path)) changes.add(path)
+  // A platform watcher also reports events that change a file's metadata alone, and on macOS the
+  // files written just before the watch began.
+  const seen = new Map<string, string>()
+  let started = false
+  watcher.on("all", (event, path, stats) => {
+    // A directory's files report themselves, and a directory with none changes nothing a scan reads.
+    if (event === "addDir" || event === "unlinkDir" || !reads(path)) return
+    const identity = stats === undefined ? undefined : fileIdentity(stats)
+    const before = seen.get(path)
+    if (identity === undefined) seen.delete(path)
+    else seen.set(path, identity)
+    if (started && (identity === undefined || identity !== before)) changes.add(path)
   })
   watcher.on("error", (error) => {
     changes.fail(
@@ -321,6 +333,20 @@ async function ready(
       ),
     )
   })
-  await new Promise<void>((done) => watcher.once("ready", done))
+  await new Promise<void>((done) =>
+    watcher.once("ready", () => {
+      started = true
+      done()
+    }),
+  )
   return watcher
+}
+
+/** Windows hands a watcher its first sight of a file as bigint stats, and later events as numbers. */
+function fileIdentity(stats: Stats | BigIntStats): string {
+  if (!("mtimeNs" in stats)) return `${stats.size}:${stats.mtimeMs}:${stats.ino}`
+  // Node's own formula for the number form, so that both forms of one file agree.
+  const mtimeMs =
+    Number(stats.mtimeNs / 1_000_000_000n) * 1e3 + Number(stats.mtimeNs % 1_000_000_000n) / 1e6
+  return `${Number(stats.size)}:${mtimeMs}:${Number(stats.ino)}`
 }
