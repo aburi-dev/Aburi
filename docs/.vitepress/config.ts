@@ -70,6 +70,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
           { text: "Configuration", link: "/guide/configuration" },
           { text: "CI integration", link: "/guide/ci-integration" },
           { text: "MCP server for AI coding agents", link: "/guide/ai-agents" },
+          { text: "Editor integration", link: "/guide/editors" },
         ],
       },
       {
@@ -121,6 +122,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
           { text: "LSP enrichment", link: "/design/lsp-enrichment" },
           { text: "GitHub Action", link: "/design/github-action" },
           { text: "MCP server", link: "/design/mcp-server" },
+          { text: "Language server", link: "/design/language-server" },
         ],
       },
     ],

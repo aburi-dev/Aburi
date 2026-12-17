@@ -1,31 +1,28 @@
 import type { BigIntStats, Stats } from "node:fs"
-import { realpath } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import type { LoadedConfig } from "@aburi/config"
+import { dirname, resolve } from "node:path"
 import { type ScanProgress, workspaceFilter } from "@aburi/core"
 import { buildDiff, DiffError } from "@aburi/diff"
 import { projectDiffSummaryLine } from "@aburi/markdown-projection"
 import type { IR } from "@aburi/types"
 import { type FSWatcher, watch } from "chokidar"
-import {
-  CACHE_DIRNAME,
-  COMPONENTS_DIRNAME,
-  DIFF_FULL_MD_FILENAME,
-  DIFF_JSON_FILENAME,
-  DIFF_MD_FILENAME,
-  IR_JSON_FILENAME,
-  resolveOutputDir,
-  WORKSPACE_MD_FILENAME,
-} from "../artifact-paths"
 import { CodeChangedError } from "../code-identity"
-import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
-import { CliError, errorCode, errorMessage } from "../errors"
+import { CliError, errorMessage } from "../errors"
 import { readGeneratorInfo } from "../generator-info"
 import { createLogger, writeToStderr } from "../logger"
-import { isStagingFileOf } from "../output-file"
 import { requireWorkerCount } from "../parser-concurrency"
-import { VOCAB_DISCOVERED_FILENAME } from "../vocab-discovered"
 import type { WarnFn } from "../warn"
+import {
+  ChangeBatches,
+  canonicalPath,
+  DEFAULT_CHANGE_DELAY_MS,
+  isWritten,
+  readShape,
+  relativeTo,
+  relevantChanges,
+  sameShape,
+  type WorkspaceShape,
+  within,
+} from "../workspace-changes"
 import { resolveWorkspaceRoot } from "../workspace-root"
 import {
   type BuiltDiff,
@@ -39,7 +36,7 @@ import { type ScannedWorkspace, type ScanOptions, scanWorkspace } from "./scan"
 import type { ScanReport } from "./scan-report"
 
 /** How long a batch of changes stays open after its first change: saves within it are one scan. */
-export const DEFAULT_WATCH_DELAY_MS = 200
+export const DEFAULT_WATCH_DELAY_MS: number = DEFAULT_CHANGE_DELAY_MS
 
 export type WatchProgress =
   | { readonly kind: "scan"; readonly progress: ScanProgress }
@@ -218,105 +215,11 @@ async function writeChanges(
   return { ...written, summaryLine: projectDiffSummaryLine(diff) }
 }
 
-/** What the watcher covers, read from the config the next scan reads. */
-interface WatchShape {
-  root: string
-  outputDir: string
-  /** The paths the scans write: their changes start no scan. */
-  written: readonly string[]
-  ignore: readonly string[]
-  respectGitignore: boolean
-  /** The config file the scans read, wherever it lies; null where there is none. */
-  configFile: string | null
-}
-
-/**
- * A config that does not load leaves the rest as `before` had it, or as no config would, and its
- * file watched: the next change may be the fix.
- */
-async function readShape(
-  cwd: string,
-  root: string,
-  options: WatchOptions,
-  before: WatchShape | null,
-): Promise<WatchShape> {
-  let pinned: PinnedConfig
-  try {
-    pinned = await pinConfig(cwd, options.configPath)
-  } catch {
-    return before ?? (await defaultShape(cwd, root, options))
-  }
-  const configFile = pinned.kind === "file" ? await canonicalPath(pinned.path) : null
-  let loaded: LoadedConfig
-  try {
-    loaded = await loadPinnedConfig(pinned)
-  } catch {
-    return { ...(before ?? (await defaultShape(cwd, root, options))), configFile }
-  }
-  const { config } = loaded
-  const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
-  return {
-    root,
-    outputDir,
-    written: await writtenPaths(cwd, outputDir, options.cacheDirectory),
-    ignore: [...(config.ignore ?? []), ...(options.ignore ?? [])],
-    respectGitignore: options.respectGitignore ?? config.respectGitignore ?? true,
-    configFile,
-  }
-}
-
-async function defaultShape(cwd: string, root: string, options: WatchOptions): Promise<WatchShape> {
-  const outputDir = resolveOutputDir(cwd, options.outputDir)
-  return {
-    root,
-    outputDir,
-    written: await writtenPaths(cwd, outputDir, options.cacheDirectory),
-    ignore: [...(options.ignore ?? [])],
-    respectGitignore: options.respectGitignore ?? true,
-    configFile:
-      options.configPath === undefined
-        ? null
-        : await canonicalPath(resolve(cwd, options.configPath)),
-  }
-}
-
-async function writtenPaths(
-  cwd: string,
-  outputDir: string,
-  cacheDirectory: string | null | undefined,
-): Promise<string[]> {
-  const directory = await canonicalPath(outputDir)
-  const names = [
-    IR_JSON_FILENAME,
-    WORKSPACE_MD_FILENAME,
-    COMPONENTS_DIRNAME,
-    VOCAB_DISCOVERED_FILENAME,
-    DIFF_JSON_FILENAME,
-    DIFF_MD_FILENAME,
-    DIFF_FULL_MD_FILENAME,
-  ]
-  if (cacheDirectory === undefined) names.push(CACHE_DIRNAME)
-  // The scans write a .gitignore into the default directory alone.
-  if (directory === (await canonicalPath(resolveOutputDir(cwd, undefined))))
-    names.push(".gitignore")
-  const written = names.map((name) => join(directory, name))
-  if (typeof cacheDirectory === "string") written.push(await canonicalPath(resolve(cacheDirectory)))
-  return written
-}
-
-function isWritten(shape: WatchShape, path: string): boolean {
-  return shape.written.some((written) => within(written, path) || isStagingFileOf(written, path))
-}
-
-function sameShape(a: WatchShape, b: WatchShape): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
-}
-
 interface Watchers {
   close(): Promise<void>
 }
 
-async function openWatchers(shape: WatchShape, changes: ChangeBatches): Promise<Watchers> {
+async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Promise<Watchers> {
   const passesOver = workspaceFilter({
     workspaceRoot: shape.root,
     ignore: shape.ignore,
@@ -343,7 +246,7 @@ async function openWatchers(shape: WatchShape, changes: ChangeBatches): Promise<
 }
 
 async function openRootWatcher(
-  shape: WatchShape,
+  shape: WorkspaceShape,
   passesOver: (path: string) => boolean,
   configAlone: boolean,
   changes: ChangeBatches,
@@ -448,133 +351,4 @@ function fileIdentity(stats: Stats | BigIntStats): string {
   const mtimeMs =
     Number(stats.mtimeNs / 1_000_000_000n) * 1e3 + Number(stats.mtimeNs % 1_000_000_000n) / 1e6
   return `${Number(stats.size)}:${mtimeMs}:${Number(stats.ino)}`
-}
-
-/**
- * The changed paths the walk does not pass over, POSIX and relative to the root, and the config
- * file wherever it lies: relative to the root below it, absolute outside it.
- */
-async function relevantChanges(
-  paths: readonly string[],
-  shape: WatchShape,
-): Promise<readonly string[]> {
-  // Opened afresh, so that it reads a .gitignore as it stands now.
-  const filter = workspaceFilter({
-    workspaceRoot: shape.root,
-    ignore: shape.ignore,
-    respectGitignore: shape.respectGitignore,
-  })
-  const relevant = new Set<string>()
-  for (const path of paths) {
-    if (path === shape.configFile) {
-      relevant.add(relativeTo(shape.root, path) ?? path)
-      continue
-    }
-    // Written where the config moved the output after the watch last read it.
-    if (isWritten(shape, path)) continue
-    const inRoot = relativeTo(shape.root, path)
-    // Outside the root, the config file of a watcher the shape has since replaced.
-    if (inRoot === null) continue
-    // An unreadable .gitignore fails the scan, which says so.
-    const excluded = await filter.excludes(inRoot).catch(() => false)
-    if (!excluded) relevant.add(inRoot)
-  }
-  return relevant.size === 0 ? [] : [...relevant].sort()
-}
-
-/**
- * The changed paths, handed out a batch at a time: a batch closes `delayMs` after its first change,
- * and one that arrives while the caller is busy waits for its next ask.
- */
-class ChangeBatches {
-  readonly #delayMs: number
-  readonly #pending = new Set<string>()
-  #opened: number | null = null
-  #failure: Error | null = null
-  #wake: (() => void) | null = null
-  #stopped = false
-  readonly #signal: AbortSignal | undefined
-  readonly #onAbort = (): void => {
-    this.#stopped = true
-    this.#wake?.()
-  }
-
-  constructor(delayMs: number, signal: AbortSignal | undefined) {
-    this.#delayMs = delayMs
-    this.#signal = signal
-    if (signal?.aborted === true) this.#stopped = true
-    signal?.addEventListener("abort", this.#onAbort, { once: true })
-  }
-
-  dispose(): void {
-    this.#signal?.removeEventListener("abort", this.#onAbort)
-  }
-
-  add(path: string): void {
-    this.#pending.add(path)
-    this.#opened ??= Date.now()
-    this.#wake?.()
-  }
-
-  fail(error: Error): void {
-    this.#failure ??= error
-    this.#wake?.()
-  }
-
-  /** The next batch, or null once the watch is stopped. */
-  async next(): Promise<string[] | null> {
-    for (;;) {
-      if (this.#failure !== null) throw this.#failure
-      if (this.#stopped) return null
-      if (this.#opened !== null) {
-        const remaining = this.#opened + this.#delayMs - Date.now()
-        if (remaining <= 0) {
-          const batch = [...this.#pending]
-          this.#pending.clear()
-          this.#opened = null
-          return batch
-        }
-        await this.#sleep(remaining)
-      } else {
-        await this.#sleep(null)
-      }
-    }
-  }
-
-  #sleep(ms: number | null): Promise<void> {
-    return new Promise((done) => {
-      let timer: NodeJS.Timeout | null = null
-      const wake = (): void => {
-        if (timer !== null) clearTimeout(timer)
-        this.#wake = null
-        done()
-      }
-      if (ms !== null) timer = setTimeout(wake, ms)
-      this.#wake = wake
-    })
-  }
-}
-
-/** The path below `root`, POSIX; "" for the root itself, null outside it. */
-function relativeTo(root: string, path: string): string | null {
-  const rel = relative(root, path)
-  if (rel === "") return ""
-  // Another drive is an absolute path to `relative`.
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
-  return rel.split(sep).join("/")
-}
-
-function within(directory: string, path: string): boolean {
-  return path === directory || path.startsWith(`${directory}${sep}`)
-}
-
-/** The path with every link resolved, as far as it exists: the watcher reports such paths. */
-async function canonicalPath(path: string): Promise<string> {
-  try {
-    return await realpath(path)
-  } catch (error) {
-    const parent = dirname(path)
-    if (parent === path || errorCode(error) !== "ENOENT") return resolve(path)
-    return join(await canonicalPath(parent), basename(path))
-  }
 }

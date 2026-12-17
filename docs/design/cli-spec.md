@@ -29,6 +29,7 @@ aburi diff <base>..<head>                   # compute diff
 aburi explain <id-or-pattern>               # show a single symbol/file
 aburi vocab list|effects|extkinds|plugins|who-owns   # list the vocabulary the plugins declare
 aburi doctor                                # check the setup scan and diff depend on
+aburi serve                                 # answer an editor over the Language Server Protocol
 aburi --version / aburi -v                  # version
 aburi --help / aburi -h                     # global help
 ```
@@ -40,7 +41,7 @@ Available on every command, unless the row says otherwise:
 | Option | Short | Meaning |
 |---|---|---|
 | `--cwd <path>` | — | Run as if started in `<path>`: config discovery starts there (§13), a relative path in another option or argument, or in `ABURI_CONFIG`, resolves against it, and `aburi diff` reads the git repository it is in and its working tree. A relative `<path>` resolves against the directory the process was started in, and a link on the way is followed, as `cd` follows one, so discovery walks up from where the link leads. One that does not exist, is not a directory, or that the process may not list or enter (`EACCES`, `EPERM`, a link loop, a name too long) exits `2` before anything is read or written (`--cwd /repo/pkgs/nope does not exist.`, `--cwd /repo/locked cannot be read (EACCES).`); one the filesystem fails to answer for (`EIO`, `EMFILE`) exits `1`. `--help` and `--version` do not check it. The process's own working directory does not change: a plugin reads the workspace from its context, not from `process.cwd()`. Global, like `--log-level` |
-| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `watch`, `diff`, `explain` and `doctor` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
+| `--config <path>` | — | Explicitly specify the config file location (§13). Taken by `scan`, `watch`, `diff`, `explain`, `doctor` and `serve` after the command, and by `vocab` before or after its subcommand; `aburi init` has none |
 | `--log-level <level>` | — | `debug` / `info` / `warn` / `error`: the lowest level of the run's `Logger` lines (§5.6) that reach stderr. Written before the command or after it, and listed in every command's `--help` among the global options |
 | `--no-color` | — | Write no colour on stderr, whatever `FORCE_COLOR` says (§10.1). Global, like `--log-level` |
 | `--ci` | — | CI mode (§12) where the `CI` env is not set. Global, like `--log-level` |
@@ -63,7 +64,7 @@ Global as well, before the command or after it:
 | `--version` | `-v` | Show version |
 
 Of the options the CLI declares, the global `--cwd` and `--log-level` and those of `init`, `scan`, `watch`,
-`diff`, `explain`, `vocab` and `doctor`, one that takes a value takes one. Given
+`diff`, `explain`, `vocab`, `doctor` and `serve`, one that takes a value takes one. Given
 twice — `--config a.json --config b.json`, or `--format json --format=md` — the command exits 2
 before it reads or writes anything, naming the option and both values (`--config is given more than
 once ("a.json", then "b.json"): pass one`), the same value twice included, and a second value the
@@ -1053,9 +1054,11 @@ scan (§14.1) is said the same way. An error from a scan on the main thread keep
 fields for a `runDiff` caller; one from the base's thread is rebuilt from what the thread sent.
 
 Both scans load the plugins their config lists from the working tree, and by default both read the
-working tree's config (§6.4 step 3), so when a revision's scan fails the run loads them once more,
-on the main thread. A failure that repeats there is no revision's: it is said as `aburi scan` says
-it, with no side's label, as the working tree's own scan says its errors, its paths still there.
+working tree's config (§6.4 step 3), so a scan that fails to load its config or its plugins, before
+it reads a file, fails for no revision's sake, on whichever thread it ran: it is said as
+`aburi scan` says it, with no side's label, as the working tree's own scan says its errors, its
+paths still there. The scan tells such a failure apart by its kind, so the run loads no plugin to
+judge it, and `aburi serve`, whose own thread never loads one, says it the same way.
 Under `--base-config base` the base scan reads the base revision's own copy, and the run has loaded
 the head's plugins before either scan began (§6.4 step 3), so a base scan failure is the revision's
 whatever failed: a plugin only its config lists, as much as a file of its tree.
@@ -1826,6 +1829,34 @@ What `doctor` finds is its answer rather than a reason to stop. A config that do
 ends every other command at `2`, and a plugin that fails, which ends a scan at `2` or `3`, are each a
 `fail` line, and the run goes on to the checks that do not need them.
 
+## 8b. `aburi serve`
+
+A [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) server on stdin
+and stdout, for an editor to start in the workspace: hovers with `aburi explain`'s answer and what
+changed since a base revision, a code lens naming each Symbol's effects, the call hierarchy, and a
+diagnostic at each Symbol the change since the base did more than reformat. It scans as
+`aburi diff <base>..HEAD` does on each save, on worker threads, and answers from the last scan that
+completed. Its contract is [`language-server.md`](./language-server.md).
+
+### 8b.1 Signature
+
+```
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+```
+
+`--base` names the revision the working tree is compared with, `HEAD` unless given. The other
+options mean what they mean for `aburi diff` (§6.2); `--stdio` is accepted and changes nothing.
+
+### 8b.2 Exit Codes
+
+| code | Meaning |
+|---|---|
+| 0 | The session ended after `shutdown`: the client sent `exit`, or closed the connection |
+| 1 | The session ended without `shutdown` |
+| 2 | Before the server starts: an unknown option, an option given twice or a value given empty (§3), a `--concurrency` that is not a positive integer, or a workspace manifest that does not parse (§9) |
+
+A scan that fails ends nothing: the client is told, and the answers stay those of the scan before.
+
 ## 9. Exit Code Conventions (All Commands)
 
 | code | Use |
@@ -1898,6 +1929,9 @@ which is `1`; the other stream carries one more line, naming the refused stream 
 
 `aburi vocab --json` dedicates stdout to one JSON document (§8.6): what it says beside the
 answer, the note that no config was found included, goes to stderr.
+
+`aburi serve` dedicates stdout to the protocol (§8b). What anything else in the process writes
+there, a plugin's `console.log` on any thread included, goes to stderr.
 
 ### 10.1 Colour
 
@@ -2169,7 +2203,6 @@ lookup names.
 
 | Feature | Summary |
 |---|---|
-| `aburi serve` | LSP-like local server (IDE integration) |
 | `aburi vocab list --json` extension | merged with discoverer output |
 
 None of these are implemented yet; see the [roadmap](../roadmap.md). The signatures are reserved to avoid future compatibility breaks.
@@ -2209,6 +2242,7 @@ Commands:
   explain [options] <id-or-pattern>  Show details of a single Symbol, of a
                                      file's Symbols, or of the Symbols a pattern
                                      matches
+  serve [options]                    Run a language server for editors
   vocab [options]                    List the extension vocabulary and owners
   doctor [options]                   Check the setup scan and diff depend on
   help [command]                     display help for command
@@ -2395,7 +2429,7 @@ In CI / Docker / Makefiles, configuring via env is easier than threading flags t
 
 ### 18.8 Why Planned Features Are Reserved
 
-Reserving the name `aburi serve` and the flags of §15 today prevents name collisions and compatibility breaks when they are added later. They are not implemented, but are documented.
+Reserving the features of §15 today prevents name collisions and compatibility breaks when they are added later: they are documented, but not implemented. `aburi watch`, `aburi doctor` and `aburi serve`, reserved the same way, now run under the names they were given.
 
 ### 18.9 Why the Default Output Directory Is `.aburi/`, and Ignores Itself
 
