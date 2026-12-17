@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
-import type { ExitCall, PluginManifest } from "@aburi/types"
+import type { ExitCall, FrameworkDetection, PluginManifest } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { loadPluginManifest, parsePluginManifest, RegistryError } from "../src/index"
 import { effectsManifest, frameworkManifest, langManifest } from "./fixtures/manifests"
@@ -29,6 +29,19 @@ const VALID_MANIFEST = `{
 function withExitCall(entry: object): PluginManifest {
   const m = frameworkManifest()
   return { ...m, provides: { ...m.provides, exitCalls: [entry as ExitCall] } }
+}
+
+/** A framework manifest providing `elysia` and detecting it through `entry`, whatever its shape. */
+function withDetection(entry: object, over: Parameters<typeof frameworkManifest>[0] = {}) {
+  const m = frameworkManifest(over)
+  return {
+    ...m,
+    provides: {
+      ...m.provides,
+      frameworks: ["elysia"],
+      frameworkDetection: [entry as FrameworkDetection],
+    },
+  }
 }
 
 function refusalOf(text: string): Promise<RegistryError> {
@@ -65,6 +78,16 @@ describe("parsePluginManifest", () => {
     const exitCalls = [{ module: "next/navigation", exports: ["redirect", "default"] }]
     const written = JSON.stringify(manifest({ provides: { exitCalls } }))
     expect(parsePluginManifest(written, "inline").provides.exitCalls).toEqual(exitCalls)
+  })
+
+  it.each<[string, object]>([
+    ["elysia", { dependency: "elysia", framework: "elysia" }],
+    ["@elysiajs/eden", { dependency: "@elysiajs/eden", framework: "elysia" }],
+    ["JSONStream", { dependency: "JSONStream", framework: "elysia" }],
+    ["elysia, built on bun", { dependency: "elysia", framework: "elysia", implies: ["bun"] }],
+  ])("accepts a framework manifest detecting its framework through %s", (_case, entry) => {
+    const written = JSON.stringify(withDetection(entry))
+    expect(parsePluginManifest(written, "inline").provides.frameworkDetection).toEqual([entry])
   })
 
   it("accepts a manifest naming the host the schema was served from before aburi.dev", () => {
@@ -114,6 +137,57 @@ describe("parsePluginManifest", () => {
     [
       "an exitCalls entry with a key the schema does not name",
       withExitCall({ module: "m", exports: ["a"], returns: false }),
+    ],
+    [
+      "a lang plugin declaring frameworkDetection",
+      langManifest({ provides: { frameworkDetection: [{ dependency: "a", framework: "a" }] } }),
+    ],
+    [
+      "an effects plugin declaring frameworkDetection",
+      effectsManifest({ provides: { frameworkDetection: [{ dependency: "a", framework: "a" }] } }),
+    ],
+    [
+      "a detected dependency with a space",
+      withDetection({ dependency: "my app", framework: "elysia" }),
+    ],
+    [
+      "a detected dependency that is a bare scope",
+      withDetection({ dependency: "@elysiajs", framework: "elysia" }),
+    ],
+    [
+      "a detected dependency with a subpath",
+      withDetection({ dependency: "elysia/ws", framework: "elysia" }),
+    ],
+    ["a detection entry with no framework", withDetection({ dependency: "elysia" })],
+    [
+      "a detected framework outside the id grammar",
+      withDetection({ dependency: "elysia", framework: "Elysia" }),
+    ],
+    ...["elysia@^1.0.0", "@elysiajs/eden@1", "npm:elysia", ""].map(
+      (dependency): [string, PluginManifest] => [
+        `a detected dependency spelled ${JSON.stringify(dependency)}`,
+        withDetection({ dependency, framework: "elysia" }),
+      ],
+    ),
+    [
+      "a detection entry implying a framework outside the id grammar",
+      withDetection({ dependency: "elysia", framework: "elysia", implies: ["Bun"] }),
+    ],
+    [
+      "a detection entry implying one framework twice",
+      withDetection({ dependency: "elysia", framework: "elysia", implies: ["bun", "bun"] }),
+    ],
+    [
+      "one detection entry twice",
+      (() => {
+        const m = withDetection({ dependency: "elysia", framework: "elysia" })
+        const [entry] = m.provides.frameworkDetection
+        return { ...m, provides: { ...m.provides, frameworkDetection: [entry, entry] } }
+      })(),
+    ],
+    [
+      "a detection entry with a key the schema does not name",
+      withDetection({ dependency: "elysia", framework: "elysia", via: "dependencies" }),
     ],
   ])("refuses %s against the schema, naming the plugin and carrying ajv's errors", async (_, m) => {
     const caught = await refusalOf(JSON.stringify(m))

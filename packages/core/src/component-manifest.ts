@@ -1,40 +1,60 @@
 import { join } from "node:path"
+import { CORE_FRAMEWORK_DETECTION, type VocabRegistry } from "@aburi/types"
 import { toNfc } from "./codepoints"
 import { isRecord } from "./collections"
 import { unnameableSite } from "./id"
 import { compareCodeUnit } from "./order"
 import { parseManifestJson, readManifestText } from "./workspace-fs"
 
-const NPM_DEP_TO_FRAMEWORK: ReadonlyArray<readonly [string, string]> = [
-  ["@nestjs/core", "nestjs"],
-  ["next", "nextjs"],
-  ["@react-router/dev", "react-router"],
-  ["@remix-run/dev", "remix"],
-  ["react", "react"],
-  ["vue", "vue"],
-  ["express", "express"],
-  ["fastify", "fastify"],
-  ["koa", "koa"],
-  ["hono", "hono"],
-  ["astro", "astro"],
-  ["svelte", "svelte"],
-  ["@sveltejs/kit", "sveltekit"],
-  ["solid-js", "solid"],
-  ["@trpc/server", "trpc"],
-]
+/** A dependency a `package.json` names → the framework id detection records for that package. */
+export type FrameworkDetectionTable = ReadonlyMap<string, string>
 
-/** Every framework id a detected Component can record. */
-export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(
-  NPM_DEP_TO_FRAMEWORK.map(([, framework]) => framework),
-)
+/** Every framework id Aburi's own table can record. */
+export const DETECTED_FRAMEWORKS: ReadonlySet<string> = new Set(CORE_FRAMEWORK_DETECTION.values())
 
 /** The frameworks a recorded one is built on, which a package may get from a manifest above it. */
-export const IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
+export const CORE_IMPLIED_FRAMEWORKS: ReadonlyMap<string, readonly string[]> = new Map([
   ["nextjs", ["react"]],
+  ["nuxt", ["vue", "nitro"]],
   ["react-router", ["react"]],
   ["remix", ["react"]],
   ["sveltekit", ["svelte"]],
 ])
+
+/** Aburi's own table, then each dependency a registered plugin adds, in registration order. */
+export function frameworkDetectionTable(
+  registry: Pick<VocabRegistry, "listFrameworkDetection">,
+): FrameworkDetectionTable {
+  const table = new Map(CORE_FRAMEWORK_DETECTION)
+  for (const { dependency, framework } of registry.listFrameworkDetection()) {
+    if (!table.has(dependency)) table.set(dependency, framework)
+  }
+  return table
+}
+
+/** What detection can record, and what a recorded framework is built on, for one registry. */
+export interface FrameworkEvidence {
+  readonly detected: ReadonlySet<string>
+  readonly implied: ReadonlyMap<string, readonly string[]>
+}
+
+export function frameworkEvidence(
+  registry: Pick<VocabRegistry, "listFrameworkDetection">,
+): FrameworkEvidence {
+  const entries = registry.listFrameworkDetection()
+  const implied = new Map<string, Set<string>>()
+  for (const [framework, bases] of CORE_IMPLIED_FRAMEWORKS) implied.set(framework, new Set(bases))
+  for (const { framework, implies } of entries) {
+    if (implies.length === 0) continue
+    const known = implied.get(framework)
+    if (known === undefined) implied.set(framework, new Set(implies))
+    else for (const base of implies) known.add(base)
+  }
+  return {
+    detected: new Set([...CORE_FRAMEWORK_DETECTION.values(), ...entries.map((e) => e.framework)]),
+    implied: new Map([...implied].map(([framework, bases]) => [framework, [...bases]])),
+  }
+}
 
 export const NPM_MANIFEST = "package.json"
 
@@ -178,14 +198,20 @@ export function dependencyNamesOf(manifest: NpmManifest | null): Set<string> {
   return names
 }
 
-export function collectFrameworks(manifest: NpmManifest | null): string[] {
-  return frameworksSignalledBy(dependencyNamesOf(manifest))
+export function collectFrameworks(
+  manifest: NpmManifest | null,
+  table: FrameworkDetectionTable,
+): string[] {
+  return frameworksSignalledBy(dependencyNamesOf(manifest), table)
 }
 
 /** The frameworks detection records for a package that depends on `names`, sorted. */
-export function frameworksSignalledBy(names: ReadonlySet<string>): string[] {
+export function frameworksSignalledBy(
+  names: ReadonlySet<string>,
+  table: FrameworkDetectionTable,
+): string[] {
   const out = new Set<string>()
-  for (const [dep, framework] of NPM_DEP_TO_FRAMEWORK) {
+  for (const [dep, framework] of table) {
     if (names.has(dep)) out.add(framework)
   }
   return [...out].sort(compareCodeUnit)

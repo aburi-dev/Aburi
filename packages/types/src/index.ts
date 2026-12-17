@@ -1,5 +1,11 @@
 export { authoredCallCensus } from "./call-census"
 export type { UnresolvedCallBucket, UnresolvedCallDiagnostic } from "./diagnostics"
+export {
+  CORE_FRAMEWORK_DETECTION,
+  FRAMEWORK_ID_GRAMMAR,
+  FRAMEWORK_ID_PATTERN,
+  NPM_DEPENDENCY_PATTERN,
+} from "./framework-detection"
 export type {
   ComponentOverride,
   Config,
@@ -89,6 +95,7 @@ export type {
   EffectVocab as ManifestEffectVocab,
   ExitCall,
   ExtKindVocab as ManifestExtKindVocab,
+  FrameworkDetection,
   PluginManifest,
   Provides,
 } from "./generated/plugin"
@@ -116,6 +123,7 @@ export type {
   FileSummary,
   FrameworkCall,
   FrameworkClassifyContext,
+  FrameworkDetectionVocab,
   FrameworkFileContext,
   FrameworkManifest,
   FrameworkPlugin,

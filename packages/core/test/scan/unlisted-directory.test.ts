@@ -1,5 +1,6 @@
 import { join, posix } from "node:path"
 import { clearListingFaults, errorFrom, linkDirectory } from "@aburi/test-support"
+import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CoreError, detectComponents, detectManagers, discoverFiles } from "../../src"
 import { useWorkspaceTree } from "../fixtures/workspace"
@@ -37,7 +38,12 @@ const discovery: Walk = {
 
 const census: Walk = {
   plant: (directory) => tree.writeLanguageFiles(directory, ".py"),
-  run: (options) => detectComponents({ workspaceRoot: tree.root, ...options }),
+  run: (options) =>
+    detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+      ...options,
+    }),
 }
 
 const nxSearch: Walk = {
@@ -243,7 +249,11 @@ describe("detectComponents", () => {
     const build = unlistable("build")
 
     const error = await errorFrom(CoreError, () =>
-      detectComponents({ workspaceRoot: tree.root, respectGitignore: false }),
+      detectComponents({
+        workspaceRoot: tree.root,
+        frameworkDetection: CORE_FRAMEWORK_DETECTION,
+        respectGitignore: false,
+      }),
     )
 
     expect(error).toMatchObject({ code: "scan-directory-unreadable", value: build })

@@ -4,6 +4,7 @@ import { reactFrameworkPlugin } from "@aburi/framework-react"
 import { langTypescriptPlugin, parseTypescriptFile } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
 import { useScratchWorkspace } from "@aburi/test-support"
+import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { componentSizes, DEFAULT_FILES, generateCorpus, writeCorpus } from "../corpus.mjs"
 import { measurementFaults, readOutcome } from "../report.mjs"
@@ -92,7 +93,10 @@ describe("a scan of a smaller corpus of the same shape", () => {
   it("finds every Component, with NestJS and React in each, and classifies both", async () => {
     const small = generateCorpus({ files: 80 })
     await writeCorpus(workspace.root, small.files, small.config)
-    const { components } = await detectComponents({ workspaceRoot: workspace.root })
+    const { components } = await detectComponents({
+      workspaceRoot: workspace.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
     const { ir } = await scanWith(
       workspace.root,
       {

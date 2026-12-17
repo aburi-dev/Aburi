@@ -154,11 +154,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   if (options.refuseChangedCode === true) await refuseChangedCode(plugins.modules)
 
   const managers = await resolveManagers(config, workspaceRoot)
-  const { components, ignoredPublicApi } = await resolveComponents(
-    config,
-    workspaceRoot,
-    plugins.languages,
-  )
+  const { components, ignoredPublicApi } = await resolveComponents(config, workspaceRoot, plugins)
   const {
     packages: workspacePackages,
     unreadManifests,
