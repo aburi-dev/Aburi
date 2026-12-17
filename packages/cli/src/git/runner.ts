@@ -14,6 +14,18 @@ export interface GitRunner {
   run(args: readonly string[], options?: GitRunOptions): Promise<{ stdout: string; stderr: string }>
 }
 
+/** A git command that ran and failed: its exit code, null for one a signal ended, and its stderr. */
+export class GitCommandError extends Error {
+  constructor(
+    message: string,
+    readonly exitCode: number | null,
+    readonly stderr: string,
+  ) {
+    super(message)
+    this.name = "GitCommandError"
+  }
+}
+
 const UNINHERITED_GIT_ENV: readonly string[] = ["GIT_INDEX_FILE", "GIT_PREFIX"]
 
 export function gitChildEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -46,7 +58,7 @@ export const defaultGitRunner: GitRunner = {
         if (code === 0) return resolvePromise({ stdout, stderr })
         const how =
           code === null ? `was killed by ${signal ?? "a signal"}` : `exited with code ${code}`
-        rejectPromise(new Error(`git ${args.join(" ")} ${how}: ${stderr}`))
+        rejectPromise(new GitCommandError(`git ${args.join(" ")} ${how}: ${stderr}`, code, stderr))
       })
     })
   },

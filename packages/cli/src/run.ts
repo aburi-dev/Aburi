@@ -14,6 +14,7 @@ import {
   parseLogLevel,
   parseMaxBytes,
   parsePath,
+  parseRef,
   refuseRepeatedValues,
 } from "./cli-options"
 import { runDiff } from "./commands/diff"
@@ -22,6 +23,7 @@ import { type CoverageDoubt, runExplain } from "./commands/explain"
 import { runInit } from "./commands/init"
 import { runScan } from "./commands/scan"
 import type { ScanReport } from "./commands/scan-report"
+import { runServe } from "./commands/serve"
 import { runVocab, type VocabQuery } from "./commands/vocab"
 import { runWatch, type WatchedDiff } from "./commands/watch"
 import { resolveConfigPath } from "./config-path"
@@ -32,6 +34,7 @@ import { FailOnParseError, type FailOnScope, formatTriggered } from "./fail-on"
 import { readGeneratorInfo } from "./generator-info"
 import type { LogWrite } from "./logger"
 import { showDiffProgress, showScanProgress, showWatchProgress } from "./progress"
+import { reserveStdout } from "./serve/stdout-guard"
 import { parseSourceUrl } from "./source-url"
 import {
   createTerminal,
@@ -46,6 +49,8 @@ import { workingDirectory } from "./working-directory"
 
 export interface RunCliOptions {
   argv: readonly string[]
+  /** What `aburi serve` reads its client's messages from. */
+  stdin?: NodeJS.ReadableStream
   stdout?: NodeJS.WritableStream
   stderr?: NodeJS.WritableStream
   env?: NodeJS.ProcessEnv
@@ -248,6 +253,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
     .option("--compact", "compact JSON output (overrides config.output.compact)")
     .option("--no-compact", "indented JSON output (overrides config.output.compact)")
+    .option(
+      "--graph",
+      "also write a graph view to browse, at graph/index.html in the output directory",
+    )
     .option("--quiet", "print the census lines alone, not the path of each artefact")
     .option(
       "--no-timestamp",
@@ -277,6 +286,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         ignore?: string[]
         respectGitignore?: boolean
         compact?: boolean
+        graph?: boolean
         quiet?: boolean
         timestamp?: boolean
         config?: string
@@ -298,6 +308,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                   : undefined,
               respectGitignore: cmdOptions.respectGitignore,
               compact: cmdOptions.compact,
+              graph: cmdOptions.graph,
               suppressTimestamp: cmdOptions.timestamp === false || ciMode() ? true : undefined,
               lsp: cmdOptions.lsp,
               strict: deriveStrict(cmdOptions),
@@ -449,6 +460,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--compact", "compact JSON output (overrides config.output.compact)")
     .option("--no-compact", "indented JSON output (overrides config.output.compact)")
+    .option(
+      "--graph",
+      "also write a graph view of the head, the changes laid over it, at graph/index.html in the output directory",
+    )
     .option("--quiet", "print the glyph line alone")
     .option(
       "--max-bytes <n>",
@@ -488,6 +503,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           failOn?: string[]
           failOnScope?: FailOnScope
           compact?: boolean
+          graph?: boolean
           quiet?: boolean
           maxBytes?: number
           sourceUrl?: string
@@ -514,6 +530,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                   : undefined,
               failOnScope: cmdOptions.failOnScope,
               compact: cmdOptions.compact,
+              graph: cmdOptions.graph,
               maxBytes: cmdOptions.maxBytes,
               sourceUrl: cmdOptions.sourceUrl,
               filter: cmdOptions.filter,
@@ -534,6 +551,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               out(`${report.callResolutionLine}\n`)
             }
             if (report.diffMdPath !== null) out(`→ ${report.diffMdPath}\n`)
+            if (report.graphPath !== null) out(`→ ${report.graphPath}\n`)
           }
           if (report.triggered !== null) {
             terminal.say(formatTriggered(report.triggered), "error")
@@ -648,6 +666,50 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         })(),
     )
 
+  program
+    .command("serve")
+    .description("Run a language server for editors")
+    .option("--stdio", "speak the protocol on stdin and stdout, as the server always does")
+    .option(
+      "--base <ref>",
+      "the revision the working tree is compared with (default: HEAD)",
+      parseRef,
+    )
+    .option(
+      "--concurrency <n>",
+      "parser workers each scan extracts files on (default: one fewer than the processors; 1: none)",
+      parseConcurrency,
+    )
+    .option("--no-cache", "the scans neither read nor write the extraction cache")
+    .option("--config <path>", "config file path", parsePath)
+    .action(
+      (cmdOptions: { base?: string; concurrency?: number; cache?: boolean; config?: string }) =>
+        runCommand(async () => {
+          // Only the process's own stdout is shared with code the server does not control.
+          const reserved =
+            stdout === process.stdout ? reserveStdout(process.stdout, process.stderr) : null
+          try {
+            return await runServe({
+              cwd,
+              input: options.stdin ?? process.stdin,
+              output: reserved?.protocol ?? stdout,
+              ...definedOnly({
+                base: cmdOptions.base,
+                concurrency: cmdOptions.concurrency,
+                cache: cmdOptions.cache,
+                logLevel: logLevel(),
+                configPath: resolveConfigPath(cmdOptions.config, env),
+              }),
+              log,
+              warn,
+              version,
+            })
+          } finally {
+            reserved?.release()
+          }
+        })(),
+    )
+
   const vocab = program
     .command("vocab")
     .description("List the extension vocabulary and owners")
@@ -737,7 +799,12 @@ function scanLines(report: ScanReport, diff: WatchedDiff | null, quiet: boolean)
   ]
   if (diff !== null) lines.push(diff.summaryLine)
   if (!quiet) {
-    for (const path of [report.irPath, report.workspaceMdPath, diff?.diffMdPath ?? null]) {
+    for (const path of [
+      report.irPath,
+      report.workspaceMdPath,
+      report.graphPath,
+      diff?.diffMdPath ?? null,
+    ]) {
       if (path !== null) lines.push(`→ ${path}`)
     }
   }
