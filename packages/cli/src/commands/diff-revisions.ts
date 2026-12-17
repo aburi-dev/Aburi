@@ -10,7 +10,7 @@ import type { GitRenameMap } from "@aburi/diff"
 import type { IR } from "@aburi/types"
 import { classifyConfigError, loadPinnedConfig, type PinnedConfig } from "../config-load"
 import type { LogLevel } from "../env"
-import { CliError, errorMessage, internalFault } from "../errors"
+import { CliError, errorMessage, internalFault, ScanSetupError } from "../errors"
 import { listIndex } from "../git/index-listing"
 import { assertNotShallow, assertNotSparse, assertRefResolvable } from "../git/preflight"
 import { collectRenames } from "../git/renames"
@@ -27,7 +27,12 @@ import { thrownByRevision } from "./revision-errors"
 import { loadScanSetup, runScan } from "./scan"
 import { reportScanIncidents } from "./scan-incidents"
 import type { ScanReport } from "./scan-report"
-import { type PortableScanOptions, scanInThread, type ThreadedScan } from "./scan-thread"
+import {
+  type PortableScanOptions,
+  SCAN_ON_THE_MAIN_THREAD,
+  scanInThread,
+  type ThreadedScan,
+} from "./scan-thread"
 
 export type DiffSide = "base" | "head"
 
@@ -50,6 +55,18 @@ export interface ScannedRevisions {
   commits: Record<DiffSide, string>
   /** How each side's config is named when the two read different ones; `null` when they read one. */
   configs: Partial<Record<DiffSide, string>> | null
+  /** The base's scan, for a later run to read in place of scanning it again; null where none can. */
+  keptBase: KeptBase | null
+}
+
+/** A base scan a later run reads in place of its own while nothing the scan read has changed. */
+export interface KeptBase {
+  /** What the scan read besides the code: the commit, the config, and the submodules it left out. */
+  readonly key: string
+  /** The code that extracted it, as the extraction cache names that code. */
+  readonly codeIdentity: string
+  readonly ir: IR
+  readonly report: ScanReport
 }
 
 export interface RevisionScanContext {
@@ -64,8 +81,26 @@ export interface RevisionScanContext {
   concurrency: number | undefined
   /** The extraction cache both scans share, outside the directories they write into; `null` for none. */
   cacheDirectory: string | null
+  /**
+   * The workspace's output directory in the working tree: each scan passes over the graph view at
+   * its place in the tree the scan reads.
+   */
+  outputDir: string
+  /**
+   * Each side scans on a worker thread of its own, so this thread loads no plugin: a process that
+   * outlives the run keeps no plugin's module state, and loads a plugin rebuilt since afresh.
+   */
+  scansOffThread?: boolean
   /** The `--base-config` value: a config file, or `base` for the base revision's own copy. */
   baseConfig: string | undefined
+  /** Stops both scans; the run rejects with its reason once neither writes any more. */
+  signal?: AbortSignal
+  /**
+   * Set, even to null, to keep the base's scan for the next run: a head read from the working tree
+   * and a base under the working tree's config, scanned with an extraction cache, are kept. The base
+   * is read from it while its key and the head's code identity still match.
+   */
+  keptBase?: KeptBase | null
 }
 
 /** The `--base-config` value that names the base revision's copy of the head's config. */
@@ -110,9 +145,12 @@ export async function scanRevisions(
     commit: commits.base,
     said: `${labels.base}${shownCommits.base === null ? "" : ` (${shownCommits.base})`}`,
   })
+  const offThread = context.scansOffThread === true
   // A base scan under a config of its own could read the whole revision before a head that cannot
   // load its plugins fails, where under one config both fail before reading a file.
-  if (baseConfig.shown !== null) await loadScanSetup(pinnedConfig, {}, headWorkspaceRoot)
+  if (baseConfig.shown !== null && !offThread) {
+    await loadScanSetup(pinnedConfig, {}, headWorkspaceRoot)
+  }
   // Read before either worktree exists, as every other check is, unless the head has an index
   // only once it is checked out.
   const workingTreeListing = headIsWorkingTree ? await listHead(git, headWorkspaceRoot, warn) : null
@@ -131,11 +169,31 @@ export async function scanRevisions(
       ? baseConfig.pinned
       : { kind: "file", path: resolve(checkoutOf("base", spec.base).dir, baseConfig.inRevision) }
   const pinnedFor = (side: DiffSide): PinnedConfig => (side === "base" ? basePinned : pinnedConfig)
+  // A base the working tree's config and plugins scan reads nothing besides the code that can move
+  // unseen: its commit's files, that config, the submodules the head's index leaves out, and the
+  // graph view it passes over.
+  const keyOfBase =
+    context.keptBase !== undefined && workingTreeListing !== null && baseConfig.inRevision === null
+      ? JSON.stringify({
+          commit: commits.base,
+          pinned: basePinned,
+          config: (await loadPinnedConfig(basePinned)).config,
+          submoduleIgnore: workingTreeListing.submoduleIgnore,
+          root: headWorkspaceRoot,
+          outputDir: context.outputDir,
+        })
+      : null
+  const kept = keyOfBase !== null && context.keptBase?.key === keyOfBase ? context.keptBase : null
   const planned = SIDES.flatMap((side) => checkouts[side] ?? [])
   const added: string[] = []
+  const checkOut = async ({ dir, ref }: Checkout): Promise<void> => {
+    await mkdir(dirname(dir), { recursive: true })
+    await git.run(["worktree", "add", "--detach", dir, ref], { cwd })
+    added.push(dir)
+  }
 
   const said = new Set<string>()
-  const together = context.parallelScans ?? availableParallelism() >= 2
+  const together = kept === null && (context.parallelScans ?? availableParallelism() >= 2)
   const plainLinks: Record<DiffSide, string[]> = { base: [], head: [] }
   const sayPlainFileLinks = (side: DiffSide, ir: IR): IR => {
     const read = linksReadAsSource(plainLinks[side], ir)
@@ -163,24 +221,15 @@ export async function scanRevisions(
       }
       return sayPlainFileLinks(side, await readIR(report.irPath))
     }
-  // A scan loads its plugins from the working tree, so a failure that loading them here repeats is
-  // no revision's, and is said as `aburi scan` says it. The working tree loaded the head's plugins
-  // before either scan began, so one that a config the base revision holds alone fails to load is
-  // that revision's.
-  const failsWithoutRevision = async (side: DiffSide): Promise<boolean> => {
-    if (side === "base" && baseConfig.inRevision !== null) return false
-    try {
-      await loadScanSetup(pinnedFor(side), {}, headWorkspaceRoot)
-      return false
-    } catch {
-      return true
-    }
-  }
+  // A scan loads its config and plugins from the working tree, so a failure to load them is no
+  // revision's, and is said as `aburi scan` says it; unless the base reads the config its revision holds.
+  const failsWithoutRevision = (side: DiffSide, error: unknown): boolean =>
+    error instanceof ScanSetupError && !(side === "base" && baseConfig.inRevision !== null)
   const failureOf =
     (side: DiffSide) =>
     async (error: unknown): Promise<unknown> => {
       const checkout = checkouts[side]
-      if (checkout === null || (await failsWithoutRevision(side))) return error
+      if (checkout === null || failsWithoutRevision(side, error)) return error
       return thrownByRevision(error, {
         label: labels[side],
         ref: checkout.ref,
@@ -202,20 +251,28 @@ export async function scanRevisions(
         : { base: spec.base, head: spec.head },
       warn,
     )
-    for (const { dir, ref } of planned) {
-      await mkdir(dirname(dir), { recursive: true })
-      await git.run(["worktree", "add", "--detach", dir, ref], { cwd })
-      added.push(dir)
-    }
+    // A head read from the working tree is all a kept base leaves to check out.
+    if (kept === null) for (const checkout of planned) await checkOut(checkout)
     const rootOf = (side: DiffSide): string => checkouts[side]?.dir ?? headWorkspaceRoot
     const { submoduleIgnore, links } =
       workingTreeListing ?? (await listHead(git, rootOf("head"), warn))
     plainLinks.head = links
-    plainLinks.base = await plainFileLinks(await listIndex(git, rootOf("base")), rootOf("base"))
+    const listBase = async (): Promise<void> => {
+      plainLinks.base = await plainFileLinks(await listIndex(git, rootOf("base")), rootOf("base"))
+    }
+    if (kept === null) await listBase()
 
     const sideScan = (side: DiffSide): SideScan => {
       const checkout = checkouts[side]
+      const onThread = offThread || (together && side === "base")
       return {
+        thread: onThread
+          ? {
+              name: labels[side],
+              warn,
+              mainThreadHint: offThread ? null : SCAN_ON_THE_MAIN_THREAD,
+            }
+          : null,
         options: {
           cwd: checkout?.dir ?? cwd,
           command: "diff",
@@ -231,6 +288,10 @@ export async function scanRevisions(
           ...(context.logLevel === undefined ? {} : { logLevel: context.logLevel }),
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),
           cacheDirectory: context.cacheDirectory,
+          graphViewDir:
+            checkout === null
+              ? context.outputDir
+              : resolve(checkout.dir, relative(headWorkspaceRoot, context.outputDir)),
           scansAtOnce: together ? 2 : 1,
         },
         read: readerOf(side),
@@ -240,14 +301,44 @@ export async function scanRevisions(
     }
     const base = sideScan("base")
     const head = sideScan("head")
-    const scanned = together
-      ? await scanTogether(base, head, context.log, {
-          name: labels.base,
-          log: context.log,
-          warn,
-        })
-      : await scanInTurn(base, head, context.log)
-    return { ...scanned, gitRenames, commits, configs: baseConfig.shown }
+    const { log, signal } = context
+    let scanned: ScannedSides
+    if (kept === null) {
+      scanned = together
+        ? await scanTogether(base, head, log, signal)
+        : await scanInTurn(base, head, log, signal)
+    } else {
+      const headReport = await scanSide(head, log, signal)
+      if (headReport.codeIdentity === kept.codeIdentity) {
+        scanned = {
+          baseIR: kept.ir,
+          headIR: await head.read(headReport),
+          scans: { base: kept.report, head: headReport },
+        }
+      } else {
+        // The code that extracts changed since the kept scan, and with it what the base reads as.
+        for (const checkout of planned) await checkOut(checkout)
+        await listBase()
+        const baseReport = await scanSide(base, log, signal)
+        const baseIR = await base.read(baseReport)
+        scanned = {
+          baseIR,
+          headIR: await head.read(headReport),
+          scans: { base: baseReport, head: headReport },
+        }
+      }
+    }
+    const baseIdentity = scanned.scans.base.codeIdentity
+    const keptBase: KeptBase | null =
+      keyOfBase === null || baseIdentity === null
+        ? null
+        : {
+            key: keyOfBase,
+            codeIdentity: baseIdentity,
+            ir: scanned.baseIR,
+            report: scanned.scans.base,
+          }
+    return { ...scanned, gitRenames, commits, configs: baseConfig.shown, keptBase }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
     for (const checkout of added) {
@@ -416,6 +507,8 @@ async function listHead(git: GitRunner, root: string, warn: WarnFn): Promise<Hea
 
 interface SideScan {
   options: PortableScanOptions
+  /** Where the side scans when not on this thread; null for this thread. */
+  thread: Pick<ThreadedScan, "name" | "warn" | "mainThreadHint"> | null
   read: (report: ScanReport) => Promise<IR>
   /** What the side's scan, wherever it ran, fails with in place of what it threw. */
   failed: (error: unknown) => Promise<unknown>
@@ -428,7 +521,7 @@ interface SideReport {
   scanned: () => void
 }
 
-type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits" | "configs">
+type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits" | "configs" | "keptBase">
 
 function reportOf(
   side: DiffSide,
@@ -443,46 +536,58 @@ function reportOf(
   }
 }
 
-/** `runScan` for one side on this thread, its end reported however it ended. */
-async function scanHere(side: SideScan, log: LogWrite, signal?: AbortSignal): Promise<ScanReport> {
+/** `runScan` for one side, on the thread it scans on, its end reported however it ended. */
+async function scanSide(side: SideScan, log: LogWrite, signal?: AbortSignal): Promise<ScanReport> {
+  const reporting = {
+    log,
+    ...(side.report === undefined ? {} : { progress: side.report.progress }),
+    ...(signal === undefined ? {} : { signal }),
+  }
   try {
-    return await runScan({
-      ...side.options,
-      log,
-      ...(side.report === undefined ? {} : { progress: side.report.progress }),
-      ...(signal === undefined ? {} : { signal }),
-    })
+    return side.thread === null
+      ? await runScan({ ...side.options, ...reporting })
+      : await scanInThread(side.options, { ...side.thread, ...reporting })
   } catch (error) {
-    // A scan stopped for the other side's failure is discarded unread.
+    // A scan stopped, by the caller or for the other side's failure, is discarded unread.
     throw signal?.aborted === true ? error : await side.failed(error)
   } finally {
     side.report?.scanned()
   }
 }
 
-async function scanInTurn(base: SideScan, head: SideScan, log: LogWrite): Promise<ScannedSides> {
-  const baseScan = await scanHere(base, log)
+async function scanInTurn(
+  base: SideScan,
+  head: SideScan,
+  log: LogWrite,
+  signal: AbortSignal | undefined,
+): Promise<ScannedSides> {
+  const baseScan = await scanSide(base, log, signal)
   const baseIR = await base.read(baseScan)
-  const headScan = await scanHere(head, log)
+  const headScan = await scanSide(head, log, signal)
   const headIR = await head.read(headScan)
   return { baseIR, headIR, scans: { base: baseScan, head: headScan } }
 }
 
 /**
- * The base on a thread of its own while the head runs here. What the run says, and which failure
- * ends it, is what `scanInTurn` would have: the head's log is held until the base is through, and
- * a base that fails stops the head and discards it, as the head would never have started. The head
- * still writes under the run's temporary directory until it stops, so the cleanup waits for it.
+ * The base on a thread of its own while the head runs beside it. What the run says, and which
+ * failure ends it, is what `scanInTurn` would have: the head's log is held until the base is
+ * through, and a base that fails stops the head and discards it, as the head would never have
+ * started. The head still writes under the run's temporary directory until it stops, so the
+ * cleanup waits for it.
  */
 async function scanTogether(
   base: SideScan,
   head: SideScan,
   log: LogWrite,
-  baseThread: Omit<ThreadedScan, "progress">,
+  signal: AbortSignal | undefined,
 ): Promise<ScannedSides> {
   const headLog = heldLog(log)
   const stopHead = new AbortController()
-  const headScan = scanHere(head, headLog.write, stopHead.signal)
+  const headScan = scanSide(
+    head,
+    headLog.write,
+    signal === undefined ? stopHead.signal : AbortSignal.any([stopHead.signal, signal]),
+  )
   const headStopped = headScan.then(
     () => undefined,
     () => undefined,
@@ -491,22 +596,10 @@ async function scanTogether(
     stopHead.abort()
     await headStopped
   }
+  let baseIR: IR
   let baseScan: ScanReport
   try {
-    try {
-      baseScan = await scanInThread(base.options, {
-        ...baseThread,
-        ...(base.report === undefined ? {} : { progress: base.report.progress }),
-      })
-    } finally {
-      base.report?.scanned()
-    }
-  } catch (error) {
-    await stopped()
-    throw await base.failed(error)
-  }
-  let baseIR: IR
-  try {
+    baseScan = await scanSide(base, log, signal)
     baseIR = await base.read(baseScan)
   } catch (error) {
     await stopped()

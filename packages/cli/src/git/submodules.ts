@@ -1,3 +1,4 @@
+import { escapeGlob } from "../glob"
 import type { WarnFn } from "../warn"
 import { pathsWithMode } from "./index-listing"
 
@@ -8,8 +9,4 @@ export function submoduleIgnorePatterns(indexListing: string, warn: WarnFn): str
     `⚠ Submodules detected: ${paths.join(", ")}. Submodule-aware diff is not yet supported, so their files are left out of both file scans. Component detection still walks them, so a workspace package inside one can still be reported as a Component added or removed.`,
   )
   return paths.map((path) => `${escapeGlob(path)}/**`)
-}
-
-function escapeGlob(path: string): string {
-  return path.replace(/[\\()[\]{}*?|!+@]/g, "\\$&")
 }

@@ -7,6 +7,7 @@ export const IR_JSON_FILENAME = "aburi.ir.json"
 export const WORKSPACE_MD_FILENAME = "workspace.md"
 export const COMPONENTS_DIRNAME = "components"
 export const CACHE_DIRNAME = "cache"
+export const GRAPH_DIRNAME = "graph"
 
 export const DEFAULT_OUTPUT_DIRNAME = ".aburi"
 

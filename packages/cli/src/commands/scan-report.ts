@@ -57,6 +57,8 @@ export interface ScanReport {
   irPath: string | null
   workspaceMdPath: string | null
   componentMdPaths: string[]
+  /** The page that opens the graph view, when the scan wrote one. */
+  graphPath: string | null
   totalFiles: number
   parsedFiles: number
   keptSymbols: number
@@ -95,5 +97,7 @@ export interface ScanReport {
   packagesInNoComponent: readonly PackageInNoComponent[]
   loadedPlugins: readonly string[]
   strayPluginOptions: readonly StrayPluginOptions[]
+  /** The code that extracted the files, as the extraction cache names it; null where none was kept. */
+  codeIdentity: string | null
   exitCode: ExitCode
 }
