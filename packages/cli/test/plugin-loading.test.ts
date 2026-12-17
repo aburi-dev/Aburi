@@ -535,6 +535,17 @@ describe("aburi scan — a configured plugin that cannot be loaded", () => {
       'Plugin "./framework-core.mjs" cannot be registered: Plugin "framework-core" declares framework name "core" inside a reserved namespace',
     ],
     [
+      "detects a dependency as its framework that Aburi's own table detects as another",
+      { frameworks: ["./framework-elysia.mjs"] },
+      {
+        "framework-elysia.mjs": frameworkModule("framework-elysia", {
+          frameworks: ["elysia"],
+          frameworkDetection: [{ dependency: "express", framework: "elysia" }],
+        }),
+      },
+      'Plugin "./framework-elysia.mjs" cannot be registered: Dependency "express" is detected as framework "express" by Aburi\'s own table, so plugin "framework-elysia" cannot detect it as "elysia".',
+    ],
+    [
       "declares a prefix outside the namespaces its type may own",
       { frameworks: ["./framework-shape.mjs"] },
       {

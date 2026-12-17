@@ -311,6 +311,16 @@ describe("the walk up to the entry points", () => {
       true,
     ],
     [
+      "a Nitro server route",
+      at("<default>", { kind: "const", extKind: "framework:nitro:route" }),
+      true,
+    ],
+    [
+      "a Nitro server middleware",
+      at("<default>", { kind: "const", extKind: "framework:nitro:middleware" }),
+      true,
+    ],
+    [
       "a @Cron job",
       at("Jobs.nightly", {
         kind: "method",
@@ -350,6 +360,11 @@ describe("the walk up to the entry points", () => {
       false,
     ],
     [
+      "a SvelteKit page option",
+      at("prerender", { kind: "const", extKind: "framework:sveltekit:page-option" }),
+      false,
+    ],
+    [
       "a Framework hint's extKind",
       at("OrderHandler", { extKind: "framework:hint:acme:handler" }),
       false,
@@ -379,6 +394,30 @@ describe("the walk up to the entry points", () => {
     "should-revalidate",
   ])("takes a React Router route module's %s export as its own entry point", (role) => {
     const symbol = at("routeExport", { extKind: `framework:react-router:${role}` })
+    const md = project([changed(symbol, { logicChanged: true })], {
+      symbols: [symbol, target],
+      dependencies: [callDependency(symbol, target)],
+    })
+    expect(impactOf(md, symbol)).toContain("**Entry points**: itself")
+  })
+
+  it.each([
+    "endpoint",
+    "page-load",
+    "layout-load",
+    "page-server-load",
+    "layout-server-load",
+    "actions",
+    "action",
+    "entries",
+    "handle",
+    "handle-fetch",
+    "handle-error",
+    "init",
+    "reroute",
+    "transport",
+  ])("takes a SvelteKit %s as its own entry point", (role) => {
+    const symbol = at("sveltekitExport", { extKind: `framework:sveltekit:${role}` })
     const md = project([changed(symbol, { logicChanged: true })], {
       symbols: [symbol, target],
       dependencies: [callDependency(symbol, target)],

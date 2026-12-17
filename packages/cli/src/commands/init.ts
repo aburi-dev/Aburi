@@ -2,6 +2,7 @@ import { statSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { extname, join, resolve } from "node:path"
 import {
+  CORE_IMPLIED_FRAMEWORKS,
   type CommandSearch,
   CoreError,
   commandSearchOf,
@@ -9,12 +10,11 @@ import {
   detectJsPackageManagerTool,
   detectManagers,
   findCommand,
-  IMPLIED_FRAMEWORKS,
   serverCommandSearch,
   type UnnameableRoot,
   type UnresolvedDeclaration,
 } from "@aburi/core"
-import { CONFIG_SCHEMA_URL, type Config } from "@aburi/types"
+import { CONFIG_SCHEMA_URL, CORE_FRAMEWORK_DETECTION, type Config } from "@aburi/types"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
 import { pathKind } from "../fs-probe"
@@ -105,9 +105,11 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
       throw detectionFailure(error)
     },
   )
+  // No plugin is configured yet, so Aburi's own table is all detection reads.
   const { components, dependencyNames } = await detectComponents({
     workspaceRoot,
     respectGitignore,
+    frameworkDetection: CORE_FRAMEWORK_DETECTION,
   }).catch((error: unknown) => {
     throw detectionFailure(error)
   })
@@ -178,7 +180,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     })),
     languageServerInstallCommand: serverCommand,
     unmappedLanguages: unmappedIds(languageSet, LANGUAGE_TO_PLUGIN),
-    unmappedFrameworks: unmappedIds(frameworkSet, FRAMEWORK_TO_PLUGIN),
+    unmappedFrameworks: unmappedFrameworksOf(components, FRAMEWORK_TO_PLUGIN),
     unresolvedDeclarations: managers.unresolved,
     unnameableRoots: managers.unnameableRoots,
     fellBackToSingleComponent: managers.workspaces.length === 0,
@@ -207,7 +209,9 @@ function pluginRefsFor(
 function frameworkPluginRefs(detected: ReadonlySet<string>): string[] {
   const underneath = new Set(
     [...detected].flatMap((id) =>
-      (IMPLIED_FRAMEWORKS.get(id) ?? []).flatMap((base) => FRAMEWORK_TO_PLUGIN.get(base) ?? []),
+      (CORE_IMPLIED_FRAMEWORKS.get(id) ?? []).flatMap(
+        (base) => FRAMEWORK_TO_PLUGIN.get(base) ?? [],
+      ),
     ),
   )
   return pluginRefsFor(detected, FRAMEWORK_TO_PLUGIN).sort(
@@ -310,6 +314,26 @@ async function isYarnClassic(workspaceRoot: string): Promise<boolean> {
 
 function unmappedIds(detected: ReadonlySet<string>, table: ReadonlyMap<string, string>): string[] {
   return [...detected].filter((id) => !table.has(id)).sort()
+}
+
+/**
+ * The frameworks a component records that no plugin ships for, leaving out one the component also
+ * records a framework with a plugin that builds on it: that plugin reads its files.
+ */
+function unmappedFrameworksOf(
+  components: readonly { readonly frameworks?: readonly string[] }[],
+  table: ReadonlyMap<string, string>,
+): string[] {
+  const unmapped = new Set<string>()
+  for (const { frameworks = [] } of components) {
+    const covered = new Set(
+      frameworks
+        .filter((id) => table.has(id))
+        .flatMap((id) => CORE_IMPLIED_FRAMEWORKS.get(id) ?? []),
+    )
+    for (const id of frameworks) if (!table.has(id) && !covered.has(id)) unmapped.add(id)
+  }
+  return [...unmapped].sort()
 }
 
 interface RenderedConfigInput {

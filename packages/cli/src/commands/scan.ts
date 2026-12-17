@@ -176,7 +176,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const { components, ignoredPublicApi } = await resolveComponents(
     config,
     workspaceRoot,
-    plugins.languages,
+    plugins,
     passOver,
   )
   const {

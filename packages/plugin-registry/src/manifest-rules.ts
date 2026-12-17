@@ -1,7 +1,10 @@
 import {
+  FRAMEWORK_ID_GRAMMAR,
+  FRAMEWORK_ID_PATTERN,
   GRAMMAR_REVISION_PATTERN,
   LANGUAGE_ID_GRAMMAR,
   LANGUAGE_ID_PATTERN,
+  NPM_DEPENDENCY_PATTERN,
   type PluginManifest,
   RESERVED_LANGUAGE_IDS,
 } from "@aburi/types"
@@ -13,6 +16,7 @@ import {
   TYPE_NAMESPACE_RULES,
 } from "./constants"
 import { type RegistryErrorCode, raise } from "./errors"
+import { ownFrameworkDetection } from "./provides-shape"
 
 /**
  * The rules a manifest meets or breaks on its own, whatever else is registered. `granted` is a
@@ -25,6 +29,7 @@ export function validateManifestRules(m: PluginManifest, granted: string | null)
   validateLanguageId(m)
   validateGrammarRevision(m)
   validateOwnDuplicates(m)
+  validateFrameworkDetection(m)
 }
 
 function validateReserved(m: PluginManifest, granted: string | null): void {
@@ -240,4 +245,59 @@ function validateOwnDuplicates(m: PluginManifest): void {
   }
   checkNesting("extKind prefix", m.provides.extKindPrefixes, "prefix-prefix-overlap")
   checkNesting("derivedBy prefix", m.provides.derivedByPrefixes, "derivedby-prefix-overlap")
+}
+
+function validateFrameworkDetection(m: PluginManifest): void {
+  const entries = ownFrameworkDetection(m.provides)
+  if (entries.length === 0) return
+  if (!TYPE_NAMESPACE_RULES[m.type as PluginType].canOwnFrameworks) {
+    raise(
+      `Plugin "${m.name}" (type ${m.type}) declares frameworkDetection but only framework-type ` +
+        `plugins own the frameworks it records.`,
+      "namespace-type-mismatch",
+      [m.name],
+    )
+  }
+  const own = new Set(m.provides.frameworks)
+  const seen = new Set<string>()
+  for (const { dependency, framework, implies } of entries) {
+    if (!NPM_DEPENDENCY_PATTERN.test(dependency)) {
+      raise(
+        `Plugin "${m.name}" detects dependency ${JSON.stringify(dependency)}, which no ` +
+          `package.json dependency field can key: name the package alone, e.g. "elysia" or ` +
+          `"@elysiajs/eden", with no version range, alias or subpath.`,
+        "manifest-invalid",
+        [m.name],
+        dependency,
+      )
+    }
+    for (const id of [framework, ...(implies ?? [])]) {
+      if (FRAMEWORK_ID_PATTERN.test(id)) continue
+      raise(
+        `Plugin "${m.name}" detects dependency "${dependency}" with framework ` +
+          `${JSON.stringify(id)}, but a framework id must match ${FRAMEWORK_ID_GRAMMAR}.`,
+        "manifest-invalid",
+        [m.name],
+        id,
+      )
+    }
+    if (!own.has(framework)) {
+      raise(
+        `Plugin "${m.name}" detects dependency "${dependency}" as framework "${framework}", which ` +
+          `its provides.frameworks does not declare.`,
+        "manifest-invalid",
+        [m.name],
+        framework,
+      )
+    }
+    if (seen.has(dependency)) {
+      raise(
+        `Dependency "${dependency}" is detected twice by plugin "${m.name}".`,
+        "duplicate-id",
+        [m.name],
+        dependency,
+      )
+    }
+    seen.add(dependency)
+  }
 }

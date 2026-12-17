@@ -9,6 +9,7 @@ import {
   describeThrown,
   detectComponents,
   detectManagers,
+  frameworkDetectionTable,
   isRuledOut,
   languageFileDropPatterns,
   makeComponentId,
@@ -19,7 +20,7 @@ import {
   toDocumentPath,
   type WorkspacePackage,
 } from "@aburi/core"
-import type { Component, Config, IR, LanguagePlugin } from "@aburi/types"
+import type { Component, Config, IR } from "@aburi/types"
 import { CliError, errorCode, errorMessage, internalFault } from "../errors"
 import { frameworkIdsForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
@@ -71,7 +72,7 @@ export function componentSearchFailure(
 export async function resolveComponents(
   config: Partial<Config>,
   workspaceRoot: string,
-  languages: readonly LanguagePlugin[],
+  plugins: Pick<LoadedPlugins, "languages" | "registry">,
   passOver: readonly string[],
 ): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi" | "languageFallbacks">> {
   const declared = declaredComponents(config)
@@ -88,8 +89,13 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ignore: [...(config.ignore ?? []), ...passOver, ...languageFileDropPatterns(languages)],
+      ignore: [
+        ...(config.ignore ?? []),
+        ...passOver,
+        ...languageFileDropPatterns(plugins.languages),
+      ],
       respectGitignore: config.respectGitignore,
+      frameworkDetection: frameworkDetectionTable(plugins.registry),
     })
   } catch (error) {
     throw componentResolutionFailure(error)

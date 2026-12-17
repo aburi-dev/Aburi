@@ -306,6 +306,95 @@ describe("one manifest declaring an id twice", () => {
   })
 })
 
+describe("a manifest's frameworkDetection", () => {
+  const detects = (framework = "elysia", dependency = "elysia") => ({
+    frameworkDetection: [{ dependency, framework }],
+  })
+
+  it.each<[string, PluginManifest, string, string, string | undefined]>([
+    [
+      "from a lang plugin",
+      langManifest({ provides: detects() }),
+      "namespace-type-mismatch",
+      'Plugin "lang-foo" (type lang) declares frameworkDetection but only framework-type plugins ' +
+        "own the frameworks it records.",
+      undefined,
+    ],
+    [
+      "from an effects plugin",
+      effectsManifest({ provides: detects() }),
+      "namespace-type-mismatch",
+      'Plugin "effects-foo" (type effects) declares frameworkDetection but only framework-type ' +
+        "plugins own the frameworks it records.",
+      undefined,
+    ],
+    [
+      "recording a framework the plugin does not provide",
+      frameworkManifest({ provides: { frameworks: ["elysia"], ...detects("bun") } }),
+      "manifest-invalid",
+      'Plugin "framework-foo" detects dependency "elysia" as framework "bun", which its ' +
+        "provides.frameworks does not declare.",
+      "bun",
+    ],
+    ...["elysia@^1.0.0", "@elysiajs/eden@1", "npm:elysia", "elysia/ws", ""].map(
+      (dependency): [string, PluginManifest, string, string, string | undefined] => [
+        `naming dependency ${JSON.stringify(dependency)}`,
+        frameworkManifest({
+          provides: { frameworks: ["elysia"], ...detects("elysia", dependency) },
+        }),
+        "manifest-invalid",
+        `Plugin "framework-foo" detects dependency ${JSON.stringify(dependency)}, which no ` +
+          'package.json dependency field can key: name the package alone, e.g. "elysia" or ' +
+          '"@elysiajs/eden", with no version range, alias or subpath.',
+        dependency,
+      ],
+    ),
+    [
+      "recording a framework outside the id grammar",
+      frameworkManifest({ provides: { frameworks: ["Elysia"], ...detects("Elysia") } }),
+      "manifest-invalid",
+      'Plugin "framework-foo" detects dependency "elysia" with framework "Elysia", but a ' +
+        "framework id must match [a-z][a-z0-9-]*.",
+      "Elysia",
+    ],
+    [
+      "implying a framework outside the id grammar",
+      frameworkManifest({
+        provides: {
+          frameworks: ["elysia"],
+          frameworkDetection: [{ dependency: "elysia", framework: "elysia", implies: ["Bun"] }],
+        },
+      }),
+      "manifest-invalid",
+      'Plugin "framework-foo" detects dependency "elysia" with framework "Bun", but a ' +
+        "framework id must match [a-z][a-z0-9-]*.",
+      "Bun",
+    ],
+    [
+      "naming one dependency twice",
+      frameworkManifest({
+        provides: {
+          frameworks: ["elysia", "eden"],
+          frameworkDetection: [
+            { dependency: "elysia", framework: "elysia" },
+            { dependency: "@elysiajs/eden", framework: "eden" },
+            { dependency: "elysia", framework: "eden" },
+          ],
+        },
+      }),
+      "duplicate-id",
+      'Dependency "elysia" is detected twice by plugin "framework-foo".',
+      "elysia",
+    ],
+  ])("refuses one %s, registering nothing", async (_, manifest, code, message, value) => {
+    const reg = new VocabRegistry()
+    const err = await errorFrom(RegistryError, () => reg.register(manifest))
+    expect(err).toMatchObject({ code, plugins: [manifest.name], value })
+    expect(err.message).toBe(message)
+    expect([reg.listPlugins(), reg.listFrameworkDetection()]).toEqual([[], []])
+  })
+})
+
 describe("one manifest declaring prefixes that nest", () => {
   it.each([
     ["the shorter first", ["fp:pipe", "fp:pipe:async"], "fp:pipe:async", "fp:pipe"],

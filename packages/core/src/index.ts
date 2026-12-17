@@ -24,10 +24,12 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  CORE_IMPLIED_FRAMEWORKS,
   DETECTED_FRAMEWORKS,
+  type FrameworkDetectionTable,
+  frameworkDetectionTable,
   frameworksSignalledBy,
   type IgnoredPublicApiReason,
-  IMPLIED_FRAMEWORKS,
   NPM_MANIFEST,
   readWorkspacePackages,
   type WorkspacePackage,
@@ -39,7 +41,7 @@ export {
   type CoreErrorDetail,
   type IntegrityViolation,
 } from "./errors"
-export { type ExportEvidence, exportNames } from "./export-names"
+export { type ExportEvidence, exportNames, moduleExportNames } from "./export-names"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,
@@ -131,6 +133,7 @@ export {
   type PropagationStats,
   propagateEffects,
 } from "./propagate"
+export { propertyKeyName } from "./property-key"
 export { referenceCalls } from "./reference-calls"
 export { normalizeRuleStrings, normalizeRuleText, RULE_TEXT_LIMIT } from "./rule-text"
 export {
@@ -174,6 +177,7 @@ export {
 export type { ExtractionEvent, ExtractionLogLevel } from "./scan/extraction-events"
 export { describeJsonType, describeThrown, errorCode, isPluginSetFault } from "./scan/faults"
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
+export { frameworksRecordedAt } from "./scan/packages"
 export {
   type ExtractedFile,
   type FilePipelineInput,
@@ -240,11 +244,14 @@ export {
   declaratorValue,
   findFirstDescendantOfType,
   findNamedChildOfType,
+  moduleRoot,
+  parentNode,
   type ReceiverChain,
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
   syntaxTreeRoot,
+  topLevelValue,
   unwrapValue,
   walkReceiverChain,
   writtenChildren,

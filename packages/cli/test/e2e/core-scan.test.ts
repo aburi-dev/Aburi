@@ -12,7 +12,13 @@ import { nextFrameworkPlugin } from "@aburi/framework-next"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { type PluginLineup, type ScanExtras, scanWith } from "@aburi/test-harness"
 import { irSchemaViolations, useScratchWorkspace } from "@aburi/test-support"
-import { type Config, type IR, IR_SCHEMA_URL, type IRSymbol } from "@aburi/types"
+import {
+  CORE_FRAMEWORK_DETECTION,
+  type Config,
+  type IR,
+  IR_SCHEMA_URL,
+  type IRSymbol,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_OUTPUT_DIRNAME, IR_JSON_FILENAME } from "../../src"
 
@@ -226,7 +232,10 @@ describe("scan — integration through real plugins", () => {
     )
     await workspace.writeSource("src/types.ts", "export interface Invoice {\n  id: string\n}\n")
 
-    const { components } = await detectComponents({ workspaceRoot: workspace.root })
+    const { components } = await detectComponents({
+      workspaceRoot: workspace.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
     const result = await scanWorkspace({}, {}, { components })
 
     const parsed = JSON.parse(serializeCanonical(result.ir)) as {

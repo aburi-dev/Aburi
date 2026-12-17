@@ -63,12 +63,31 @@ Key rules:
 
 - `extKinds[].id` must be namespaced under one of `extKindPrefixes`.
 - `derivedByPrefixes` claims the tag prefixes your plugin will emit in
-  `derivedBy`. Every `derivedBy` entry the plugin returns at runtime must fall
-  under one of these prefixes.
+  `derivedBy`. At least one entry the plugin returns for a Symbol must fall
+  under one of these prefixes, so the entry says which plugin classified it;
+  shared vocabulary such as `route-path:<path>`, which the route plugins all
+  write, may stand beside it.
 - `frameworks` claims the framework ids your plugin provides (`mytool`), the
   values a component's `frameworks` in `aburi.json` holds. Two plugins claiming
   one id are refused at load time. `aburi init` does not read it: it detects
   the first-party frameworks alone.
+- `frameworkDetection` (optional) names the npm dependencies that mean a package
+  uses one of your `frameworks`, such as `{ dependency: "mytool", framework:
+  "mytool" }`. Where `aburi.json` declares no `components`, detection then
+  records `mytool` for every package that depends on it. A declared component,
+  such as those `aburi init` writes, records only the `frameworks` it lists, so
+  `mytool` has to be added there by hand. Once every framework you provide can be
+  detected, a file whose record names other frameworks and none of yours is not
+  handed to your plugin, as a NestJS API's files are kept from the React plugin.
+  A framework neither you nor Aburi detects leaves your plugin reading every
+  file. A dependency Aburi already maps to another framework, or another plugin
+  maps first, is refused at load time, and so is one written with a version
+  range, alias or subpath (`mytool@^1`, `npm:mytool`, `mytool/server`).
+  When your framework is built on another, say so with `implies`:
+  `{ dependency: "gatsby", framework: "gatsby", implies: ["react"] }`
+  keeps the React plugin on for a package that records `gatsby` alone, as
+  `nextjs` keeps it on. Without it, detecting `gatsby` takes the React plugin off
+  such a package's files.
 - `exitCalls` (optional) names functions a library exports that never return to
   their caller, such as `{ module: "next/navigation", exports: ["redirect"] }`.
   An `if` whose consequence calls one, through its import, is recorded as a
@@ -498,8 +517,9 @@ Contracts:
 - `asSyntaxNode` returns `null` for a node without a numeric `startPosition.row`,
   so a language plugin must hand over nodes that carry one, or every framework
   plugin that reads its nodes classifies nothing.
-- Any `extKind` or `derivedBy` you emit must be declared in your manifest's
-  `extKindPrefixes` / `derivedByPrefixes`.
+- Any `extKind` you emit must be declared in your manifest's `extKindPrefixes`,
+  and at least one `derivedBy` entry of each classification under its
+  `derivedByPrefixes`.
 - Match a decorator on the name it was **imported** under, not the one the source
   wrote, and read `ImportEdge.origins` for provenance before `ImportEdge.source`.
   Matching the written name alone loses `import { Widget as W }` and claims a
@@ -548,6 +568,10 @@ Contracts:
   is taken again only while each companion still holds what it held, or is
   still absent, so a companion costs the cache nothing; name only the files you
   read, since a change to any of them extracts the file again.
+- To read past the Symbol's own declaration, `@aburi/core` gives `parentNode(node)` and
+  `moduleRoot(node)` (the node a node is written in, and the module), `moduleExportNames(program)`
+  (the names each top-level binding is exported under, by the `export` keyword or a clause) and
+  `propertyKeyName(key)` (the property an object key makes, `"by-id"` and `["by-id"]` alike).
 - An optional `symbolDropHint(symbol, ctx)` drops a Symbol the way a language
   plugin's does. Every framework plugin is asked, not only the one that
   classified the Symbol, and the Symbol already carries the winning

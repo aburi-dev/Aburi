@@ -98,6 +98,9 @@ importers:
       '@aburi/test-support':
         specifier: workspace:*
         version: link:../../packages/test-support
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../../packages/types
       vitest:
         specifier: 'catalog:'
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
@@ -173,12 +176,18 @@ importers:
       '@aburi/framework-next':
         specifier: workspace:*
         version: link:../packages/framework-next
+      '@aburi/framework-nitro':
+        specifier: workspace:*
+        version: link:../packages/framework-nitro
       '@aburi/framework-react':
         specifier: workspace:*
         version: link:../packages/framework-react
       '@aburi/framework-react-router':
         specifier: workspace:*
         version: link:../packages/framework-react-router
+      '@aburi/framework-sveltekit':
+        specifier: workspace:*
+        version: link:../packages/framework-sveltekit
       '@aburi/framework-trpc':
         specifier: workspace:*
         version: link:../packages/framework-trpc
@@ -313,12 +322,18 @@ importers:
       '@aburi/framework-next':
         specifier: workspace:*
         version: link:../framework-next
+      '@aburi/framework-nitro':
+        specifier: workspace:*
+        version: link:../framework-nitro
       '@aburi/framework-react':
         specifier: workspace:*
         version: link:../framework-react
       '@aburi/framework-react-router':
         specifier: workspace:*
         version: link:../framework-react-router
+      '@aburi/framework-sveltekit':
+        specifier: workspace:*
+        version: link:../framework-sveltekit
       '@aburi/framework-trpc':
         specifier: workspace:*
         version: link:../framework-trpc
@@ -1055,6 +1070,37 @@ importers:
         specifier: 'catalog:'
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/framework-nitro:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/framework-react:
     dependencies:
       '@aburi/core':
@@ -1097,6 +1143,37 @@ importers:
       minimatch:
         specifier: ^10.2.6
         version: 10.2.6
+    devDependencies:
+      '@aburi/lang-typescript':
+        specifier: workspace:*
+        version: link:../lang-typescript
+      '@aburi/test-harness':
+        specifier: workspace:*
+        version: link:../test-harness
+      '@aburi/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.1)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/framework-sveltekit:
+    dependencies:
+      '@aburi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
     devDependencies:
       '@aburi/lang-typescript':
         specifier: workspace:*
