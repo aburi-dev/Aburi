@@ -41,7 +41,7 @@ import type { OutputFormat } from "../cli-options"
 import { CodeChangedError, codeChangedSinceLoaded, codeIdentity } from "../code-identity"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
-import { CliError, errorMessage, internalFault } from "../errors"
+import { CliError, errorMessage, internalFault, ScanSetupError } from "../errors"
 import { EXIT } from "../exit-codes"
 import { readGeneratorInfo } from "../generator-info"
 import { createLogger, type LogWrite } from "../logger"
@@ -150,7 +150,13 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
 
   const pinnedConfig = options.pinnedConfig ?? (await pinConfig(cwd, options.configPath))
   const pluginRefRoot = options.pluginRefRoot ?? workspaceRoot
-  const { loaded, config, plugins } = await loadScanSetup(pinnedConfig, options, pluginRefRoot)
+  const { loaded, config, plugins } = await loadScanSetup(
+    pinnedConfig,
+    options,
+    pluginRefRoot,
+  ).catch((error: unknown) => {
+    throw error instanceof CliError ? ScanSetupError.from(error) : error
+  })
   if (options.refuseChangedCode === true) await refuseChangedCode(plugins.modules)
 
   const managers = await resolveManagers(config, workspaceRoot)
@@ -276,6 +282,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
       : [],
     loadedPlugins,
     strayPluginOptions: strayPluginOptions(config, loadedPlugins, loaded.syntheticPlugins),
+    codeIdentity: cache?.identity ?? null,
     exitCode:
       scanResult.extractionFailures.length > 0 ||
       coverageFault !== null ||

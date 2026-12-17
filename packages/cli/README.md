@@ -4,7 +4,7 @@ The `aburi` command-line entry — wires
 [`@aburi/config`](../config) +
 [`@aburi/core`](../core) +
 [`@aburi/diff`](../diff) +
-[`@aburi/markdown-projection`](../markdown-projection) into the six subcommands
+[`@aburi/markdown-projection`](../markdown-projection) into the subcommands
 defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 ## Subcommands
@@ -63,6 +63,12 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   time), how the plugins fit the workspace's languages, frameworks and dependencies, the
   language servers `lsp.enabled` starts, and what a ref diff needs from git, without scanning.
   One `pass` / `warn` / `fail` / `skip` line per finding, or `--json`; exit 1 when a check fails.
+- **`aburi serve`** — a Language Server Protocol server on stdin and stdout
+  ([`docs/design/language-server.md`](../../docs/design/language-server.md)): hovers with the
+  `aburi explain` answer and what changed since `--base` (default `HEAD`), a code lens naming
+  each Symbol's effects, the call hierarchy, and an Information diagnostic on each Symbol the
+  change did more than reformat. It scans as `aburi diff <base>..HEAD` does on each save, every
+  side on worker threads, sharing the extraction cache; stdout carries the protocol alone.
 
 Every command takes `--cwd <path>`, before it or after it, and runs as if it were started in
 `<path>`: the config is looked for from there, a relative path in another option or argument, or

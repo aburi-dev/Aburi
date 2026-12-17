@@ -65,26 +65,11 @@ export function renderSliceView(
 
   const rows: string[] = []
   rows.push(...renderUnresolvedCallNote(crossings))
-  const sections = nonSingleton.map((slice) =>
-    renderSliceSection(slice, changeById, callSites, crossings, locate, nameSlice),
-  )
-  const sharing = new Map<string, SliceSection[]>()
-  for (const section of sections) {
-    if (section.name !== null)
-      sharing.set(section.name, [...(sharing.get(section.name) ?? []), section])
-  }
-  for (const section of sections) {
-    const { name, members, languages, body } = section
-    const shared = name === null ? [] : (sharing.get(name) ?? [])
-    const title =
-      name === null
-        ? `From ${section.starts}`
-        : shared.length > 1
-          ? `${name} via ${startsTellingSlicesApart(section, shared)}`
-          : name
-    const across = languages.length > 1 ? ` in ${joinWithAnd(languages)}` : ""
-    rows.push(`### ${title} (${members} symbols${across})`)
-    appendAll(rows, body)
+  const shapes = nonSingleton.map((slice) => sliceShape(slice, changeById, callSites, nameSlice))
+  for (const [shape, title] of titled(shapes)) {
+    const across = shape.languages.length > 1 ? ` in ${joinWithAnd(shape.languages)}` : ""
+    rows.push(`### ${title} (${shape.slice.members.length} symbols${across})`)
+    appendAll(rows, renderSliceBody(shape, changeById, crossings, locate))
   }
 
   if (singleton.length > 0) {
@@ -112,27 +97,59 @@ export function renderSliceView(
   return rows
 }
 
-interface SliceSection {
+/**
+ * The heading the Slice View writes for each Slice of two or more members, without its count: what
+ * a reader of the report knows the Slice by.
+ */
+export function sliceTitles(
+  slices: readonly SliceRecord[],
+  symbols: readonly SymbolChange[],
+  nameSlice: SliceNamer,
+): Map<SliceId, string> {
+  const changeById = indexChangesById(symbols)
+  const callSites = resolvedCallSites(symbols)
+  const shapes = slices
+    .filter((slice) => slice.members.length >= 2)
+    .map((slice) => sliceShape(slice, changeById, callSites, nameSlice))
+  return new Map(titled(shapes).map(([shape, title]) => [shape.slice.id, title]))
+}
+
+interface SliceHeading {
   /** What its entry points name it, before Slices that share a name are told apart. */
   readonly name: string | null
   /** The members its trees open at, as a heading names them. */
   readonly starts: string
   readonly startSymbols: readonly IRSymbol[]
-  readonly members: number
-  /** Its members' languages, ascending. */
-  readonly languages: readonly string[]
-  /** What follows the heading. */
-  readonly body: readonly string[]
+}
+
+/** Each Slice with its title: a name other Slices share is told apart by the members it starts from. */
+function titled(shapes: readonly SliceShape[]): Array<readonly [SliceShape, string]> {
+  const sharing = new Map<string, SliceHeading[]>()
+  for (const { heading } of shapes) {
+    if (heading.name !== null)
+      sharing.set(heading.name, [...(sharing.get(heading.name) ?? []), heading])
+  }
+  return shapes.map((shape) => {
+    const { heading } = shape
+    if (heading.name === null) return [shape, `From ${heading.starts}`]
+    const shared = sharing.get(heading.name) ?? []
+    return [
+      shape,
+      shared.length > 1
+        ? `${heading.name} via ${startsTellingSlicesApart(heading, shared)}`
+        : heading.name,
+    ]
+  })
 }
 
 /** A Slice's tree starts, named apart from those of the other Slices that share its name. */
-function startsTellingSlicesApart(section: SliceSection, shared: readonly SliceSection[]): string {
+function startsTellingSlicesApart(heading: SliceHeading, shared: readonly SliceHeading[]): string {
   const all = shared.flatMap((each) => each.startSymbols)
   const nameOf = namesTellingFilesApart(
     all,
     shortFileLabels(all.map((symbol) => symbol.source.file)),
   )
-  return listedStarts(section.startSymbols.map(nameOf))
+  return listedStarts(heading.startSymbols.map(nameOf))
 }
 
 function listedStarts(names: readonly string[]): string {
@@ -141,18 +158,26 @@ function listedStarts(names: readonly string[]): string {
     : `${names.slice(0, NAMED_STARTS).join(", ")} and ${names.length - NAMED_STARTS} more`
 }
 
-/**
- * A Slice drawn as the calls that join it, from the members nothing else in it calls, so it reads
- * in the order the code runs rather than in the order of its ids.
- */
-function renderSliceSection(
+/** A Slice's members, the calls that join them, the members its trees start from, and its heading. */
+interface SliceShape {
+  readonly slice: SliceRecord
+  readonly symbolOf: ReadonlyMap<SymbolId, IRSymbol>
+  readonly member: (id: SymbolId) => IRSymbol
+  readonly callees: (id: SymbolId) => readonly Callee[]
+  readonly starts: readonly SymbolId[]
+  readonly labels: ReadonlyMap<string, string>
+  readonly nameOf: (symbol: IRSymbol) => string
+  /** Its members' languages, ascending. */
+  readonly languages: readonly string[]
+  readonly heading: SliceHeading
+}
+
+function sliceShape(
   slice: SliceRecord,
   changeById: ReadonlyMap<SymbolId, SymbolChange>,
   callSites: CallSites,
-  crossings: ReadonlyMap<SymbolId, readonly Call[]>,
-  locate: Locator,
   nameSlice: SliceNamer,
-): SliceSection {
+): SliceShape {
   const symbolOf = new Map<SymbolId, IRSymbol>()
   for (const memberId of slice.members) {
     symbolOf.set(
@@ -185,9 +210,41 @@ function renderSliceSection(
   const callees = (id: SymbolId): readonly Callee[] => calleesOf.get(id) ?? []
 
   const starts = treeStarts(slice.members, (id) => callees(id).map((callee) => callee.id))
-  const shown = new Set<SymbolId>()
   const labels = shortFileLabels([...symbolOf.values()].map((symbol) => symbol.source.file))
   const nameOf = namesTellingFilesApart([...symbolOf.values()], labels)
+  const startSymbols = starts.map(member)
+  const named = nameSlice(slice.members.map(member), startSymbols)
+  return {
+    slice,
+    symbolOf,
+    member,
+    callees,
+    starts,
+    labels,
+    nameOf,
+    languages: [...new Set([...symbolOf.values()].map((symbol) => symbol.language))].sort(
+      compareStrings,
+    ),
+    heading: {
+      name: named === null ? null : named.reached ? `Reached from ${named.subject}` : named.subject,
+      starts: listedStarts(startSymbols.map(nameOf)),
+      startSymbols,
+    },
+  }
+}
+
+/**
+ * A Slice drawn as the calls that join it, from the members nothing else in it calls, so it reads
+ * in the order the code runs rather than in the order of its ids.
+ */
+function renderSliceBody(
+  shape: SliceShape,
+  changeById: ReadonlyMap<SymbolId, SymbolChange>,
+  crossings: ReadonlyMap<SymbolId, readonly Call[]>,
+  locate: Locator,
+): string[] {
+  const { slice, symbolOf, member, callees, starts, labels, nameOf } = shape
+  const shown = new Set<SymbolId>()
   const tree: string[] = []
   const resumed: SymbolId[] = []
   const draw = (id: SymbolId, depth: number, reached: Callee | null) => {
@@ -228,25 +285,13 @@ function renderSliceSection(
   const files = [...new Set([...symbolOf.values()].map((symbol) => symbol.source.file))].sort(
     compareStrings,
   )
-  const startSymbols = starts.map(member)
-  const languages = [...new Set([...symbolOf.values()].map((symbol) => symbol.language))].sort(
-    compareStrings,
-  )
-  const named = nameSlice(slice.members.map(member), startSymbols)
-  return {
-    name: named === null ? null : named.reached ? `Reached from ${named.subject}` : named.subject,
-    starts: listedStarts(startSymbols.map(nameOf)),
-    startSymbols,
-    members: slice.members.length,
-    languages,
-    body: [
-      "",
-      `${files.length === 1 ? "File" : "Files"}: ${files.map(inlineCode).join(", ")}`,
-      "",
-      ...tree,
-      "",
-    ],
-  }
+  return [
+    "",
+    `${files.length === 1 ? "File" : "Files"}: ${files.map(inlineCode).join(", ")}`,
+    "",
+    ...tree,
+    "",
+  ]
 }
 
 /** How a row's member is reached, where the indentation alone would read as a call it is not. */

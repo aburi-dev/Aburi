@@ -2,6 +2,8 @@ import {
   type DiffResult,
   isSymbolChangeStatus,
   representativeSymbol,
+  type SliceId,
+  type SliceRecord,
   SYMBOL_CHANGE_STATUSES,
   type SymbolChange,
   type SymbolChangeStatus,
@@ -52,7 +54,7 @@ import {
   yieldingSection,
 } from "./size-cap"
 import { sliceNamer } from "./slice-names"
-import { renderSliceView } from "./slice-view"
+import { renderSliceView, sliceTitles } from "./slice-view"
 import { renderTestFiles } from "./test-files"
 
 export interface ProjectDiffOptions {
@@ -136,18 +138,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const names = sectionNames(options.emoji ?? true)
   const context = { notes: calleeNotesOf(diff.symbols), impactOf, typeImpactOf, locate }
   const moves = movedChangedPlacement(buckets, names)
-  const listedAuthored = new Set(shown.authored)
-  // Type changes lists a pair whose only change is its members; a Slice of nothing else repeats it.
-  const typeChanges = new Set<SymbolChange>(buckets.shapeOnly)
-  const unsliced = new Set(
-    diff.symbols
-      .filter((change) => !listedAuthored.has(change) || typeChanges.has(change))
-      .map((change) => representativeSymbol(change).id),
-  )
-  // A Slice with no members, or with one no change names, is left for the Slice View to refuse.
-  const slices = diff.slices.filter(
-    ({ members }) => members.length === 0 || members.some((id) => !unsliced.has(id)),
-  )
+  const slices = drawnSlices(diff, shown.authored, buckets.shapeOnly)
   // The sections whose entries write the calls Dependency changes leaves out.
   const entries = {
     api: plainSection(
@@ -297,6 +288,44 @@ function movedChangedPlacement(
     else elsewhere.push({ entry, section })
   }
   return { inFull, elsewhere }
+}
+
+/**
+ * The heading the report's Slice View writes for each Slice it heads, without the member count; a
+ * Slice of one member is listed under "Standalone changes", and one the report leaves out has none.
+ */
+export function projectSliceTitles(
+  diff: DiffResult,
+  options: Pick<ProjectDiffOptions, "head"> = {},
+): ReadonlyMap<SliceId, string> {
+  const shown = byOrigin(diff.symbols)
+  const impactOf =
+    options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
+  return sliceTitles(
+    drawnSlices(diff, shown.authored, partition(shown.authored).shapeOnly),
+    diff.symbols,
+    sliceNamer(diff.symbols, options.head, impactOf),
+  )
+}
+
+/** The Slices the Slice View draws: those with a member the report lists elsewhere than Type changes. */
+function drawnSlices(
+  diff: DiffResult,
+  listed: readonly SymbolChange[],
+  typeChanges: readonly SymbolChange[],
+): SliceRecord[] {
+  const listedAuthored = new Set(listed)
+  // Type changes lists a pair whose only change is its members; a Slice of nothing else repeats it.
+  const membersOnly = new Set<SymbolChange>(typeChanges)
+  const unsliced = new Set(
+    diff.symbols
+      .filter((change) => !listedAuthored.has(change) || membersOnly.has(change))
+      .map((change) => representativeSymbol(change).id),
+  )
+  // A Slice with no members, or with one no change names, is left for the Slice View to refuse.
+  return diff.slices.filter(
+    ({ members }) => members.length === 0 || members.some((id) => !unsliced.has(id)),
+  )
 }
 
 function headIdsOf(changes: readonly SymbolChange[]): Set<string> {

@@ -28,6 +28,11 @@ describe("an option that takes a path, given an empty value", () => {
     [["vocab", "list", "--config", ""], empty("--config")],
     [["vocab", "--config=", "list"], empty("--config")],
     [["doctor", "--config", ""], empty("--config")],
+    [["serve", "--config", ""], empty("--config")],
+    [
+      ["serve", "--base", ""],
+      "error: option '--base <ref>' argument '' is invalid. a ref must not be empty",
+    ],
     [["--cwd", "", "scan"], empty("--cwd")],
     [["scan", "--cwd="], empty("--cwd")],
     [["vocab", "--cwd", "", "list"], empty("--cwd")],
