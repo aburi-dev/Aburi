@@ -17,7 +17,7 @@ import {
 import { resolveCallGraph } from "../callgraph"
 import { type SerializeOptions, serializeCanonical } from "../canonical"
 import { groupBy } from "../collections"
-import type { WorkspacePackage } from "../component-manifest"
+import { frameworkDetectionTable, type WorkspacePackage } from "../component-manifest"
 import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
 import { assertIRIntegrity } from "../integrity"
@@ -131,6 +131,7 @@ export interface ScanResult {
 
 export async function scan(input: ScanInput): Promise<ScanResult> {
   assertWorkspaceRootAbsolute(input.workspaceRoot)
+  assertRegistryCurrent(input.registry)
   const router = languageRouterFor(input.languages)
   const logger = input.logger ?? silentLogger
   const progress = input.onProgress ?? (() => {})
@@ -151,7 +152,11 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   }
   progress({ phase: "discovering" })
   const discovered = await discoverFiles(discoverOptions)
-  const packages = await readFilePackages(input.workspaceRoot, discovered.packageManifests)
+  const packages = await readFilePackages(
+    input.workspaceRoot,
+    discovered.packageManifests,
+    frameworkDetectionTable(input.registry),
+  )
 
   signal?.throwIfAborted()
   const extracted = await extractFiles({
@@ -351,6 +356,15 @@ function assertWorkspaceRootAbsolute(root: string): void {
       { code: "scan-workspace-not-absolute", value: root },
     )
   }
+}
+
+// A host pairing this core with an older registry would otherwise fail on the first lookup.
+function assertRegistryCurrent(registry: VocabRegistry): void {
+  if (typeof registry.listFrameworkDetection === "function") return
+  throw new CoreError(
+    "The host's plugin registry has no listFrameworkDetection, which this @aburi/core reads for the frameworks plugins add to Component detection. Update @aburi/plugin-registry to the version released with this @aburi/core.",
+    { code: "scan-registry-outdated" },
+  )
 }
 
 /**

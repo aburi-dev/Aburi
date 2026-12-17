@@ -15,6 +15,7 @@
     "@aburi/lang-typescript": "workspace:*",
     "@aburi/test-harness": "workspace:*",
     "@aburi/test-support": "workspace:*",
+    "@aburi/types": "workspace:*",
     "vitest": "catalog:"
   }
 }

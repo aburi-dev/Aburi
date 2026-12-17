@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import { errorFrom, linkDirectory } from "@aburi/test-support"
-import type { Component } from "@aburi/types"
+import { CORE_FRAMEWORK_DETECTION, type Component } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { CoreError, detectComponents } from "../src/index"
 import { useWorkspaceTree } from "./fixtures/workspace"
@@ -14,7 +14,10 @@ async function writeDualDetectedWorkspace(): Promise<void> {
 }
 
 async function billing(): Promise<Component> {
-  const { components } = await detectComponents({ workspaceRoot: tree.root })
+  const { components } = await detectComponents({
+    workspaceRoot: tree.root,
+    frameworkDetection: CORE_FRAMEWORK_DETECTION,
+  })
   const found = components.find((component) => component.roots[0] === "apps/billing")
   if (found === undefined) {
     throw new Error(`no component at apps/billing: ${JSON.stringify(components)}`)
@@ -111,7 +114,10 @@ describe("a link to an nx project directory", () => {
     await outside.writeJson("project.json", { name: "ghost" })
     await linkDirectory(target(), join(tree.root, "apps", "alias"))
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map((component) => component.roots[0])).toEqual(["apps/billing"])
   })
@@ -204,7 +210,10 @@ describe("a manifest that opens with a byte order mark", () => {
   ])("reads %s as it reads one without", async (_case, write, id) => {
     await write()
 
-    const { components } = await detectComponents({ workspaceRoot: tree.root })
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
 
     expect(components.map((component) => component.id)).toEqual([id])
   })
@@ -232,7 +241,9 @@ describe("a manifest that cannot be read", () => {
     await write()
     await tree.writeJson("apps/billing/project.json", { name: "billing-e2e" })
 
-    const error = await errorFrom(CoreError, () => detectComponents({ workspaceRoot: tree.root }))
+    const error = await errorFrom(CoreError, () =>
+      detectComponents({ workspaceRoot: tree.root, frameworkDetection: CORE_FRAMEWORK_DETECTION }),
+    )
 
     expect(error.code).toBe("workspace-manifest-malformed")
     expect(error.message).toContain(detail)
@@ -243,7 +254,9 @@ describe("a manifest that cannot be read", () => {
     await tree.mkdir("apps/billing/package.json")
     await tree.writeJson("apps/billing/project.json", { name: "billing-e2e" })
 
-    const error = await errorFrom(CoreError, () => detectComponents({ workspaceRoot: tree.root }))
+    const error = await errorFrom(CoreError, () =>
+      detectComponents({ workspaceRoot: tree.root, frameworkDetection: CORE_FRAMEWORK_DETECTION }),
+    )
 
     expect([error.code, error.value]).toEqual([
       "workspace-manifest-unreadable",
@@ -256,6 +269,13 @@ describe("a manifest that cannot be read", () => {
     await tree.writeJson("nx.json", {})
     await tree.writeJson("apps/billing/project.json", { name: "billing-web" })
 
-    expect((await detectComponents({ workspaceRoot: tree.root })).components).toHaveLength(1)
+    expect(
+      (
+        await detectComponents({
+          workspaceRoot: tree.root,
+          frameworkDetection: CORE_FRAMEWORK_DETECTION,
+        })
+      ).components,
+    ).toHaveLength(1)
   })
 })

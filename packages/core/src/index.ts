@@ -24,10 +24,12 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  CORE_IMPLIED_FRAMEWORKS,
   DETECTED_FRAMEWORKS,
+  type FrameworkDetectionTable,
+  frameworkDetectionTable,
   frameworksSignalledBy,
   type IgnoredPublicApiReason,
-  IMPLIED_FRAMEWORKS,
   NPM_MANIFEST,
   readWorkspacePackages,
   type WorkspacePackage,
@@ -175,6 +177,7 @@ export {
 export type { ExtractionEvent, ExtractionLogLevel } from "./scan/extraction-events"
 export { describeJsonType, describeThrown, errorCode, isPluginSetFault } from "./scan/faults"
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
+export { frameworksRecordedAt } from "./scan/packages"
 export {
   type ExtractedFile,
   type FilePipelineInput,

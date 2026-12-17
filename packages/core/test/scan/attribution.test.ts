@@ -1,4 +1,4 @@
-import { component, makeCall, useScratchWorkspace } from "@aburi/test-support"
+import { component, makeCall, noopRegistry, useScratchWorkspace } from "@aburi/test-support"
 import type { Component, ComponentId, FileComponent, FilePackage } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { buildComponentAttribution, serializeCanonical } from "../../src"
@@ -250,6 +250,32 @@ describe("scan — attribution", () => {
       "packages/web/page.stub": { root: "packages/web", frameworks: ["nextjs", "react"] },
       "scripts/release.stub": { root: ".", frameworks: ["express"] },
     })
+  })
+
+  it("reads the dependencies registered plugins detect in the nearest package.json", async () => {
+    await workspace.writeSource(
+      "client/package.json",
+      JSON.stringify({ dependencies: { elysia: "^1", react: "^19" } }),
+    )
+    await workspace.writeSource("client/app.stub", "c")
+    const seen = new Map<string, FilePackage | null>()
+    const elysia = stubFrameworkPlugin("framework-elysia", {
+      classifySymbol: (_symbol, ctx) => {
+        seen.set(ctx.file.path, ctx.nearestPackage)
+        return null
+      },
+    })
+    await scanStubs(workspace.root, {
+      languages: [twoPerFile],
+      frameworks: [elysia],
+      registry: {
+        ...noopRegistry,
+        listFrameworkDetection: () => [
+          { dependency: "elysia", framework: "elysia", implies: [], owner: elysia.manifest },
+        ],
+      },
+    })
+    expect(seen.get("client/app.stub")).toEqual({ root: "client", frameworks: ["elysia", "react"] })
   })
 
   it("resolves a qualified name to the callee in the caller's own component", async () => {

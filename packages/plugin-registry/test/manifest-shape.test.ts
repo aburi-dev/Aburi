@@ -67,6 +67,7 @@ describe("a manifest whose shape register cannot read", () => {
     ["effects", "array", []],
     ["effects", "string", "x-prisma:read"],
     ["extKinds", "string", "framework:demo:thing"],
+    ["frameworkDetection", "string", "elysia"],
   ] as const)("refuses a provides.%s entry that is a %s", async (key, got, entry) => {
     const m = effectsManifest({ name: "effects-prisma" })
     const err = await refusal({ ...m, provides: { ...m.provides, [key]: [entry] } })
@@ -96,6 +97,8 @@ describe("a manifest whose shape register cannot read", () => {
       { id: "framework:demo:thing", baseKind: "class", description: 1 },
       "number",
     ],
+    ["frameworkDetection", "dependency", { framework: "elysia" }, "undefined"],
+    ["frameworkDetection", "framework", { dependency: "elysia", framework: 1 }, "number"],
   ] as const)(
     "refuses a provides.%s entry whose own %s is not a string",
     async (key, field, entry, got) => {
@@ -135,6 +138,29 @@ describe("a manifest whose shape register cannot read", () => {
   ] as const)("refuses provides.%s that is a %s", async (at, got, exitCalls, expected) => {
     const m = frameworkManifest({ name: "framework-demo" })
     const err = await refusal({ ...m, provides: { ...m.provides, exitCalls } })
+    expect(err).toMatchObject({ code: "manifest-invalid", plugins: ["framework-demo"] })
+    expect(err.message).toBe(
+      `Plugin "framework-demo" provides.${at} must be ${expected} (got ${got}).`,
+    )
+  })
+
+  it.each([
+    ["frameworkDetection", "string", "elysia", "an array"],
+    [
+      "frameworkDetection[0].implies",
+      "string",
+      [{ dependency: "elysia", framework: "elysia", implies: "bun" }],
+      "an array",
+    ],
+    [
+      "frameworkDetection[0].implies[1]",
+      "number",
+      [{ dependency: "elysia", framework: "elysia", implies: ["bun", 1] }],
+      "a string",
+    ],
+  ] as const)("refuses provides.%s that is a %s", async (at, got, frameworkDetection, expected) => {
+    const m = frameworkManifest({ name: "framework-demo" })
+    const err = await refusal({ ...m, provides: { ...m.provides, frameworkDetection } })
     expect(err).toMatchObject({ code: "manifest-invalid", plugins: ["framework-demo"] })
     expect(err.message).toBe(
       `Plugin "framework-demo" provides.${at} must be ${expected} (got ${got}).`,

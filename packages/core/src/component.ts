@@ -12,6 +12,7 @@ import {
   collectFrameworks,
   collectPublicApi,
   dependencyNamesOf,
+  type FrameworkDetectionTable,
   type IgnoredPublicApiValue,
   NPM_MANIFEST,
   type NpmManifest,
@@ -29,6 +30,12 @@ export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
   workspaceRoot: string
   ignore?: readonly string[]
+  /**
+   * What a Component's dependencies record as its frameworks: `frameworkDetectionTable` of the
+   * registry `scan` is given, so the two agree on which plugins a Component rules out, or
+   * `CORE_FRAMEWORK_DETECTION` where no plugin is registered.
+   */
+  frameworkDetection: FrameworkDetectionTable
 }
 
 /** A string `package.json` value of a detected Component that gave its `publicApi` no entry. */
@@ -63,7 +70,7 @@ export async function detectComponents(
   const [built, rootDependencies] = await Promise.all([
     Promise.all(
       mergedCandidates.map((entry) =>
-        buildComponent(entry, languages.get(entry.relativeRoot) ?? []),
+        buildComponent(entry, languages.get(entry.relativeRoot) ?? [], options.frameworkDetection),
       ),
     ),
     mergedCandidates.some((entry) => entry.relativeRoot === ".")
@@ -188,13 +195,14 @@ function npmManifestOf(manifests: readonly ReadManifest[]): NpmManifest | null {
 async function buildComponent(
   entry: MergedCandidate,
   languages: readonly LanguageId[],
+  frameworkDetection: FrameworkDetectionTable,
 ): Promise<BuiltComponent> {
   const manifests = await readCandidateManifests(entry)
   const npmManifest = npmManifestOf(manifests)
   const declared = declaredNames(manifests.map((read) => read.manifest))
   const id = decideId(entry, declared)
   const name = decideName(entry, declared)
-  const frameworks = collectFrameworks(npmManifest)
+  const frameworks = collectFrameworks(npmManifest, frameworkDetection)
   const publicApi = collectPublicApi(npmManifest, entry.relativeRoot)
   const component: Component = {
     id,

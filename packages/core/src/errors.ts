@@ -18,6 +18,7 @@ export type CoreErrorCode =
   | "scan-gitignore-unreadable"
   | "scan-directory-unreadable"
   | "scan-workspace-not-absolute"
+  | "scan-registry-outdated"
   | "propagation-invariant-violated"
   | "lsp-config-invalid"
   | "scan-outcome-unhandled"
