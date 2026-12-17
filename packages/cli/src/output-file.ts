@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import {
   type FileHandle,
+  lstat,
   mkdir,
   open,
   readdir,
@@ -10,10 +11,12 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import { OUTPUT_DIR_GITIGNORE, OUTPUT_DIR_SOURCES, resolveOutputDir } from "./artifact-paths"
 import { CliError, errorCode, errorMessage } from "./errors"
 import { ABSENT_ERRNOS, samePlace } from "./fs-probe"
+import { escapeGlob } from "./glob"
+import type { WarnFn } from "./warn"
 
 export type OutputCommand = "init" | "scan" | "watch" | "diff" | "explain"
 
@@ -48,14 +51,27 @@ function stagingPrefix(path: string): string {
   return `.${basename(path)}.`
 }
 
-/** Whether `path` is a file {@link writeOutputFileInChunks} stages a write to `output` in. */
-export function isStagingFileOf(output: string, path: string): boolean {
-  const name = basename(path)
-  return (
-    dirname(path) === dirname(output) &&
-    name.startsWith(stagingPrefix(output)) &&
-    name.endsWith(STAGING_SUFFIX)
-  )
+/** A glob of the names a write to a file or directory called `name` is staged under, beside it. */
+export function stagingGlobOf(name: string): string {
+  return `${escapeGlob(`.${name}.`)}*${escapeGlob(STAGING_SUFFIX)}`
+}
+
+function stagingPath(output: string): string {
+  return join(dirname(output), `${stagingPrefix(output)}${randomUUID()}${STAGING_SUFFIX}`)
+}
+
+/**
+ * Whether `path` is, or lies in, a place a write to `output` is staged in: a file
+ * {@link writeOutputFileInChunks} writes, or a directory {@link writeOutputDirectory} fills or
+ * moves an earlier directory aside to.
+ */
+export function isStagingPathOf(output: string, path: string): boolean {
+  const inside = relative(dirname(output), path)
+  if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+    return false
+  }
+  const name = inside.split(sep)[0] ?? ""
+  return name.startsWith(stagingPrefix(output)) && name.endsWith(STAGING_SUFFIX)
 }
 
 /**
@@ -68,10 +84,7 @@ export async function writeOutputFileInChunks(
   output: OutputArtefact,
   produce: (write: (chunk: string) => void) => void,
 ): Promise<void> {
-  const staging = join(
-    dirname(output.path),
-    `${stagingPrefix(output.path)}${randomUUID()}${STAGING_SUFFIX}`,
-  )
+  const staging = stagingPath(output.path)
   let handle: FileHandle
   try {
     await mkdir(dirname(output.path), { recursive: true })
@@ -104,6 +117,109 @@ export async function writeOutputFileInChunks(
   }
 }
 
+/**
+ * Writes `files`, each at its path relative to `output.path`, into a directory beside it that takes
+ * its place once every one is written, so a run that fails part way leaves an earlier run's
+ * directory as it was. What `files` throws is rethrown as it is; a failure to write is the
+ * output's, worded as `writeOutputFile` words it.
+ */
+export async function writeOutputDirectory(
+  output: OutputArtefact,
+  files: Iterable<{ readonly path: string; readonly contents: string }>,
+  warn: WarnFn,
+): Promise<void> {
+  const staging = stagingPath(output.path)
+  const written = async (step: () => Promise<unknown>) => {
+    try {
+      await step()
+    } catch (error) {
+      throw cannot("write", output, error)
+    }
+  }
+  try {
+    await written(() => mkdir(staging, { recursive: true }))
+    for (const file of files) {
+      const path = join(staging, ...file.path.split("/"))
+      await written(async () => {
+        await mkdir(dirname(path), { recursive: true })
+        await writeFile(path, file.contents, "utf8")
+      })
+    }
+    await written(() => swapIn(output, staging, warn))
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    throw error
+  }
+}
+
+/**
+ * Moves the earlier directory aside before `staging` takes its place, and back if that fails, so
+ * that no step of the swap loses both. An earlier directory that will not go once the swap is done
+ * is left where it was moved, and said.
+ */
+async function swapIn(output: OutputArtefact, staging: string, warn: WarnFn): Promise<void> {
+  const aside = stagingPath(output.path)
+  let movedAside: boolean
+  try {
+    await rename(output.path, aside)
+    movedAside = true
+  } catch (error) {
+    if (!isAbsent(error)) throw error
+    movedAside = false
+  }
+  try {
+    await rename(staging, output.path)
+  } catch (error) {
+    if (movedAside) await rename(aside, output.path).catch(() => undefined)
+    throw error
+  }
+  if (!movedAside) return
+  try {
+    await rm(aside, { recursive: true, force: true, maxRetries: 3 })
+  } catch (error) {
+    warn(
+      `⚠ aburi ${output.command} wrote ${output.artefact} to ${output.path}, but could not remove the earlier one, moved aside to ${aside}: ${errorMessage(error)}. Remove that directory.`,
+    )
+  }
+}
+
+/**
+ * What stands at `output.path`: nothing (or an empty directory), a directory this tool wrote, as
+ * `isOurs` reads the opening of its `markerFile`, or anything else.
+ */
+export async function outputDirectoryOwner(
+  output: OutputArtefact,
+  markerFile: string,
+  isOurs: (opening: string) => boolean,
+): Promise<"none" | "ours" | "other"> {
+  const stats = await unlessAbsent("read", output, null, () => lstat(output.path))
+  if (stats === null) return "none"
+  if (!stats.isDirectory()) return "other"
+  const entries = await unlessAbsent("list", output, [], () => readdir(output.path))
+  if (entries.length === 0) return "none"
+  const marker = { ...output, path: join(output.path, markerFile) }
+  const markerStats = await unlessAbsent("read", marker, null, () => lstat(marker.path))
+  if (markerStats === null || !markerStats.isFile()) return "other"
+  const opening = await readOutputFileOpening(marker, MARKER_OPENING_BYTES)
+  return opening !== null && isOurs(opening) ? "ours" : "other"
+}
+
+/** How much of a marker file {@link outputDirectoryOwner} reads. */
+const MARKER_OPENING_BYTES = 4096
+
+/** A refusal to write `output`, for `reason`: the caller has something to move first. */
+export function refusedOutput(output: OutputArtefact, reason: string): CliError {
+  return new CliError(`${describeFailure("write", output)}: ${reason}`, "input-error")
+}
+
+export async function removeOutputDirectory(output: OutputArtefact): Promise<void> {
+  try {
+    await rm(output.path, { recursive: true, force: true })
+  } catch (error) {
+    throw cannot("remove", output, error)
+  }
+}
+
 export async function removeOutputFile(output: OutputArtefact): Promise<boolean> {
   return unlessAbsent("remove", output, false, async () => {
     await rm(output.path)
@@ -127,11 +243,19 @@ export async function listOutputFiles(directory: OutputArtefact): Promise<string
 }
 
 async function opensWith(output: OutputArtefact, firstLine: string): Promise<boolean> {
-  const opening = Buffer.alloc(Buffer.byteLength(firstLine) + "\r\n".length)
-  const length = await unlessAbsent("read", output, null, () => readInto(output.path, opening))
-  if (length === null) return false
-  const text = opening.toString("utf8", 0, length)
+  const text = await readOutputFileOpening(output, Buffer.byteLength(firstLine) + "\r\n".length)
+  if (text === null) return false
   return ["\n", "\r\n"].some((ending) => text.startsWith(`${firstLine}${ending}`))
+}
+
+/** The first `bytes` of the file at `output.path`, or fewer where it is shorter; null for none. */
+async function readOutputFileOpening(
+  output: OutputArtefact,
+  bytes: number,
+): Promise<string | null> {
+  const opening = Buffer.alloc(bytes)
+  const length = await unlessAbsent("read", output, null, () => readInto(output.path, opening))
+  return length === null ? null : opening.toString("utf8", 0, length)
 }
 
 async function readInto(path: string, buffer: Buffer): Promise<number> {
@@ -158,10 +282,14 @@ async function unlessAbsent<T>(
   try {
     return await act()
   } catch (error) {
-    const code = errorCode(error)
-    if (code !== null && ABSENT_ERRNOS.has(code)) return absent
+    if (isAbsent(error)) return absent
     throw cannot(step, output, error)
   }
+}
+
+function isAbsent(error: unknown): boolean {
+  const code = errorCode(error)
+  return code !== null && ABSENT_ERRNOS.has(code)
 }
 
 /**

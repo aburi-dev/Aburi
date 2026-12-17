@@ -107,9 +107,10 @@ aburi init                       # generate config (autodetect: workspace manage
 aburi scan                       # generate full IR → .aburi/aburi.ir.json + .aburi/workspace.md + .aburi/components/*.md
 aburi diff <base>..<head>        # semantic diff → .aburi/diff.md (for pasting as a PR comment)
 aburi explain <file-or-symbol>   # L2 Markdown for a single symbol to stdout
+aburi scan --graph               # also a graph view to browse in a browser → .aburi/graph/index.html
 ```
 
-Automatic PR comment posting is bundled as a thin `@aburi/github-action` ([`github-action.md`](./github-action.md)), and AI coding agents reach the CLI through the MCP server `@aburi/mcp` ([`mcp-server.md`](./mcp-server.md)). Detailed CLI specification: [`cli-spec.md`](./cli-spec.md).
+Automatic PR comment posting is bundled as a thin `@aburi/github-action` ([`github-action.md`](./github-action.md)), and AI coding agents reach the CLI through the MCP server `@aburi/mcp` ([`mcp-server.md`](./mcp-server.md)). Detailed CLI specification: [`cli-spec.md`](./cli-spec.md); the graph view: [`graph-view.md`](./graph-view.md).
 
 ## 7. Diff Strategy
 

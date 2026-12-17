@@ -9,6 +9,26 @@ export function representativeSymbol(change: SymbolChange): IRSymbol {
   return "symbol" in change ? change.symbol : change.after
 }
 
+/**
+ * The Symbol the head holds for a change; null for one it does not hold: removed, or unknown
+ * because the head's scan skipped its file.
+ */
+export function headSymbolOf(change: SymbolChange): IRSymbol | null {
+  switch (change.status) {
+    case "removed":
+      return null
+    case "unknown":
+      return change.absentFrom === "head" ? null : change.symbol
+    case "added":
+      return change.symbol
+    case "changed":
+    case "moved":
+    case "moved+changed":
+    case "dropped-toggled":
+      return change.after
+  }
+}
+
 export type SymbolChangeStatus = SymbolChange["status"]
 
 // A Record, so that a status the schema adds and this list lacks is a compile error.

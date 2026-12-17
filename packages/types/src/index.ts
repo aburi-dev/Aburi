@@ -171,6 +171,7 @@ export {
   PLUGIN_SCHEMA_URL,
 } from "./schema-urls"
 export {
+  headSymbolOf,
   isSymbolChangeStatus,
   logicChangedOnlyByRenames,
   type RenamedLogicDelta,

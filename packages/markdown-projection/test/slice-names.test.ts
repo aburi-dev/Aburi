@@ -10,20 +10,24 @@ import {
 } from "@aburi/test-support"
 import type { Dependency, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { type CallGraph, projectDiff } from "../src"
+import { type CallGraph, projectDiff, projectSliceTitles } from "../src"
 
 const helper = symbolAt("src/money.ts", "roundCents", 1)
 const repo = symbolAt("src/repo.ts", "Repo.save", 1)
 
-/** The headings of the Slices whose members are each list of `slices`, every member changed. */
-function headings(slices: readonly (readonly IRSymbol[])[], head?: CallGraph): string[] {
+/** A diff of Slices whose members are each list of `slices`, every member changed. */
+function diffOf(slices: readonly (readonly IRSymbol[])[]) {
   const members = slices.flat()
-  const diff = makeDiff({
+  return makeDiff({
     symbols: [...new Map(members.map((member) => [member.id, logicChange(member)])).values()],
     slices: slices.map((slice) => sliceOf(...slice)),
   })
+}
+
+/** The headings of the Slices whose members are each list of `slices`, every member changed. */
+function headings(slices: readonly (readonly IRSymbol[])[], head?: CallGraph): string[] {
   return sectionOf(
-    projectDiff(diff, head === undefined ? {} : { head }),
+    projectDiff(diffOf(slices), head === undefined ? {} : { head }),
     "## 🧵 Slice View",
   ).filter((line) => line.startsWith("### "))
 }
@@ -441,5 +445,41 @@ describe("projectDiff — a Slice named after its entry points", () => {
         "### Reached from `POST /invoices/:id/refund` via `b` (2 symbols)",
       ])
     })
+  })
+})
+
+describe("projectSliceTitles — what the report heads each Slice with", () => {
+  const health = (file: string, callee: IRSymbol) =>
+    withCallsTo(expressRoute(file, "app__get__$health__d0", ["app.get"], "/health"), [callee, 2])
+  const clock = symbolAt("src/clock.ts", "now", 1)
+  const svc = symbolAt("src/svc.ts", "Svc.refund", 1)
+  const route = expressRoute("src/server.ts", "route", ["app.post"], "/invoices/:id/refund")
+  const above = graph([route, svc, repo], [callDependency(route, svc), callDependency(svc, repo)])
+
+  it.each<[string, readonly (readonly IRSymbol[])[], CallGraph?]>([
+    [
+      "a Slice holding a route",
+      [[withCallsTo(refundRoute, [helper, 2]), helper]],
+      graph([refundCtl]),
+    ],
+    ["a Slice reached from a route", [[withCallsTo(svc, [repo, 2]), repo]], above],
+    ["a Slice named by its members", [[withCallsTo(svc, [repo, 2]), repo]]],
+    [
+      "two Slices that hold one label",
+      [
+        [health("src/orders.ts", helper), helper],
+        [health("src/users.ts", clock), clock],
+      ],
+    ],
+  ])("reads as the heading of %s, without its count", (_, slices, head) => {
+    const options = head === undefined ? {} : { head }
+    const titles = [...projectSliceTitles(diffOf(slices), options).values()]
+    expect(titles.map((title) => `### ${title}`)).toEqual(
+      headings(slices, head).map((heading) => heading.replace(/ \(\d+ symbols\)$/, "")),
+    )
+  })
+
+  it("heads no Slice of one member, which the report lists among standalone changes", () => {
+    expect(projectSliceTitles(diffOf([[helper], [withCallsTo(svc, [repo, 2]), repo]])).size).toBe(1)
   })
 })
