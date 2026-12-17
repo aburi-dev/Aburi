@@ -1,10 +1,11 @@
-import { CliError, type CliErrorCode } from "./errors"
+import { CliError, type CliErrorCode, ScanSetupError } from "./errors"
 
 export type ThreadThrown =
   | {
       kind: "cli"
       message: string
       code: CliErrorCode
+      setup: boolean
       stack: string | undefined
       cause: ThreadThrown | undefined
     }
@@ -35,7 +36,14 @@ function describedOnce(error: unknown, described: Set<unknown>): ThreadThrown {
       ? undefined
       : describedOnce(error.cause, described)
   if (error instanceof CliError) {
-    return { kind: "cli", message: error.message, code: error.code, stack: error.stack, cause }
+    return {
+      kind: "cli",
+      message: error.message,
+      code: error.code,
+      setup: error instanceof ScanSetupError,
+      stack: error.stack,
+      cause,
+    }
   }
   return {
     kind: "error",
@@ -58,11 +66,13 @@ export function ifCloneable(value: unknown): unknown {
 
 export function rebuiltFromThread(thrown: ThreadThrown): unknown {
   switch (thrown.kind) {
-    case "cli":
+    case "cli": {
+      const Rebuilt = thrown.setup ? ScanSetupError : CliError
       return withStack(
-        new CliError(thrown.message, thrown.code, causeOf(thrown.cause)),
+        new Rebuilt(thrown.message, thrown.code, causeOf(thrown.cause)),
         thrown.stack,
       )
+    }
     case "error": {
       const error = withStack(new Error(thrown.message, causeOf(thrown.cause)), thrown.stack)
       error.name = thrown.name

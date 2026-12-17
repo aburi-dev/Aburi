@@ -118,6 +118,7 @@ install step. Aburi runs itself the first way:
 | [Configuration](https://aburi.dev/guide/configuration) | Every field of `aburi.json`. |
 | [CI integration](https://aburi.dev/guide/ci-integration) | Gates and pull request comments. |
 | [MCP server for AI coding agents](https://aburi.dev/guide/ai-agents) | The MCP server, for Claude Code and other agents. |
+| [Editor integration](https://aburi.dev/guide/editors) | `aburi serve`, the language server for your editor. |
 | [CLI reference](https://aburi.dev/reference/cli) | Every flag and exit code. |
 | [Architecture](https://aburi.dev/extend/architecture) | How the pipeline fits together. |
 | [Plugin development](https://aburi.dev/extend/plugin-development) | Add a language, framework, or library. |

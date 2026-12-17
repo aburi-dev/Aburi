@@ -4,7 +4,18 @@ import { resolve } from "node:path"
 import { makeLanguageId } from "@aburi/core"
 import { git, makeSymbol, useScratchWorkspace } from "@aburi/test-support"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { CliError, DIFF_JSON_FILENAME, DIFF_MD_FILENAME, EXIT, runCli, runDiff } from "../src"
+import {
+  CliError,
+  DIFF_JSON_FILENAME,
+  DIFF_MD_FILENAME,
+  EXIT,
+  resolveOutputDir,
+  runCli,
+  runDiff,
+} from "../src"
+import { scanRevisions } from "../src/commands/diff-revisions"
+import { pinConfig } from "../src/config-load"
+import { errorMessage } from "../src/errors"
 import { documentWith } from "./ir-documents"
 import { FAKE_LANGUAGE_PLUGIN, LANG_MANIFEST, pluginModuleSource } from "./plugin-fakes"
 import { MemStream, runCliIn } from "./run-cli"
@@ -206,6 +217,43 @@ describe("aburi diff — its two scans at once", () => {
 
     expect(code).toBe(EXIT.GATE)
     expect(stderr).toContain('emitted extKind "timed:odd:thing" at odd-base.timed')
+    expect(["started-a-head.timed", "started-b-head.timed"].filter(marked)).toEqual([
+      "started-a-head.timed",
+    ])
+    expect(await readdir(tmp)).toEqual([".keep"])
+  })
+
+  it("stops a head that scans on a thread of its own when the base fails, and leaves no temporary directory", async () => {
+    const tmp = await temporaryDirectory()
+    const repository = await timedRepository(
+      { base: ["odd-base.timed"], head: ["a-head.timed", "b-head.timed"] },
+      `    if (side === "base") await until("started-a-head.timed", 60000)
+    else {
+      mark("started-" + file.path)
+      await sleep(60000)
+    }`,
+    )
+
+    const error = await scanRevisions(
+      { base: "main", head: "HEAD" },
+      {
+        cwd: repository,
+        git: undefined,
+        logLevel: undefined,
+        pinConfigOnce: () => pinConfig(repository, undefined),
+        warn: () => {},
+        log: () => {},
+        progress: undefined,
+        parallelScans: true,
+        concurrency: 1,
+        cacheDirectory: null,
+        outputDir: resolveOutputDir(repository, undefined),
+        baseConfig: undefined,
+        scansOffThread: true,
+      },
+    ).catch((thrown: unknown) => thrown)
+
+    expect(errorMessage(error)).toContain('emitted extKind "timed:odd:thing" at odd-base.timed')
     expect(["started-a-head.timed", "started-b-head.timed"].filter(marked)).toEqual([
       "started-a-head.timed",
     ])
