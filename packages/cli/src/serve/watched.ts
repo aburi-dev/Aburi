@@ -1,9 +1,8 @@
 import { join, resolve } from "node:path"
+import { canonicalPath, relativeTo } from "../fs-probe"
 import type { GitRunner } from "../git/runner"
 import {
-  canonicalPath,
   readShape,
-  relativeTo,
   relevantChanges,
   type ShapeOptions,
   type WorkspaceShape,

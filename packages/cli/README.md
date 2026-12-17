@@ -4,7 +4,8 @@ The `aburi` command-line entry — wires
 [`@aburi/config`](../config) +
 [`@aburi/core`](../core) +
 [`@aburi/diff`](../diff) +
-[`@aburi/markdown-projection`](../markdown-projection) into the subcommands
+[`@aburi/markdown-projection`](../markdown-projection) +
+[`@aburi/graph-view`](../graph-view) into the subcommands
 defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
 
 ## Subcommands
@@ -26,7 +27,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   `--lsp` / `--no-lsp` (override `lsp.enabled`), `--concurrency <n>` (worker
   threads extracting the files: one fewer than the processors by default, fewer for
   a small workspace or little free memory, `1` for none; the output is the same at
-  any value). A config that loads no language plugin exits 2.
+  any value), `--graph` (also write the graph view, static files a browser opens from disk, to
+  `graph/` in the output directory). A config that loads no language plugin exits 2.
 - **`aburi watch`** — `aburi scan`, then again each time a file in the workspace changes (a
   batch closes 200 ms after its first change; the scans' own outputs and what the walk passes
   over, `ignore`, the drop patterns, nested checkouts and `.gitignore`, start none; the config
@@ -48,7 +50,8 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
   `--fail-on <spec>` supports the full grammar (see below) and returns
   `EXIT.GATE = 3` when a clause trips. `--filter <statuses>` lists only those statuses'
   changes in `diff.md`, with a note saying how many it left out; `diff.json`, the glyph line
-  and `--fail-on` still read every change. `--quiet` prints the glyph line alone.
+  and `--fail-on` still read every change. `--quiet` prints the glyph line alone. `--graph`
+  writes the graph view of the head with each change marked on its Symbol.
 - **`aburi explain`** — four-arm dispatch: full Symbol id (`ts:src/foo.ts#Foo.bar`),
   file path (all Symbols in the file, workspace-root-relative), glob over the whole
   `Symbol.name` (`*Service.create*`: `*` any run, `?` one character; every match, exit 0),

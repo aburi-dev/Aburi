@@ -1,4 +1,5 @@
-import { access, stat } from "node:fs/promises"
+import { access, realpath, stat } from "node:fs/promises"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { CliError, errorCode, errorMessage } from "./errors"
 
 export const ABSENT_ERRNOS: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"])
@@ -51,4 +52,28 @@ export async function pathKind(path: string): Promise<"nothing" | "file" | "dire
     async () => ((await stat(path)).isDirectory() ? "directory" : "file"),
     "nothing",
   )
+}
+
+/** The path below `root`, POSIX; "" for the root itself, null outside it. */
+export function relativeTo(root: string, path: string): string | null {
+  const rel = relative(root, path)
+  if (rel === "") return ""
+  // Another drive is an absolute path to `relative`.
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
+  return rel.split(sep).join("/")
+}
+
+export function within(directory: string, path: string): boolean {
+  return path === directory || path.startsWith(`${directory}${sep}`)
+}
+
+/** The path with every link resolved, as far as it exists: the watcher reports such paths. */
+export async function canonicalPath(path: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch (error) {
+    const parent = dirname(path)
+    if (parent === path || errorCode(error) !== "ENOENT") return resolve(path)
+    return join(await canonicalPath(parent), basename(path))
+  }
 }
