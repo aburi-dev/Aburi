@@ -1,6 +1,7 @@
 import type {
   DeclinedCall,
   Dependency,
+  EndpointProtocol,
   Symbol as IRSymbol,
   UnresolvedCallDiagnostic,
 } from "@aburi/types"
@@ -81,6 +82,13 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
     lines.push("")
   }
 
+  if (symbol.routes !== undefined && symbol.routes.length > 0) {
+    lines.push("## Routes")
+    lines.push("")
+    for (const route of symbol.routes) lines.push(`- ${endpointText(route)}`)
+    lines.push("")
+  }
+
   lines.push(...membersSection(symbol))
 
   if (symbol.rules.length > 0) {
@@ -96,6 +104,8 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
     for (const e of orderEffects(symbol.effects)) lines.push(effectRow(e))
     lines.push("")
   }
+
+  lines.push(...requestsSection(symbol))
 
   const declined = (context.declinedCalls ?? [])
     .filter((d) => d.symbolId === symbol.id)
@@ -118,11 +128,19 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
 
   lines.push(...renderCallResolution(symbol, context.unresolvedCalls))
 
-  const callers = collectCallers(symbol, context.dependencies ?? [])
+  const callers = collectSources(symbol, context.dependencies ?? [], "call")
   if (callers.length > 0) {
     lines.push("## Called by")
     lines.push("")
     for (const from of callers) lines.push(`- ${inlineCode(from)}`)
+    lines.push("")
+  }
+
+  const requesters = collectSources(symbol, context.dependencies ?? [], "http")
+  if (requesters.length > 0) {
+    lines.push("## Requested by")
+    lines.push("")
+    for (const from of requesters) lines.push(`- ${inlineCode(from)}`)
     lines.push("")
   }
 
@@ -188,14 +206,49 @@ function compareDeclinedCalls(a: DeclinedCall, b: DeclinedCall): number {
   return a.line - b.line || compareStrings(a.target, b.target) || compareStrings(a.plugin, b.plugin)
 }
 
-function collectCallers(symbol: IRSymbol, dependencies: readonly Dependency[]): string[] {
-  const callers = new Set<string>()
+function collectSources(
+  symbol: IRSymbol,
+  dependencies: readonly Dependency[],
+  via: "call" | "http",
+): string[] {
+  const sources = new Set<string>()
   for (const d of dependencies) {
-    if (d.via !== "call") continue
+    if (d.via !== via) continue
     if (d.to !== symbol.id) continue
-    callers.add(d.from)
+    sources.add(d.from)
   }
-  return [...callers].sort(compareStrings)
+  return [...sources].sort(compareStrings)
+}
+
+const PROTOCOL_LABELS: Readonly<Record<EndpointProtocol, string>> = { http: "HTTP", trpc: "tRPC" }
+
+function endpointText(endpoint: {
+  readonly protocol: EndpointProtocol
+  readonly method: string
+  readonly path: string
+}): string {
+  return `${PROTOCOL_LABELS[endpoint.protocol]} ${inlineCode(`${endpoint.method} ${endpoint.path}`)}`
+}
+
+function requestsSection(symbol: IRSymbol): string[] {
+  const rows: string[] = []
+  const sent = symbol.effects.flatMap(({ request, line }) =>
+    request === undefined || line === undefined ? [] : [{ request, line }],
+  )
+  sent.sort(
+    (a, b) =>
+      a.line - b.line ||
+      compareStrings(a.request.protocol, b.request.protocol) ||
+      compareStrings(a.request.method, b.request.method) ||
+      compareStrings(a.request.path, b.request.path),
+  )
+  for (const { request, line } of sent) {
+    const servers = request.servedBy ?? []
+    const served =
+      servers.length === 0 ? "" : ` → ${servers.map((id) => inlineCode(id)).join(", ")}`
+    rows.push(`- ${endpointText(request)} (L${line})${served}`)
+  }
+  return rows.length === 0 ? [] : ["## Requests", "", ...rows, ""]
 }
 
 function renderDroppedExplain(symbol: IRSymbol): string {

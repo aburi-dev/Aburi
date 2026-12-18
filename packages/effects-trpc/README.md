@@ -86,6 +86,11 @@ Every other `query` of three or more segments is a client call, whatever else
 the file imports: `client.user.byId.query({ id })` in a server-side test, a
 script or a Next.js file beside an adapter import is `network.rpc`.
 
+A client call also declares the procedure it calls, its family and path, which the scan matches
+to the procedure `framework-trpc` finds at that path: `api.post.byId.useQuery()` is served by
+the router that holds `byId` under `post`. A path with a computed key declares none.
+[`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+
 ### Known limitations
 
 - **A `query` that is not tRPC's.** In a file that imports a tRPC client, a

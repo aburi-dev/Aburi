@@ -2,6 +2,7 @@ import {
   asSyntaxNode,
   type CalleeName,
   calleeName,
+  referenceCalls,
   type SyntaxNode,
   unwrapValue,
   writtenChildren,
@@ -71,9 +72,10 @@ export function analyzeUseArguments(callExpression: unknown): UseArgumentShape |
 }
 
 function mountedArgument(value: SyntaxNode): MountedArgument | null {
-  if (isIdentifier(value)) return { kind: "name", name: value.text }
   if (value.type === "call_expression") return { kind: "call", callee: calleeName(value) }
-  return null
+  // A member is named as a call through it would be, so `routers.users` reaches what it binds.
+  const [reference] = referenceCalls([value])
+  return reference === undefined ? null : { kind: "name", name: reference.target }
 }
 
 function findArguments(callExpression: SyntaxNode): SyntaxNode | null {

@@ -11,6 +11,7 @@ import type {
   VocabRegistry,
 } from "@aburi/types"
 import type { WorkspacePackage } from "../component-manifest"
+import type { RefusedDeclarationNote } from "../endpoints/declarations"
 import { CoreError, REPORT_BUG } from "../errors"
 import { buildComponentPlacement, buildPackagePlacement } from "./attribute"
 import type { DiscoveredFile } from "./discover"
@@ -168,6 +169,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     }
 
     const released: TreeReleaseFailure[] = []
+    const refused: RefusedDeclarationNote[] = []
     const vocab = new VocabCheck(plugins.registry, strictVocab)
     let ran: { readonly value: FilePipelineResult; readonly facts: readonly CacheFact[] }
     try {
@@ -184,6 +186,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
           nearestPackage: packageOf(sourceFile.path),
           log,
           treeReleaseFailures: released,
+          refusedDeclarations: refused,
           vocab,
           origins,
         }),
@@ -194,6 +197,9 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
       return { kind: "threw", message: describeThrown(error), ...(code === null ? {} : { code }) }
     } finally {
       for (const failure of released) record({ kind: "tree-release-failure", failure })
+    }
+    for (const { plugin, message } of refused) {
+      record({ kind: "declaration-refused", plugin, message })
     }
     const { value: result, facts } = ran
     if (result.kind !== "parse-timeout") origins.remember(sourceFile, result.imports)

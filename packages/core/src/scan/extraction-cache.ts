@@ -50,6 +50,7 @@ const EXTRACTED_KEYS = {
   declaredInterfaces: true,
   injections: true,
   providers: true,
+  routeDeclarations: true,
   valueTypes: true,
   returnSources: true,
   receiverCalls: true,

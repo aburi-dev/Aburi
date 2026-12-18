@@ -560,6 +560,22 @@ Contracts:
   arguments the framework runs to `referenceCalls(nodes)` from `@aburi/core`,
   which spells each reference as `framework-express` and `framework-trpc` do
   and leaves out what is not a name: an inline function, a call, a spread.
+- A plugin for a framework that serves requests can return `routes`: each
+  endpoint the Symbol serves, `{ kind: "endpoint", protocol, method, path }`,
+  the HTTP path translated to `{name}` parameters and a last `{name...}`
+  (`routePathOfPattern` from `@aburi/core` translates the `:id` and `*` syntax
+  Express and NestJS share), led by `*/` where a prefix is set outside the file;
+  `{ kind: "mount", protocol, path, name }`, serving whatever the Symbol `name`
+  binds serves under `path`; and `{ kind: "scope", protocol, root? }`, saying the
+  Symbol is a router or an app, served from the root with `root` and otherwise
+  only where a mount reaches it. `on` names the router or app the file registers
+  an endpoint or a mount on. The core resolves `on` and `name` where the Symbol
+  is written, as it resolves the head of a call, composes the mounts, writes the
+  routes to `Symbol.routes` and matches requests to them. An endpoint `on` a name
+  no plugin declares a scope serves nothing. A path you cannot translate is no
+  route rather than a wrong one, and a declaration outside the grammar is left
+  out with a warning. [`endpoint-matching.md`](../design/endpoint-matching.md) has the
+  contract.
 - A plugin for a dependency-injection container can return what it hands a
   class, so a call through an injected member resolves to the class the
   container constructs rather than to every class its declared type allows:
@@ -711,6 +727,13 @@ Contracts:
   reason fails the run, and so does an answer that carries both `effectId` and
   `declined`. [`effect-plugin.md` §4.5](../design/effect-plugin.md)
   has the contract.
+- A client library's plugin can return `request` beside the effect: the
+  method and the whole URL the call sends (`{ protocol: "http", method, url }`),
+  `*` for each run of substitutions in a template and for a method the source
+  leaves open, or the procedure family and path of an RPC
+  (`{ protocol: "trpc", method, path }`). The core reads the path from the URL,
+  records it on the effect and joins the request to the Symbols whose routes
+  serve it. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
 - The classifier is timed against a per-call budget (`classifyTimeoutMs`). A
   call over it keeps its answer and is listed in `stats.effectClassifyTimeouts`.
   Keep the classifier pure and synchronous so a slow classification is a bug,
