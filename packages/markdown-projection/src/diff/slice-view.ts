@@ -12,6 +12,7 @@ import {
   appendAll,
   compareStrings,
   inlineCode,
+  joinWithAnd,
   ProjectionInvariantError,
   type Revision,
   shortFileLabels,
@@ -23,12 +24,13 @@ import { assertNeverChange } from "./partition"
 import type { SliceNamer } from "./slice-names"
 
 /**
- * A resolved call from one changed Symbol to another: the line of its first call, and whether only
- * the base makes it while the caller lives on in the head.
+ * What reaches one changed Symbol from another: a resolved call, or a request it serves. The line
+ * of the first, and whether only the base makes it while the caller lives on in the head.
  */
 interface CallSite {
   readonly line: number
   readonly removed: boolean
+  readonly request: boolean
 }
 
 type CallSites = ReadonlyMap<SymbolId, ReadonlyMap<SymbolId, CallSite>>
@@ -36,6 +38,7 @@ type CallSites = ReadonlyMap<SymbolId, ReadonlyMap<SymbolId, CallSite>>
 interface Callee {
   readonly id: SymbolId
   readonly removed: boolean
+  readonly request: boolean
 }
 
 const NAMED_STARTS = 3
@@ -64,7 +67,8 @@ export function renderSliceView(
   rows.push(...renderUnresolvedCallNote(crossings))
   const shapes = nonSingleton.map((slice) => sliceShape(slice, changeById, callSites, nameSlice))
   for (const [shape, title] of titled(shapes)) {
-    rows.push(`### ${title} (${shape.slice.members.length} symbols)`)
+    const across = shape.languages.length > 1 ? ` in ${joinWithAnd(shape.languages)}` : ""
+    rows.push(`### ${title} (${shape.slice.members.length} symbols${across})`)
     appendAll(rows, renderSliceBody(shape, changeById, crossings, locate))
   }
 
@@ -163,6 +167,8 @@ interface SliceShape {
   readonly starts: readonly SymbolId[]
   readonly labels: ReadonlyMap<string, string>
   readonly nameOf: (symbol: IRSymbol) => string
+  /** Its members' languages, ascending. */
+  readonly languages: readonly string[]
   readonly heading: SliceHeading
 }
 
@@ -198,7 +204,7 @@ function sliceShape(
           ([a, x], [b, y]) =>
             Number(x.removed) - Number(y.removed) || x.line - y.line || compareStrings(a, b),
         )
-        .map(([id, site]) => ({ id, removed: site.removed })),
+        .map(([id, site]) => ({ id, removed: site.removed, request: site.request })),
     )
   }
   const callees = (id: SymbolId): readonly Callee[] => calleesOf.get(id) ?? []
@@ -216,6 +222,9 @@ function sliceShape(
     starts,
     labels,
     nameOf,
+    languages: [...new Set([...symbolOf.values()].map((symbol) => symbol.language))].sort(
+      compareStrings,
+    ),
     heading: {
       name: named === null ? null : named.reached ? `Reached from ${named.subject}` : named.subject,
       starts: listedStarts(startSymbols.map(nameOf)),
@@ -238,33 +247,34 @@ function renderSliceBody(
   const shown = new Set<SymbolId>()
   const tree: string[] = []
   const resumed: SymbolId[] = []
-  const draw = (id: SymbolId, depth: number, removed: boolean) => {
+  const draw = (id: SymbolId, depth: number, reached: Callee | null) => {
     const indent = "  ".repeat(depth)
     const symbol = member(id)
     const name = nameOf(symbol)
+    const how = reachedBy(reached)
     if (shown.has(id)) {
-      tree.push(`${indent}- ${name} *(${removed ? "call removed; " : ""}see above)*`)
+      tree.push(`${indent}- ${name} *(${how === null ? "" : `${how}; `}see above)*`)
       return
     }
     shown.add(id)
     const change = requireChangeForMember(id, slice.id, changeById)
     const at = locate.place(symbol, revisionOf(change), labels.get(symbol.source.file))
     tree.push(
-      `${indent}- ${name}${removed ? " *(call removed)*" : ""} — ${renderMemberFollowup(change, locate)} · ${at}${unresolvedCallMarker(crossings.get(id))}`,
+      `${indent}- ${name}${how === null ? "" : ` *(${how})*`} — ${renderMemberFollowup(change, locate)} · ${at}${unresolvedCallMarker(crossings.get(id))}`,
     )
     const next = callees(id)
     if (depth === MAX_DEPTH && next.some((callee) => !shown.has(callee.id))) {
       resumed.push(id)
       return
     }
-    for (const callee of next) draw(callee.id, depth + 1, callee.removed)
+    for (const callee of next) draw(callee.id, depth + 1, callee)
   }
   for (const start of starts) {
-    draw(start, 0, false)
+    draw(start, 0, null)
     // A resumed chain that is itself too deep is resumed again, further down this list.
     for (const from of resumed) {
       tree.push(`- ${nameOf(member(from))} *(continued)*`)
-      for (const callee of callees(from)) draw(callee.id, 1, callee.removed)
+      for (const callee of callees(from)) draw(callee.id, 1, callee)
     }
     resumed.length = 0
   }
@@ -284,9 +294,16 @@ function renderSliceBody(
   ]
 }
 
+/** How a row's member is reached, where the indentation alone would read as a call it is not. */
+function reachedBy(callee: Callee | null): string | null {
+  if (callee === null) return null
+  if (callee.request) return callee.removed ? "request removed" : "request"
+  return callee.removed ? "call removed" : null
+}
+
 /**
- * Where the trees open: each member no other member calls, and the first member of each ring of
- * calls that no member outside it calls. Every member is reachable from one of them.
+ * Where the trees open: each member no other member calls or requests, and the first member of
+ * each ring of them that no member outside it reaches. Every member is reachable from one of them.
  */
 function treeStarts(
   members: readonly SymbolId[],
@@ -361,9 +378,10 @@ function strongComponents(
 }
 
 /**
- * The calls each changed Symbol makes to another, read from both revisions as the Slices were:
- * a base call is named by the head ids of the pairs at its ends. A head call's line wins over a
- * base one's, since the head is the code under review.
+ * The calls and requests each changed Symbol makes to another, read from both revisions as the
+ * Slices were: a base one is named by the head ids of the pairs at its ends. A head one's line wins
+ * over a base one's, since the head is the code under review, and within a revision a call over a
+ * request, since the call is what the reader follows in the code.
  */
 function resolvedCallSites(symbols: readonly SymbolChange[]): CallSites {
   const headIdOf = new Map<SymbolId, SymbolId>()
@@ -378,19 +396,42 @@ function resolvedCallSites(symbols: readonly SymbolChange[]): CallSites {
     const revisions = revisionsOf(change)
     const inHead = revisions.some(([, isBase]) => !isBase)
     for (const [symbol, isBase] of revisions) {
-      const firstLines = new Map<SymbolId, number>()
-      for (const call of symbol.calls) {
-        if (call.resolved === null || call.resolved === undefined) continue
-        const callee = isBase ? (headIdOf.get(call.resolved) ?? call.resolved) : call.resolved
-        const line = firstLines.get(callee)
-        if (line === undefined || call.line < line) firstLines.set(callee, call.line)
+      const named = (id: SymbolId) => (isBase ? (headIdOf.get(id) ?? id) : id)
+      const calls = firstLines(
+        symbol.calls.flatMap((call) =>
+          call.resolved === null || call.resolved === undefined
+            ? []
+            : [[named(call.resolved), call.line] as const],
+        ),
+      )
+      const requests = firstLines(
+        symbol.effects.flatMap(({ request, propagated, line }) =>
+          propagated === true || line === undefined
+            ? []
+            : (request?.servedBy ?? []).map((server) => [named(server), line] as const),
+        ),
+      )
+      const removed = isBase && inHead
+      for (const [callee, line] of calls) {
+        if (!callees.has(callee)) callees.set(callee, { line, removed, request: false })
       }
-      for (const [callee, line] of firstLines) {
-        if (!callees.has(callee)) callees.set(callee, { line, removed: isBase && inHead })
+      for (const [callee, line] of requests) {
+        if (!callees.has(callee) && !calls.has(callee)) {
+          callees.set(callee, { line, removed, request: true })
+        }
       }
     }
   }
   return sites
+}
+
+function firstLines(sites: Iterable<readonly [SymbolId, number]>): Map<SymbolId, number> {
+  const lines = new Map<SymbolId, number>()
+  for (const [id, line] of sites) {
+    const first = lines.get(id)
+    if (first === undefined || line < first) lines.set(id, line)
+  }
+  return lines
 }
 
 /**

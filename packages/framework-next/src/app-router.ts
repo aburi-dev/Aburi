@@ -66,6 +66,38 @@ export function recognizeAppRouterFile(path: string, project = "."): AppRouterFi
   return { role }
 }
 
+/**
+ * The path a request reaches an App Router file's directory at, in the one form routes are declared
+ * in. A route group and a parallel route's slot spell no segment; `null` for a file Next.js does not
+ * route, and for one an intercepting route holds, which no request reaches by its own path.
+ */
+export function routedPathOf(path: string, project = "."): string | null {
+  if (recognizeAppRouterFile(path, project) === null) return null
+  const segments = path.split("/")
+  const start = routingStart(segments, withinProject(segments, project) ?? 0)
+  if (start === null) return null
+  const routed: string[] = []
+  for (const directory of segments.slice(start, -1)) {
+    if (INTERCEPTING.test(directory)) return null
+    if (directory.startsWith("@") || ROUTE_GROUP.test(directory)) continue
+    routed.push(routedSegment(directory))
+  }
+  return `/${routed.join("/")}`
+}
+
+const INTERCEPTING = /^\(\.{1,3}\)/
+const ROUTE_GROUP = /^\(.*\)$/
+const ESCAPED_UNDERSCORE = /^%5F/i
+
+function routedSegment(directory: string): string {
+  const optionalCatchAll = /^\[\[\.\.\.(.+)\]\]$/.exec(directory)
+  const catchAll = optionalCatchAll ?? /^\[\.\.\.(.+)\]$/.exec(directory)
+  if (catchAll !== null) return `{${catchAll[1]}...}`
+  const dynamic = /^\[(.+)\]$/.exec(directory)
+  if (dynamic !== null) return `{${dynamic[1]}}`
+  return directory.replace(ESCAPED_UNDERSCORE, "_")
+}
+
 /** What Next.js runs ahead of every matched request, and the export it calls there. */
 export type MiddlewareFile = { readonly export: "middleware" | "proxy" }
 

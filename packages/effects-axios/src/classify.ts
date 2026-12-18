@@ -1,5 +1,6 @@
 import {
   assertNonEmptySegments,
+  capSpelling,
   headMayBeImported,
   type ImportedReceiver,
   importedReceiverOf,
@@ -28,7 +29,8 @@ export function classifyAxiosCall(
   return {
     effectId: "network.http",
     confidence: call.argumentCount > shape.maxArguments ? "medium" : "high",
-    derivedBy: `${EFFECTS_AXIOS_DERIVED_BY_PREFIX}:${method}:${url}`,
+    derivedBy: `${EFFECTS_AXIOS_DERIVED_BY_PREFIX}:${method}:${capSpelling(url)}`,
+    request: { protocol: "http", method, url },
   }
 }
 

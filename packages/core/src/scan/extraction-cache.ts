@@ -28,7 +28,7 @@ export interface CachedExtraction {
 }
 
 /** Raised with every change to what an entry holds or how its key is made. */
-const FORMAT = 1
+const FORMAT = 2
 
 // Typed against the outcomes, so a field added to either fails the typecheck here until an entry
 // requires it, and an entry written before the field reads as a miss.
@@ -49,6 +49,7 @@ const EXTRACTED_KEYS = {
   declaredInterfaces: true,
   injections: true,
   providers: true,
+  routeDeclarations: true,
   valueTypes: true,
   returnSources: true,
   receiverCalls: true,

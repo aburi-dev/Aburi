@@ -1,4 +1,10 @@
-import type { CallCandidate, ClassifyContext, ImportEdge, OwnerSummary } from "@aburi/types"
+import type {
+  CallCandidate,
+  ClassifyContext,
+  ImportEdge,
+  OwnerSummary,
+  RequestDeclaration,
+} from "@aburi/types"
 import { symbolId } from "./ir"
 import { noopRegistry } from "./registry"
 
@@ -12,6 +18,21 @@ export function makeCall(
     inNew: false,
     literalArgs: [],
     ...overrides,
+  }
+}
+
+/**
+ * What an HTTP client's classification says of the request `METHOD:URL`: its `derivedBy` under
+ * `prefix`, and the request it declares, which names the same method and URL.
+ */
+export function httpRequestClassification(
+  prefix: string,
+  request: string,
+): { derivedBy: string; request: RequestDeclaration } {
+  const colon = request.indexOf(":")
+  return {
+    derivedBy: `${prefix}:${request}`,
+    request: { protocol: "http", method: request.slice(0, colon), url: request.slice(colon + 1) },
   }
 }
 

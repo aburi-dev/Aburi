@@ -252,6 +252,7 @@ export function runPipeline(
     component: null,
     nearestPackage: null,
     treeReleaseFailures: [],
+    refusedDeclarations: [],
     log: silentLogger,
     ...overrides,
   })
