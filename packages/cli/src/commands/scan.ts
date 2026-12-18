@@ -172,11 +172,12 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   if (options.graph === true) await claimGraphView(command, outputDir)
   const passOver = await graphViewPassedOver(workspaceRoot, options.graphViewDir ?? outputDir)
 
-  const managers = await resolveManagers(config, workspaceRoot)
+  const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
   const { components, ignoredPublicApi } = await resolveComponents(
     config,
     workspaceRoot,
     plugins,
+    managers,
     passOver,
   )
   const {

@@ -390,12 +390,12 @@ async function checkComponents(
 ): Promise<ResolvedComponents | null> {
   const { config, workspaceRoot, plugins } = setup
   try {
-    const managers = await resolveManagers(config, workspaceRoot)
+    const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
     const passOver = await graphViewPassedOver(
       workspaceRoot,
       resolveOutputDir(cwd, undefined, config.output?.dir),
     )
-    const resolved = await resolveComponents(config, workspaceRoot, plugins, passOver)
+    const resolved = await resolveComponents(config, workspaceRoot, plugins, managers, passOver)
     const { unreadManifests } = await resolveWorkspacePackages(
       workspaceRoot,
       managers,
@@ -406,6 +406,7 @@ async function checkComponents(
       dependencyNames = await detectDependencyNames({
         workspaceRoot,
         respectGitignore: config.respectGitignore,
+        managers,
       })
     } catch (error) {
       throw componentSearchFailure("resolve", error)

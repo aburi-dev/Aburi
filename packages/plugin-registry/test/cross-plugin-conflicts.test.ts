@@ -324,3 +324,51 @@ describe("a dependency two sources detect as different frameworks", () => {
     ])
   })
 })
+
+describe("a workspace tool two sources declare", () => {
+  const detecting = (name: string, languageId: string, tool: string) =>
+    langManifest({
+      name,
+      languageId,
+      provides: { workspaceDetectors: [{ tool, markers: ["Cargo.toml"] }] },
+    })
+  const rust = detecting("lang-rust", "rust", "cargo")
+
+  it("refuses the second plugin, naming the plugin that declares it first", async () => {
+    const reg = new VocabRegistry()
+    reg.register(rust)
+    const err = await errorFrom(RegistryError, () =>
+      reg.register(detecting("lang-ferrous", "ferrous", "cargo")),
+    )
+    expect(err).toMatchObject({
+      code: "duplicate-id",
+      value: "cargo",
+      plugins: ["lang-rust", "lang-ferrous"],
+    })
+    expect(err.message).toBe('Workspace tool "cargo" is already declared by plugin "lang-rust".')
+    expect(reg.listPlugins()).toEqual([rust])
+  })
+
+  it.each(["bun", "npm", "nx", "pnpm", "turbo", "yarn"])(
+    "refuses a plugin declaring %s, one of Aburi's own tools",
+    async (tool) => {
+      const reg = new VocabRegistry()
+      const err = await errorFrom(RegistryError, () =>
+        reg.register(detecting(`lang-${tool}`, tool, tool)),
+      )
+      expect(err).toMatchObject({ code: "duplicate-id", value: tool, plugins: [`lang-${tool}`] })
+      expect(err.message).toBe(
+        `Workspace tool "${tool}" is detected by Aburi's own detectors, so plugin "lang-${tool}" ` +
+          "cannot declare it.",
+      )
+      expect(reg.listPlugins()).toEqual([])
+    },
+  )
+
+  it("takes the same manifest again", () => {
+    const reg = new VocabRegistry()
+    reg.register(rust)
+    reg.register(structuredClone(rust))
+    expect(reg.listPlugins()).toEqual([rust])
+  })
+})

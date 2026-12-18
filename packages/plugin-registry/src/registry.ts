@@ -1,5 +1,6 @@
 import {
   CORE_FRAMEWORK_DETECTION,
+  CORE_WORKSPACE_TOOLS,
   type EffectVocab,
   type ExtKindVocab,
   type FrameworkDetectionVocab,
@@ -11,7 +12,12 @@ import {
 import { HINT_NAMESPACE, isUnderPrefix } from "./constants"
 import { type RegistryErrorCode, raise } from "./errors"
 import { validateManifestRules } from "./manifest-rules"
-import { assertProvidesShape, ownExitCalls, ownFrameworkDetection } from "./provides-shape"
+import {
+  assertProvidesShape,
+  ownExitCalls,
+  ownFrameworkDetection,
+  ownWorkspaceDetectors,
+} from "./provides-shape"
 import { stableStringify } from "./stable-stringify"
 
 interface Owned {
@@ -130,6 +136,7 @@ export class VocabRegistry implements VocabRegistryContract {
   // Two plugins may both declare that an export never returns: neither owns the module.
   readonly #exitCalls = new Map<string, Set<string>>()
   readonly #frameworkDetection = new Map<string, FrameworkDetectionVocab>()
+  readonly #workspaceTools = new Map<string, PluginManifest>()
   readonly #hints = new Set<string>()
 
   register(manifest: PluginManifest): void {
@@ -197,6 +204,9 @@ export class VocabRegistry implements VocabRegistryContract {
         owner: manifest,
       })
     }
+    for (const { tool } of ownWorkspaceDetectors(manifest.provides)) {
+      this.#workspaceTools.set(tool, manifest)
+    }
     if (manifest.languageId !== undefined) this.#languages.set(manifest.languageId, manifest)
   }
 
@@ -244,6 +254,7 @@ export class VocabRegistry implements VocabRegistryContract {
       }
     }
     this.#refuseTakenDetection(m)
+    this.#refuseTakenWorkspaceTools(m)
     refuseTakenPrefixes(
       DERIVED_BY,
       m,
@@ -282,6 +293,29 @@ export class VocabRegistry implements VocabRegistryContract {
           "detection-conflict",
           [taken.owner.name, m.name],
           dependency,
+        )
+      }
+    }
+  }
+
+  #refuseTakenWorkspaceTools(m: PluginManifest): void {
+    for (const { tool } of ownWorkspaceDetectors(m.provides)) {
+      if (CORE_WORKSPACE_TOOLS.has(tool)) {
+        raise(
+          `Workspace tool "${tool}" is detected by Aburi's own detectors, so plugin "${m.name}" ` +
+            `cannot declare it.`,
+          "duplicate-id",
+          [m.name],
+          tool,
+        )
+      }
+      const owner = this.#workspaceTools.get(tool)
+      if (owner !== undefined) {
+        raise(
+          `Workspace tool "${tool}" is already declared by plugin "${owner.name}".`,
+          "duplicate-id",
+          [owner.name, m.name],
+          tool,
         )
       }
     }
