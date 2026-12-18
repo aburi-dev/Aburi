@@ -1,5 +1,5 @@
 import { PluginInputError } from "@aburi/plugin-registry/plugin-input"
-import { importEdge, makeCall, makeCtx } from "@aburi/test-support"
+import { httpRequestClassification, importEdge, makeCall, makeCtx } from "@aburi/test-support"
 import type { CallCandidate, ImportEdge } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyFetchCall } from "../src/index"
@@ -214,7 +214,9 @@ describe("classifyFetchCall — the request's method and URL", () => {
       "DELETE:*",
     ],
   ])("reads fetch's %s", (_, overrides, request) => {
-    expect(derivedBy(globalCall(overrides))).toBe(`effects-plugin:fetch:${request}`)
+    expect(classifyFetchCall(globalCall(overrides), makeCtx())).toMatchObject(
+      httpRequestClassification("effects-plugin:fetch", request),
+    )
   })
 
   it.each<[string, Partial<CallCandidate>, string]>([
@@ -273,7 +275,9 @@ describe("classifyFetchCall — the request's method and URL", () => {
     ],
   ])("reads undici's request's %s", (_, overrides, request) => {
     const call = makeCall({ target: "request", ...overrides })
-    expect(derivedBy(call, [UNDICI_REQUEST])).toBe(`effects-plugin:fetch:${request}`)
+    expect(classifyFetchCall(call, makeCtx({ imports: [UNDICI_REQUEST] }))).toMatchObject(
+      httpRequestClassification("effects-plugin:fetch", request),
+    )
   })
 
   it("reads a function a barrel renames as the function the package exports", () => {
@@ -287,12 +291,18 @@ describe("classifyFetchCall — the request's method and URL", () => {
     expect(derivedBy(call, [renamed])).toBe("effects-plugin:fetch:PUT:/feed")
   })
 
-  it("cuts a long URL once a template's pieces are joined", () => {
+  it("cuts a long URL in the evidence once a template's pieces are joined, and hands it whole to the matcher", () => {
     const call = globalCall({
       argumentCount: 1,
       literalArgs: [null],
       templateArgs: [["a".repeat(118), "b".repeat(10)]],
     })
-    expect(derivedBy(call)).toBe(`effects-plugin:fetch:GET:${"a".repeat(118)}*b...`)
+    const classified = classifyFetchCall(call, makeCtx({ imports: [] }))
+    expect(classified?.derivedBy).toBe(`effects-plugin:fetch:GET:${"a".repeat(118)}*b...`)
+    expect(classified?.request).toEqual({
+      protocol: "http",
+      method: "GET",
+      url: `${"a".repeat(118)}*${"b".repeat(10)}`,
+    })
   })
 })

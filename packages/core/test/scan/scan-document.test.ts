@@ -353,6 +353,63 @@ describe("scan — a plugin that does not free its parse trees", () => {
   })
 })
 
+describe("scan — declarations outside the endpoint grammar", () => {
+  it("leaves each out, warned about once for each plugin, then counted", async () => {
+    for (const name of ["a", "b", "c"]) await workspace.writeSource(`${name}.stub`, name)
+    const logger = recordingLogger()
+    const language = oneSymbolPerFile({
+      walkBody: () => ({ rules: [], calls: [makeCall({ target: "fetch", line: 2 })] }),
+    })
+    const framework = stubFrameworkPlugin("framework-stub", {
+      classifySymbol: (symbol) => ({
+        extKind: "framework:stub:route",
+        derivedBy: "framework-stub",
+        confidence: "high",
+        routes:
+          symbol.source.file === "c.stub"
+            ? ("GET /x" as never)
+            : [
+                { kind: "endpoint", protocol: "http", method: "GET", path: "/users/{id" },
+                { kind: "endpoint", protocol: "http", method: "GET", path: "/users" },
+              ],
+      }),
+    })
+    const fetching = stubEffectsPlugin("effects-fetch", () => ({
+      effectId: "network.http",
+      confidence: "high",
+      derivedBy: "effects-fetch",
+      request: { protocol: "http", method: "GET /", url: "/users" } as never,
+    }))
+
+    const { ir } = await scanStubs(workspace.root, {
+      languages: [language],
+      frameworks: [framework],
+      effects: [fetching],
+      logger,
+    })
+
+    expect(ir.symbols.map((symbol) => symbol.routes?.map((route) => route.path))).toEqual([
+      ["*/users"],
+      ["*/users"],
+      undefined,
+    ])
+    expect(ir.symbols.flatMap((symbol) => symbol.effects.map((each) => each.request))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+    expect(logger.warnings).toEqual([
+      'Plugin framework-stub declared a route on stub:a.stub#a_stub that the scan leaves out, since its path is outside the http route grammar: {"kind":"endpoint","protocol":"http","method":"GET","path":"/users/{id"}.',
+      'Plugin effects-fetch declared a request for fetch at a.stub:2 that the scan leaves out, since its method is outside the http grammar: {"protocol":"http","method":"GET /","url":"/users"}.',
+      "Plugin framework-stub declared 3 routes or requests that the scan leaves out over this run.",
+      "Plugin effects-fetch declared 3 routes or requests that the scan leaves out over this run.",
+    ])
+    expect(logger.debugs.map((each) => each.message)).toContain(
+      'scan/endpoints: Plugin framework-stub declared routes on stub:c.stub#c_stub that are no list, so the scan leaves them out: "GET /x".',
+    )
+  })
+})
+
 describe("languageFileDropPatterns", () => {
   it("gathers every language's file-drop patterns in plugin order", () => {
     expect(

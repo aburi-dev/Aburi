@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { routedPathOf } from "../src/app-router"
 import { nextProjectDirectory, recognizeAppRouterFile, recognizeMiddlewareFile } from "../src/index"
 
 describe("recognizeAppRouterFile", () => {
@@ -121,5 +122,29 @@ describe("nextProjectDirectory", () => {
     ["packages/ui", null, "packages/ui", "a root under no package"],
   ])("for the root %s under the package at %s, is %s: %s", (root, packageRoot, project) => {
     expect(nextProjectDirectory(root, packageRoot)).toBe(project)
+  })
+})
+
+describe("routedPathOf", () => {
+  it.each([
+    ["app/route.ts", ".", "/"],
+    ["app/api/users/route.ts", ".", "/api/users"],
+    ["src/app/api/users/route.ts", ".", "/api/users"],
+    ["apps/web/app/api/users/route.ts", "apps/web", "/api/users"],
+    ["app/(admin)/api/users/route.ts", ".", "/api/users"],
+    ["app/@panel/api/route.ts", ".", "/api"],
+    ["app/api/users/[id]/route.ts", ".", "/api/users/{id}"],
+    ["app/api/files/[...path]/route.ts", ".", "/api/files/{path...}"],
+    ["app/api/docs/[[...slug]]/route.ts", ".", "/api/docs/{slug...}"],
+    ["app/%5Finternal/route.ts", ".", "/_internal"],
+  ])("routes %s under the project at %s to %s", (file, root, path) => {
+    expect(routedPathOf(file, root)).toBe(path)
+  })
+
+  it.each([
+    ["app/@modal/(.)photo/route.ts", "an intercepting segment"],
+    ["src/lib/route.ts", "a file outside app/"],
+  ])("returns null for %s — %s", (file) => {
+    expect(routedPathOf(file, ".")).toBeNull()
   })
 })

@@ -1,5 +1,6 @@
 import type { IR, Symbol as IRSymbol } from "@aburi/types"
 import { dependencyKey } from "./call-site"
+import { compareRoutes } from "./endpoints/endpoints"
 import type { IntegrityViolation } from "./errors"
 import { compareCodeUnit, compareDeclinedCalls, compareShapeMembers } from "./order"
 
@@ -50,6 +51,16 @@ export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
       `${at}.fields[]`,
       out,
       (prev, curr) => `${prev.name} "${prev.text}" precedes ${curr.name} "${curr.text}"`,
+    )
+    reportFirstDescent(
+      symbol.routes ?? [],
+      (a, b) => compareRoutes(a, b) || 1,
+      `${at}.routes[]`,
+      out,
+      (prev, curr) =>
+        compareRoutes(prev, curr) === 0
+          ? `${curr.protocol} ${curr.method} ${curr.path} appears twice`
+          : `${prev.protocol} ${prev.method} ${prev.path} precedes ${curr.protocol} ${curr.method} ${curr.path}`,
     )
     assertLinesSorted(
       symbol.decorators.map((d) => d.line),

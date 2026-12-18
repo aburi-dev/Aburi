@@ -519,6 +519,73 @@ export interface EffectClassification {
   confidence: "high" | "medium" | "low"
   /** Plugin-defined rationale, e.g. `"effects-plugin:prisma:read"`. */
   derivedBy: string
+  /** What a request the call sends asks for, where the effect is one; the core matches it to the routes it reaches. */
+  request?: RequestDeclaration
+}
+
+/** The protocols a plugin declares routes and requests in, and the core matches. */
+export type DeclaredProtocol = "http" | "trpc"
+
+/** A tRPC procedure's family, or `*` for any. */
+export type TrpcMethod = "query" | "mutation" | "subscription" | "*"
+
+/**
+ * A request as the source spells it, `*` where it leaves the method, or each run of substitutions in
+ * the URL or path, open: an HTTP method and URL, or a tRPC procedure family and path. The URL is
+ * whole, never cut for display: a cut one would be matched as a different request.
+ */
+export type RequestDeclaration =
+  | { readonly protocol: "http"; readonly method: string; readonly url: string }
+  | { readonly protocol: "trpc"; readonly method: TrpcMethod; readonly path: string }
+
+/**
+ * What a Symbol says of the endpoints it serves: an endpoint, a mount of what another Symbol serves
+ * under a path, or a scope routes are registered on. `path` is in the one syntax every framework's
+ * routes are translated to: over HTTP it opens with `/`, or with `*` and then `/` for a prefix the
+ * file does not say, and writes a parameter `{name}` and a last one matching any segments
+ * `{name...}`; over tRPC it is the keys joined by `.`. `on` names, as the file binds it where the
+ * Symbol is written, the router or app the declaration is made on; the core resolves it, and a
+ * mount's `name`, as call resolution resolves the head of a call there, so an import reaches the
+ * Symbol it names.
+ */
+export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDeclaration
+
+/** An endpoint served at `path` within the scope of the Symbol, or of the one `on` names. */
+export type EndpointDeclaration =
+  | {
+      readonly kind: "endpoint"
+      readonly protocol: "http"
+      readonly method: string
+      readonly path: string
+      readonly on?: string
+    }
+  | {
+      readonly kind: "endpoint"
+      readonly protocol: "trpc"
+      readonly method: TrpcMethod
+      readonly path: string
+      readonly on?: string
+    }
+
+/** What the Symbol a call to `name` reaches serves is served under `path`, within this scope. */
+export interface MountDeclaration {
+  readonly kind: "mount"
+  readonly protocol: DeclaredProtocol
+  readonly path: string
+  readonly on?: string
+  /** The mounted router or procedure, as the file binds it where the Symbol is written. */
+  readonly name: string
+}
+
+/**
+ * The Symbol, or the one `on` names, is a router or app routes are registered on; with `root`, it
+ * is served from the root where no mount reaches it, as an application is.
+ */
+export interface ScopeDeclaration {
+  readonly kind: "scope"
+  readonly protocol: DeclaredProtocol
+  readonly on?: string
+  readonly root?: boolean
 }
 
 /**
@@ -550,6 +617,8 @@ export interface SymbolClassification {
   injections?: readonly Injection[]
   /** On a module: each token it registers with the container, and what the container hands for it. */
   providers?: readonly ProviderRegistration[]
+  /** The endpoints a request reaches the Symbol at, what it mounts under a path, and the scopes it declares. */
+  routes?: readonly RouteDeclaration[]
 }
 
 /**

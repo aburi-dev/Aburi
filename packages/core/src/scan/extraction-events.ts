@@ -31,6 +31,12 @@ export type ExtractionEvent =
       readonly once: string
     }
   | {
+      /** A route or request a plugin declared that the scan leaves out. */
+      readonly kind: "declaration-refused"
+      readonly plugin: string
+      readonly message: string
+    }
+  | {
       /**
        * A file a framework plugin reads beside the one extracted did not parse, so what the plugin
        * answered may differ once it does, whatever its text.

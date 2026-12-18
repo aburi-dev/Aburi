@@ -9,55 +9,79 @@ const bothCtx = makeCtx({ imports: [makeTrpcClientImport(), makeTrpcServerImport
 
 describe("classifyTrpcCall — client procedure calls", () => {
   it.each([
-    ["client.user.byId.query", "query:user.byId"],
-    ["client.getUser.query", "query:getUser"],
-    ["client.admin.billing.invoice.byId.query", "query:admin.billing.invoice.byId"],
-    ["this.trpc.user.byId.query", "query:user.byId"],
-    ["trpc.post.list.useQuery", "query:post.list"],
-    ["trpc.post.list.useInfiniteQuery", "query:post.list"],
-    ["trpc.post.list.useSuspenseQuery", "query:post.list"],
-    ["trpc.post.list.useSuspenseInfiniteQuery", "query:post.list"],
-    ["trpc.post.list.usePrefetchQuery", "query:post.list"],
-    ["trpc.post.list.usePrefetchInfiniteQuery", "query:post.list"],
-    ["client.user.create.mutate", "mutation:user.create"],
-    ["trpc.user.create.useMutation", "mutation:user.create"],
-    ["client.onAdd.subscribe", "subscription:onAdd"],
-    ["trpc.onAdd.useSubscription", "subscription:onAdd"],
-  ])("classifies %s as network.rpc, tagged %s", (target, tag) => {
+    ["client.user.byId.query", "query", "user.byId"],
+    ["client.getUser.query", "query", "getUser"],
+    ["client.admin.billing.invoice.byId.query", "query", "admin.billing.invoice.byId"],
+    ["this.trpc.user.byId.query", "query", "user.byId"],
+    ["trpc.post.list.useQuery", "query", "post.list"],
+    ["trpc.post.list.useInfiniteQuery", "query", "post.list"],
+    ["trpc.post.list.useSuspenseQuery", "query", "post.list"],
+    ["trpc.post.list.useSuspenseInfiniteQuery", "query", "post.list"],
+    ["trpc.post.list.usePrefetchQuery", "query", "post.list"],
+    ["trpc.post.list.usePrefetchInfiniteQuery", "query", "post.list"],
+    ["client.user.create.mutate", "mutation", "user.create"],
+    ["trpc.user.create.useMutation", "mutation", "user.create"],
+    ["client.onAdd.subscribe", "subscription", "onAdd"],
+    ["trpc.onAdd.useSubscription", "subscription", "onAdd"],
+  ])("classifies %s as network.rpc requesting the %s %s", (target, method, path) => {
     expect(classifyTrpcCall(makeCall({ target }), clientCtx)).toEqual({
       effectId: "network.rpc",
       confidence: "high",
-      derivedBy: `effects-plugin:trpc:${tag}`,
+      derivedBy: `effects-plugin:trpc:${method}:${path}`,
+      request: { protocol: "trpc", method, path },
     })
   })
 
   it.each([
-    ["trpc.post.list.queryOptions", "query:post.list"],
-    ["trpc.post.list.infiniteQueryOptions", "query:post.list"],
-    ["trpc.post.add.mutationOptions", "mutation:post.add"],
-    ["trpc.onAdd.subscriptionOptions", "subscription:onAdd"],
-  ])("records the options %s builds as network.rpc at medium, tagged %s", (target, tag) => {
-    expect(classifyTrpcCall(makeCall({ target }), clientCtx)).toEqual({
-      effectId: "network.rpc",
-      confidence: "medium",
-      derivedBy: `effects-plugin:trpc:${tag}`,
-    })
-  })
+    ["trpc.post.list.queryOptions", "query", "post.list"],
+    ["trpc.post.list.infiniteQueryOptions", "query", "post.list"],
+    ["trpc.post.add.mutationOptions", "mutation", "post.add"],
+    ["trpc.onAdd.subscriptionOptions", "subscription", "onAdd"],
+  ])(
+    "records the options %s builds as network.rpc at medium, requesting the %s %s",
+    (target, method, path) => {
+      expect(classifyTrpcCall(makeCall({ target }), clientCtx)).toEqual({
+        effectId: "network.rpc",
+        confidence: "medium",
+        derivedBy: `effects-plugin:trpc:${method}:${path}`,
+        request: { protocol: "trpc", method, path },
+      })
+    },
+  )
 
   it("over-qualifies the path when the client sits behind a multi-segment receiver", () => {
     expect(
       classifyTrpcCall(makeCall({ target: "api.trpc.user.byId.query" }), clientCtx),
-    ).toMatchObject({ derivedBy: "effects-plugin:trpc:query:trpc.user.byId" })
+    ).toMatchObject({
+      derivedBy: "effects-plugin:trpc:query:trpc.user.byId",
+      request: { protocol: "trpc", method: "query", path: "trpc.user.byId" },
+    })
   })
 
-  it.each([
-    ["handlers.<computed>.query", "query:<computed>"],
-    ["getClient.user.byId.query", "query:user.byId"],
-  ])("records %s, reached through an expression, at medium", (target, tag) => {
-    expect(classifyTrpcCall(makeCall({ target, dynamicReceiver: true }), clientCtx)).toEqual({
+  it("records getClient.user.byId.query, reached through an expression, at medium", () => {
+    expect(
+      classifyTrpcCall(
+        makeCall({ target: "getClient.user.byId.query", dynamicReceiver: true }),
+        clientCtx,
+      ),
+    ).toEqual({
       effectId: "network.rpc",
       confidence: "medium",
-      derivedBy: `effects-plugin:trpc:${tag}`,
+      derivedBy: "effects-plugin:trpc:query:user.byId",
+      request: { protocol: "trpc", method: "query", path: "user.byId" },
+    })
+  })
+
+  it("records a path with a computed key at medium and requests no procedure", () => {
+    expect(
+      classifyTrpcCall(
+        makeCall({ target: "handlers.<computed>.query", dynamicReceiver: true }),
+        clientCtx,
+      ),
+    ).toEqual({
+      effectId: "network.rpc",
+      confidence: "medium",
+      derivedBy: "effects-plugin:trpc:query:<computed>",
     })
   })
 })

@@ -574,6 +574,16 @@ describe("scan — the middleware a registration hands its handler to", () => {
     ["what use hands a regex path", `app.use(/^\\/admin/, requireAdmin)`, ["requireAdmin"]],
     ["what use hands a templated path", `app.use(\`/v\${version}\`, apiRouter)`, ["apiRouter"]],
     ["what use hands an empty list of paths", `app.use([], audit)`, ["audit"]],
+    [
+      "what use hands a path a const of the module holds",
+      `const ADMIN = "/admin"\napp.use(ADMIN, requireAdmin, adminRouter)`,
+      ["requireAdmin", "adminRouter"],
+    ],
+    [
+      "what use hands after a name an import binds, which may be middleware",
+      `app.use(ADMIN_PATH, requireAdmin, adminRouter)`,
+      ["ADMIN_PATH", "requireAdmin", "adminRouter"],
+    ],
     ["what use hands in a list of its own", `app.use([audit], apiRouter)`, ["audit", "apiRouter"]],
     ["each use of a chain", `app.use(cors()).use("/api", apiRouter)`, ["cors()", "apiRouter"]],
   ])("records %s", async (_label, line, middleware) => {

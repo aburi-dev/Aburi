@@ -570,6 +570,15 @@ describe("spelledArgument", () => {
   ])("reads %s", (_case, call, expected) => {
     expect(spelledArgument(call, 0)).toBe(expected)
   })
+
+  it("reads a long argument whole when asked, its whitespace still collapsed", () => {
+    const call = makeCall({
+      target: "f",
+      literalArgs: [null],
+      templateArgs: [[`${"a".repeat(118)}\n  `, "b".repeat(10)]],
+    })
+    expect(spelledArgument(call, 0, { whole: true })).toBe(`${"a".repeat(118)} *${"b".repeat(10)}`)
+  })
 })
 
 describe("capSpelling", () => {
@@ -629,6 +638,12 @@ describe("spelledMember", () => {
     ["nothing for an argument that is no object literal", makeCall({ target: "f" }), "url", null],
   ])("reads %s", (_case, call, name, expected) => {
     expect(spelledMember(call, 0, name)).toBe(expected)
+  })
+
+  it("reads a long member whole when asked", () => {
+    const call = makeCall({ target: "f", objectArgs: [{ url: `/${"a".repeat(200)}` }] })
+    expect(spelledMember(call, 0, "url", { whole: true })).toBe(`/${"a".repeat(200)}`)
+    expect(spelledMember(call, 0, "url")).toBe(`/${"a".repeat(119)}...`)
   })
 })
 

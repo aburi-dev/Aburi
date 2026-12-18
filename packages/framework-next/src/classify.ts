@@ -5,6 +5,7 @@ import {
   type ExtractionContext,
   type FrameworkClassifyContext,
   type OpaqueAstNode,
+  type RouteDeclaration,
   type SymbolCandidate,
   type SymbolClassification,
   type SymbolKind,
@@ -15,6 +16,7 @@ import {
   nextProjectDirectory,
   recognizeAppRouterFile,
   recognizeMiddlewareFile,
+  routedPathOf,
 } from "./app-router"
 import { detectModuleDirective, type ModuleDirective } from "./directives"
 import { frameworkNextManifest, NEXT_DERIVED_BY_PREFIX } from "./manifest"
@@ -41,7 +43,8 @@ export function classifyNextSymbol(
   const project = nextProjectDirectory(ctx.component?.root ?? ".", ctx.nearestPackage?.root ?? null)
   const file = recognizeAppRouterFile(symbol.source.file, project)
   if (file !== null) {
-    if (file.role === "route") return classifyRouteSymbol(symbol, ctx)
+    if (file.role === "route")
+      return classifyRouteSymbol(symbol, ctx, routedPathOf(symbol.source.file, project))
     return classifyComponentSymbol(symbol, file, ctx)
   }
   const middleware = recognizeMiddlewareFile(symbol.source.file, project)
@@ -65,6 +68,7 @@ const ROUTE_HANDLER_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>(["funct
 function classifyRouteSymbol(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: ExtractionContext,
+  path: string | null,
 ): SymbolClassification | null {
   if (!ROUTE_HANDLER_KINDS.has(symbol.kind)) return null
   const verbs = exportNames(symbol).filter(isNextHttpVerb)
@@ -73,9 +77,20 @@ function classifyRouteSymbol(
     {
       extKind: "framework:next:route",
       derivedBy: verbs.map((verb) => `${NEXT_DERIVED_BY_PREFIX}:route:${verb}`).join(";"),
+      ...(path === null ? {} : { routes: routesOf(verbs, path) }),
     },
     ctx,
   )
+}
+
+// A route handler is served where its file's path puts it, from the root of the app.
+function routesOf(verbs: readonly string[], path: string): RouteDeclaration[] {
+  return [
+    { kind: "scope", protocol: "http", root: true },
+    ...verbs.map(
+      (method): RouteDeclaration => ({ kind: "endpoint", protocol: "http", method, path }),
+    ),
+  ]
 }
 
 function classifyComponentSymbol(

@@ -6,6 +6,7 @@ import type {
   Logger,
   ParseError,
   ProviderRegistration,
+  RouteDeclaration,
   SymbolId,
   ThisBinding,
 } from "@aburi/types"
@@ -19,6 +20,7 @@ import type {
   ReceiverCalls,
   ReturnSource,
   ReturnSources,
+  RouteDeclarations,
   ThisBindingSites,
   ValueTypes,
 } from "../call-site"
@@ -82,6 +84,7 @@ export interface ExtractedFiles {
   declaredInterfaces: DeclaredInterfaces
   injections: Injections
   providers: Providers
+  routeDeclarations: RouteDeclarations
   valueTypes: ValueTypes
   returnSources: ReturnSources
   receiverCalls: ReceiverCalls
@@ -107,6 +110,7 @@ export class ExtractionCollator {
   readonly #declaredInterfaces = new Map<SymbolId, readonly string[]>()
   readonly #injections = new Map<SymbolId, readonly Injection[]>()
   readonly #providers = new Map<SymbolId, readonly ProviderRegistration[]>()
+  readonly #routeDeclarations = new Map<SymbolId, readonly RouteDeclaration[]>()
   readonly #valueTypes = new Map<SymbolId, string>()
   readonly #returnSources = new Map<SymbolId, ReturnSource>()
   readonly #receiverCalls = new Map<string, string>()
@@ -134,6 +138,7 @@ export class ExtractionCollator {
     declaredInterfaces: this.#declaredInterfaces,
     injections: this.#injections,
     providers: this.#providers,
+    routeDeclarations: this.#routeDeclarations,
     valueTypes: this.#valueTypes,
     returnSources: this.#returnSources,
     receiverCalls: this.#receiverCalls,
@@ -142,6 +147,7 @@ export class ExtractionCollator {
   readonly #onceSeen = new Set<string>()
   readonly #resolverLinesSaid = new Set<string>()
   readonly #resolverFaults: string[] = []
+  readonly #refusedDeclarations: string[] = []
   readonly #releaseWarned = new Set<string>()
   readonly #classifyWarned = new Set<string>()
   #next = 0
@@ -188,6 +194,13 @@ export class ExtractionCollator {
         )
       }
     }
+    for (const [plugin, count] of countBy(this.#refusedDeclarations, (name) => name)) {
+      if (count > 1) {
+        this.#logger.warn(
+          `Plugin ${plugin} declared ${count} routes or requests that the scan leaves out over this run.`,
+        )
+      }
+    }
     return this.#out
   }
 
@@ -222,6 +235,13 @@ export class ExtractionCollator {
                 "to the specifier as written.",
             )
           } else this.#logger.debug(`scan/import-origins: ${event.message}`)
+          break
+        }
+        case "declaration-refused": {
+          const first = !this.#refusedDeclarations.includes(event.plugin)
+          this.#refusedDeclarations.push(event.plugin)
+          if (first) this.#logger.warn(event.message)
+          else this.#logger.debug(`scan/endpoints: ${event.message}`)
           break
         }
         case "companion-unparsed":
@@ -379,6 +399,7 @@ export class ExtractionCollator {
         for (const [id, names] of result.declaredInterfaces) this.#declaredInterfaces.set(id, names)
         for (const [id, injected] of result.injections) this.#injections.set(id, injected)
         for (const [id, registered] of result.providers) this.#providers.set(id, registered)
+        for (const [id, routes] of result.routeDeclarations) this.#routeDeclarations.set(id, routes)
         for (const [id, type] of result.valueTypes) this.#valueTypes.set(id, type)
         for (const [id, returns] of result.returnSources) this.#returnSources.set(id, returns)
         for (const [key, site] of result.receiverCalls) this.#receiverCalls.set(key, site)

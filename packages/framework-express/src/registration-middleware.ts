@@ -2,12 +2,15 @@ import {
   type CalleeName,
   calleeName,
   chainCalls,
+  decodeStringLiteral,
   middlewareNames,
+  routePathOfPattern,
   type SyntaxNode,
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
 import { EXPRESS_MIDDLEWARE_METHOD } from "./middleware"
+import type { ModuleBindings } from "./router"
 import {
   handlerArguments,
   hasRouteArguments,
@@ -20,20 +23,29 @@ export interface Registration {
   readonly callee: CalleeName
   /** What it hands Express to run, flattened as Express flattens it, the path left out. */
   readonly handlers: readonly SyntaxNode[]
+  /**
+   * For `use`, the paths it mounts its handlers at, `*\/` where the module does not spell one; for
+   * a route, none.
+   */
+  readonly mountedAt: readonly string[]
 }
 
 /** The `use` and route registrations a statement's chain makes, in the order it makes them. */
-export function registrationsOf(call: SyntaxNode): Registration[] {
+export function registrationsOf(call: SyntaxNode, bindings: ModuleBindings): Registration[] {
   return chainCalls(call)
     .toReversed()
     .flatMap((registration) => {
       const callee = calleeName(registration)
       if (callee?.leaf === EXPRESS_MIDDLEWARE_METHOD) {
-        return [{ call: registration, callee, handlers: useArguments(registration) }]
+        const args = writtenChildren(registration.childForFieldName("arguments"))
+        // Express takes a lone argument for a handler, as a path would leave nothing to mount.
+        const lead = args.length === 1 ? HANDLER_LEAD : useLead(args[0], bindings)
+        const handlers = (lead.kind === "path" ? args.slice(1) : args).flatMap(flattened)
+        return [{ call: registration, callee, handlers, mountedAt: mountPaths(lead) }]
       }
       if (callee === null || !isRouteRegistration(registration)) return []
       const handlers = handlerArguments(registration).flatMap(flattened)
-      return [{ call: registration, callee, handlers }]
+      return [{ call: registration, callee, handlers, mountedAt: [] }]
     })
 }
 
@@ -66,10 +78,64 @@ function isRouteRegistration(call: SyntaxNode): boolean {
   return leaf !== undefined && isRouteMethod(leaf) && hasRouteArguments(call)
 }
 
-function useArguments(call: SyntaxNode): SyntaxNode[] {
-  const args = writtenChildren(call.childForFieldName("arguments"))
-  const [first] = args
-  return (first !== undefined && isUsePath(first) ? args.slice(1) : args).flatMap(flattened)
+/**
+ * What `use` is handed first: the path it mounts the rest at; a handler, mounting everything at
+ * the root; or, where the module does not say what a name or a member holds, either.
+ */
+type UseLead =
+  | { readonly kind: "path"; readonly paths: readonly (string | null)[] }
+  | { readonly kind: "handler" }
+  | { readonly kind: "either" }
+
+const HANDLER_LEAD: UseLead = { kind: "handler" }
+const ROOT_PATH = "/"
+const UNSAID_PREFIX = "*/"
+
+function useLead(first: SyntaxNode | undefined, bindings: ModuleBindings): UseLead {
+  if (first === undefined) return { kind: "handler" }
+  const value = unwrapValue(first)
+  if (isUsePath(value)) return { kind: "path", paths: writtenPaths(value) }
+  switch (value.type) {
+    case "identifier": {
+      const text = bindings.strings.get(value.text)
+      if (text !== undefined) return { kind: "path", paths: [text] }
+      const handler =
+        bindings.functions.has(value.text) ||
+        bindings.routers.has(value.text) ||
+        bindings.apps.has(value.text)
+      return handler ? { kind: "handler" } : { kind: "either" }
+    }
+    case "binary_expression":
+      return value.childForFieldName("operator")?.type === "+"
+        ? { kind: "path", paths: [null] }
+        : { kind: "either" }
+    case "call_expression":
+    case "arrow_function":
+    case "function_expression":
+      return { kind: "handler" }
+    default:
+      return { kind: "either" }
+  }
+}
+
+// A path Express reads as a prefix the module spells; `null` for one it does not, a regular
+// expression and a template's substitutions included.
+function writtenPaths(value: SyntaxNode): (string | null)[] {
+  if (value.type === "array") {
+    return writtenChildren(value).flatMap((entry) => writtenPaths(unwrapValue(entry)))
+  }
+  if (value.type !== "string" && value.type !== "template_string") return [null]
+  const { value: text, whole } = decodeStringLiteral(value)
+  return [whole ? text : null]
+}
+
+function mountPaths(lead: UseLead): string[] {
+  if (lead.kind === "handler") return [ROOT_PATH]
+  if (lead.kind === "either") return [UNSAID_PREFIX]
+  const paths = lead.paths.map((path) =>
+    path === null ? UNSAID_PREFIX : (routePathOfPattern([path]) ?? UNSAID_PREFIX),
+  )
+  return [...new Set(paths)]
 }
 
 const USE_PATH_TYPES: ReadonlySet<string> = new Set(["string", "template_string", "regex"])
