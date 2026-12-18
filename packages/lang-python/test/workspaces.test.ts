@@ -185,4 +185,20 @@ describe("a workspace declaration that cannot be read", () => {
 
     expect(error.message).toMatch(/pyproject\.toml could not be read: EISDIR/)
   })
+
+  it("fails detection naming the first member whose manifest is not TOML, of several", async () => {
+    await workspace.writeSource(
+      "pyproject.toml",
+      py("[tool.uv.workspace]", 'members = ["packages/*"]'),
+    )
+    for (const member of ["a", "b", "c"]) {
+      await workspace.writeSource(`packages/${member}/pyproject.toml`, "[project\n")
+    }
+
+    const error = await errorFrom(CoreError, () =>
+      detectManagers(workspace.root, { languages: [langPythonPlugin] }),
+    )
+
+    expect(error.message).toMatch(/packages\/a\/pyproject\.toml is not TOML that parses/)
+  })
 })
