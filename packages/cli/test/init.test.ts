@@ -1,11 +1,13 @@
 import { chmod, mkdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { errorFrom, makeGitDirectory, useScratchWorkspace } from "@aburi/test-support"
-import { CONFIG_SCHEMA_URL } from "@aburi/types"
+import { CONFIG_SCHEMA_URL, type LangManifest } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { CliError, EXIT, runInit } from "../src"
 import { loadPinnedConfig, pinConfig } from "../src/config-load"
+import { LANG_MANIFEST } from "./plugin-fakes"
 import { runCliIn } from "./run-cli"
+import { stubPluginSource } from "./stub-language"
 import { writeFileAt, writePackageJson } from "./workspace"
 
 const workspace = useScratchWorkspace("init")
@@ -453,5 +455,102 @@ describe("aburi init — a package.json on the way to the workspace root", () =>
     const report = await runInit({ cwd: repo }).finally(() => chmod(locked, 0o600))
 
     expect(report).toMatchObject({ exitCode: 0, workspaceRoot: repo })
+  })
+})
+
+describe("aburi init — workspaces an installed language plugin detects", () => {
+  const installed = () => resolve(workspace.root, "node_modules/@aburi/lang-typescript")
+
+  /** The catalog's TypeScript plugin, installed at the root, whose detector runs `detect`. */
+  async function installDetectingPlugin(detect: string): Promise<void> {
+    await writePackageJson(installed(), {
+      name: "@aburi/lang-typescript",
+      type: "module",
+      exports: "./index.js",
+    })
+    const manifest: LangManifest = {
+      ...LANG_MANIFEST,
+      name: "lang-typescript",
+      provides: {
+        ...LANG_MANIFEST.provides,
+        workspaceDetectors: [{ tool: "cargo", markers: ["Cargo.toml"] }],
+      },
+    }
+    await writeFileAt(
+      installed(),
+      "index.js",
+      stubPluginSource(manifest, `  detectWorkspaces: async () => {\n${detect}\n  },\n`),
+    )
+  }
+
+  async function cargoWorkspace(): Promise<void> {
+    await writePackageJson(workspace.root, { name: "root", private: true })
+    await workspace.writeSource("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n')
+    for (const crate of ["api", "core"]) {
+      await workspace.writeSource(`crates/${crate}/Cargo.toml`, "[package]\n")
+    }
+  }
+
+  const ANSWER = `    return [{ tool: "cargo", manifest: "Cargo.toml", members: [
+      { root: "crates/api", manifest: "crates/api/Cargo.toml" },
+      { root: "crates/core", manifest: "crates/core/Cargo.toml", name: "core-lib" },
+    ] }]`
+
+  it.each<[string, () => Promise<void>, string[], string]>([
+    [
+      "writes each member it answers as a Component, its tool as a manager",
+      () => installDetectingPlugin(ANSWER),
+      ["api", "core-lib"],
+      "  managers: cargo\n",
+    ],
+    [
+      "without the plugin installed, writes the one Component of the root",
+      async () => {},
+      ["root"],
+      "  managers: —\n",
+    ],
+  ])("%s", async (_case, install, ids, managers) => {
+    await cargoWorkspace()
+    await install()
+
+    const { code, stdout, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect([code, stderr]).toEqual([EXIT.SUCCESS, ""])
+    expect(stdout).toContain(managers)
+    const written = await writtenConfig(resolve(workspace.root, "aburi.json"))
+    expect((written.components as { id: string }[]).map((component) => component.id)).toEqual(ids)
+  })
+
+  it("writes the root's one Component and warns when the plugin cannot be loaded", async () => {
+    await cargoWorkspace()
+    await writePackageJson(installed(), {
+      name: "@aburi/lang-typescript",
+      type: "module",
+      main: "./gone.js",
+    })
+
+    const { code, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(stderr).toMatch(
+      /^⚠ No language plugin's workspace detector was asked, so a workspace only one detects is not among the components written: Failed to import plugin "lang-typescript"/,
+    )
+    const written = await writtenConfig(resolve(workspace.root, "aburi.json"))
+    expect(written.components).toMatchObject([{ id: "root", roots: ["."] }])
+  })
+
+  it("ends at exit 3 when the plugin's detector fails, writing nothing", async () => {
+    await cargoWorkspace()
+    await installDetectingPlugin('    throw new Error("Cargo.toml: expected a table")')
+
+    const { code, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(code).toBe(EXIT.GATE)
+    expect(stderr).toContain(
+      'Language plugin "lang-typescript" failed to detect workspaces: Cargo.toml: expected a table',
+    )
+    await expect(readFile(resolve(workspace.root, "aburi.json"), "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    })
   })
 })

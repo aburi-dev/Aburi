@@ -2,6 +2,9 @@
 //   def <name>        starts a function, which runs to the next def
 //     call <target>   is a call in it
 //   !crash            ends the parser as it reads the file
+// A toy.workspace at the workspace root lists its packages, one `member <directory>` a line.
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { createInterface } from "node:readline"
 
 function parse({ content }) {
@@ -27,7 +30,17 @@ function parse({ content }) {
 // Set by `initialize`, which a parser that loads a project first would need before any file.
 let initialized = false
 
+function detectWorkspaces({ workspaceRoot }) {
+  const listed = readFileSync(join(workspaceRoot, "toy.workspace"), "utf8")
+  const members = [...listed.matchAll(/^member (\S+)$/gm)].map(([, root]) => ({
+    root,
+    manifest: `${root}/toy.package`,
+  }))
+  return { pid: process.pid, workspaces: [{ tool: "toy", manifest: "toy.workspace", members }] }
+}
+
 function answer(method, params) {
+  if (method === "detectWorkspaces") return { result: detectWorkspaces(params) }
   if (method === "initialize") {
     initialized = true
     return { result: true }

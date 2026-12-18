@@ -82,6 +82,11 @@ export interface RevisionScanContext {
   /** The extraction cache both scans share, outside the directories they write into; `null` for none. */
   cacheDirectory: string | null
   /**
+   * The workspace's output directory in the working tree: each scan passes over the graph view at
+   * its place in the tree the scan reads.
+   */
+  outputDir: string
+  /**
    * Each side scans on a worker thread of its own, so this thread loads no plugin: a process that
    * outlives the run keeps no plugin's module state, and loads a plugin rebuilt since afresh.
    */
@@ -165,7 +170,8 @@ export async function scanRevisions(
       : { kind: "file", path: resolve(checkoutOf("base", spec.base).dir, baseConfig.inRevision) }
   const pinnedFor = (side: DiffSide): PinnedConfig => (side === "base" ? basePinned : pinnedConfig)
   // A base the working tree's config and plugins scan reads nothing besides the code that can move
-  // unseen: its commit's files, that config, and the submodules the head's index leaves out.
+  // unseen: its commit's files, that config, the submodules the head's index leaves out, and the
+  // graph view it passes over.
   const keyOfBase =
     context.keptBase !== undefined && workingTreeListing !== null && baseConfig.inRevision === null
       ? JSON.stringify({
@@ -174,6 +180,7 @@ export async function scanRevisions(
           config: (await loadPinnedConfig(basePinned)).config,
           submoduleIgnore: workingTreeListing.submoduleIgnore,
           root: headWorkspaceRoot,
+          outputDir: context.outputDir,
         })
       : null
   const kept = keyOfBase !== null && context.keptBase?.key === keyOfBase ? context.keptBase : null
@@ -281,6 +288,10 @@ export async function scanRevisions(
           ...(context.logLevel === undefined ? {} : { logLevel: context.logLevel }),
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),
           cacheDirectory: context.cacheDirectory,
+          graphViewDir:
+            checkout === null
+              ? context.outputDir
+              : resolve(checkout.dir, relative(headWorkspaceRoot, context.outputDir)),
           scansAtOnce: together ? 2 : 1,
         },
         read: readerOf(side),

@@ -209,6 +209,12 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
             out(`  lsp install: ${report.languageServerInstallCommand}\n`)
           }
           for (const line of describeWorkspaceDetection(report)) warn(`⚠ ${line}`)
+          if (report.languagePluginFailure !== null) {
+            warn(
+              "⚠ No language plugin's workspace detector was asked, so a workspace only one " +
+                `detects is not among the components written: ${report.languagePluginFailure}`,
+            )
+          }
           if (report.unmappedLanguages.length > 0) {
             warn(
               `⚠ No language plugin ships for: ${report.unmappedLanguages.join(", ")}. ` +
@@ -245,6 +251,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .option("--no-respect-gitignore", "ignore .gitignore patterns (overrides config)")
     .option("--compact", "compact JSON output (overrides config.output.compact)")
     .option("--no-compact", "indented JSON output (overrides config.output.compact)")
+    .option(
+      "--graph",
+      "also write a graph view to browse, at graph/index.html in the output directory",
+    )
     .option("--quiet", "print the census lines alone, not the path of each artefact")
     .option(
       "--no-timestamp",
@@ -274,6 +284,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
         ignore?: string[]
         respectGitignore?: boolean
         compact?: boolean
+        graph?: boolean
         quiet?: boolean
         timestamp?: boolean
         config?: string
@@ -295,6 +306,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                   : undefined,
               respectGitignore: cmdOptions.respectGitignore,
               compact: cmdOptions.compact,
+              graph: cmdOptions.graph,
               suppressTimestamp: cmdOptions.timestamp === false || ciMode() ? true : undefined,
               lsp: cmdOptions.lsp,
               strict: deriveStrict(cmdOptions),
@@ -446,6 +458,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--compact", "compact JSON output (overrides config.output.compact)")
     .option("--no-compact", "indented JSON output (overrides config.output.compact)")
+    .option(
+      "--graph",
+      "also write a graph view of the head, the changes laid over it, at graph/index.html in the output directory",
+    )
     .option("--quiet", "print the glyph line alone")
     .option(
       "--max-bytes <n>",
@@ -485,6 +501,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           failOn?: string[]
           failOnScope?: FailOnScope
           compact?: boolean
+          graph?: boolean
           quiet?: boolean
           maxBytes?: number
           sourceUrl?: string
@@ -511,6 +528,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                   : undefined,
               failOnScope: cmdOptions.failOnScope,
               compact: cmdOptions.compact,
+              graph: cmdOptions.graph,
               maxBytes: cmdOptions.maxBytes,
               sourceUrl: cmdOptions.sourceUrl,
               filter: cmdOptions.filter,
@@ -531,6 +549,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               out(`${report.callResolutionLine}\n`)
             }
             if (report.diffMdPath !== null) out(`→ ${report.diffMdPath}\n`)
+            if (report.graphPath !== null) out(`→ ${report.graphPath}\n`)
           }
           if (report.triggered !== null) {
             terminal.say(formatTriggered(report.triggered), "error")
@@ -778,7 +797,12 @@ function scanLines(report: ScanReport, diff: WatchedDiff | null, quiet: boolean)
   ]
   if (diff !== null) lines.push(diff.summaryLine)
   if (!quiet) {
-    for (const path of [report.irPath, report.workspaceMdPath, diff?.diffMdPath ?? null]) {
+    for (const path of [
+      report.irPath,
+      report.workspaceMdPath,
+      report.graphPath,
+      diff?.diffMdPath ?? null,
+    ]) {
       if (path !== null) lines.push(`→ ${path}`)
     }
   }

@@ -1,5 +1,4 @@
-import { realpath } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { join, resolve } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
 import { workspaceFilter } from "@aburi/core"
 import {
@@ -8,14 +7,16 @@ import {
   DIFF_FULL_MD_FILENAME,
   DIFF_JSON_FILENAME,
   DIFF_MD_FILENAME,
+  GRAPH_DIRNAME,
   IR_JSON_FILENAME,
   resolveOutputDir,
   WORKSPACE_MD_FILENAME,
 } from "./artifact-paths"
+import { graphViewOwnerAsRead } from "./commands/graph"
 import type { ScanOptions } from "./commands/scan"
 import { loadPinnedConfig, type PinnedConfig, pinConfig } from "./config-load"
-import { errorCode } from "./errors"
-import { isStagingFileOf } from "./output-file"
+import { canonicalPath, relativeTo, within } from "./fs-probe"
+import { isStagingPathOf } from "./output-file"
 import { VOCAB_DISCOVERED_FILENAME } from "./vocab-discovered"
 
 /** How long a batch of changes stays open after its first change: saves within it are one scan. */
@@ -109,6 +110,8 @@ async function writtenPaths(
     DIFF_FULL_MD_FILENAME,
   ]
   if (cacheDirectory === undefined) names.push(CACHE_DIRNAME)
+  // A `graph/` that holds something else is the workspace's own, and its changes count.
+  if ((await graphViewOwnerAsRead(outputDir)) !== "other") names.push(GRAPH_DIRNAME)
   // The scans write a .gitignore into the default directory alone.
   if (directory === (await canonicalPath(resolveOutputDir(cwd, undefined))))
     names.push(".gitignore")
@@ -118,7 +121,7 @@ async function writtenPaths(
 }
 
 export function isWritten(shape: WorkspaceShape, path: string): boolean {
-  return shape.written.some((written) => within(written, path) || isStagingFileOf(written, path))
+  return shape.written.some((written) => within(written, path) || isStagingPathOf(written, path))
 }
 
 export function sameShape(a: WorkspaceShape, b: WorkspaceShape): boolean {
@@ -227,29 +230,5 @@ export class ChangeBatches {
       if (ms !== null) timer = setTimeout(wake, ms)
       this.#wake = wake
     })
-  }
-}
-
-/** The path below `root`, POSIX; "" for the root itself, null outside it. */
-export function relativeTo(root: string, path: string): string | null {
-  const rel = relative(root, path)
-  if (rel === "") return ""
-  // Another drive is an absolute path to `relative`.
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
-  return rel.split(sep).join("/")
-}
-
-export function within(directory: string, path: string): boolean {
-  return path === directory || path.startsWith(`${directory}${sep}`)
-}
-
-/** The path with every link resolved, as far as it exists: the watcher reports such paths. */
-export async function canonicalPath(path: string): Promise<string> {
-  try {
-    return await realpath(path)
-  } catch (error) {
-    const parent = dirname(path)
-    if (parent === path || errorCode(error) !== "ENOENT") return resolve(path)
-    return join(await canonicalPath(parent), basename(path))
   }
 }

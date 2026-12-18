@@ -273,6 +273,7 @@ export {
   type UnnameableRoot,
   type UnresolvedDeclaration,
   type WorkspaceCandidate,
+  type WorkspaceDetectingPlugin,
 } from "./workspace"
 export {
   type DetectWorkspaceRootOptions,

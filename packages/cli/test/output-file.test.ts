@@ -5,13 +5,21 @@ import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it, vi } from "vitest"
 import { CliError, DEFAULT_OUTPUT_DIRNAME, EXIT, OUTPUT_DIR_GITIGNORE } from "../src"
 import { pathExists } from "../src/fs-probe"
-import { removeOutputFileOpeningWith, writeOutputFileInChunks } from "../src/output-file"
+import {
+  removeOutputFileOpeningWith,
+  writeOutputDirectory,
+  writeOutputFileInChunks,
+} from "../src/output-file"
 import { runCliIn } from "./run-cli"
-import { TYPESCRIPT, writeConfig, writeFileAt } from "./workspace"
+import { listTree, TYPESCRIPT, writeConfig, writeFileAt } from "./workspace"
 
 const refusing = vi.hoisted(() => ({
   gitignores: 0,
   chunkWrite: { after: Number.POSITIVE_INFINITY },
+  /** A path no rename may put anything at, once. */
+  renameTo: null as string | null,
+  /** How many removals of a directory moved aside, named as staging is, fail. */
+  asideRemovals: 0,
 }))
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -39,6 +47,27 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       return Promise.reject(
         Object.assign(new Error(`EACCES: permission denied, open '${String(args[0])}'`), {
           code: "EACCES",
+        }),
+      )
+    },
+    rename: (from: string, to: string) => {
+      if (to !== refusing.renameTo) return actual.rename(from, to)
+      refusing.renameTo = null
+      return Promise.reject(
+        Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), {
+          code: "EPERM",
+        }),
+      )
+    },
+    rm: (...args: Parameters<typeof actual.rm>) => {
+      const [path] = args
+      if (refusing.asideRemovals === 0 || !/[\\/]\.graph\.[^\\/]+\.partial$/.test(String(path))) {
+        return actual.rm(...args)
+      }
+      refusing.asideRemovals -= 1
+      return Promise.reject(
+        Object.assign(new Error(`EBUSY: resource busy or locked, rmdir '${String(path)}'`), {
+          code: "EBUSY",
         }),
       )
     },
@@ -169,4 +198,83 @@ describe("a file written in chunks", () => {
       expect(await besideIt()).toEqual([])
     },
   )
+})
+
+describe("a directory of outputs, written whole", () => {
+  const output = () => ({
+    command: "scan" as const,
+    artefact: "the graph view",
+    path: resolve(workspace.root, "graph"),
+  })
+  const warnings: string[] = []
+  const warn = (message: string) => {
+    warnings.push(message)
+  }
+
+  async function writeEarlierView(): Promise<void> {
+    await writeOutputDirectory(output(), [{ path: "index.html", contents: "earlier" }], warn)
+    warnings.length = 0
+  }
+
+  it("keeps the earlier directory, and no half-written one, when a file cannot be written", async () => {
+    await writeEarlierView()
+
+    const error = await errorFrom(CliError, () =>
+      writeOutputDirectory(
+        output(),
+        [
+          { path: "data", contents: "a file" },
+          { path: "data/chunks/0.js", contents: "under the file" },
+        ],
+        warn,
+      ),
+    )
+
+    expect(error.message).toMatch(/^aburi scan could not write the graph view to .*graph: /)
+    expect(await listTree(workspace.root)).toEqual(["graph", "graph/index.html"])
+  })
+
+  it("rethrows what the files throw as it is, keeping the earlier directory", async () => {
+    await writeEarlierView()
+    const failure = new Error("projection failed")
+    function* files() {
+      yield { path: "index.html", contents: "later" }
+      throw failure
+    }
+
+    await expect(writeOutputDirectory(output(), files(), warn)).rejects.toBe(failure)
+    expect(await readFile(resolve(workspace.root, "graph/index.html"), "utf8")).toBe("earlier")
+    expect(await listTree(workspace.root)).toEqual(["graph", "graph/index.html"])
+  })
+
+  it("puts the earlier directory back when the new one cannot take its place", async () => {
+    await writeEarlierView()
+    // The earlier directory is moved aside first; the refusal falls on the rename that follows.
+    refusing.renameTo = output().path
+
+    const error = await errorFrom(CliError, () =>
+      writeOutputDirectory(output(), [{ path: "index.html", contents: "later" }], warn),
+    )
+
+    expect(error.message).toContain(
+      `aburi scan could not write the graph view to ${output().path}: EPERM: operation not permitted, rename `,
+    )
+    expect(await readFile(resolve(workspace.root, "graph/index.html"), "utf8")).toBe("earlier")
+    expect(await listTree(workspace.root)).toEqual(["graph", "graph/index.html"])
+  })
+
+  it("leaves the earlier directory where it was moved, and says so, when it will not go", async () => {
+    await writeEarlierView()
+    refusing.asideRemovals = 1
+
+    await writeOutputDirectory(output(), [{ path: "index.html", contents: "later" }], warn)
+
+    expect(await readFile(resolve(workspace.root, "graph/index.html"), "utf8")).toBe("later")
+    const [aside = ""] = (await readdir(workspace.root)).filter((name) => name !== "graph")
+    expect(aside).toMatch(/^\.graph\..+\.partial$/)
+    expect(await readFile(resolve(workspace.root, aside, "index.html"), "utf8")).toBe("earlier")
+    expect(warnings).toEqual([
+      `⚠ aburi scan wrote the graph view to ${output().path}, but could not remove the earlier one, moved aside to ${resolve(workspace.root, aside)}: EBUSY: resource busy or locked, rmdir '${resolve(workspace.root, aside)}'. Remove that directory.`,
+    ])
+  })
 })

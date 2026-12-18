@@ -1,8 +1,11 @@
 import { mkdir, realpath, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { commitAll, git, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import { GRAPH_VIEWER_SCRIPT } from "@aburi/graph-view"
+import { commitAll, git, initRepository, makeIR, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
+import { GRAPH_DIRNAME } from "../src"
+import { writeGraphView } from "../src/commands/graph"
 import { defaultGitRunner } from "../src/git/runner"
 import { WorkspacePaths } from "../src/serve/paths"
 import { type WatchedWorkspace, watchedWorkspace } from "../src/serve/watched"
@@ -128,6 +131,22 @@ describe("watchedWorkspace — which reported changes start a scan", () => {
       false,
     )
     expect(await watched.changesTheAnswers([join(root, "src", "a.ts")])).toBe(true)
+  })
+
+  it("reads a graph view Aburi wrote, and one being written, as what the scans write", async () => {
+    const { root, watched } = await watchedRepository({ output: { dir: "." } })
+    const view = join(root, GRAPH_DIRNAME, GRAPH_VIEWER_SCRIPT)
+    const staged = join(root, `.${GRAPH_DIRNAME}.next.partial`, GRAPH_VIEWER_SCRIPT)
+    expect(await watched.changesTheAnswers([view, staged])).toBe(false)
+
+    await writeGraphView("scan", root, { ir: makeIR(), diff: null }, () => {})
+    expect(await watched.changesTheAnswers([view, staged])).toBe(false)
+  })
+
+  it("reads a graph/ of the workspace's own as its source", async () => {
+    const { root, watched } = await watchedRepository({ output: { dir: "." } })
+    await writeFileAt(root, "graph/my-source.ts", "export const mine = 1\n")
+    expect(await watched.changesTheAnswers([join(root, "graph", "my-source.ts")])).toBe(true)
   })
 
   it("reads a .gitignore as it stands when the change is reported", async () => {

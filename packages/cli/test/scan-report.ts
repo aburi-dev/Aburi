@@ -5,6 +5,7 @@ export function scanReportWith(overrides: Partial<ScanReport>): ScanReport {
     irPath: null,
     workspaceMdPath: null,
     componentMdPaths: [],
+    graphPath: null,
     totalFiles: 0,
     parsedFiles: 0,
     keptSymbols: 0,

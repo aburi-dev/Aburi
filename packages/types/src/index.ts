@@ -98,6 +98,7 @@ export type {
   FrameworkDetection,
   PluginManifest,
   Provides,
+  WorkspaceDetector,
 } from "./generated/plugin"
 export { GRAMMAR_REVISION_PATTERN } from "./grammar-revision"
 export { LANGUAGE_ID_GRAMMAR, LANGUAGE_ID_PATTERN, RESERVED_LANGUAGE_IDS } from "./language-id"
@@ -109,6 +110,7 @@ export type {
   ClassifyContext,
   CompanionFile,
   DeclaredProtocol,
+  DetectedWorkspace,
   DropHint,
   EffectClassification,
   EffectDecline,
@@ -162,6 +164,8 @@ export type {
   TrpcMethod,
   VocabRegistry,
   WalkContext,
+  WorkspaceDetectionContext,
+  WorkspaceMember,
   WrittenImportEdge,
   WrittenSourceRange,
 } from "./plugins"
@@ -174,6 +178,7 @@ export {
   PLUGIN_SCHEMA_URL,
 } from "./schema-urls"
 export {
+  headSymbolOf,
   isSymbolChangeStatus,
   logicChangedOnlyByRenames,
   type RenamedLogicDelta,
@@ -195,3 +200,4 @@ export {
   INVOKED_FUNCTION_DERIVED_BY,
   UNNAMED_DECORATOR,
 } from "./vocabulary"
+export { CORE_WORKSPACE_TOOLS } from "./workspace-tools"

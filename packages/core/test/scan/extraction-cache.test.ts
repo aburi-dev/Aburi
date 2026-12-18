@@ -116,6 +116,7 @@ interface ScanOptions {
   readonly sources?: Aliases
   readonly language?: Omit<ModuleLanguage, "aliases" | "recorder" | "resolve">
   readonly config?: Config
+  readonly passOver?: readonly string[]
   readonly frameworks?: readonly FrameworkPlugin[]
   readonly effects?: readonly EffectPlugin[]
   readonly components?: readonly Component[]
@@ -169,6 +170,7 @@ async function scanned(options: ScanOptions = {}): Promise<Scanned> {
     components: [...(options.components ?? COMPONENTS)],
     workspacePackages: [...(options.workspacePackages ?? [BUILT])],
     ...(options.config === undefined ? {} : { config: options.config }),
+    ...(options.passOver === undefined ? {} : { passOver: options.passOver }),
     ...(options.cache === null
       ? {}
       : { cache: { directory: cacheDirectory(), identity: "one", ...options.cache } }),
@@ -464,6 +466,19 @@ describe("scan — the extraction cache", () => {
       )
     },
   )
+
+  it("passes over what the caller names, and takes every other file from the entries a scan without it kept", async () => {
+    await writeModules(workspace, MODULES)
+    await scanned()
+
+    const warm = await scanned({ passOver: [UNRELATED] })
+    const cold = await scanned({ passOver: [UNRELATED], cache: null })
+
+    expect(warm.parsed).toEqual([])
+    expect(warm.ir).toBe(cold.ir)
+    expect(cold.parsed).not.toContain(UNRELATED)
+    expect(cold.ir).not.toContain(UNRELATED)
+  })
 
   it.each<[string, ScanOptions]>([
     ["the config", { config: { parseTimeoutMs: 60_000 } }],

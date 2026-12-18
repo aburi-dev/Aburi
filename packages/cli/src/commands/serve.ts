@@ -1,5 +1,6 @@
 import type { LogLevel } from "../env"
 import type { ExitCode } from "../exit-codes"
+import { canonicalPath } from "../fs-probe"
 import { defaultGitRunner } from "../git/runner"
 import { createLogger, type LogWrite } from "../logger"
 import { requireWorkerCount } from "../parser-concurrency"
@@ -7,7 +8,6 @@ import { createWorkspaceScanner } from "../serve/scanner"
 import { serveLanguageServer } from "../serve/server"
 import { watchedWorkspace } from "../serve/watched"
 import type { WarnFn } from "../warn"
-import { canonicalPath } from "../workspace-changes"
 import { resolveWorkspaceRoot } from "../workspace-root"
 
 export interface ServeOptions {

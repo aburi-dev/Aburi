@@ -117,6 +117,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
           { text: "Endpoint matching", link: "/design/endpoint-matching" },
           { text: "Slice view", link: "/design/slice-view" },
           { text: "Markdown projection", link: "/design/markdown-projection" },
+          { text: "Graph view", link: "/design/graph-view" },
           { text: "CLI spec", link: "/design/cli-spec" },
           { text: "Config", link: "/design/config" },
           { text: "Parallel parsing", link: "/design/performance" },

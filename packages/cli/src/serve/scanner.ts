@@ -78,9 +78,9 @@ export async function createWorkspaceScanner(
     const { cwd } = options
     const pinned = await pinConfig(cwd, options.configPath)
     const { config } = await loadPinnedConfig(pinned)
+    const outputDir = resolveOutputDir(cwd, undefined, config.output?.dir)
     let cacheDirectory: string | null = null
     if (options.cache) {
-      const outputDir = resolveOutputDir(cwd, undefined, config.output?.dir)
       await createOutputDir("scan", outputDir, cwd)
       cacheDirectory = extractionCacheDir(outputDir)
     }
@@ -99,6 +99,7 @@ export async function createWorkspaceScanner(
           parallelScans: undefined,
           concurrency: options.concurrency,
           cacheDirectory,
+          outputDir,
           baseConfig: undefined,
           scansOffThread: true,
           keptBase: kept,
@@ -133,6 +134,7 @@ export async function createWorkspaceScanner(
         pinnedConfig: pinned,
         compact: true,
         cacheDirectory,
+        graphViewDir: outputDir,
         ...tuning,
       },
       {

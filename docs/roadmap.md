@@ -36,7 +36,7 @@ clusters changed symbols along the call graph so a feature cutting through
 controller, service, and repository reads as one section, headed by the route,
 page, procedure or handler it holds or is reached from.
 
-**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, and per-symbol explain views. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each. `aburi watch` keeps all of it current while you edit, rescanning on each change and, unless the cache is off, taking the files that did not change from the extraction cache.
+**Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, per-symbol explain views, and, with `--graph`, a [graph view](./design/graph-view.md) that opens from disk in a browser to browse the components, the call graph, the path from a route to the effects it reaches, and what a diff changed. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each. `aburi watch` keeps all of it current while you edit, rescanning on each change and, unless the cache is off, taking the files that did not change from the extraction cache.
 
 **Terminal.** Coloured warnings and errors and a progress line on an interactive terminal,
 honouring `NO_COLOR`, `FORCE_COLOR` and CI, with stdout left plain for pipes.
@@ -72,7 +72,6 @@ thread.
 |---|---|
 | TypeScript and JavaScript only | Other languages planned below |
 | Call resolution is syntactic unless a language server is configured — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls; interface-typed receivers are not resolved yet |
-| No graph visualisation beyond the workspace overview and Slice View | No design yet |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
 
 ## Next
@@ -96,7 +95,9 @@ thread.
   workspace detection, and a single analysis spanning all of them in one
   monorepo. A plugin can already run a parser written in its own language as a
   [process of its own](./design/plugin-process.md), so these can use
-  `go/packages` or a Python type checker rather than syntax alone.
+  `go/packages` or a Python type checker rather than syntax alone, and can
+  [detect its language's workspaces](./design/component-detect.md)
+  and their public API.
 - **More effects plugins.** Django, FastAPI, SQLAlchemy, GORM.
 - **A functional language.** Scala or Rust, proving that the extension
   vocabulary can express pattern matching and algebraic data types.
@@ -109,7 +110,6 @@ Nothing here is committed.
   the point it branched from the way a GitHub compare URL reads. Today the
   three-dot spelling is rejected with a message pointing at `git merge-base`.
 - `aburi review`, feeding the diff to a model for automated review comments.
-- Browse the analysis in a web UI.
 
 ---
 

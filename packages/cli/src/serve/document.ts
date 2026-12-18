@@ -3,14 +3,15 @@ import {
   projectSymbolChanges,
   type SymbolChangeProjection,
 } from "@aburi/markdown-projection"
-import type {
-  DiffResult,
-  IR,
-  Symbol as IRSymbol,
-  SliceId,
-  SliceRecord,
-  SymbolChange,
-  SymbolId,
+import {
+  type DiffResult,
+  headSymbolOf,
+  type IR,
+  type Symbol as IRSymbol,
+  type SliceId,
+  type SliceRecord,
+  type SymbolChange,
+  type SymbolId,
 } from "@aburi/types"
 
 /** A Symbol's change since the base, with what the diff report says about it. */
@@ -135,23 +136,6 @@ export class ServedDocument {
     // Named on the first hover that asks: naming walks the working tree's call graph.
     this.#sliceTitles ??= projectSliceTitles(this.diff, { head: this.ir })
     return this.#sliceTitles.get(id)
-  }
-}
-
-/** The working tree's side of a change: null for one it no longer holds. */
-function headSymbolOf(change: SymbolChange): IRSymbol | null {
-  switch (change.status) {
-    case "added":
-      return change.symbol
-    case "changed":
-    case "moved":
-    case "moved+changed":
-    case "dropped-toggled":
-      return change.after
-    case "removed":
-      return null
-    case "unknown":
-      return change.absentFrom === "head" ? null : change.symbol
   }
 }
 

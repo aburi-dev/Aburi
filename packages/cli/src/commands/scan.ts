@@ -64,6 +64,7 @@ import {
 } from "../vocab-discovered"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
+import { claimGraphView, graphViewPassedOver, writeGraphView } from "./graph"
 import {
   declaredComponents,
   packagesInNoComponent,
@@ -88,6 +89,8 @@ export interface ScanOptions {
   outputDir?: string
   /** Undefined writes what the config's `output.format` says, or both. */
   format?: OutputFormat
+  /** Also write the graph view of the IR to `graph/` under the output directory. */
+  graph?: boolean
   ignore?: readonly string[]
   respectGitignore?: boolean
   /** Undefined follows the config's `output.compact`. */
@@ -102,6 +105,11 @@ export interface ScanOptions {
    * `cache/extraction` under the output directory.
    */
   cacheDirectory?: string | null
+  /**
+   * The workspace's own output directory, where the scan writes elsewhere: the graph view there is
+   * passed over, as one under `outputDir` is.
+   */
+  graphViewDir?: string
   /** The scans running at once, which share the machine's memory, and its processors by default. */
   scansAtOnce?: number
   logLevel?: LogLevel
@@ -159,8 +167,19 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   })
   if (options.refuseChangedCode === true) await refuseChangedCode(plugins.modules)
 
-  const managers = await resolveManagers(config, workspaceRoot)
-  const { components, ignoredPublicApi } = await resolveComponents(config, workspaceRoot, plugins)
+  const command = options.command ?? "scan"
+  const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
+  if (options.graph === true) await claimGraphView(command, outputDir)
+  const passOver = await graphViewPassedOver(workspaceRoot, options.graphViewDir ?? outputDir)
+
+  const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
+  const { components, ignoredPublicApi } = await resolveComponents(
+    config,
+    workspaceRoot,
+    plugins,
+    managers,
+    passOver,
+  )
   const {
     packages: workspacePackages,
     unreadManifests,
@@ -169,8 +188,6 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const declared = declaredComponents(config) !== undefined
   const fellBackToSingleComponent = !declared && managers.workspaces.length === 0
 
-  const command = options.command ?? "scan"
-  const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
   await createOutputDir(command, outputDir, cwd)
   const logger = createLogger({
     ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
@@ -186,6 +203,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
       workspaceRoot,
       ...(options.installedRoot === undefined ? {} : { installedRoot: options.installedRoot }),
       config,
+      passOver,
       languages: plugins.languages,
       frameworks: plugins.frameworks,
       effects: plugins.effects,
@@ -243,6 +261,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     irPath,
     workspaceMdPath: null,
     componentMdPaths: [],
+    graphPath: null,
     totalFiles: scanResult.ir.stats.totalFiles,
     parsedFiles: scanResult.ir.stats.parsedFiles,
     keptSymbols: scanResult.ir.stats.keptSymbols,
@@ -298,6 +317,14 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
         mermaid: config.output?.mermaid ?? true,
       })
       report.componentMdPaths = await writeComponentMds(command, outputDir, scanResult.ir)
+    }
+    if (options.graph === true) {
+      report.graphPath = await writeGraphView(
+        command,
+        outputDir,
+        { ir: scanResult.ir, diff: null },
+        (message) => logger.warn(message),
+      )
     }
     if (command === "scan" || command === "watch") {
       report.vocabDiscoveredPath = await updateVocabRecord(

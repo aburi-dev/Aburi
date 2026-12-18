@@ -47,6 +47,9 @@ Keeping the responsibilities narrow lets a new language addition focus solely on
 
 ```
 1. The registry validates the manifest and loads the plugin
+   plugin.detectWorkspaces?(ctx) runs during Component detection, before init and
+   with no init at all under `aburi init`, when the workspace root holds a marker
+   of a detector the manifest declares (component-detect.md §6)
 2. plugin.init(ctx) is called, once per scan, before the scan's first plugin call
 3. For each file matching the language:
      a. plugin.parseFile(file) → ParseResult { tree, errors, imports }
@@ -133,6 +136,10 @@ interface LanguagePlugin {
 
   // where a non-relative specifier points in the workspace (optional, §4.8)
   createImportResolver?(ctx: ImportResolverContext): ImportResolver
+
+  // the workspaces of the tools its manifest's provides.workspaceDetectors declares
+  // (optional, component-detect.md §6)
+  detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
 }
 ```
 
