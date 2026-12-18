@@ -1,6 +1,6 @@
 import { posix } from "node:path"
 import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
-import { readText } from "@aburi/tree-sitter-support"
+import { readText, settledValue } from "@aburi/tree-sitter-support"
 import type {
   DetectedWorkspace,
   WorkspaceDetectionContext,
@@ -91,7 +91,7 @@ async function described(
   workspaceRoot: string,
   members: readonly WorkspaceMember[],
 ): Promise<WorkspaceMember[]> {
-  return Promise.all(
+  const outcomes = await Promise.allSettled(
     members.map(async (member) => {
       const text = await readText(workspaceRoot, member.manifest)
       const mod = text === null ? null : parseGoMod(text, member.manifest)
@@ -103,6 +103,7 @@ async function described(
       }
     }),
   )
+  return outcomes.map(settledValue)
 }
 
 /** The framework ids the modules a module requires record, a major version's suffix aside. */
