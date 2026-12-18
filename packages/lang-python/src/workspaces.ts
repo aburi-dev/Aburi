@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { findWorkspaceManifests, resolveMemberPatterns } from "@aburi/core"
-import { describeError, isMissing } from "@aburi/tree-sitter-support"
+import { describeError, isMissing, settledValue } from "@aburi/tree-sitter-support"
 import type {
   DetectedWorkspace,
   Logger,
@@ -144,11 +144,12 @@ async function described(
   workspaceRoot: string,
   members: readonly WorkspaceMember[],
 ): Promise<WorkspaceMember[]> {
-  return Promise.all(
+  const outcomes = await Promise.allSettled(
     members.map(async (member) =>
       describedBy(await readToml(workspaceRoot, member.manifest), member),
     ),
   )
+  return outcomes.map(settledValue)
 }
 
 function describedBy(config: Table | null, member: WorkspaceMember): WorkspaceMember {

@@ -1,5 +1,5 @@
-import { detectComponents, detectManagers } from "@aburi/core"
-import { recordingLogger, useScratchWorkspace } from "@aburi/test-support"
+import { CoreError, detectComponents, detectManagers } from "@aburi/core"
+import { errorFrom, recordingLogger, useScratchWorkspace } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { langGoPlugin, parseGoMod, parseGoWork } from "../src/index"
@@ -42,6 +42,19 @@ describe("a go.work workspace", () => {
     })
 
     expect(members).toEqual(["go . example.com/app", "go libs/core example.com/core"])
+  })
+
+  it("fails detection naming the first module whose go.mod cannot be read, of several", async () => {
+    await workspace.writeSource("go.work", "go 1.22\n\nuse ./a\nuse ./b\nuse ./c\n")
+    for (const module of ["a", "b", "c"]) {
+      await workspace.writeSource(`${module}/go.mod`, 'module "example.com/app\n')
+    }
+
+    const error = await errorFrom(CoreError, () =>
+      detectManagers(workspace.root, { languages: [langGoPlugin] }),
+    )
+
+    expect(error.message).toMatch(/a\/go\.mod:1: a quoted argument is not closed/)
   })
 
   it("passes over a module outside the workspace, saying so", async () => {
