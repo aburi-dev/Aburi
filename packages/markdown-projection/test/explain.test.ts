@@ -360,3 +360,97 @@ describe("projectSymbolExplain — ## Declined effects", () => {
     expect(projectSymbolExplain(owner, context)).not.toContain("## Declined effects")
   })
 })
+
+describe("projectSymbolExplain — routes and requests", () => {
+  const SERVER_ID = "ts:src/invoices.ts#InvoicesController.create"
+
+  it("lists the routes a Symbol serves after its middleware, by protocol", () => {
+    const md = projectSymbolExplain(
+      makeSymbol({
+        id: SERVER_ID,
+        name: "InvoicesController.create",
+        middleware: ["auth"],
+        routes: [
+          { protocol: "http", method: "POST", path: "*/invoices" },
+          { protocol: "trpc", method: "mutation", path: "invoice.create" },
+        ],
+      }),
+    )
+    expect(headings(md).slice(0, 2)).toEqual(["## Middleware", "## Routes"])
+    expect(sectionOf(md, "## Routes")).toEqual([
+      "## Routes",
+      "",
+      "- HTTP `POST */invoices`",
+      "- tRPC `mutation invoice.create`",
+      "",
+    ])
+  })
+
+  it("lists each request by line after the effects, with what serves it", () => {
+    const md = projectSymbolExplain(
+      makeSymbol({
+        id: "ts:web/form.ts#submit",
+        name: "submit",
+        effects: [
+          effect({
+            id: "network.http",
+            target: "fetch",
+            plugin: "effects-fetch",
+            line: 9,
+            request: { protocol: "http", method: "GET", path: "*/rates" },
+          }),
+          effect({
+            id: "network.http",
+            target: "fetch",
+            plugin: "effects-fetch",
+            line: 4,
+            request: {
+              protocol: "http",
+              method: "POST",
+              path: "/invoices",
+              servedBy: [symbolId(SERVER_ID), symbolId("py:api/invoices.py#create")],
+            },
+          }),
+          effect({ id: "db.read", target: "db.get", plugin: "effects-prisma", line: 2 }),
+        ],
+      }),
+    )
+    expect(headings(md).slice(0, 2)).toEqual(["## Effects", "## Requests"])
+    expect(sectionOf(md, "## Requests")).toEqual([
+      "## Requests",
+      "",
+      `- HTTP \`POST /invoices\` (L4) → \`${SERVER_ID}\`, \`py:api/invoices.py#create\``,
+      "- HTTP `GET */rates` (L9)",
+      "",
+    ])
+  })
+
+  it("lists the Symbols whose requests this one serves, from the http edges into it", () => {
+    const md = projectSymbolExplain(
+      makeSymbol({ id: SERVER_ID, name: "InvoicesController.create" }),
+      {
+        dependencies: [
+          dependency({ from: "ts:web/z.ts#z", to: SERVER_ID, via: "http", effect: "network.http" }),
+          dependency({ from: "ts:web/a.ts#a", to: SERVER_ID, via: "http", effect: "network.http" }),
+          dependency({ from: "ts:web/c.ts#c", to: SERVER_ID, via: "call" }),
+        ],
+      },
+    )
+    expect(sectionOf(md, "## Requested by")).toEqual([
+      "## Requested by",
+      "",
+      "- `ts:web/a.ts#a`",
+      "- `ts:web/z.ts#z`",
+      "",
+    ])
+  })
+
+  it("writes none of the three sections for a Symbol that serves and sends nothing", () => {
+    const md = projectSymbolExplain(makeSymbol({ id: "ts:src/a.ts#a", name: "a" }), {
+      dependencies: [],
+    })
+    expect(headings(md)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/Routes|Requests|Requested by/)]),
+    )
+  })
+})

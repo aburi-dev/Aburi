@@ -1,12 +1,21 @@
-import { asSyntaxNode, calleeName, referenceCalls, type SyntaxNode } from "@aburi/core"
+import {
+  asSyntaxNode,
+  calleeName,
+  declaratorValue,
+  lastQnameSegment,
+  referenceCalls,
+  type SyntaxNode,
+} from "@aburi/core"
 import type {
   Confidence,
   FrameworkCall,
   FrameworkClassifyContext,
   OpaqueAstNode,
+  RouteDeclaration,
   SymbolCandidate,
   SymbolClassification,
 } from "@aburi/types"
+import { routesOf } from "./endpoints"
 import type { ExpressExtKind } from "./ext-kinds"
 import { EXPRESS_DERIVED_BY_PREFIX } from "./ext-kinds"
 import { hasExpressImport } from "./imports"
@@ -22,16 +31,24 @@ import {
   registrationMiddleware,
   registrationsOf,
 } from "./registration-middleware"
-import { EXPRESS_ROUTER_FACTORIES, extractRouterCall, moduleBindings } from "./router"
+import {
+  EXPRESS_ROUTER_FACTORIES,
+  expressAppFactories,
+  extractRouterCall,
+  isAppFactoryCall,
+  type ModuleBindings,
+  moduleBindings,
+} from "./router"
 import { hasRouteArguments, isRouteMethod } from "./routes"
 
 /** `extKind` narrowed to the plugin's own union so a typo fails to compile. */
 interface ExpressClassification {
-  extKind: ExpressExtKind
+  extKind?: ExpressExtKind
   derivedBy: string
   confidence: Confidence
   middleware?: readonly string[]
   calls?: readonly FrameworkCall[]
+  routes?: readonly RouteDeclaration[]
 }
 
 export function classifyExpressSymbol(
@@ -42,12 +59,14 @@ export function classifyExpressSymbol(
   if (result === null) return null
   const middleware = result.middleware ?? []
   const calls = result.calls ?? []
+  const routes = result.routes ?? []
   return {
-    extKind: result.extKind,
+    ...(result.extKind === undefined ? {} : { extKind: result.extKind }),
     derivedBy: result.derivedBy,
     confidence: result.confidence,
     ...(middleware.length > 0 ? { middleware } : {}),
     ...(calls.length > 0 ? { calls } : {}),
+    ...(routes.length > 0 ? { routes } : {}),
   }
 }
 
@@ -65,13 +84,31 @@ function classifyConstSymbol(
   ctx: FrameworkClassifyContext,
 ): ExpressClassification | null {
   const routerCall = extractRouterCall(symbol.fullNode, symbol.name)
-  if (routerCall === null) return null
+  if (routerCall === null) return classifyAppSymbol(symbol, ctx)
   // An `express` import is what separates "definitely Express" (high) from "matches the pattern" (medium).
   const confidence: Confidence = hasExpressImport(ctx) ? "high" : "medium"
   return {
     extKind: "framework:express:router",
     derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:router:${routerCall.name}`,
     confidence,
+    routes: [{ kind: "scope", protocol: "http" }],
+  }
+}
+
+// An app is served at the root of the server that listens with it; a Router only where mounted.
+function classifyAppSymbol(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): ExpressClassification | null {
+  const node = asSyntaxNode(symbol.fullNode)
+  const value = node === null ? null : declaratorValue(node, lastQnameSegment(symbol.name))
+  const factories = expressAppFactories(ctx.imports)
+  if (value === null || !isAppFactoryCall(value, factories)) return null
+  const factory = value.childForFieldName("function")?.text ?? ""
+  return {
+    derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:app:${factory}`,
+    confidence: "high",
+    routes: [{ kind: "scope", protocol: "http", root: true }],
   }
 }
 
@@ -81,8 +118,9 @@ function classifyCallSymbol(
 ): ExpressClassification | null {
   const call = asSyntaxNode(symbol.fullNode)
   if (call === null) return null
-  const registrations = registrationsOf(call)
-  const registration = classifyRegistration(call, registrations, symbol, ctx)
+  const bindings = moduleBindings(call, ctx.imports)
+  const registrations = registrationsOf(call, bindings)
+  const registration = classifyRegistration(call, registrations, symbol, ctx, bindings)
   if (registration === null) return null
   // Express runs every handler a registration names, so each is a call the Symbol makes and the
   // handler's effects are the route's.
@@ -91,6 +129,7 @@ function classifyCallSymbol(
     ...registration,
     middleware: registrationMiddleware(registrations),
     calls: referenceCalls(handlers),
+    routes: routesOf(registrations),
   }
 }
 
@@ -99,6 +138,7 @@ function classifyRegistration(
   registrations: readonly Registration[],
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
+  bindings: ModuleBindings,
 ): ExpressClassification | null {
   const callee = calleeName(call)
   if (callee === null) return null
@@ -119,7 +159,7 @@ function classifyRegistration(
   }
 
   if (callee.leaf === EXPRESS_MIDDLEWARE_METHOD) {
-    return classifyUseCall(callee.name, call, symbol, importAnchored)
+    return classifyUseCall(callee.name, symbol, importAnchored, bindings)
   }
 
   return null
@@ -127,9 +167,9 @@ function classifyRegistration(
 
 function classifyUseCall(
   name: string,
-  call: SyntaxNode,
   symbol: SymbolCandidate<OpaqueAstNode>,
   importAnchored: boolean,
+  bindings: ModuleBindings,
 ): ExpressClassification | null {
   const shape = analyzeUseArguments(symbol.fullNode)
   if (shape === null) return null
@@ -142,7 +182,7 @@ function classifyUseCall(
     }
   }
 
-  const mount = isMountShape(shape) ? mountOf(shape.mounted, call, importAnchored) : null
+  const mount = isMountShape(shape) ? mountOf(shape.mounted, bindings, importAnchored) : null
   if (mount !== null) {
     return {
       extKind: "framework:express:mount",
@@ -182,7 +222,7 @@ interface Mount {
 
 function mountOf(
   mounted: MountedArgument,
-  call: SyntaxNode,
+  bindings: ModuleBindings,
   importAnchored: boolean,
 ): Mount | null {
   if (mounted.kind === "call") {
@@ -196,7 +236,6 @@ function mountOf(
   }
   // A function the module writes is middleware; only a Router it binds proves a mount, and an
   // imported name's declaration is not read.
-  const bindings = moduleBindings(call)
   if (bindings.functions.has(mounted.name)) return null
   const declaredRouter = bindings.routers.has(mounted.name)
   return {

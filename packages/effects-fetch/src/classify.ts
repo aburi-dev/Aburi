@@ -1,5 +1,6 @@
 import {
   assertNonEmptySegments,
+  capSpelling,
   importBindingOf,
   type PluginInputOrigin,
 } from "@aburi/plugin-registry/plugin-input"
@@ -24,7 +25,8 @@ export function classifyFetchCall(
   return {
     effectId: "network.http",
     confidence: "high",
-    derivedBy: `${EFFECTS_FETCH_DERIVED_BY_PREFIX}:${method}:${url}`,
+    derivedBy: `${EFFECTS_FETCH_DERIVED_BY_PREFIX}:${method}:${capSpelling(url)}`,
+    request: { protocol: "http", method, url },
   }
 }
 

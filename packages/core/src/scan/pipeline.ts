@@ -35,8 +35,10 @@ import {
   type ReceiverCallEntry,
   type ReturnSource,
   type ReturnSourceEntry,
+  type RouteDeclarationsEntry,
   type ValueTypeEntry,
 } from "../call-site"
+import type { RefusedDeclarationNote } from "../endpoints/declarations"
 import { reexportsAny } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
 import { type ClassifyCallsInput, type ClassifyFailure, classifyCalls } from "./classify-calls"
@@ -85,6 +87,8 @@ export interface ExtractedFile extends FileOutcomeCommon {
   injections: readonly InjectionsEntry[]
   /** Each module the file declares that a framework says registers with a container, dropped or kept. */
   providers: readonly ProvidersEntry[]
+  /** Each Symbol the file declares that a framework says serves or mounts routes, dropped or kept. */
+  routeDeclarations: readonly RouteDeclarationsEntry[]
   /** Each variable the file declares with a named type or constructs from a class, dropped or kept. */
   valueTypes: readonly ValueTypeEntry[]
   /** What a call of each function the file declares gives back, dropped or kept, where it says. */
@@ -133,6 +137,8 @@ export interface FilePipelineInput {
   nearestPackage: FilePackage | null
   log: Logger
   treeReleaseFailures: TreeReleaseFailure[]
+  /** Each route or request a plugin declared that the scan leaves out, with the plugin. */
+  refusedDeclarations: RefusedDeclarationNote[]
   vocab: VocabCheck
   /** What other files are read through; without it, a framework plugin's companions read as none. */
   origins?: ImportOrigins
@@ -209,6 +215,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       declaredInterfaces: [],
       injections: [],
       providers: [],
+      routeDeclarations: [],
       valueTypes: [],
       returnSources: [],
       receiverCalls: [],
@@ -247,6 +254,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     const localHeads: string[] = []
     const injections: InjectionsEntry[] = []
     const providers: ProvidersEntry[] = []
+    const routeDeclarations: RouteDeclarationsEntry[] = []
 
     const fileCtx: FrameworkFileContext = {
       ...extractCtx,
@@ -285,6 +293,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const { candidate, confidence, extKindBy, middleware, calls } = merged
       if (merged.injections.length > 0) injections.push([candidate.id, merged.injections])
       if (merged.providers.length > 0) providers.push([candidate.id, merged.providers])
+      input.refusedDeclarations.push(...merged.refusedRoutes)
       if (candidate.extKind !== null && extKindBy !== null) {
         vocab.extKind({
           value: candidate.extKind,
@@ -303,6 +312,10 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       )
       if (shape !== null && "code" in shape) return faultedFile(shape)
 
+      // A dropped Symbol's calls are never resolved, so nothing it names could be found.
+      if (dropReason === null && merged.routes.length > 0) {
+        routeDeclarations.push([candidate.id, merged.routes])
+      }
       if (dropReason !== null) {
         symbols.push(
           buildDroppedSymbol(
@@ -356,6 +369,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         dropCFilter,
         timeoutEvents,
         classifyFailures,
+        refusedDeclarations: input.refusedDeclarations,
         vocab,
       }
       if (config.classifyTimeoutMs !== undefined)
@@ -441,6 +455,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       declaredInterfaces,
       injections,
       providers,
+      routeDeclarations,
       valueTypes,
       returnSources,
       receiverCalls,

@@ -2,8 +2,10 @@ import {
   changed,
   effect,
   errorFrom,
+  languageId,
   logicChange,
   makeDiff,
+  makeSymbol,
   movedChanged,
   relativePath,
   sectionOf,
@@ -11,6 +13,7 @@ import {
   sliceOf,
   symbolAt,
   withCallsTo,
+  withRequestsTo,
 } from "@aburi/test-support"
 import type {
   Symbol as IRSymbol,
@@ -582,6 +585,93 @@ describe("projectDiff — the Slice View", () => {
         sliceView([logicChange(ctl)], [invalid]),
       )
       expect(error).toMatchObject({ field, subject })
+    },
+  )
+})
+
+describe("projectDiff — requests in the Slice View", () => {
+  const submit = symbolAt("web/form.ts", "submit", 3)
+  const create = symbolAt("api/invoices.ts", "InvoicesController.create", 20)
+
+  it("draws a request under the member that sends it, and opens no tree at the server", () => {
+    const lines = sliceView(
+      [
+        logicChange(withRequestsTo(submit, [create, 4])),
+        logicChange(withCallsTo(create, [svc, 22])),
+        logicChange(svc),
+      ],
+      [sliceOf(create, svc, submit)],
+    )
+    expect(lines[2]).toBe("### From `submit` (3 symbols)")
+    expect(treeRows(lines)).toEqual([
+      "- `submit` — logic changed · `form.ts:3`",
+      "  - `InvoicesController.create` *(request)* — logic changed · `invoices.ts:20`",
+      "    - `Svc.op` — logic changed · `svc.ts:88`",
+    ])
+  })
+
+  it.each<[string, SymbolChange, string]>([
+    [
+      "a request only the base sent, from a member the head still holds, as removed",
+      changed(withRequestsTo(submit, [create, 4]), { logicChanged: true }, { effects: [] }),
+      "  - `InvoicesController.create` *(request removed)* — logic changed · `invoices.ts:20`",
+    ],
+    [
+      "a call, where the member both calls and sends a request to another",
+      logicChange(withCallsTo(withRequestsTo(submit, [create, 4]), [create, 5])),
+      "  - `InvoicesController.create` — logic changed · `invoices.ts:20`",
+    ],
+  ])("draws %s", (_, sender, row) => {
+    const lines = sliceView([sender, logicChange(create)], [sliceOf(create, submit)])
+    expect(treeRows(lines)).toEqual(["- `submit` — logic changed · `form.ts:3`", row])
+  })
+
+  it("says a request to a member written out above is one", () => {
+    const lines = sliceView(
+      [
+        logicChange(withCallsTo(withRequestsTo(submit, [create, 4]), [svc, 2])),
+        logicChange(withCallsTo(svc, [create, 90])),
+        logicChange(create),
+      ],
+      [sliceOf(create, svc, submit)],
+    )
+    expect(treeRows(lines)).toEqual([
+      "- `submit` — logic changed · `form.ts:3`",
+      "  - `Svc.op` — logic changed · `svc.ts:88`",
+      "    - `InvoicesController.create` — logic changed · `invoices.ts:20`",
+      "  - `InvoicesController.create` *(request; see above)*",
+    ])
+  })
+
+  it.each<[string, IRSymbol, IRSymbol, string]>([
+    [
+      "its starts",
+      submit,
+      makeSymbol({ id: "py:api/invoices.py#create", name: "create", language: languageId("py") }),
+      "### From `submit` (2 symbols in py and ts)",
+    ],
+    [
+      "its entry point",
+      makeSymbol({ id: "py:web/form.py#submit", name: "submit", language: languageId("py") }),
+      symbolAt("api/server.ts", "app__post__$invoices__d0", 3, {
+        kind: "call",
+        extKind: "framework:express:route",
+        derivedBy: [
+          "call-statement:app.post",
+          "path-literal:/invoices",
+          "framework:express:route:app.post",
+        ],
+      }),
+      "### `POST /invoices` (2 symbols in py and ts)",
+    ],
+  ])(
+    "names the languages of a Slice of more than one, headed by %s",
+    (_, client, server, heading) => {
+      const lines = sliceView(
+        [logicChange(withRequestsTo(client, [server, 4])), logicChange(server)],
+        [sliceOf(server, client)],
+      )
+      expect(lines[2]).toBe(heading)
     },
   )
 })

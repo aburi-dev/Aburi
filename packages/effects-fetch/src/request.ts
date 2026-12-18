@@ -1,8 +1,11 @@
-import { capSpelling, spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
+import { spelledArgument, UNSPELLED } from "@aburi/plugin-registry/plugin-input"
 import type { CallCandidate } from "@aburi/types"
 import type { FetchFunction } from "./clients"
 
-/** What the source says of a request: its method and URL, `*` where the source leaves either open. */
+/**
+ * What the source says of a request: its method and URL, `*` where the source leaves either open.
+ * The URL is whole, as the matcher reads it; evidence cuts it.
+ */
 export interface DescribedRequest {
   readonly method: string
   readonly url: string
@@ -30,7 +33,7 @@ export function describeRequest(fetchFunction: FetchFunction, call: RequestCall)
 }
 
 function describeFetch(call: RequestCall): DescribedRequest {
-  const url = spelledArgument(call, 0)
+  const url = spelledArgument(call, 0, WHOLE)
   // A first argument that is not text may be a `Request`, which carries a method of its own.
   const unstated = url === null ? UNSPELLED : "GET"
   const method = call.argumentCount < 2 ? unstated : stated(optionsAt(call, 1), unstated)
@@ -42,7 +45,7 @@ function describeFetch(call: RequestCall): DescribedRequest {
 
 // undici reads a lone object as the options, and sends `PUT` for an unstated method with a body.
 function describeUndiciRequest(call: RequestCall): DescribedRequest {
-  const written = spelledArgument(call, 0)
+  const written = spelledArgument(call, 0, WHOLE)
   const options =
     call.argumentCount >= 2
       ? optionsAt(call, 1)
@@ -53,6 +56,7 @@ function describeUndiciRequest(call: RequestCall): DescribedRequest {
 }
 
 const NO_OPTIONS: Options = {}
+const WHOLE = { whole: true } as const
 
 function urlWithOptions(written: string | null, options: Options, lone: boolean): string {
   if (!lone) return Object.hasOwn(options, "path") ? UNSPELLED : (written ?? UNSPELLED)
@@ -60,7 +64,7 @@ function urlWithOptions(written: string | null, options: Options, lone: boolean)
   const origin = options.origin ?? null
   const path = options.path ?? null
   if (origin === null || path === null) return UNSPELLED
-  return capSpelling(`${origin}${path.startsWith("/") ? "" : "/"}${path}`)
+  return `${origin}${path.startsWith("/") ? "" : "/"}${path}`
 }
 
 function optionsAt(call: RequestCall, index: number): Options | null {

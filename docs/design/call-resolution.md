@@ -384,7 +384,7 @@ Effect propagation must respect edge confidence when combining propagated effect
 
 ### 7.3 Cross-language edges
 
-An edge whose `from` and `to` differ in the `<language>:` prefix is a **cross-language call**. The untyped tier of this document does not resolve cross-language calls; they are the concern of `multi-language-id.md` (Later phase). Until that design lands, the resolver emits `null` for any candidate whose only match crosses language boundaries.
+An edge whose `from` and `to` differ in the `<language>:` prefix is a **cross-language call**. No call crosses a language: the resolver emits `null` for any candidate whose only match crosses language boundaries ([`multi-language-id.md`](./multi-language-id.md) §5). What reaches another language reaches it by a request, a message or a script, and the edge for it is drawn from that signal rather than from a call: a request matched to the route that serves it is a `via: "http"` Dependency ([`endpoint-matching.md`](./endpoint-matching.md)), never a `CallEdge`.
 
 ### 7.4 What a framework's container constructs
 

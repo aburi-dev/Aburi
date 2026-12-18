@@ -78,6 +78,7 @@ const EFFECT: RecordSpec = {
   line: optional(num),
   propagated: optional(bool),
   derivedFrom: optional(strs),
+  request: optional(record({ protocol: str, method: str, path: str, servedBy: optional(strs) })),
 }
 
 const CALL: RecordSpec = { target: str, line: num, resolved: nullable(str) }
@@ -136,6 +137,7 @@ const SYMBOL: RecordSpec = {
   dropReason: nullable(str),
   shape: optional(recordArray(SHAPE_MEMBER)),
   fields: optional(recordArray(FIELD_MEMBER)),
+  routes: optional(recordArray({ protocol: str, method: str, path: str })),
   inTestFile: optional(bool),
   inGeneratedFile: optional(bool),
 }
