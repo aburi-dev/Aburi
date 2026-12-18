@@ -20,7 +20,7 @@ import {
   toDocumentPath,
   type WorkspacePackage,
 } from "@aburi/core"
-import type { Component, Config, IR } from "@aburi/types"
+import type { Component, Config, IR, Logger } from "@aburi/types"
 import { CliError, type CliErrorCode, errorCode, errorMessage, internalFault } from "../errors"
 import { frameworkIdsForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
@@ -39,12 +39,14 @@ export function declaredComponents(config: Partial<Config>): Config["components"
 export async function resolveManagers(
   config: Partial<Config>,
   workspaceRoot: string,
-  languages: LoadedPlugins["languages"] = [],
+  languages: LoadedPlugins["languages"],
+  logger: Logger,
 ): Promise<DetectManagersResult> {
   try {
     return await detectManagers(workspaceRoot, {
       respectGitignore: config.respectGitignore,
       languages,
+      logger,
     })
   } catch (error) {
     throw componentResolutionFailure(error)

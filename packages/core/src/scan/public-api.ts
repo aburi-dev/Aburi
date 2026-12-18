@@ -1,5 +1,5 @@
 import type { Component, ImportResolver, Logger } from "@aburi/types"
-import { DEFAULT_EXTENSIONS, resolveRelativeSpecifier } from "../callgraph-specifier"
+import { resolveRelativeSpecifier } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
 import { describeThrown } from "./faults"
 import { builtOutputGuesses } from "./package-entry"
@@ -8,6 +8,8 @@ import type { LanguageRouter } from "./route"
 export interface PublicApiSourcesInput {
   workspaceRoot: string
   installedRoot?: string
+  /** `config.respectGitignore`, handed to each language's resolver. */
+  respectGitignore: boolean
   components: readonly Component[]
   /** Every file the scan read. */
   files: ReadonlySet<string>
@@ -39,6 +41,7 @@ export async function withPublicApiSources(input: PublicApiSourcesInput): Promis
           plugin,
           language.createImportResolver({
             workspaceRoot: input.workspaceRoot,
+            respectGitignore: input.respectGitignore,
             ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
             log,
           }),
@@ -78,7 +81,7 @@ export async function withPublicApiSources(input: PublicApiSourcesInput): Promis
       const found = resolveRelativeSpecifier({
         fromDirectory: "",
         specifier: candidate,
-        extensions: DEFAULT_EXTENSIONS,
+        layout: input.router.layoutOf(entry),
         knownFiles: input.files,
       })
       if (found !== null) return found

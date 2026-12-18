@@ -4,6 +4,7 @@ import {
   type ImportBinding,
   type ImportEdge,
   type ImportedValue,
+  isSubmoduleReading,
   type PackageReference,
   PLUGIN_SCHEMA_URL,
   type PluginInputErrorCode,
@@ -130,7 +131,9 @@ export interface BoundImport {
 /**
  * The import that binds `local` in the module, or `null` where none does: a named or default
  * import whose local it is, or a namespace import under that name. The last edge wins, as the last
- * declaration of a name would; a module that compiles binds each name once.
+ * declaration of a name would, save the submodule reading of a name its statement imports by name
+ * (`isSubmoduleReading`): the scan hands an effect plugin the reading that holds, and a plugin with
+ * no sight of the modules takes the named one.
  */
 export function importBindingOf(
   imports: readonly ImportEdge[],
@@ -140,9 +143,47 @@ export function importBindingOf(
   let bound: BoundImport | null = null
   for (const edge of imports) {
     assertImportEdgeSource(edge, origin)
-    bound = edgeBinding(edge, local, origin) ?? bound
+    const found = edgeBinding(edge, local, origin)
+    if (found === null) continue
+    if (bound !== null && bound.imported !== "*" && isSubmoduleReading(edge, bound.edge, local)) {
+      continue
+    }
+    bound = found
   }
   return bound
+}
+
+/** An import binding a dotted path's leading name, and the segments the path reads past it. */
+export interface BoundPath extends BoundImport {
+  readonly past: readonly string[]
+}
+
+/**
+ * The import that binds a dotted path's leading name, read as far as a whole-module binding of
+ * several segments takes the path: Python's `import a.b` binds `a` to `a` and reaches `a.b` through
+ * it, so `a.b.c` is `c` read off `a.b`. The binding spelling the most of the path wins, the later of
+ * two alike. `null` where no import binds the leading name.
+ */
+export function importBindingOfPath(
+  imports: readonly ImportEdge[],
+  [head, ...tail]: NonEmptySegments,
+  origin: PluginInputOrigin,
+): BoundPath | null {
+  const bound = importBindingOf(imports, head, origin)
+  if (bound === null) return null
+  let reached: BoundPath = { ...bound, past: tail }
+  // A dotted binding reaches its module only while the leading name is bound to a module.
+  if (bound.imported !== "*") return reached
+  for (const edge of imports) {
+    if (edge.dynamic || edge.symbols !== "*" || edge.namespaceBinding === undefined) continue
+    assertNamespaceBinding(edge.namespaceBinding, edge, origin)
+    const [first, ...rest] = edge.namespaceBinding.split(".")
+    if (first !== head || rest.length === 0 || rest.length > tail.length) continue
+    if (rest.some((segment, index) => tail[index] !== segment)) continue
+    const past = tail.slice(rest.length)
+    if (past.length <= reached.past.length) reached = { edge, imported: "*", past }
+  }
+  return reached
 }
 
 function edgeBinding(
@@ -306,8 +347,7 @@ export function receiverTypeFromMatchingModule(
   matches: (source: string) => boolean,
 ): boolean {
   if (receiverType === undefined || receiverType.length === 0) return false
-  const [head = receiverType] = receiverType.split(".")
-  const bound = importBindingOf(imports, head, origin)
+  const bound = importBindingOfPath(imports, segmentsOf(receiverType), origin)
   if (bound === null) return false
   return matches(bound.edge.origins?.get(bound.imported) ?? bound.edge.source)
 }
@@ -329,12 +369,16 @@ export function packagePathOf(
   written: string,
   origin: PluginInputOrigin,
 ): PackagePath | null {
-  const [head = written, ...members] = written.split(".")
-  const bound = importBindingOf(imports, head, origin)
+  const bound = importBindingOfPath(imports, segmentsOf(written), origin)
   if (bound === null) return null
   const source = bound.edge.origins?.get(bound.imported) ?? bound.edge.source
   const imported = bound.edge.originNames?.get(bound.imported) ?? bound.imported
-  return { source, path: imported === "*" ? members : [imported, ...members] }
+  return { source, path: imported === "*" ? bound.past : [imported, ...bound.past] }
+}
+
+function segmentsOf(written: string): NonEmptySegments {
+  const [head = written, ...rest] = written.split(".")
+  return [head, ...rest]
 }
 
 /** What `packagePathOf` reads, for a name another module writes (`ImportEdge.values`). */
@@ -376,12 +420,12 @@ export interface ImportedReceiver {
  */
 export function importedReceiverOf(
   imports: readonly ImportEdge[],
-  [head, ...members]: NonEmptySegments,
+  segments: NonEmptySegments,
   origin: PluginInputOrigin,
 ): ImportedReceiver | null {
-  const bound = importBindingOf(imports, head, origin)
+  const bound = importBindingOfPath(imports, segments, origin)
   if (bound === null) return null
-  const [key, ...read] = bound.imported === "*" ? members : [bound.imported, ...members]
+  const [key, ...read] = bound.imported === "*" ? bound.past : [bound.imported, ...bound.past]
   const value = key === undefined ? undefined : bound.edge.values?.get(key)
   return value === undefined ? null : { value, members: read }
 }

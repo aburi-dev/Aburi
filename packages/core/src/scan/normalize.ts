@@ -194,10 +194,41 @@ function normalizeSignatureStrings<T extends SymbolCandidate<OpaqueAstNode>["sig
   return inputs === signature.inputs ? signature : ({ ...signature, inputs } as T)
 }
 
+export interface ImportEdgeFault {
+  readonly code: "import-edge-malformed"
+  readonly message: string
+}
+
+/**
+ * A language plugin's edges, read as `normalizeImportEdge` reads one, or why one cannot be: a name
+ * field holding anything but a string, which every later read of it would throw on, far from the
+ * plugin and the file.
+ */
+export function normalizeImportEdges(
+  written: readonly WrittenImportEdge[],
+  plugin: string,
+): ImportEdge[] | ImportEdgeFault {
+  const edges: ImportEdge[] = []
+  for (const edge of written) {
+    for (const field of ["namespaceBinding", "bindsIn"] as const) {
+      const value: unknown = edge[field]
+      if (value === undefined || typeof value === "string") continue
+      return {
+        code: "import-edge-malformed",
+        message: `${plugin} wrote ImportEdge.${field} as ${describeJsonType(value)} on the edge of "${String(edge.source)}" at line ${String(edge.line)}, where a string or no key belongs`,
+      }
+    }
+    edges.push(normalizeImportEdge(edge))
+  }
+  return edges
+}
+
 export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
   const source = toNfc(written.source)
   const binding = written.namespaceBinding
   const namespaceBinding = typeof binding === "string" ? toNfc(binding) : binding
+  const scope = written.bindsIn
+  const bindsIn = typeof scope === "string" ? toNfc(scope) : scope
   const symbols =
     written.symbols === "*" ? written.symbols : mapPreservingIdentity(written.symbols, toNfc)
   const typeOnlyLocals =
@@ -215,6 +246,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     !("values" in written) &&
     source === written.source &&
     namespaceBinding === binding &&
+    bindsIn === scope &&
     symbols === written.symbols &&
     typeOnlyLocals === written.typeOnlyLocals &&
     reexports === written.reexports
@@ -223,6 +255,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
   }
   const next: ImportEdge = { source, symbols, line: written.line, dynamic: written.dynamic }
   if (namespaceBinding !== undefined) next.namespaceBinding = namespaceBinding
+  if (bindsIn !== undefined) next.bindsIn = bindsIn
   if (typeOnlyLocals !== undefined) next.typeOnlyLocals = typeOnlyLocals
   if (reexports !== undefined) next.reexports = reexports
   if (written.reexportsAll !== undefined) next.reexportsAll = written.reexportsAll

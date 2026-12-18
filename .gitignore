@@ -10,8 +10,9 @@ out/
 .aburi/
 
 # tree-sitter grammars vendored from the @vscode/tree-sitter-wasm devDependency at build
-# time by packages/lang-typescript/scripts/copy-grammars.mjs
+# time by each language package's scripts/copy-grammars.mjs
 packages/lang-typescript/wasm/
+packages/lang-python/wasm/
 
 # Generated from schema/ by packages/types/scripts/codegen.ts
 packages/types/src/generated/

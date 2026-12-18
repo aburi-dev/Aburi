@@ -1,21 +1,24 @@
-import type {
-  CallCandidate,
-  ExtractionContext,
-  ImportEdge,
-  ImportedValue,
-  ImportResolver,
-  LanguagePlugin,
-  OpaqueAstNode,
-  PackageReference,
-  ParsedTree,
-  SourceFile,
-  SymbolCandidate,
+import {
+  type CallCandidate,
+  type ExtractionContext,
+  type ImportEdge,
+  type ImportedValue,
+  type ImportResolver,
+  isSubmoduleReading,
+  type LanguagePlugin,
+  type ModuleLayout,
+  type OpaqueAstNode,
+  type PackageReference,
+  type ParsedTree,
+  type SourceFile,
+  type SymbolCandidate,
 } from "@aburi/types"
 import {
-  DEFAULT_EXTENSIONS,
   dirname,
+  ECMASCRIPT_MODULE_LAYOUT,
   isRelativeSpecifier,
   type MappedSpecifier,
+  namesWorkspacePackages,
   resolveRelativeSpecifier,
 } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
@@ -26,7 +29,9 @@ import {
   DEFAULT_EXPORT_NAME,
   decoratorReference,
   EXPORT_ASSIGNMENT_NAME,
+  pastNamespaceBinding,
   splitAliasedImportName,
+  withoutBindings,
 } from "../import-edge"
 import { compareCodeUnit } from "../order"
 import { withoutQuery } from "./component-edges"
@@ -42,7 +47,7 @@ import {
 } from "./extraction-events"
 import { describeJsonType, describeThrown } from "./faults"
 import { type CacheFact, Learned, Learning, LearningMemo, type ResolverAnswer } from "./learned"
-import { normalizeCandidates, normalizeImportEdge } from "./normalize"
+import { normalizeCandidates, normalizeImportEdges } from "./normalize"
 import { builtOutputGuesses, packageEntryPaths } from "./package-entry"
 import { releaseParsedTree, type TreeReleaseFailure } from "./pipeline"
 import type { LanguageRouter } from "./route"
@@ -52,6 +57,8 @@ type Language = LanguagePlugin<unknown, unknown>
 export interface ImportOriginsInput {
   workspaceRoot: string
   installedRoot?: string
+  /** `config.respectGitignore`, handed to each language's resolver. */
+  respectGitignore: boolean
   files: readonly DiscoveredFile[]
   workspacePackages: readonly WorkspacePackage[]
   router: LanguageRouter
@@ -124,6 +131,8 @@ export interface ModuleDeclarations {
   readonly values: ReadonlyMap<string, DeclaredValue>
   /** The declared name behind each name the module exports from its own declarations. */
   readonly exports: ReadonlyMap<string, string>
+  /** Every name the module declares at its top level, exported or not. */
+  readonly declared: ReadonlySet<string>
 }
 
 /** What reading another module's declarations takes from the scan. */
@@ -305,7 +314,10 @@ export class ImportOrigins {
       case "source":
         return (await this.#digestOf(fact.path)) === fact.digest
       case "probe":
-        return this.#probe(fact.from, fact.specifier) === fact.found
+        return (
+          this.#probe(fact.from, fact.specifier, fact.layout ?? ECMASCRIPT_MODULE_LAYOUT) ===
+          fact.found
+        )
       case "resolver": {
         const language = this.#languageNamed(fact.plugin)
         if (language === null) return false
@@ -496,9 +508,10 @@ export class ImportOrigins {
     written: string,
   ): Promise<PackageReference | null> {
     const dot = written.indexOf(".")
-    const bound = headImport(module.edges, dot < 0 ? written : written.slice(0, dot))
+    const head = dot < 0 ? written : written.slice(0, dot)
+    const bound = await this.#standingReading(module.file, readingsOfPath(module.edges, [head]))
     if (bound === null) return null
-    const hop = await this.#packageExport(module.file, bound.source, bound.imported)
+    const hop = await this.#packageExport(module.file, bound.edge.source, bound.imported)
     return hop === null ? null : { written, source: hop.source, imported: hop.imported }
   }
 
@@ -561,7 +574,11 @@ export class ImportOrigins {
   ): Promise<{ readonly module: ClassModule; readonly shape: DeclaredClass } | null> {
     const own = module.classes.get(name)
     if (own !== undefined) return { module, shape: own }
-    const hop = importedAs(module.edges, name)
+    const bound = await this.#standingReading(
+      module.file,
+      readingsOfPath(module.edges, name.split(".")),
+    )
+    const hop = bound === null ? null : hopOfReading(bound)
     if (hop === null) return null
     const target = await this.#upstreamTarget(module.file, hop.source)
     if (typeof target !== "object") return null
@@ -598,7 +615,7 @@ export class ImportOrigins {
     const edges = await this.#edges.get(file, () => this.#readEdges(file))
     const own = pick(declarations, declarations.exports.get(name) ?? name)
     if (own !== undefined) return { module: { file, edges, declarations }, found: own }
-    const hop = reexportOf(edges, name)
+    const hop = await this.#standingReexport(file, edges, name)
     if (hop !== null) {
       const target = await this.#upstreamTarget(file, hop.source)
       if (typeof target !== "object") return null
@@ -619,6 +636,97 @@ export class ImportOrigins {
       if (reached !== null) return reached
     }
     return null
+  }
+
+  /**
+   * The edges with each statement's two readings of a name (`ImportEdge`) settled on the one that
+   * holds: the submodule's edge left out where the named one stands, the name taken off the named
+   * edge where the submodule's does. So a plugin finds one binding of each name.
+   */
+  async settleReadings(
+    fromFile: string,
+    imports: readonly ImportEdge[],
+  ): Promise<readonly ImportEdge[]> {
+    const dropped = new Set<ImportEdge>()
+    const unbound = new Map<ImportEdge, Set<string>>()
+    for (const whole of imports) {
+      const local = whole.namespaceBinding
+      if (whole.symbols !== "*" || local === undefined) continue
+      const [named, submodule] = readingsOfPath(imports, [local])
+      if (named === undefined || submodule?.edge !== whole) continue
+      if (await this.#submoduleStands(fromFile, named, whole)) {
+        const locals = unbound.get(named.edge) ?? new Set<string>()
+        locals.add(local)
+        unbound.set(named.edge, locals)
+      } else {
+        dropped.add(whole)
+      }
+    }
+    if (dropped.size === 0 && unbound.size === 0) return imports
+    return imports.flatMap((edge) => {
+      if (dropped.has(edge)) return []
+      const locals = unbound.get(edge)
+      return [locals === undefined ? edge : withoutBindings(edge, locals)]
+    })
+  }
+
+  // The reading that holds of a statement's two, or the one reading there is.
+  async #standingReading(
+    fromFile: string,
+    readings: readonly BoundPath[],
+  ): Promise<BoundPath | null> {
+    const [named, submodule] = readings
+    if (named === undefined || submodule === undefined) return named ?? null
+    return (await this.#submoduleStands(fromFile, named, submodule.edge)) ? submodule : named
+  }
+
+  async #standingReexport(
+    file: string,
+    edges: readonly ImportEdge[],
+    name: string,
+  ): Promise<Hop | null> {
+    const [named, submodule] = reexportReadingsOf(edges, name)
+    if (named === undefined || submodule === undefined) return named?.hop ?? null
+    const reading = { edge: named.edge, imported: named.hop.imported, past: [] }
+    return (await this.#submoduleStands(file, reading, submodule.edge)) ? submodule.hop : named.hop
+  }
+
+  // The submodule is the name where it is a workspace module and the named import reaches no
+  // declaration of it, as call resolution weighs the two readings.
+  async #submoduleStands(
+    fromFile: string,
+    named: Pick<BoundPath, "edge" | "imported">,
+    whole: ImportEdge,
+  ): Promise<boolean> {
+    if (typeof (await this.#upstreamTarget(fromFile, whole.source)) !== "object") return false
+    const module = await this.#upstreamTarget(fromFile, named.edge.source)
+    if (module === "fault") return false
+    if (module === "outside") return true
+    return !(await this.#reachesDeclaration(module.file, named.imported, new Set()))
+  }
+
+  // Whether the module declares the name, or re-exports it from anywhere: an answer to what the name
+  // is, though one a package holds.
+  async #reachesDeclaration(file: string, name: string, visited: Set<string>): Promise<boolean> {
+    const state = `${file}\0${name}`
+    if (visited.has(state)) return false
+    visited.add(state)
+    const declarations = await this.#declarationsOf(file)
+    if (declarations.exports.has(name) || declarations.declared.has(name)) return true
+    const edges = await this.#edges.get(file, () => this.#readEdges(file))
+    for (const { hop } of reexportReadingsOf(edges, name)) {
+      if (hop.imported === NAMESPACE) return true
+      const target = await this.#upstreamTarget(file, hop.source)
+      if (typeof target !== "object") return true
+      if (await this.#reachesDeclaration(target.file, hop.imported, visited)) return true
+    }
+    for (const edge of edges) {
+      if (edge.reexportsAll !== true) continue
+      const target = await this.#upstreamTarget(file, edge.source)
+      if (typeof target !== "object") return true
+      if (await this.#reachesDeclaration(target.file, name, visited)) return true
+    }
+    return false
   }
 
   // Asked for before the module's edges wherever both are wanted, so one parse gives both.
@@ -649,7 +757,9 @@ export class ImportOrigins {
       digest = sha256Hex(file.content)
       if (!this.#digests.has(path)) this.#digests.set(path, Promise.resolve(digest))
       const parsed = await language.parseFile(file)
-      const edges = parsed.imports.map(normalizeImportEdge)
+      const edges = normalizeImportEdges(parsed.imports, language.manifest.name)
+      // The file's own turn in the scan withdraws it for the fault.
+      if (!Array.isArray(edges)) throw new TypeError(edges.message)
       if (parsed.tree === null) return { edges, declarations: NO_DECLARATIONS }
       // A barrel is asked what it exports itself before what its `export *` targets do.
       const wanted = withDeclarations || edges.some((edge) => edge.reexportsAll === true)
@@ -723,12 +833,12 @@ export class ImportOrigins {
     if (this.#unreadable.has(file)) return null
     const own = this.#sourcesOf(file, edges)
     if (name !== NAMESPACE) {
-      const hop = reexportOf(edges, name)
+      const hop = await this.#standingReexport(file, edges, name)
       if (hop !== null) {
         const target = await this.#upstreamTarget(file, hop.source)
         if (target === "fault") return null
         if (target === "outside") {
-          return { sources: own, origin: this.#isForeign(hop.source) ? hop : null }
+          return { sources: own, origin: this.#isForeign(file, hop.source) ? hop : null }
         }
         if (hop.imported === NAMESPACE) return { sources: own, origin: null }
         return this.#declaringImports(target.file, hop.imported, true, visited)
@@ -778,7 +888,7 @@ export class ImportOrigins {
       if (target !== "outside" || isRelativeSpecifier(specifier)) return target
       const { paths, guessed } = await this.#packageMapping(fromFile, specifier)
       for (const path of [...paths, ...guessed]) {
-        const found = this.#probe("", path)
+        const found = this.#probe("", path, this.#input.router.layoutOf(fromFile))
         if (found !== null) return { file: found }
       }
       return target
@@ -819,17 +929,15 @@ export class ImportOrigins {
       const key = `${from}\0${source}`
       const target = await this.#targets.get(key, () => this.#resolveTarget(from, source))
       if (target === "fault") return null
-      if (target === "outside") return this.#isForeign(source) ? hop : null
+      if (target === "outside") return this.#isForeign(from, source) ? hop : null
       // A namespace of a workspace module: which member the decorator reads is not carried here.
       if (hop.imported === NAMESPACE) return null
       const state = `${target.file}\0${hop.imported}`
       if (visited.has(state)) return null
       visited.add(state)
       const file = target.file
-      const next = reexportOf(
-        await this.#edges.get(file, () => this.#readEdges(file)),
-        hop.imported,
-      )
+      const edges = await this.#edges.get(file, () => this.#readEdges(file))
+      const next = await this.#standingReexport(file, edges, hop.imported)
       if (next === null) return null
       from = file
       hop = next
@@ -844,11 +952,12 @@ export class ImportOrigins {
     const language = this.#input.router.route(fromFile)
     const languageKey = language?.manifest.name ?? ""
     return this.#packageMappings.get(`${languageKey}\0${specifier}`, async () => {
-      const name = packageName(specifier)
+      const layout = this.#input.router.layoutOf(fromFile)
+      const name = namesWorkspacePackages(layout) ? packageName(specifier) : null
       const pkg = name === null ? null : this.#workspacePackages.get(name)
       if (pkg == null) return NO_PACKAGE_MAPPING
       const outputs = packageEntryPaths(pkg, specifier)
-      const built = outputs.filter((output) => this.#probe("", output) === null)
+      const built = outputs.filter((output) => this.#probe("", output, layout) === null)
       const sources: string[] = []
       for (const output of built) sources.push(...(await this.#builtSourcesOf(language, output)))
       return {
@@ -897,18 +1006,22 @@ export class ImportOrigins {
   }
 
   // An origin names a package outside the workspace, so a workspace package's name ends the chain.
-  #isForeign(specifier: string): boolean {
+  #isForeign(fromFile: string, specifier: string): boolean {
     if (isRelativeSpecifier(specifier)) return false
+    if (!namesWorkspacePackages(this.#input.router.layoutOf(fromFile))) return true
     const name = packageName(specifier)
     return name !== null && !this.#workspacePackages.has(name)
   }
 
   async #resolveTarget(fromFile: string, specifier: string): Promise<Target> {
-    if (isRelativeSpecifier(specifier)) return this.#fileOrOutside(dirname(fromFile), specifier)
+    const layout = this.#input.router.layoutOf(fromFile)
+    if (isRelativeSpecifier(specifier)) {
+      return this.#fileOrOutside(dirname(fromFile), specifier, layout)
+    }
     const paths = await this.#mappedPaths(fromFile, specifier)
     if (paths === "fault") return "fault"
     for (const path of paths) {
-      const found = this.#probe("", path)
+      const found = this.#probe("", path, layout)
       if (found !== null) return { file: found }
     }
     return "outside"
@@ -952,8 +1065,8 @@ export class ImportOrigins {
     }
   }
 
-  #fileOrOutside(fromDirectory: string, specifier: string): Target {
-    const found = this.#probe(fromDirectory, specifier)
+  #fileOrOutside(fromDirectory: string, specifier: string, layout: ModuleLayout): Target {
+    const found = this.#probe(fromDirectory, specifier, layout)
     return found === null ? "outside" : { file: found }
   }
 
@@ -988,6 +1101,7 @@ export class ImportOrigins {
     try {
       created = language.createImportResolver({
         workspaceRoot: this.#input.workspaceRoot,
+        respectGitignore: this.#input.respectGitignore,
         ...(this.#input.installedRoot === undefined
           ? {}
           : { installedRoot: this.#input.installedRoot }),
@@ -1015,14 +1129,20 @@ export class ImportOrigins {
     return "fault"
   }
 
-  #probe(fromDirectory: string, specifier: string): string | null {
+  #probe(fromDirectory: string, specifier: string, layout: ModuleLayout): string | null {
     const found = resolveRelativeSpecifier({
       fromDirectory,
       specifier,
-      extensions: DEFAULT_EXTENSIONS,
+      layout,
       knownFiles: this.#knownFiles,
     })
-    this.#learn({ kind: "probe", from: fromDirectory, specifier, found })
+    this.#learn({
+      kind: "probe",
+      from: fromDirectory,
+      specifier,
+      ...(layout === ECMASCRIPT_MODULE_LAYOUT ? {} : { layout }),
+      found,
+    })
     return found
   }
 
@@ -1063,13 +1183,15 @@ function decoratorBindings(
   }
   for (const candidate of candidates) {
     for (const decorator of candidate.decorators) {
-      const { head, member } = decoratorReference(decorator)
+      const { head } = decoratorReference(decorator)
+      // A decorator written as a bare name reads nothing off a module bound whole.
+      const path =
+        decorator.qualifier === undefined ? [] : [...decorator.qualifier.split("."), decorator.name]
       for (const edge of imports) {
         if (edge.dynamic) continue
         if (edge.symbols === "*") {
-          if (decorator.qualifier !== undefined && edge.namespaceBinding === head) {
-            want(edge, member)
-          }
+          const [read] = pastNamespaceBinding(edge, path) ?? []
+          if (read !== undefined) want(edge, read)
           continue
         }
         for (const raw of edge.symbols) {
@@ -1103,6 +1225,7 @@ const NO_DECLARATIONS: ModuleDeclarations = {
   classes: new Map(),
   values: new Map(),
   exports: new Map(),
+  declared: new Set(),
 }
 
 /** What the candidates of one module declare at its top level. */
@@ -1113,11 +1236,13 @@ export function moduleDeclarations(
   const classes = new Map<string, { superclass: string | undefined; members: Set<string> }>()
   const exports = new Map<string, string>()
   const values = new Map<string, DeclaredValue>()
+  const declared = new Set<string>()
   for (const candidate of candidates) {
     const name = toNfc(candidate.name)
     const dot = name.indexOf(".")
     if (dot < 0) {
       if (candidate.kind === "call") continue
+      declared.add(name)
       for (const exported of exportedNames(candidate)) exports.set(exported, name)
       const value = declaredValueOf(candidate)
       if (value !== null) values.set(name, value)
@@ -1139,7 +1264,7 @@ export function moduleDeclarations(
     members.set(owner, own)
     own.add(name.slice(dot + 1))
   }
-  return { classes, values, exports }
+  return { classes, values, exports, declared }
 }
 
 // A plugin outside the tree may write anything here. A type the declaration names says what the
@@ -1210,61 +1335,59 @@ class PackageOrigins {
 
 // The import that binds `local`, or for `<namespace>.<name>` the namespace import, as a hop. A
 // module bound whole is, by its name alone, the value its `export =` makes it.
-function importedAs(edges: readonly ImportEdge[], local: string): Hop | null {
-  const dot = local.indexOf(".")
-  const head = dot < 0 ? local : local.slice(0, dot)
-  const rest = dot < 0 ? null : local.slice(dot + 1)
-  let hop: Hop | null = null
+function hopOfReading({ edge, imported, past }: BoundPath): Hop | null {
+  if (imported !== NAMESPACE) return past.length === 0 ? { source: edge.source, imported } : null
+  const [member, ...more] = past
+  if (more.length > 0) return null
+  return { source: edge.source, imported: member ?? EXPORT_ASSIGNMENT_NAME }
+}
+
+interface BoundPath {
+  readonly edge: ImportEdge
+  /** The export the edge binds the path's head to, `*` for a module bound whole. */
+  readonly imported: string
+  /** The segments of the path read past what the edge binds. */
+  readonly past: readonly string[]
+}
+
+/**
+ * Of the modules bound whole, the one whose binding takes the most of the path: `a.b` for `a.b.c`
+ * where Python binds both `a` and `a.b`. A statement's two readings of the head (`ImportEdge`) give
+ * both, the named one first, for the reader to weigh; any other path gives at most one.
+ */
+function readingsOfPath(edges: readonly ImportEdge[], path: readonly string[]): BoundPath[] {
+  const [head = "", ...tail] = path
+  let bound: BoundPath | null = null
   for (const edge of edges) {
     if (edge.dynamic) continue
     if (edge.symbols === "*") {
-      if (edge.namespaceBinding !== head || rest?.includes(".") === true) continue
-      hop = { source: edge.source, imported: rest ?? EXPORT_ASSIGNMENT_NAME }
-      continue
-    }
-    if (rest !== null) continue
-    for (const raw of edge.symbols) {
-      const binding = splitAliasedImportName(raw)
-      if (binding.local === head) hop = { source: edge.source, imported: binding.imported }
-    }
-  }
-  return hop
-}
-
-// The import that binds a leading name, a namespace import's taking the whole module as `*`.
-function headImport(edges: readonly ImportEdge[], head: string): Hop | null {
-  const bound = importOfHead(edges, head)
-  return bound === null ? null : { source: bound.edge.source, imported: bound.imported }
-}
-
-function importOfHead(
-  edges: readonly ImportEdge[],
-  head: string,
-): { readonly edge: ImportEdge; readonly imported: string } | null {
-  let bound: { readonly edge: ImportEdge; readonly imported: string } | null = null
-  for (const edge of edges) {
-    if (edge.dynamic) continue
-    if (edge.symbols === "*") {
-      if (edge.namespaceBinding === head) bound = { edge, imported: NAMESPACE }
+      const past = pastNamespaceBinding(edge, path)
+      if (past === null || (bound !== null && bound.past.length < past.length)) continue
+      if (bound !== null && isSubmoduleReading(edge, bound.edge, head)) continue
+      bound = { edge, imported: NAMESPACE, past }
       continue
     }
     for (const raw of edge.symbols) {
       const binding = splitAliasedImportName(raw)
-      if (binding.local === head) bound = { edge, imported: binding.imported }
+      if (binding.local === head) bound = { edge, imported: binding.imported, past: tail }
     }
   }
-  return bound
+  if (bound === null) return []
+  if (bound.imported === NAMESPACE) return [bound]
+  const named = bound.edge
+  const whole = edges.find((edge) => isSubmoduleReading(edge, named, head))
+  return whole === undefined ? [bound] : [bound, { edge: whole, imported: NAMESPACE, past: tail }]
 }
 
-// The export a call's receiver reads: the one its leading name imports, or for a namespace import
-// the member read off it.
+// The export a call's receiver reads, in edges that bind each name once: the one its leading name
+// imports, or for a namespace import the member read off it.
 function exportReadBy(
   edges: readonly ImportEdge[],
   target: string,
 ): { readonly edge: ImportEdge; readonly imported: string } | null {
-  const [head = target, member, ...rest] = target.split(".")
-  const bound = importOfHead(edges, head)
-  if (bound === null || bound.imported !== NAMESPACE) return bound
+  const [bound] = readingsOfPath(edges, target.split("."))
+  if (bound === undefined || bound.imported !== NAMESPACE) return bound ?? null
+  const [member, ...rest] = bound.past
   return member === undefined || rest.length === 0 ? null : { edge: bound.edge, imported: member }
 }
 
@@ -1273,9 +1396,9 @@ function exportNamedBy(
   edges: readonly ImportEdge[],
   written: string,
 ): { readonly edge: ImportEdge; readonly imported: string } | null {
-  const [head = written, member] = written.split(".")
-  const bound = importOfHead(edges, head)
-  if (bound === null || bound.imported !== NAMESPACE) return bound
+  const [bound] = readingsOfPath(edges, written.split("."))
+  if (bound === undefined || bound.imported !== NAMESPACE) return bound ?? null
+  const [member] = bound.past
   return member === undefined ? null : { edge: bound.edge, imported: member }
 }
 
@@ -1286,11 +1409,27 @@ function boundNames(edge: ImportEdge): readonly string[] {
   return edge.symbols.map((raw) => splitAliasedImportName(raw).imported)
 }
 
-function reexportOf(edges: readonly ImportEdge[], name: string): Hop | null {
-  for (const edge of edges) {
+interface ReexportReading {
+  readonly edge: ImportEdge
+  readonly hop: Hop
+}
+
+/**
+ * The re-export of `name`: the first edge's, or a statement's two readings of it (`ImportEdge`),
+ * the named one first, for the reader to weigh.
+ */
+function reexportReadingsOf(edges: readonly ImportEdge[], name: string): ReexportReading[] {
+  for (const [index, edge] of edges.entries()) {
     if (edge.dynamic) continue
     const reexport = edge.reexports?.find((entry) => entry.exported === name)
-    if (reexport !== undefined) return { source: edge.source, imported: reexport.imported }
+    if (reexport === undefined) continue
+    const first = { edge, hop: { source: edge.source, imported: reexport.imported } }
+    if (edge.symbols === "*") return [first]
+    const whole = edges.slice(index + 1).find((other) => isSubmoduleReading(other, edge, name))
+    const submodule = whole?.reexports?.find((entry) => entry.exported === name)
+    return whole === undefined || submodule === undefined
+      ? [first]
+      : [first, { edge: whole, hop: { source: whole.source, imported: submodule.imported } }]
   }
-  return null
+  return []
 }

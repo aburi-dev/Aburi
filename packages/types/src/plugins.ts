@@ -35,14 +35,39 @@ export interface ParseError {
   recoverable: boolean
 }
 
+/**
+ * One module an import statement reads, and the names it binds. Two edges of one statement may bind
+ * one local where the statement alone cannot say what the name is: Python's `from a import b` names
+ * `b` from `a`, and binds the submodule `a.b` whole to `b` (`isSubmoduleReading`). The whole-module
+ * edge is the reading where its module is a workspace module and the named edge reaches no
+ * declaration: its module is no workspace module, or declares and re-exports no such name. The
+ * named edge is the reading otherwise, and wherever a reader cannot look into the modules.
+ */
 export interface ImportEdge {
-  /** Module specifier verbatim (e.g. "@billing/domain", "./util"). */
+  /**
+   * The module, as the core reads it: a specifier that starts `./` or `../`, or is `.` or `..`, is
+   * a path from the importing file's directory (`./util`), probed by the language's `moduleLayout`;
+   * any other is bare (`@billing/domain`), mapped by the language's `ImportResolver`. A language
+   * whose own spelling of a relative import reads otherwise writes the path it names.
+   */
   source: string
   symbols: string[] | "*"
   line: number
   /** True for `import()` and equivalent dynamic forms. */
   dynamic: boolean
+  /**
+   * The name a whole-module import binds the module to. It may be dotted, as Python's `import a.b`
+   * reaches `a.b` through the `a` it binds: a target reads the module when it starts with every
+   * segment.
+   */
   namespaceBinding?: string
+  /**
+   * The Symbol, by its qualified name, whose own scope the import binds its names in, where that is
+   * not the module's: Python's import inside a `def` binds for that function alone. A call reads the
+   * edge only from inside that Symbol, where it hides an import at module level binding the same
+   * name. Absent for an import that binds for the whole module.
+   */
+  bindsIn?: string
   /**
    * The local names, of those `symbols` and `namespaceBinding` bind, that the import binds as a type
    * alone (`import type { X }`, `import { type X }`, `import type * as ns`): they name no value at
@@ -359,6 +384,11 @@ export interface ImportResolverContext {
   /** Absolute. */
   workspaceRoot: string
   /**
+   * `config.respectGitignore`: whether a search the resolver makes for the workspace's members
+   * passes over what `.gitignore` excludes, as component detection's does. Absent reads as `true`.
+   */
+  respectGitignore?: boolean
+  /**
    * Set when the workspace is a checkout made without its dependencies installed, such as the base
    * of `aburi diff <base>..<head>`: the absolute root of the checkout of the same repository they
    * are installed in. A dependency the workspace's build config names and the workspace lacks is
@@ -669,6 +699,13 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
     ctx: ExtractionContext,
   ): readonly ShapeMember[] | null
 
+  /**
+   * How the language lays its modules out, which a path-relative specifier its import edges write
+   * is probed by. Left out, the ECMAScript layout: TypeScript's and JavaScript's extensions, and a
+   * directory's `index`.
+   */
+  moduleLayout?: ModuleLayout
+
   /** Called at most once per scan; the resolver may cache what it reads for that scan's length. */
   createImportResolver?(ctx: ImportResolverContext): ImportResolver
 
@@ -680,6 +717,14 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
   detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
 }
 
+/** How a language's modules are laid out as files, as a path-relative import specifier is probed. */
+export interface ModuleLayout {
+  /** Without the dot, in the order a path written without one is tried with them. */
+  readonly extensions: readonly string[]
+  /** The module a path naming a directory is, its extension aside: `index`, or Python's `__init__`. */
+  readonly directoryModule: string
+}
+
 export interface WorkspaceDetectionContext {
   /** Absolute. */
   workspaceRoot: string
@@ -687,6 +732,8 @@ export interface WorkspaceDetectionContext {
   tools: readonly string[]
   /** `config.respectGitignore`: whether a search for members passes over what `.gitignore` excludes. */
   respectGitignore: boolean
+  /** Where a detector says what it passes over, such as a file its search finds that it cannot read. */
+  log: Logger
 }
 
 /** One workspace a detector found: the file declaring it, and the members it declares. */

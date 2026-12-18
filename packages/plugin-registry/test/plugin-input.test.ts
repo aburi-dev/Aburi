@@ -153,6 +153,32 @@ describe("importBindingOf", () => {
     const imports = [importEdge({ source: "./first", symbols: ["db"] }), last]
     expect(importBindingOf(imports, "db", ORIGIN)?.edge).toBe(last)
   })
+
+  it("takes a statement's named edge over its submodule reading of the name", () => {
+    const named = importEdge({ source: "sqlalchemy.orm", symbols: ["Session"], line: 1 })
+    const submodule = importEdge({
+      source: "sqlalchemy.orm.Session",
+      symbols: "*",
+      namespaceBinding: "Session",
+      line: 1,
+    })
+    expect(importBindingOf([named, submodule], "Session", ORIGIN)?.edge).toBe(named)
+  })
+
+  it("takes a later statement's binding of the name over both readings of an earlier one", () => {
+    const later = importEdge({ source: "./db", symbols: ["Session"], line: 2 })
+    const imports = [
+      importEdge({ source: "sqlalchemy.orm", symbols: ["Session"], line: 1 }),
+      importEdge({
+        source: "sqlalchemy.orm.Session",
+        symbols: "*",
+        namespaceBinding: "Session",
+        line: 1,
+      }),
+      later,
+    ]
+    expect(importBindingOf(imports, "Session", ORIGIN)?.edge).toBe(later)
+  })
 })
 
 describe("importBindingsOf", () => {
@@ -391,6 +417,47 @@ describe("packagePathOf", () => {
       { source: "axios", path: ["create"] },
     ],
     ["a name no import binds", [], "http.create", null],
+    [
+      "a name a statement also reads as a submodule, through its named edge",
+      [
+        importEdge({ source: "sqlalchemy.orm", symbols: ["Session"], line: 1 }),
+        importEdge({
+          source: "sqlalchemy.orm.Session",
+          symbols: "*",
+          namespaceBinding: "Session",
+          line: 1,
+        }),
+      ],
+      "Session.query",
+      { source: "sqlalchemy.orm", path: ["Session", "query"] },
+    ],
+    [
+      "a dotted binding, from the module the path spells whole",
+      [
+        importEdge({ source: "sqlalchemy", symbols: "*", namespaceBinding: "sqlalchemy" }),
+        importEdge({ source: "sqlalchemy.orm", symbols: "*", namespaceBinding: "sqlalchemy.orm" }),
+      ],
+      "sqlalchemy.orm.Session",
+      { source: "sqlalchemy.orm", path: ["Session"] },
+    ],
+    [
+      "a dotted binding's leading module, where the path spells no more of it",
+      [
+        importEdge({ source: "sqlalchemy", symbols: "*", namespaceBinding: "sqlalchemy" }),
+        importEdge({ source: "sqlalchemy.orm", symbols: "*", namespaceBinding: "sqlalchemy.orm" }),
+      ],
+      "sqlalchemy.create_engine",
+      { source: "sqlalchemy", path: ["create_engine"] },
+    ],
+    [
+      "no dotted binding where a later import binds the leading name to another value",
+      [
+        importEdge({ source: "sqlalchemy.orm", symbols: "*", namespaceBinding: "sqlalchemy.orm" }),
+        importEdge({ source: "./compat", symbols: ["sqlalchemy"], line: 2 }),
+      ],
+      "sqlalchemy.orm.Session",
+      { source: "./compat", path: ["sqlalchemy", "orm", "Session"] },
+    ],
   ])("reads %s", (_case, imports, written, expected) => {
     expect(packagePathOf(imports, written, ORIGIN)).toEqual(expected)
   })
@@ -460,8 +527,15 @@ describe("importedReceiverOf", () => {
       ["cache", "get"],
       null,
     ],
+    [
+      "the member read off a dotted binding the path spells whole",
+      importEdge({ source: "app.api", symbols: "*", namespaceBinding: "app.api", values }),
+      ["app", "api", "api", "get"],
+      { value, members: ["get"] },
+    ],
   ])("reads %s", (_case, edge, segments, expected) => {
-    expect(importedReceiverOf([edge], segments, ORIGIN)).toEqual(expected)
+    const head = importEdge({ source: "app", symbols: "*", namespaceBinding: "app" })
+    expect(importedReceiverOf([head, edge], segments, ORIGIN)).toEqual(expected)
   })
 })
 

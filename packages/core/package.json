@@ -42,6 +42,7 @@
   "dependencies": {
     "@aburi/types": "workspace:*",
     "picomatch": "^4.0.7",
+    "smol-toml": "catalog:",
     "tinyglobby": "^0.2.17",
     "vscode-jsonrpc": "^10.0.0",
     "vscode-languageserver-protocol": "catalog:",

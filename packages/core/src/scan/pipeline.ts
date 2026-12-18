@@ -39,7 +39,7 @@ import {
   type ValueTypeEntry,
 } from "../call-site"
 import type { RefusedDeclarationNote } from "../endpoints/declarations"
-import { reexportsAny } from "../import-edge"
+import { importsSeenBy, reexportsAny } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
 import { type ClassifyCallsInput, type ClassifyFailure, classifyCalls } from "./classify-calls"
 import {
@@ -58,7 +58,7 @@ import {
   type ReceiverClasses,
   type SpecifierPaths,
 } from "./import-origins"
-import { normalizeCandidates, normalizeImportEdge, writtenShape } from "./normalize"
+import { normalizeCandidates, normalizeImportEdges, writtenShape } from "./normalize"
 import { type ClassifyTimeoutEvent, type ParseTimeoutEvent, startParseDeadline } from "./timeout"
 import type { VocabCheck } from "./vocab"
 
@@ -185,19 +185,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
   let companions = NO_COMPANIONS
 
   try {
-    const writtenImports = parseResult.imports.map(normalizeImportEdge)
-
-    if (parseResult.tree === null || parseErrors.some((error) => error.recoverable === false)) {
-      return { kind: "parse-failed", path: file.path, parseErrors, imports: writtenImports }
-    }
-
-    if (deadline.expired()) return abandonedFile()
-
-    const extractCtx: ExtractionContext = { file, registry, config }
-    const candidates = normalizeCandidates(
-      language.extractSymbols(parseResult.tree, extractCtx),
-      language.manifest.name,
-    )
+    const normalizedImports = normalizeImportEdges(parseResult.imports, language.manifest.name)
+    const writtenImports = Array.isArray(normalizedImports) ? normalizedImports : []
     const faultedFile = (fault: FileFault): ExtractedFile => ({
       kind: "extracted",
       path: file.path,
@@ -224,6 +213,19 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       specifierPaths: [],
       fault,
     })
+    if (!Array.isArray(normalizedImports)) return faultedFile(normalizedImports)
+
+    if (parseResult.tree === null || parseErrors.some((error) => error.recoverable === false)) {
+      return { kind: "parse-failed", path: file.path, parseErrors, imports: writtenImports }
+    }
+
+    if (deadline.expired()) return abandonedFile()
+
+    const extractCtx: ExtractionContext = { file, registry, config }
+    const candidates = normalizeCandidates(
+      language.extractSymbols(parseResult.tree, extractCtx),
+      language.manifest.name,
+    )
     if (!Array.isArray(candidates)) {
       return faultedFile({
         code: candidates.code,
@@ -275,6 +277,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
     // follows none.
     let effectImports: readonly ImportEdge[] | null =
       origins === undefined || effects.length === 0 ? imports : null
+    // Each statement's two readings of a name settled, for the effect plugins.
+    let settledImports: readonly ImportEdge[] | null = null
     const readsValues = effects.some((plugin) => plugin.readsImportedValues === true)
     // Another file's calls may be made on a class this one declares, or on a name it exports.
     const declarations: ModuleDeclarations | null =
@@ -334,21 +338,26 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       const body: BodyExtraction = language.walkBody(candidate, walkCtx)
       let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
       let receiverTypeValues: ReadonlyMap<CallCandidate, ImportedValue> = new Map()
-      let classifyImports = effectImports ?? imports
+      let classifyImports = importsSeenBy(effectImports ?? imports, candidate.name)
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
+        settledImports ??= await deadline.excluding(() =>
+          origins.settleReadings(file.path, imports),
+        )
+        const settled = settledImports
+        const seen = importsSeenBy(settled, candidate.name)
         // First, so a module a receiver's class is read from is parsed once for both.
         receiverClasses = await deadline.excluding(() =>
-          origins.receiverClasses(file.path, imports, declarations.classes, body.calls),
+          origins.receiverClasses(file.path, seen, declarations.classes, body.calls),
         )
-        effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, imports))
-        const upstream = effectImports
+        effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, settled))
+        const upstream = importsSeenBy(effectImports, candidate.name)
         classifyImports = upstream
         if (readsValues) {
           classifyImports = await deadline.excluding(() =>
             origins.attachValues(file.path, upstream, body.calls),
           )
           receiverTypeValues = await deadline.excluding(() =>
-            origins.receiverTypeValues(file.path, imports, declarations.values, body.calls),
+            origins.receiverTypeValues(file.path, seen, declarations.values, body.calls),
           )
         }
       }

@@ -1,10 +1,12 @@
-import { importEdge, reexportEdge } from "@aburi/test-support"
+import { importEdge, namespaceReexportEdge, reexportEdge } from "@aburi/test-support"
 import type { ImportEdge, Symbol as IRSymbol, Reexport } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { resolveCallGraph } from "../src/callgraph"
 import { makeLanguageId } from "../src/id"
 import { type ImportClause, importsOf, withCalls } from "./fixtures/callgraph"
 import { makeSymbol } from "./fixtures/ir"
+
+const PYTHON_LAYOUTS = new Map([["py", { extensions: ["py"], directoryModule: "__init__" }]])
 
 describe("import scope", () => {
   it.each<[string, string, ImportClause, string]>([
@@ -65,7 +67,7 @@ describe("import scope", () => {
         [importEdge({ source: "./repo", symbols: ["helper"] })],
       ]),
     )
-    const result = resolveCallGraph({ symbols, importsByFile, fileExtensions: ["ts", "py"] })
+    const result = resolveCallGraph({ symbols, importsByFile, moduleLayouts: PYTHON_LAYOUTS })
     expect(result.edges.map((edge) => [edge.from, edge.to])).toEqual([
       ["py:src/a.py#caller", "py:src/repo.py#helper"],
       ["ts:lib/a.ts#caller", "ts:lib/repo.ts#helper"],
@@ -78,13 +80,15 @@ describe("import scope", () => {
       callerFile: string,
       specifier: string,
       calleeFiles: readonly string[],
-      fileExtensions?: readonly string[],
+      extensions?: readonly string[],
     ): string | null {
       const caller = withCalls(`ts:${callerFile}#caller`, [{ target: "helper", line: 4 }])
       const result = resolveCallGraph({
         symbols: [caller, ...calleeFiles.map((file) => makeSymbol(`ts:${file}#helper`))],
         importsByFile: importsOf(callerFile, { source: specifier, symbols: ["helper"] }),
-        ...(fileExtensions === undefined ? {} : { fileExtensions }),
+        ...(extensions === undefined
+          ? {}
+          : { moduleLayouts: new Map([["ts", { extensions, directoryModule: "index" }]]) }),
       })
       return result.edges[0]?.to ?? null
     }
@@ -130,7 +134,7 @@ describe("import scope", () => {
       expect(resolveFrom("src/a.ts", specifier, files)).toBe(`ts:${expected}#helper`)
     })
 
-    it("probes an extensionless specifier in `fileExtensions` order", () => {
+    it("probes an extensionless specifier in the order its layout lists the extensions", () => {
       const files = ["src/repo.ts", "src/repo.js"]
       expect(resolveFrom("src/a.ts", "./repo", files, ["js", "ts"])).toBe("ts:src/repo.js#helper")
     })
@@ -571,5 +575,107 @@ describe("import scope", () => {
         unresolved: ["no-match"],
       })
     })
+  })
+})
+
+describe("a language's module layout", () => {
+  const py = { language: makeLanguageId("py") }
+
+  function resolveFromPython(specifier: string, calleeFiles: readonly string[]): string | null {
+    const caller = withCalls("py:pkg/a.py#caller", [{ target: "helper", line: 4 }], py)
+    const result = resolveCallGraph({
+      symbols: [caller, ...calleeFiles.map((file) => makeSymbol(`py:${file}#helper`, py))],
+      importsByFile: importsOf("pkg/a.py", { source: specifier, symbols: ["helper"] }),
+      moduleLayouts: PYTHON_LAYOUTS,
+    })
+    return result.edges[0]?.to ?? null
+  }
+
+  it.each([
+    [".", ["pkg/__init__.py"], "pkg/__init__.py"],
+    ["./sub", ["pkg/sub.py"], "pkg/sub.py"],
+    ["./sub", ["pkg/sub/__init__.py"], "pkg/sub/__init__.py"],
+    ["..", ["__init__.py"], "__init__.py"],
+    ["../models/user", ["models/user.py"], "models/user.py"],
+  ])(
+    "probes %s from pkg/a.py among %j with its own extensions and directory module",
+    (specifier, files, expected) => {
+      expect(resolveFromPython(specifier, files)).toBe(`py:${expected}#helper`)
+    },
+  )
+
+  it("never probes another layout's directory module", () => {
+    expect(resolveFromPython("./sub", ["pkg/sub/index.py"])).toBeNull()
+  })
+})
+
+describe("a dotted namespace binding", () => {
+  function resolvedTo(target: string, ...edges: ImportClause[]): string[] {
+    const caller = withCalls("ts:src/main.ts#caller", [{ target, line: 4 }])
+    const result = resolveCallGraph({
+      symbols: [
+        caller,
+        makeSymbol("ts:src/a/index.ts#f"),
+        makeSymbol("ts:src/a/b.ts#f"),
+        makeSymbol("ts:src/a/b.ts#Repo"),
+        makeSymbol("ts:src/a/b.ts#Repo.save"),
+      ],
+      importsByFile: importsOf("src/main.ts", ...edges),
+    })
+    return result.edges.map((edge) => edge.to)
+  }
+
+  const both: ImportClause[] = [
+    { source: "./a", symbols: "*", namespaceBinding: "a" },
+    { source: "./a/b", symbols: "*", namespaceBinding: "a.b" },
+  ]
+
+  it.each([
+    ["a.b.f", "ts:src/a/b.ts#f"],
+    ["a.b.Repo.save", "ts:src/a/b.ts#Repo.save"],
+    ["a.f", "ts:src/a/index.ts#f"],
+  ])("reads %s through the edge whose whole binding it starts with", (target, to) => {
+    expect(resolvedTo(target, ...both)).toEqual([to])
+  })
+
+  it("reads nothing through a binding the target holds only the head of", () => {
+    expect(resolvedTo("a.f", { source: "./a/b", symbols: "*", namespaceBinding: "a.b" })).toEqual(
+      [],
+    )
+  })
+})
+
+describe("a name two edges re-export", () => {
+  it.each<[string, string, string]>([
+    ["the first names no file", "./missing", "./b"],
+    ["the first's module does not declare it", "./other", "./b"],
+  ])("is answered by the edge that reaches it where %s", (_case, named, whole) => {
+    const caller = withCalls("ts:src/main.ts#caller", [{ target: "b.f", line: 4 }])
+    const importsByFile = new Map<string, readonly ImportEdge[]>([
+      ["src/main.ts", [importEdge({ source: "./pkg", symbols: ["b"] })]],
+      ["src/pkg/index.ts", [reexportEdge(named, "b"), namespaceReexportEdge(whole, "b")]],
+    ])
+    const result = resolveCallGraph({
+      symbols: [caller, makeSymbol("ts:src/pkg/b.ts#f"), makeSymbol("ts:src/pkg/other.ts#g")],
+      importsByFile,
+      moduleFiles: new Map([["ts", new Set(importsByFile.keys())]]),
+    })
+    expect(result.edges.map((edge) => edge.to)).toEqual(["ts:src/pkg/b.ts#f"])
+  })
+})
+
+describe("a name two edges bind", () => {
+  it("is the workspace's where one edge reaches it, though the other names a package", () => {
+    const caller = withCalls("ts:src/main.ts#caller", [{ target: "b.f", line: 4 }])
+    const callee = makeSymbol("ts:src/b.ts#f")
+    const bound: ImportClause[] = [
+      { source: "pkg", symbols: ["b"] },
+      { source: "./b", symbols: "*", namespaceBinding: "b" },
+    ]
+    const result = resolveCallGraph({
+      symbols: [caller, callee],
+      importsByFile: importsOf("src/main.ts", ...bound),
+    })
+    expect(result.edges.map((edge) => edge.to)).toEqual(["ts:src/b.ts#f"])
   })
 })

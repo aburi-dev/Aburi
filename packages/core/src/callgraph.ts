@@ -34,13 +34,14 @@ import { CallResolver } from "./callgraph-outcomes"
 import {
   collectParameterNames,
   filesReachedFrom,
+  importsReadBy,
   isWorkspaceSpecifier,
   mappedTargetOf,
   newTrace,
   type ResolutionRun,
   resolveTarget,
 } from "./callgraph-scopes"
-import { DEFAULT_EXTENSIONS, type MappedSpecifier } from "./callgraph-specifier"
+import type { MappedSpecifier, ModuleLayouts } from "./callgraph-specifier"
 import { CoreError } from "./errors"
 import type { ReceiverHint } from "./lsp/enrich"
 import { emptyHintUsage, type LspHintUsage } from "./lsp/stats"
@@ -57,7 +58,8 @@ export interface CallEdge {
 export interface ResolveCallGraphInput {
   symbols: readonly IRSymbol[]
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>
-  fileExtensions?: readonly string[]
+  /** By language: how its modules are laid out. A language left out has the ECMAScript layout. */
+  moduleLayouts?: ModuleLayouts
   receiverHints?: ReadonlyMap<string, ReceiverHint>
   implementerHints?: ReadonlyMap<SymbolId, readonly SymbolId[]>
   dynamicCallSites?: ReadonlySet<string>
@@ -144,7 +146,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     injections: input.injections ?? new Map(),
     providers: input.providers ?? new Map(),
     registrations: null,
-    extensions: input.fileExtensions ?? DEFAULT_EXTENSIONS,
+    layouts: input.moduleLayouts ?? NO_LAYOUTS,
     relativeTargets: new Map(),
     specifierPaths: input.specifierPaths ?? new Map(),
     workspacePackageNames: input.workspacePackageNames ?? EMPTY_NAMES,
@@ -195,7 +197,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
       continue
     }
     totalCalls += symbol.calls.length
-    const imports = input.importsByFile.get(symbol.source.file) ?? []
+    const imports = importsReadBy(run, symbol)
     const updatedCalls = symbol.calls.map((call) => {
       if (call.resolved !== null) {
         resolvedCalls++
@@ -219,7 +221,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
             trace,
             dynamicReceiver: dynamicCallSites.has(callSiteKey),
             reachesWorkspace: (specifier) =>
-              isWorkspaceSpecifier(run, specifier) ||
+              isWorkspaceSpecifier(run, symbol.language, specifier) ||
               mappedTargetOf(run, symbol.language, symbol.source.file, specifier) !== null,
             unboundHead: unboundHeads.has(makeSymbolCallKey(symbol.id, call.line, call.target)),
             names: workspaceNames(),
@@ -280,6 +282,7 @@ function resolveReferences(
 }
 
 const EMPTY_CALL_SITE_KEYS: ReadonlySet<string> = new Set()
+const NO_LAYOUTS: ModuleLayouts = new Map()
 const EMPTY_NAMES: ReadonlySet<string> = new Set()
 const EMPTY_RECEIVER_HINTS: ReadonlyMap<string, ReceiverHint> = new Map()
 const EMPTY_DECLARED_RECEIVER_TYPES: DeclaredReceiverTypes = new Map()

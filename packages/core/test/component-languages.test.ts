@@ -21,6 +21,18 @@ async function languagesOfRoot(
   return components[0]?.languages ?? []
 }
 
+/** The root Component's languages, and whether the census fell back for it. */
+async function censusOfRoot(): Promise<[readonly string[], boolean]> {
+  const { components, languageFallbacks } = await detectComponents({
+    workspaceRoot: tree.root,
+    frameworkDetection: CORE_FRAMEWORK_DETECTION,
+  })
+  expect(components).toHaveLength(1)
+  const [component] = components
+  if (component === undefined) throw new Error("no Component")
+  return [component.languages, languageFallbacks.includes(component.id)]
+}
+
 async function languagesById(
   options: { ignore?: readonly string[] } = {},
 ): Promise<Map<string, readonly string[]>> {
@@ -42,8 +54,46 @@ describe("the language census", () => {
     await tree.writeLanguageFiles("src", ".ts", ts)
     await tree.writeLanguageFiles("scripts", ".py", py)
 
-    expect(await languagesOfRoot()).toEqual(languages)
+    expect(await censusOfRoot()).toEqual([languages, false])
   })
+
+  it.each<[string, [string, number][], string[]]>([
+    ["the one it holds", [[".py", 3]], ["py"]],
+    [
+      "every language it holds, the most frequent among them",
+      [
+        [".ts", 8],
+        [".py", 9],
+      ],
+      ["py", "ts"],
+    ],
+    [
+      "every language it holds, with no plugin for one of them",
+      [
+        [".ts", 5],
+        [".go", 6],
+      ],
+      ["go", "ts"],
+    ],
+    [
+      "tsx beside ts, whichever has more files",
+      [
+        [".ts", 1],
+        [".tsx", 2],
+      ],
+      ["ts", "tsx"],
+    ],
+    ["ts where it holds no file of a language", [], ["ts"]],
+  ])(
+    "gives a Component too small for the threshold %s, as a fallback",
+    async (_label, files, languages) => {
+      for (const [extension, count] of files) {
+        await tree.writeLanguageFiles(`src${extension}`, extension, count)
+      }
+
+      expect(await censusOfRoot()).toEqual([languages, true])
+    },
+  )
 
   it("reads every extension of a language as that language", async () => {
     await tree.writeLanguageFiles("src", ".mjs", 6)

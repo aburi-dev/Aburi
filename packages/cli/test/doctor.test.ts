@@ -430,14 +430,14 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
       dependencies: { "@prisma/client": "^5.0.0", "@nestjs/core": "^10.0.0" },
     })
     for (let index = 0; index < 12; index += 1) {
-      await writeFileAt(workspace.root, `scripts/task${index}.py`, "print(1)\n")
+      await writeFileAt(workspace.root, `scripts/task${index}.rb`, "puts 1\n")
     }
 
     const { code, results } = await doctor(workspace.root)
 
     expect(of(results, "components")).toEqual(["pass: 1 component(s), detected: fixture"])
     expect(of(results, "languages")).toEqual([
-      'warn: Component "fixture" holds enough py files for the language census to name the language, and no loaded language plugin reads it, so a scan reads none of those files. Aburi ships no plugin for it: load one that reads it, or leave the files out with ignore.',
+      'warn: Component "fixture" holds enough rb files for the language census to name the language, and no loaded language plugin reads it, so a scan reads none of those files. Aburi ships no plugin for it: load one that reads it, or leave the files out with ignore.',
     ])
     expect(of(results, "frameworks")).toEqual([
       'warn: Component "fixture" records the framework "nestjs", which no loaded plugin provides, so a scan classifies none of its files by it. Add "framework-nestjs" to frameworks.',
@@ -473,6 +473,37 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
       "pass: ts: each read by a loaded language plugin",
       "pass: nestjs: each provided by a loaded plugin; vue: recorded, with no plugin Aburi ships",
       "pass: effects-prisma: listed for the libraries the workspace depends on",
+    ])
+  })
+
+  it("warns of a pyproject.toml the search for Poetry projects passes over", async () => {
+    await repositoryWith({ languages: ["lang-python"] })
+    await writeFileAt(workspace.root, "pyproject.toml", '[tool.poetry]\nname = "root"\n')
+    await writeFileAt(workspace.root, "poetry.lock", "")
+    await writeFileAt(workspace.root, "billing/pyproject.toml", '[tool.poetry]\nname = "billing"\n')
+    await writeFileAt(workspace.root, "fixtures/pyproject.toml", "[tool.poetry\n")
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "components")).toContainEqual(
+      expect.stringMatching(
+        /^warn: fixtures\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Poetry projects passes over it\.$/,
+      ),
+    )
+  })
+
+  it("says nothing of a language a component too small for the census holds", async () => {
+    await repositoryWith(TYPESCRIPT)
+    await writePackageJson(workspace.root, { name: "fixture" })
+    for (let index = 0; index < 2; index += 1) {
+      await writeFileAt(workspace.root, `src/module${index}.ts`, "export const value = 1\n")
+      await writeFileAt(workspace.root, `scripts/task${index}.py`, "x = 1\n")
+    }
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "languages")).toEqual([
+      "pass: the language census named no language in any component",
     ])
   })
 
@@ -577,7 +608,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
       "pass: 1 component(s), as the config declares them: api",
     ])
     expect(of(results, "languages")).toEqual([
-      'warn: Component "api" declares the language "py", and no loaded language plugin reads it, so a scan reads none of those files. Aburi ships no plugin for it: load one that reads it, or leave the files out with ignore.',
+      'warn: Component "api" declares the language "py", and no loaded language plugin reads it, so a scan reads none of those files. Add "lang-python" to languages.',
     ])
     expect(of(results, "frameworks")).toEqual([
       'warn: Component "api" lists "framework-next" in frameworks, which names a plugin, not a framework; the IR carries it as written. Write "nextjs".',

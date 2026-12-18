@@ -13,11 +13,19 @@ const LANGUAGE_MIN_FILES = 10
 
 const LANGUAGE_MIN_SHARE = 0.05
 
+/** What the census names for one Component root. */
+export interface LanguageCensus {
+  /** Sorted by id; every language the root holds where none reached the threshold. */
+  readonly languages: LanguageId[]
+  /** Whether a language reached the threshold, rather than the root being too small for one to. */
+  readonly named: boolean
+}
+
 export async function countLanguagesPerRoot(
   workspaceRoot: string,
   roots: readonly string[],
   options: Pick<DetectComponentsOptions, "ignore" | "respectGitignore">,
-): Promise<Map<string, LanguageId[]>> {
+): Promise<Map<string, LanguageCensus>> {
   const gitignore = (options.respectGitignore ?? true) ? openGitignoreTree(workspaceRoot) : null
   const files = await walk(["**/*"], {
     cwd: workspaceRoot,
@@ -44,7 +52,7 @@ export async function countLanguagesPerRoot(
       if (perRoot !== undefined) perRoot.set(language, (perRoot.get(language) ?? 0) + 1)
     }
   }
-  return new Map([...counts].map(([root, perRoot]) => [root, frequentLanguages(perRoot)]))
+  return new Map([...counts].map(([root, perRoot]) => [root, censusOf(perRoot)]))
 }
 
 function rootDepth(root: string): number {
@@ -61,14 +69,15 @@ function directoryLevels(file: string): number {
   return file.split("/").length - 1
 }
 
-function frequentLanguages(counts: ReadonlyMap<LanguageId, number>): LanguageId[] {
+// A Component too small for any language to reach the threshold names every language it holds:
+// choosing one would leave the others' files unread, and the choice would flip as files are added.
+function censusOf(counts: ReadonlyMap<LanguageId, number>): LanguageCensus {
   const total = [...counts.values()].reduce((a, b) => a + b, 0)
-  if (total === 0) return []
-  const out: LanguageId[] = []
-  for (const [lang, count] of counts) {
-    if (isFrequentLanguage(count, total)) out.push(lang)
-  }
-  return out.sort(compareCodeUnit)
+  const frequent = [...counts]
+    .filter(([, count]) => isFrequentLanguage(count, total))
+    .map(([language]) => language)
+  if (frequent.length > 0) return { languages: frequent.sort(compareCodeUnit), named: true }
+  return { languages: [...counts.keys()].sort(compareCodeUnit), named: false }
 }
 
 /** Whether `count` files of a language among `total` are enough for the census to name it. */

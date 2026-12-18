@@ -172,7 +172,11 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   if (options.graph === true) await claimGraphView(command, outputDir)
   const passOver = await graphViewPassedOver(workspaceRoot, options.graphViewDir ?? outputDir)
 
-  const managers = await resolveManagers(config, workspaceRoot, plugins.languages)
+  const logger = createLogger({
+    ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
+    ...(options.log === undefined ? {} : { write: options.log }),
+  })
+  const managers = await resolveManagers(config, workspaceRoot, plugins.languages, logger)
   const { components, ignoredPublicApi } = await resolveComponents(
     config,
     workspaceRoot,
@@ -189,10 +193,6 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const fellBackToSingleComponent = !declared && managers.workspaces.length === 0
 
   await createOutputDir(command, outputDir, cwd)
-  const logger = createLogger({
-    ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
-    ...(options.log === undefined ? {} : { write: options.log }),
-  })
   const cacheDirectory =
     options.cacheDirectory === undefined ? extractionCacheDir(outputDir) : options.cacheDirectory
   const cache =

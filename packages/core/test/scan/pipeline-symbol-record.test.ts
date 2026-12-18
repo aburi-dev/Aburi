@@ -1,5 +1,5 @@
 import { errorFrom, makeCall, rule, symbolId } from "@aburi/test-support"
-import type { Symbol as IRSymbol } from "@aburi/types"
+import type { ImportEdge, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { CoreError, shapeFingerprint, ZERO_FINGERPRINT } from "../../src"
 import {
@@ -301,6 +301,26 @@ describe("runFilePipeline — the Symbol record", () => {
       expect(fault).toEqual({
         code: "shape-malformed",
         message: `lang-stub.describeShape answered ${said} for stub:test.stub#Fn, where a list of members, each a string name and a string text, or null belongs`,
+      })
+    },
+  )
+
+  it.each([
+    ["namespaceBinding", null, "null"],
+    ["bindsIn", 3, "a number"],
+  ])(
+    "withdraws the file, naming the plugin, where an import edge's %s is %s",
+    async (field, value, said) => {
+      const written = { source: "./db", symbols: "*", line: 2, dynamic: false, [field]: value }
+      const { symbols, imports, fault } = await extractOneSymbol({
+        imports: [written as unknown as ImportEdge],
+      })
+
+      expect(symbols).toEqual([])
+      expect(imports).toEqual([])
+      expect(fault).toEqual({
+        code: "import-edge-malformed",
+        message: `lang-stub wrote ImportEdge.${field} as ${said} on the edge of "./db" at line 2, where a string or no key belongs`,
       })
     },
   )

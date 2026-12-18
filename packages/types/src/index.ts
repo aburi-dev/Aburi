@@ -101,6 +101,7 @@ export type {
   WorkspaceDetector,
 } from "./generated/plugin"
 export { GRAMMAR_REVISION_PATTERN } from "./grammar-revision"
+export { isSubmoduleReading } from "./import-edge"
 export { LANGUAGE_ID_GRAMMAR, LANGUAGE_ID_PATTERN, RESERVED_LANGUAGE_IDS } from "./language-id"
 export { PLUGIN_INPUT_ERROR_CODES, type PluginInputErrorCode } from "./plugin-input"
 export type {
@@ -142,6 +143,7 @@ export type {
   LanguagePlugin,
   Logger,
   MergedDeclaration,
+  ModuleLayout,
   MountDeclaration,
   OpaqueAstNode,
   OwnerDecorator,

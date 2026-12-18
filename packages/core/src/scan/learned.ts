@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks"
+import type { ModuleLayout } from "@aburi/types"
 import type { ExtractionEvent } from "./extraction-events"
 
 /** What the import resolver answered: the paths it gave, or what it threw. */
@@ -11,11 +12,15 @@ export type ResolverAnswer = readonly string[] | { readonly fault: string }
 export type CacheFact =
   /** A workspace module's content digest; null where it is not a file the scan can read. */
   | { readonly kind: "source"; readonly path: string; readonly digest: string | null }
-  /** The discovered file a specifier written in a directory leads to, or null for none. */
+  /**
+   * The discovered file a specifier written in a directory leads to, or null for none, probed with
+   * `layout`, absent for the ECMAScript one.
+   */
   | {
       readonly kind: "probe"
       readonly from: string
       readonly specifier: string
+      readonly layout?: ModuleLayout
       readonly found: string | null
     }
   /** Whether a language's import resolver was created, and what creating it said. */
@@ -40,7 +45,7 @@ function factKey(fact: CacheFact): string {
     case "source":
       return JSON.stringify([fact.kind, fact.path])
     case "probe":
-      return JSON.stringify([fact.kind, fact.from, fact.specifier])
+      return JSON.stringify([fact.kind, fact.from, fact.specifier, fact.layout ?? null])
     case "resolver":
       return JSON.stringify([fact.kind, fact.plugin])
     case "resolve":
