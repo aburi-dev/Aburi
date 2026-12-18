@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { describeError, isMissing } from "@aburi/tree-sitter-support"
+import { describeError, isMissing, settledValue } from "@aburi/tree-sitter-support"
 import type { Logger } from "@aburi/types"
 import { parse as parseToml, TomlError } from "smol-toml"
 
@@ -163,7 +163,7 @@ export async function readFoundCargoManifests(
   files: readonly string[],
   log: Logger,
 ): Promise<(CargoManifest | null)[]> {
-  const read = await Promise.all(
+  const read = await Promise.allSettled(
     files.map((file) =>
       readCargoManifest(workspaceRoot, file).catch((error: unknown) => {
         if (error instanceof MalformedCargoManifest) return error
@@ -171,7 +171,7 @@ export async function readFoundCargoManifests(
       }),
     ),
   )
-  return read.map((manifest) => {
+  return read.map(settledValue).map((manifest) => {
     if (!(manifest instanceof MalformedCargoManifest)) return manifest
     log.warn(`${manifest.message}, so the search for Cargo packages passes over it.`)
     return null

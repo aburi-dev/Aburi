@@ -95,10 +95,11 @@ describe("a Cargo workspace", () => {
     },
   )
 
-  it("fails on a member's manifest Cargo would refuse, naming it, as Cargo refuses the workspace", async () => {
-    await workspace.writeSource("Cargo.toml", '[workspace]\nmembers = ["api", "web"]\n')
+  it("fails on the first member's manifest Cargo would refuse, naming it, as Cargo refuses the workspace", async () => {
+    await workspace.writeSource("Cargo.toml", '[workspace]\nmembers = ["api", "web", "worker"]\n')
     await workspace.writeSource("api/Cargo.toml", cargo("api"))
     await workspace.writeSource("web/Cargo.toml", "[package]\nname = 1\n")
+    await workspace.writeSource("worker/Cargo.toml", "[package]\nname = 2\n")
 
     const error = await errorFrom(CoreError, () =>
       detectManagers(workspace.root, { languages: [langRustPlugin] }),

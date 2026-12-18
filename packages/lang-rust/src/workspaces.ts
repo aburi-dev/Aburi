@@ -1,4 +1,5 @@
 import { findWorkspaceManifests, resolveMemberPatterns } from "@aburi/core"
+import { settledValue } from "@aburi/tree-sitter-support"
 import type {
   DetectedWorkspace,
   WorkspaceDetectionContext,
@@ -63,10 +64,10 @@ async function described(
   workspaceRoot: string,
   members: readonly WorkspaceMember[],
 ): Promise<WorkspaceMember[]> {
-  const manifests = await Promise.all(
+  const read = await Promise.allSettled(
     members.map((member) => readCargoManifest(workspaceRoot, member.manifest)),
   )
-  return packagesOf(members, manifests)
+  return packagesOf(members, read.map(settledValue))
 }
 
 /** The members whose manifest, read at the same index, declares a package. */
