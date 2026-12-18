@@ -7,3 +7,10 @@ export function isMissing(error: unknown): boolean {
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
+
+// Reads run at once, so which fails first is timing; taking their outcomes in order makes the
+// failure reported the first read's.
+export function settledValue<T>(outcome: PromiseSettledResult<T>): T {
+  if (outcome.status === "rejected") throw outcome.reason
+  return outcome.value
+}

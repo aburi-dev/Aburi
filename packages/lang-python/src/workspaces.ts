@@ -9,7 +9,7 @@ import type {
   WorkspaceMember,
 } from "@aburi/types"
 import { parse as parseToml, TomlError } from "smol-toml"
-import { describeError, isMissing } from "./fs-errors"
+import { describeError, isMissing, settledValue } from "./fs-errors"
 
 const PYPROJECT = "pyproject.toml"
 const HATCH_CONFIG = "hatch.toml"
@@ -144,11 +144,12 @@ async function described(
   workspaceRoot: string,
   members: readonly WorkspaceMember[],
 ): Promise<WorkspaceMember[]> {
-  return Promise.all(
+  const outcomes = await Promise.allSettled(
     members.map(async (member) =>
       describedBy(await readToml(workspaceRoot, member.manifest), member),
     ),
   )
+  return outcomes.map(settledValue)
 }
 
 function describedBy(config: Table | null, member: WorkspaceMember): WorkspaceMember {

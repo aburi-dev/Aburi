@@ -1,5 +1,5 @@
 import { symlink } from "node:fs/promises"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { recordingLogger, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { langPythonPlugin } from "../src/index"
@@ -85,15 +85,26 @@ describe("where an absolute module is looked for", () => {
     },
   )
 
-  it.skipIf(process.platform === "win32")(
-    "fails where it cannot tell whether a package marker is there",
-    async () => {
-      const { resolver } = await resolverOver({ "a.py": "" })
-      await symlink("loop", join(workspace.root, "loop"))
+  it.skipIf(process.platform === "win32").each([
+    [
+      "the package marker before the project's",
+      ["loop"],
+      "loop/a.py",
+      /^Whether loop\/__init__\.py exists could not be told: ELOOP/,
+    ],
+    [
+      "the project markers in their order",
+      ["pkg/setup.cfg", "pkg/pyproject.toml"],
+      "pkg/a.py",
+      /^Whether pkg\/pyproject\.toml exists could not be told: ELOOP/,
+    ],
+  ])(
+    "fails where it cannot tell whether a marker is there, naming %s",
+    async (_order, loops, fromFile, failure) => {
+      const { resolver } = await resolverOver({ "pkg/a.py": "" })
+      for (const loop of loops) await symlink(basename(loop), join(workspace.root, loop))
 
-      await expect(resolver.resolve("b", "loop/a.py")).rejects.toThrow(
-        /^Whether loop\/__init__\.py exists could not be told: ELOOP/,
-      )
+      await expect(resolver.resolve("b", fromFile)).rejects.toThrow(failure)
     },
   )
 

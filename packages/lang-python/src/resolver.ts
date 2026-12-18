@@ -1,7 +1,7 @@
 import { access } from "node:fs/promises"
 import { join, posix } from "node:path"
 import type { ImportResolver, ImportResolverContext, Logger } from "@aburi/types"
-import { describeError, isMissing } from "./fs-errors"
+import { describeError, isMissing, settledValue } from "./fs-errors"
 import { pythonMemberRoots } from "./workspaces"
 
 const PACKAGE_MARKER = "__init__.py"
@@ -49,15 +49,17 @@ class PythonImportResolver implements ImportResolver {
   }
 
   async #searchRoots(directory: string): Promise<readonly string[]> {
-    const [packageRoot, projectRoot, memberRoots] = await Promise.all([
+    const [packageWalk, projectWalk, membersRead] = await Promise.allSettled([
       this.#packageRootOf(directory),
       this.#projectRootOf(directory),
       this.#members(),
     ])
+    const packageRoot = settledValue(packageWalk)
+    const projectRoot = settledValue(projectWalk)
     const roots = [
       packageRoot,
       ...(projectRoot === null ? [] : withSourceLayout(projectRoot)),
-      ...memberRoots.flatMap(withSourceLayout),
+      ...settledValue(membersRead).flatMap(withSourceLayout),
       ...withSourceLayout("."),
     ]
     return [...new Set(roots)]
@@ -72,7 +74,10 @@ class PythonImportResolver implements ImportResolver {
 
   async #projectRootOf(directory: string): Promise<string | null> {
     for (let at = directory; ; at = posix.dirname(at)) {
-      const marked = await Promise.all(PROJECT_MARKERS.map((marker) => this.#holds(at, marker)))
+      const probes = await Promise.allSettled(
+        PROJECT_MARKERS.map((marker) => this.#holds(at, marker)),
+      )
+      const marked = probes.map(settledValue)
       if (marked.includes(true)) return at
       if (at === ".") return null
     }
