@@ -17,8 +17,8 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 | Symbols, rules, and calls across files | ✓ | ✓ | ✓ | ✓ |
 | Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry | `go.work`, `go.mod` | Cargo |
 | Types from a language server you configure | `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a Python server resolves no call | `gopls` | `rust-analyzer` |
-| [Frameworks](#frameworks) | 9 plugins | — | — | — |
-| [Effects](#effects) | 14 plugins | — | — | — |
+| [Frameworks](#frameworks) | ✓ | — | — | — |
+| [Effects](#effects) | ✓ | — | — | — |
 | A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Next.js and tRPC routes | — | — | — |
 | Algebraic data types and exhaustive `match` | — | — | — | ✓ |
 | Measured on public repositories every month | ✓ | — | — | — |

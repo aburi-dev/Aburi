@@ -1,5 +1,6 @@
-// The page's figures are plain HTML sized in percent and styled by the theme, written when the
-// site is built: they need no script, read at any width, and follow the light and dark themes.
+// The page's figures are written when the site is built and styled by the theme, so they need no
+// script and follow the light and dark themes. The charts are HTML sized in percent to read at any
+// width; a sparkline is a small fixed SVG.
 
 export interface Row {
   readonly label: string
@@ -26,6 +27,8 @@ export interface StackRow extends Row {
 export interface Reference {
   readonly value: number
   readonly label: string
+  /** Whether a bar short of the line is the one to mark, for a measure where more is better. */
+  readonly worseBelow?: boolean
 }
 
 export interface Key {
@@ -54,7 +57,10 @@ export function barFigure(options: {
     const bars = row.bars.map((bar, index) => {
       if (bar === null) return `<span class="bench-bar bench-empty"></span>`
       const key = options.keys[index]
-      const over = options.reference !== undefined && bar.value > options.reference.value
+      const reference = options.reference
+      const over =
+        reference !== undefined &&
+        (reference.worseBelow === true ? bar.value < reference.value : bar.value > reference.value)
       const classes = ["bench-bar", `bench-s${key?.slot ?? 1}`, over ? "bench-over" : ""]
       return `<span class="${classes.join(" ").trim()}" style="width:${percent(bar.value, top)}" title="${escapeHtml(bar.title)}"></span>`
     })
@@ -103,19 +109,25 @@ export function sparkline(values: readonly (number | null)[], title: string): st
     values.length === 1 ? width / 2 : pad + (index * (width - 2 * pad)) / (values.length - 1)
   const y = (value: number) =>
     high === low ? height / 2 : height - pad - ((value - low) * (height - 2 * pad)) / (high - low)
-  const runs: string[][] = [[]]
+  const runs: { x: number; y: number }[][] = [[]]
   values.forEach((value, index) => {
     if (value === null) runs.push([])
-    else runs.at(-1)?.push(`${round(x(index))},${round(y(value))}`)
+    else runs.at(-1)?.push({ x: round(x(index)), y: round(y(value)) })
   })
-  const lines = runs
-    .filter((run) => run.length > 1)
-    .map((run) => `<polyline points="${run.join(" ")}"/>`)
-    .join("")
   const lastIndex = values.findLastIndex((value) => value !== null)
-  const last = values[lastIndex] ?? 0
-  const dot = `<circle cx="${round(x(lastIndex))}" cy="${round(y(last))}" r="2.5"/>`
-  return `<svg class="bench-spark" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeHtml(title)}"><title>${escapeHtml(title)}</title>${lines}${dot}</svg>`
+  const end = { x: round(x(lastIndex)), y: round(y(values[lastIndex] ?? 0)) }
+  const marks = runs.map((run) => {
+    const [only] = run
+    if (run.length > 1) {
+      return `<polyline points="${run.map((point) => `${point.x},${point.y}`).join(" ")}"/>`
+    }
+    // A value with a gap on both sides has no line to sit on.
+    return only === undefined || only.x === end.x
+      ? ""
+      : `<circle class="bench-spark-point" cx="${only.x}" cy="${only.y}" r="1.5"/>`
+  })
+  const dot = `<circle cx="${end.x}" cy="${end.y}" r="2.5"/>`
+  return `<svg class="bench-spark" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeHtml(title)}"><title>${escapeHtml(title)}</title>${marks.join("")}${dot}</svg>`
 }
 
 /** Text safe inside an element or a quoted attribute. */

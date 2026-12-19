@@ -17,26 +17,48 @@ export interface Sweep {
   readonly repositories: readonly RepositoryRun[]
 }
 
-export interface RepositoryRun {
+export type RepositoryRun = MeasuredRun | FailedRun
+
+interface PinnedRepository {
   readonly id: string
-  /** Why the harness could not measure the repository, or null when it could. */
-  readonly failure: string | null
+  /** The commit the repository is pinned at: its numbers compare only with the same commit's. */
+  readonly head: string | null
+}
+
+export interface FailedRun extends PinnedRepository {
+  readonly failure: Failure
+}
+
+/** The stage the harness could not get past, and what it said there. */
+export interface Failure {
+  readonly stage: string
+  readonly fault: string | null
+}
+
+export interface MeasuredRun extends PinnedRepository {
+  readonly failure: null
   /** The language plugins `aburi init` detected for it. */
   readonly languages: readonly string[]
-  readonly files: number | null
-  readonly scanMs: number | null
-  readonly scanRssMiB: number | null
-  readonly diffRssMiB: number | null
+  readonly files: number
+  readonly scanMs: number
+  readonly scanRssMiB: number
+  /** Null when the sweep ran no diff. */
+  readonly diff: DiffRun | null
+  readonly calls: CallCounts
+}
+
+export interface DiffRun {
+  readonly rssMiB: number
+  /** The size of the `diff.md` it wrote; sweeps before the field was recorded leave it null. */
   readonly reportBytes: number | null
-  readonly calls: CallCounts | null
 }
 
 /** Where the calls of the code a repository's authors wrote went; the buckets sum to `total`. */
 export interface CallCounts {
   readonly total: number
   readonly resolved: number
-  /** The calls that could reach workspace code: all but `external`. Older sweeps did not record it. */
-  readonly reachable: number | null
+  /** The calls that could reach workspace code: all but `external`. */
+  readonly reachable: number
   readonly localScope: number
   readonly external: number
   readonly dynamic: number
@@ -46,21 +68,30 @@ export interface CallCounts {
 
 const KIB = 1024
 const SWEEP_FILE = /^(\d{4}-\d{2}-\d{2})\.json$/
+// 3 is a diff that completed and whose gate fired.
+const COMPLETED_DIFF_EXIT_CODES: readonly unknown[] = [0, 3]
 
 /** Every sweep recorded in `@aburi/benchmark-public-repos`, oldest first. */
 export function readSweeps(directory: string = resultsDirectory()): Sweep[] {
-  const names = readdirSync(directory)
+  return sweepDates(readdirSync(directory)).map(({ date, notes }) => {
+    const path = join(directory, `${date}.json`)
+    let file: unknown
+    try {
+      file = JSON.parse(readFileSync(path, "utf8"))
+    } catch (error) {
+      throw new Error(`${path} is not a readable results file.`, { cause: error })
+    }
+    return sweepFrom(date, file, notes)
+  })
+}
+
+/** The dated results files among a directory's names, oldest first, and whether notes sit beside each. */
+export function sweepDates(names: readonly string[]): { date: string; notes: boolean }[] {
   return names
     .map((name) => SWEEP_FILE.exec(name)?.[1])
     .filter((date): date is string => date !== undefined)
     .sort()
-    .map((date) =>
-      sweepFrom(
-        date,
-        JSON.parse(readFileSync(join(directory, `${date}.json`), "utf8")),
-        names.includes(`${date}-notes.md`),
-      ),
-    )
+    .map((date) => ({ date, notes: names.includes(`${date}-notes.md`) }))
 }
 
 function resultsDirectory(): string {
@@ -69,57 +100,91 @@ function resultsDirectory(): string {
 }
 
 export function sweepFrom(date: string, file: unknown, notes = false): Sweep {
+  const where = `The ${date} sweep`
   const sweep = record(file)
+  if (!Array.isArray(sweep.results)) throw new Error(`${where} has no results.`)
   const environment = record(sweep.environment)
-  const options = record(sweep.options)
-  if (!Array.isArray(sweep.results)) {
-    throw new Error(`The ${date} sweep has no results.`)
-  }
+  const cpus = count(environment.cpus)
+  const cpuModel = text(environment.cpuModel)
+  if (cpus === null || cpuModel === null) throw new Error(`${where} records no runner.`)
   return {
     date,
     notes,
     version: text(sweep.generator),
     commit: text(sweep.commit),
-    runner: `${count(environment.cpus) ?? "?"}× ${text(environment.cpuModel) ?? "unknown CPU"}`,
+    runner: `${cpus}× ${cpuModel}`,
     node: text(environment.node),
-    rssBudgetMiB: count(options.failOverRss),
-    repositories: sweep.results.map(repositoryFrom),
+    rssBudgetMiB: count(record(sweep.options).failOverRss),
+    repositories: sweep.results.map((entry: unknown) => repositoryFrom(entry, where)),
   }
 }
 
-function repositoryFrom(entry: unknown): RepositoryRun {
+function repositoryFrom(entry: unknown, where: string): RepositoryRun {
   const result = record(entry)
+  const id = text(result.id)
+  if (id === null) throw new Error(`${where} has a result with no id.`)
+  const head = text(result.head)
+  const stage = text(result.failed)
+  if (stage !== null) return { id, head, failure: { stage, fault: text(result.fault) } }
+
+  const of = `${where}'s ${id} result`
+  const diffFailure = failedDiff(result.diff, of)
+  if (diffFailure !== null) return { id, head, failure: diffFailure }
   const scan = record(result.scan)
-  const diff = record(result.diff)
   const metrics = record(result.metrics)
   return {
-    id: text(result.id) ?? "?",
-    failure: text(result.failed),
+    id,
+    head,
+    failure: null,
     languages: names(record(result.detected).languages),
-    files: count(metrics.parsedFiles),
-    scanMs: count(scan.wallMsMedian),
-    scanRssMiB: mebibytes(scan.peakRssKb),
-    diffRssMiB: mebibytes(diff.peakRssKb),
-    reportBytes: count(diff.reportBytes),
-    calls: callsFrom(metrics),
+    files: required(metrics, "parsedFiles", `${of}'s metrics`),
+    scanMs: required(scan, "wallMsMedian", `${of}'s scan`),
+    scanRssMiB: required(scan, "peakRssKb", `${of}'s scan`) / KIB,
+    diff: diffFrom(result.diff, of),
+    calls: callsFrom(metrics, of),
   }
 }
 
-function callsFrom(metrics: Record<string, unknown>): CallCounts | null {
-  const total = count(metrics.totalCalls)
-  const resolved = count(metrics.resolvedCalls)
-  const unresolved = record(metrics.unresolved)
-  if (total === null || resolved === null) return null
+function failedDiff(value: unknown, of: string): Failure | null {
+  if (value === undefined) return null
+  const diff = record(value)
+  if (!("exitCode" in diff)) throw new Error(`${of}'s diff has no exitCode.`)
+  if (COMPLETED_DIFF_EXIT_CODES.includes(diff.exitCode)) return null
+  const exit = count(diff.exitCode)
+  return { stage: "diff", fault: exit === null ? "ended by a signal" : `exit ${exit}` }
+}
+
+function diffFrom(value: unknown, of: string): DiffRun | null {
+  if (value === undefined) return null
+  const diff = record(value)
   return {
-    total,
-    resolved,
-    reachable: count(metrics.reachableCalls),
-    localScope: count(unresolved.localScope) ?? 0,
-    external: count(unresolved.external) ?? 0,
-    dynamic: count(unresolved.dynamic) ?? 0,
-    noMatch: count(unresolved.noMatch) ?? 0,
-    ambiguous: count(unresolved.ambiguous) ?? 0,
+    rssMiB: required(diff, "peakRssKb", `${of}'s diff`) / KIB,
+    reportBytes: count(diff.reportBytes),
   }
+}
+
+function callsFrom(metrics: Record<string, unknown>, of: string): CallCounts {
+  const where = `${of}'s metrics`
+  const unresolved = record(metrics.unresolved)
+  const buckets = {
+    resolved: required(metrics, "resolvedCalls", where),
+    localScope: required(unresolved, "localScope", `${where}.unresolved`),
+    external: required(unresolved, "external", `${where}.unresolved`),
+    dynamic: required(unresolved, "dynamic", `${where}.unresolved`),
+    noMatch: required(unresolved, "noMatch", `${where}.unresolved`),
+    ambiguous: required(unresolved, "ambiguous", `${where}.unresolved`),
+  }
+  const total = required(metrics, "totalCalls", where)
+  if (Object.values(buckets).reduce((sum, calls) => sum + calls, 0) !== total) {
+    throw new Error(`${of}: its call buckets do not sum to its ${total} calls.`)
+  }
+  return { total, reachable: total - buckets.external, ...buckets }
+}
+
+function required(object: Record<string, unknown>, key: string, where: string): number {
+  const value = count(object[key])
+  if (value === null) throw new Error(`${where} has no ${key}.`)
+  return value
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -140,9 +205,4 @@ function names(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((name): name is string => typeof name === "string")
     : []
-}
-
-function mebibytes(kibibytes: unknown): number | null {
-  const value = count(kibibytes)
-  return value === null ? null : value / KIB
 }
