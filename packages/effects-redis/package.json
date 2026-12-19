@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-redis",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi Redis effects plugin: classifies ioredis, node-redis and Upstash Redis commands into x-redis:read and x-redis:write by Redis's own command table, and Pub/Sub into event.publish and event.subscribe",
   "license": "Apache-2.0",
   "author": "kage1020",

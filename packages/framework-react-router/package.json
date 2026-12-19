@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-react-router",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi React Router framework plugin: recognizes the route modules of React Router's framework mode and of Remix (app/root, the route config in app/routes.ts, and the flat file routes under app/routes) and their loader, action, client data functions, middleware and route component, emitting framework:react-router:* extKinds with the route path",
   "license": "Apache-2.0",
   "author": "kage1020",
