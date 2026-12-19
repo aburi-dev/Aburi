@@ -56,6 +56,7 @@ describe("aburi init — the plugins it writes", () => {
     ["@nestjs/core", "nestjs", "framework-nestjs"],
     ["@trpc/server", "trpc", "framework-trpc"],
     ["fastify", "fastify", "framework-fastify"],
+    ["hono", "hono", "framework-hono"],
     ["nuxt", "nuxt", "framework-nitro"],
     ["nitropack", "nitro", "framework-nitro"],
     ["nitro", "nitro", "framework-nitro"],

@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, Hono, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -78,6 +78,7 @@ built on React goes before `@aburi/framework-react`, as `aburi init` writes them
 | `@aburi/framework-nitro` | Nuxt's and Nitro's server routes and server middleware: the default export of each file under `server/api` (served under `/api`), `server/routes` and `server/middleware` (and a Nitro project's own `api/`, `routes/` and `middleware/`), with the route's URL path and the method a `.get` / `.post` / … suffix names kept in the IR's `derivedBy`; what an object handler runs ahead of it (h3 1's `onRequest`, h3 2's `middleware`) and the app's own handler wrapper; an `if` that throws `createError()` or returns `sendRedirect()` is a guard |
 | `@aburi/framework-express` | Router instances, route handlers, middleware, error handlers, mount points |
 | `@aburi/framework-fastify` | Instances, routes (`get` / `post` / … and `route()`), hooks, plugin registrations and their prefixes, error and not-found handlers, and plugin functions; each route's `onRequest` / `preParsing` / `preValidation` / `preHandler` hooks, its context's included, named as its middleware, and a plugin's routes named under the full path a prefix written in the same file gives them, a plugin the file declares and registers by name included |
+| `@aburi/framework-hono` | Apps (`new Hono()`, `basePath()` views, a factory's `createApp()`), routes (`get` / `post` / … `all` and `on`), `use` middleware, `route()` sub-app mounts, `onError` and `notFound` handlers, and middleware written with `createMiddleware` or typed `MiddlewareHandler`; each route's handlers ahead of the last named as its middleware, and its full path, every base path and mount the scan reads included, kept for matching requests to it; the app a module exports by default or hands to `serve` / `handle` served from the root |
 | `@aburi/framework-react` | Function components, custom hooks, contexts and providers, `forwardRef`, `memo`, higher-order components |
 | `@aburi/framework-trpc` | The tRPC server: the `initTRPC` instance, routers, `query` / `mutation` / `subscription` procedures, base procedures, middleware |
 

@@ -77,6 +77,7 @@
     "@aburi/effects-winston": "workspace:*",
     "@aburi/framework-express": "workspace:*",
     "@aburi/framework-fastify": "workspace:*",
+    "@aburi/framework-hono": "workspace:*",
     "@aburi/framework-nestjs": "workspace:*",
     "@aburi/framework-next": "workspace:*",
     "@aburi/framework-nitro": "workspace:*",
