@@ -12,7 +12,12 @@ import { classifyConfigError, loadPinnedConfig, type PinnedConfig } from "../con
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, ScanSetupError } from "../errors"
 import { listIndex } from "../git/index-listing"
-import { assertNotShallow, assertNotSparse, assertRefResolvable } from "../git/preflight"
+import {
+  assertNotShallow,
+  assertNotSparse,
+  assertRefResolvable,
+  assertSingleMergeBase,
+} from "../git/preflight"
 import { collectRenames } from "../git/renames"
 import { defaultGitRunner, type GitRunner, gitChildEnv } from "../git/runner"
 import { submoduleIgnorePatterns } from "../git/submodules"
@@ -118,30 +123,45 @@ export async function scanRevisions(
 ): Promise<ScannedRevisions> {
   const { cwd, warn } = context
   const git = context.git ?? defaultGitRunner
-  const commits: Record<DiffSide, string> = {
+  const named: Record<DiffSide, string> = {
     base: await assertRefResolvable(git, cwd, spec.base, "base"),
     head: await assertRefResolvable(git, cwd, spec.head, "head"),
   }
   await assertNotShallow(git, cwd)
   await assertNotSparse(git, cwd)
+  const commits: Record<DiffSide, string> =
+    spec.mergeBase === true
+      ? { base: await assertSingleMergeBase(git, cwd, spec, named), head: named.head }
+      : named
+  // No ref names a merge base: git is given its id, and the report its abbreviation.
+  const mergeBase = spec.mergeBase === true ? await shortCommit(git, cwd, commits.base) : null
 
   const headIsWorkingTree = commits.head === (await checkedOutCommit(git, cwd))
   const pinnedConfig = await context.pinConfigOnce()
   const headWorkspaceRoot = await resolveWorkspaceRoot(cwd)
   const labels: Record<DiffSide, string> = {
-    base: labelFor("base", spec.base),
+    base:
+      mergeBase === null
+        ? labelFor("base", spec.base)
+        : `merge base of "${spec.base}" and "${spec.head}"`,
     head: labelFor("head", headIsWorkingTree ? null : spec.head),
   }
   const shownCommits: Record<DiffSide, string | null> = {
-    base: await commitBesideRef(git, cwd, spec.base, commits.base),
+    base: mergeBase ?? (await commitBesideRef(git, cwd, spec.base, commits.base)),
     head: headIsWorkingTree ? null : await commitBesideRef(git, cwd, spec.head, commits.head),
   }
+  // What git checks out for each side, and how a path in that checkout is written.
+  const revisions: Record<DiffSide, string> = {
+    base: mergeBase === null ? spec.base : commits.base,
+    head: spec.head,
+  }
+  const spelled: Record<DiffSide, string> = { base: mergeBase ?? spec.base, head: spec.head }
   const baseConfig = await baseConfigFor(context.baseConfig, {
     git,
     cwd,
     head: pinnedConfig,
     headWorkspaceRoot,
-    ref: spec.base,
+    ref: spelled.base,
     commit: commits.base,
     said: `${labels.base}${shownCommits.base === null ? "" : ` (${shownCommits.base})`}`,
   })
@@ -156,18 +176,18 @@ export async function scanRevisions(
   const workingTreeListing = headIsWorkingTree ? await listHead(git, headWorkspaceRoot, warn) : null
   const tempParent = await mkdtemp(resolve(tmpdir(), "aburi-worktree-"))
   // Each side's checkout under a level of its own, so the leaf is free to be any name the workspace has.
-  const checkoutOf = (side: DiffSide, ref: string): Checkout => ({
+  const checkoutOf = (side: DiffSide): Checkout => ({
     dir: resolve(tempParent, side, checkoutLeaf(headWorkspaceRoot)),
-    ref,
+    ref: revisions[side],
   })
   const checkouts: Record<DiffSide, Checkout | null> = {
-    base: checkoutOf("base", spec.base),
-    head: headIsWorkingTree ? null : checkoutOf("head", spec.head),
+    base: checkoutOf("base"),
+    head: headIsWorkingTree ? null : checkoutOf("head"),
   }
   const basePinned: PinnedConfig =
     baseConfig.inRevision === null
       ? baseConfig.pinned
-      : { kind: "file", path: resolve(checkoutOf("base", spec.base).dir, baseConfig.inRevision) }
+      : { kind: "file", path: resolve(checkoutOf("base").dir, baseConfig.inRevision) }
   const pinnedFor = (side: DiffSide): PinnedConfig => (side === "base" ? basePinned : pinnedConfig)
   // A base the working tree's config and plugins scan reads nothing besides the code that can move
   // unseen: its commit's files, that config, the submodules the head's index leaves out, and the
@@ -232,7 +252,7 @@ export async function scanRevisions(
       if (checkout === null || failsWithoutRevision(side, error)) return error
       return thrownByRevision(error, {
         label: labels[side],
-        ref: checkout.ref,
+        ref: spelled[side],
         commit: shownCommits[side],
         worktree: checkout.dir,
       })
@@ -247,8 +267,8 @@ export async function scanRevisions(
       git,
       cwd,
       headIsWorkingTree
-        ? { base: spec.base, scratchIndex: resolve(tempParent, "index") }
-        : { base: spec.base, head: spec.head },
+        ? { base: revisions.base, scratchIndex: resolve(tempParent, "index") }
+        : { base: revisions.base, head: revisions.head },
       warn,
     )
     // A head read from the working tree is all a kept base leaves to check out.
@@ -678,6 +698,11 @@ async function commitBesideRef(
   ) {
     return null
   }
+  return await shortCommit(git, cwd, commit)
+}
+
+/** `commit` abbreviated as `git rev-parse --short` prints it. */
+async function shortCommit(git: GitRunner, cwd: string, commit: string): Promise<string> {
   try {
     return (await git.run(["rev-parse", "--short", commit], { cwd })).stdout.trim()
   } catch {

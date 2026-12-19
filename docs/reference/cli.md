@@ -307,6 +307,7 @@ While a plugin cannot be read at all, as part way through a rebuild, scans do no
 
 ```
 aburi diff <base>..<head>       [flags]
+aburi diff <base>...<head>      [flags]
 aburi diff --base <a.json> --head <b.json>  [flags]
 ```
 
@@ -322,6 +323,15 @@ head is checked out into a temporary worktree of its own, so
 `aburi diff v1.2.0..v1.3.0` compares the two tags as tagged, unless you have
 `v1.3.0` checked out: then the head is your working tree, uncommitted changes
 included. A ref that names no commit, such as `HEAD^{tree}`, exits `2`.
+
+Three dots compare the head with the **merge base** of the two refs, the commit
+the head branched from, as a GitHub compare URL and `git diff main...HEAD` do.
+On a branch whose `main` has moved on, `aburi diff main..HEAD` reports everything
+merged into `main` since you branched as undone by your branch;
+`aburi diff main...HEAD` reports only what your branch did. The head is read as
+with two dots, and the report names the merge base by its commit. Refs with no
+common history, or with more than one merge base (criss-cross merges), exit `2`,
+naming each merge base so you can pick one and compare with two dots.
 
 By default both scans read your working tree's config — the one discovery finds
 from your working directory, or the one `--config` names there — even when the
@@ -378,6 +388,7 @@ by its name and signature (see [Configuration](../guide/configuration.md#tune-re
 | Flag | Effect |
 |---|---|
 | `<base>..<head>` | Ref-spec dispatch. A ref git cannot resolve exits `2`, and the message says whether that is because the directory is not a repository, the repository has no commits, or the name is unknown. |
+| `<base>...<head>` | The same, comparing the head with the merge base of the two refs. See above. |
 | `--base <path>` `--head <path>` | File-mode dispatch. Mutually exclusive with the ref-spec. |
 | `--base-config <path>` | Ref spec only: the config the base scan reads, a file or `base` for the base revision's own copy (`./base` for a file named `base`). See above. |
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
@@ -401,6 +412,7 @@ here instead.
 
 ```bash
 aburi diff main..HEAD
+aburi diff main...HEAD
 aburi diff main..HEAD --fail-on 'removed,dropped-toggled:to-dropped:>10'
 aburi diff --base ir-main.json --head ir-branch.json --format md
 aburi diff main..HEAD --graph

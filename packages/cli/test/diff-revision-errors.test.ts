@@ -153,6 +153,27 @@ describe("aburi diff — a scan of a checked-out revision that fails", () => {
     },
   )
 
+  it("says a merge base that fails by the two refs and its commit, its paths by that commit", async () => {
+    const root = await repository({ ...PNPM_WORKSPACE, "packages/a/package.json": "{" }, {})
+    const mergeBase = await shortCommit(root, "main")
+    await git(["checkout", "-q", "-b", "feature"], root)
+    await writeFileAt(root, "packages/a/package.json", '{ "name": "a" }')
+    await commitAll(root, "fix")
+    await git(["checkout", "-q", "main"], root)
+    await writeFileAt(root, "later.stub", "later.stub")
+    await commitAll(root, "later")
+    await git(["checkout", "-q", "feature"], root)
+
+    const run = await runCliIn(root, ["diff", "main...HEAD", "--no-parallel-scans"])
+
+    expect(run.code).toBe(EXIT.INPUT_ERROR)
+    expect(run.stderr).toMatch(
+      lineStarting(
+        `merge base of "main" and "HEAD" (${mergeBase}): ${JSON_FAULT} ${mergeBase}:packages/a/package.json: `,
+      ),
+    )
+  })
+
   it.each<[string, (root: string, commit: string) => Promise<string>, boolean]>([
     ["its full id", async (_, commit) => commit, false],
     [
