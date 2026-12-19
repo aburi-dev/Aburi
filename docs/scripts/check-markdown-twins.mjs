@@ -26,7 +26,8 @@ async function problemWith(twin) {
   if (!body.split("\n").some((line) => line.trim() !== "" && !line.startsWith("#"))) {
     return "has no content beyond its title"
   }
-  if (/<script\s+setup|\sv-(?:for|if)=/.test(body)) return "still holds a Vue template"
+  // A page's own `<script setup>` opens a line; one a sentence names is text.
+  if (/^<script\s+setup|\sv-(?:for|if)=/m.test(body)) return "still holds a Vue template"
   return undefined
 }
 

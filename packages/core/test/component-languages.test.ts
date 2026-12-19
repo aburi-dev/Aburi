@@ -95,6 +95,16 @@ describe("the language census", () => {
     },
   )
 
+  it.each([
+    [".vue", ["ts", "vue"]],
+    [".svelte", ["svelte", "ts"]],
+  ])("counts %s components beside the modules they import as %j", async (extension, languages) => {
+    await tree.writeLanguageFiles("src/components", extension, 12)
+    await tree.writeLanguageFiles("src/composables", ".ts", 12)
+
+    expect(await censusOfRoot()).toEqual([languages, false])
+  })
+
   it("reads every extension of a language as that language", async () => {
     await tree.writeLanguageFiles("src", ".mjs", 6)
     await tree.writeLanguageFiles("lib", ".cjs", 6)

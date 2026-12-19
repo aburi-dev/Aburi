@@ -167,6 +167,8 @@ describe("the server's lifecycle", () => {
       "src/f.mjs": "javascript",
       "src/g.cjs": "javascript",
       "src/h.jsx": "javascriptreact",
+      "src/i.vue": "vue",
+      "src/j.svelte": "svelte",
       "src/I.TSX": "typescriptreact",
       "src/a.d": "typescript",
       "src/.tsx": "typescriptreact",
@@ -210,19 +212,19 @@ describe("the server's lifecycle", () => {
   it("names each language and extension it has to guess an LSP language id for, once", async () => {
     const result = await enrich({
       symbols: [
-        makeClassSymbol("src/a.vue", "A", 1),
-        makeClassSymbol("src/b.vue", "B", 1),
+        makeClassSymbol("src/a.astro", "A", 1),
+        makeClassSymbol("src/b.astro", "B", 1),
         makeClassSymbol("src/c.ts", "C", 1),
         makeSymbol("rb:src/d.rb#f", { language: makeLanguageId("rb") }),
       ],
-      fileContents: { "src/a.vue": "", "src/b.vue": "", "src/c.ts": "", "src/d.rb": "" },
+      fileContents: { "src/a.astro": "", "src/b.astro": "", "src/c.ts": "", "src/d.rb": "" },
       serverFactory: mockServerFactory(),
       lspConfig: makeLspConfig({ servers: { ts: makeServerConfig(), rb: makeServerConfig() } }),
     })
 
     expect(result.warnings).toEqual([
       expect.stringContaining(".rb files of language rb as rb,"),
-      expect.stringContaining(".vue files of language ts as typescript,"),
+      expect.stringContaining(".astro files of language ts as typescript,"),
     ])
   })
 

@@ -11,6 +11,8 @@ const EXTENSION_TO_LANGUAGE: ReadonlyMap<string, string> = new Map([
   [".mjs", "js"],
   [".cjs", "js"],
   [".jsx", "jsx"],
+  [".vue", "vue"],
+  [".svelte", "svelte"],
   [".py", "py"],
   [".go", "go"],
   [".rs", "rs"],
