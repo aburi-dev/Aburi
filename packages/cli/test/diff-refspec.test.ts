@@ -26,29 +26,14 @@ async function refusalOf(refSpec: string): Promise<CliError> {
 
 describe("aburi diff <base>..<head> — a spec it refuses", () => {
   it.each([
-    [
-      "main...HEAD",
-      'uses the three-dot form. aburi diff compares the two revisions directly, so write it as "main..HEAD"',
-    ],
-    ["v1.2.0...v1.3.0", 'write it as "v1.2.0..v1.3.0"'],
     ["main", "is not a valid ref spec"],
     ["a..b..c", "is not a valid ref spec"],
+    ["a...b..c", "is not a valid ref spec"],
     ["main....HEAD", "is not a valid ref spec"],
-    ["main...", "must contain non-empty base and head refs"],
+    ["main..", 'must contain non-empty base and head refs on either side of "..".'],
+    ["...HEAD", 'must contain non-empty base and head refs on either side of "...".'],
   ])("refuses %s at exit 2", async (refSpec, says) => {
     expect((await refusalOf(refSpec)).message).toContain(says)
-  })
-
-  it("names the merge base with placeholders rather than pasting the refs into a command", async () => {
-    const { message } = await refusalOf("feature/$(id)...HEAD")
-    expect(message).toContain("git merge-base <base> <head>")
-    expect(message).not.toContain("$(git merge-base")
-  })
-
-  it("does not read a three-dot run followed by a second separator as the three-dot form", async () => {
-    const { message } = await refusalOf("a...b..c")
-    expect(message).toContain("is not a valid ref spec")
-    expect(message).not.toContain("three-dot")
   })
 })
 

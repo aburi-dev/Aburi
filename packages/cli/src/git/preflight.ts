@@ -1,7 +1,7 @@
 import { dirname, join, resolve } from "node:path"
 import { CliError, errorCode, errorMessage } from "../errors"
 import { pathExists } from "../fs-probe"
-import type { GitRunner } from "./runner"
+import { GitCommandError, type GitRunner } from "./runner"
 
 export const GIT_NOT_FOUND =
   "git executable not found in PATH. aburi diff <base>..<head> requires a working git installation. Install git or use --base/--head with pre-generated IR files."
@@ -115,6 +115,49 @@ export async function gitRepositoryAbove(cwd: string): Promise<boolean> {
     if (parent === directory) return false
     directory = parent
   }
+}
+
+/**
+ * The commit `<base>...<head>` compares the head with: the one best common ancestor of the two
+ * commits. None, or more than one, is refused rather than guessed at.
+ */
+export async function assertSingleMergeBase(
+  git: GitRunner,
+  cwd: string,
+  refs: { readonly base: string; readonly head: string },
+  commits: { readonly base: string; readonly head: string },
+): Promise<string> {
+  const spec = `"${refs.base}...${refs.head}"`
+  const unrelated = (cause?: unknown): CliError =>
+    new CliError(
+      `diff argument ${spec} compares the head with the merge base of the two refs, and '${refs.base}' and '${refs.head}' share no history. Compare them directly as "${refs.base}..${refs.head}".`,
+      "input-error",
+      cause === undefined ? undefined : { cause },
+    )
+  let stdout: string
+  try {
+    stdout = (await git.run(["merge-base", "--all", commits.base, commits.head], { cwd })).stdout
+  } catch (error) {
+    // git says nothing and exits 1 for two commits with no common ancestor.
+    if (error instanceof GitCommandError && error.exitCode === 1 && error.stderr.trim() === "") {
+      throw unrelated(error)
+    }
+    throw new CliError(
+      `git could not find the merge base of '${refs.base}' and '${refs.head}': ${errorMessage(error).trim()}`,
+      "runtime-error",
+      { cause: error },
+    )
+  }
+  const bases = stdout.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]))
+  const [only, ...others] = bases
+  if (only === undefined) throw unrelated()
+  if (others.length > 0) {
+    throw new CliError(
+      `diff argument ${spec} compares the head with the merge base of the two refs, and '${refs.base}' and '${refs.head}' have ${bases.length}, as criss-cross merges leave: ${bases.join(", ")}. Name the one to compare with as "<merge base>..${refs.head}".`,
+      "input-error",
+    )
+  }
+  return only
 }
 
 export async function assertNotShallow(git: GitRunner, cwd: string): Promise<void> {

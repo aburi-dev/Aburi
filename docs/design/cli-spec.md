@@ -824,6 +824,7 @@ Compares two IRs.
 
 ```
 aburi diff <base>..<head>                                  # specify git refs
+aburi diff <base>...<head>                                 # the head against the merge base of the two
 aburi diff --base <ir.json> --head <ir.json>               # specify existing IRs directly
 ```
 
@@ -855,6 +856,7 @@ Ref forms:
 - `main..HEAD` — base=main, head=HEAD
 - `v1.2.0..v1.3.0` — tag comparison
 - `abc123..def456` — direct commit specification
+- `main...HEAD` — base=the merge base of main and HEAD, head=HEAD
 
 Both refs name commits (§6.4.1). The head side is the **working tree**, uncommitted changes and
 files git does not track yet included, when `<head>` names the commit checked out: the commit
@@ -867,13 +869,24 @@ step 3, §6.4.1.5). So `aburi diff v1.2.0..v1.3.0` compares the two tags as tagg
 `v1.3.0`'s commit is the one checked out, and then the head is the working tree, with whatever it
 holds that is not committed.
 
-Exactly one `..` separates the two refs. The three-dot form `main...HEAD` — what a GitHub
-compare URL and `git diff a...b` spell — is **rejected as a syntax violation** (exit 2, §6.5)
-with a message naming the two-dot rewrite and pointing at `git merge-base <base> <head>`
-(placeholders, not the caller's own refs pasted into a runnable command: a ref name may legally
-contain `$`, backticks and `;`). It is refused rather than accepted-as-two-dot because the two forms answer
-different questions, and silently answering the other one is worse than saying so. A
-merge-base form of its own is under consideration (see the [roadmap](../roadmap.md)).
+Exactly one `..` or `...` separates the two refs; a run of four or more dots, or a second
+separator after the first, is a syntax violation (exit 2, §6.5).
+
+The two forms answer different questions. `<base>..<head>` compares the two revisions as they
+stand: on a branch whose `main` has moved on since it branched, `main..HEAD` reports every change
+merged into `main` since then as undone by the branch. `<base>...<head>` — what a GitHub compare
+URL and `git diff a...b` spell — compares the head with the **merge base** of the two, the last
+commit both descend from (`git merge-base --all <base> <head>`, resolved once, after the
+pre-validation of §6.4.1), so the report is what the head did since it branched. Everything else
+is as `<base>..<head>` with the merge base for the base: the head is read as `..` reads it (the
+working tree when it names the commit checked out), the merge base is checked out as the base
+always is, and `--base-config base` reads the merge base's copy of the config. No ref names the
+merge base, so it is named by its commit: `diff.json`'s `base.ref` is its full id, which the title
+of `diff.md` shows, and the base's warnings and failures are labelled `merge base of "<base>" and
+"<head>"` with its abbreviated id beside them and its paths written `<abbreviated id>:<path>`. Two
+refs with no common ancestor, or with more than one best one (criss-cross merges leave two), are
+refused at exit 2 rather than guessed at: the first message names the two-dot form, the second
+names each merge base in full, for the caller to compare with the one they mean.
 
 If git is unavailable, pass existing IR files via the `--base / --head` pair.
 
@@ -881,7 +894,7 @@ If git is unavailable, pass existing IR files via the `--base / --head` pair.
 
 With refs (every git command these steps run gets the caller's environment as §6.4.3 describes):
 1. **Pre-validation** (§6.4.1)
-2. Create a temporary git worktree and check out the base ref, and a second one for the head ref when the head is not the working tree (§6.3)
+2. Create a temporary git worktree and check out the base ref (the merge base under `<base>...<head>`, §6.3), and a second one for the head ref when the head is not the working tree (§6.3)
    - **Directory name**: each worktree's own directory is named after the head workspace's directory (`<temp>/base/<head-workspace-dirname>`, `<temp>/head/<head-workspace-dirname>`), under a level of its own named for its side so the leaf is free to be any name the workspace has — `base-out` and `head-out` included, which as siblings would be the run's own temporary scan outputs
    - Rationale: component autodetection falls back to the directory name for a Component rooted at the workspace root ([`component-detect.md`](./component-detect.md) §4.1 — a Component under `packages/*` takes its name from its own directory and never reaches this one). A fixed name would give the base side a different Component id from the head's, so a workspace whose Component is the root itself and which declares **neither** a package name **nor** explicit `components[]` would report one Component added and one removed on every diff
    - Two leaves the rule cannot use: an empty one (only at the filesystem root) and `@` (which `git worktree add` cannot spell under `.git/worktrees/`, failing with `fatal: not a git repository`). Both fall back to `base`. That is safe because a substitution can only reinstate the defect by supplying a Component id differing from the head's, and both leaves kebab-case to nothing: where detection decides ids the scan refuses the workspace with `invalid-component-id` and names the directory that did it, and where `components[]` declares them no directory name is read on either side
@@ -927,6 +940,9 @@ Before either worktree is created, the following checks run in order, save that 
 | `git` can be spawned at all | `git executable not found in PATH. aburi diff <base>..<head> requires a working git installation. Install git or use --base/--head with pre-generated IR files.` | 1 |
 | Repository is not shallow (`git rev-parse --is-shallow-repository` is `false`) | `Repository is shallow. aburi diff requires base ref history. Run: git fetch --unshallow` | 1 |
 | Sparse-checkout is disabled (`git config --bool --default false core.sparseCheckout` is `false`; `--bool` reads `1`, `yes` and `on` as `true` too) | `Sparse-checkout detected. aburi diff requires full file tree. Disable with: git sparse-checkout disable` | 1 |
+| `<base>...<head>` only: `git merge-base --all <base commit> <head commit>` prints exactly one commit (§6.3). After the shallow check, since a shallow history can hide the common ancestor | `diff argument "<base>...<head>" compares the head with the merge base of the two refs, and '<base>' and '<head>' share no history. Compare them directly as "<base>..<head>".` — when git prints none (and exits 1 saying nothing) | 2 |
+| | `… and '<base>' and '<head>' have <n>, as criss-cross merges leave: <id>, <id>. Name the one to compare with as "<merge base>..<head>".` — when git prints more than one | 2 |
+| | `git could not find the merge base of '<base>' and '<head>': <git's message>` — any other failure | 1 |
 | The head holds no submodules: no gitlink (mode `160000`) in `git ls-files -z --stage`, run where the head side is read — at the head workspace root before either worktree is created, or, for a head checked out apart, in its worktree once that is created. This is the list `git submodule status` prints. `-z` is what keeps each path whole: without it git renders a path outside printable ASCII the way `core.quotePath` asks — double-quoted and octal-escaped — and under it each record is NUL-terminated and git's path quoting is bypassed entirely. `git worktree add` does not populate submodules, so the base side would see each one empty while the head holds its checkout. Neither **file** scan reads one: the head's walk stops at the submodule's `.git` ([`drop-list.md`](./drop-list.md) §3), and the paths are passed to both scans as `ignore` patterns matching each path literally as well. The warning names them. The resolution of declared package patterns still walks them, as pnpm does and without `ignore`, so a submodule that is itself a workspace package can still appear in the Component delta | `Submodules detected: <list>. Submodule-aware diff is not yet supported, so their files are left out of both file scans. Component detection still walks them, so a workspace package inside one can still be reported as a Component added or removed.` (warning; continue) | — |
 
 The two diagnosing questions are asked only once a ref has failed, so a run whose refs resolve pays for no extra git calls. Only an answer becomes a diagnosis: a question git refuses ends the run with git's own words rather than with a guess, because whatever refused the ref is still refusing, and a guess would replace the one precise sentence there is with a wrong one at the wrong exit code.
@@ -978,7 +994,7 @@ So each side lists its tracked links with `git ls-files -z --stage` — in its w
 |---|---|
 | 0 | Diff computed successfully (regardless of whether differences exist) |
 | 1 | Computation error (git error, an output the disk refused) |
-| 2 | Argument error (`<base>..<head>` syntax violation; an `--base`/`--head` IR file that cannot be read, is not JSON, or fails the IR's `$schema` or integrity check; one of `--base/--head` missing, or either beside a ref spec; a ref that resolves to nothing — §6.4.1; an `--output-dir` a file stands on; an option that takes one value given twice, or a path given empty — §3) |
+| 2 | Argument error (`<base>..<head>` syntax violation; a `<base>...<head>` whose refs have no merge base, or more than one — §6.4.1; an `--base`/`--head` IR file that cannot be read, is not JSON, or fails the IR's `$schema` or integrity check; one of `--base/--head` missing, or either beside a ref spec; a ref that resolves to nothing — §6.4.1; an `--output-dir` a file stands on; an option that takes one value given twice, or a path given empty — §3) |
 | 3 | Changes matching `--fail-on` were detected (CI gate), or one of the two scans this command ran did not exit clean (§5.6) |
 
 The second cause is about greenness, not about counts. A file withdrawn during extraction is recorded in
@@ -1044,7 +1060,8 @@ An IR that dropped files but predates `stats.skippedFiles` reports the count wit
 
 Ref mode runs two scans, so both scans' incidents (§5.6) appear, labelled by side, apart from the
 `pluginOptions` line, which is said once and unlabelled unless `--base-config` gave the two scans
-different configs. The base is labelled by its ref. The head
+different configs. The base is labelled by its ref, and a merge base by the two refs it is the
+merge base of (§6.3). The head
 is labelled `head (working tree)` when it is the working tree (§6.3), and never then by the ref
 spec's head token, which may name the commit the working tree has moved on from; a head checked out
 apart is labelled by its ref, `head ref "<head>"`.
@@ -2406,6 +2423,7 @@ a command's option, not a global one (§3).
 | CL120 | `aburi watch --config build/aburi.json`, that config and a source file given a modification time below a millisecond before the watch, then a source file written and given the same times; then the access time of those three set before their modification time, the written file's mode changed, and another source file written | The first written file starts a scan naming it alone; the access times and the mode start none, on Windows too, where the watch sees a file first in other stats than its later events; the other source file starts a scan naming it alone |
 | CL121 | `aburi watch` over a source file, then that file rewritten at the same length to declare another function | A scan naming that file alone, whose IR holds the new function and not the old |
 | CL122 | `aburi watch` with `ignore: ["legacy"]` over `legacy/a.ts`, then `ignore` dropped from the config, and `legacy/a.ts` rewritten while the scan that edit starts runs | After the scan the edit starts, one more naming `legacy/a.ts` alone, whose IR holds what the rewrite declares |
+| CL123 | `aburi diff main...HEAD` on a branch whose `main` gained a file after the branch point, with an uncommitted edit; the same with `--base-config base` where only the branch point's `aburi.json` ignores a file; `aburi diff main...feature` with `main` checked out; over two refs with no common ancestor, and over a criss-cross history with two merge bases; `main...`, `main....HEAD` and `a...b..c` | Only the branch's own commits and the edit, `diff.json`'s `base.ref` the merge base's full id, the file `main` gained reported nowhere; `base.config` `<short id>:aburi.json`; `feature`'s commits since it branched, read as committed; exit 2 naming the two-dot form, and exit 2 naming both merge bases, before any worktree is made; exit 2 for each |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
 
 ## 18. Design Decisions
