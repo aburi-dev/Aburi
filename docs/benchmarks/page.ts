@@ -1,5 +1,5 @@
 import { REPOSITORY } from "../.vitepress/head.ts"
-import { barFigure, escapeHtml, type Key, spanFigure, sparkline, stackFigure } from "./figures.ts"
+import { barFigure, escapeHtml, sparkline, stackFigure } from "./figures.ts"
 import type { CallCounts, RepositoryRun, Sweep } from "./sweeps.ts"
 
 const RESULTS = `${REPOSITORY}/blob/main/benchmarks/public-repos/results`
@@ -10,22 +10,39 @@ const seconds = (ms: number): string => (ms / 1000).toFixed(2)
 const mebibytes = (mib: number): string => count.format(mib)
 const kibibytes = (bytes: number): string => (bytes / 1024).toFixed(1)
 const percentage = (share: number): string => `${(100 * share).toFixed(1)}%`
+const standardSeconds = (ms: number): string =>
+  new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(ms / 1000)
+const short = (commit: string): string => commit.slice(0, 8)
+const DESIGN = "[the design](/design/performance)"
 
-function change(from: number, to: number): string {
-  const percent = Math.round((100 * (to - from)) / from)
-  return percent === 0 ? "±0%" : `${percent > 0 ? "+" : "−"}${Math.abs(percent)}%`
+/** The fixed lines the page holds each measure to, whatever machine ran the sweep. */
+export interface Standards {
+  /** The bytes of `diff.md` the GitHub Action posts in a pull request comment. */
+  readonly commentLimitBytes: number
+  /** The design's scan: `files` files within `wallMs` on `processors` processors, under `peakRssMiB`. */
+  readonly scan: {
+    readonly files: number
+    readonly wallMs: number
+    readonly processors: number
+    readonly peakRssMiB: number
+  }
 }
 
-const short = (commit: string): string => commit.slice(0, 8)
-
-// The peak RSS the design holds a scan and a diff to, for a sweep that recorded no budget of its own.
-const DESIGN_RSS_BUDGET_MIB = 2048
-
-function rssBudget(sweep: Sweep): { readonly mib: number; readonly source: string } {
+function rssBudget(
+  sweep: Sweep,
+  standards: Standards,
+): { readonly mib: number; readonly source: string } {
   return sweep.rssBudgetMiB === null
-    ? { mib: DESIGN_RSS_BUDGET_MIB, source: "[the design](/design/performance) holds" }
+    ? { mib: standards.scan.peakRssMiB, source: `${DESIGN} holds` }
     : { mib: sweep.rssBudgetMiB, source: "the sweep held" }
 }
+
+function scans(
+  measured: readonly RepositoryRun[],
+): { readonly run: RepositoryRun; readonly scanMs: number }[] {
+  return measured.flatMap((run) => (run.scanMs === null ? [] : [{ run, scanMs: run.scanMs }]))
+}
+
 const code = (text: string): string => `\`${text}\``
 
 /** The share of the calls that could reach workspace code that do, when the sweep counted them. */
@@ -82,23 +99,27 @@ const BUCKETS: readonly {
  * The benchmarks page, written from every recorded sweep: the latest in detail, every sweep as a
  * trend, and what the latest says is still short.
  */
-export function benchmarksPage(sweeps: readonly Sweep[], commentLimitBytes: number): string {
+export function benchmarksPage(sweeps: readonly Sweep[], standards: Standards): string {
   const latest = sweeps.at(-1)
   if (latest === undefined) throw new Error("No public-repository sweep is recorded.")
+  const figures = [standards.commentLimitBytes, ...Object.values(standards.scan)]
+  if (!figures.every((value) => Number.isFinite(value) && value > 0)) {
+    throw new Error("Every benchmark standard must be a positive number.")
+  }
   const measured = latest.repositories.filter((run) => run.failure === null)
   return [
     "# Benchmarks",
     introduction(latest, measured),
     "## Latest sweep",
     sweepLine(latest),
-    scanTime(latest, measured),
-    peakMemory(latest, measured),
-    reportSize(measured, commentLimitBytes),
+    scanTime(measured, standards),
+    peakMemory(latest, measured, standards),
+    reportSize(measured, standards.commentLimitBytes),
     callBuckets(measured),
     "## Across sweeps",
     acrossSweeps(sweeps),
     "## Where it falls short",
-    shortfalls(latest, measured, commentLimitBytes),
+    shortfalls(latest, measured, standards),
   ].join("\n\n")
 }
 
@@ -130,88 +151,52 @@ function sweepLine(sweep: Sweep): string {
   return `${sweep.date} · ${build} · ${sweep.runner}${node} · ${links.join(" · ")}`
 }
 
-function scanTime(sweep: Sweep, measured: readonly RepositoryRun[]): string {
-  const rows = measured.flatMap((run) =>
-    run.scanMs === null
-      ? []
-      : [{ run, scanMs: run.scanMs, before: run.sameRunner?.scanMs ?? null }],
-  )
-  const paired = rows.flatMap(({ run, scanMs, before }) =>
-    before === null ? [] : [{ run, scanMs, before }],
-  )
-  const previous = sweep.sameRunnerCommit
-  const axis = { format: (value: number) => `${value}`, unit: "s" }
-  const sections = ["### Scan time"]
-  if (previous !== null && paired.length > 0) {
-    sections.push(
-      `The median of the measured scans. Each sweep rebuilds ${code(short(previous))}, the commit the sweep before it measured, and scans every repository with both builds in turn on the same runner, so this comparison moves with the code alone.`,
-    )
-    const keys: [Key, Key] = [
-      { label: `${short(previous)}, same runner`, slot: 7 },
-      { label: `${sweep.commit === null ? "this sweep" : short(sweep.commit)}`, slot: 1 },
-    ]
-    sections.push(
-      excluded(
-        spanFigure({
-          label: `Median scan time per repository, ${short(previous)} against this sweep's build on the same runner`,
-          keys,
-          axis,
-          rows: paired.map(({ run, scanMs, before }) => ({
-            label: run.id,
-            from: before / 1000,
-            to: scanMs / 1000,
-            value: `${seconds(before)} → ${seconds(scanMs)} s`,
-            title: `${run.id}: ${seconds(before)} s → ${seconds(scanMs)} s (${change(before, scanMs)})`,
-          })),
-        }),
-      ),
-    )
-  } else {
-    sections.push(
-      "The median of the measured scans. This sweep did not measure the previous sweep's commit beside its own build.",
-    )
-    sections.push(
-      excluded(
-        barFigure({
-          label: "Median scan time per repository",
-          keys: [{ label: "scan", slot: 1 }],
-          axis,
-          rows: rows.map(({ run, scanMs }) => ({
-            label: run.id,
-            value: `${seconds(scanMs)} s`,
-            bars: [{ value: scanMs / 1000, title: `${run.id}: ${seconds(scanMs)} s` }],
-          })),
-        }),
-      ),
-    )
-  }
-  const header =
-    previous === null
-      ? ["Repository", "Files", "Scan"]
-      : ["Repository", "Files", "Scan", `${code(short(previous))}, same runner`, "Change"]
-  sections.push(
+function scanTime(measured: readonly RepositoryRun[], standards: Standards): string {
+  const timed = scans(measured)
+  if (timed.length === 0) return ""
+  const { files, wallMs, processors } = standards.scan
+  const over = (scanMs: number) => (scanMs > wallMs ? " ⚠" : "")
+  return [
+    "### Scan time",
+    `The median of the measured scans. [The design](/design/performance) holds a scan of ${count.format(files)} files to ${standardSeconds(wallMs)} s on ${processors} processors: the dashed line, and a scan over it is marked ⚠. The line stays put from one sweep to the next, while the machine GitHub hands a sweep does not, so no sweep is compared with another here.`,
+    excluded(
+      barFigure({
+        label: `Median scan time per repository against the design's ${standardSeconds(wallMs)} s for ${count.format(files)} files`,
+        keys: [{ label: "scan", slot: 1 }],
+        axis: { format: (value) => `${value}`, unit: "s" },
+        reference: { value: wallMs / 1000, label: `${standardSeconds(wallMs)} s standard` },
+        rows: timed.map(({ run, scanMs }) => ({
+          label: run.id,
+          value: `${seconds(scanMs)} s${over(scanMs)}`,
+          bars: [
+            {
+              value: scanMs / 1000,
+              title: `${run.id}: ${run.files === null ? "" : `${count.format(run.files)} files in `}${seconds(scanMs)} s`,
+            },
+          ],
+        })),
+      }),
+    ),
     details(
       table(
-        header,
-        rows.map(({ run, scanMs, before }) => [
+        ["Repository", "Files", "Scan"],
+        timed.map(({ run, scanMs }) => [
           code(run.id),
           run.files === null ? "—" : count.format(run.files),
-          `${seconds(scanMs)} s`,
-          ...(previous === null
-            ? []
-            : before === null
-              ? ["—", "—"]
-              : [`${seconds(before)} s`, change(before, scanMs)]),
+          `${seconds(scanMs)} s${over(scanMs)}`,
         ]),
-        [false, true, true, true, true],
+        [false, true, true],
       ),
     ),
-  )
-  return sections.join("\n\n")
+  ].join("\n\n")
 }
 
-function peakMemory(sweep: Sweep, measured: readonly RepositoryRun[]): string {
-  const budget = rssBudget(sweep)
+function peakMemory(
+  sweep: Sweep,
+  measured: readonly RepositoryRun[],
+  standards: Standards,
+): string {
+  const budget = rssBudget(sweep, standards)
   const over = (mib: number | null) => mib !== null && mib > budget.mib
   const cell = (mib: number | null) =>
     mib === null ? "—" : `${mebibytes(mib)} MiB${over(mib) ? " ⚠" : ""}`
@@ -340,8 +325,6 @@ const TRENDS: readonly {
     of: (run) => run.calls?.resolved ?? null,
     format: (v) => count.format(v),
   },
-  { label: "Scan", unit: "s", of: (run) => run.scanMs, format: seconds },
-  { label: "Diff peak RSS", unit: "MiB", of: (run) => run.diffRssMiB, format: mebibytes },
   { label: "diff.md", unit: "KiB", of: (run) => run.reportBytes, format: kibibytes },
 ]
 
@@ -380,16 +363,6 @@ function acrossSweeps(sweeps: readonly Sweep[]): string {
     })
     return `<div class="bench-trend-row"><span class="bench-label bench-trend-label">${escapeHtml(id)}</span>${cells.join("")}</div>`
   })
-  const runners = table(
-    ["Sweep", "aburi", "Runner", "Node"],
-    sweeps.map((sweep) => [
-      `[${sweep.date}](${RESULTS}/${sweep.date}.md)`,
-      sweep.version ?? "—",
-      sweep.runner,
-      sweep.node ?? "—",
-    ]),
-    [false, false, false, false],
-  )
   const numbers = TRENDS.map((trend) =>
     [
       `**${trend.label}**${trend.unit === "" ? "" : ` (${trend.unit})`}`,
@@ -404,16 +377,19 @@ function acrossSweeps(sweeps: readonly Sweep[]): string {
     ].join("\n\n"),
   )
   return [
-    `Each sweep runs on whatever machine GitHub hands it, so a time or a peak that moved from one sweep to the next may have moved with the runner as much as with the code; the counts do not depend on it. The line in each cell runs from the first sweep to the latest.`,
+    "What a scan resolves and what a diff reports depend on the code alone, so they are traced from one sweep to the next: the line in each cell runs from the first sweep to the latest. Times and peaks move with whichever machine GitHub hands a sweep, so they are held to the fixed standards above instead.",
     excluded(
-      `<div class="bench-trends" v-pre><div class="bench-trend-grid">${head}${rows.join("")}</div></div>`,
+      `<div class="bench-trends" v-pre><div class="bench-trend-grid" style="--bench-trends:${TRENDS.length}">${head}${rows.join("")}</div></div>`,
     ),
-    runners,
     details(numbers.join("\n\n")),
   ].join("\n\n")
 }
 
-function shortfalls(latest: Sweep, measured: readonly RepositoryRun[], limitBytes: number): string {
+function shortfalls(
+  latest: Sweep,
+  measured: readonly RepositoryRun[],
+  standards: Standards,
+): string {
   const points: string[] = []
   const shares = measured.flatMap((run) => {
     const share = run.calls === null ? null : reachableShare(run.calls)
@@ -436,25 +412,13 @@ function shortfalls(latest: Sweep, measured: readonly RepositoryRun[], limitByte
       `**Call resolution.** ${underHalf} of ${shares.length} repositories resolve fewer than half of their reachable calls, ${code(lowest.run.id)} the fewest at ${percentage(lowest.share)}. Of the reachable calls left unresolved, \`${commonest}\` is the largest bucket on ${often === shares.length ? "every one of them" : `${often} of them`}. Resolution reads syntax unless a language server is configured: see [LSP enrichment](/design/lsp-enrichment).`,
     )
   }
-  const paired = measured.flatMap((run) =>
-    run.scanMs === null || run.sameRunner === null
-      ? []
-      : [{ run, before: run.sameRunner.scanMs, after: run.scanMs }],
-  )
-  if (latest.sameRunnerCommit !== null && paired.length > 0) {
-    const slower = paired.filter(({ before, after }) => after > before)
-    const worst = paired.reduce((top, entry) =>
-      entry.after / entry.before > top.after / top.before ? entry : top,
-    )
-    const against = `${code(short(latest.sameRunnerCommit))}'s on the same runner`
-    const which =
-      slower.length === paired.length
-        ? "Every scan was"
-        : `${slower.length} of ${paired.length} scans were`
+  const timed = scans(measured)
+  if (timed.length > 0) {
+    const slowest = timed.reduce((top, entry) => (entry.scanMs > top.scanMs ? entry : top))
+    const { files, wallMs } = standards.scan
+    const size = slowest.run.files === null ? "" : `, ${count.format(slowest.run.files)} files in`
     points.push(
-      slower.length === 0
-        ? `**Scan time.** No scan was slower than ${against}.`
-        : `**Scan time.** ${which} slower than ${against}, ${code(worst.run.id)} the most at ${change(worst.before, worst.after)}.`,
+      `**Scan time.** The slowest scan was ${code(slowest.run.id)}'s${size} ${seconds(slowest.scanMs)} s, ${verdictOf(slowest.scanMs, wallMs)} the ${standardSeconds(wallMs)} s ${DESIGN} gives ${count.format(files)} files.`,
     )
   }
   const peaks = measured.flatMap((run) =>
@@ -462,15 +426,13 @@ function shortfalls(latest: Sweep, measured: readonly RepositoryRun[], limitByte
   )
   if (peaks.length > 0) {
     const highest = peaks.reduce((top, entry) => (entry.mib > top.mib ? entry : top))
-    const budget = rssBudget(latest)
-    const verdict =
-      highest.mib > budget.mib ? "over" : `${Math.round((100 * highest.mib) / budget.mib)}% of`
+    const budget = rssBudget(latest, standards)
     points.push(
-      `**Memory.** The highest peak was ${code(highest.run.id)}'s diff at ${mebibytes(highest.mib)} MiB, ${verdict} the ${mebibytes(budget.mib)} MiB ${budget.source} it to.`,
+      `**Memory.** The highest peak was ${code(highest.run.id)}'s diff at ${mebibytes(highest.mib)} MiB, ${verdictOf(highest.mib, budget.mib)} the ${mebibytes(budget.mib)} MiB ${budget.source} it to.`,
     )
   }
   const reports = measured.filter((run) => run.reportBytes !== null)
-  const tooLong = reports.filter((run) => (run.reportBytes ?? 0) > limitBytes)
+  const tooLong = reports.filter((run) => (run.reportBytes ?? 0) > standards.commentLimitBytes)
   if (reports.length > 0) {
     points.push(
       tooLong.length === 0
@@ -485,6 +447,11 @@ function shortfalls(latest: Sweep, measured: readonly RepositoryRun[], limitByte
     )
   }
   return points.map((point) => `- ${point}`).join("\n")
+}
+
+/** Where a value stands against its standard: over it, or the share of it the value takes. */
+function verdictOf(value: number, standard: number): string {
+  return value > standard ? "over" : `${Math.round((100 * value) / standard)}% of`
 }
 
 /** Kept on the page and out of its Markdown copy, which carries the same numbers as tables. */

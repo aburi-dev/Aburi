@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@aburi/benchmark-perf-1k": "workspace:*",
     "@aburi/benchmark-public-repos": "workspace:*",
     "@aburi/examples": "workspace:*",
     "@aburi/github-action": "workspace:*",

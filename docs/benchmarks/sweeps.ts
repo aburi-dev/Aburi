@@ -14,8 +14,6 @@ export interface Sweep {
   readonly node: string | null
   /** The peak RSS a scan or a diff was held to, when the sweep recorded one. */
   readonly rssBudgetMiB: number | null
-  /** The commit the previous sweep measured, rebuilt and measured again on this sweep's runner. */
-  readonly sameRunnerCommit: string | null
   readonly repositories: readonly RepositoryRun[]
 }
 
@@ -28,17 +26,9 @@ export interface RepositoryRun {
   readonly files: number | null
   readonly scanMs: number | null
   readonly scanRssMiB: number | null
-  readonly diffMs: number | null
   readonly diffRssMiB: number | null
   readonly reportBytes: number | null
   readonly calls: CallCounts | null
-  readonly sameRunner: SameRunnerScan | null
-}
-
-/** The scan of `Sweep.sameRunnerCommit`, interleaved with this sweep's own on one runner. */
-export interface SameRunnerScan {
-  readonly scanMs: number
-  readonly scanRssMiB: number | null
 }
 
 /** Where the calls of the code a repository's authors wrote went; the buckets sum to `total`. */
@@ -82,7 +72,6 @@ export function sweepFrom(date: string, file: unknown, notes = false): Sweep {
   const sweep = record(file)
   const environment = record(sweep.environment)
   const options = record(sweep.options)
-  const baseline = record(sweep.baseline)
   if (!Array.isArray(sweep.results)) {
     throw new Error(`The ${date} sweep has no results.`)
   }
@@ -94,7 +83,6 @@ export function sweepFrom(date: string, file: unknown, notes = false): Sweep {
     runner: `${count(environment.cpus) ?? "?"}× ${text(environment.cpuModel) ?? "unknown CPU"}`,
     node: text(environment.node),
     rssBudgetMiB: count(options.failOverRss),
-    sameRunnerCommit: baseline.failed === undefined ? text(baseline.commit) : null,
     repositories: sweep.results.map(repositoryFrom),
   }
 }
@@ -104,8 +92,6 @@ function repositoryFrom(entry: unknown): RepositoryRun {
   const scan = record(result.scan)
   const diff = record(result.diff)
   const metrics = record(result.metrics)
-  const sameRunnerScan = record(record(result.baseline).scan)
-  const sameRunnerMs = count(sameRunnerScan.wallMsMedian)
   return {
     id: text(result.id) ?? "?",
     failure: text(result.failed),
@@ -113,14 +99,9 @@ function repositoryFrom(entry: unknown): RepositoryRun {
     files: count(metrics.parsedFiles),
     scanMs: count(scan.wallMsMedian),
     scanRssMiB: mebibytes(scan.peakRssKb),
-    diffMs: count(diff.wallMs),
     diffRssMiB: mebibytes(diff.peakRssKb),
     reportBytes: count(diff.reportBytes),
     calls: callsFrom(metrics),
-    sameRunner:
-      sameRunnerMs === null
-        ? null
-        : { scanMs: sameRunnerMs, scanRssMiB: mebibytes(sameRunnerScan.peakRssKb) },
   }
 }
 

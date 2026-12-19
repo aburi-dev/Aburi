@@ -3,10 +3,14 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { barFigure, niceTicks, sparkline } from "../benchmarks/figures"
-import { benchmarksPage } from "../benchmarks/page"
+import { benchmarksPage, type Standards } from "../benchmarks/page"
 import { readSweeps, type Sweep, sweepFrom } from "../benchmarks/sweeps"
 
 const LIMIT = 65_507
+const STANDARDS: Standards = {
+  commentLimitBytes: LIMIT,
+  scan: { files: 1200, wallMs: 30_000, processors: 4, peakRssMiB: 2048 },
+}
 
 interface RepositoryShape {
   id: string
@@ -15,7 +19,6 @@ interface RepositoryShape {
   scanRssKb?: number
   diffRssKb?: number
   reportBytes?: number
-  previousScanMs?: number
   calls?: {
     total: number
     resolved: number
@@ -27,11 +30,7 @@ interface RepositoryShape {
 }
 
 /** A sweep's results file as `benchmarks/public-repos/run.mjs` writes it, holding what the page reads. */
-function sweepFile(options: {
-  repositories: RepositoryShape[]
-  failOverRss?: number
-  baseline?: { commit: string; failed?: string }
-}): unknown {
+function sweepFile(options: { repositories: RepositoryShape[]; failOverRss?: number }): unknown {
   return {
     startedAt: "2027-01-01T03:00:00.000Z",
     options: {
@@ -43,7 +42,6 @@ function sweepFile(options: {
     generator: "0.11.0",
     commit: "0123456789abcdef0123456789abcdef01234567",
     environment: { node: "v24.22.3", cpus: 4, cpuModel: "Test CPU" },
-    ...(options.baseline === undefined ? {} : { baseline: options.baseline }),
     results: options.repositories.map((repository) =>
       repository.failed !== undefined
         ? { id: repository.id, failed: repository.failed }
@@ -75,13 +73,6 @@ function sweepFile(options: {
                 ? {}
                 : { reportBytes: repository.reportBytes }),
             },
-            ...(repository.previousScanMs === undefined
-              ? {}
-              : {
-                  baseline: {
-                    scan: { wallMsMedian: repository.previousScanMs, peakRssKb: 102_400 },
-                  },
-                }),
           },
     ),
   }
@@ -110,32 +101,21 @@ describe("sweepFrom", () => {
   it("reads the runner, the budget and each repository's numbers, memory in MiB", () => {
     const read = sweep("2027-01-01", {
       failOverRss: 2048,
-      baseline: { commit: "aaaaaaaabbbb" },
-      repositories: [{ id: "zod", scanRssKb: 1_048_576, previousScanMs: 900 }],
+      repositories: [{ id: "zod", scanRssKb: 1_048_576 }],
     })
     expect(read).toMatchObject({
       date: "2027-01-01",
       version: "0.11.0",
       runner: "4× Test CPU",
       rssBudgetMiB: 2048,
-      sameRunnerCommit: "aaaaaaaabbbb",
     })
     expect(read.repositories[0]).toMatchObject({
       id: "zod",
       failure: null,
       languages: ["lang-typescript"],
       scanRssMiB: 1024,
-      sameRunner: { scanMs: 900, scanRssMiB: 100 },
       calls: { total: 100, resolved: 40, reachable: 80, external: 20 },
     })
-  })
-
-  it("names no same-runner commit when the previous sweep's commit could not be built", () => {
-    const read = sweep("2027-01-01", {
-      baseline: { commit: "aaaaaaaabbbb", failed: "build" },
-      repositories: [{ id: "zod" }],
-    })
-    expect(read.sameRunnerCommit).toBeNull()
   })
 
   it("keeps a repository the harness could not measure, with its reason and no numbers", () => {
@@ -180,33 +160,18 @@ describe("readSweeps", () => {
 })
 
 describe("benchmarksPage", () => {
-  it("compares each scan with the previous sweep's commit on the same runner when the sweep measured it", () => {
+  it.each([
+    ["over it", 31_000, "31.00 s ⚠", "31.00 s, over"],
+    ["under it", 15_000, "15.00 s", "15.00 s, 50% of"],
+  ])("holds each scan to the design's time for its corpus, %s", (_, scanMs, cell, verdict) => {
     const page = benchmarksPage(
-      [
-        sweep("2027-01-01", {
-          baseline: { commit: "aaaaaaaabbbb" },
-          repositories: [{ id: "zod", scanMs: 3000, previousScanMs: 2000 }],
-        }),
-      ],
-      LIMIT,
+      [sweep("2027-01-01", { repositories: [{ id: "zod", files: 100, scanMs }] })],
+      STANDARDS,
     )
-    const scan = section(page, "### Scan time")
-    expect(scan).toContain('class="bench-dot')
-    expect(scan).toContain("| `zod` | 10 | 3.00 s | 2.00 s | +50% |")
-    expect(section(page, "## Where it falls short")).toContain(
-      "Every scan was slower than `aaaaaaaa`'s on the same runner, `zod` the most at +50%.",
+    expect(section(page, "### Scan time")).toContain(`| \`zod\` | 100 | ${cell} |`)
+    expect(page).toContain(
+      `The slowest scan was \`zod\`'s, 100 files in ${verdict} the 30 s [the design](/design/performance) gives 1,200 files.`,
     )
-  })
-
-  it("draws plain scan times when the sweep did not measure the previous commit", () => {
-    const page = benchmarksPage(
-      [sweep("2027-01-01", { repositories: [{ id: "zod", scanMs: 3000 }] })],
-      LIMIT,
-    )
-    const scan = section(page, "### Scan time")
-    expect(scan).not.toContain('class="bench-dot')
-    expect(scan).toContain("| `zod` | 10 | 3.00 s |")
-    expect(page).not.toContain("**Scan time.**")
   })
 
   it.each([
@@ -230,7 +195,7 @@ describe("benchmarksPage", () => {
           repositories: [{ id: "cal-com", diffRssKb: 1536 * 1024 }],
         }),
       ],
-      LIMIT,
+      STANDARDS,
     )
     expect(section(page, "### Peak memory")).toContain(row)
     expect(page).toContain(`\`cal-com\`'s diff at 1,536 MiB, ${verdict}.`)
@@ -246,7 +211,7 @@ describe("benchmarksPage", () => {
           ],
         }),
       ],
-      LIMIT,
+      STANDARDS,
     )
     expect(section(page, "### Report size")).toContain("| `zod` | 64.0 KiB ⚠ |")
     expect(section(page, "### Report size")).toContain("| `hono` | 64.0 KiB |")
@@ -273,7 +238,7 @@ describe("benchmarksPage", () => {
           ],
         }),
       ],
-      LIMIT,
+      STANDARDS,
     )
     expect(page).toContain(
       "2 of 3 repositories resolve fewer than half of their reachable calls, `trpc` the fewest at 25.0%.",
@@ -284,30 +249,31 @@ describe("benchmarksPage", () => {
   it("leaves a repository the harness could not measure out of the latest sweep's figures", () => {
     const page = benchmarksPage(
       [sweep("2027-01-01", { repositories: [{ id: "zod" }, { id: "nest", failed: "scan" }] })],
-      LIMIT,
+      STANDARDS,
     )
     expect(section(page, "## Latest sweep")).not.toContain("nest")
   })
 
-  it("follows each repository across sweeps, with a gap where a sweep has no number", () => {
+  it("follows only what the code decides across sweeps, with a gap where a sweep has no number", () => {
     const page = benchmarksPage(
       [
-        sweep("2027-01-01", { repositories: [{ id: "zod", scanMs: 1000 }] }),
+        sweep("2027-01-01", { repositories: [{ id: "zod", calls: { total: 100, resolved: 10 } }] }),
         sweep("2027-02-01", { repositories: [{ id: "zod", failed: "scan" }] }),
-        sweep("2027-03-01", { repositories: [{ id: "zod", scanMs: 3000 }] }),
+        sweep("2027-03-01", { repositories: [{ id: "zod", calls: { total: 100, resolved: 30 } }] }),
       ],
-      LIMIT,
+      STANDARDS,
     )
     const across = section(page, "## Across sweeps")
     expect(across).toContain("| Repository | 2027-01-01 | 2027-02-01 | 2027-03-01 |")
-    expect(across).toContain("| `zod` | 1.00 | — | 3.00 |")
-    expect(across).toContain("1.00 → 3.00 s")
+    expect(across).toContain("| `zod` | 10 | — | 30 |")
+    expect(across).toContain("10 → 30")
+    expect(across).not.toMatch(/\*\*(Scan|Diff peak RSS)\*\*/)
   })
 
   it("keeps every figure out of the Markdown copy and every number in it", () => {
     const page = benchmarksPage(
       [sweep("2027-01-01", { repositories: [{ id: "zod", reportBytes: 1024 }] })],
-      LIMIT,
+      STANDARDS,
     )
     const copy = markdownCopy(page)
     expect(copy).not.toMatch(/<(figure|div|svg)\b/)
@@ -316,7 +282,13 @@ describe("benchmarksPage", () => {
   })
 
   it("refuses to write the page without a sweep", () => {
-    expect(() => benchmarksPage([], LIMIT)).toThrow(/No public-repository sweep/)
+    expect(() => benchmarksPage([], STANDARDS)).toThrow(/No public-repository sweep/)
+  })
+
+  it("refuses a standard that is not a positive number", () => {
+    const sweeps = [sweep("2027-01-01", { repositories: [{ id: "zod" }] })]
+    const scan = { ...STANDARDS.scan, wallMs: Number.NaN }
+    expect(() => benchmarksPage(sweeps, { ...STANDARDS, scan })).toThrow(/positive number/)
   })
 })
 

@@ -17,12 +17,6 @@ export interface Bar {
   readonly title: string
 }
 
-export interface SpanRow extends Row {
-  readonly from: number
-  readonly to: number
-  readonly title: string
-}
-
 export interface StackRow extends Row {
   /** One part per key, in key order. */
   readonly parts: readonly number[]
@@ -36,7 +30,7 @@ export interface Reference {
 
 export interface Key {
   readonly label: string
-  /** The series slot whose colour the theme gives it: 1 to 6, 0 for context, 7 for a past value. */
+  /** The series slot whose colour the theme gives it: 1 to 6, or 0 for context. */
   readonly slot: number
 }
 
@@ -73,28 +67,6 @@ export function barFigure(options: {
     rows,
     axisRow(ticks, top, options.axis, options.reference),
   )
-}
-
-/** A dot for where each row started, joined to a dot for where it ended. */
-export function spanFigure(options: {
-  readonly label: string
-  readonly keys: readonly [Key, Key]
-  readonly rows: readonly SpanRow[]
-  readonly axis: Axis
-}): string {
-  const ticks = niceTicks(Math.max(...options.rows.flatMap((row) => [row.from, row.to])))
-  const top = ticks.at(-1) ?? 1
-  const [from, to] = options.keys
-  const rows = options.rows.map((row) => {
-    const left = Math.min(row.from, row.to)
-    const link = `<span class="bench-link" style="left:${percent(left, top)};width:${percent(Math.abs(row.to - row.from), top)}"></span>`
-    const dots = [
-      `<span class="bench-dot bench-s${from.slot}" style="left:${percent(row.from, top)}"></span>`,
-      `<span class="bench-dot bench-s${to.slot}" style="left:${percent(row.to, top)}"></span>`,
-    ].join("")
-    return chartRow(row, "bench-spans", `${grid(ticks, top)}${link}${dots}`, row.title)
-  })
-  return figure(options.label, options.keys, rows, axisRow(ticks, top, options.axis))
 }
 
 /** Each row split into parts that sum to its whole. */

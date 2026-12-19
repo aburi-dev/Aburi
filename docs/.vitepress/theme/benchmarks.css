@@ -17,9 +17,6 @@
 .bench-s0 {
   --bench-color: var(--bench-muted);
 }
-.bench-s7 {
-  --bench-color: #8f8d86;
-}
 .bench-s1 {
   --bench-color: #257de0;
 }
@@ -80,8 +77,7 @@
 
 .bench-swatch,
 .bench-bar,
-.bench-part,
-.bench-dot {
+.bench-part {
   background: var(--bench-color);
 }
 
@@ -173,25 +169,6 @@
   background: none;
 }
 
-.bench-link {
-  position: absolute;
-  top: 50%;
-  height: 2px;
-  transform: translateY(-50%);
-  background: var(--vp-c-text-3);
-}
-
-.bench-dot {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 2px var(--vp-c-bg);
-}
-
 .bench-stack {
   display: flex;
   align-items: center;
@@ -243,7 +220,7 @@
 
 .bench-trend-grid {
   display: grid;
-  grid-template-columns: max-content repeat(4, minmax(6.5rem, 1fr));
+  grid-template-columns: max-content repeat(var(--bench-trends), minmax(6.5rem, 11rem));
   gap: 10px 12px;
 }
 
