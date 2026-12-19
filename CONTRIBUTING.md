@@ -26,8 +26,8 @@ pnpm test        # Vitest across packages
 pnpm build       # tsdown across packages
 ```
 
-All five must pass before a pull request can merge — CI runs them on Ubuntu,
-macOS, and Windows.
+All five must pass before a pull request can merge — CI runs the tests on
+Ubuntu, macOS, and Windows, and the other four once, on Ubuntu.
 
 ## Workflow
 
@@ -42,8 +42,9 @@ macOS, and Windows.
    only when no stored fingerprint moves.
 4. Open a pull request against `main`.
 
-Two workflows then run on your pull request. CI runs the five commands above on Ubuntu, macOS
-and Windows and verifies the actions lockfile, and Aburi runs on itself: [`.github/workflows/aburi.yml`](.github/workflows/aburi.yml)
+Two workflows then run on your pull request. CI runs the tests on Ubuntu, macOS and Windows,
+split across three jobs on each, the other four commands once on Ubuntu, and verifies the
+actions lockfile, and Aburi runs on itself: [`.github/workflows/aburi.yml`](.github/workflows/aburi.yml)
 builds your branch, diffs it against the pull request's base with the CLI your branch
 contains, and posts the report as a comment it rewrites on every push. Its gate
 (`removed,dropped-toggled:to-dropped:>10`) turns the check red when a symbol disappears or
