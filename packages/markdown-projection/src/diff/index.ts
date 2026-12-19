@@ -10,6 +10,12 @@ import {
   type SymbolMovedChanged,
 } from "@aburi/types"
 import { counted, inlineCode, joinWithAnd } from "../format"
+
+export {
+  type ProjectDiffAnnotationsOptions,
+  projectDiffAnnotations,
+} from "./annotations"
+
 import { renderComponentChanges } from "./component-changes"
 import { renderDependencyChanges } from "./dependency-changes"
 import { calleeNotesOf } from "./diff-block"
@@ -28,7 +34,7 @@ import {
 import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type SectionNames, sectionNames } from "./headings"
-import { type CallGraph, impactIndex, typeImpactIndex } from "./impact"
+import { type CallGraph, headIdsOf, impactIndex, typeImpactIndex } from "./impact"
 import { splitListedCalls } from "./listed-calls"
 import { makeLocator, type SourceUrl } from "./locations"
 import {
@@ -326,17 +332,6 @@ function drawnSlices(
   return diff.slices.filter(
     ({ members }) => members.length === 0 || members.some((id) => !unsliced.has(id)),
   )
-}
-
-function headIdsOf(changes: readonly SymbolChange[]): Set<string> {
-  const ids = new Set<string>()
-  for (const change of changes) {
-    if (change.status === "removed") continue
-    // An unknown change the head could not read carries the base's Symbol.
-    if (change.status === "unknown" && change.absentFrom === "head") continue
-    ids.add(("symbol" in change ? change.symbol : change.after).id)
-  }
-  return ids
 }
 
 function listedChanges(

@@ -4,10 +4,12 @@ import {
   formatCallResolutionLine,
   type ProjectDiffOptions,
   projectDiff,
+  projectDiffAnnotations,
   projectDiffSummaryLine,
 } from "@aburi/markdown-projection"
 import type { IR, IRRef, SymbolChangeStatus } from "@aburi/types"
 import {
+  ANNOTATIONS_JSON_FILENAME,
   DIFF_FULL_MD_FILENAME,
   DIFF_JSON_FILENAME,
   DIFF_MD_FILENAME,
@@ -98,6 +100,8 @@ export interface DiffOptions {
   filter?: string | readonly SymbolChangeStatus[]
   /** What each location in `diff.md` links to, with `{commit}`, `{path}` and `{line}` filled in. */
   sourceUrl?: string
+  /** Also write `annotations.json`, the report's entries placed at their Symbols' lines. */
+  annotations?: boolean
   parallelScans?: boolean
   /** Parser workers for each of the two scans; undefined sizes them to the machine. */
   concurrency?: number
@@ -117,6 +121,7 @@ export interface DiffReport {
   diffFullMdPath: string | null
   /** The page that opens the graph view, when the run wrote one. */
   graphPath: string | null
+  annotationsPath: string | null
   summaryLine: string
   callResolutionLine: string | null
   triggered: TrippedClause | null
@@ -225,6 +230,15 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     },
     warn,
   )
+  const annotationsPath =
+    options.annotations === true
+      ? await writeAnnotations(diff, outputDir, {
+          head: compared.headIR,
+          emoji: config.output?.emoji ?? true,
+          compact: options.compact ?? config.output?.compact ?? false,
+          ...(compared.commits === null ? {} : { commits: compared.commits }),
+        })
+      : null
   const graphPath =
     options.graph === true
       ? await writeGraphView("diff", outputDir, { ir: compared.headIR, diff }, warn)
@@ -251,6 +265,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   return {
     ...written,
     graphPath,
+    annotationsPath,
     summaryLine: projectDiffSummaryLine(diff),
     callResolutionLine:
       callResolution === undefined ? null : formatCallResolutionLine(callResolution),
@@ -272,6 +287,7 @@ export async function removeDiffReport(command: OutputCommand, outputDir: string
     ["the diff JSON", DIFF_JSON_FILENAME],
     ["the diff Markdown", DIFF_MD_FILENAME],
     ["the uncapped diff Markdown", DIFF_FULL_MD_FILENAME],
+    ["the diff annotations", ANNOTATIONS_JSON_FILENAME],
   ] as const) {
     await removeOutputFile({ command, artefact, path: resolve(outputDir, filename) })
   }
@@ -400,6 +416,29 @@ export async function writeDiffReport(
   await writeOutputFile({ command, artefact: "the diff Markdown", path: diffMdPath }, markdown)
   written.diffMdPath = diffMdPath
   return written
+}
+
+async function writeAnnotations(
+  diff: BuiltDiff,
+  outputDir: string,
+  options: {
+    readonly head: IR
+    readonly emoji: boolean
+    readonly compact: boolean
+    readonly commits?: Readonly<Record<DiffSide, string>>
+  },
+): Promise<string> {
+  const path = resolve(outputDir, ANNOTATIONS_JSON_FILENAME)
+  const document = projectDiffAnnotations(diff, {
+    head: options.head,
+    emoji: options.emoji,
+    ...(options.commits === undefined ? {} : { commits: options.commits }),
+  })
+  await writeOutputFile(
+    { command: "diff", artefact: "the diff annotations", path },
+    `${JSON.stringify(document, null, options.compact ? undefined : 2)}\n`,
+  )
+  return path
 }
 
 function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "statuses">): string {

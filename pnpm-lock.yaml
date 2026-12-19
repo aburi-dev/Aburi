@@ -1266,6 +1266,9 @@ importers:
       '@aburi/test-support':
         specifier: workspace:*
         version: link:../test-support
+      '@aburi/types':
+        specifier: workspace:*
+        version: link:../types
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12

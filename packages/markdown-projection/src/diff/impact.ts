@@ -1,4 +1,9 @@
-import { type Dependency, type Symbol as IRSymbol, lastSegment } from "@aburi/types"
+import {
+  type Dependency,
+  type Symbol as IRSymbol,
+  lastSegment,
+  type SymbolChange,
+} from "@aburi/types"
 import { compareStrings, counted, inlineCode, isSymbolIdEndpoint, shortFileLabels } from "../format"
 
 /** The head revision's Symbols and edges, which say who calls what the diff changed. */
@@ -91,6 +96,18 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:sveltekit:reroute",
   "framework:sveltekit:transport",
 ])
+
+/** The ids of the head's Symbols the diff changed, which a caller is counted as `changed here` by. */
+export function headIdsOf(changes: readonly SymbolChange[]): Set<string> {
+  const ids = new Set<string>()
+  for (const change of changes) {
+    if (change.status === "removed") continue
+    // An unknown change the head could not read carries the base's Symbol.
+    if (change.status === "unknown" && change.absentFrom === "head") continue
+    ids.add(("symbol" in change ? change.symbol : change.after).id)
+  }
+  return ids
+}
 
 /** Null where the head resolved no call, which would have every entry read `none resolved`. */
 export function impactIndex(graph: CallGraph, changedHere: ReadonlySet<string>): ImpactOf | null {
@@ -306,19 +323,31 @@ const ENTRY_POINT_WORDING = {
   stopped: ` (the walk stopped at ${WALK_LIMIT.toLocaleString("en-US")} Symbols)`,
 }
 
-export function impactLines(impact: Impact): string[] {
+/** A line an entry writes about what reaches its Symbol: the label, and what follows it. */
+export interface ImpactRow {
+  readonly label: string
+  readonly text: string
+}
+
+/** How a row writes a Symbol's name or a file: in a code span, or as the text it is. */
+export type NameStyle = (text: string) => string
+
+export function impactRows(impact: Impact, name: NameStyle = inlineCode): ImpactRow[] {
   const tests = impact.tests === 0 ? "" : ` · ${impact.tests} in tests`
   const callers =
     impact.callers === 0
-      ? `**Callers**: none resolved${tests}`
-      : `**Callers**: ${impact.callers} in ${counted(impact.files, "file", "files")}${
+      ? `none resolved${tests}`
+      : `${impact.callers} in ${counted(impact.files, "file", "files")}${
           impact.changedHere === 0 ? "" : ` · ${impact.changedHere} changed here`
         }${tests}`
-  const entries = entryPointsText(impact.reach, SHOWN_ENTRY_POINTS, ENTRY_POINT_WORDING)
-  return entries === "" ? [callers] : [callers, `**Entry points**: ${entries}`]
+  const entries = entryPointsText(impact.reach, SHOWN_ENTRY_POINTS, ENTRY_POINT_WORDING, name)
+  return [
+    { label: "Callers", text: callers },
+    ...(entries === "" ? [] : [{ label: "Entry points", text: entries }]),
+  ]
 }
 
-export function typeImpactLines(impact: TypeImpact): string[] {
+export function typeImpactRows(impact: TypeImpact, name: NameStyle = inlineCode): ImpactRow[] {
   const tests = impact.tests === 0 ? "" : ` · ${impact.tests} in tests`
   const shared =
     impact.sharingTheName === 0
@@ -328,18 +357,33 @@ export function typeImpactLines(impact: TypeImpact): string[] {
     impact.namedBy === 0
       ? "none found in signatures"
       : `${counted(impact.namedBy, "signature", "signatures")} in ${counted(impact.files, "file", "files")}`
-  const namedBy = `**Named by**: ${named}${tests}${shared}`
   const entries =
     impact.reach === null
       ? ""
-      : entryPointsText(impact.reach, SHOWN_ENTRY_POINTS, ENTRY_POINT_WORDING)
-  return entries === "" ? [namedBy] : [namedBy, `**Entry points**: ${entries}`]
+      : entryPointsText(impact.reach, SHOWN_ENTRY_POINTS, ENTRY_POINT_WORDING, name)
+  return [
+    { label: "Named by", text: `${named}${tests}${shared}` },
+    ...(entries === "" ? [] : [{ label: "Entry points", text: entries }]),
+  ]
+}
+
+export function impactLines(impact: Impact): string[] {
+  return impactRows(impact).map(boldLabelled)
+}
+
+export function typeImpactLines(impact: TypeImpact): string[] {
+  return typeImpactRows(impact).map(boldLabelled)
+}
+
+function boldLabelled({ label, text }: ImpactRow): string {
+  return `**${label}**: ${text}`
 }
 
 export function entryPointsText(
   reach: Reach,
   shown: number,
   wording: { readonly more: (rest: number) => string; readonly stopped: string },
+  name: NameStyle = inlineCode,
 ): string {
   switch (reach.kind) {
     case "handler":
@@ -348,14 +392,16 @@ export function entryPointsText(
       const { entryPoints, stopped } = reach
       const tail = stopped ? wording.stopped : ""
       if (entryPoints.length === 0) return stopped ? `none found${tail}` : ""
-      const names = entryPoints.slice(0, shown).map(entryPointText).join(", ")
+      const names = entryPoints
+        .slice(0, shown)
+        .map((entry) => entryPointText(entry, name))
+        .join(", ")
       const rest = entryPoints.length - shown
       return `${names}${rest > 0 ? wording.more(rest) : ""}${tail}`
     }
   }
 }
 
-function entryPointText({ symbol, file }: EntryPoint): string {
-  const name = inlineCode(symbol.name)
-  return file === null ? name : `${name} (${inlineCode(file)})`
+function entryPointText({ symbol, file }: EntryPoint, name: NameStyle): string {
+  return file === null ? name(symbol.name) : `${name(symbol.name)} (${name(file)})`
 }

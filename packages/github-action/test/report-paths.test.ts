@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { DIFF_JSON_FILENAME, DIFF_MD_FILENAME } from "@aburi/cli"
+import { ANNOTATIONS_JSON_FILENAME, DIFF_JSON_FILENAME, DIFF_MD_FILENAME } from "@aburi/cli"
 import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { parseOutputs, runScript } from "./fixtures/scripts"
@@ -56,6 +56,7 @@ describe("report-paths.mjs", () => {
     expect(await run(cwd, { OUTPUT_DIR: "out", FORMAT: format })).toEqual({
       "diff-json-path": json ? join(cwd, "out", DIFF_JSON_FILENAME) : "",
       "diff-md-path": md ? join(cwd, "out", DIFF_MD_FILENAME) : "",
+      "annotations-path": "",
     })
   })
 
@@ -67,6 +68,7 @@ describe("report-paths.mjs", () => {
     expect(await run(cwd, { OUTPUT_DIR: outputDir, FORMAT: "both" })).toEqual({
       "diff-json-path": join(outputDir, DIFF_JSON_FILENAME),
       "diff-md-path": join(outputDir, DIFF_MD_FILENAME),
+      "annotations-path": "",
     })
   })
 
@@ -74,7 +76,20 @@ describe("report-paths.mjs", () => {
     const cwd = scratch.root
     await mkdir(join(cwd, "out", DIFF_MD_FILENAME), { recursive: true })
     const outputs = await run(cwd, { OUTPUT_DIR: "out", FORMAT: "md" })
-    expect(outputs).toEqual({ "diff-json-path": "", "diff-md-path": "" })
+    expect(outputs).toEqual({ "diff-json-path": "", "diff-md-path": "", "annotations-path": "" })
+  })
+
+  it.each([
+    ["names annotations.json under annotations: check", "check", true],
+    ["names annotations.json under annotations: review", "review", true],
+    ["names none under annotations: none, whatever is there", "none", false],
+  ])("%s", async (_, annotations, named) => {
+    const cwd = scratch.root
+    await writeReports(join(cwd, "out"), [DIFF_MD_FILENAME, ANNOTATIONS_JSON_FILENAME])
+    const outputs = await run(cwd, { OUTPUT_DIR: "out", FORMAT: "md", ANNOTATIONS: annotations })
+    expect(outputs["annotations-path"]).toBe(
+      named ? join(cwd, "out", ANNOTATIONS_JSON_FILENAME) : "",
+    )
   })
 
   it.each([["\n"], ["\r\n"], ["\r"]])(

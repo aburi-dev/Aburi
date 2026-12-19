@@ -7,6 +7,11 @@ export {
   NPM_DEPENDENCY_PATTERN,
 } from "./framework-detection"
 export type {
+  Annotation as DiffAnnotation,
+  DiffAnnotations,
+  Revision as DiffAnnotationRevision,
+} from "./generated/annotations"
+export type {
   ComponentOverride,
   Config,
   FrameworkHint,
@@ -175,6 +180,7 @@ export type {
 } from "./plugins"
 export { lastSegment } from "./qualified-name"
 export {
+  ANNOTATIONS_SCHEMA_URL,
   CONFIG_SCHEMA_URL,
   DIFF_SCHEMA_URL,
   IR_SCHEMA_URL,

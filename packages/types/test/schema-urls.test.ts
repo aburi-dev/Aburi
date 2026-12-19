@@ -1,9 +1,11 @@
+import annotationsSchema from "@aburi/schema/aburi.annotations.v1.json" with { type: "json" }
 import configSchema from "@aburi/schema/aburi.config.v1.json" with { type: "json" }
 import diffSchema from "@aburi/schema/aburi.diff.v1.json" with { type: "json" }
 import irSchema from "@aburi/schema/aburi.ir.v1.json" with { type: "json" }
 import pluginSchema from "@aburi/schema/aburi.plugin.v1.json" with { type: "json" }
 import { describe, expect, it } from "vitest"
 import {
+  ANNOTATIONS_SCHEMA_URL,
   CONFIG_SCHEMA_URL,
   DIFF_SCHEMA_URL,
   IR_SCHEMA_URL,
@@ -17,6 +19,7 @@ describe("the $schema a written document carries", () => {
     ["a diff", DIFF_SCHEMA_URL, diffSchema],
     ["a config", CONFIG_SCHEMA_URL, configSchema],
     ["a plugin manifest", PLUGIN_SCHEMA_URL, pluginSchema],
+    ["a diff's annotations", ANNOTATIONS_SCHEMA_URL, annotationsSchema],
   ])(
     "for %s is the $id of the schema it names, and the first value its $schema lists",
     (_, url, schema) => {

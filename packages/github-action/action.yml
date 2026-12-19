@@ -112,8 +112,25 @@ inputs:
       `@aburi/cli` without `--source-url` writes them plain either way.
     required: false
     default: "true"
+  annotations:
+    description: >-
+      Put the report's entries beside the code they are about, as well as in the comment: `check`
+      writes them as annotations on a check run named `Aburi annotations` (the token needs
+      `checks: write`), `review` as review comments on the lines of the pull request that change
+      them, kept in step with each push (`pull-requests: write`). The entries are the report's API,
+      logic and type changes, new handlers and Symbols with effects, and removals. `none` (the
+      default) posts neither. Needs an `@aburi/cli` that has `--annotations`.
+    required: false
+    default: "none"
+  post-annotations:
+    description: >-
+      Post the annotations this run placed. Set to `false` to place them and stop, leaving
+      `github-annotations.json` (the `annotations-path` output) for a `workflow_run` companion to
+      post with a writable token, as a fork's pull request needs. Not read under `annotations: none`.
+    required: false
+    default: "true"
   token:
-    description: "GitHub token used to read PR comments and create/update the marker comment."
+    description: "GitHub token used to read PR comments and create/update the marker comment, and to post annotations."
     required: false
     default: ${{ github.token }}
   node-version:
@@ -150,6 +167,19 @@ outputs:
   comment-action:
     description: "`created`, `updated`, `unchanged`, or empty when no comment step ran."
     value: ${{ steps.post-comment.outputs.action }}
+  annotations-path:
+    description: >-
+      Absolute path to `github-annotations.json` in the output directory: the annotations this run
+      placed at the commit they are posted on, which `scripts/post-annotations.mjs` posts, so a
+      `workflow_run` companion can post them for a fork's pull request. Empty under
+      `annotations: none`, with a CLI that has no `--annotations`, and when the diff exited 1 or 2.
+    value: ${{ steps.place-annotations.outputs.placed-path }}
+  annotations-id:
+    description: >-
+      Numeric id of the check run (`annotations: check`) or the review (`annotations: review`) this
+      run wrote, or empty when it wrote none: no annotations were placed, `post-annotations` is
+      `false`, a review found nothing new to say or no pull request to say it on, or the post failed.
+    value: ${{ steps.post-annotations.outputs.annotations-id }}
 
 runs:
   using: "composite"
@@ -166,6 +196,8 @@ runs:
         PNPM_VERSION: ${{ inputs.pnpm-version }}
         PR_NUMBER: ${{ inputs.pr-number }}
         SOURCE_LINKS: ${{ inputs.source-links }}
+        ANNOTATIONS: ${{ inputs.annotations }}
+        POST_ANNOTATIONS: ${{ inputs.post-annotations }}
       run: bash "$GITHUB_ACTION_PATH/scripts/validate-inputs.sh"
 
     - name: "Setup Node.js"
@@ -221,6 +253,7 @@ runs:
         CLI: ${{ inputs.cli }}
         MAX_BYTES: ${{ inputs.max-bytes }}
         SOURCE_LINKS: ${{ inputs.source-links }}
+        ANNOTATIONS: ${{ inputs.annotations }}
         SERVER_URL: ${{ github.server_url }}
         REPOSITORY: ${{ github.repository }}
       run: |
@@ -275,7 +308,7 @@ runs:
         paths_status=$?
         set -e
         if [ "$paths_status" != "0" ]; then
-          printf 'diff-json-path=\ndiff-md-path=\n' >> "$GITHUB_OUTPUT"
+          printf 'diff-json-path=\ndiff-md-path=\nannotations-path=\n' >> "$GITHUB_OUTPUT"
           echo "::error::report-paths.mjs failed; no report path was published." >&2
           exit 1
         fi
@@ -304,6 +337,33 @@ runs:
         MARKDOWN_PATH: ${{ steps.diff.outputs.diff-md-path }}
         PR_NUMBER: ${{ steps.pull-request.outputs.number }}
       run: node "$GITHUB_ACTION_PATH/scripts/upsert-comment.mjs"
+
+    # From `working-directory`, whose checkout holds the commits the annotations are checked against.
+    - name: "Aburi: place annotations"
+      id: place-annotations
+      if: >-
+        ${{ inputs.annotations != 'none'
+            && steps.diff.outputs.annotations-path != ''
+            && (steps.diff.outputs.cli-exit-code == '0'
+                || steps.diff.outputs.cli-exit-code == '3') }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ANNOTATIONS_PATH: ${{ steps.diff.outputs.annotations-path }}
+        MODE: ${{ inputs.annotations }}
+        TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+      run: node "$GITHUB_ACTION_PATH/scripts/place-annotations.mjs"
+
+    - name: "Aburi: post annotations"
+      id: post-annotations
+      if: inputs.post-annotations == 'true' && steps.place-annotations.outputs.placed-path != ''
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PLACED_PATH: ${{ steps.place-annotations.outputs.placed-path }}
+        CHECK_NAME: ${{ inputs.working-directory == '.' && 'Aburi annotations' || format('Aburi annotations ({0})', inputs.working-directory) }}
+        PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number || github.event.issue.number }}
+      run: node "$GITHUB_ACTION_PATH/scripts/post-annotations.mjs"
 
     - name: "Aburi: propagate CLI exit code"
       id: exit-code

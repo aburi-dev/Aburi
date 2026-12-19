@@ -1,7 +1,13 @@
 import type { SymbolChange } from "@aburi/types"
 import { changeSummary } from "./change-summary"
 import { deltaLines } from "./delta"
-import { calleeNotesOf, type DiffLine, renderLine, symbolLines } from "./diff-block"
+import {
+  type CalleeNotes,
+  calleeNotesOf,
+  type DiffLine,
+  renderLine,
+  symbolLines,
+} from "./diff-block"
 
 /** What a diff did to one Symbol, as the report's entry for it says it. */
 export interface SymbolChangeProjection {
@@ -16,13 +22,18 @@ export function projectSymbolChanges(
   changes: readonly SymbolChange[],
 ): readonly SymbolChangeProjection[] {
   const notes = calleeNotesOf(changes)
-  return changes.map((change) => ({
-    summary: changeSummary(change),
-    lines: blockOf(change, notes).map(renderLine),
-  }))
+  return changes.map((change) => projectSymbolChange(change, notes))
 }
 
-function blockOf(change: SymbolChange, notes: ReturnType<typeof calleeNotesOf>): DiffLine[] {
+/** One change, its callees' changes read from `notes`. */
+export function projectSymbolChange(
+  change: SymbolChange,
+  notes: CalleeNotes,
+): SymbolChangeProjection {
+  return { summary: changeSummary(change), lines: blockOf(change, notes).map(renderLine) }
+}
+
+function blockOf(change: SymbolChange, notes: CalleeNotes): DiffLine[] {
   switch (change.status) {
     case "added":
       return symbolLines(change.symbol, "+", notes)

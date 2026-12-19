@@ -29,6 +29,8 @@ const DEFAULT_INPUTS = {
   PNPM_VERSION: "",
   PR_NUMBER: "",
   SOURCE_LINKS: "true",
+  ANNOTATIONS: "none",
+  POST_ANNOTATIONS: "true",
 }
 
 /** An action directory whose resolver is a stand-in with `source` as its whole program. */
@@ -92,6 +94,9 @@ describe.skipIf(process.platform === "win32")("the action's step bodies", () => 
     ["max-bytes 0", { MAX_BYTES: "0" }],
     ["format json under comment: false", { FORMAT: "json", COMMENT: "false" }],
     ["source-links false", { SOURCE_LINKS: "false" }],
+    ["annotations check", { ANNOTATIONS: "check" }],
+    ["annotations review", { ANNOTATIONS: "review" }],
+    ["post-annotations false", { ANNOTATIONS: "review", POST_ANNOTATIONS: "false" }],
     [
       "a pnpm-version with a line break under cli: workspace, which never reads it",
       { CLI: "workspace", PNPM_VERSION: "10\nx" },
@@ -132,6 +137,12 @@ describe.skipIf(process.platform === "win32")("the action's step bodies", () => 
     ["comment yes", { COMMENT: "yes" }, "comment must be true or false"],
     ["source-links yes", { SOURCE_LINKS: "yes" }, "source-links must be true or false"],
     ["cli npx", { CLI: "npx" }, "cli must be one of: dlx | workspace"],
+    [
+      "annotations true",
+      { ANNOTATIONS: "true" },
+      "annotations must be one of: none | check | review",
+    ],
+    ["post-annotations no", { POST_ANNOTATIONS: "no" }, "post-annotations must be true or false"],
     ["an empty output-dir", { OUTPUT_DIR: "" }, "output-dir must not be empty."],
     [
       "an output-dir with a line break",

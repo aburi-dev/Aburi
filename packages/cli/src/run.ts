@@ -456,7 +456,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option(
       "--filter <statuses>",
-      `list only these statuses' changes in diff.md, comma-separated: ${SYMBOL_CHANGE_STATUSES.join(", ")} (diff.json and --fail-on still read every change)`,
+      `list only these statuses' changes in diff.md, comma-separated: ${SYMBOL_CHANGE_STATUSES.join(", ")} (diff.json, annotations.json and --fail-on still read every change)`,
     )
     .option("--compact", "compact JSON output (overrides config.output.compact)")
     .option("--no-compact", "indented JSON output (overrides config.output.compact)")
@@ -474,6 +474,10 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
       "--source-url <template>",
       "link each file:line in diff.md to this URL, {commit}, {path} and {line} filled in for the location's side (e.g. https://github.com/<owner>/<repo>/blob/{commit}/{path}#L{line})",
       parseSourceUrl,
+    )
+    .option(
+      "--annotations",
+      "also write annotations.json: the report's API, logic and type changes, new handlers and writers, and removals, each at its Symbol's lines, for a code host to show beside the code",
     )
     .option("--parallel-scans", "scan the base and the head at once, even on a single CPU")
     .option(
@@ -507,6 +511,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           quiet?: boolean
           maxBytes?: number
           sourceUrl?: string
+          annotations?: boolean
           filter?: string
           parallelScans?: boolean
           concurrency?: number
@@ -533,6 +538,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               graph: cmdOptions.graph,
               maxBytes: cmdOptions.maxBytes,
               sourceUrl: cmdOptions.sourceUrl,
+              annotations: cmdOptions.annotations,
               filter: cmdOptions.filter,
               parallelScans: cmdOptions.parallelScans,
               concurrency: cmdOptions.concurrency,
@@ -551,6 +557,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               out(`${report.callResolutionLine}\n`)
             }
             if (report.diffMdPath !== null) out(`→ ${report.diffMdPath}\n`)
+            if (report.annotationsPath !== null) out(`→ ${report.annotationsPath}\n`)
             if (report.graphPath !== null) out(`→ ${report.graphPath}\n`)
           }
           if (report.triggered !== null) {

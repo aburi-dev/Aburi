@@ -3,6 +3,7 @@ import { dirname, posix, relative, resolve, sep } from "node:path"
 import { recordingLogger } from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL, type IR } from "@aburi/types"
 import {
+  ANNOTATIONS_JSON_FILENAME,
   CACHE_DIRNAME,
   DEFAULT_OUTPUT_DIRNAME,
   DIFF_FULL_MD_FILENAME,
@@ -117,7 +118,12 @@ export async function writeEarlierReports(
 ): Promise<Record<string, string>> {
   const files: Record<string, string> = {}
   for (const directory of directories) {
-    for (const filename of [DIFF_JSON_FILENAME, DIFF_MD_FILENAME, DIFF_FULL_MD_FILENAME]) {
+    for (const filename of [
+      DIFF_JSON_FILENAME,
+      DIFF_MD_FILENAME,
+      DIFF_FULL_MD_FILENAME,
+      ANNOTATIONS_JSON_FILENAME,
+    ]) {
       const path = posix.join(directory, filename)
       const content = `an earlier ${path}\n`
       await writeFileAt(root, path, content)

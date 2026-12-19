@@ -382,7 +382,7 @@ by its name and signature (see [Configuration](../guide/configuration.md#tune-re
 | `--base-config <path>` | Ref spec only: the config the base scan reads, a file or `base` for the base revision's own copy (`./base` for a file named `base`). See above. |
 | `--fail-on <spec>` | The CI gate. Repeatable. See below. |
 | `--fail-on-scope <scope>` | `all` (default), or `non-test`, `exported` or both comma-separated: whether the gate counts the Symbols of test files, and those no other module can reach. See below. |
-| `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md` or `diff.full.md` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
+| `--output-dir <dir>` | Where to write. Falls back to `output.dir`, then `.aburi`, which ignores itself as `aburi scan`'s does when this run creates it directly in the working directory. Created if missing; a path a file already stands on exits `2` and names it. Any `diff.json`, `diff.md`, `diff.full.md` or `annotations.json` already there is removed before the comparison starts, so a run that fails leaves no earlier report to be mistaken for its own. |
 | `--format <fmt>` | `json`, `md`, or `both`. Falls back to `output.format`, then `both`. |
 | `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
 | `--graph` | Also write the [graph view](#the-graph-view) of the head, each change marked on its symbol, to `graph/` in the output directory. An earlier view goes with the earlier report before the comparison starts; a diff without the flag leaves one as it was. |
@@ -390,6 +390,7 @@ by its name and signature (see [Configuration](../guide/configuration.md#tune-re
 | `--quiet` | Print the glyph line (`+5 -3 ~12 ↔2 ⤴1`) alone on stdout. stderr, the files written and the exit code are unchanged. |
 | `--max-bytes <n>` | Cap `diff.md` at n bytes. See below. |
 | `--source-url <template>` | Link each `file:line` in `diff.md` to your repository host. See below. |
+| `--annotations` | Also write `annotations.json`, the report's entries placed at their symbols' lines, for a code host to show beside the code. See below. |
 | `--parallel-scans` / `--no-parallel-scans` | Whether the two scans run at once. By default they do on a machine with two or more CPUs, and run in turn on one. The output is the same either way; `--no-parallel-scans`, one at a time, uses less memory. |
 | `--concurrency <n>` | How many worker threads each scan extracts its files on, as for `aburi scan`. Two scans running at once each have half the free memory, and by default half the processors. |
 | `--no-cache` | Neither scan reads or writes the extraction cache, which they otherwise share under the output directory. |
@@ -500,6 +501,30 @@ exits `2`. Two IR files compared with
 `--base`/`--head` carry no commit, so there `{commit}` exits `2` too: write the revision into the
 template instead. The [GitHub Action](../guide/ci-integration.md) passes a template for the
 repository it runs in.
+
+### `--annotations`
+
+`--annotations` also writes `annotations.json` to the output directory: the entries of the
+report a reviewer is best told at the line, each with the file and lines of its symbol, for a
+code host to show beside the code.
+
+```bash
+aburi diff main..HEAD --annotations
+```
+
+It holds every API, logic and type change, an added symbol a framework calls or that has effects,
+and a removal that duplicates nothing — each with its section's heading, `name (kind)`, the
+report's one-line summary and diff lines, and its callers and entry points in plain text. A
+removal is placed at the base's lines, the rest at the head's. Test code and generated files are
+left out, as the report folds them away. In ref mode the file names the commit each side was read
+from, so whatever shows it can check that the file it shows is the one these lines are in; two IR
+files name none.
+
+`annotations.json` is written under every `--format`, and like `diff.json` it is not narrowed by
+`--filter` nor capped by `--max-bytes`. Its schema is
+[`aburi.annotations.v1.json`](https://aburi.dev/schema/aburi.annotations.v1.json). The
+[GitHub Action](../guide/ci-integration.md#annotations-on-the-changed-lines) posts it as a check
+run or a review.
 
 ### `--fail-on` grammar
 

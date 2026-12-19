@@ -3,6 +3,7 @@ import { resolve } from "node:path"
 
 const DIFF_JSON = "diff.json"
 const DIFF_MD = "diff.md"
+const ANNOTATIONS = "annotations.json"
 
 const INPUT_ERROR = 2
 
@@ -26,4 +27,7 @@ function written(requested, name) {
 
 const json = written(format === "json" || format === "both", DIFF_JSON)
 const md = written(format === "md" || format === "both", DIFF_MD)
-process.stdout.write(`diff-json-path=${json}\ndiff-md-path=${md}\n`)
+const annotations = written((process.env.ANNOTATIONS || "none") !== "none", ANNOTATIONS)
+process.stdout.write(
+  `diff-json-path=${json}\ndiff-md-path=${md}\nannotations-path=${annotations}\n`,
+)
