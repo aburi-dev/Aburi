@@ -1,4 +1,4 @@
-import { makeRe } from "minimatch"
+import { GLOBSTAR, Minimatch } from "minimatch"
 
 /** The extensions a module under a file-route directory is a route by; Markdown routes are no language's. */
 export const FILE_ROUTE_EXTENSIONS: readonly string[] = [".js", ".jsx", ".ts", ".tsx"]
@@ -10,7 +10,7 @@ export interface FileRouteDirectory {
    * Matched against the path relative to the app directory: a file's, or a folder route's folder.
    * Null where the config computes them, so any file of the directory may be one.
    */
-  readonly ignored: readonly RegExp[] | null
+  readonly ignored: readonly Minimatch[] | null
   /** The URL path the routes are under, without slashes at its ends; null where it is computed. */
   readonly base: string | null
 }
@@ -28,11 +28,11 @@ export interface FileRoute {
 const ALWAYS_IGNORED: readonly string[] = ["**/.*"]
 
 /**
- * `ignoredRouteFiles` with the dotfiles React Router always ignores, as `@react-router/fs-routes`
- * matches them: each glob through minimatch's `makeRe`, a glob it refuses ignoring nothing.
+ * `ignoredRouteFiles` with the dotfiles React Router always ignores, each glob under minimatch's
+ * default options, as `@react-router/fs-routes` matches them.
  */
-export function ignoredPatterns(globs: readonly string[]): RegExp[] {
-  return [...new Set([...ALWAYS_IGNORED, ...globs])].flatMap((glob) => makeRe(glob) || [])
+export function ignoredPatterns(globs: readonly string[]): Minimatch[] {
+  return [...new Set([...ALWAYS_IGNORED, ...globs])].map((glob) => new Minimatch(glob))
 }
 
 /**
@@ -79,7 +79,19 @@ function routeModuleName(file: string): string | null {
 }
 
 function isIgnored(relative: string, routes: FileRouteDirectory): boolean {
-  return routes.ignored?.some((pattern) => pattern.test(relative)) ?? false
+  return routes.ignored?.some((pattern) => ignores(pattern, relative)) ?? false
+}
+
+/**
+ * React Router tests each glob as minimatch 10's `makeRe` compiles it, where a final `**` also matches
+ * no portion, so `routes/components/**` leaves out the `components` folder itself. minimatch 11 has
+ * a final `**` match no portion only after a trailing slash.
+ */
+function ignores(pattern: Minimatch, relative: string): boolean {
+  if (!pattern.set.some((portions) => portions.at(-1) === GLOBSTAR)) return pattern.match(relative)
+  return pattern.negate
+    ? pattern.match(relative) && pattern.match(`${relative}/`)
+    : pattern.match(relative) || pattern.match(`${relative}/`)
 }
 
 function routeFor(id: string, base: string | null): FileRoute | null {
