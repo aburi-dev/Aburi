@@ -51,6 +51,7 @@ export const FRAMEWORK_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["remix", "framework-react-router"],
   ["express", "framework-express"],
   ["fastify", "framework-fastify"],
+  ["hono", "framework-hono"],
   ["trpc", "framework-trpc"],
   ["nuxt", "framework-nitro"],
   ["nitro", "framework-nitro"],

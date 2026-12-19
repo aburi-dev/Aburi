@@ -278,6 +278,7 @@ say what each Symbol serves and sends whatever is matched.
 | `@aburi/framework-express` | A root scope for the app `express()` makes, through the default or namespace import of `express`, and a scope for a `Router()`. For a registration, each route its chain registers on the receiver it starts from (`on`); for a `use`, a mount of each name or member path it hands Express, at each path it writes: `/` where it hands only handlers, `*/` where the path is one the module does not spell; `all` serves `*` |
 | `@aburi/framework-next` | For a route handler, a root scope and each verb it exports at the path its `app/` directories spell: route groups `(name)` and slots `@name` leave none, `%5F` is `_` |
 | `@aburi/framework-trpc` | For a router, a scope, a root one where its own file writes its type for clients (`typeof appRouter`), makes callers of it, or hands it to an adapter as `router`; each procedure written in it at its path, and a mount of each name a key or `mergeRouters` hands it. For a procedure, its own at the empty path |
+| `@aburi/framework-hono` | A scope for each app a module makes (`new Hono()`, a factory's `createApp()`), a root one where the module exports it by default, writes it as its default export's `fetch`, or hands it, or its `fetch`, to a `serve` or `handle` call (`serve(app)`, `Bun.serve({ fetch: app.fetch })`, `export const GET = handle(app)`). For a registration, each route its chain registers on the app its receiver names (`on`), or on the Symbol's own app for a chain written in the app's declaration: each method `on` is handed, `all` as `*`, at each path, a registration handed none at the last one its chain wrote; behind every base path the module's `basePath` calls give that app, a view `const v1 = app.basePath("/v1")` registering on the app it views; an optional last parameter (`:id?`) as two paths. For a `route(path, subApp)`, a mount of the sub-app's name at the path |
 | `@aburi/effects-fetch`, `@aburi/effects-axios` | For a request, its method and whole URL; axios's joined to a `baseURL` the call's own config writes |
 | `@aburi/effects-trpc` | For a client call, the procedure family and path |
 
@@ -292,6 +293,11 @@ The other framework plugins declare no routes yet.
   `require`, through a member of an object the module builds, or at a path held in an import, a
   template with substitutions, a concatenation, an optional group or a regular expression. Its
   routes are served under `*/`, so a request reaches them only through the segments they write.
+- A Hono `basePath` written in another file than the routes registered on its app: a route
+  registered on an app the file imports is served at the path it writes, under the app's mounts
+  alone.
+- A Hono path whose parameter a pattern narrows (`:id{[0-9]+}`): the route is left undeclared, as a
+  regular expression is.
 - An Express app made by a function of the workspace (`const app = createApp()`): it is no scope a
   plugin declares, so the routes registered on it are left out.
 - A tRPC router no root reaches through mounts the scan reads: one whose root names it only in

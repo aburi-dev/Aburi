@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { callsOf, normalizedOf, symbolOf, walkOf } from "./fixtures/ctx"
+import { callsOf, idsOf, normalizedOf, symbolOf, walkOf } from "./fixtures/ctx"
 
 describe("a registration call's inline handler is its body", () => {
   it.each([
@@ -224,6 +224,52 @@ describe("a Fastify registration", () => {
   ])("is a Symbol of its own: `%s`", async (source, id, derivedBy, calls) => {
     expect((await symbolOf(source, id)).derivedBy).toEqual(derivedBy)
     expect(await callsOf(source, id)).toEqual(calls)
+  })
+})
+
+describe("a Hono registration", () => {
+  it.each([
+    [
+      'app.on("PURGE", "/cache", (c) => { purge() })',
+      "ts:src/a.ts#app__on__$cache__d0",
+      ["call-statement:app.on", "path-literal:/cache", "inline-handler"],
+      ["purge"],
+    ],
+    [
+      'app.on(["PUT", "DELETE"], ["/a", "/b"], handler)',
+      "ts:src/a.ts#app__on__handler__d0",
+      ["call-statement:app.on", "argument-names:handler"],
+      ["app.on"],
+    ],
+    [
+      "app.onError((err, c) => { report(err) })",
+      "ts:src/a.ts#app__onError__d0",
+      ["call-statement:app.onError", "inline-handler"],
+      ["report"],
+    ],
+    [
+      "app.notFound(missing)",
+      "ts:src/a.ts#app__notFound__missing__d0",
+      ["call-statement:app.notFound", "argument-names:missing"],
+      ["app.notFound"],
+    ],
+  ])("is a Symbol of its own: `%s`", async (source, id, derivedBy, calls) => {
+    expect((await symbolOf(source, id)).derivedBy).toEqual(derivedBy)
+    expect(await callsOf(source, id)).toEqual(calls)
+  })
+
+  it.each([
+    'process.on("SIGTERM", () => shutdown())',
+    '$(document).on("click", ".row", select)',
+    'server.on("request", "/x")',
+  ])("leaves an `on` that is handed no path and handler to `<module>`: `%s`", async (source) => {
+    expect(await idsOf(source)).toEqual(["ts:src/a.ts#<module>"])
+  })
+
+  it("names an event listener earlier in the chain by its event, not by its listener", async () => {
+    expect(await idsOf('emitter.on("ready", start).get(h)')).toEqual([
+      "ts:src/a.ts#emitter__get__ready__d0",
+    ])
   })
 })
 
