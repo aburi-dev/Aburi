@@ -128,9 +128,18 @@ importers:
 
   docs:
     devDependencies:
+      '@aburi/benchmark-perf-1k':
+        specifier: workspace:*
+        version: link:../benchmarks/perf-1k
+      '@aburi/benchmark-public-repos':
+        specifier: workspace:*
+        version: link:../benchmarks/public-repos
       '@aburi/examples':
         specifier: workspace:*
         version: link:../examples
+      '@aburi/github-action':
+        specifier: workspace:*
+        version: link:../packages/github-action
       '@aburi/schema':
         specifier: workspace:*
         version: link:../schema
