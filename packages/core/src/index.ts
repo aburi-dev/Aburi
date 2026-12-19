@@ -143,6 +143,7 @@ export {
 } from "./propagate"
 export { propertyKeyName } from "./property-key"
 export { referenceCalls } from "./reference-calls"
+export { makeRule, type RulePayloads, type RuleSite, ruleViolation } from "./rule"
 export { normalizeRuleStrings, normalizeRuleText, RULE_TEXT_LIMIT } from "./rule-text"
 export {
   buildComponentAttribution,

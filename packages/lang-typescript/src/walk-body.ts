@@ -1,3 +1,4 @@
+import { makeRule } from "@aburi/core"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -22,7 +23,7 @@ import {
 } from "./class-members"
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
-import { conditionText, isTrivialExpr, LOOP_KINDS, makeRule, ruleText } from "./rules"
+import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
 import { arrowReadingOf, callOf, isAwaitedTypedTagChain } from "./typed-tag"
 import { declaredValueRules, objectEntryValueRule } from "./value-rules"
 
@@ -235,7 +236,7 @@ function visitNode(node: Node, walk: Walk): void {
     case "throw_statement": {
       const thrown = thrownValue(node)
       walk.rules.push(
-        makeRule("throw", node, { what: thrown === null ? null : ruleText(thrown.node) }),
+        makeRule("throw", node, { what: thrown === null ? "" : ruleText(thrown.node) }),
       )
       visitCallsInside(node, walk.calls)
       return
@@ -376,7 +377,7 @@ function caseLabel(clause: Node): string | null {
   return value === null ? null : ruleText(value)
 }
 
-function switchCondition(node: Node): string | null {
+function switchCondition(node: Node): string {
   const cond = node.childForFieldName("value") ?? node.childForFieldName("condition")
-  return cond !== null ? conditionText(cond) : null
+  return cond !== null ? conditionText(cond) : ""
 }

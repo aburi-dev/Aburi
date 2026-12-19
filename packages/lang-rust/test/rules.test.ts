@@ -44,7 +44,7 @@ describe("the rules a body states", () => {
       ["if x == 0 {", "  unreachable!();", "}"],
       [
         ["guard", "x == 0"],
-        ["throw", null],
+        ["throw", ""],
       ],
     ],
     [

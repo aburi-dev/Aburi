@@ -55,6 +55,8 @@ A syntax error is reported where tree-sitter placed it, recoverable, so the file
 | `mod util { … }` | `namespace` | `util` | `rust:module` |
 | `extern "C" { fn ext(); }` | `function` | `ext` | `rust:function`, `rust:extern-block`, `ambient-declaration` |
 
+A raw identifier is named by what it names: `fn r#async()` is `async`, and `mod r#impl;` is held by `impl.rs`. The `r#` only lets a keyword be a name, so `r#foo` and `foo` are one name, and a path, a call's target, a binding and a type read it as the Symbol's name does.
+
 An inline module's items are named under it, `util.help` for `help` in `mod util { … }`, and its `impl` methods under both, `util.Cache.get`. `mod util;` declares a module another file holds, and names no Symbol: the file is the module (§4.2). An item written inside a function, a nested `fn` among them, is no Symbol: its calls and rules are the function's. A `macro_rules!` definition is none either.
 
 An `impl`'s methods are named under the type it is for, whichever trait they implement, so a call through a value of the type finds them as a class's members (§5.1). The type is named as the file's own module would write it: `impl super::Foo` in `mod m` and `impl crate::Foo` both name `Foo`'s methods `Foo.m`, a path that leaves the file is named by what it writes past `crate`, `self` and `super` (`impl crate::models::User` gives `models.User.m`), and type arguments are left out. A blanket `impl` of a trait, for every type (`impl<T: Debug> Describe for T`, `for &T`), names its methods under the trait, `Describe.describe`, since no type of the file is theirs. An inherent method and a trait's method of one name are one Symbol, led by the first written and carrying `rust:declaration-merged` (lang-plugin.md §4.3.1); so are the methods of one name of two `impl`s of one type, `impl W<u8>` and `impl W<u16>`, whose type arguments the name leaves out.
@@ -161,7 +163,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 | `let P = v else { … };` | `guard` on `let P = v`: its `else` must leave |
 | `match v {` | `match` on `v` |
 | each arm `P => …`, `P if g => …`, `_ => …`, `_ if g => …` | `case` on `P`, `P if g`, `_`, `_ if g` |
-| `panic!("…", x)`, `unreachable!()`, `todo!()`, `unimplemented!()` | `throw`, `what` = what the macro is given, or none |
+| `panic!("…", x)`, `unreachable!()`, `todo!()`, `unimplemented!()` | `throw`, `what` = what the macro is given, `""` where it is given nothing |
 | `assert!(c, "…")`, `assert_eq!(a, b, "…")`, `assert_ne!`, `debug_assert*!` | `guard` on `c`, on `a, b`: the message is left out |
 | `return e`, and the value the function's body gives back without one: its tail, or each tail of the `if` branches and `match` arms it ends with | `return`, unless `e` is trivial (names, paths, literals, fields, references, tuples of them, and `Some`, `Ok` or `Err` of one) or a lone call, which the calls record |
 | `for p in xs {` | `loop` `for`, header `p in xs` |
@@ -245,7 +247,7 @@ The suites under `packages/lang-rust/test` pin each row.
 
 | ID | Input | Expected |
 |---|---|---|
-| RS1 | each row of §3.1's table, an inline module's items and `impl`, an `impl` whose type a path from `crate`, `self` or `super` writes, blanket `impl`s of two traits, a nested function, a `macro_rules!` definition, and an inherent and a trait method of one name | the `kind`, qualified name and `derivedBy` it gives; nested items and macros are no Symbols; the two methods are one Symbol carrying `rust:declaration-merged` |
+| RS1 | each row of §3.1's table, an inline module's items and `impl`, an `impl` whose type a path from `crate`, `self` or `super` writes, blanket `impl`s of two traits, a nested function, a `macro_rules!` definition, an inherent and a trait method of one name, and a method and a module a raw identifier names | the `kind`, qualified name and `derivedBy` it gives; nested items and macros are no Symbols; the two methods are one Symbol carrying `rust:declaration-merged` |
 | RS2 | each visibility modifier, a trait's methods and a trait `impl`'s | `public`, `internal` and `private` as §3.2 gives |
 | RS3 | §3.3's attributes | the decorators §3.3 gives, and a range starting at the first attribute |
 | RS4 | structs with named and positional fields, traits implemented for a struct and an enum, and a trait's supertraits | §3.4's `fields` and `interfaces` |
@@ -256,7 +258,7 @@ The suites under `packages/lang-rust/test` pin each row.
 | RS9 | §5.2's statements, guards through each exit, a closure's `return`, guarded catch-alls, and matches whose arms may and may not run in any order, one with an or-pattern and one whose scrutinee holds rules among them | the rules §5.2 gives, in variant order at the match's line where §5.2 says |
 | RS10 | §5.3's parameter forms, return types, type parameters, `where` clauses and receivers given back, and enums' variants | the signature and `returns` §5.3 gives |
 | RS11 | §5.4's enums and functions, an `async fn` whose body is a match, matches that leave a variant out, guard an arm or catch all, and matches over an enum a `use` brings in, one of two enums of one name, and one beside a function of its name | the `extKind` §5.4 gives, every value declared by the manifest |
-| RS12 | calls across a crate's modules through `use`, `self as m`, `mod`, an inline module, `crate::`, `self::` and `super::` paths two inline modules in, a crate root's `pub use` of a name and of a glob, and `use super::*` in an inline module; in a Rust 2015 crate; through `self`, a field, a parameter, a constructed local, a call's result, `Self::`; on an enum's value; through `dyn Trait` to its implementer; between two workspace packages | each resolves to the declaration; a name a glob brings from another file resolves to nothing |
+| RS12 | calls across a crate's modules through `use`, `self as m`, `mod`, an inline module, `crate::`, `self::` and `super::` paths two inline modules in, a crate root's `pub use` of a name and of a glob, `use super::*` in an inline module, and a raw identifier's function and module; in a Rust 2015 crate; through `self`, a field, a parameter, a constructed local, a call's result, `Self::`; on an enum's value; through `dyn Trait` to its implementer; between two workspace packages | each resolves to the declaration; a name a glob brings from another file resolves to nothing |
 | RS13 | calls into the standard library and a registry dependency, one a module of the crate shares its name with among them | `external` |
 | RS14 | §6's workspaces through `detectManagers` and `detectComponents`, and manifests with renamed dependencies, `exclude`, a virtual root, one that does not parse, each key of the wrong shape, a member's Cargo would refuse under a declared workspace, a root one that cannot be read, and a gitignored package with `respectGitignore` on and off | the members, names, ids, frameworks, warnings and failures §6 gives |
 | RS15 | §7's declarations | the drop hint and shape §7 gives |

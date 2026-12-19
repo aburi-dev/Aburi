@@ -85,6 +85,14 @@ describe("the rules a body states", () => {
       [["throw", "KeyError(x)"]],
     ],
     ["a bare re-raise", ["try:", "    go()", "except Exception:", "    raise"], [["try", null]]],
+    [
+      "a bare raise outside an except clause",
+      ["if x is None:", "    raise"],
+      [
+        ["guard", "x is None"],
+        ["throw", ""],
+      ],
+    ],
     ["a for loop", ["for item in items:", "    go(item)"], [["loop for", "item in items"]]],
     ["a while loop", ["while x:", "    x = go()"], [["loop while", "x"]]],
     [

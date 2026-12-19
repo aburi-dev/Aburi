@@ -12,7 +12,7 @@ import {
   type Visibility,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { attributesOf, visibilityModifierOf } from "./ast"
+import { attributesOf, nameIn, visibilityModifierOf } from "./ast"
 import { readAttributes } from "./attributes"
 import { callSiteOf, heldCall, isRecordedCall } from "./calls"
 import { canonicalText } from "./canonical-text"
@@ -68,7 +68,7 @@ interface Reading {
 
 function readItems(holder: Node, modules: readonly string[], reading: Reading): void {
   for (const item of writtenChildren(holder)) {
-    const name = item.childForFieldName("name")?.text
+    const name = nameIn(item)
     const qname = name === undefined ? null : [...modules, name].join(".")
     switch (item.type) {
       case "function_item":
@@ -185,7 +185,7 @@ export function fieldsOf(body: Node | null): FieldMember[] {
     return types.map((type, index) => ({ name: String(index), text: canonicalText(type) }))
   }
   return declarations.flatMap((declaration) => {
-    const name = declaration.childForFieldName("name")?.text
+    const name = nameIn(declaration)
     return name === undefined ? [] : [{ name, text: canonicalText(declaration) }]
   })
 }
@@ -213,7 +213,7 @@ function addTrait(item: Node, qname: string, reading: Reading): void {
   })
   const visibility = visibilityOf(item)
   for (const member of membersOf(item)) {
-    const name = member.childForFieldName("name")?.text
+    const name = nameIn(member)
     if (name === undefined) continue
     const memberName = `${qname}.${name}`
     if (member.type === "function_item") {
@@ -310,7 +310,7 @@ function addImpl(impl: Node, modules: readonly string[], reading: Reading): void
   const owner = implOwnerName(impl, modules) ?? implTraitOwnerName(impl, modules)
   if (owner === null) return
   for (const member of membersOf(impl)) {
-    const name = member.childForFieldName("name")?.text
+    const name = nameIn(member)
     if (name === undefined) continue
     const qname = `${owner}.${name}`
     if (member.type === "function_item") {
@@ -336,7 +336,7 @@ function membersOf(owner: Node): Node[] {
 function addForeign(block: Node, modules: readonly string[], reading: Reading): void {
   for (const member of membersOf(block)) {
     if (member.type !== "function_signature_item") continue
-    const name = member.childForFieldName("name")?.text
+    const name = nameIn(member)
     if (name === undefined) continue
     addCallable(
       member,
@@ -355,7 +355,7 @@ function traitsImplementedIn(root: Node): Map<string, string[]> {
   const visit = (holder: Node, modules: readonly string[]): void => {
     for (const item of writtenChildren(holder)) {
       if (item.type === "mod_item") {
-        const name = item.childForFieldName("name")?.text
+        const name = nameIn(item)
         const body = item.childForFieldName("body")
         if (name !== undefined && body !== null) visit(body, [...modules, name])
         continue

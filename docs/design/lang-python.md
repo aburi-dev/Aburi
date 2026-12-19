@@ -159,7 +159,7 @@ The calls of a parameter's default are the function's, since they run when it is
 |---|---|
 | `if c:` whose block leaves (raises, returns, `break`/`continue` outside a loop of its own, or calls `sys.exit`, `os._exit`, `os.abort`, `exit`, `quit`, or what the vocabulary registry marks as exiting) | `guard` on `c` |
 | any other `if c:` / `elif c:` | `branch` on `c` |
-| `raise E(...) from cause` | `throw`, `what` = `E(...)` |
+| `raise E(...) from cause`, a bare `raise` | `throw`, `what` = `E(...)`, `""` |
 | `return expr` | `return`, unless `expr` is trivial (a name, a literal without a replacement field, or an attribute of one) or a call, which the calls record |
 | `for x in y:` / `async for` | `loop` `for`, header `x in y` / `async x in y` |
 | `while c:` | `loop` `while` |

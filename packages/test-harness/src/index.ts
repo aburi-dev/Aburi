@@ -1,5 +1,6 @@
 import {
   CLASSIFY_TIMEOUT_MAX_MS,
+  ruleViolation,
   type ScanInput,
   type ScanResult,
   scan,
@@ -199,7 +200,13 @@ export function languageFixtures<TTree, TNode>(
   const walkOf = async (source: string, qname: string, registry: VocabLookup = noopRegistry) => {
     const symbol = await symbolNamed(source, qname)
     const file = { path: toDocumentPath(defaultPath), content: source }
-    return language.walkBody(symbol, { file, registry, config: {}, symbol })
+    const walked = language.walkBody(symbol, { file, registry, config: {}, symbol })
+    // A rule the scan would withdraw the file for fails every case that walks it, whatever it pins.
+    for (const rule of walked.rules) {
+      const violation = ruleViolation(rule)
+      if (violation !== null) throw new Error(`${qname}: walkBody wrote ${violation}`)
+    }
+    return walked
   }
   const callsOf = async (source: string, qname: string) => (await walkOf(source, qname)).calls
   return {

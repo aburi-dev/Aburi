@@ -1,3 +1,4 @@
+import { makeRule } from "@aburi/core"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
@@ -11,7 +12,7 @@ import type { Node } from "web-tree-sitter"
 import { fieldChildren } from "./ast"
 import { callsExit, isRecordedCall, readCall, readCallee } from "./calls"
 import { declaredValueOf } from "./declarations"
-import { conditionText, isTrivialExpr, makeRule, ruleText } from "./rules"
+import { conditionText, isTrivialExpr, ruleText } from "./rules"
 import { lookupName, scopesOf } from "./scopes"
 
 /** What says whether a package's function never returns to its caller. */
@@ -75,9 +76,7 @@ function recordCall(node: Node, walk: Walk): void {
   walk.calls.push(call)
   const panicked = panickedValue(node)
   if (panicked !== undefined) {
-    walk.rules.push(
-      makeRule("throw", node, { what: panicked === null ? null : ruleText(panicked) }),
-    )
+    walk.rules.push(makeRule("throw", node, { what: panicked === null ? "" : ruleText(panicked) }))
   }
 }
 
@@ -107,44 +106,44 @@ function visitIf(node: Node, walk: Walk): void {
 }
 
 // `if v, ok := m[k]; ok` decides on what its initializer assigns, so the rule reads both.
-function withInitializer(node: Node, text: string | null): string | null {
+function withInitializer(node: Node, text: string): string {
   const initializer = node.childForFieldName("initializer")
   if (initializer === null) return text
   const init = ruleText(initializer)
-  return text === null ? init : `${init}; ${text}`
+  return text === "" ? init : `${init}; ${text}`
 }
 
-function switchCondition(node: Node): string | null {
-  if (node.type === "select_statement") return null
+function switchCondition(node: Node): string {
+  if (node.type === "select_statement") return ""
   if (node.type === "type_switch_statement") {
     const value = node.childForFieldName("value")
     const alias = node.childForFieldName("alias")
-    if (value === null) return withInitializer(node, null)
+    if (value === null) return withInitializer(node, "")
     const asserted = `${conditionText(value)}.(type)`
     return withInitializer(node, alias === null ? asserted : `${ruleText(alias)} := ${asserted}`)
   }
   const value = node.childForFieldName("value")
-  return withInitializer(node, value === null ? null : conditionText(value))
+  return withInitializer(node, value === null ? "" : conditionText(value))
 }
 
-function caseLabel(clause: Node): string | null {
+function caseLabel(clause: Node): string {
   switch (clause.type) {
     case "default_case":
       return "default"
     case "expression_case": {
       const value = clause.childForFieldName("value")
-      return value === null ? null : ruleText(value)
+      return value === null ? "" : ruleText(value)
     }
-    case "type_case": {
-      const types = fieldChildren(clause, "type")
-      return types.length === 0 ? null : types.map((type) => ruleText(type)).join(", ")
-    }
+    case "type_case":
+      return fieldChildren(clause, "type")
+        .map((type) => ruleText(type))
+        .join(", ")
     case "communication_case": {
       const communication = clause.childForFieldName("communication")
-      return communication === null ? null : ruleText(communication)
+      return communication === null ? "" : ruleText(communication)
     }
     default:
-      return null
+      return ""
   }
 }
 

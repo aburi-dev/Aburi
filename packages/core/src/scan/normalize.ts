@@ -10,6 +10,7 @@ import type {
 } from "@aburi/types"
 import { toNfc } from "../codepoints"
 import { documentPathOrViolation, type GrammarViolation } from "../id"
+import { ruleViolation } from "../rule"
 import { describeJsonType } from "./faults"
 
 /**
@@ -61,6 +62,33 @@ function shapeFault(answered: string, plugin: string, id: string): ShapeFault {
     code: "shape-malformed",
     message: `${plugin}.describeShape answered ${answered} for ${id}, where a list of members, each a string name and a string text, or null belongs`,
   }
+}
+
+export interface RuleFault {
+  readonly code: "rule-malformed"
+  readonly message: string
+}
+
+/**
+ * The first of the rules `walkBody` wrote for the Symbol `id` that the schema refuses, naming the
+ * plugin; null when each is a Rule. The projection would refuse it only when rendering, which
+ * costs the run its report and names no file.
+ */
+export function writtenRulesFault(
+  rules: readonly unknown[],
+  plugin: string,
+  id: string,
+): RuleFault | null {
+  for (const rule of Array.isArray(rules) ? rules : []) {
+    const violation = ruleViolation(rule)
+    if (violation !== null) {
+      return {
+        code: "rule-malformed",
+        message: `${plugin}.walkBody, walking ${id}, wrote ${violation}`,
+      }
+    }
+  }
+  return null
 }
 
 function isShapeMember(member: unknown): member is ShapeMember {
