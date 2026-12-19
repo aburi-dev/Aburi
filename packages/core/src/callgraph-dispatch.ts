@@ -9,6 +9,9 @@ import { compareBy } from "./order"
 /** The kinds of declaration whose values a class's `implements` or an interface's `extends` can name. */
 export const IMPLEMENTED_KINDS: ReadonlySet<string> = new Set(["interface", "type"])
 
+// An enum implements a trait as a class implements an interface, and is extended by nothing.
+const IMPLEMENTER_KINDS: ReadonlySet<string> = new Set(["class", "enum"])
+
 export interface ImplementerSources {
   /** Every Symbol, kept or dropped, by id. */
   readonly allById: ReadonlyMap<SymbolId, IRSymbol>
@@ -46,7 +49,7 @@ export class Implementers {
     const pending = [type]
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
       for (const declaration of naming.get(next.id) ?? []) {
-        if (declaration.kind === "class") this.#addWithSubclasses(declaration, classes)
+        if (IMPLEMENTER_KINDS.has(declaration.kind)) this.#addWithSubclasses(declaration, classes)
         else if (!seen.has(declaration.id)) {
           seen.add(declaration.id)
           pending.push(declaration)

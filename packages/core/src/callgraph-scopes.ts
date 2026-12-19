@@ -144,7 +144,12 @@ export function resolveTarget(
     return null
   }
 
-  if (head === "this" || head === "super") {
+  // A receiver's keyword names no binding, unless an import binds it: Rust's `super::f()` names
+  // the module above.
+  if (
+    (head === "this" || head === "super") &&
+    !ctx.imports.some((edge) => importBindsLocal(edge, head))
+  ) {
     trace.unnamedReceiver = true
     return null
   }
@@ -244,7 +249,8 @@ function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: 
 }
 
 // A value of the class, or of a subclass whose override may run instead, reaches the member the
-// class declares or inherits. A value of an interface or a type alias is one of its implementers'.
+// class declares or inherits; a value of an enum, the member the enum declares. A value of an
+// interface or a type alias is one of its implementers'.
 export function resolveThroughValueOf(
   ctx: ResolveTargetContext,
   type: IRSymbol | null,
@@ -253,9 +259,12 @@ export function resolveThroughValueOf(
   const segments = splitTargetSegments(ctx.target)
   const member = segments.at(-1)
   if (segments.length < 2 || member === undefined || type === null) return null
-  if (type.kind === "class") return instanceMemberOf(ctx.run, type, member, trace)
+  if (VALUE_KINDS.has(type.kind)) return instanceMemberOf(ctx.run, type, member, trace)
   return implementedMemberOf(ctx.run, type, member, ctx.caller, trace)
 }
+
+// The kinds whose own declaration lists what a value of them is called with.
+const VALUE_KINDS: ReadonlySet<string> = new Set(["class", "enum"])
 
 /** The edges a Symbol's code reads: its file's, as `importsSeenBy` narrows them to the Symbol. */
 export function importsReadBy(run: ResolutionRun, symbol: IRSymbol): readonly ImportEdge[] {
@@ -385,7 +394,9 @@ function instanceMembersNamed(
   owner: IRSymbol,
   member: string,
 ): readonly IRSymbol[] {
-  return declarationsNamed(run, owner.source.file, `${owner.name}.${member}`)
+  const named = declarationsNamed(run, owner.source.file, `${owner.name}.${member}`)
+  // An enum's name also holds a namespace merged into it, whose functions no value of the enum has.
+  return owner.kind === "enum" ? named.filter((symbol) => symbol.kind === "method") : named
 }
 
 /**
@@ -428,7 +439,7 @@ function isHeldByField(member: IRSymbol): boolean {
 export function boundType(ctx: ResolveTargetContext, type: string): IRSymbol | null {
   const declaration = boundDeclaration(ctx, type)
   if (declaration === null) return null
-  return declaration.kind === "class" || IMPLEMENTED_KINDS.has(declaration.kind)
+  return VALUE_KINDS.has(declaration.kind) || IMPLEMENTED_KINDS.has(declaration.kind)
     ? declaration
     : null
 }

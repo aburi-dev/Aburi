@@ -7,8 +7,11 @@ export function writtenChildren(node: Node): Node[] {
 }
 
 export function isComment(node: Node): boolean {
-  return node.type === "comment"
+  return COMMENT_TYPES.has(node.type)
 }
+
+// Rust's grammar tells a line comment from a block comment; Go's and Python's write either as one.
+const COMMENT_TYPES: ReadonlySet<string> = new Set(["comment", "line_comment", "block_comment"])
 
 export function line(node: Node): number {
   return node.startPosition.row + 1

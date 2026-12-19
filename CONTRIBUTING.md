@@ -173,8 +173,8 @@ What the deploys need:
   never `./`, which the lockfile cannot cover.
 - Generated files are never edited by hand:
   `packages/types/src/generated/` is regenerated from `schema/`, and
-  `packages/lang-typescript/wasm/`, `packages/lang-python/wasm/` and
-  `packages/lang-go/wasm/` are vendored
+  `packages/lang-typescript/wasm/`, `packages/lang-python/wasm/`,
+  `packages/lang-go/wasm/` and `packages/lang-rust/wasm/` are vendored
   from the `@vscode/tree-sitter-wasm` devDependency by each package's `build`
   (`scripts/vendor-grammars.mjs`). All are gitignored; each `wasm/` is also
   published, so it must exist before `pnpm pack`.
@@ -203,7 +203,7 @@ need a hand before they merge:
   `@aburi/github-action`.
 - A change to a published package's `dependencies`, or to
   `@vscode/tree-sitter-wasm`, whose grammars `@aburi/lang-typescript`,
-  `@aburi/lang-python` and `@aburi/lang-go` ship,
+  `@aburi/lang-python`, `@aburi/lang-go` and `@aburi/lang-rust` ship,
   needs a changeset like any other change to a published package; `minor` when
   the new grammars move a stored fingerprint. A catalog entry that a published
   package lists in `dependencies` counts, though its pull request touches only

@@ -140,7 +140,7 @@ Match arm addition or removal MUST participate in the `logic` fingerprint input,
 
 Rule FP-M5 (exhaustiveness transition is an api change): transitioning between `fp:match` and `fp:match:exhaustive` on the same Symbol surfaces as an `api` fingerprint change, whether or not the Symbol is exported, and moves neither `logic` nor `syntax` on its own. `extKind` is an api input of every Symbol and the logic input does not read it ([fingerprint.md](./fingerprint.md) §3.1, §4.1); see §11.3. The arm whose addition makes a match exhaustive moves `logic` and `syntax` as any arm does. Exhaustiveness can also flip with no edit to the Symbol, when a variant is added to or removed from the scrutinee's ADT elsewhere, and then `api` alone moves (FP8).
 
-Rule FP-M6 (arm reorder is not a logic change unless the language cares): if the language's semantics do not depend on arm order (Scala, Rust, Haskell all match first-to-last but the ADT variants are unordered per §3.4), then reordering arms that all match distinct variants MUST NOT change the logic fingerprint. Concretely: when every arm of a match names a distinct variant, with no guard and no wildcard, the plugin writes its `case` rules sorted by variant name; any other match's `case` rules stay in source order, since there the position of a wildcard or a guard decides which arm runs.
+Rule FP-M6 (arm reorder is not a logic change unless the language cares): if the language's semantics do not depend on arm order (Scala, Rust, Haskell all match first-to-last but the ADT variants are unordered per §3.4), then reordering arms that all match distinct variants MUST NOT change the logic fingerprint. Concretely: when every arm of a match names a distinct variant, with no guard and no wildcard, the plugin writes its `case` rules sorted by variant name, each followed by the rules its arm holds; any other match's `case` rules stay in source order, since there the position of a wildcard or a guard decides which arm runs. A Symbol's rules are in ascending `line` order ([ir-schema.md](./ir-schema.md) §1), and a rule's line is no input of the logic fingerprint ([fingerprint.md](./fingerprint.md) §4.1), so the plugin writes every rule of such a match at the match's own line: reordered arms then move no rule, its line included.
 
 ## 5. `fp:effect` — Effect systems
 
@@ -187,7 +187,7 @@ Rationale: a downstream consumer that filters for `db.*` effects still finds thi
 
 ### 5.4 Boundary detection
 
-Rule FP-E4: an `fp:effect:*`-shaped value crossing a public API boundary (as a Symbol's return type, or as an exported field type) makes the enclosing Symbol Boundary-tagged — same treatment as `Promise<T>` in TypeScript. This is what surfaces cross-service handoffs that use `IO[A]` in Slice View's public-API diff.
+Rule FP-E4: an `fp:effect:*` wrapper is carried by `extKind` alone. A Symbol has no Boundary tag of its own to carry it — `boundary` is a decorator's, the framework plugin's finding that a decorator makes its Symbol an entry point ([ir-schema.md](./ir-schema.md) §6) — and none is needed: `extKind` is an api input of every Symbol, exported or not (§8), so wrapping a public function's result in an effect, or unwrapping it, moves its api fingerprint, and a consumer that looks for the effect-returning members of a public API reads the `fp:effect:` prefix beside the Symbol's export, as it reads `Promise<T>` off a TypeScript Symbol's `signature`.
 
 ### 5.5 Cross-language interaction
 
@@ -258,7 +258,7 @@ Rule FP-R4: this document adds no new central reservation ([extension-vocab.md](
 
 ### 9.1 Language selection
 
-This document does not decide whether the first FP plugin is Scala or Rust (or Kotlin, or Haskell). The roadmap and its FP-PoC issue own that decision. Every rule in this document is language-agnostic within the FP family.
+This document does not choose a language. The first plugin to write the vocabulary is Rust's (§12), and every rule here stays language-agnostic within the FP family.
 
 ### 9.2 Concrete tree-sitter query examples
 
@@ -285,7 +285,7 @@ A Scala plugin and a Rust plugin coexisting in one monorepo falls under [multi-l
 | FP7 | Reorder two match arms that match distinct variants, no wildcards | logic fingerprint of the enclosing Symbol is UNCHANGED (Rule FP-M6) |
 | FP8 | Transition `extKind: "fp:match"` → `"fp:match:exhaustive"` on the same private Symbol | api fingerprint changes; logic fingerprint does NOT change (Rule FP-M5) |
 | FP9 | Scala Symbol has `extKind: "fp:effect:io"` and calls `db.query` inside | `extKind` is `"fp:effect:io"` and `effects[]` contains a `db.write` entry with the shape from [ir-schema.md](./ir-schema.md) §9 (Rule FP-E3) |
-| FP10 | Public Symbol's return type is `IO[User]` | Symbol carries the Boundary tag (Rule FP-E4) |
+| FP10 | A public Symbol's return type made `impl Future<Output = User>` from `User` | Its `extKind` is `fp:effect:future`, and its api fingerprint changes while logic does not (Rule FP-E4) |
 | FP11 | TS `switch(x)` construct in a TS Symbol | `rules[]` contains `"switch"`; does NOT contain `"match"`; `extKind` does not become `fp:match` (Rule FP-M1) |
 | FP12 | Two lang plugins both declare `provides.extKindPrefixes: ["fp:effect"]` | Startup error per [extension-vocab.md](./extension-vocab.md) §6.1 (duplicate `extKindPrefixes`) |
 | FP13 | Plugin declares `provides.extKinds[].id: "fp:effect:IO"` (uppercase) | Manifest validation error: id must match `[a-z][a-z0-9-]*(:[a-z][a-z0-9.-]*)+` per [extension-vocab.md](./extension-vocab.md) §3.4 |
@@ -316,3 +316,17 @@ Second, two audiences read a Symbol: an infrastructure reviewer scanning `effect
 ### 11.5 Why reserve `fp:typeclass` and `fp:hkt` now
 
 These are the two next-most-common FP concepts after ADT / match / effect. A first-mover plugin that decides to skip them today leaves the door open for a future plugin to add them — but only if the vocabulary framework hasn't already given `fp:typeclass` to some unrelated feature. Reserving them now costs nothing (no code, no test) and prevents a future collision. The reservation is analogous to how Unicode reserves code-point blocks ahead of allocation.
+
+## 12. The Rust plugin
+
+`@aburi/lang-rust` is the first plugin to write the vocabulary ([lang-rust.md](./lang-rust.md) §5.4). It declares `fp:adt:sum`, `fp:adt:product`, `fp:adt:enum`, `fp:match` and `fp:match:exhaustive` one by one, and owns the prefix `fp:effect`:
+
+| Rule | How the Rust plugin keeps it |
+| --- | --- |
+| FP-A1, FP-A2 | An `enum` is one Symbol of kind `enum`. Its variants are no Symbols; its `impl` blocks' methods are, under its name. A struct is a class, not an ADT, and is dropped as a `pure DTO` where it has fields |
+| §3.2 | An enum whose variants all hold no data is `fp:adt:enum`, one of a single variant among them; an enum of one variant holding data is `fp:adt:product`; any other, an empty one included, is `fp:adt:sum` |
+| FP-A4 | The variants are the enum's `signature.outputs`, each as its constructor writes it (`Circle(f64)`, `Rect { w: f64, h: f64 }`, `Unit`, `Red = 1`), sorted by name |
+| FP-M2, FP-M3 | Every `match` is a `match` rule and a `case` rule per arm. A function or method whose body is the one `match` and nothing else is `fp:match:exhaustive` where its arms, with no guard and no arm that catches all, name every variant of one enum its module declares, through the enum's name or `Self`, or of the prelude's `Option` or `Result`; `fp:match` otherwise |
+| FP-M6 | Arms that each name variants of their own (an or-pattern names several), with no guard and no catch-all, are read in variant order, every rule of the match at the match's line |
+| §5 | An `async fn` is `fp:effect:future`, and so is a function returning a `Future`, an `IntoFuture` or a `BoxFuture`, through `impl`, `dyn`, `Pin` and `Box`; one returning a `Stream` or a `BoxStream` is `fp:effect:stream`. The wrapper takes precedence over a match the body is |
+

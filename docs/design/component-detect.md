@@ -115,9 +115,10 @@ Aburi's own detectors are these. Those of §3.2–§3.5 are a language plugin's 
 
 | Detector | Marker | Workspace extraction method |
 |---|---|---|
-| cargo | `Cargo.toml` with `[workspace]` | Resolve the globs in `members = [...]` |
+| cargo | `Cargo.toml` with `[workspace]` | The directories holding a `Cargo.toml` that `members` matches, less those `exclude` matches, resolved as §3.1.1 resolves pnpm's patterns; the root too when it declares `[package]`, and not when it only declares the workspace |
+| cargo | `Cargo.toml` without `[workspace]` | Every `Cargo.toml` that declares a `[package]`, found by the search of §3.1's nx detector, honouring `.gitignore` as it does and passing over `target` and `node_modules`; the root's among them. A manifest there that Cargo would refuse is passed over with a warning (§6.2), while one that is there and cannot be read ends detection (§7) |
 
-If there is a standalone `Cargo.toml` without `[workspace]`, the root is a single crate = a single Component.
+`@aburi/lang-rust` answers both ([`lang-rust.md`](./lang-rust.md) §6), naming each member by its `package.name`. A root `Cargo.toml` that does not parse, or whose `workspace.members` or `workspace.exclude` is not a list of strings, fails the detection with `workspace-detector-failed`, naming the file and the line and column or the key; one that cannot be read names the file and the reason. A standalone `Cargo.toml` at the root is a single crate = a single Component.
 
 ### 3.4 Python ecosystem
 
@@ -250,13 +251,17 @@ Detect known frameworks from dependency manifests:
 | `go.mod` | `github.com/gin-gonic/gin` → `gin` |
 | Same as above | `github.com/labstack/echo` → `echo` |
 | Same as above | `github.com/gofiber/fiber` → `fiber` |
+| `Cargo.toml` `[dependencies]` and `[dev-dependencies]`, by the name each is published under | `axum` → `axum` |
+| Same as above | `actix-web` → `actix` |
+| Same as above | `rocket` → `rocket` |
+| Same as above | `warp` → `warp` |
 | `pyproject.toml` deps | `django` → `django` |
 | Same as above | `fastapi` → `fastapi` |
 | Same as above | `flask` → `flask` |
 
 The list is owned by the Aburi core, and a framework plugin extends it with `provides.frameworkDetection` ([`extension-vocab.md`](./extension-vocab.md) §3.6): each entry maps a `package.json` dependency to one of the plugin's own `provides.frameworks[]` (`elysia` → `elysia`). The core's entries are read first and a plugin's never replace them: an entry for a dependency the core maps to the same id adds nothing, and one for a dependency the core, or another loaded plugin, maps to another id refuses the plugin at startup, naming both. The table holds only the plugins the config loads, so `aburi init`, which runs before any plugin is configured, reads the core's entries alone, and a Component declared in `aburi.json` records the `frameworks` it lists, whatever its dependencies ([`config.md`](./config.md) §6.1).
 
-Detected frameworks are **only recorded in `Component.frameworks[]`**; the corresponding plugin is not auto-enabled ([`config.md`](./config.md) §15.1). What is recorded limits the plugins that are enabled: a file of a Component that records frameworks is not handed to a framework plugin that provides only frameworks this table, with the loaded plugins' entries, maps to and none the Component records (`nextjs`, `react-router` and `remix` each implying `react`, `nuxt` `vue` and `nitro`, `sveltekit` `svelte`, and each framework a loaded plugin's entry `implies`, [`extension-vocab.md`](./extension-vocab.md) §3.6), so a monorepo's API package is not classified by the React plugin its front end needs ([`lang-plugin.md`](./lang-plugin.md) §5.2.1). Under a `package.json` nested below the Component's root, one no workspace lists, the frameworks this table maps that manifest's dependencies to decide instead. The rows for `go.mod` and `pyproject.toml` are the language plugins' to record: a detector hands each member's frameworks over with it (§6.2), and they are recorded beside the ones its `package.json` gives. Those ids are not in this table, so a plugin providing one of them is never left out by this rule; a Component that records one still leaves out a plugin whose frameworks the table maps and the Component does not record, as any other recorded framework does.
+Detected frameworks are **only recorded in `Component.frameworks[]`**; the corresponding plugin is not auto-enabled ([`config.md`](./config.md) §15.1). What is recorded limits the plugins that are enabled: a file of a Component that records frameworks is not handed to a framework plugin that provides only frameworks this table, with the loaded plugins' entries, maps to and none the Component records (`nextjs`, `react-router` and `remix` each implying `react`, `nuxt` `vue` and `nitro`, `sveltekit` `svelte`, and each framework a loaded plugin's entry `implies`, [`extension-vocab.md`](./extension-vocab.md) §3.6), so a monorepo's API package is not classified by the React plugin its front end needs ([`lang-plugin.md`](./lang-plugin.md) §5.2.1). Under a `package.json` nested below the Component's root, one no workspace lists, the frameworks this table maps that manifest's dependencies to decide instead. The rows for `go.mod`, `Cargo.toml` and `pyproject.toml` are the language plugins' to record: a detector hands each member's frameworks over with it (§6.2), and they are recorded beside the ones its `package.json` gives. Those ids are not in this table, so a plugin providing one of them is never left out by this rule; a Component that records one still leaves out a plugin whose frameworks the table maps and the Component does not record, as any other recorded framework does.
 
 ### 4.6 `publicApi`
 
@@ -546,6 +551,9 @@ Implementation guidance:
 | CD68 | `@aburi/lang-go` over a `go.work` using `./api`, `"./libs/core"` and `./tools` beside a `scratch/go.mod` it does not use; then, without a `go.work`, a root `go.mod`, `tools/go.mod`, and a `go.mod` under `vendor/`, `internal/testdata/` and `_archive/` | the `go` members `api`, `libs/core` and `tools`, each named by its module path; then `.` and `tools` alone |
 | CD69 | `go.mod` members whose module paths are `example.com/app` and `github.com/acme/billing/v2`; and `toIdFromGoModulePath` over `…/v10`, `…/v1`, `…/v0`, `…/v02`, a bare `v2`, `example.com/my_service` and `""` | ids `app` and `billing`, names the whole paths; then `billing`, `v1`, `v0`, `v02`, `v2`, `my-service` and none |
 | CD70 | `@aburi/lang-go` over modules requiring `github.com/gin-gonic/gin`, `github.com/labstack/echo/v4` and `github.com/gofiber/fiber/v2` in a block, gin marked `// indirect`, and nothing | `frameworks` `["gin"]`, `["echo", "fiber"]`, `[]` and `[]` |
+| CD71 | `@aburi/lang-rust` over a `[workspace]` whose `members` are `crates/*` and `tools/gen`, less `exclude` `crates/old`, beside a `scratch/Cargo.toml` it does not name; one that also declares `[package]`; then, without a workspace, a root package, `tools/Cargo.toml`, one under `target/`, one that does not parse, one whose `workspace.members` is not a list and one declaring no `[package]` | the `cargo` members the patterns match less `crates/old`, each named by its `package.name`; the root as well; then `.` and `tools` alone, with a warning naming each of the two Cargo would refuse |
+| CD72 | `@aburi/lang-rust` over a root `Cargo.toml` that does not parse, one whose `workspace.members` or `workspace.exclude` is not a list of strings, and one that cannot be read | detection ends with `workspace-detector-failed`, naming the file and the line and column, the key, or the reason |
+| CD73 | `@aburi/lang-rust` over packages depending on `axum`; on `actix-web` renamed `server` and on `warp` as a dev-dependency; and on neither | `frameworks` `["axum"]`, `["actix", "warp"]` and `[]` |
 
 ## 11. Design decisions
 

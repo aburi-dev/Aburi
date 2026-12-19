@@ -68,7 +68,7 @@ Each language plugin may add skip patterns specific to its own language. Example
 - `lang-typescript`: `**/*.d.ts`, `**/*.config.{js,ts,mjs,cjs}` (optional)
 - `lang-python`: `**/*_pb2.py`, `**/*_pb2_grpc.py`, the modules protoc generates (`__pycache__/` and `.venv/` are Category A's, and `.pyi` stubs are no file the plugin claims)
 - `lang-go`: `**/testdata/**`, `**/_*.go`, `**/.*.go` — the files the go tool itself passes over
-- `lang-rust`: `**/target/**`, `**/Cargo.lock`
+- `lang-rust`: `**/target/**` — what Cargo builds
 
 ### 3.3 .gitignore integration
 
@@ -157,6 +157,7 @@ Language/framework plugins may add to Category B:
 
 - `lang-typescript`: enum (?) — whether enum is treated as a data model depends on usage; make it configurable
 - `lang-go`: a struct with fields is a `pure DTO`, and any other defined type a `defined type`: Go declares a type's methods apart from it, each a Symbol of its own. A struct without fields only holds methods, and is kept ([`lang-go.md`](./lang-go.md) §7)
+- `lang-rust`: a struct or a union with fields is a `pure DTO`: its `impl` blocks declare its methods, each a Symbol of its own. A unit struct only holds methods and the traits it implements, and is kept; an enum is kept as an algebraic data type ([`lang-rust.md`](./lang-rust.md) §7)
 - `framework-nestjs`: a class with only `@Module` and no body is NOT dropped (it carries a boundary, so it is outside Category B)
 - `framework-nestjs`: a method with only `@Cron` / `@Interval` / `@Timeout` traced to `@nestjs/schedule`, or `@OnEvent` traced to `@nestjs/event-emitter`, and an empty body is NOT dropped: NestJS calls it, so the decorator is a boundary
 

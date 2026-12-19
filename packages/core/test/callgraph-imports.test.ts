@@ -37,6 +37,23 @@ describe("import scope", () => {
     expect(result.edges.map((e) => [e.to, e.confidence])).toEqual([[to, "high"]])
   })
 
+  it("reads a receiver's keyword as the module an import binds it to, and as no binding without one", () => {
+    const caller = withCalls("ts:src/a/b.ts#caller", [{ target: "super.helper", line: 4 }])
+    const callee = makeSymbol("ts:src/a.ts#helper")
+    const bound = resolveCallGraph({
+      symbols: [caller, callee],
+      importsByFile: importsOf("src/a/b.ts", {
+        source: "../a",
+        symbols: "*",
+        namespaceBinding: "super",
+      }),
+    })
+    const unbound = resolveCallGraph({ symbols: [caller, callee], importsByFile: new Map() })
+
+    expect(bound.edges.map((e) => e.to)).toEqual(["ts:src/a.ts#helper"])
+    expect(unbound.edges).toEqual([])
+  })
+
   it("ignores a dynamic import", () => {
     const caller = withCalls("ts:src/a.ts#caller", [{ target: "helper", line: 4 }])
     const callee = makeSymbol("ts:src/util.ts#helper")

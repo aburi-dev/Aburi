@@ -14,6 +14,7 @@ out/
 packages/lang-typescript/wasm/
 packages/lang-python/wasm/
 packages/lang-go/wasm/
+packages/lang-rust/wasm/
 
 # Generated from schema/ by packages/types/scripts/codegen.ts
 packages/types/src/generated/

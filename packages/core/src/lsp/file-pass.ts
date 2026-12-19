@@ -203,4 +203,5 @@ const LSP_LANGUAGE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".jsx", "javascriptreact"],
   [".py", "python"],
   [".go", "go"],
+  [".rs", "rust"],
 ])

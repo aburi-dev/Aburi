@@ -106,6 +106,7 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
           { text: "Language plugins", link: "/design/lang-plugin" },
           { text: "Python plugin", link: "/design/lang-python" },
           { text: "Go plugin", link: "/design/lang-go" },
+          { text: "Rust plugin", link: "/design/lang-rust" },
           { text: "Plugin processes", link: "/design/plugin-process" },
           { text: "Effect plugins", link: "/design/effect-plugin" },
           { text: "Extension vocabulary", link: "/design/extension-vocab" },

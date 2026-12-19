@@ -77,6 +77,12 @@ describe("a call through a receiver of a declared type", () => {
       [{ ...FROM_REPO, typeOnlyLocals: ["UserRepository"] }],
       "UserRepository",
     ],
+    [
+      "an enum the file imports",
+      repository("src/repo.ts", { kind: "enum" }),
+      [FROM_REPO],
+      "UserRepository",
+    ],
   ])("resolves to the member of %s, at medium confidence", (_case, symbols, imports, type) => {
     const result = resolve(symbols, { imports, declaredReceiverTypes: typed(type) })
     const find = symbols[1]?.id
@@ -127,6 +133,15 @@ describe("a call through a receiver of a declared type", () => {
       "a class the file neither declares nor imports, though another file declares it",
       repository(),
       [],
+      typed("UserRepository"),
+    ],
+    [
+      "an enum whose name holds the member only as a namespace's function",
+      [
+        makeSymbol("ts:src/repo.ts#UserRepository", { kind: "enum", ...EXPORTED }),
+        makeSymbol("ts:src/repo.ts#UserRepository.find", { kind: "function" }),
+      ],
+      [FROM_REPO],
       typed("UserRepository"),
     ],
     ["no type at all", repository(), [FROM_REPO], new Map()],
@@ -200,8 +215,9 @@ describe("a call through a receiver of an interface or a type alias", () => {
     interface: { dropped: true, dropReason: "interface (data model)" },
     type: { dropped: true, dropReason: "type alias" },
     class: {},
+    enum: {},
   } as const
-  const exported = (id: string, kind: "class" | "interface" | "type") =>
+  const exported = (id: string, kind: "class" | "enum" | "interface" | "type") =>
     makeSymbol(id, { kind, ...EXPORTED, ...SHAPE[kind] })
   const find = (owner: string, overrides: SymbolOverrides = {}) =>
     makeSymbol(`${owner}.find`, { kind: "method", ...overrides })
@@ -255,6 +271,11 @@ describe("a call through a receiver of an interface or a type alias", () => {
     [
       "the one class that implements it",
       { symbols: [exported(PG, "class"), find(PG)], implemented: { [PG]: IMPLEMENTS } },
+      PG,
+    ],
+    [
+      "the one enum that implements it",
+      { symbols: [exported(PG, "enum"), find(PG)], implemented: { [PG]: IMPLEMENTS } },
       PG,
     ],
     [

@@ -43,6 +43,16 @@
       "outputs": ["dist/**", "wasm/**"],
       "outputLogs": "errors-only"
     },
+    "@aburi/lang-rust#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/scripts/vendor-grammars.mjs"
+      ],
+      "outputs": ["dist/**", "wasm/**"],
+      "outputLogs": "errors-only"
+    },
     "test": {
       "dependsOn": ["^build", "codegen"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/schema/**", "$TURBO_ROOT$/vitest.shared.ts"],
@@ -91,6 +101,17 @@
     },
     "@aburi/lang-go#test": {
       "dependsOn": ["^build", "@aburi/lang-go#build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/schema/**",
+        "$TURBO_ROOT$/vitest.shared.ts",
+        "$TURBO_ROOT$/scripts/vendor-grammars.mjs"
+      ],
+      "outputs": [],
+      "outputLogs": "errors-only"
+    },
+    "@aburi/lang-rust#test": {
+      "dependsOn": ["^build", "@aburi/lang-rust#build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/schema/**",

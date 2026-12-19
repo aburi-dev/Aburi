@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -16,6 +16,7 @@ You need one language plugin per language in the repository.
 | `@aburi/lang-typescript` | `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx` |
 | `@aburi/lang-python` | `.py` |
 | `@aburi/lang-go` | `.go` |
+| `@aburi/lang-rust` | `.rs` |
 
 Parsing runs on tree-sitter WASM, so you get no native build step and no
 compiler in the loop.
@@ -44,7 +45,19 @@ its module path. A call through an interface, and gin, Echo and GORM routes
 and queries, read as plain calls; `gopls` adds the types a file does not
 declare through [LSP enrichment](../design/lang-go.md).
 
-A functional language is planned. See the [roadmap](../roadmap.md).
+The Rust plugin reads a crate's functions, the methods its `impl` blocks and
+traits declare, its structs, enums, traits, constants and statics, the rules
+their bodies state, a `match` arm by arm, and the calls between them: through
+`use`, `mod`, `crate::` and `super::` paths, through a value whose type the
+code declares or constructs, through `dyn Trait` to the type implementing it,
+and into another package of a Cargo workspace, each package of which becomes a
+Component. It writes the functional vocabulary as well: an enum is an
+algebraic data type, so adding a variant shows on its API; a function whose
+body is one `match` is marked exhaustive when its arms name every variant;
+and an `async fn` or one returning a `Future` or a `Stream` is an effect
+wrapper. Macros are not expanded, and axum, actix-web and sqlx calls read as
+plain calls; `rust-analyzer` adds the types a file does not declare through
+[LSP enrichment](../design/lang-rust.md).
 
 ## Frameworks
 

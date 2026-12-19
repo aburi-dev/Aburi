@@ -273,6 +273,14 @@ describe("aburi init — the plugins it writes", () => {
       "package app\n\nfunc F() int { return 1 }\n",
       "lang-go",
     ],
+    [
+      "Rust",
+      "Cargo.toml",
+      '[package]\nname = "app"\n',
+      "rs",
+      "pub fn f() -> u32 { 1 }\n",
+      "lang-rust",
+    ],
   ])(
     "writes the %s plugin for a workspace of it, with no language server",
     async (_language, manifest, manifestText, extension, source, plugin) => {

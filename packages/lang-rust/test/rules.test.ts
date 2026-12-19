@@ -1,0 +1,307 @@
+import { describe, expect, it } from "vitest"
+import { rulesOf, rust } from "./fixtures/rust"
+
+type RuleRow = [type: string, text: string | null]
+
+function rows(rules: Awaited<ReturnType<typeof rulesOf>>): RuleRow[] {
+  return rules.map((rule) => [
+    rule.type === "loop" ? `loop ${rule.loopKind}` : rule.type,
+    rule.condition ?? rule.what ?? rule.expr ?? null,
+  ])
+}
+
+async function rulesIn(...body: string[]): Promise<RuleRow[]> {
+  const source = rust(
+    "enum Shape { Circle(f64), Square(f64), Unit }",
+    "fn f(x: i32, items: Vec<i32>, o: Option<i32>, s: Shape) -> i32 {",
+    ...body.map((line) => `  ${line}`),
+    "  0",
+    "}",
+  )
+  return rows(await rulesOf(source, "f"))
+}
+
+describe("the rules a body states", () => {
+  it.each<[string, string[], RuleRow[]]>([
+    [
+      "a guard that returns",
+      ["if x < 0 {", "  return x * -1;", "}"],
+      [
+        ["guard", "x < 0"],
+        ["return", "x * -1"],
+      ],
+    ],
+    [
+      "a guard that panics",
+      ["if x == 0 {", '  panic!("zero: {}", x);', "}"],
+      [
+        ["guard", "x == 0"],
+        ["throw", '"zero: {}", x'],
+      ],
+    ],
+    [
+      "a guard that never returns",
+      ["if x == 0 {", "  unreachable!();", "}"],
+      [
+        ["guard", "x == 0"],
+        ["throw", null],
+      ],
+    ],
+    [
+      "a guard that exits the process",
+      ["if x == 0 {", "  std::process::exit(1);", "}"],
+      [["guard", "x == 0"]],
+    ],
+    [
+      "a guard on a pattern",
+      ["if let Some(n) = o {", "  return n;", "}"],
+      [["guard", "let Some(n) = o"]],
+    ],
+    ["a let-else", ["let Some(n) = o else {", "  return 1;", "};"], [["guard", "let Some(n) = o"]]],
+    [
+      "a guard that leaves the loop around it",
+      ["for i in items {", "  if i > x {", "    break;", "  }", "}"],
+      [
+        ["loop for", "i in items"],
+        ["guard", "i > x"],
+      ],
+    ],
+    [
+      "a guard that continues a labelled loop",
+      [
+        "'outer: loop {",
+        "  while x > 0 {",
+        "    if x > 3 {",
+        "      continue 'outer;",
+        "    }",
+        "  }",
+        "}",
+      ],
+      [
+        ["loop while", null],
+        ["loop while", "x > 0"],
+        ["guard", "x > 3"],
+      ],
+    ],
+    [
+      "a branch, its else if and its else",
+      ["if x > 1 {", "  go1();", "} else if x < 0 {", "  go2();", "} else {", "  go3();", "}"],
+      [
+        ["branch", "x > 1"],
+        ["branch", "x < 0"],
+      ],
+    ],
+    [
+      "a while let",
+      ["while let Some(n) = o {", "  go1();", "}"],
+      [["loop while", "let Some(n) = o"]],
+    ],
+    [
+      "an assertion, its message left out",
+      ['assert!(x > 0, "x is {}", x);', 'assert_eq!(x, 1, "one");', "debug_assert_ne!(x, 2);"],
+      [
+        ["guard", "x > 0"],
+        ["guard", "x, 1"],
+        ["guard", "x, 2"],
+      ],
+    ],
+    [
+      "a match on values, arms in source order",
+      ["match x {", "  1 | 2 => go1(),", "  n if n > 9 => go2(),", "  _ => {}", "}"],
+      [
+        ["match", "x"],
+        ["case", "1 | 2"],
+        ["case", "n if n > 9"],
+        ["case", "_"],
+      ],
+    ],
+    [
+      "a match whose catch-alls are guarded, each guard kept",
+      ["match x {", "  _ if x < 0 => go1(),", "  _ if x == 0 => go2(),", "  _ => go3(),", "}"],
+      [
+        ["match", "x"],
+        ["case", "_ if x < 0"],
+        ["case", "_ if x == 0"],
+        ["case", "_"],
+      ],
+    ],
+    ["a returned expression", ["return x + 1;"], [["return", "x + 1"]]],
+  ])("%s", async (_label, body, expected) => {
+    expect(await rulesIn(...body)).toEqual(expected)
+  })
+
+  it("states a branch for an if whose return sits in a closure or an async block", async () => {
+    expect(
+      await rulesIn(
+        "if x > 0 {",
+        "  let later = || { return 1; };",
+        "  let fut = async { return 2; };",
+        "}",
+      ),
+    ).toEqual([["branch", "x > 0"]])
+  })
+
+  it("states a branch for an if whose break leaves only a loop inside it, or whose `?` may return", async () => {
+    expect(
+      await rulesIn(
+        "if x > 0 {",
+        "  loop {",
+        "    break;",
+        "  }",
+        "}",
+        "if x > 1 {",
+        "  parse(x)?;",
+        "}",
+      ),
+    ).toEqual([
+      ["branch", "x > 0"],
+      ["loop while", null],
+      ["branch", "x > 1"],
+    ])
+  })
+
+  it.each([
+    "return go1(x);",
+    "return x;",
+    "return (x, 1);",
+    "return Some(x);",
+    "return Ok(&items);",
+    "return s.radius;",
+  ])("states nothing for %s", async (statement) => {
+    expect(await rulesIn(statement)).toEqual([])
+  })
+
+  it("reads the value a body gives back without a return, through each branch and arm", async () => {
+    const source = rust(
+      "fn f(x: i32, o: Option<i32>) -> i32 {",
+      "  if x > 0 {",
+      "    x * 2",
+      "  } else {",
+      "    match o {",
+      "      Some(n) => n + 1,",
+      "      None => { x - 1 }",
+      "    }",
+      "  }",
+      "}",
+    )
+
+    expect(rows(await rulesOf(source, "f"))).toEqual([
+      ["branch", "x > 0"],
+      ["return", "x * 2"],
+      ["match", "o"],
+      ["case", "None"],
+      ["return", "x - 1"],
+      ["case", "Some(n)"],
+      ["return", "n + 1"],
+    ])
+  })
+
+  it("reads no value from a block ended with `;`", async () => {
+    const source = rust("fn f(x: i32) {", "  x + 1;", "}")
+
+    expect(await rulesOf(source, "f")).toEqual([])
+  })
+})
+
+describe("a match whose arms may run in any order", () => {
+  const UNORDERED = [
+    "match s {",
+    "  Shape::Unit => go1(),",
+    "  Shape::Square(a) => {",
+    "    if a > 1.0 { return 1; }",
+    "  }",
+    "  Shape::Circle(r) => go2(r),",
+    "}",
+  ]
+
+  it("reads its arms in variant order, every rule at the match's line", async () => {
+    const source = rust(
+      "enum Shape { Circle(f64), Square(f64), Unit }",
+      "fn f(s: Shape) -> i32 {",
+      ...UNORDERED,
+      "  0",
+      "}",
+    )
+    const rules = await rulesOf(source, "f")
+
+    expect(rows(rules)).toEqual([
+      ["match", "s"],
+      ["case", "Shape::Circle(r)"],
+      ["case", "Shape::Square(a)"],
+      ["guard", "a > 1.0"],
+      ["case", "Shape::Unit"],
+    ])
+    expect(new Set(rules.map((rule) => rule.line))).toEqual(new Set([3]))
+  })
+
+  it("orders an or-pattern's arm by the first variant it names", async () => {
+    const source = rust(
+      "enum Shape { Circle(f64), Square(f64), Unit }",
+      "fn f(s: Shape) {",
+      "  match s {",
+      "    Shape::Unit => go1(),",
+      "    Shape::Square(_) | Shape::Circle(_) => go2(),",
+      "  }",
+      "}",
+    )
+    const rules = await rulesOf(source, "f")
+
+    expect(rows(rules)).toEqual([
+      ["match", "s"],
+      ["case", "Shape::Square(_) | Shape::Circle(_)"],
+      ["case", "Shape::Unit"],
+    ])
+    expect(new Set(rules.map((rule) => rule.line))).toEqual(new Set([3]))
+  })
+
+  it("states the scrutinee's rules at the match's line too, wherever its lines break", async () => {
+    const arms = ["  E::A => { if c { go1() } else { go2() } }", "  E::B => 0,", "}"]
+    const oneLine = rust(
+      "enum E { A, B }",
+      "fn f(c: bool) -> i32 {",
+      "match pick(if c { 1 } else { 2 }) {",
+      ...arms,
+      "}",
+    )
+    const wrapped = rust(
+      "enum E { A, B }",
+      "fn f(c: bool) -> i32 {",
+      "match pick(",
+      "  if c { 1 } else { 2 },",
+      ") {",
+      ...arms,
+      "}",
+    )
+
+    const [one, other] = [await rulesOf(oneLine, "f"), await rulesOf(wrapped, "f")]
+
+    expect(rows(other)).toEqual(rows(one))
+    expect(new Set([...one, ...other].map((rule) => rule.line))).toEqual(new Set([3]))
+  })
+
+  it.each([
+    ["a guarded arm", ["match o {", "  Some(n) if n > 0 => go1(),", "  None => go2(),", "}"]],
+    ["an arm that catches all", ["match o {", "  None => go1(),", "  _ => go2(),", "}"]],
+    [
+      "a variant named twice",
+      ["match o {", "  Some(0) => go1(),", "  None => go2(),", "  Some(_) => go3(),", "}"],
+    ],
+  ])("keeps source order and lines for %s", async (_label, body) => {
+    const source = rust("fn f(o: Option<i32>) {", ...body.map((line) => `  ${line}`), "}")
+    const rules = await rulesOf(source, "f")
+
+    expect(rules.map((rule) => rule.line)).toEqual(
+      [...rules.map((rule) => rule.line)].sort((a, b) => a - b),
+    )
+    expect(new Set(rules.map((rule) => rule.line)).size).toBeGreaterThan(1)
+  })
+})
+
+describe("the rules a declaration without a body states", () => {
+  it("is the value a constant or a static holds", async () => {
+    const source = rust("const LIMIT: u32 = 10 * 2;", 'static NAME: &str = r"a";')
+
+    expect(rows(await rulesOf(source, "LIMIT"))).toEqual([["value", "10 * 2"]])
+    expect(rows(await rulesOf(source, "NAME"))).toEqual([["value", '"a"']])
+  })
+})
