@@ -1,6 +1,6 @@
 import { isComment, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import { ITEM_TYPES, WILDCARD } from "./ast"
+import { ITEM_TYPES, identifierName, nameIn, WILDCARD } from "./ast"
 import { inlineModulesAround, type UseBinding, useBindingsOf } from "./imports"
 
 export type BindingKind = "self" | "parameter" | "let" | "pattern" | "item"
@@ -134,7 +134,7 @@ function declareScope(node: Node, scope: Scope): void {
     case "match_arm": {
       const pattern = node.childForFieldName("pattern")
       for (const name of patternNames(pattern))
-        add(scope, untyped(name.text, "pattern", node.startIndex))
+        add(scope, untyped(identifierName(name), "pattern", node.startIndex))
       return
     }
     case "block":
@@ -155,10 +155,17 @@ function declareParameters(definition: Node, scope: Scope): void {
       parameter.type === "parameter" ? parameter.childForFieldName("pattern") : parameter
     const type = parameter.type === "parameter" ? parameter.childForFieldName("type") : null
     if (pattern?.type === "identifier") {
-      add(scope, { name: pattern.text, kind: "parameter", visibleFrom: from, type, value: null })
+      add(scope, {
+        name: identifierName(pattern),
+        kind: "parameter",
+        visibleFrom: from,
+        type,
+        value: null,
+      })
       continue
     }
-    for (const name of patternNames(pattern)) add(scope, untyped(name.text, "parameter", from))
+    for (const name of patternNames(pattern))
+      add(scope, untyped(identifierName(name), "parameter", from))
   }
 }
 
@@ -171,7 +178,7 @@ function untyped(name: string, kind: BindingKind, visibleFrom: number): Binding 
 function declareBlock(block: Node, scope: Scope): void {
   for (const child of writtenChildren(block)) {
     if (!ITEM_TYPES.has(child.type)) continue
-    const name = child.childForFieldName("name")?.text
+    const name = nameIn(child)
     if (name !== undefined) add(scope, untyped(name, "item", block.startIndex))
   }
   const owner = block.parent
@@ -182,11 +189,11 @@ function declareBlock(block: Node, scope: Scope): void {
     (owner.type === "while_expression" && owner.childForFieldName("body")?.id === block.id)
   if (runs && condition !== null) {
     for (const name of letConditionNames(condition))
-      add(scope, untyped(name.text, "pattern", block.startIndex))
+      add(scope, untyped(identifierName(name), "pattern", block.startIndex))
   }
   if (owner.type === "for_expression" && owner.childForFieldName("body")?.id === block.id) {
     for (const name of patternNames(owner.childForFieldName("pattern"))) {
-      add(scope, untyped(name.text, "pattern", block.startIndex))
+      add(scope, untyped(identifierName(name), "pattern", block.startIndex))
     }
   }
 }
@@ -204,7 +211,7 @@ function declareLet(declaration: Node, scope: Scope): void {
   const visibleFrom = declaration.endIndex
   if (pattern?.type === "identifier") {
     add(scope, {
-      name: pattern.text,
+      name: identifierName(pattern),
       kind: "let",
       visibleFrom,
       type: declaration.childForFieldName("type"),
@@ -212,7 +219,8 @@ function declareLet(declaration: Node, scope: Scope): void {
     })
     return
   }
-  for (const name of patternNames(pattern)) add(scope, untyped(name.text, "let", visibleFrom))
+  for (const name of patternNames(pattern))
+    add(scope, untyped(identifierName(name), "let", visibleFrom))
 }
 
 /**
@@ -223,7 +231,7 @@ export function patternNames(pattern: Node | null): Node[] {
   if (pattern === null || isComment(pattern)) return []
   switch (pattern.type) {
     case "identifier":
-      return /^\p{Lu}/u.test(pattern.text) ? [] : [pattern]
+      return /^\p{Lu}/u.test(identifierName(pattern)) ? [] : [pattern]
     case "shorthand_field_identifier":
       return [pattern]
     case "tuple_struct_pattern":
@@ -281,7 +289,7 @@ function moduleScopesOf(root: Node): Map<number, ModuleScope> {
     const items = new Map<string, Node[]>()
     for (const item of writtenChildren(list)) {
       if (!ITEM_TYPES.has(item.type)) continue
-      const name = item.childForFieldName("name")?.text
+      const name = nameIn(item)
       if (name === undefined) continue
       const declared = items.get(name)
       if (declared === undefined) items.set(name, [item])

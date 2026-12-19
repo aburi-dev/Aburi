@@ -1,6 +1,7 @@
 import { compareCodeUnit } from "@aburi/core"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
+import { identifierName } from "./ast"
 import { pathSegments } from "./types"
 
 /** One arm of a `match` as its rules read it. */
@@ -41,7 +42,7 @@ function readArm(arm: Node): ArmReading {
 
 // `x` and `x @ _` match whatever they are given; `None` names a variant, by the naming every crate follows.
 function isBinding(pattern: Node): boolean {
-  if (pattern.type === "identifier") return !/^\p{Lu}/u.test(pattern.text)
+  if (pattern.type === "identifier") return !/^\p{Lu}/u.test(identifierName(pattern))
   if (pattern.type === "captured_pattern") {
     const [, inner] = writtenChildren(pattern)
     return inner === undefined || isBinding(inner)
@@ -55,7 +56,7 @@ function variantsOf(pattern: Node): string[][] | null {
     case "scoped_identifier":
       return single(pathSegments(pattern))
     case "identifier":
-      return /^\p{Lu}/u.test(pattern.text) ? [[pattern.text]] : null
+      return /^\p{Lu}/u.test(identifierName(pattern)) ? [[identifierName(pattern)]] : null
     case "tuple_struct_pattern":
     case "struct_pattern":
       return single(pathSegments(pattern.childForFieldName("type")))

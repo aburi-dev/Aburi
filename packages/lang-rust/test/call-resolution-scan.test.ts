@@ -42,6 +42,12 @@ describe("a call within a file", () => {
       "Repo::open();",
       "rs:src/lib.rs#Repo.open",
     ],
+    [
+      "an associated function a raw identifier names",
+      "struct Reader; impl Reader { fn r#async() -> Self { make() } }",
+      "Reader::r#async();",
+      "rs:src/lib.rs#Reader.async",
+    ],
   ])("resolves %s", async (_label, declaration, call, target) => {
     const edges = await edgesFrom({
       "Cargo.toml": CARGO,
@@ -112,6 +118,16 @@ describe("a call into another module of the crate", () => {
     })
 
     expect(edges).toContain(`rs:src/lib.rs#run -> rs:src/models.rs#${target}`)
+  })
+
+  it("resolves into a module a raw identifier names, held by the file of its name", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/impl.rs": MODELS,
+      "src/lib.rs": rust("mod r#impl;", "use crate::r#impl::count;", "pub fn run() { count(); }"),
+    })
+
+    expect(edges).toContain("rs:src/lib.rs#run -> rs:src/impl.rs#count")
   })
 
   it("resolves a module of a directory, through super from a nested file", async () => {

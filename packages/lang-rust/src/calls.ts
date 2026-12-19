@@ -6,7 +6,7 @@ import {
   type VocabRegistry,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { parentThroughParentheses } from "./ast"
+import { identifierName, nameIn, parentThroughParentheses } from "./ast"
 import { inlineModulesAround, PATH_SEPARATOR } from "./imports"
 import {
   type Binding,
@@ -52,7 +52,7 @@ export function isRecordedCall(node: Node): boolean {
   if (node.type === "macro_invocation") return true
   if (node.type !== "call_expression") return false
   const callee = node.childForFieldName("function")
-  if (callee?.type === "identifier") return !PRELUDE_VARIANTS.has(callee.text)
+  if (callee?.type === "identifier") return !PRELUDE_VARIANTS.has(identifierName(callee))
   return !constructsVariant(node)
 }
 
@@ -103,7 +103,7 @@ function readExpression(written: Node): CalleeReading {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
-      return named(node, [qualifiedHead(node, node.text)])
+      return named(node, [qualifiedHead(node, identifierName(node))])
     case "self":
       return { ...named(node, ["self"]), startType: selfTypeOf(node) }
     case "scoped_identifier":
@@ -120,7 +120,7 @@ function readExpression(written: Node): CalleeReading {
       const receiver = transparentValueOf(value)
       return {
         ...inner,
-        segments: [...inner.segments, field.text],
+        segments: [...inner.segments, identifierName(field)],
         receiverCall: receiver.type === "call_expression" ? heldCall(receiver) : null,
       }
     }
@@ -268,7 +268,7 @@ export function heldCall(written: Node): Node | null {
     const callee = node.childForFieldName("function")
     const field = callee?.type === "field_expression" ? callee.childForFieldName("field") : null
     const value = callee?.childForFieldName("value") ?? null
-    if (field === null || value === null || !UNWRAPPING.has(field.text)) return node
+    if (field === null || value === null || !UNWRAPPING.has(identifierName(field))) return node
     const inner = transparentValueOf(value)
     if (inner.type !== "call_expression") return node
     node = inner
@@ -313,11 +313,11 @@ function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): Receiver
   }
   const head = callee.head
   if (head === null) return inline === null ? {} : { receiverCall: inline }
-  const found = lookupName(scopes, head, head.text)
+  const found = lookupName(scopes, head, identifierName(head))
   // A member of a call's result is read through what the call gives back, not the name it starts from.
   const flags = headFlags(
     found,
-    head.text,
+    identifierName(head),
     member && inline === null,
     call.type === "macro_invocation",
   )
@@ -393,7 +393,7 @@ export function fieldTypeOf(scopes: Scopes, at: Node, owner: string, field: stri
   if (list?.type !== "field_declaration_list") return null
   const context: TypeReading = typeContextOf(struct)
   for (const declaration of writtenChildren(list)) {
-    if (declaration.childForFieldName("name")?.text !== field) continue
+    if (nameIn(declaration) !== field) continue
     return namedTypeOf(declaration.childForFieldName("type"), context)
   }
   return null
@@ -409,7 +409,7 @@ function chainedCallsOf(call: Node): Pick<CallCandidate, "chainedCalls"> {
     const field = member.childForFieldName("field")
     if (next?.type !== "call_expression" || field === null) break
     if (next.childForFieldName("function")?.id !== member.id) break
-    names.push(field.text)
+    names.push(identifierName(field))
     current = next
   }
   return names.length === 0 ? {} : { chainedCalls: names }
@@ -479,14 +479,14 @@ function objectOf(written: Node): Readonly<Record<string, string | null>> | null
     if (field.type === "shorthand_field_initializer") {
       const [name] = writtenChildren(field)
       if (name === undefined) return null
-      members[name.text] = null
+      members[identifierName(name)] = null
       continue
     }
     if (field.type !== "field_initializer") return null
     const name = field.childForFieldName("field")
     const value = field.childForFieldName("value")
     if (name === null || value === null) return null
-    members[name.text] = literalOf(value)
+    members[identifierName(name)] = literalOf(value)
   }
   return members
 }
@@ -496,7 +496,7 @@ export function importedCalleeOf(call: Node): { path: string; member: string } |
   const callee = readCallee(call)
   const head = callee?.head
   if (callee === null || callee === undefined || head === null || head === undefined) return null
-  const found = lookupName(scopesOf(call.tree), head, head.text)
+  const found = lookupName(scopesOf(call.tree), head, identifierName(head))
   if (found.where !== "import") return null
   const bound = found.binding.path
   // `use std::process::exit as quit` calls `exit` as `quit()`.

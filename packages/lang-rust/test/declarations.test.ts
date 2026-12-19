@@ -66,6 +66,20 @@ describe("what is a Symbol", () => {
     ])
   })
 
+  it("names a raw identifier by what it names, without its r#", async () => {
+    const source = rust(
+      "struct Reader;",
+      "impl Reader { fn r#async() -> Self { Reader } }",
+      "mod r#impl { pub fn r#try() {} }",
+    )
+    expect((await symbolsOf(source)).map((symbol) => symbol.name)).toEqual([
+      "Reader",
+      "Reader.async",
+      "impl",
+      "impl.try",
+    ])
+  })
+
   it("names the methods of an impl whose type a path from crate, self or super writes under that type", async () => {
     const source = rust(
       "pub struct Foo;",

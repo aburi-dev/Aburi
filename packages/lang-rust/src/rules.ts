@@ -1,6 +1,7 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
+import { identifierName } from "./ast"
 import { canonicalText } from "./canonical-text"
 
 export function ruleText(
@@ -48,7 +49,7 @@ export function isTrivialExpr(written: Node): boolean {
       const args = node.childForFieldName("arguments")
       return (
         callee?.type === "identifier" &&
-        WRAPPING_VARIANTS.has(callee.text) &&
+        WRAPPING_VARIANTS.has(identifierName(callee)) &&
         args !== null &&
         writtenChildren(args).every(isTrivialExpr)
       )
