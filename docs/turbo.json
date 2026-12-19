@@ -14,7 +14,7 @@
       "dependsOn": []
     },
     "typecheck": {
-      "dependsOn": []
+      "dependsOn": ["@aburi/github-action#build"]
     }
   }
 }
