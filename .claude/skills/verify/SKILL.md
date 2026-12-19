@@ -5,7 +5,8 @@ description: Run Aburi's five CI checks (Biome, hygiene, typecheck, tests, build
 
 # Verify the workspace
 
-CI runs the same five commands on Ubuntu, macOS and Windows. Run them from the repository root:
+CI runs the same five commands: the tests on Ubuntu, macOS and Windows, each split across three jobs
+with Vitest's `--shard`, and the other four once, on Ubuntu. Run them from the repository root:
 
 ```bash
 pnpm check                                  # Biome lint + format (pnpm format writes fixes)
