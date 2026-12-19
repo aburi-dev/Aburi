@@ -12,7 +12,9 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@aburi/benchmark-public-repos": "workspace:*",
     "@aburi/examples": "workspace:*",
+    "@aburi/github-action": "workspace:*",
     "@aburi/schema": "workspace:*",
     "@cloudflare/vite-plugin": "^2.0.3",
     "@types/node": "catalog:",

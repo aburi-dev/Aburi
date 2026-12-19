@@ -12,6 +12,7 @@
     "worker/**/*",
     "test/**/*",
     "showcase/**/*",
+    "benchmarks/**/*",
     ".vitepress/**/*.ts"
   ],
   "exclude": ["node_modules", ".vitepress/dist"]
