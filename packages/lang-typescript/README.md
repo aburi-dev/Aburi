@@ -2,11 +2,15 @@
 
 TypeScript / TSX language plugin for `@aburi/core`. Parses via tree-sitter WASM
 (no native build step, ships zero-install on macOS / Linux / Windows) and emits
-`SymbolCandidate`s the core pipeline can classify.
+`SymbolCandidate`s the core pipeline can classify. It reads `.ts`, `.mts`, `.cts`,
+`.tsx`, `.js`, `.mjs`, `.cjs` and `.jsx` files, and the `<script>` blocks of Vue
+(`.vue`) and Svelte (`.svelte`) components.
 
 Responsibilities:
 
-- **`parseFile`** — tree-sitter parse with syntactic error recovery.
+- **`parseFile`** — tree-sitter parse with syntactic error recovery. A component's
+  top-level `<script>` blocks are parsed as one module, at the file's own lines and
+  columns.
 - **`extractSymbols`** — top-level and class-nested Symbols (functions, classes,
   methods, interfaces, type aliases, exports).
 - **`walkBody`** — visits the body of each Symbol to collect `Rule`s (guards,

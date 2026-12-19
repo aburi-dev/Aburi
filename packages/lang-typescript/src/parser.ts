@@ -4,6 +4,15 @@ import type { ParseError, ParseResult, SourceFile } from "@aburi/types"
 import { type Node, Parser, type Tree } from "web-tree-sitter"
 import { walkDescendants } from "./ast-helpers"
 import { callSignatureSeparators } from "./call-signature-separator"
+import {
+  COMPONENT_FILE_EXTENSIONS,
+  type ComponentScript,
+  componentFormatOf,
+  componentScripts,
+  maskedToScripts,
+  rememberComponentScripts,
+  scriptsCrossed,
+} from "./component-scripts"
 import { type ImportTypePatch, importTypePatches, rememberImportTypes } from "./import-type-reparse"
 import { extractImports, isTypeStarKeyword } from "./imports"
 import { jsxStringCommentPatches } from "./jsx-string-comment"
@@ -37,7 +46,10 @@ const EXTENSION_GRAMMAR: ReadonlyMap<string, VendoredGrammar> = new Map([
   [".jsx", TSX_GRAMMAR],
 ])
 
-export const TYPESCRIPT_FILE_EXTENSIONS: readonly string[] = [...EXTENSION_GRAMMAR.keys()]
+export const TYPESCRIPT_FILE_EXTENSIONS: readonly string[] = [
+  ...EXTENSION_GRAMMAR.keys(),
+  ...COMPONENT_FILE_EXTENSIONS,
+]
 
 const JAVASCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([".js", ".mjs", ".cjs", ".jsx"])
 
@@ -46,19 +58,14 @@ export async function loadGrammars(): Promise<void> {
 }
 
 export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult<Tree>> {
-  const grammar = pickGrammarForPath(file.path)
-  const javascript = JAVASCRIPT_EXTENSIONS.has(extensionOf(file.path))
+  const { grammar, javascript, scripts } = readingOf(file)
   const language = await grammar.load()
 
   const parser = new Parser()
   try {
     parser.setLanguage(language)
-    const { tree, errors: repairErrors } = repairedOrFirst(
-      parser,
-      parser.parse(file.content),
-      file.content,
-      javascript,
-    )
+    const { first, source } = firstParse(parser, file.content, scripts)
+    const { tree, errors: repairErrors } = repairedOrFirst(parser, first, source, javascript)
     if (tree === null) {
       return {
         tree: null,
@@ -74,9 +81,10 @@ export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult
       }
     }
     if (javascript) rememberJavaScript(tree)
+    if (scripts !== null) rememberComponentScripts(tree, scripts)
     try {
       const syntaxErrors = collectParseErrors(tree, javascript)
-      const { edges, errors: importErrors } = extractImports(tree, file.content)
+      const { edges, errors: importErrors } = extractImports(tree, source)
       return { tree, errors: [...repairErrors, ...syntaxErrors, ...importErrors], imports: edges }
     } catch (postParseError) {
       tree.delete()
@@ -148,6 +156,55 @@ function repairedOrFirst(
   return { tree: best, errors }
 }
 
+interface FileReading {
+  readonly grammar: VendoredGrammar
+  readonly javascript: boolean
+  /** A component's script blocks; null for a module file. */
+  readonly scripts: readonly ComponentScript[] | null
+}
+
+function readingOf(file: SourceFile): FileReading {
+  const extension = extensionOf(file.path)
+  const format = componentFormatOf(extension)
+  if (format === null) {
+    return {
+      grammar: pickGrammarForPath(file.path),
+      javascript: JAVASCRIPT_EXTENSIONS.has(extension),
+      scripts: null,
+    }
+  }
+  const scripts = componentScripts(file.content, format)
+  const languages = new Set(scripts.map((script) => script.language))
+  const typed = languages.has("ts") || languages.has("tsx")
+  const jsx = languages.has("tsx") || languages.has("jsx")
+  return {
+    grammar: typed && !jsx ? TYPESCRIPT_GRAMMAR : TSX_GRAMMAR,
+    javascript: !typed,
+    scripts,
+  }
+}
+
+/**
+ * The file's first parse, and the text it read. The compiler makes one module of a component's
+ * blocks, so they are read as one program, each at its own offsets, lines and columns; and it parses
+ * each block apart, so a statement read on past its block's end is ended there and read again.
+ */
+function firstParse(
+  parser: Parser,
+  content: string,
+  scripts: readonly ComponentScript[] | null,
+): { first: Tree | null; source: string } {
+  if (scripts === null) return { first: parser.parse(content), source: content }
+  const masked = maskedToScripts(content, scripts)
+  const first = parser.parse(masked)
+  if (first === null) return { first, source: masked }
+  const crossed = scriptsCrossed(first, scripts)
+  if (crossed.length === 0) return { first, source: masked }
+  first.delete()
+  const separated = maskedToScripts(content, scripts, crossed)
+  return { first: parser.parse(separated), source: separated }
+}
+
 function extensionOf(path: string): string {
   const dot = path.lastIndexOf(".")
   return dot < 0 ? "" : path.slice(dot).toLowerCase()
@@ -159,7 +216,7 @@ function pickGrammarForPath(path: string): VendoredGrammar {
   if (grammar === undefined) {
     throw new Error(
       `@aburi/lang-typescript: no grammar registered for extension "${ext}" (path: ${path}). ` +
-        `Accepted extensions: ${[...EXTENSION_GRAMMAR.keys()].join(", ")}.`,
+        `Accepted extensions: ${TYPESCRIPT_FILE_EXTENSIONS.join(", ")}.`,
     )
   }
   return grammar

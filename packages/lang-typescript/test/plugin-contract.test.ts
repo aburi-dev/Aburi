@@ -125,7 +125,7 @@ describe("every rationale extraction emits is one the manifest declares", () => 
 })
 
 describe("the files this plugin claims and drops", () => {
-  it("claims every TypeScript and JavaScript module extension", () => {
+  it("claims every TypeScript and JavaScript module extension, and Vue's and Svelte's components", () => {
     expect([...TYPESCRIPT_FILE_EXTENSIONS].sort()).toEqual([
       ".cjs",
       ".cts",
@@ -133,8 +133,10 @@ describe("the files this plugin claims and drops", () => {
       ".jsx",
       ".mjs",
       ".mts",
+      ".svelte",
       ".ts",
       ".tsx",
+      ".vue",
     ])
   })
 

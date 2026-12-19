@@ -27,6 +27,7 @@ import {
 } from "./call-symbols"
 import { callSiteOf } from "./callee"
 import { addClassAndMembers, addNamedClass, makeClassCandidate } from "./class-candidates"
+import { componentScriptsOf, scriptHolding } from "./component-scripts"
 import { type CandidateSink, makeCandidateSink } from "./declaration-merge"
 import { declaredOrDefaultQname } from "./declared-name"
 import { readDecorators } from "./decorators"
@@ -40,7 +41,13 @@ import {
   topLevelVisibility,
 } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
-import { isControlStatement, makeModuleScopeCandidate, runsCode } from "./module-scope"
+import {
+  isControlStatement,
+  makeComponentScopeCandidate,
+  makeModuleScopeCandidate,
+  runsCode,
+  runsOnEvaluation,
+} from "./module-scope"
 import { assignedValueName } from "./name-binding"
 import { defaultExportQname, makeTsSymbolId, nestedQname } from "./qname"
 import { returnedValueOf } from "./returned-value"
@@ -64,13 +71,40 @@ export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandid
     calls: makeCallExtractionState(),
     tests: makeTestScope(),
     moduleScope: [],
+    unwalkedValues: [],
   }
   for (const stmt of root.namedChildren) {
     if (stmt !== null) visitStatement(stmt, ctx, [], out, state)
   }
-  const moduleScope = makeModuleScopeCandidate(state.moduleScope, ctx)
-  if (moduleScope !== null) out.add(moduleScope)
+  for (const candidate of scopeCandidates(tree, state, ctx)) out.add(candidate)
   return promoteDetachedExports(root, out.list()).map(withReturnedValue)
+}
+
+// A component's instance script runs each time the component is created, so the code in it that no
+// Symbol of its own walks is the component's: a value as much as a statement.
+function scopeCandidates(
+  tree: Tree,
+  state: FileState,
+  ctx: ExtractionContext,
+): SymbolCandidate<Node>[] {
+  const inInstanceScript = instanceScriptTest(tree)
+  const componentCode = [...state.moduleScope, ...state.unwalkedValues]
+    .filter(inInstanceScript)
+    .sort((a, b) => a.startIndex - b.startIndex)
+  return [
+    makeModuleScopeCandidate(
+      state.moduleScope.filter((statement) => !inInstanceScript(statement)),
+      ctx,
+    ),
+    makeComponentScopeCandidate(componentCode, ctx),
+  ].filter((candidate) => candidate !== null)
+}
+
+/** Whether a node starts in a component's instance script. */
+function instanceScriptTest(tree: Tree): (node: Node) => boolean {
+  const scripts = componentScriptsOf(tree)
+  if (scripts === null) return () => false
+  return (node) => scriptHolding(scripts, node.startIndex)?.scope === "instance"
 }
 
 function withReturnedValue(candidate: SymbolCandidate<Node>): SymbolCandidate<Node> {
@@ -81,7 +115,10 @@ function withReturnedValue(candidate: SymbolCandidate<Node>): SymbolCandidate<No
 interface FileState {
   calls: CallExtractionState
   tests: TestScope
+  /** The top-level statements that run code and declare nothing. */
   moduleScope: Node[]
+  /** The top-level declarations' values that run code no Symbol of their binding walks. */
+  unwalkedValues: Node[]
 }
 
 function visitStatement(
@@ -153,8 +190,16 @@ function visitStatement(
     case "variable_declaration":
       for (const declarator of node.namedChildren) {
         if (declarator === null || declarator.type !== "variable_declarator") continue
-        for (const candidate of makeVariableCandidates(declarator, node, ctx, namespacePath)) {
-          out.add(candidate)
+        const candidates = makeVariableCandidates(declarator, node, ctx, namespacePath)
+        for (const candidate of candidates) out.add(candidate)
+        const value = declarator.childForFieldName("value")
+        if (
+          namespacePath.length === 0 &&
+          value !== null &&
+          candidates.every((candidate) => candidate.bodyNode === null) &&
+          runsOnEvaluation(value)
+        ) {
+          state.unwalkedValues.push(value)
         }
       }
       return
