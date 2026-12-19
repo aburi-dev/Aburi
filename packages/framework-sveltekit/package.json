@@ -1,6 +1,6 @@
 {
   "name": "@aburi/framework-sveltekit",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi SvelteKit framework plugin: recognizes +server endpoints, the load functions and form actions of +page / +layout modules, page options and the server, client and universal hooks, emitting framework:sveltekit:* extKinds with each route path",
   "license": "Apache-2.0",
   "author": "kage1020",
