@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@changesets/changelog-git": "^1.0.0"
+    "@changesets/changelog-git": "^1.0.1"
   },
   "devDependencies": {
     "@aburi/test-support": "workspace:*",
