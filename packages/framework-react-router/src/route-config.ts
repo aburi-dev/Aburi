@@ -68,7 +68,7 @@ interface WrittenRoute {
 interface WrittenFileRoutes {
   readonly kind: "file-routes"
   readonly directory: string
-  readonly ignored: readonly RegExp[] | null
+  readonly ignored: FileRouteDirectory["ignored"]
   /** The path a `prefix()` around the call puts the routes under; null where it is computed. */
   readonly base: string | null
 }
