@@ -1,9 +1,10 @@
 # @aburi/framework-next
 
 Next.js framework plugin for `@aburi/core`. Recognises the App Router special
-files by path convention and classifies them into `framework:next:*` extKinds
-so downstream tooling can group them (e.g. surface every `page` as a boundary
-in the workspace projection).
+files and the Pages Router's pages, API routes and data functions by path
+convention and classifies them into `framework:next:*` extKinds so downstream
+tooling can group them (e.g. surface every `page` as a boundary in the
+workspace projection).
 
 Recognised files under the App Router directory: `app/` or `src/app/` directly in the
 Next.js project. The project is the directory of the nearest `package.json` at or above the
@@ -83,6 +84,45 @@ or import `next` or a `next/*` module (`NextResponse` from `next/server`). Its `
 is not classified. `export { auth as middleware } from "@/auth"`, as Auth.js v5 suggests,
 gets no role: a re-export declares nothing in the file, so there is no Symbol to classify, as
 for the route table's `export { GET, POST } from "@/auth"`.
+
+## Pages Router
+
+Every file Next.js reads by its extension (`.ts`, `.tsx`, `.js`, `.jsx`) under `pages/` or
+`src/pages/` directly in the project is routed, so its place says what it is. The project is found
+as for the App Router, and an app that has both directories is read in both. A `pages/` directory
+is common outside Next.js (a Vite app's `src/pages/`), so a file there is read only where the
+frameworks recorded for its package include `nextjs`, or where it imports `next` or a `next/*`
+module, as for middleware.
+
+| File | Symbol | `extKind` |
+|---|---|---|
+| `pages/**`, outside `pages/api/` | the default export | `framework:next:page` |
+| `pages/api/**` | the default export | `framework:next:api-route` |
+| a page, `404` or `500` | `getServerSideProps`, `getStaticProps`, `getStaticPaths`, by the name it is exported under | `framework:next:data` |
+| any of them but an API route | a class component's `static getInitialProps()` | `framework:next:data` |
+| a page or `pages/api/**` | `export const config` | `framework:next:config` |
+| `pages/_app` | the default export | `framework:next:app` |
+| `pages/_document` | the default export | `framework:next:document` |
+| `pages/_error`, `pages/500` | the default export | `framework:next:error` |
+| `pages/404` | the default export | `framework:next:not-found` |
+
+The default export is read as for an App Router page (a function, `export default Page`, a clause,
+a call handed a function), and a class component is one too (`export default class MyDocument
+extends Document`). `_app`, `_document` and `_error` are Next.js's own only directly in `pages/`; a
+`pages/blog/_app.tsx` is the page at `/blog/_app`, as Next.js serves it. Each classification adds
+`framework:next:pages-router` to `derivedBy` beside its role, so a page or an error page can be told
+from the App Router's, and a data function names itself: `framework:next:data:getServerSideProps`.
+
+An API route answers every HTTP method, so it declares a root scope and `*` at the path its
+directories and its name spell, `[id]` as `{id}`, `[...slug]` and `[[...slug]]` as `{slug...}`, and
+`index` as nothing: `pages/api/invoices/[id].ts` serves `* /api/invoices/{id}`, which a
+`fetch("/api/invoices/1", { method: "DELETE" })` elsewhere in the workspace reaches.
+
+A function component's `Page.getInitialProps = async (ctx) => …` declares no Symbol of its own: the
+language plugin reads the assignment as a statement of the module, so its calls are the module's
+(`<module>`), not a data function's. `pageExtensions` in `next.config.js` is not read, so a project
+that renames its pages (`index.page.tsx`) is read with every file under `pages/` as a page, as
+Next.js would read it without the option.
 
 Not classified today (documented for completeness): `default`, `global-error`,
 `instrumentation`, and the metadata files (`sitemap`, `icon`, `opengraph-image`, …). Adding

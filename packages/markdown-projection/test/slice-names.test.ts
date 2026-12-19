@@ -98,6 +98,17 @@ function nextFile(file: string, name: string, role: string, verbs: readonly stri
   })
 }
 
+function pagesFile(file: string, name: string, role: string, derivedBy: readonly string[] = []) {
+  return symbolAt(file, name, 1, {
+    extKind: `framework:next:${role}`,
+    derivedBy: [
+      "export-default",
+      ...(derivedBy.length === 0 ? [`framework:next:${role}`] : derivedBy),
+      "framework:next:pages-router",
+    ],
+  })
+}
+
 const refundCtl = controller("src/refund.controller.ts", ['"invoices"'])
 const refundRoute = nestMethod(
   "src/refund.controller.ts",
@@ -186,6 +197,33 @@ describe("projectDiff — a Slice named after its entry points", () => {
       "`server action createInvoice`",
     ],
     [
+      "a Pages Router page",
+      pagesFile("apps/web/src/pages/invoices/[id].tsx", "Invoice", "page"),
+      "`page /invoices/[id]`",
+    ],
+    [
+      "a Pages Router index page",
+      pagesFile("pages/blog/index.tsx", "Blog", "page"),
+      "`page /blog`",
+    ],
+    [
+      "a Pages Router 404 page",
+      pagesFile("pages/404.tsx", "Missing", "not-found"),
+      "`not-found /404`",
+    ],
+    [
+      "a Pages Router API route",
+      pagesFile("pages/api/invoices/[id].ts", "handler", "api-route"),
+      "`ALL /api/invoices/[id]`",
+    ],
+    [
+      "a Pages Router data function",
+      pagesFile("pages/invoices/[id].tsx", "getServerSideProps", "data", [
+        "framework:next:data:getServerSideProps",
+      ]),
+      "`getServerSideProps /invoices/[id]`",
+    ],
+    [
       "a tRPC procedure",
       symbolAt("src/trpc.ts", "refund", 1, {
         kind: "const",
@@ -253,6 +291,24 @@ describe("projectDiff — a Slice named after its entry points", () => {
     [
       "a Next.js page intercepting a route from the root",
       nextFile("app/feed/@modal/(...)photo/[id]/page.tsx", "Page", "page"),
+    ],
+    [
+      "a Pages Router custom App, which wraps every page",
+      pagesFile("pages/_app.tsx", "App", "app"),
+    ],
+    [
+      "a Pages Router error page no request reaches by its path",
+      pagesFile("src/pages/_error.tsx", "Oops", "error"),
+    ],
+    [
+      "a custom Document's getInitialProps",
+      pagesFile("pages/_document.tsx", "Doc::getInitialProps", "data", [
+        "framework:next:data:getInitialProps",
+      ]),
+    ],
+    [
+      "a Pages Router page under two pages directories",
+      pagesFile("pages/pages/a.tsx", "A", "page"),
     ],
   ])("leaves %s unnamed", (_, entry) => {
     expect(headingOf(entry)).toBe(`### From \`${entry.name}\` (2 symbols)`)
