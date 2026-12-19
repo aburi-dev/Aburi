@@ -17,22 +17,11 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: verify (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    # Well above a normal run: a runner that can start no process could otherwise hold a task for six hours.
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    env:
-      # Two tasks at a time: Windows runners now and then fail to start a process (0xC0000142), which is
-      # usually blamed on many starting at once. All logs, streamed, so a dying run shows what was running.
-      TURBO_ARGS: ${{ startsWith(matrix.os, 'windows') && '--concurrency=2 --output-logs=full --log-order=stream' || '' }}
-      # On Windows a task runs under a sampler of the runner, which reads TURBO_ARGS, because a run that dies
-      # of 0xC0000142 can start nothing afterwards to look at what the runner held.
-      RUN_TASK: ${{ startsWith(matrix.os, 'windows') && './.github/scripts/run-sampled.ps1' || 'pnpm' }}
+  # What does not depend on the platform runs once, beside the tests.
+  checks:
+    name: lint, typecheck, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -55,13 +44,54 @@ jobs:
         run: pnpm hygiene
 
       - name: Typecheck
-        run: ${{ env.RUN_TASK }} typecheck
+        run: pnpm typecheck
 
+      # The docs site and the showcase build here alone: the tests build only what they import.
       - name: Build
-        run: ${{ env.RUN_TASK }} build
+        run: pnpm build
 
+      # The release job versions only after a merge: here a bump that breaks versioning fails its own pull request.
+      # Last, because it rewrites the manifests and changelogs the steps above check.
+      - name: Version the pending changesets as the release job does
+        run: pnpm changeset version
+
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.shard }})
+    runs-on: ${{ matrix.os }}
+    # Well above a normal run: a runner that can start no process could otherwise hold a task for six hours.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Vitest's --shard, given to every package: each runs its share of its own test files.
+        shard: ["1/3", "2/3", "3/3"]
+    env:
+      # Two tasks at a time: Windows runners now and then fail to start a process (0xC0000142), which is
+      # usually blamed on many starting at once. All logs, streamed, so a dying run shows what was running.
+      TURBO_ARGS: ${{ startsWith(matrix.os, 'windows') && '--concurrency=2 --output-logs=full --log-order=stream' || '' }}
+      # On Windows a task runs under a sampler of the runner, which reads TURBO_ARGS, because a run that dies
+      # of 0xC0000142 can start nothing afterwards to look at what the runner held.
+      RUN_TASK: ${{ startsWith(matrix.os, 'windows') && './.github/scripts/run-sampled.ps1' || 'pnpm' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Turbo builds what the tests import first. A package with fewer test files than there are shards
+      # leaves a shard with none of them, which Vitest fails unless told to pass.
       - name: Test
-        run: ${{ env.RUN_TASK }} test
+        run: ${{ env.RUN_TASK }} test -- --shard=${{ matrix.shard }} --passWithNoTests
 
   action-off-pull-request:
     name: action off a pull request

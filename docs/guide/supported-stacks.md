@@ -7,6 +7,22 @@ description: "The language, framework and effects plugins Aburi ships: TypeScrip
 Aburi ships as a small CLI plus plugins. Install the ones that match your
 project. `aburi init --with-suggestions` will name them for you.
 
+## At a glance
+
+What each language plugin reads, and what the framework and effects plugins add on top of it.
+How fast and how completely it does so on real repositories is on [Benchmarks](/benchmarks/).
+
+| | TypeScript and JavaScript | Python | Go | Rust |
+|---|---|---|---|---|
+| Symbols, rules, and calls across files | ✓ | ✓ | ✓ | ✓ |
+| Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry | `go.work`, `go.mod` | Cargo |
+| Types from a language server you configure | `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a Python server resolves no call | `gopls` | `rust-analyzer` |
+| [Frameworks](#frameworks) | ✓ | — | — | — |
+| [Effects](#effects) | ✓ | — | — | — |
+| A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Next.js and tRPC routes | — | — | — |
+| Algebraic data types and exhaustive `match` | — | — | — | ✓ |
+| Measured on public repositories every month | ✓ | — | — | — |
+
 ## Languages
 
 You need one language plugin per language in the repository.
