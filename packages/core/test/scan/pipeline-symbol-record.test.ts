@@ -1,5 +1,5 @@
 import { errorFrom, makeCall, rule, symbolId } from "@aburi/test-support"
-import type { ImportEdge, Symbol as IRSymbol } from "@aburi/types"
+import type { ImportEdge, Symbol as IRSymbol, Rule } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { CoreError, shapeFingerprint, ZERO_FINGERPRINT } from "../../src"
 import {
@@ -68,7 +68,7 @@ describe("runFilePipeline — list fields leave in line order", () => {
         body: {
           rules: [
             rule({ type: "throw", line: 9, what: "Error" }),
-            rule({ type: "guard", line: 3 }),
+            rule({ type: "guard", line: 3, condition: "x" }),
           ],
           calls: [],
         },
@@ -162,7 +162,10 @@ describe("runFilePipeline — the Symbol record", () => {
       language: {
         walkBody: (symbol) => {
           walked.push(symbol.name)
-          return { rules: [rule({ type: "guard" })], calls: [makeCall({ target: "x.y" })] }
+          return {
+            rules: [rule({ type: "guard", condition: "x" })],
+            calls: [makeCall({ target: "x.y" })],
+          }
         },
       },
     })
@@ -301,6 +304,22 @@ describe("runFilePipeline — the Symbol record", () => {
       expect(fault).toEqual({
         code: "shape-malformed",
         message: `lang-stub.describeShape answered ${said} for stub:test.stub#Fn, where a list of members, each a string name and a string text, or null belongs`,
+      })
+    },
+  )
+
+  it.each<[string, Rule, string]>([
+    ["a throw without what it throws", rule({ type: "throw", line: 4 }), "what is null"],
+    ["a switch without its condition", rule({ type: "switch", line: 4 }), "condition is null"],
+  ])(
+    "withdraws the file, naming the plugin, where walkBody writes %s",
+    async (_, written, said) => {
+      const { symbols, fault } = await extractOneSymbol({ body: { rules: [written], calls: [] } })
+
+      expect(symbols).toEqual([])
+      expect(fault).toEqual({
+        code: "rule-malformed",
+        message: `lang-stub.walkBody, walking stub:test.stub#Fn, wrote a ${written.type} rule at line 4 whose ${said}, where a string belongs`,
       })
     },
   )
