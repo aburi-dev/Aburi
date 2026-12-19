@@ -50,6 +50,11 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # The release job versions only after a merge: here a bump that breaks versioning fails its own pull request.
+      # Last, because it rewrites the manifests and changelogs the steps above check.
+      - name: Version the pending changesets as the release job does
+        run: pnpm changeset version
+
   test:
     name: test (${{ matrix.os }}, ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
