@@ -1,4 +1,5 @@
-import type { ModuleLayout } from "@aburi/types"
+import type { DirectoryPackageLayout, ModuleLayout } from "@aburi/types"
+import { compareCodeUnit } from "./order"
 
 /** What a language that declares no `moduleLayout` is probed with: TypeScript's and JavaScript's. */
 export const ECMASCRIPT_MODULE_LAYOUT: ModuleLayout = {
@@ -57,11 +58,21 @@ interface ResolveSpecifierInput {
   knownFiles: ReadonlySet<string>
 }
 
+/**
+ * The file a path-relative specifier leads to among the files the scan read, or null. For a
+ * language whose packages are directories, that is the package's first file by code unit, which
+ * stands for the package: a reader keys what it declares by the file's package (`packageKey`).
+ */
 export function resolveRelativeSpecifier(input: ResolveSpecifierInput): string | null {
   const joined = joinPosix(input.fromDirectory, input.specifier)
   if (joined === null) return null
 
-  const { extensions, directoryModule } = input.layout
+  const { layout } = input
+  if (isDirectoryPackage(layout)) {
+    if (input.knownFiles.has(joined)) return joined
+    return packageFilesIn(input.knownFiles, layout.extensions).get(joined)?.[0] ?? null
+  }
+  const { extensions, directoryModule } = layout
   const lastSegment = input.specifier.slice(input.specifier.lastIndexOf("/") + 1)
   const namesDirectory = lastSegment === "" || lastSegment === "." || lastSegment === ".."
   if (!namesDirectory) {
@@ -79,6 +90,59 @@ export function resolveRelativeSpecifier(input: ResolveSpecifierInput): string |
     if (input.knownFiles.has(candidate)) return candidate
   }
   return null
+}
+
+/** Whether the layout's modules are directories: Go's packages. */
+export function isDirectoryPackage(layout: ModuleLayout): layout is DirectoryPackageLayout {
+  return layout.directoryPackage === true
+}
+
+/**
+ * What the declarations of a file's package are keyed by: its language and directory, and the
+ * package it declares apart from the directory's, written so that no file's path can spell it.
+ */
+export function packageKey(
+  language: string,
+  file: string,
+  separatePackage: string | undefined,
+): string {
+  const directory = `${language}\0${dirname(file)}/`
+  return separatePackage === undefined ? directory : `${directory}\0${separatePackage}`
+}
+
+interface PackageIndex {
+  readonly size: number
+  readonly byExtensions: Map<string, ReadonlyMap<string, readonly string[]>>
+}
+
+const PACKAGE_INDEXES = new WeakMap<ReadonlySet<string>, PackageIndex>()
+
+// By directory, the files of the extensions directly in it, in code-unit order. The sets probed
+// are built once per scan, so the index is kept beside the set it was read from.
+function packageFilesIn(
+  knownFiles: ReadonlySet<string>,
+  extensions: readonly string[],
+): ReadonlyMap<string, readonly string[]> {
+  let index = PACKAGE_INDEXES.get(knownFiles)
+  if (index === undefined || index.size !== knownFiles.size) {
+    index = { size: knownFiles.size, byExtensions: new Map() }
+    PACKAGE_INDEXES.set(knownFiles, index)
+  }
+  const key = extensions.join("\0")
+  const known = index.byExtensions.get(key)
+  if (known !== undefined) return known
+  const byDirectory = new Map<string, string[]>()
+  for (const file of knownFiles) {
+    const dot = file.lastIndexOf(".")
+    if (dot <= file.lastIndexOf("/") || !extensions.includes(file.slice(dot + 1))) continue
+    const directory = dirname(file)
+    const files = byDirectory.get(directory)
+    if (files === undefined) byDirectory.set(directory, [file])
+    else files.push(file)
+  }
+  for (const files of byDirectory.values()) files.sort(compareCodeUnit)
+  index.byExtensions.set(key, byDirectory)
+  return byDirectory
 }
 
 function emittedExtensionSources(joined: string, extensions: readonly string[]): string[] | null {

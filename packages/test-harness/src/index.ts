@@ -7,8 +7,9 @@ import {
 } from "@aburi/core"
 import { buildDiff } from "@aburi/diff"
 import { VocabRegistry } from "@aburi/plugin-registry"
-import type { ScratchWorkspace } from "@aburi/test-support"
+import { noopRegistry, recordingLogger, type ScratchWorkspace } from "@aburi/test-support"
 import {
+  type BodyExtraction,
   type CallCandidate,
   type ClassifyContext,
   type Config,
@@ -18,7 +19,10 @@ import {
   type IR,
   IR_SCHEMA_URL,
   type LanguagePlugin,
+  type ParseResult,
+  type Rule,
   type SymbolCandidate,
+  type VocabRegistry as VocabLookup,
 } from "@aburi/types"
 
 export interface PluginLineup {
@@ -62,6 +66,22 @@ export async function scanWith(
   })
 }
 
+/** The IR of a scan that warned about nothing, so a case cannot pass on a file it half read. */
+export async function scanWithoutWarnings(
+  workspaceRoot: string,
+  lineup: PluginLineup,
+  config: Config = {},
+): Promise<IR> {
+  const logger = recordingLogger()
+  const { ir } = await scanWith(workspaceRoot, lineup, config, { logger })
+  refuseWarnings(logger.warnings)
+  return ir
+}
+
+function refuseWarnings(warnings: readonly string[]): void {
+  if (warnings.length > 0) throw new Error(`the scan warned:\n${warnings.join("\n")}`)
+}
+
 /** `buildDiff` between two IRs under the refs `base` and `head`. */
 export function diffIRs(baseIR: IR, headIR: IR): ReturnType<typeof buildDiff> {
   return buildDiff({
@@ -94,6 +114,20 @@ export async function diffOfEditWith(
   return { base, head, diff: diffIRs(base.ir, head.ir) }
 }
 
+/** `diffOfEditWith`, where neither scan may warn. */
+export async function editWithoutWarnings(
+  workspace: ScratchWorkspace,
+  lineup: PluginLineup,
+  file: string,
+  before: string,
+  after: string,
+): Promise<EditDiff> {
+  const logger = recordingLogger()
+  const edit = await diffOfEditWith(workspace, lineup, file, before, after, { logger })
+  refuseWarnings(logger.warnings)
+  return edit
+}
+
 export interface ExtractedFile<TNode> {
   /** The context a framework plugin classifies these candidates in. */
   readonly ctx: FrameworkClassifyContext
@@ -121,6 +155,70 @@ export async function extractFile<TTree, TNode>(
     companions: new Map(),
   }
   return { ctx, candidates: language.extractSymbols(tree, ctx) }
+}
+
+/** One language plugin's parse, extraction and walk over in-memory source, as a suite reads them. */
+export interface LanguageFixtures<TTree, TNode> {
+  /** The source parsed as the scan parses a file at `path`. */
+  readonly parse: (source: string, path?: string) => Promise<ParseResult<TTree>>
+  readonly symbolsOf: (source: string, path?: string) => Promise<SymbolCandidate<TNode>[]>
+  /** The Symbol with this qualified name, or a failure naming the ones the source did produce. */
+  readonly symbolNamed: (
+    source: string,
+    qname: string,
+    path?: string,
+  ) => Promise<SymbolCandidate<TNode>>
+  /** What a walk of the Symbol with this qualified name found, exits read through `registry`. */
+  readonly walkOf: (
+    source: string,
+    qname: string,
+    registry?: VocabLookup,
+  ) => Promise<BodyExtraction>
+  readonly callsOf: (source: string, qname: string) => Promise<CallCandidate[]>
+  readonly rulesOf: (source: string, qname: string) => Promise<Rule[]>
+  /** The call whose target this is, or a failure naming the targets the walk did find. */
+  readonly callTo: (source: string, qname: string, target: string) => Promise<CallCandidate>
+}
+
+/** `LanguageFixtures` over `language`, its source at `defaultPath` where a case names none. */
+export function languageFixtures<TTree, TNode>(
+  language: LanguagePlugin<TTree, TNode>,
+  defaultPath: string,
+): LanguageFixtures<TTree, TNode> {
+  const symbolsOf = async (source: string, path = defaultPath) =>
+    (await extractFile(language, path, source)).candidates
+  const symbolNamed = async (source: string, qname: string, path = defaultPath) => {
+    const symbols = await symbolsOf(source, path)
+    const id = `${language.manifest.languageId}:${path}#${qname}`
+    const found = symbols.find((symbol) => symbol.id === id)
+    if (found === undefined) {
+      throw new Error(`no Symbol ${qname}; have ${symbols.map((s) => s.id).join(", ")}`)
+    }
+    return found
+  }
+  const walkOf = async (source: string, qname: string, registry: VocabLookup = noopRegistry) => {
+    const symbol = await symbolNamed(source, qname)
+    const file = { path: toDocumentPath(defaultPath), content: source }
+    return language.walkBody(symbol, { file, registry, config: {}, symbol })
+  }
+  const callsOf = async (source: string, qname: string) => (await walkOf(source, qname)).calls
+  return {
+    parse: (source, path = defaultPath) =>
+      language.parseFile({ path: toDocumentPath(path), content: source }),
+    symbolsOf,
+    symbolNamed,
+    walkOf,
+    callsOf,
+    rulesOf: async (source, qname) => (await walkOf(source, qname)).rules,
+    callTo: async (source, qname, target) => {
+      const calls = await callsOf(source, qname)
+      const found = calls.find((call) => call.target === target)
+      if (found === undefined) {
+        throw new Error(`no call to ${target}; have ${calls.map((c) => c.target).join(", ")}`)
+      }
+      return found
+    },
+  }
 }
 
 /** The parts of an effect classifier's inputs that are plain data. */

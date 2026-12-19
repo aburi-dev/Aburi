@@ -2,7 +2,7 @@ import { basename, join } from "node:path"
 import { CORE_FRAMEWORK_DETECTION, type VocabRegistry } from "@aburi/types"
 import { toNfc } from "./codepoints"
 import { isRecord } from "./collections"
-import { declaredNames } from "./component-id"
+import type { DeclaredName } from "./component-id"
 import { unnameableSite } from "./id"
 import { compareCodeUnit } from "./order"
 import { parseManifestJson, readManifestText } from "./workspace-fs"
@@ -113,22 +113,37 @@ export async function declaredNamesOf(
   absoluteRoot: string,
   npmManifest: ManifestIdentity | null,
   sources: readonly ManifestSource[],
-): Promise<string[]> {
+): Promise<DeclaredName[]> {
   const ownManifest = join(absoluteRoot, NPM_MANIFEST)
   const ordered = [...sources].sort(compareSources)
+  const identityOf = async (source: ManifestSource): Promise<ManifestIdentity | null> => {
+    if (source.name !== undefined) return { name: source.name }
+    if (source.path === ownManifest) return npmManifest
+    return SELF_READ_MANIFESTS.has(basename(source.path)) ? readJsonManifest(source.path) : null
+  }
   // Which read fails first is timing, so the failure reported is the first source's.
   const settled = await Promise.allSettled(
-    ordered.map(async (source): Promise<ManifestIdentity | null> => {
-      if (source.name !== undefined) return { name: source.name }
-      if (source.path === ownManifest) return npmManifest
-      return SELF_READ_MANIFESTS.has(basename(source.path)) ? readJsonManifest(source.path) : null
-    }),
+    ordered.map(async (source) => ({
+      identity: await identityOf(source),
+      manifest: basename(source.path),
+    })),
   )
   const identities = settled.map((outcome) => {
     if (outcome.status === "rejected") throw outcome.reason
     return outcome.value
   })
-  return declaredNames([npmManifest, ...identities])
+  return declaredNames([{ identity: npmManifest, manifest: NPM_MANIFEST }, ...identities])
+}
+
+function declaredNames(
+  manifests: readonly { identity: ManifestIdentity | null; manifest: string }[],
+): DeclaredName[] {
+  const names: DeclaredName[] = []
+  for (const { identity, manifest } of manifests) {
+    const name = identity?.name
+    if (typeof name === "string" && name.length > 0) names.push({ name, manifest })
+  }
+  return names
 }
 
 /** A `package.json#name` and the workspace-relative root whose manifest declares it. */

@@ -91,7 +91,7 @@ and lets the gate skip them with `--fail-on-scope non-test` (or the action's `fa
 With no `testFiles` in your config, these files are test code:
 
 ```
-**/*.test.*  **/*.spec.*  **/*.test-d.*  **/*.spec-d.*
+**/*.test.*  **/*.spec.*  **/*.test-d.*  **/*.spec-d.*  **/*_test.go
 **/__tests__/**  **/__mocks__/**  **/__fixtures__/**
 **/test/**  **/tests/**  **/e2e/**
 ```

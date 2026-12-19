@@ -28,7 +28,7 @@ import {
   resolveRelativeSpecifier,
 } from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
-import { DEFAULT_EXPORT_QNAME, trySymbolId } from "./id"
+import { DEFAULT_EXPORT_QNAME } from "./id"
 import {
   DEFAULT_EXPORT_NAME,
   EXPORT_ASSIGNMENT_NAME,
@@ -163,14 +163,18 @@ export function resolveTarget(
 export function resolveThroughDeclaredType(
   ctx: ResolveTargetContext,
   type: string,
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
-  if (segments[0] === "super") return resolveThroughSuper(ctx, type, segments)
-  return resolveThroughValueOf(ctx, boundType(ctx, type))
+  if (segments[0] === "super") return resolveThroughSuper(ctx, type, segments, trace)
+  return resolveThroughValueOf(ctx, boundType(ctx, type), trace)
 }
 
-export function resolveThroughImportedValue(ctx: ResolveTargetContext): ResolutionHit | null {
-  return resolveThroughValueOf(ctx, importedValueTypeOf(ctx))
+export function resolveThroughImportedValue(
+  ctx: ResolveTargetContext,
+  trace: ResolutionTrace,
+): ResolutionHit | null {
+  return resolveThroughValueOf(ctx, importedValueTypeOf(ctx), trace)
 }
 
 // A language plugin reads one file at a time, so it types no call through a variable another module
@@ -201,15 +205,10 @@ export function resolveThroughInjection(ctx: ResolveTargetContext): ResolutionHi
   }
   const dot = caller.name.lastIndexOf(".")
   const classId =
-    dot <= 0
-      ? null
-      : trySymbolId({
-          language: caller.language,
-          file: caller.source.file,
-          qualifiedName: caller.name.slice(0, dot),
-        })
+    dot <= 0 ? null : declarationId(run, caller.source.file, caller.name.slice(0, dot))
   const owner = classId === null ? undefined : run.table.allById.get(classId)
-  const constructorId = owner === undefined ? null : instanceMemberId(owner, "constructor")
+  const constructorId =
+    owner === undefined ? null : declarationId(run, owner.source.file, `${owner.name}.constructor`)
   const injected = constructorId === null ? undefined : run.injections.get(constructorId)
   const token = injected?.find((injection) => injection.member === member)?.token
   if (owner === undefined || token === undefined) return null
@@ -240,8 +239,7 @@ function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: 
     .subclassesOf(owner)
     .some((subclass) => {
       if (!inTests && run.isTestFile(subclass.source.file)) return false
-      const constructorId = instanceMemberId(subclass, "constructor")
-      return constructorId !== null && run.table.allById.has(constructorId)
+      return instanceMembersNamed(run, subclass, "constructor").length > 0
     })
 }
 
@@ -250,12 +248,13 @@ function subclassConstructsItself(run: ResolutionRun, owner: IRSymbol, inTests: 
 export function resolveThroughValueOf(
   ctx: ResolveTargetContext,
   type: IRSymbol | null,
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
   const member = segments.at(-1)
   if (segments.length < 2 || member === undefined || type === null) return null
-  if (type.kind === "class") return instanceMemberOf(ctx.run, type, member)
-  return implementedMemberOf(ctx.run, type, member, ctx.caller)
+  if (type.kind === "class") return instanceMemberOf(ctx.run, type, member, trace)
+  return implementedMemberOf(ctx.run, type, member, ctx.caller, trace)
 }
 
 /** The edges a Symbol's code reads: its file's, as `importsSeenBy` narrows them to the Symbol. */
@@ -284,13 +283,22 @@ function instanceMemberOf(
   run: ResolutionRun,
   type: IRSymbol | null,
   member: string,
+  trace?: ResolutionTrace,
 ): ResolutionHit | null {
   for (const owner of classChain(run, type)) {
-    const id = instanceMemberId(owner, member)
-    if (id === null) return null
+    const declared = instanceMembersNamed(run, owner, member)
+    const [only, ...others] = declared
+    if (only === undefined) {
+      if (declaresMember(run, owner, member)) return null
+      continue
+    }
+    if (others.length > 0) {
+      for (const symbol of declared) trace?.ambiguousCandidates.add(symbol.id)
+      return null
+    }
     // The value may be a subclass's, whose override then runs.
-    if (run.table.keptSymbolIds.has(id)) return { id, confidence: "medium" }
-    if (declaresMember(run, owner, member) || run.table.allById.has(id)) return null
+    if (!run.table.keptSymbolIds.has(only.id)) return null
+    return { id: only.id, confidence: "medium" }
   }
   return null
 }
@@ -302,12 +310,13 @@ function implementedMemberOf(
   type: IRSymbol,
   member: string,
   caller: IRSymbol,
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const outsideTests = !run.isTestFile(caller.source.file)
   const reached = new Map<SymbolId, IRSymbol>()
   for (const implementer of implementers(run).of(type)) {
     if (outsideTests && run.isTestFile(implementer.source.file)) continue
-    const hit = instanceMemberOf(run, implementer, member)
+    const hit = instanceMemberOf(run, implementer, member, trace)
     const implemented = hit === null ? undefined : run.table.allById.get(hit.id)
     if (implemented === undefined) return null
     reached.set(implemented.id, implemented)
@@ -333,6 +342,7 @@ function resolveThroughSuper(
   ctx: ResolveTargetContext,
   type: string,
   segments: readonly string[],
+  trace: ResolutionTrace,
 ): ResolutionHit | null {
   const extended = boundClass(ctx, type)
   if (segments.length === 1) {
@@ -343,15 +353,19 @@ function resolveThroughSuper(
   const member = segments[1]
   if (segments.length !== 2 || member === undefined) return null
   for (const owner of classChain(ctx.run, extended)) {
-    const id = instanceMemberId(owner, member)
-    if (id === null) return null
-    const declared = ctx.run.table.allById.get(id)
+    const named = instanceMembersNamed(ctx.run, owner, member)
+    const [declared, ...others] = named
     if (declared === undefined) {
       if (declaresMember(ctx.run, owner, member)) return null
       continue
     }
-    if (isHeldByField(declared) || !ctx.run.table.keptSymbolIds.has(id)) return null
-    return { id, confidence: "high" }
+    if (others.length > 0) {
+      for (const symbol of named) trace.ambiguousCandidates.add(symbol.id)
+      return null
+    }
+    if (isHeldByField(declared)) return null
+    if (!ctx.run.table.keptSymbolIds.has(declared.id)) return null
+    return { id: declared.id, confidence: "high" }
   }
   return null
 }
@@ -366,12 +380,34 @@ function* classChain(run: ResolutionRun, first: IRSymbol | null): Iterable<IRSym
   }
 }
 
-function instanceMemberId(owner: IRSymbol, member: string): SymbolId | null {
-  return trySymbolId({
-    language: owner.language,
-    file: owner.source.file,
-    qualifiedName: `${owner.name}.${member}`,
-  })
+function instanceMembersNamed(
+  run: ResolutionRun,
+  owner: IRSymbol,
+  member: string,
+): readonly IRSymbol[] {
+  return declarationsNamed(run, owner.source.file, `${owner.name}.${member}`)
+}
+
+/**
+ * The Symbols, dropped or kept, the module of a file declares under a qualified name: the file's
+ * own, or those of any file of its package, as a Go method is declared apart from its type. A
+ * package's files may declare one name twice, as two builds' variants of one function.
+ */
+function declarationsNamed(
+  run: ResolutionRun,
+  file: string,
+  qualifiedName: string,
+): readonly IRSymbol[] {
+  const { table } = run
+  return table.byQualifiedName.get(table.moduleOf(file))?.get(qualifiedName) ?? NO_SYMBOLS
+}
+
+const NO_SYMBOLS: readonly IRSymbol[] = []
+
+/** The one Symbol, dropped or kept, that `declarationsNamed` finds; null for none or two. */
+function declarationId(run: ResolutionRun, file: string, qualifiedName: string): SymbolId | null {
+  const [only, ...others] = declarationsNamed(run, file, qualifiedName)
+  return only !== undefined && others.length === 0 ? only.id : null
 }
 
 // A member the class declares hides the one it inherits, though a drop rule removed it or, as a
@@ -493,7 +529,8 @@ function resolveBoundHead(
 }
 
 function declaredByItsImport(ctx: ResolveTargetContext, head: string): boolean {
-  const declared = ctx.run.table.topLevelByFile.get(ctx.caller.source.file)?.get(head)
+  const table = ctx.run.table
+  const declared = table.topLevelByModule.get(table.moduleOf(ctx.caller.source.file))?.get(head)
   if (declared === undefined) return false
   return ctx.imports.some(
     (edge) =>
@@ -512,8 +549,9 @@ function resolveInFileScope(
   const owned = ownsMembers(ctx, file, head)
   // An interface or a type alias is dropped as a data shape, which keeps it out of `resolved`, not
   // out of what its name means.
-  const scope = ctx.readsType === true ? ctx.run.table.declaredByFile : ctx.run.table.topLevelByFile
-  const declared = scope.get(file)?.get(head)
+  const { table } = ctx.run
+  const scope = ctx.readsType === true ? table.declaredByModule : table.topLevelByModule
+  const declared = scope.get(table.moduleOf(file))?.get(head)
   if (declared !== undefined) {
     const anchor = soleCandidate(declared, trace)
     if (anchor === null) return null
@@ -521,32 +559,37 @@ function resolveInFileScope(
   } else if (!owned) {
     return null
   }
-  const id = memberId(ctx, file, head, tail)
+  const id = memberId(ctx, file, head, tail, trace)
   if (id !== null) return { hit: { id, confidence: "high" } }
   return owned ? NO_MEMBER : null
 }
 
 function ownsMembers(ctx: ResolveTargetContext, file: string, name: string): boolean {
-  return ctx.run.table.memberOwnersByFile.get(file)?.has(name) === true
+  const { table } = ctx.run
+  return table.memberOwnersByModule.get(table.moduleOf(file))?.has(name) === true
 }
 
+// Two of a package's files that declare the name, each for another build, leave it ambiguous.
 function memberId(
   ctx: ResolveTargetContext,
   file: string,
   first: string,
   tail: readonly string[],
+  trace?: ResolutionTrace,
 ): SymbolId | null {
   const reachable = ctx.reachable ?? ctx.run.table.keptSymbolIds
-  const keptId = (qualifiedName: string) => {
-    const id = trySymbolId({ language: ctx.caller.language, file, qualifiedName })
-    return id !== null && reachable.has(id) ? id : null
-  }
+  const reached = (qualifiedName: string) =>
+    declarationsNamed(ctx.run, file, qualifiedName).filter((symbol) => reachable.has(symbol.id))
   let qualifiedName = first
   for (const segment of tail) {
     const staticName = `${qualifiedName}::${segment}`
-    qualifiedName = keptId(staticName) === null ? `${qualifiedName}.${segment}` : staticName
+    qualifiedName = reached(staticName).length === 0 ? `${qualifiedName}.${segment}` : staticName
   }
-  return keptId(qualifiedName)
+  const [only, ...others] = reached(qualifiedName)
+  if (only === undefined) return null
+  if (others.length === 0) return only.id
+  for (const symbol of [only, ...others]) trace?.ambiguousCandidates.add(symbol.id)
+  return null
 }
 
 function resolveInImportScope(
@@ -570,7 +613,7 @@ function resolveInImportScope(
   // By Symbol id: whether every way the import reaches it passes a guess.
   const candidates = new Map<SymbolId, boolean>()
   for (const { file, name, rest, guessed } of names) {
-    const id = memberId(ctx, file, name, rest)
+    const id = memberId(ctx, file, name, rest, trace)
     if (id !== null) candidates.set(id, guessed && candidates.get(id) !== false)
   }
   const [only, ...others] = candidates.keys()
@@ -697,7 +740,10 @@ function submoduleStands(
 
 // Whether or not the value can be followed, the module exports nothing else.
 function writesExportAssignment(run: ResolutionRun, file: string): boolean {
-  if (run.table.exportsByFile.get(file)?.has(EXPORT_ASSIGNMENT_NAME) === true) return true
+  const { table } = run
+  if (table.exportsByModule.get(table.moduleOf(file))?.has(EXPORT_ASSIGNMENT_NAME) === true) {
+    return true
+  }
   return (run.importsByFile.get(file) ?? []).some(
     (edge) =>
       !edge.dynamic && edge.reexports?.some((entry) => entry.exported === EXPORT_ASSIGNMENT_NAME),
@@ -991,22 +1037,24 @@ function declaredExport(table: SymbolTable, file: string, name: string): ExportA
   const exported =
     name === DEFAULT_EXPORT_NAME
       ? defaultExportsOf(table, file)
-      : (table.exportsByFile.get(file)?.get(name) ?? [])
+      : (table.exportsByModule.get(table.moduleOf(file))?.get(name) ?? [])
   if (exported.length > 0) {
     return { kind: "declared", sites: exported.map((declared) => ({ file, name: declared })) }
   }
   if (name === DEFAULT_EXPORT_NAME || name === EXPORT_ASSIGNMENT_NAME) return null
+  const module = table.moduleOf(file)
   const declares =
-    table.topLevelByFile.get(file)?.has(name) === true ||
-    table.memberOwnersByFile.get(file)?.has(name) === true
+    table.topLevelByModule.get(module)?.has(name) === true ||
+    table.memberOwnersByModule.get(module)?.has(name) === true
   return declares ? { kind: "declared", sites: [{ file, name }] } : null
 }
 
 // The file's `<default>` is its default export whatever export token it carries, or none.
 function defaultExportsOf(table: SymbolTable, file: string): readonly string[] {
-  const exported = table.exportsByFile.get(file)?.get(DEFAULT_EXPORT_NAME) ?? []
+  const module = table.moduleOf(file)
+  const exported = table.exportsByModule.get(module)?.get(DEFAULT_EXPORT_NAME) ?? []
   if (exported.includes(DEFAULT_EXPORT_QNAME)) return exported
-  if (table.topLevelByFile.get(file)?.has(DEFAULT_EXPORT_QNAME) !== true) return exported
+  if (table.topLevelByModule.get(module)?.has(DEFAULT_EXPORT_QNAME) !== true) return exported
   return [...exported, DEFAULT_EXPORT_QNAME]
 }
 
@@ -1024,7 +1072,7 @@ export function mappedTargetOf(
   const key = `${language}\0${fromFile}\0${specifier}`
   const cached = run.mappedTargets.get(key)
   if (cached !== undefined) return cached
-  const knownFiles = run.table.filesByLanguage.get(language) ?? NO_FILES
+  const knownFiles = run.table.importableFilesByLanguage.get(language) ?? NO_FILES
   const probe = (paths: readonly string[]): string | null => {
     for (const path of paths) {
       const resolved = resolveRelativeSpecifier({
@@ -1060,7 +1108,7 @@ function relativeTargetOf(
   const key = `${language}\0${fromDirectory}\0${specifier}`
   const cached = run.relativeTargets.get(key)
   if (cached !== undefined) return cached
-  const knownFiles = run.table.filesByLanguage.get(language)
+  const knownFiles = run.table.importableFilesByLanguage.get(language)
   const resolved =
     knownFiles === undefined
       ? null

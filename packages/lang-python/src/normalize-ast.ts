@@ -1,6 +1,7 @@
+import { isComment, unlexedPieces } from "@aburi/tree-sitter-support"
 import type { SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { isComment, isDocstring } from "./ast"
+import { isDocstring } from "./ast"
 import { isUnbracketedTarget, redundantlyParenthesized } from "./canonical-text"
 import { canonicalNumber, stringPiecesOf } from "./strings"
 
@@ -124,13 +125,4 @@ function formatSpecifierLeaf(node: Node): string {
   }
   text(node.endIndex)
   return parts.length === 0 ? "(format_specifier)" : `(format_specifier ${parts.join(" ")})`
-}
-
-// Recovery merges the characters it cannot lex into one leaf, across whitespace and line breaks.
-function unlexedPieces(text: string): string {
-  return text
-    .split(/\s+/)
-    .filter((piece) => piece.length > 0)
-    .map((piece) => `(ERROR ${JSON.stringify(piece)})`)
-    .join(" ")
 }

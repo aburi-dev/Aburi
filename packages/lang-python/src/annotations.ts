@@ -1,5 +1,6 @@
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { dottedName, throughParentheses, writtenChildren } from "./ast"
+import { dottedName } from "./ast"
 import { stringValueOf } from "./strings"
 
 // Forms that wrap the type a value has rather than naming one: what they hold is the value's type.

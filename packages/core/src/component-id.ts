@@ -1,7 +1,7 @@
 import { basename } from "node:path"
 import type { Component, ComponentId } from "@aburi/types"
 import { groupBy } from "./collections"
-import type { ManifestIdentity } from "./component-manifest"
+import { NPM_MANIFEST } from "./component-manifest"
 import { CoreError } from "./errors"
 import { sha256Hex } from "./fingerprint/hash"
 import { makeComponentId } from "./id"
@@ -11,11 +11,21 @@ export interface CandidateRoot {
   readonly absoluteRoot: string
 }
 
-export function decideId(entry: CandidateRoot, declaredNames: readonly string[]): ComponentId {
+/** A name a candidate's manifest declares. */
+export interface DeclaredName {
+  readonly name: string
+  /** The file name of the manifest that declares it, such as `go.mod`. */
+  readonly manifest: string
+}
+
+export function decideId(
+  entry: CandidateRoot,
+  declaredNames: readonly DeclaredName[],
+): ComponentId {
   for (const declared of declaredNames) {
-    const fromManifest = toIdFromNpmName(declared)
+    const fromManifest = idFromDeclaredName(declared)
     if (fromManifest !== null) {
-      return componentIdOrThrow(fromManifest, `package name "${declared}"`, entry.relativeRoot)
+      return componentIdOrThrow(fromManifest, originOf(declared), entry.relativeRoot)
     }
   }
   const leaf = directoryLeaf(entry)
@@ -36,17 +46,31 @@ function componentIdOrThrow(candidate: string, origin: string, root: string): Co
   }
 }
 
-export function decideName(entry: CandidateRoot, declaredNames: readonly string[]): string {
-  return declaredNames[0] ?? directoryLeaf(entry)
+export function decideName(entry: CandidateRoot, declaredNames: readonly DeclaredName[]): string {
+  return declaredNames[0]?.name ?? directoryLeaf(entry)
 }
 
-export function declaredNames(manifests: readonly (ManifestIdentity | null)[]): string[] {
-  const names: string[] = []
-  for (const manifest of manifests) {
-    const name = manifest?.name
-    if (typeof name === "string" && name.length > 0) names.push(name)
-  }
-  return names
+const GO_MODULE_MANIFEST = "go.mod"
+
+function originOf({ name, manifest }: DeclaredName): string {
+  return manifest === NPM_MANIFEST ? `package name "${name}"` : `the name "${name}" in ${manifest}`
+}
+
+function idFromDeclaredName({ name, manifest }: DeclaredName): string | null {
+  return manifest === GO_MODULE_MANIFEST ? toIdFromGoModulePath(name) : toIdFromNpmName(name)
+}
+
+// A major version's suffix names no module: `example.com/billing/v2` is billing's second major.
+const MAJOR_VERSION_SUFFIX = /^v(?:[2-9]|[1-9][0-9]+)$/
+
+/** A Go module's path's last element, or the one before a major version's `/vN` suffix. */
+export function toIdFromGoModulePath(modulePath: string): string | null {
+  const elements = modulePath.split("/").filter((element) => element.length > 0)
+  const last = elements.at(-1)
+  if (last === undefined) return null
+  const named =
+    elements.length > 1 && MAJOR_VERSION_SUFFIX.test(last) ? (elements.at(-2) ?? last) : last
+  return toKebabCase(named)
 }
 
 function directoryLeaf(entry: CandidateRoot): string {

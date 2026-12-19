@@ -1,6 +1,7 @@
+import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Reexport, WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { dottedName, line, throughParentheses, writtenChildren } from "./ast"
+import { dottedName } from "./ast"
 import { stringValueOf } from "./strings"
 
 /**

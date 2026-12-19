@@ -1,5 +1,6 @@
+import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { definitionOf, throughParentheses, walkDescendants, writtenChildren } from "./ast"
+import { definitionOf } from "./ast"
 import { assignedValue } from "./scopes"
 
 /**

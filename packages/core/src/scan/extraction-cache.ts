@@ -38,6 +38,7 @@ const EXTRACTED_KEYS = {
   parseErrors: true,
   symbols: true,
   imports: true,
+  separatePackage: true,
   timeoutEvents: true,
   classifyFailures: true,
   dynamicCallSites: true,
@@ -63,6 +64,7 @@ const PARSE_FAILED_KEYS = {
   path: true,
   parseErrors: true,
   imports: true,
+  separatePackage: true,
 } satisfies Record<keyof ParseFailedFile, true>
 
 const DAY_MS = 24 * 60 * 60 * 1000

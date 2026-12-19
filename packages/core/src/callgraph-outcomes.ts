@@ -104,12 +104,12 @@ export class CallResolver {
         thisBindingOfSite(thisBindings, site) === "instance" ? resolveThroughInjection(ctx) : null
       if (injected !== null) return injected
       const type = declaredReceiverTypes.get(key)
-      if (type !== undefined) return resolveThroughDeclaredType(ctx, type)
-      if (importedReceivers.has(key)) return resolveThroughImportedValue(ctx)
+      if (type !== undefined) return resolveThroughDeclaredType(ctx, type, trace)
+      if (importedReceivers.has(key)) return resolveThroughImportedValue(ctx, trace)
       const receiverSite = receiverCalls.get(key)
       return receiverSite === undefined
         ? null
-        : resolveThroughValueOf(ctx, this.#typeReturnedAt(receiverSite))
+        : resolveThroughValueOf(ctx, this.#typeReturnedAt(receiverSite), trace)
     }
     // A type the source declares, a receiver's, `super`'s, an imported variable's or a call's
     // result's, is the untyped tier's, so a language server only lifts what it leaves. For

@@ -20,14 +20,14 @@ green run is a few summary lines. Turbo replays cached results: verify with `--f
 says `Cached: 0 cached`. The `verify` skill has the full routine.
 
 A suite imports its own package's `src`, every other published `@aburi/*` package through its built `dist`
-(rebuild it before trusting a direct vitest run), and `@aburi/schema`, `@aburi/test-support` and
-`@aburi/test-harness` from source — those three never need a build.
+(rebuild it before trusting a direct vitest run), and `@aburi/schema`, `@aburi/test-support`,
+`@aburi/test-harness` and `@aburi/tree-sitter-support` from source — those four never need a build.
 
 ## Layout and dependency direction
 
 ```
 @aburi/types ─┬─ @aburi/plugin-registry ── @aburi/config
-              ├─ @aburi/core ─┬─ @aburi/lang-typescript, @aburi/lang-python
+              ├─ @aburi/core ─┬─ @aburi/lang-typescript, @aburi/lang-python, @aburi/lang-go
               │               ├─ @aburi/framework-*   (framework-nestjs also uses plugin-registry)
               │               └─ @aburi/diff
               ├─ @aburi/effects-*            (types + plugin-registry)
@@ -49,9 +49,16 @@ Private packages:
   `initRepository`, `commitAll`). `initRepository` creates `main` (`-b main`), and its callers depend
   on that name. Depends on nothing above `@aburi/types`.
 - `@aburi/test-harness` — the real pipeline for suites: `scanWith` (scan over a plugin lineup), `diffIRs`,
-  `diffOfEditWith` (scan, edit, rescan, diff), `extractFile`, `classifyInputsAround`. It depends on core,
+  `diffOfEditWith` (scan, edit, rescan, diff), `scanWithoutWarnings` and `editWithoutWarnings` (the same,
+  failing on any warning), `extractFile`, `languageFixtures` (a language plugin's parse, Symbols and body
+  walk over in-memory source), `classifyInputsAround`. It depends on core,
   diff, plugin-registry and test-support and never on a plugin (plugins are passed in), so the plugins,
   lang-typescript, plugin-process and the CLI may devDepend on it; core, diff, plugin-registry and test-support may not.
+- `@aburi/tree-sitter-support` — what the tree-sitter language plugins share: `VendoredGrammar` (load a
+  grammar's wasm, parse with its syntax errors), node helpers (`writtenChildren`, `walkDescendants`,
+  `sourceRange`, …), the `TokenWriter` canonical text is spelled with, `unlexedPieces`, and `readText` for
+  a workspace file that may be missing. A plugin takes it as a devDependency so tsdown bundles it into the
+  build: as a dependency it would be an import of a package npm does not have.
 - `@aburi/examples` (`examples/`) — the docs Showcase; its build runs `aburi diff` over each example.
 - `@aburi/docs` (`docs/`) — the VitePress site. Its `build` builds the packages it renders first. A
   Worker (`docs/worker/`) fronts its pages and answers `Accept: text/markdown` with the Markdown copy
@@ -67,7 +74,7 @@ Private packages:
   `changeset version` loads it from source before anything is built.
 
 Generated, gitignored, rebuilt by turbo: `packages/types/src/generated/` (the `codegen` task, from the
-schemas), `packages/lang-typescript/wasm/` and `packages/lang-python/wasm/` (grammars each package's
+schemas), `packages/lang-typescript/wasm/`, `packages/lang-python/wasm/` and `packages/lang-go/wasm/` (grammars each package's
 `build` vendors through `scripts/vendor-grammars.mjs`).
 
 ## Where a test goes

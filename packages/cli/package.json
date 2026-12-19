@@ -84,6 +84,7 @@
     "@aburi/framework-react-router": "workspace:*",
     "@aburi/framework-sveltekit": "workspace:*",
     "@aburi/framework-trpc": "workspace:*",
+    "@aburi/lang-go": "workspace:*",
     "@aburi/lang-python": "workspace:*",
     "@aburi/lang-typescript": "workspace:*",
     "@aburi/schema": "workspace:*",

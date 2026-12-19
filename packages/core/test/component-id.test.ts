@@ -1,7 +1,12 @@
 import { errorFrom, relativePath } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION, type Component } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { resolveIdCollisions, toIdFromNpmName, toKebabCase } from "../src/component-id"
+import {
+  resolveIdCollisions,
+  toIdFromGoModulePath,
+  toIdFromNpmName,
+  toKebabCase,
+} from "../src/component-id"
 import { CoreError, detectComponents, makeComponentId, makeLanguageId } from "../src/index"
 import { useWorkspaceTree } from "./fixtures/workspace"
 
@@ -31,6 +36,21 @@ describe("the id a package name yields", () => {
     ["@acme/日本語", ""],
   ])("%j yields %j", (name, id) => {
     expect(toIdFromNpmName(name)).toBe(id)
+  })
+
+  it.each<[string, string | null]>([
+    ["github.com/acme/billing", "billing"],
+    ["github.com/acme/billing/v2", "billing"],
+    ["github.com/acme/billing/v10", "billing"],
+    ["github.com/acme/billing/v1", "v1"],
+    ["github.com/acme/billing/v0", "v0"],
+    ["github.com/acme/billing/v02", "v02"],
+    ["v2", "v2"],
+    ["example.com/my_service", "my-service"],
+    ["billing", "billing"],
+    ["", null],
+  ])("the Go module path %j yields %j", (modulePath, id) => {
+    expect(toIdFromGoModulePath(modulePath)).toBe(id)
   })
 
   it.each([

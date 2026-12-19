@@ -67,6 +67,7 @@ Each language plugin may add skip patterns specific to its own language. Example
 
 - `lang-typescript`: `**/*.d.ts`, `**/*.config.{js,ts,mjs,cjs}` (optional)
 - `lang-python`: `**/*_pb2.py`, `**/*_pb2_grpc.py`, the modules protoc generates (`__pycache__/` and `.venv/` are Category A's, and `.pyi` stubs are no file the plugin claims)
+- `lang-go`: `**/testdata/**`, `**/_*.go`, `**/.*.go` — the files the go tool itself passes over
 - `lang-rust`: `**/target/**`, `**/Cargo.lock`
 
 ### 3.3 .gitignore integration
@@ -118,6 +119,7 @@ Excluded from the Markdown projection; shown only via `aburi explain <symbol>`. 
 | empty function/method (no body, or a body of `{}` beside no parameter default that holds a call or a rule), unless it is declared without one: an abstract member or a declaration under `declare` (`derivedBy` carrying `abstract-declaration` or `ambient-declaration`) | `"empty body"` | the core (no body); the language plugin (`{}`) |
 | re-export only (`export { X } from './y'`) | `"re-export"` | the core |
 | single-literal class (only `static` / `readonly` constant fields) | `"pure constants"` | the language plugin |
+| a type declared over another that is no struct and no interface (Go's `type Status int`) | `"defined type"` | the language plugin |
 
 The core's rules are asked first. Then each framework plugin's `symbolDropHint` is asked (§6.3), and then the language plugin's, and the first answer is the drop. A row the language plugin decides is its whole answer, not an addition to a core rule: a language plugin that returns no hint for a class drops no class as a `pure DTO` or `pure constants`. The rules §4.2 gives are `@aburi/lang-typescript`'s.
 
@@ -154,6 +156,7 @@ The existence of the interface itself remains discoverable: a dropped Symbol sta
 Language/framework plugins may add to Category B:
 
 - `lang-typescript`: enum (?) — whether enum is treated as a data model depends on usage; make it configurable
+- `lang-go`: a struct with fields is a `pure DTO`, and any other defined type a `defined type`: Go declares a type's methods apart from it, each a Symbol of its own. A struct without fields only holds methods, and is kept ([`lang-go.md`](./lang-go.md) §7)
 - `framework-nestjs`: a class with only `@Module` and no body is NOT dropped (it carries a boundary, so it is outside Category B)
 - `framework-nestjs`: a method with only `@Cron` / `@Interval` / `@Timeout` traced to `@nestjs/schedule`, or `@OnEvent` traced to `@nestjs/event-emitter`, and an empty body is NOT dropped: NestJS calls it, so the decorator is a boundary
 

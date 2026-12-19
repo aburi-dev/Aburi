@@ -4,6 +4,7 @@ export const LANGUAGE_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["js", "lang-typescript"],
   ["jsx", "lang-typescript"],
   ["py", "lang-python"],
+  ["go", "lang-go"],
 ])
 
 /** A language server `aburi init` writes under `lsp.servers`, for the language plugin it serves. */

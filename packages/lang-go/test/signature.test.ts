@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest"
+import { go, symbolNamed } from "./fixtures/go"
+
+async function signatureOf(source: string, qname: string) {
+  const { signature } = await symbolNamed(source, qname)
+  if (signature === null) throw new Error(`${qname} has no signature`)
+  return signature
+}
+
+describe("a function's signature", () => {
+  it("reads one input for each name, an unnamed one as `_` and a variadic one as rest", async () => {
+    const signature = await signatureOf(
+      go("func f(a, b int, s []string, _ bool, opts ...Option) {}"),
+      "f",
+    )
+
+    expect(signature).toEqual({
+      inputs: [
+        { name: "a", type: "int" },
+        { name: "b", type: "int" },
+        { name: "s", type: "[]string" },
+        { name: "_", type: "bool" },
+        { name: "opts", type: "Option", rest: true },
+      ],
+      outputs: [],
+      throws: [],
+      async: false,
+      generator: false,
+      typeParameters: [],
+    })
+  })
+
+  it("names an input written without a name `_`", async () => {
+    const signature = await signatureOf(go("func f(int, *http.Request) {}"), "f")
+
+    expect(signature.inputs).toEqual([
+      { name: "_", type: "int" },
+      { name: "_", type: "*http.Request" },
+    ])
+  })
+
+  it.each([
+    ["func f() error { return nil }", ["error"]],
+    ["func f() (*Repo, error) { return nil, nil }", ["*Repo", "error"]],
+    ["func f() (n, m int, err error) { return }", ["int", "int", "error"]],
+    ["func f() map[string][]int { return nil }", ["map[string][]int"]],
+    ["func f() <-chan struct{} { return nil }", ["<-chan struct{}"]],
+  ])("gives each result of %s its type", async (source, outputs) => {
+    expect((await signatureOf(go(source), "f")).outputs).toEqual(outputs)
+  })
+
+  it("leaves the receiver a method is declared on out of its inputs", async () => {
+    const signature = await signatureOf(
+      go("func (r *Repo) Save(id string) error { return nil }"),
+      "Repo.Save",
+    )
+
+    expect(signature.inputs).toEqual([{ name: "id", type: "string" }])
+  })
+
+  it("writes one type parameter for each name, with its constraint", async () => {
+    const signature = await signatureOf(
+      go("func Map[K comparable, V, W any](m map[K]V, f func(V) W) map[K]W { return nil }"),
+      "Map",
+    )
+
+    expect(signature.typeParameters).toEqual(["K comparable", "V any", "W any"])
+  })
+})
+
+describe("what a call of a function gives back", () => {
+  it.each([
+    ["func f() *Repo { return nil }", { type: "Repo" }],
+    ["func f() (Repo, error) { return Repo{}, nil }", { type: "Repo" }],
+    ["func f() store.DB { return nil }", { type: "store.DB" }],
+    ["func f() List[int] { return nil }", { type: "List" }],
+  ])("is the named type of the first result of %s", async (source, returns) => {
+    expect((await symbolNamed(go(source), "f")).returns).toEqual(returns)
+  })
+
+  it.each([
+    "func f() error { return nil }",
+    "func f() int { return 0 }",
+    "func f[T any]() T { var t T; return t }",
+    "func f() []Repo { return nil }",
+    "func f() {}",
+  ])("is no type for %s", async (source) => {
+    expect((await symbolNamed(go(source), "f")).returns).toBeUndefined()
+  })
+
+  it("is none for a type parameter of the method's receiver", async () => {
+    const source = go("func (l *List[T]) First() T { return l.items[0] }")
+
+    expect((await symbolNamed(source, "List.First")).returns).toBeUndefined()
+  })
+})

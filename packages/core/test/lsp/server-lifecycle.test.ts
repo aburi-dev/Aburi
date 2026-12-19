@@ -212,15 +212,15 @@ describe("the server's lifecycle", () => {
         makeClassSymbol("src/a.vue", "A", 1),
         makeClassSymbol("src/b.vue", "B", 1),
         makeClassSymbol("src/c.ts", "C", 1),
-        makeSymbol("go:src/d.go#f", { language: makeLanguageId("go") }),
+        makeSymbol("rb:src/d.rb#f", { language: makeLanguageId("rb") }),
       ],
-      fileContents: { "src/a.vue": "", "src/b.vue": "", "src/c.ts": "", "src/d.go": "" },
+      fileContents: { "src/a.vue": "", "src/b.vue": "", "src/c.ts": "", "src/d.rb": "" },
       serverFactory: mockServerFactory(),
-      lspConfig: makeLspConfig({ servers: { ts: makeServerConfig(), go: makeServerConfig() } }),
+      lspConfig: makeLspConfig({ servers: { ts: makeServerConfig(), rb: makeServerConfig() } }),
     })
 
     expect(result.warnings).toEqual([
-      expect.stringContaining(".go files of language go as go,"),
+      expect.stringContaining(".rb files of language rb as rb,"),
       expect.stringContaining(".vue files of language ts as typescript,"),
     ])
   })

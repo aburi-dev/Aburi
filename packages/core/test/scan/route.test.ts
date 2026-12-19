@@ -63,6 +63,16 @@ describe("buildLanguageRouter", () => {
     expect([...router.moduleLayouts]).toEqual([[py.manifest.languageId, python]])
   })
 
+  it("takes a layout whose directory is one package of its files", () => {
+    const go = { extensions: ["go"], directoryPackage: true as const }
+    const plugin = stubLanguagePlugin({
+      manifest: langManifest("lang-go"),
+      fileExtensions: [".go"],
+      moduleLayout: go,
+    })
+    expect(buildLanguageRouter([plugin]).layoutOf("billing/invoice.go")).toBe(go)
+  })
+
   it.each([
     ["extensions written with their dot", { extensions: [".py"], directoryModule: "__init__" }],
     ["no extensions list", { directoryModule: "__init__" }],
@@ -70,6 +80,11 @@ describe("buildLanguageRouter", () => {
     ["an empty extension", { extensions: [""], directoryModule: "__init__" }],
     ["a directory module holding a path", { extensions: ["py"], directoryModule: "a/b" }],
     ["an empty directory module", { extensions: ["py"], directoryModule: "" }],
+    ["a directory package that is not true", { extensions: ["go"], directoryPackage: "yes" }],
+    [
+      "both a directory module and a directory package",
+      { extensions: ["go"], directoryModule: "index", directoryPackage: true },
+    ],
     ["a layout that is not an object", null],
   ])("refuses a module layout with %s, naming the plugin", (_what, moduleLayout) => {
     const build = () =>

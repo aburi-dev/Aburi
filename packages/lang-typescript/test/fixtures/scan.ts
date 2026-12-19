@@ -3,13 +3,14 @@ import { join } from "node:path"
 import type { ScanResult } from "@aburi/core"
 import {
   diffIRs,
-  diffOfEditWith,
   type EditDiff,
+  editWithoutWarnings,
   type PluginLineup,
   type ScanExtras,
+  scanWithoutWarnings as scanLineupWithoutWarnings,
   scanWith,
 } from "@aburi/test-harness"
-import { recordingLogger, type ScratchWorkspace } from "@aburi/test-support"
+import type { ScratchWorkspace } from "@aburi/test-support"
 import type {
   Config,
   DiffResult,
@@ -18,7 +19,6 @@ import type {
   SymbolChange,
   SymbolDelta,
 } from "@aburi/types"
-import { expect } from "vitest"
 import { langTypescriptPlugin } from "../../src/index"
 
 const TYPESCRIPT_ONLY: PluginLineup = { languages: [langTypescriptPlugin] }
@@ -32,25 +32,17 @@ export function scanTypeScript(
   return scanWith(workspaceRoot, TYPESCRIPT_ONLY, config, extras)
 }
 
-/** The IR of a scan that warned about nothing, so a case cannot pass on a file it half read. */
-export async function scanWithoutWarnings(workspaceRoot: string): Promise<IR> {
-  const logger = recordingLogger()
-  const { ir } = await scanTypeScript(workspaceRoot, {}, { logger })
-  expect(logger.warnings).toEqual([])
-  return ir
+export function scanWithoutWarnings(workspaceRoot: string): Promise<IR> {
+  return scanLineupWithoutWarnings(workspaceRoot, TYPESCRIPT_ONLY)
 }
 
-/** `diffOfEditWith` this plugin alone, where neither scan may warn. */
-export async function editOf(
+export function editOf(
   workspace: ScratchWorkspace,
   file: string,
   before: string,
   after: string,
 ): Promise<EditDiff> {
-  const logger = recordingLogger()
-  const edit = await diffOfEditWith(workspace, TYPESCRIPT_ONLY, file, before, after, { logger })
-  expect(logger.warnings).toEqual([])
-  return edit
+  return editWithoutWarnings(workspace, TYPESCRIPT_ONLY, file, before, after)
 }
 
 /** The diff of `editOf`. */

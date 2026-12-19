@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { findWorkspaceManifests, resolveMemberPatterns } from "@aburi/core"
+import { describeError, isMissing, settledValue } from "@aburi/tree-sitter-support"
 import type {
   DetectedWorkspace,
   Logger,
@@ -9,7 +10,6 @@ import type {
   WorkspaceMember,
 } from "@aburi/types"
 import { parse as parseToml, TomlError } from "smol-toml"
-import { describeError, isMissing, settledValue } from "./fs-errors"
 
 const PYPROJECT = "pyproject.toml"
 const HATCH_CONFIG = "hatch.toml"

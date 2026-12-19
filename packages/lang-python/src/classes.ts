@@ -1,6 +1,7 @@
+import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { dottedName, throughParentheses, walkDescendants, writtenChildren } from "./ast"
+import { dottedName } from "./ast"
 import { type Binding, lookupName, type Scope, scopesOf } from "./scopes"
 
 /** What a class declares, read once per class of a tree. */

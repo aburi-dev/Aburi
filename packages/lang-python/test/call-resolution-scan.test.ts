@@ -1,6 +1,6 @@
-import { useScratchWorkspace } from "@aburi/test-support"
+import { callEdges, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { callEdges, py, scanWithoutWarnings } from "./fixtures/python"
+import { py, scanWithoutWarnings } from "./fixtures/python"
 
 const workspace = useScratchWorkspace("python-call-resolution")
 

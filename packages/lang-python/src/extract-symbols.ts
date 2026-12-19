@@ -5,6 +5,7 @@ import {
   makeLanguageId,
   makeSymbolId,
 } from "@aburi/core"
+import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   type Decorator,
@@ -18,15 +19,7 @@ import {
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import {
-  definitionOf,
-  dottedName,
-  isPlaceholder,
-  sourceRange,
-  statementsOf,
-  throughParentheses,
-  writtenChildren,
-} from "./ast"
+import { definitionOf, dottedName, isPlaceholder, statementsOf } from "./ast"
 import { callSiteOf } from "./calls"
 import { canonicalText } from "./canonical-text"
 import { classInfoOf, writtenBaseNames } from "./classes"

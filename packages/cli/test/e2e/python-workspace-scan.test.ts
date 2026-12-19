@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { irSchemaViolations, useScratchWorkspace } from "@aburi/test-support"
+import { irSchemaViolations, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { runScan } from "../../src"
@@ -62,15 +62,13 @@ describe("e2e: aburi scan over a uv workspace", () => {
       ["billing-api", ["packages/api"], ["py"]],
       ["billing-core", ["packages/core"], ["py"]],
     ])
-    const route = ir.symbols.find((symbol) => symbol.name === "create_invoice")
-    expect(route?.calls).toEqual([
+    const route = symbolNamed({ ir }, "create_invoice")
+    expect(route.calls).toEqual([
       expect.objectContaining({
         target: "issue",
         resolved: "py:packages/core/src/billing_core/invoices.py#issue",
       }),
     ])
-    expect(route?.component).not.toBe(
-      ir.symbols.find((symbol) => symbol.name === "issue")?.component,
-    )
+    expect(route.component).not.toBe(symbolNamed({ ir }, "issue").component)
   })
 })

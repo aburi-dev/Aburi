@@ -9,10 +9,12 @@ tested, and exercised end to end against a NestJS-shaped fixture project.
 
 ## Working today
 
-**Analysis.** TypeScript and JavaScript, and Python through
-[`@aburi/lang-python`](./design/lang-python.md), parsed with tree-sitter WASM. Aburi
-detects pnpm, npm, Yarn, and Bun workspaces and nx projects on its own, and uv,
-hatch, and poetry workspaces through the Python plugin, recognises NestJS, Next.js App
+**Analysis.** TypeScript and JavaScript, Python through
+[`@aburi/lang-python`](./design/lang-python.md), and Go through
+[`@aburi/lang-go`](./design/lang-go.md), parsed with tree-sitter WASM. Aburi
+detects pnpm, npm, Yarn, and Bun workspaces and nx projects on its own, uv,
+hatch, and poetry workspaces through the Python plugin, and `go.work` and `go.mod`
+modules through the Go plugin, recognises NestJS, Next.js App
 Router, Express, Fastify, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
 frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
@@ -72,7 +74,7 @@ thread.
 
 | Limitation | Status |
 |---|---|
-| TypeScript, JavaScript and Python only; Python calls resolve by syntax alone, and its frameworks and libraries are not read as effects | Go and a functional language planned below |
+| TypeScript, JavaScript, Python and Go only; Python and Go calls resolve by syntax alone unless a language server is configured, and their frameworks and libraries are not read as effects | A functional language planned below |
 | Call resolution is syntactic unless a language server is configured — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls; interface-typed receivers are not resolved yet |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
 
@@ -93,14 +95,13 @@ thread.
 
 ## Later
 
-- **More languages.** Go, with `go.work` workspace detection, and a single
-  analysis spanning every language in one monorepo. A plugin can already run a
-  parser written in its own language as a
-  [process of its own](./design/plugin-process.md), so Go can use
-  `go/packages` and Python a type checker rather than syntax alone, and can
+- **More languages.** A single analysis spanning every language in one
+  monorepo. A plugin can already run a parser written in its own language as a
+  [process of its own](./design/plugin-process.md), so Python can use a type
+  checker rather than syntax alone, and can
   [detect its language's workspaces](./design/component-detect.md)
   and their public API.
-- **More effects plugins.** Django, FastAPI, SQLAlchemy, GORM.
+- **More effects plugins.** Django, FastAPI, SQLAlchemy, gin, Echo, GORM.
 - **A functional language.** Scala or Rust, proving that the extension
   vocabulary can express pattern matching and algebraic data types.
 
