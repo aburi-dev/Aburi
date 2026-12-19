@@ -63,6 +63,8 @@ const EXPRESS_ROUTE = "framework:express:route:"
 const CHAINED_CALL = "chained-call"
 const PATH_LITERAL = "path-literal:"
 const NEXT_ROUTE = "framework:next:route:"
+const NEXT_DATA = "framework:next:data:"
+const NEXT_PAGES_ROUTER = "framework:next:pages-router"
 /** `(.)`, `(..)` and `(...)`, the App Router's markers of a route intercepted from elsewhere. */
 const INTERCEPTING = /^\(\.{1,3}\)/
 const TRPC_PROCEDURE = "framework:trpc:procedure:"
@@ -172,6 +174,10 @@ function labelOf(symbol: IRSymbol, ownerOf: OwnerOf): EntryLabel | null {
       return expressRouteLabel(symbol)
     case "framework:next:route":
       return nextRouteLabel(symbol)
+    case "framework:next:api-route":
+      return nextApiRouteLabel(symbol)
+    case "framework:next:data":
+      return nextDataLabel(symbol)
     case "framework:next:server-action":
       return { text: `server action ${symbol.name}`, path: null }
     case "framework:trpc:procedure":
@@ -179,7 +185,9 @@ function labelOf(symbol: IRSymbol, ownerOf: OwnerOf): EntryLabel | null {
   }
   const role = NEXT_FILE_ROLES.get(symbol.extKind ?? "")
   if (role !== undefined) {
-    const path = nextRoutedPath(symbol.source.file)
+    const path = symbol.derivedBy.includes(NEXT_PAGES_ROUTER)
+      ? nextPagesRoutedPath(symbol.source.file)
+      : nextRoutedPath(symbol.source.file)
     return path === null ? null : { text: `${role} ${path}`, path }
   }
   const decorator = symbol.decorators.find((each) => each.boundary)
@@ -281,6 +289,38 @@ function nextRoutedPath(file: string): string | null {
   const below = directories.slice(app + 1)
   if (below.some((segment) => INTERCEPTING.test(segment))) return null
   return joinPath(...below.filter((segment) => !isRouteGroup(segment) && !segment.startsWith("@")))
+}
+
+/**
+ * The path the Pages Router serves a file at, where one directory named `pages` says where routing
+ * starts: its directories, then its name unless that is `index`. None for a name Next.js keeps for
+ * itself directly in `pages/` (`_app`, `_document`, `_error`).
+ */
+function nextPagesRoutedPath(file: string): string | null {
+  const segments = file.split("/")
+  const directories = segments.slice(0, -1)
+  const pages = directories.indexOf("pages")
+  if (pages < 0 || directories.indexOf("pages", pages + 1) >= 0) return null
+  const below = directories.slice(pages + 1)
+  const last = segments.at(-1) ?? ""
+  const name = last.includes(".") ? last.slice(0, last.lastIndexOf(".")) : last
+  if (below.length === 0 && name.startsWith("_")) return null
+  return joinPath(...below, name === "index" ? "" : name)
+}
+
+// An API route answers every method, as Express's `all` does.
+function nextApiRouteLabel(symbol: IRSymbol): EntryLabel | null {
+  const path = nextPagesRoutedPath(symbol.source.file)
+  return path === null ? null : { text: `ALL ${path}`, path }
+}
+
+function nextDataLabel(symbol: IRSymbol): EntryLabel | null {
+  const names = symbol.derivedBy
+    .filter((entry) => entry.startsWith(NEXT_DATA))
+    .map((entry) => entry.slice(NEXT_DATA.length))
+  const path = nextPagesRoutedPath(symbol.source.file)
+  if (names.length === 0 || path === null) return null
+  return { text: `${names.join(", ")} ${path}`, path }
 }
 
 function isRouteGroup(segment: string): boolean {

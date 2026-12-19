@@ -13,13 +13,20 @@ import {
 import {
   type AppRouterFile,
   type MiddlewareFile,
-  nextProjectDirectory,
   recognizeAppRouterFile,
   recognizeMiddlewareFile,
   routedPathOf,
 } from "./app-router"
 import { detectModuleDirective, type ModuleDirective } from "./directives"
 import { frameworkNextManifest, NEXT_DERIVED_BY_PREFIX } from "./manifest"
+import {
+  NEXT_DATA_FUNCTIONS,
+  type NextDataFunction,
+  type PagesRouterFile,
+  pagesRoutedPathOf,
+  recognizePagesRouterFile,
+} from "./pages-router"
+import { nextProjectDirectory } from "./project"
 
 export type NextHttpVerb = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "OPTIONS" | "HEAD"
 
@@ -47,12 +54,17 @@ export function classifyNextSymbol(
       return classifyRouteSymbol(symbol, ctx, routedPathOf(symbol.source.file, project))
     return classifyComponentSymbol(symbol, file, ctx)
   }
+  const pages = recognizePagesRouterFile(symbol.source.file, project)
+  if (pages !== null && buildsOnNext(ctx)) {
+    return classifyPagesRouterSymbol(symbol, pages, pagesRoutedPathOf(symbol.source.file, project))
+  }
   const middleware = recognizeMiddlewareFile(symbol.source.file, project)
   if (middleware !== null && buildsOnNext(ctx)) return classifyMiddlewareSymbol(symbol, middleware)
   return classifyServerAction(symbol, ctx)
 }
 
-// `middleware.ts` and `proxy.ts` are common names outside Next.js, so the name alone is no evidence.
+// `middleware.ts`, `proxy.ts` and a `pages/` directory are common outside Next.js, so the name alone
+// is no evidence.
 function buildsOnNext(ctx: FrameworkClassifyContext): boolean {
   const { name, provides } = frameworkNextManifest
   const recorded = recordedFrameworks(ctx.component, ctx.nearestPackage)
@@ -120,6 +132,66 @@ function classifyMiddlewareSymbol(
     extKind: "framework:next:middleware",
     derivedBy: `${NEXT_DERIVED_BY_PREFIX}:${file.export}`,
   }
+}
+
+/** Every classification of a file under `pages/` says so, as the extKinds it shares with `app/` cannot. */
+const PAGES_ROUTER_DERIVED_BY = `${NEXT_DERIVED_BY_PREFIX}:pages-router`
+
+function classifyPagesRouterSymbol(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  file: PagesRouterFile,
+  path: string | null,
+): SymbolClassification | null {
+  const names = exportNames(symbol)
+  const pagesRouter = (role: string, routes?: RouteDeclaration[]): SymbolClassification => ({
+    extKind: `framework:next:${role}`,
+    derivedBy: `${NEXT_DERIVED_BY_PREFIX}:${role};${PAGES_ROUTER_DERIVED_BY}`,
+    ...(routes === undefined ? {} : { routes }),
+  })
+  if (symbol.kind === "const" && names.includes("config")) {
+    return file.role === "page" || file.role === "api-route" ? pagesRouter("config") : null
+  }
+  if (file.role === "api-route") {
+    if (!ROUTE_HANDLER_KINDS.has(symbol.kind) || !names.includes(DEFAULT_EXPORT_NAME)) return null
+    return pagesRouter("api-route", path === null ? undefined : routesOf(["*"], path))
+  }
+  const data = dataFunctionsOf(symbol, names, file)
+  if (data.length > 0) {
+    return {
+      extKind: "framework:next:data",
+      derivedBy: [
+        ...data.map((name) => `${NEXT_DERIVED_BY_PREFIX}:data:${name}`),
+        PAGES_ROUTER_DERIVED_BY,
+      ].join(";"),
+    }
+  }
+  if (!symbol.derivedBy.includes(EXPORT_DEFAULT_DERIVED_BY)) return null
+  return isComponentValue(symbol) || symbol.kind === "class" ? pagesRouter(file.role) : null
+}
+
+/** `_app` and `_document` give their pages no props of their own but by `getInitialProps`. */
+const EXPORTS_DATA_FUNCTIONS: ReadonlySet<PagesRouterFile["role"]> = new Set([
+  "page",
+  "not-found",
+  "error",
+])
+
+function dataFunctionsOf(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  names: readonly string[],
+  file: PagesRouterFile,
+): NextDataFunction[] {
+  // A class component's `static async getInitialProps()`, on the static side; a function
+  // component's `Page.getInitialProps = …` declares no Symbol.
+  if (symbol.kind === "method") {
+    return symbol.name.endsWith("::getInitialProps") ? ["getInitialProps"] : []
+  }
+  if (!ROUTE_HANDLER_KINDS.has(symbol.kind) || !EXPORTS_DATA_FUNCTIONS.has(file.role)) return []
+  return names.filter(isExportedDataFunction)
+}
+
+function isExportedDataFunction(name: string): name is NextDataFunction {
+  return name !== "getInitialProps" && (NEXT_DATA_FUNCTIONS as ReadonlySet<string>).has(name)
 }
 
 /** Every export of a `"use server"` module is callable from the client, wherever the module is. */

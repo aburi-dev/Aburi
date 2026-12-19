@@ -16,11 +16,20 @@ describe("frameworkNextManifest", () => {
     })
   })
 
-  it("declares a function extKind for each App Router role, the middleware and a server action", () => {
-    const roles = [...NEXT_APP_ROUTER_ROLES.values(), "middleware", "server-action"]
-    expect(frameworkNextManifest.provides.extKinds.map((e) => [e.id, e.baseKind])).toEqual(
-      roles.map((role) => [`framework:next:${role}`, "function"]),
-    )
+  it("declares an extKind for each App Router role, the middleware, a server action and the Pages Router's own roles", () => {
+    const functions = [
+      ...NEXT_APP_ROUTER_ROLES.values(),
+      "middleware",
+      "server-action",
+      "api-route",
+      "data",
+      "app",
+      "document",
+    ]
+    expect(frameworkNextManifest.provides.extKinds.map((e) => [e.id, e.baseKind])).toEqual([
+      ...functions.map((role) => [`framework:next:${role}`, "function"]),
+      ["framework:next:config", "const"],
+    ])
   })
 })
 

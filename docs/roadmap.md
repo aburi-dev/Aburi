@@ -18,8 +18,8 @@ hatch, and poetry workspaces through the Python plugin, `go.work` and `go.mod`
 modules through the Go plugin, and Cargo workspaces through the Rust plugin.
 The Rust plugin writes the functional vocabulary: enums as algebraic data
 types, `match` arms as rules, exhaustive matches, and `async` and `Future`
-effect wrappers. Aburi recognises NestJS, Next.js App
-Router, Express, Fastify, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
+effect wrappers. Aburi recognises NestJS, Next.js (App
+Router and Pages Router), Express, Fastify, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
 frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
 requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into

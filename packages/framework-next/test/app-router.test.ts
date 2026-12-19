@@ -119,6 +119,9 @@ describe("nextProjectDirectory", () => {
     ],
     ["apps/web/app", ".", "apps/web", "a root named `app` below the package above it"],
     ["apps/app", null, "apps/app", "a root named `app`, under no package"],
+    ["apps/web/pages", "apps/web", "apps/web", "a root that is the package's Pages Router"],
+    ["apps/web/src/pages/admin", null, "apps/web", "a root inside a `src/pages`, under no package"],
+    ["apps/web/pages", ".", "apps/web", "a root named `pages` below the package above it"],
     ["packages/ui", null, "packages/ui", "a root under no package"],
   ])("for the root %s under the package at %s, is %s: %s", (root, packageRoot, project) => {
     expect(nextProjectDirectory(root, packageRoot)).toBe(project)
