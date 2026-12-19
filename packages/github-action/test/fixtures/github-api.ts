@@ -19,6 +19,7 @@ export interface Reply {
   readonly status?: number
   readonly json?: unknown
   readonly text?: string
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 /** What `GET /user` answers an installation token, such as the default `github.token`. */
@@ -53,7 +54,7 @@ export async function withApi(
     const reply = request.path.endsWith("/user")
       ? (api.user ?? INSTALLATION_TOKEN_REFUSAL)
       : api.replies(request)
-    res.writeHead(reply.status ?? 200, { "content-type": "application/json" })
+    res.writeHead(reply.status ?? 200, { "content-type": "application/json", ...reply.headers })
     res.end(reply.text ?? JSON.stringify(reply.json ?? {}))
   })
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening))

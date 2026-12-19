@@ -835,12 +835,13 @@ aburi diff --base <ir.json> --head <ir.json>               # specify existing IR
 | `--head <path>` | Head IR file path (instead of a ref) |
 | `--output-dir <path>` | Destination for diff.json / diff.md / diff.full.md (default: `config.output.dir`, then `.aburi`, ignoring itself when the run creates it directly in the working directory, as `aburi scan`'s does — §5.3) |
 | `--format <json\|md\|both>` | Output format (default: `config.output.format`, then `both`) |
-| `--filter <statuses>` | List only the Symbol changes of these statuses in `diff.md`, comma-separated from `added`, `removed`, `changed`, `moved`, `moved+changed`, `dropped-toggled` and `unknown` (§6.8). `diff.json`, the glyph line and `--fail-on` still read every change |
+| `--filter <statuses>` | List only the Symbol changes of these statuses in `diff.md`, comma-separated from `added`, `removed`, `changed`, `moved`, `moved+changed`, `dropped-toggled` and `unknown` (§6.8). `diff.json`, `annotations.json`, the glyph line and `--fail-on` still read every change |
 | `--fail-on <kinds>` | Exit 3 if even one change of the given kinds (status granularity) exists (for CI gates). Repeatable: each occurrence adds its clauses after the earlier ones' (§6.7) |
 | `--fail-on-scope <scope>` | Which changes every `--fail-on` clause counts: `all` of them (default), or, comma-separated, those whose Symbol is not test code (`non-test`), those whose Symbol its module exports (`exported`), or both (§6.7) |
 | `--max-bytes <n>` | Cap `diff.md` at n UTF-8 bytes, keeping sections most important first at their smallest (names only for a section of whole Symbols), growing the name lists back to full entries from the top, and listing as many names as the room left holds of a list too long to fit even as names ([`markdown-projection.md`](./markdown-projection.md) §6.4). `diff.json` is never capped, and when the cap changed the report the uncapped one is written as `diff.full.md` beside it. Absent: no cap — `0` is exit 2 here, not the opt-out it is on the action input. Warns when `--format json` leaves it nothing to cap, and when the budget could not be met |
 | `--source-url <template>` | Link each `file:line` in `diff.md` to the URL the template gives for it, `{commit}`, `{path}` and `{line}` filled in for the side the location is read in (§6.9). Warned about under `--format json`, which writes no `diff.md` |
-| `--compact` / `--no-compact` | Write `diff.json` on one line, or indented by two spaces. Override `config.output.compact`; neither, and no config value: indented |
+| `--annotations` | Also write `annotations.json`: the report's entries a reviewer is best told beside the code, each at its Symbol's lines, with the commit each side was read from, for a code host to show (§6.10). Written under any `--format` |
+| `--compact` / `--no-compact` | Write `diff.json` and `annotations.json` on one line, or indented by two spaces. Override `config.output.compact`; neither, and no config value: indented |
 | `--graph` | Also write the graph view of the head's IR, with the diff laid over it, into `graph/` under the output directory ([`graph-view.md`](./graph-view.md) §2, §6), with refs or with `--base/--head` alike. An earlier view is removed with the earlier report before the run starts (§6.4 step 6), once it is known to be a view Aburi wrote: any other `graph/` is refused, exit 2, before the report is removed |
 | `--parallel-scans` / `--no-parallel-scans` | Whether the two scans run at once (§14.1). `--no-parallel-scans` runs the base and then the head, which uses less memory; `--parallel-scans` runs both at once even on one CPU. Neither: at once when the machine has two or more CPUs, one after the other on one. No effect with `--base/--head`, which scans nothing |
 | `--no-cache` | Neither scan reads or writes the extraction cache, which the two otherwise share in `<output-dir>/cache/extraction/` (§14.3). No effect with `--base/--head`, which scans nothing |
@@ -897,7 +898,7 @@ With refs (every git command these steps run gets the caller's environment as §
    - Each scan is followed by a warning naming the symbolic links on its side that git wrote as plain files and the scan read as source (§6.4.4)
    - Both scans root at the repository: the workspace-root walk stops at the first `.git` ([`component-detect.md`](./component-detect.md) §2.1, CD32), the head checkout's own `.git` (a directory or a file) for a working tree and a temporary worktree's `.git` file for a revision checked out. Rooted anywhere else, the two sides scan different trees (`component-detect.md` §11.1 has the layouts that did), so a scan of a worktree that roots anywhere but that worktree ends the run as a bug in Aburi (exit `1`, §9)
 5. Compare the two IRs and compute the diff ([`diff-algorithm.md`](./diff-algorithm.md)), holding stage 4 to the config's `diff.nameSignatureThreshold` when it sets one ([`config.md`](./config.md) §9.1): the head's config, under `--base-config` too
-6. Write `<output-dir>/diff.json` + `<output-dir>/diff.md`, and `<output-dir>/diff.full.md` (the uncapped `diff.md`, written before `diff.md` so the note never points at a file that failed to land) when `--max-bytes` changed the report. Any `diff.json`, `diff.md` or `diff.full.md` already there was removed when the output directory was created, ahead of step 1 and whatever the `--format`, since each would describe another diff: a `--format md` run leaves no `diff.json` of an earlier run's, and a `--format json` run no `diff.md`, so none naming a `diff.full.md` that is gone. Under `--graph` an earlier graph view goes with them, once it is known to be a view Aburi wrote (a `graph/` that is not one is refused, exit 2, before anything is removed), and the view of this diff is written after the report; without the flag, an earlier view is left as it was, as `aburi scan` leaves it. So a run that stops before this step (a plugin that fails to load, a strict scan's undeclared value) leaves no report at all rather than an earlier one a caller would take for its own. A path there that cannot be removed is refused like one that cannot be written
+6. Write `<output-dir>/diff.json` + `<output-dir>/diff.md`, and `<output-dir>/diff.full.md` (the uncapped `diff.md`, written before `diff.md` so the note never points at a file that failed to land) when `--max-bytes` changed the report, and `<output-dir>/annotations.json` under `--annotations` (§6.10). Any `diff.json`, `diff.md`, `diff.full.md` or `annotations.json` already there was removed when the output directory was created, ahead of step 1 and whatever the `--format`, since each would describe another diff: a `--format md` run leaves no `diff.json` of an earlier run's, a `--format json` run no `diff.md`, so none naming a `diff.full.md` that is gone, and a run without `--annotations` no `annotations.json`. Under `--graph` an earlier graph view goes with them, once it is known to be a view Aburi wrote (a `graph/` that is not one is refused, exit 2, before anything is removed), and the view of this diff is written after the report; without the flag, an earlier view is left as it was, as `aburi scan` leaves it. So a run that stops before this step (a plugin that fails to load, a strict scan's undeclared value) leaves no report at all rather than an earlier one a caller would take for its own. A path there that cannot be removed is refused like one that cannot be written
 7. Print the glyph line, the head's call-resolution census, the path of `diff.md` and, under `--graph`, that of `graph/index.html` to stdout (§6.6)
 8. Clean up the worktrees. This holds for a run stopped by `SIGINT`, `SIGTERM` or `SIGHUP` too: from just after the temporary directory is created until this cleanup has finished, a listener for each removes the worktrees and the temporary directory synchronously, then raises the same signal again, so on POSIX the exit status stays 128+N. On Windows a signal cannot be raised against the process again; the run exits with that same 128+N instead. A failed removal on this path is reported on stderr. The listener narrows the window rather than closing it: a signal sent to this process alone (not to its process group, as a terminal's Ctrl-C is) does not reach a `git worktree add` still running, and that child can finish registering its worktree after the cleanup has run, leaving it behind. `SIGKILL` cannot be caught, and leaves both behind; `SIGQUIT` and `SIGBREAK` are not handled either
 
@@ -1019,8 +1020,9 @@ calls 1310 · resolved 1203 · unresolved 107 (external 30 · dynamic 60 · ambi
 → /repo/.aburi/diff.md
 ```
 
-The glyphs are added, removed, changed, moved and moved+changed, in that order. Under `--graph`
-a last `→` line names the graph view's `graph/index.html`.
+The glyphs are added, removed, changed, moved and moved+changed, in that order. Under
+`--annotations` a `→` line names `annotations.json` after `diff.md`'s, and under `--graph` a last
+`→` line names the graph view's `graph/index.html`.
 
 The second line is the head IR's `stats.callResolution` ([`call-resolution.md`](./call-resolution.md) §8.1). It answers "is the Slice View below missing edges?" without a second command. Buckets with a count of zero are omitted; when nothing is unresolved the line reads `calls N · resolved N · unresolved 0`.
 
@@ -1310,6 +1312,30 @@ to one page. Two IR files compared with `--base` and `--head` name no
 commit, so a template that names `{commit}` is refused beside them, and one that writes the
 revision itself is not. The GitHub Action passes one for the repository it runs on
 ([`github-action.md`](./github-action.md) §5.3).
+
+### 6.10 `--annotations`
+
+`--annotations` writes `<output-dir>/annotations.json` beside the report: the entries of
+`diff.md` a reviewer is best told at the line they are about, each placed at its Symbol's source,
+for a code host to show in its diff view. The selection and the fields are
+[`markdown-projection.md`](./markdown-projection.md) §6.7's, the schema is
+[`aburi.annotations.v1.json`](https://github.com/aburi-dev/Aburi/blob/main/schema/aburi.annotations.v1.json),
+and the GitHub Action posts it as a check run or a review ([`github-action.md`](./github-action.md)
+§6).
+
+The document is the report's, not a second analysis: each entry's summary and lines are the ones
+its `diff.md` entry writes, and the callers and entry points come from the head's call graph as
+the report's do. It is written under every `--format`, since `diff.md` is not what it reads, and
+is not narrowed by `--filter` nor capped by `--max-bytes`: like `diff.json`, it holds every entry,
+and a host that shows fewer decides which. `output.emoji` applies to the section headings it
+repeats, and `--compact` and `output.compact` to its layout, as to `diff.json`'s.
+
+With refs, `base.commit` and `head.commit` name the commits the two sides were read from (§6.4.1):
+a line number means something only in the file it was read in, and a host placing an annotation on
+a commit other than the head (a pull request's head, where the report read its merge) has to know
+whether that commit holds the same file. A head read from the working tree is the commit checked
+out, so an uncommitted edit can put a Symbol's lines somewhere that commit does not have them.
+Two IR files compared with `--base` and `--head` name no commit.
 
 ## 7. `aburi explain`
 
@@ -2406,6 +2432,7 @@ a command's option, not a global one (§3).
 | CL120 | `aburi watch --config build/aburi.json`, that config and a source file given a modification time below a millisecond before the watch, then a source file written and given the same times; then the access time of those three set before their modification time, the written file's mode changed, and another source file written | The first written file starts a scan naming it alone; the access times and the mode start none, on Windows too, where the watch sees a file first in other stats than its later events; the other source file starts a scan naming it alone |
 | CL121 | `aburi watch` over a source file, then that file rewritten at the same length to declare another function | A scan naming that file alone, whose IR holds the new function and not the old |
 | CL122 | `aburi watch` with `ignore: ["legacy"]` over `legacy/a.ts`, then `ignore` dropped from the config, and `legacy/a.ts` rewritten while the scan that edit starts runs | After the scan the edit starts, one more naming `legacy/a.ts` alone, whose IR holds what the rewrite declares |
+| CL123 | `aburi diff HEAD~1..HEAD --annotations` over a commit that removes `gone` and adds a throw to `kept` below it in one file; `aburi diff --base <ir> --head <ir> --annotations` with the default format and under `--format json`; a run without the flag after one with it; `--annotations` on the command line, and `diff --help` | `annotations.json` valid against its schema, naming `HEAD~1` and `HEAD` with their commits, an `api` entry for `kept (function)` at `src/a.ts:1` on the head and a `removed` one for `gone (function)` at `src/a.ts:1` on the base; for the IR files the changed Symbol's entry with no commit on either side, under both formats; the earlier `annotations.json` removed; a `→` line naming it after `diff.md`'s; the flag in the help |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
 
 ## 18. Design Decisions

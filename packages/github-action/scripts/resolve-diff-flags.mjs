@@ -10,11 +10,22 @@ function annotate(level, message) {
 }
 
 /**
- * The flags this run wants to pass, each with what the report loses without it and, where an older
- * CLI is worth a warning, what to say when the CLI lacks it.
+ * The flags this run wants to pass, each with its value (`null` for a switch), what the run loses
+ * without it and, where an older CLI is worth a warning, what to say when the CLI lacks it.
  */
 function wantedFlags(env) {
   const wanted = []
+  const annotations = env.ANNOTATIONS || "none"
+  if (annotations !== "none") {
+    wanted.push({
+      flag: "--annotations",
+      value: null,
+      unasked: `No annotations.json is written, so annotations: ${annotations} posts nothing.`,
+      missing: `This @aburi/cli has no --annotations, so annotations: ${annotations} posts nothing. Upgrade the CLI: the 'version' input under cli: dlx, or your project's own @aburi/cli under cli: workspace.`,
+    })
+  }
+  // Every other flag shapes diff.md, which `format: json` does not write.
+  if ((env.FORMAT ?? "both") === "json") return wanted
   const rawMaxBytes = env.MAX_BYTES ?? ""
   if (rawMaxBytes !== "0") {
     wanted.push({
@@ -67,8 +78,6 @@ function main() {
     process.exitCode = INPUT_ERROR
     return
   }
-  // Every flag here shapes diff.md, which `format: json` does not write.
-  if ((process.env.FORMAT ?? "both") === "json") return
   const wanted = wantedFlags(process.env)
   if (wanted.length === 0) return
 
@@ -91,7 +100,7 @@ function main() {
 
   const passed = []
   for (const { flag, value, missing } of wanted) {
-    if (asked.help.includes(flag)) passed.push(flag, value)
+    if (asked.help.includes(flag)) passed.push(...(value === null ? [flag] : [flag, value]))
     else if (missing !== null) annotate("warning", missing)
   }
   process.stdout.write(passed.map((argument) => `${argument}\n`).join(""))

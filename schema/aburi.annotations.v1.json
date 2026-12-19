@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aburi.dev/schema/aburi.annotations.v1.json",
+  "title": "Aburi Diff Annotations",
+  "description": "What aburi diff --annotations writes as annotations.json: the entries of the report a reviewer is best told at a line of code, each at the lines of the Symbol it is about, on the side whose file holds them. A projection of diff.json, as diff.md is.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["$schema", "generator", "base", "head", "annotations"],
+  "properties": {
+    "$schema": {
+      "enum": ["https://aburi.dev/schema/aburi.annotations.v1.json"],
+      "description": "This schema's $id."
+    },
+    "generator": { "$ref": "#/$defs/Generator" },
+    "base": { "$ref": "#/$defs/Revision" },
+    "head": { "$ref": "#/$defs/Revision" },
+    "annotations": {
+      "type": "array",
+      "description": "In the report's order: its sections from the most important, and each section's entries in its order.",
+      "items": { "$ref": "#/$defs/Annotation" }
+    }
+  },
+  "$defs": {
+    "Generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+].+)?$" }
+      }
+    },
+    "Revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref"],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The side as the diff names it: diff.json's base.ref or head.ref."
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+          "description": "The commit the side was read from, so a reader can find the lines an annotation names: for a head read from the working tree, the commit checked out. Absent when the diff compared two IR files, which name no commit."
+        }
+      }
+    },
+    "Annotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "section",
+        "heading",
+        "side",
+        "symbol",
+        "title",
+        "summary",
+        "file",
+        "startLine",
+        "endLine",
+        "details",
+        "lines"
+      ],
+      "properties": {
+        "section": {
+          "enum": ["api", "logic", "types", "added", "removed"],
+          "description": "The section of diff.md the entry is in: API changes, Logic changes, Type changes, Added or Removed."
+        },
+        "heading": {
+          "type": "string",
+          "minLength": 1,
+          "description": "That section's heading as diff.md writes it, output.emoji applied: `⚠ API changes`, or `API changes`."
+        },
+        "side": {
+          "enum": ["base", "head"],
+          "description": "The revision whose file holds the lines: the base for a removed Symbol, the head for the rest."
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Symbol's id on that side."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The Symbol's name and kind, as the entry's heading names them: `InvoiceService.createInvoice (method)`."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What changed, in the words diff.md comments a callee with: `API and logic changed`, `new function with db.write`."
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "pattern": "\\\\" },
+          "description": "The Symbol's file, relative to the workspace root, as the IR holds it."
+        },
+        "startLine": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "details": {
+          "type": "array",
+          "description": "The lines the entry writes between its location and its diff block, as plain text: who calls the Symbol and the entry points that reach it, or the signatures that name a type.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "lines": {
+          "type": "array",
+          "description": "The entry's diff block, a line each, as diff.md writes it inside the fence: `- middleware requireAdmin`. Empty when the entry has no block.",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

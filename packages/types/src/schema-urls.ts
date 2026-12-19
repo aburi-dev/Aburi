@@ -8,6 +8,8 @@ export const CONFIG_SCHEMA_URL = "https://aburi.dev/schema/aburi.config.v1.json"
 
 export const PLUGIN_SCHEMA_URL = "https://aburi.dev/schema/aburi.plugin.v1.json"
 
+export const ANNOTATIONS_SCHEMA_URL = "https://aburi.dev/schema/aburi.annotations.v1.json"
+
 /** v1 was served from this host before aburi.dev, and IR documents written then still name it. */
 const EARLIER_IR_SCHEMA_URL =
   "https://aburi.kage1020.com/schema/aburi.ir.v1.json" satisfies IR["$schema"]

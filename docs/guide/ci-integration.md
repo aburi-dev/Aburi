@@ -64,10 +64,11 @@ rewrites it in place instead of piling up a new one.
 | `fail-on-scope` | Passed to `aburi diff --fail-on-scope`. `non-test` keeps changes to test code from tripping `fail-on`, `exported` keeps changes no other module can reach from it, and `non-test,exported` does both. |
 | `cli` | How the binary is resolved: `dlx` (default) or `workspace`. See below. |
 | `max-bytes` | Size cap for the report, in bytes. Defaults to what a GitHub comment holds; see below. |
+| `annotations` | `check` or `review` puts the report's entries beside the code they are about, as well as in the comment; `none` (the default) does not. See below. |
 
 [The action's README](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/README.md#inputs)
 lists the rest — `refspec`, `config`, `base-config`, `output-dir`, `format`, `working-directory`, `comment`,
-`pr-number`, `source-links`, `token`, `node-version`, `pnpm-version` — and the outputs. Every
+`pr-number`, `source-links`, `post-annotations`, `token`, `node-version`, `pnpm-version` — and the outputs. Every
 `file:line` in the report links to that line in your repository, at the base commit for what the
 pull request removed and at the head for the rest; `source-links: false` keeps them plain. A `push`, `schedule` or
 `workflow_dispatch` run carries no pull request: set `refspec` to name both sides, and `pr-number`
@@ -91,6 +92,36 @@ Aburi checks out the base revision to analyse it, and a shallow clone cannot
 give it one. Without the full history the run stops early rather than handing
 you a wrong diff.
 :::
+
+### Annotations on the changed lines
+
+The comment sits at the top of the pull request, and a reviewer reading the code in the Files tab
+does not see it. `annotations` puts the report's entries at the lines they are about too: every
+API, logic and type change, each new handler or new symbol with effects, and each removal.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write          # for annotations: check
+# …
+      - uses: aburi-dev/Aburi/packages/github-action@v0
+        with:
+          cli: workspace
+          annotations: check   # or review
+```
+
+`check` adds a check run, `Aburi annotations`, whose annotations GitHub shows beside the code: API
+changes and removals as warnings, the rest as notices. It always concludes `neutral`, since the
+gate is `fail-on`'s, so don't make it a required check. `review` posts line comments in a review
+instead, which reviewers can reply to; each push keeps the comments that still stand and removes
+the ones no change asks for, and a push with nothing new posts nothing.
+
+An entry is placed only where the pull request's head holds the same file the report read, so a
+file the base branch has also changed since keeps its entries in the check run's summary or the
+review's count, and in the report. A removed symbol has no line in the head: `review` comments on
+its deleted lines, and `check` lists it in the summary. A fork's pull request can't post either,
+for the reason it can't post the comment; the fork setup below posts both.
 
 ### Keeping the extraction cache between runs
 
@@ -239,7 +270,8 @@ permissions:
 ```
 
 Both halves in full — the upload, the marker that hands the comment over, and the companion's
-own steps — are in
+own steps, annotations included (`post-annotations: false` on the fork's run, and the companion
+posts them) — are in
 [the action's README](https://github.com/aburi-dev/Aburi/tree/main/packages/github-action#pull-requests-from-a-fork).
 Aburi runs that pair on itself
 ([`aburi.yml`](https://github.com/aburi-dev/Aburi/blob/main/.github/workflows/aburi.yml) and

@@ -49,6 +49,7 @@ export const ENTRIES: readonly SchemaEntry[] = [
     aliasOverrides: { SliceId: brand("SliceId") },
   },
   { schema: "aburi.plugin.v1.json", out: "plugin.ts", rootName: "PluginManifest" },
+  { schema: "aburi.annotations.v1.json", out: "annotations.ts", rootName: "DiffAnnotations" },
 ] as const
 
 const JST_OPTIONS: Partial<JstOptions> = {

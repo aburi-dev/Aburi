@@ -20,7 +20,7 @@ function cliWith(...flags: string[]): Promise<string[]> {
 
 /** What a current @aburi/cli answers. */
 function currentCli(): Promise<string[]> {
-  return cliWith("--max-bytes", "--source-url")
+  return cliWith("--max-bytes", "--source-url", "--annotations")
 }
 
 /** A runner that cannot start the CLI, as `pnpm dlx` of a version that does not exist. */
@@ -80,6 +80,32 @@ describe("resolve-diff-flags.mjs", () => {
   ])("takes %s without probing anything", async (_, env) => {
     // No runner at all: reaching the probe would be an error, which is the assertion.
     expect(await run(env)).toEqual({ status: 0, stdout: "", stderr: "" })
+  })
+
+  it.each([
+    [
+      "annotations: check",
+      { ANNOTATIONS: "check" },
+      argv("--annotations", "--max-bytes", BUDGET, "--source-url", LINKS),
+    ],
+    [
+      "annotations: review under format: json, which writes no Markdown",
+      { ANNOTATIONS: "review", FORMAT: "json" },
+      argv("--annotations"),
+    ],
+  ])("asks for annotations.json under %s", async (_, env, stdout) => {
+    expect(await run(env, await currentCli())).toEqual({ status: 0, stdout, stderr: "" })
+  })
+
+  it("warns that nothing will be annotated against a CLI without --annotations", async () => {
+    const result = await run(
+      { ANNOTATIONS: "review" },
+      await cliWith("--max-bytes", "--source-url"),
+    )
+    expect(result.stdout).toBe(argv("--max-bytes", BUDGET, "--source-url", LINKS))
+    expect(result.stderr).toMatch(
+      /^::warning::This @aburi\/cli has no --annotations, so annotations: review posts nothing\.[^\n]*\n$/,
+    )
   })
 
   it.each(["64kb", "-1", "1.5", " 4000", "00"])(

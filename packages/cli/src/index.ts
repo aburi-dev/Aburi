@@ -1,5 +1,6 @@
 export type { CommandSearch } from "@aburi/core"
 export {
+  ANNOTATIONS_JSON_FILENAME,
   CACHE_DIRNAME,
   COMPONENTS_DIRNAME,
   DEFAULT_OUTPUT_DIRNAME,
