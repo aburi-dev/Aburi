@@ -212,6 +212,11 @@ describe("projectDiff — a Slice named after its entry points", () => {
       "`not-found /404`",
     ],
     [
+      "a Pages Router page whose name opens with `_`",
+      pagesFile("pages/_offline.tsx", "Offline", "page"),
+      "`page /_offline`",
+    ],
+    [
       "a Pages Router API route",
       pagesFile("pages/api/invoices/[id].ts", "handler", "api-route"),
       "`ALL /api/invoices/[id]`",

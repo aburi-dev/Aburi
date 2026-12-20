@@ -20,9 +20,8 @@ import {
 import { detectModuleDirective, type ModuleDirective } from "./directives"
 import { frameworkNextManifest, NEXT_DERIVED_BY_PREFIX } from "./manifest"
 import {
-  NEXT_DATA_FUNCTIONS,
-  type NextDataFunction,
   type PagesRouterFile,
+  type PagesRouterRole,
   pagesRoutedPathOf,
   recognizePagesRouterFile,
 } from "./pages-router"
@@ -137,13 +136,23 @@ function classifyMiddlewareSymbol(
 /** Every classification of a file under `pages/` says so, as the extKinds it shares with `app/` cannot. */
 const PAGES_ROUTER_DERIVED_BY = `${NEXT_DERIVED_BY_PREFIX}:pages-router`
 
+/** Next.js renders whatever a file under `pages/` exports as default, a call's result included. */
+const PAGES_DEFAULT_EXPORT_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>([
+  "function",
+  "const",
+  "class",
+])
+
 function classifyPagesRouterSymbol(
   symbol: SymbolCandidate<OpaqueAstNode>,
   file: PagesRouterFile,
   path: string | null,
 ): SymbolClassification | null {
   const names = exportNames(symbol)
-  const pagesRouter = (role: string, routes?: RouteDeclaration[]): SymbolClassification => ({
+  const pagesRouter = (
+    role: PagesRouterRole | "config",
+    routes?: RouteDeclaration[],
+  ): SymbolClassification => ({
     extKind: `framework:next:${role}`,
     derivedBy: `${NEXT_DERIVED_BY_PREFIX}:${role};${PAGES_ROUTER_DERIVED_BY}`,
     ...(routes === undefined ? {} : { routes }),
@@ -166,32 +175,36 @@ function classifyPagesRouterSymbol(
     }
   }
   if (!symbol.derivedBy.includes(EXPORT_DEFAULT_DERIVED_BY)) return null
-  return isComponentValue(symbol) || symbol.kind === "class" ? pagesRouter(file.role) : null
+  return PAGES_DEFAULT_EXPORT_KINDS.has(symbol.kind) ? pagesRouter(file.role) : null
 }
 
-/** `_app` and `_document` give their pages no props of their own but by `getInitialProps`. */
-const EXPORTS_DATA_FUNCTIONS: ReadonlySet<PagesRouterFile["role"]> = new Set([
-  "page",
-  "not-found",
-  "error",
+/** The exports Next.js calls on the server to give a page its props, by the name they export. */
+type ExportedDataFunction = "getServerSideProps" | "getStaticProps" | "getStaticPaths"
+
+const EXPORTED_DATA_FUNCTIONS: ReadonlySet<ExportedDataFunction> = new Set<ExportedDataFunction>([
+  "getServerSideProps",
+  "getStaticProps",
+  "getStaticPaths",
 ])
 
 function dataFunctionsOf(
   symbol: SymbolCandidate<OpaqueAstNode>,
   names: readonly string[],
   file: PagesRouterFile,
-): NextDataFunction[] {
+): (ExportedDataFunction | "getInitialProps")[] {
   // A class component's `static async getInitialProps()`, on the static side; a function
   // component's `Page.getInitialProps = …` declares no Symbol.
   if (symbol.kind === "method") {
     return symbol.name.endsWith("::getInitialProps") ? ["getInitialProps"] : []
   }
-  if (!ROUTE_HANDLER_KINDS.has(symbol.kind) || !EXPORTS_DATA_FUNCTIONS.has(file.role)) return []
+  // Next.js calls getServerSideProps, getStaticProps and getStaticPaths on a page alone; _app,
+  // _document and _error load data only through getInitialProps.
+  if (!ROUTE_HANDLER_KINDS.has(symbol.kind) || !file.routed) return []
   return names.filter(isExportedDataFunction)
 }
 
-function isExportedDataFunction(name: string): name is NextDataFunction {
-  return name !== "getInitialProps" && (NEXT_DATA_FUNCTIONS as ReadonlySet<string>).has(name)
+function isExportedDataFunction(name: string): name is ExportedDataFunction {
+  return (EXPORTED_DATA_FUNCTIONS as ReadonlySet<string>).has(name)
 }
 
 /** Every export of a `"use server"` module is callable from the client, wherever the module is. */

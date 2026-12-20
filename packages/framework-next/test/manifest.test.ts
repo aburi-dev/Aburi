@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { frameworkNextManifest, NEXT_APP_ROUTER_ROLES, NEXT_ROUTE_HTTP_VERBS } from "../src/index"
+import { PAGES_ROUTER_ROLES } from "../src/pages-router"
 
 describe("frameworkNextManifest", () => {
   it("declares the nextjs framework, owning the framework:next prefixes and no effects", () => {
@@ -16,18 +17,16 @@ describe("frameworkNextManifest", () => {
     })
   })
 
-  it("declares an extKind for each App Router role, the middleware, a server action and the Pages Router's own roles", () => {
-    const functions = [
+  it("declares an extKind for each App Router role, the middleware, a server action, each Pages Router role and its data functions", () => {
+    const functions = new Set([
       ...NEXT_APP_ROUTER_ROLES.values(),
       "middleware",
       "server-action",
-      "api-route",
+      ...PAGES_ROUTER_ROLES,
       "data",
-      "app",
-      "document",
-    ]
+    ])
     expect(frameworkNextManifest.provides.extKinds.map((e) => [e.id, e.baseKind])).toEqual([
-      ...functions.map((role) => [`framework:next:${role}`, "function"]),
+      ...[...functions].map((role) => [`framework:next:${role}`, "function"]),
       ["framework:next:config", "const"],
     ])
   })

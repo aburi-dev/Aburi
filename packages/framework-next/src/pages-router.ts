@@ -1,11 +1,27 @@
 import { nextFileName, routedSegment, routingStart, withinProject } from "./project"
 
 /** What a file under `pages/` is to Next.js. */
-export type PagesRouterRole = "page" | "api-route" | "app" | "document" | "error" | "not-found"
+export const PAGES_ROUTER_ROLES = [
+  "page",
+  "api-route",
+  "app",
+  "document",
+  "error",
+  "not-found",
+] as const
 
-export type PagesRouterFile = { readonly role: PagesRouterRole }
+export type PagesRouterRole = (typeof PAGES_ROUTER_ROLES)[number]
 
-/** The files directly in `pages/` that Next.js reads as its own, not as the page at their path. */
+export type PagesRouterFile = {
+  readonly role: PagesRouterRole
+  /**
+   * Whether a request reaches the file at a path of its own: every file but `_app`, `_document`
+   * and `_error` directly in `pages/`, which load data only through `getInitialProps`.
+   */
+  readonly routed: boolean
+}
+
+/** The names directly in `pages/` that Next.js gives a role of its own. */
 const SPECIAL_FILES: ReadonlyMap<string, PagesRouterRole> = new Map([
   ["_app", "app"],
   ["_document", "document"],
@@ -14,25 +30,13 @@ const SPECIAL_FILES: ReadonlyMap<string, PagesRouterRole> = new Map([
   ["500", "error"],
 ])
 
-/** The exports and statics Next.js calls on the server to give a page its props. */
-export type NextDataFunction =
-  | "getServerSideProps"
-  | "getStaticProps"
-  | "getStaticPaths"
-  | "getInitialProps"
-
-export const NEXT_DATA_FUNCTIONS: ReadonlySet<NextDataFunction> = new Set<NextDataFunction>([
-  "getServerSideProps",
-  "getStaticProps",
-  "getStaticPaths",
-  "getInitialProps",
-])
+const UNROUTED_FILES: ReadonlySet<string> = new Set(["_app", "_document", "_error"])
 
 /**
  * A file of the Pages Router: any file Next.js reads by its extension under the `pages/` or
  * `src/pages/` directly in the Next.js project at `project`, a workspace-relative directory (`.`
- * for the workspace root). Every file there is routed, so its role is its place: `pages/api/**`
- * serves API routes, and a few names directly in `pages/` are Next.js's own.
+ * for the workspace root). Every file there is routed, so its role is its place: `pages/api.*` and
+ * `pages/api/**` serve API routes, and a few names directly in `pages/` are Next.js's own.
  */
 export function recognizePagesRouterFile(path: string, project = "."): PagesRouterFile | null {
   const segments = path.split("/")
@@ -43,23 +47,25 @@ export function recognizePagesRouterFile(path: string, project = "."): PagesRout
   const start = routingStart(segments, base, "pages")
   if (start === null) return null
   const directories = segments.slice(start, -1)
-  if (directories[0] === "api") return { role: "api-route" }
-  const special = directories.length === 0 ? SPECIAL_FILES.get(name) : undefined
-  return { role: special ?? "page" }
+  if (directories.length > 0) {
+    return { role: directories[0] === "api" ? "api-route" : "page", routed: true }
+  }
+  if (name === "api") return { role: "api-route", routed: true }
+  return { role: SPECIAL_FILES.get(name) ?? "page", routed: !UNROUTED_FILES.has(name) }
 }
 
 /**
  * The path a request reaches a Pages Router file at, in the one form routes are declared in: its
- * directories and its name, `index` spelling none. `null` for `_app`, `_document` and `_error`,
- * which no request reaches by a path of their own.
+ * directories and its name, `index` spelling none. `null` for a file no request reaches by a path
+ * of its own.
  */
 export function pagesRoutedPathOf(path: string, project = "."): string | null {
   const file = recognizePagesRouterFile(path, project)
-  if (file === null || file.role === "app" || file.role === "document") return null
+  if (file === null || !file.routed) return null
   const segments = path.split("/")
   const start = routingStart(segments, withinProject(segments, project) ?? 0, "pages")
   const name = nextFileName(segments.at(-1))
-  if (start === null || name === null || (file.role === "error" && name === "_error")) return null
+  if (start === null || name === null) return null
   const routed = [...segments.slice(start, -1), ...(name === "index" ? [] : [name])]
   return `/${routed.map(routedSegment).join("/")}`
 }

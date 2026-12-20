@@ -68,8 +68,13 @@ describe("scan — Pages Router pages", () => {
       "by a keyword",
       "export default class Legacy extends React.Component { render() { return null } }",
     ],
+    ["by its name", "function Legacy() { return null }\nexport default Legacy"],
     ["by an export clause", "const Legacy = () => null\nexport { Legacy as default }"],
     ["as a call handed it", "export default withAuth(function Legacy() { return null })"],
+    [
+      "as a call handed its name",
+      "import { withRouter } from 'next/router'\nfunction Legacy() { return null }\nexport default withRouter(Legacy)",
+    ],
   ])("classifies a page exported %s", async (_label, source) => {
     await writeFiles({ "package.json": NEXT_PACKAGE, "src/pages/legacy.tsx": `${source}\n` })
 
@@ -121,22 +126,43 @@ describe("scan — Pages Router pages", () => {
     })
   })
 
-  it("leaves a data function's name alone outside a page", async () => {
+  it("classifies a custom App a call is handed by its name", async () => {
     await writeFiles({
       "package.json": NEXT_PACKAGE,
       "pages/_app.tsx": [
-        "export default function App() { return null }",
-        "export async function getServerSideProps() { return { props: {} } }",
+        "import { appWithTranslation } from 'next-i18next'",
+        "function MyApp({ Component, pageProps }) { return <Component {...pageProps} /> }",
+        "export default appWithTranslation(MyApp)",
         "",
       ].join("\n"),
-      "lib/data.ts": "export async function getStaticProps() { return { props: {} } }\n",
     })
 
-    const result = await scanWorkspace()
-
-    expect(symbolById(result, "ts:pages/_app.tsx#getServerSideProps").extKind).toBeNull()
-    expect(symbolById(result, "ts:lib/data.ts#getStaticProps").extKind).toBeNull()
+    expect(classified(await scanWorkspace(), "pages/_app.tsx")).toEqual({
+      MyApp: null,
+      "<default>": "framework:next:app framework:next:app framework:next:pages-router",
+    })
   })
+
+  it.each([
+    ["pages/_app.tsx", "getServerSideProps"],
+    ["pages/_error.tsx", "getServerSideProps"],
+    ["pages/_error.tsx", "getStaticProps"],
+    ["lib/data.ts", "getStaticProps"],
+  ])(
+    "leaves the name of a data function alone in %s, where Next.js never calls %s",
+    async (file, name) => {
+      await writeFiles({
+        "package.json": NEXT_PACKAGE,
+        [file]: [
+          "export default function Shell() { return null }",
+          `export async function ${name}() { return { props: {} } }`,
+          "",
+        ].join("\n"),
+      })
+
+      expect(symbolById(await scanWorkspace(), `ts:${file}#${name}`).extKind).toBeNull()
+    },
+  )
 })
 
 describe("scan — Pages Router API routes", () => {
@@ -153,7 +179,9 @@ describe("scan — Pages Router API routes", () => {
         "}",
         "",
       ].join("\n"),
-      "pages/api/index.ts": "export default (req, res) => res.end()\n",
+      "pages/api.ts": "export default function health(req, res) { res.end() }\n",
+      "pages/api/auth/[...nextauth].ts":
+        "import NextAuth from 'next-auth'\nexport default NextAuth({ providers: [] })\n",
     })
 
     const result = await scanWorkspace()
@@ -166,22 +194,27 @@ describe("scan — Pages Router API routes", () => {
     expect(symbolById(result, `ts:${file}#handler`).routes).toEqual([
       { protocol: "http", method: "*", path: "/api/invoices/{id}" },
     ])
-    expect(symbolById(result, "ts:pages/api/index.ts#<default>").routes).toEqual([
-      { protocol: "http", method: "*", path: "/api" },
-    ])
+    expect(symbolById(result, "ts:pages/api.ts#health")).toMatchObject({
+      extKind: "framework:next:api-route",
+      routes: [{ protocol: "http", method: "*", path: "/api" }],
+    })
+    expect(symbolById(result, "ts:pages/api/auth/[...nextauth].ts#<default>")).toMatchObject({
+      extKind: "framework:next:api-route",
+      routes: [{ protocol: "http", method: "*", path: "/api/auth/{nextauth...}" }],
+    })
   })
 })
 
 describe("scan — which pages/ directory is Next.js's", () => {
   it.each<[string, Record<string, string>, string, string | null]>([
     [
-      "an app's src/pages beside its app/",
+      "an app's pages/ beside its app/",
       {
         "apps/web/package.json": NEXT_PACKAGE,
         "apps/web/app/page.tsx": "export default function Home() { return null }\n",
-        "apps/web/src/pages/legacy.tsx": "export default function Legacy() { return null }\n",
+        "apps/web/pages/legacy.tsx": "export default function Legacy() { return null }\n",
       },
-      "ts:apps/web/src/pages/legacy.tsx#Legacy",
+      "ts:apps/web/pages/legacy.tsx#Legacy",
       "framework:next:page",
     ],
     [

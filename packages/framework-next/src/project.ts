@@ -36,8 +36,8 @@ export function nextProjectDirectory(componentRoot: string, packageRoot: string 
   return componentRoot
 }
 
-function isRouterDirectory(segment: string | undefined): boolean {
-  return segment === "app" || segment === "pages"
+function isRouterDirectory(segment: string | undefined): segment is RouterDirectory {
+  return (ROUTER_DIRECTORIES as readonly (string | undefined)[]).includes(segment)
 }
 
 /** How many of `segments` the project directory spans, when they lie under it. */
@@ -75,7 +75,8 @@ export function nextFileName(lastSegment: string | undefined): string | null {
   if (lastSegment === undefined) return null
   const dot = lastSegment.lastIndexOf(".")
   if (dot < 0) return null
-  // The base name stays case-sensitive: the runtime treats `Page.tsx` as a colocated component.
+  // Next.js matches the base name case-sensitively: `app/Page.tsx` is no page, and
+  // `pages/Index.tsx` serves `/Index`.
   const ext = lastSegment.slice(dot).toLowerCase()
   return NEXT_FILE_EXTENSIONS.has(ext) ? lastSegment.slice(0, dot) : null
 }

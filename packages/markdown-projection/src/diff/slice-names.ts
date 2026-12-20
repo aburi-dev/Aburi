@@ -291,10 +291,13 @@ function nextRoutedPath(file: string): string | null {
   return joinPath(...below.filter((segment) => !isRouteGroup(segment) && !segment.startsWith("@")))
 }
 
+/** The names directly in `pages/` that Next.js keeps for itself, which no request reaches. */
+const NEXT_PAGES_UNROUTED: ReadonlySet<string> = new Set(["_app", "_document", "_error"])
+
 /**
  * The path the Pages Router serves a file at, where one directory named `pages` says where routing
- * starts: its directories, then its name unless that is `index`. None for a name Next.js keeps for
- * itself directly in `pages/` (`_app`, `_document`, `_error`).
+ * starts: its directories, then its name unless that is `index`. None for `_app`, `_document` and
+ * `_error` directly in `pages/`.
  */
 function nextPagesRoutedPath(file: string): string | null {
   const segments = file.split("/")
@@ -304,7 +307,7 @@ function nextPagesRoutedPath(file: string): string | null {
   const below = directories.slice(pages + 1)
   const last = segments.at(-1) ?? ""
   const name = last.includes(".") ? last.slice(0, last.lastIndexOf(".")) : last
-  if (below.length === 0 && name.startsWith("_")) return null
+  if (below.length === 0 && NEXT_PAGES_UNROUTED.has(name)) return null
   return joinPath(...below, name === "index" ? "" : name)
 }
 
