@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-pino",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi pino plugin: drops the calls into pino, pino-http and nestjs-pino, and every call on a logger they make, from effects and calls, wherever the file got the logger from",
   "license": "Apache-2.0",
   "author": "kage1020",

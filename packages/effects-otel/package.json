@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-otel",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi OpenTelemetry plugin: drops the calls into @opentelemetry/api, its tracers, spans, meters and instruments, from effects and calls, wherever the file got them from",
   "license": "Apache-2.0",
   "author": "kage1020",

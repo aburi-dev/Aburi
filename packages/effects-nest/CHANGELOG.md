@@ -1,5 +1,11 @@
 # @aburi/effects-nest
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies: `@aburi/plugin-registry@0.10.0`, `@aburi/types@0.11.0`
+
 ## 0.6.0
 
 ### Minor Changes
