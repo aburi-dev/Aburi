@@ -48,10 +48,11 @@ parameter is that function's own and is not read.
 In a Vue or Svelte component, the plugin reads the `<script>` blocks
 (`<script setup>` and `<script>` in Vue, `<script>` and `<script module>` in
 Svelte) as one module, at the component's own lines. Their declarations are
-Symbols under their own names. What the instance script runs each time the
-component is created, `const { count } = useCounter()` among it, is the
-component's default export, `<default>`, so a call from a component into a
-composable or a store in a `.ts` file resolves like any other. The template is
+Symbols under their own names. Every component is its module's default
+export, `<default>`, which holds what the instance script runs each time the
+component is created, `const { count } = useCounter()` among it, so a call from
+a component into a composable or a store in a `.ts` file resolves like any
+other, and so does a construction of the component. The template is
 not read: a handler bound only in markup (`@click="save"`) is not a call, and
 an edit to markup alone shows no change.
 

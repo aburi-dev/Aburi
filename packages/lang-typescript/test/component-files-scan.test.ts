@@ -60,6 +60,57 @@ describe("scan — Vue and Svelte components", () => {
     expect(ir.workspace.languages).toEqual(["ts"])
   })
 
+  it("resolves a construction of a component whose script runs nothing, but not by a path without its extension", async () => {
+    await workspace.writeSource(
+      "src/lib/Label.svelte",
+      "<script>\n  export let text\n</script>\n\n<span>{text}</span>\n",
+    )
+    await workspace.writeSource(
+      "src/main.ts",
+      [
+        'import Label from "./lib/Label.svelte"',
+        'import Unresolved from "./lib/Label"',
+        "export function mount() { return new Label({ target: document.body }) }",
+        "export function guess() { return new Unresolved({ target: document.body }) }",
+        "",
+      ].join("\n"),
+    )
+
+    const ir = await scanWithoutWarnings(workspace.root)
+
+    const resolvedCalls = (id: string) =>
+      ir.symbols.find((s) => s.id === id)?.calls.map((c) => [c.target, c.resolved])
+    expect(resolvedCalls("ts:src/main.ts#mount")).toEqual([
+      ["Label", "ts:src/lib/Label.svelte#<default>"],
+    ])
+    expect(resolvedCalls("ts:src/main.ts#guess")).toEqual([["Unresolved", null]])
+  })
+
+  it("reports no change for a line added to a template written above the script", async () => {
+    const component = (template: string[]) =>
+      [
+        "<template>",
+        ...template,
+        "</template>",
+        '<script setup lang="ts">',
+        'import { useCounter } from "../composables/counter"',
+        "const { count, increment } = useCounter()",
+        "function bump() { increment(1) }",
+        "</script>",
+        "",
+      ].join("\n")
+    await workspace.writeSource("src/composables/counter.ts", COMPOSABLE)
+
+    const diff = await diffOfEdit(
+      workspace,
+      "src/components/Counter.vue",
+      component(['  <button @click="bump">{{ count }}</button>']),
+      component(["  <h2>Counter</h2>", '  <button @click="bump">{{ count }}</button>']),
+    )
+
+    expect(diff.symbols).toEqual([])
+  })
+
   it.each([
     ["the step a handler passes", { step: "2" }, ["bump"]],
     [

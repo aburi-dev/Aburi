@@ -1,7 +1,8 @@
 import { DEFAULT_EXPORT_QNAME, MODULE_SCOPE_QNAME } from "@aburi/core"
 import type { ExtractionContext, SymbolCandidate, SymbolKind, Visibility } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { hasErrorChild, makeSourceRange, walkDescendants } from "./ast-helpers"
+import { hasChildOfType, hasErrorChild, makeSourceRange } from "./ast-helpers"
+import { writtenEndRow } from "./component-scripts"
 import { makeTsSymbolId } from "./qname"
 
 const MODULE_SCOPE_DERIVED_BY = "module-scope"
@@ -32,20 +33,36 @@ export function runsCode(statement: Node): boolean {
   return !isDirective(statement)
 }
 
-const DEFERRED_CODE: ReadonlySet<string> = new Set([
+/** Whether evaluating a value calls or constructs anything. */
+export function runsOnEvaluation(value: Node): boolean {
+  const pending = [value]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === "call_expression" || node.type === "new_expression") return true
+    pending.push(...evaluatedParts(node))
+  }
+  return false
+}
+
+const FUNCTION_VALUES: ReadonlySet<string> = new Set([
   "arrow_function",
   "function_expression",
   "generator_function",
-  "class",
 ])
 
-/** Whether evaluating a value calls or constructs anything, the functions written in it aside. */
-export function runsOnEvaluation(value: Node): boolean {
-  const reached = walkDescendants(value, { descend: (node) => !DEFERRED_CODE.has(node.type) })
-  for (const node of reached) {
-    if (node.type === "call_expression" || node.type === "new_expression") return true
-  }
-  return false
+// A function's code runs when it is called, and a class's methods and instance fields when it is
+// constructed. Its heritage, decorators, computed keys, static fields and static blocks run where
+// it is written.
+function evaluatedParts(node: Node): Node[] {
+  if (FUNCTION_VALUES.has(node.type)) return []
+  const children = node.namedChildren.filter((child) => child !== null)
+  if (node.type !== "method_definition" && !isInstanceField(node)) return children
+  return children.filter((child) => EVALUATED_WITH_MEMBER.has(child.type))
+}
+
+const EVALUATED_WITH_MEMBER: ReadonlySet<string> = new Set(["decorator", "computed_property_name"])
+
+function isInstanceField(node: Node): boolean {
+  return node.type === "public_field_definition" && !hasChildOfType(node, "static")
 }
 
 // A lone string is a directive (`"use client"`) or evaluates to nothing; either way it runs no code.
@@ -77,12 +94,27 @@ export function makeComponentScopeCandidate(
   code: readonly Node[],
   ctx: ExtractionContext,
 ): SymbolCandidate<Node> | null {
-  return scopeCandidate(code, ctx, {
-    qname: DEFAULT_EXPORT_QNAME,
-    kind: "function",
-    visibility: "public",
-    derivedBy: COMPONENT_SCRIPT_DERIVED_BY,
-  })
+  return scopeCandidate(code, ctx, COMPONENT_SCOPE)
+}
+
+/**
+ * The default export of a component whose instance script runs nothing, which the compiler makes
+ * all the same. It is the file, and its body the anchor, an empty statement that walks to nothing,
+ * so the component's code is new to it, not a new Symbol.
+ */
+export function makeEmptyComponentCandidate(
+  anchor: Node,
+  ctx: ExtractionContext,
+): SymbolCandidate<Node> {
+  const { path, content } = ctx.file
+  const breaks = content.match(/\n/g)?.length ?? 0
+  const endLine = content.endsWith("\n") ? Math.max(breaks, 1) : breaks + 1
+  return {
+    ...scopeFields(ctx, COMPONENT_SCOPE),
+    source: { file: path, startLine: 1, endLine, startColumn: null, endColumn: null },
+    bodyNode: anchor,
+    fullNode: anchor,
+  }
 }
 
 interface Scope {
@@ -90,6 +122,13 @@ interface Scope {
   readonly kind: SymbolKind
   readonly visibility: Visibility
   readonly derivedBy: string
+}
+
+const COMPONENT_SCOPE: Scope = {
+  qname: DEFAULT_EXPORT_QNAME,
+  kind: "function",
+  visibility: "public",
+  derivedBy: COMPONENT_SCRIPT_DERIVED_BY,
 }
 
 /** One Symbol of code written in pieces, each piece a body of its own, in source order. */
@@ -102,6 +141,23 @@ function scopeCandidate(
   const last = rest.at(-1) ?? first
   if (first === undefined || last === undefined) return null
   return {
+    ...scopeFields(ctx, scope),
+    source: { ...makeSourceRange(first, ctx), endLine: writtenEndRow(last) + 1 },
+    bodyNode: first,
+    fullNode: first,
+    ...(rest.length > 0
+      ? { mergedDeclarations: rest.map((piece) => ({ bodyNode: piece, fullNode: piece })) }
+      : {}),
+  }
+}
+
+type ScopeFields = Pick<
+  SymbolCandidate<Node>,
+  "id" | "kind" | "extKind" | "name" | "visibility" | "decorators" | "signature" | "derivedBy"
+>
+
+function scopeFields(ctx: ExtractionContext, scope: Scope): ScopeFields {
+  return {
     id: makeTsSymbolId(ctx.file.path, scope.qname),
     kind: scope.kind,
     extKind: null,
@@ -109,12 +165,6 @@ function scopeCandidate(
     visibility: scope.visibility,
     decorators: [],
     signature: null,
-    source: { ...makeSourceRange(first, ctx), endLine: last.endPosition.row + 1 },
     derivedBy: [scope.derivedBy],
-    bodyNode: first,
-    fullNode: first,
-    ...(rest.length > 0
-      ? { mergedDeclarations: rest.map((piece) => ({ bodyNode: piece, fullNode: piece })) }
-      : {}),
   }
 }

@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { byId, hintOf, symbolsOf } from "./fixtures/ctx"
-
-const namesOf = async (source: string) => (await symbolsOf(source)).map((s) => s.name)
+import { byId, hintOf, namesOf, symbolsOf } from "./fixtures/ctx"
 
 describe("abstract members", () => {
   it("an abstract method is a member beside the implemented ones", async () => {

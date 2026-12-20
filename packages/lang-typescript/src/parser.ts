@@ -6,11 +6,16 @@ import { walkDescendants } from "./ast-helpers"
 import { callSignatureSeparators } from "./call-signature-separator"
 import {
   COMPONENT_FILE_EXTENSIONS,
+  type ComponentMarkup,
+  type ComponentProblem,
   type ComponentScript,
   componentFormatOf,
-  componentScripts,
+  componentMarkup,
+} from "./component-markup"
+import {
   maskedToScripts,
-  rememberComponentScripts,
+  rememberComponent,
+  scriptEnding,
   scriptsCrossed,
 } from "./component-scripts"
 import { type ImportTypePatch, importTypePatches, rememberImportTypes } from "./import-type-reparse"
@@ -58,13 +63,18 @@ export async function loadGrammars(): Promise<void> {
 }
 
 export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult<Tree>> {
-  const { grammar, javascript, scripts } = readingOf(file)
+  const { grammar, javascript, component } = readingOf(file)
   const language = await grammar.load()
 
   const parser = new Parser()
   try {
     parser.setLanguage(language)
-    const { first, source } = firstParse(parser, file.content, scripts)
+    const {
+      first,
+      source,
+      errors: readingErrors,
+      anchor,
+    } = firstParse(parser, file.content, component)
     const { tree, errors: repairErrors } = repairedOrFirst(parser, first, source, javascript)
     if (tree === null) {
       return {
@@ -81,11 +91,15 @@ export async function parseTypescriptFile(file: SourceFile): Promise<ParseResult
       }
     }
     if (javascript) rememberJavaScript(tree)
-    if (scripts !== null) rememberComponentScripts(tree, scripts)
+    if (component !== null) rememberComponent(tree, { scripts: component.scripts, anchor })
     try {
       const syntaxErrors = collectParseErrors(tree, javascript)
       const { edges, errors: importErrors } = extractImports(tree, source)
-      return { tree, errors: [...repairErrors, ...syntaxErrors, ...importErrors], imports: edges }
+      return {
+        tree,
+        errors: [...readingErrors, ...repairErrors, ...syntaxErrors, ...importErrors],
+        imports: edges,
+      }
     } catch (postParseError) {
       tree.delete()
       throw postParseError
@@ -159,8 +173,8 @@ function repairedOrFirst(
 interface FileReading {
   readonly grammar: VendoredGrammar
   readonly javascript: boolean
-  /** A component's script blocks; null for a module file. */
-  readonly scripts: readonly ComponentScript[] | null
+  /** A component's markup; null for a module file. */
+  readonly component: ComponentMarkup | null
 }
 
 function readingOf(file: SourceFile): FileReading {
@@ -170,39 +184,79 @@ function readingOf(file: SourceFile): FileReading {
     return {
       grammar: pickGrammarForPath(file.path),
       javascript: JAVASCRIPT_EXTENSIONS.has(extension),
-      scripts: null,
+      component: null,
     }
   }
-  const scripts = componentScripts(file.content, format)
-  const languages = new Set(scripts.map((script) => script.language))
+  const component = componentMarkup(file.content, format)
+  const languages = new Set(component.scripts.map((script) => script.language))
   const typed = languages.has("ts") || languages.has("tsx")
   const jsx = languages.has("tsx") || languages.has("jsx")
   return {
     grammar: typed && !jsx ? TYPESCRIPT_GRAMMAR : TSX_GRAMMAR,
     javascript: !typed,
-    scripts,
+    component,
   }
 }
 
+interface FirstParse {
+  readonly first: Tree | null
+  /** The text the tree was read from. */
+  readonly source: string
+  /** What reading a component found wrong where the grammar would not, or not there. */
+  readonly errors: ParseError[]
+  /** Where the `;` written before a component's scripts is, if one is. */
+  readonly anchor: number | null
+}
+
 /**
- * The file's first parse, and the text it read. The compiler makes one module of a component's
- * blocks, so they are read as one program, each at its own offsets, lines and columns; and it parses
- * each block apart, so a statement read on past its block's end is ended there and read again.
+ * The file's first parse. The compiler makes one module of a component's blocks, so they are read
+ * as one program, each at its own offsets, lines and columns; read so, the module script sees the
+ * instance script's names, which the compiler keeps from it. The compiler parses each block apart,
+ * so a statement read on into a later block is ended where its block ends, once what the block
+ * leaves open is closed, and the file is read again.
  */
 function firstParse(
   parser: Parser,
   content: string,
-  scripts: readonly ComponentScript[] | null,
-): { first: Tree | null; source: string } {
-  if (scripts === null) return { first: parser.parse(content), source: content }
-  const masked = maskedToScripts(content, scripts)
-  const first = parser.parse(masked)
-  if (first === null) return { first, source: masked }
-  const crossed = scriptsCrossed(first, scripts)
-  if (crossed.length === 0) return { first, source: masked }
+  component: ComponentMarkup | null,
+): FirstParse {
+  if (component === null) {
+    return { first: parser.parse(content), source: content, errors: [], anchor: null }
+  }
+  const { scripts } = component
+  const errors = component.problems.map((problem) => errorAt(content, problem))
+  const plain = maskedToScripts(content, scripts)
+  const first = parser.parse(plain.text)
+  const crossed = first === null ? [] : scriptsCrossed(first, scripts)
+  if (first === null || crossed.length === 0) {
+    return { first, source: plain.text, errors, anchor: plain.anchor }
+  }
   first.delete()
-  const separated = maskedToScripts(content, scripts, crossed)
-  return { first: parser.parse(separated), source: separated }
+  const separators = new Map<ComponentScript, string>()
+  for (const script of crossed) {
+    const { separator, problems } = scriptEnding(content, script)
+    separators.set(script, separator)
+    errors.push(...problems.map((problem) => errorAt(content, problem)))
+  }
+  const separated = maskedToScripts(content, scripts, separators)
+  const repaired = parser.parse(separated.text)
+  const unseparated = repaired === null ? [] : scriptsCrossed(repaired, scripts)
+  for (const script of unseparated) {
+    const message = "statement runs past the end of its <script>"
+    errors.push(errorAt(content, { offset: script.start, message }))
+  }
+  return { first: repaired, source: separated.text, errors, anchor: separated.anchor }
+}
+
+/** A problem at its line and column, counted as the grammar counts them. */
+function errorAt(content: string, problem: ComponentProblem): ParseError {
+  const before = content.slice(0, problem.offset)
+  return {
+    message: problem.message,
+    line: (before.match(/\n/g)?.length ?? 0) + 1,
+    column: problem.offset - (before.lastIndexOf("\n") + 1) + 1,
+    recoverable: true,
+  }
 }
 
 function extensionOf(path: string): string {

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { callsOf, idsOf, importsOf, parseErrorsOf, symbolOf, symbolsOf } from "./fixtures/ctx"
+import { callsOf, importsOf, namesOf, parseErrorsOf, symbolOf } from "./fixtures/ctx"
 
 const VUE = "src/Counter.vue"
 const SVELTE = "src/Counter.svelte"
+const COMPONENT = "<default>"
 
-/** The qualified names of the Symbols a component file declares. */
-async function namesIn(source: string, path: string): Promise<string[]> {
-  return (await idsOf(source, path)).map((id) => id.slice(id.indexOf("#") + 1))
+/** The names a component's scripts declare, beside the component every file of one is. */
+async function declaredIn(source: string, path: string): Promise<string[]> {
+  return (await namesOf(source, path)).filter((name) => name !== COMPONENT)
 }
 
 describe("the code a component file is read for", () => {
@@ -73,6 +74,18 @@ describe("the code a component file is read for", () => {
       ["real"],
     ],
     [
+      "Vue's script after a v-pre element, whose braces open no interpolation",
+      VUE,
+      ["<template><p v-pre>{{ </p></template>", "<script setup>", "const real = 1", "</script>"],
+      ["real"],
+    ],
+    [
+      "Vue's script whose lang is empty, as JavaScript",
+      VUE,
+      ['<script setup lang="">', "const real = 1", "</script>"],
+      ["real"],
+    ],
+    [
       "Svelte's module and instance scripts, and not one its <svelte:head> renders",
       SVELTE,
       [
@@ -109,6 +122,36 @@ describe("the code a component file is read for", () => {
       ["real"],
     ],
     [
+      "Svelte's script after expressions holding a quote in a regular expression, a comment and a template",
+      SVELTE,
+      [
+        `<p>{name.replace(/'/g, "")}</p>`,
+        "<p>{/* don't */ x}</p>",
+        `<p title="x{a ? "q" : 'r'}y">{\`a\${"}"}b\`}</p>`,
+        "<script>",
+        "const real = 1",
+        "</script>",
+      ],
+      ["real"],
+    ],
+    [
+      "Svelte's script after a <p> a <div> closes",
+      SVELTE,
+      ["<p>Intro", "<div>Body</div>", "<script>", "const real = 1", "</script>"],
+      ["real"],
+    ],
+    [
+      "Svelte's script, not one a block renders",
+      SVELTE,
+      [
+        "{#if shown}<script>const fake = 1</script>{/if}",
+        "<script>",
+        "const real = 1",
+        "</script>",
+      ],
+      ["real"],
+    ],
+    [
       "no script that holds no code of the file's own",
       SVELTE,
       [
@@ -119,7 +162,102 @@ describe("the code a component file is read for", () => {
       [],
     ],
   ])("is %s", async (_label, path, lines, names) => {
-    expect(await namesIn(lines.join("\n"), path)).toEqual(names)
+    expect(await declaredIn(lines.join("\n"), path)).toEqual(names)
+  })
+})
+
+describe("markup a component's compiler refuses", () => {
+  it.each([
+    [
+      "an unclosed comment",
+      VUE,
+      ["<template><!-- TODO </template>", "<script setup>", "const real = 1", "</script>"],
+      ["1:11 unclosed comment"],
+      ["real"],
+    ],
+    [
+      "an unclosed interpolation, after text of more than one code unit a character",
+      VUE,
+      [
+        "<template><p>日本語 {{ count</p></template>",
+        "<script setup>",
+        "const real = 1",
+        "</script>",
+      ],
+      ["1:18 unclosed interpolation"],
+      ["real"],
+    ],
+    [
+      "an attribute value no quote closes",
+      VUE,
+      [
+        '<template><div title="oops>{{ msg }}</div></template>',
+        "<script setup>",
+        "const real = 1",
+        "</script>",
+      ],
+      ["1:22 unclosed attribute value"],
+      ["real"],
+    ],
+    [
+      "an attribute value a later attribute's quote closes, which takes the script as the compiler does",
+      VUE,
+      [
+        '<template><div title="oops>{{ msg }}</div></template>',
+        '<script setup lang="ts">',
+        "const real = 1",
+        "</script>",
+      ],
+      ["2:23 unexpected quote in attribute name", "1:1 unclosed <template>"],
+      [],
+    ],
+    [
+      "an unclosed expression",
+      SVELTE,
+      ["<p>{count</p>", "<script>", "const real = 1", "</script>"],
+      ["1:4 unclosed expression"],
+      ["real"],
+    ],
+    [
+      "an unclosed tag",
+      SVELTE,
+      ["<script>", "const real = 1", "</script>", '<div class="a"'],
+      ["4:1 unclosed tag"],
+      ["real"],
+    ],
+    [
+      "an unclosed element",
+      SVELTE,
+      ["<script>", "const real = 1", "</script>", "<div>"],
+      ["4:1 unclosed <div>"],
+      ["real"],
+    ],
+    [
+      "an unclosed block, which takes the script",
+      SVELTE,
+      ["{#if shown}", "<script>", "const real = 1", "</script>"],
+      ["1:1 unclosed {#if}"],
+      [],
+    ],
+    [
+      "an unclosed style, read on as markup",
+      VUE,
+      ["<style>", "p {}", "<script setup>", "const real = 1", "</script>"],
+      ["1:1 unclosed <style>"],
+      ["real"],
+    ],
+    [
+      "an unclosed script, which runs to the end of the file",
+      VUE,
+      ["<script setup>", "const real = 1", ""],
+      ["1:1 unclosed <script>"],
+      ["real"],
+    ],
+  ])("is %s, a parse error where it is written", async (_label, path, lines, errors, names) => {
+    const source = lines.join("\n")
+
+    expect(await parseErrorsOf(source, path)).toEqual(errors)
+    expect(await declaredIn(source, path)).toEqual(names)
   })
 })
 
@@ -152,6 +290,8 @@ describe("a component file's positions", () => {
 describe("the grammar a component file is read with", () => {
   it.each([
     ['lang="ts"', "const n = <number>value", []],
+    ['lang="ts" type="application/ld+json"', "const n = <number>value", []],
+    ['type="text/typescript"', "const n = <number>value", []],
     ['lang="tsx"', "const n = <number>value", ["2:1 syntax error"]],
     ['lang="tsx"', "const view = <p />", []],
     ["no lang", "const view = <p />", []],
@@ -195,14 +335,9 @@ describe("a component's instance script", () => {
   })
 
   it("leaves its declarations to Symbols of their own, under their own names", async () => {
-    const symbols = await symbolsOf(COUNTER, VUE)
+    const symbols = await namesOf(COUNTER, VUE)
 
-    expect(symbols.map((s) => [s.name, s.kind, s.visibility])).toEqual([
-      ["<default>", "function", "public"],
-      ["count", "const", "internal"],
-      ["data", "const", "internal"],
-      ["save", "function", "internal"],
-    ])
+    expect(symbols).toEqual(["<default>", "count", "data", "save"])
     expect(await callsOf(COUNTER, "ts:src/Counter.vue#count", VUE)).toEqual(["ref"])
     expect(await callsOf(COUNTER, "ts:src/Counter.vue#save", VUE)).toEqual(["api.save"])
   })
@@ -211,17 +346,33 @@ describe("a component's instance script", () => {
     ["a construction", "const store = new Store()", ["Store"]],
     ["a destructured rune", "let { label } = $props()", ["$props"]],
     ["a reactive statement", "$: doubled = double(count)", ["double"]],
-    ["a value calling only in a function it holds", "const { f } = { f: () => track() }", null],
-    ["a value calling nothing", 'const label = "count"', null],
-  ])("takes %s as Svelte's component code, or leaves it", async (_label, code, calls) => {
+    ["a class's heritage", "const { A } = { A: class extends mixin(Base) {} }", ["mixin"]],
+    [
+      "a class's static block",
+      "const { A } = { A: class { static { register() } } }",
+      ["register"],
+    ],
+    ["a method's computed key", "const { m } = { [key()]() { track() } }", ["key", "track"]],
+    ["a class member's decorator", "const { A } = { A: class { @logged() m() {} } }", ["logged"]],
+  ])("calls what %s calls", async (_label, code, calls) => {
     const source = `<script>\nexport let count\n${code}\n</script>\n`
-    const ids = await idsOf(source, SVELTE)
 
-    if (calls === null) {
-      expect(ids).not.toContain("ts:src/Counter.svelte#<default>")
-    } else {
-      expect(await callsOf(source, "ts:src/Counter.svelte#<default>", SVELTE)).toEqual(calls)
-    }
+    expect(await callsOf(source, "ts:src/Counter.svelte#<default>", SVELTE)).toEqual(calls)
+  })
+
+  it.each([
+    ["a value calling only in a function it holds", "const { f } = { f: () => track() }"],
+    ["a value calling only in a method it holds", "const { m } = { m() { track() } }"],
+    ["a value calling only in an accessor", "const { v } = { get v() { return track() } }"],
+    [
+      "a class calling only in its methods and instance fields",
+      "const { A } = { A: class { f = track(); m() { track() } } }",
+    ],
+    ["a value calling nothing", 'const label = "count"'],
+  ])("calls nothing for %s", async (_label, code) => {
+    const source = `<script>\nexport let count\n${code}\n</script>\n`
+
+    expect(await callsOf(source, "ts:src/Counter.svelte#<default>", SVELTE)).toEqual([])
   })
 
   it("leaves the module script's statements to `<module>`, which runs once", async () => {
@@ -260,17 +411,63 @@ describe("a component's instance script", () => {
     ])
   })
 
-  it("is no Symbol where it declares alone", async () => {
-    const source =
-      "<script setup>\nconst step = 1\nfunction next(n) { return n + step }\n</script>\n"
+  it("survives the repair of a line the grammar misreads", async () => {
+    const source = [
+      '<script setup lang="ts">',
+      'const rules: import("./m").Rule[] = []',
+      "onMounted(load)",
+      "</script>",
+    ].join("\n")
 
-    expect(await namesIn(source, VUE)).toEqual(["next", "step"])
+    expect(await parseErrorsOf(source, VUE)).toEqual([])
+    expect(await callsOf(source, "ts:src/Counter.vue#<default>", VUE)).toEqual(["onMounted"])
+  })
+})
+
+describe("a component that runs nothing", () => {
+  it.each([
+    ["whose instance script only declares", "<script setup>\nconst step = 1\n</script>\n", 3],
+    ["with no script", "<template><p>{{ 1 }}</p></template>\n", 1],
+    ["whose module script exports no component", "<script>\nexport const n = 1\n</script>", 3],
+  ])("is still the module's default export, the whole file, %s", async (_label, source, lines) => {
+    expect(await symbolOf(source, "ts:src/Counter.vue#<default>", VUE)).toMatchObject({
+      kind: "function",
+      visibility: "public",
+      signature: null,
+      derivedBy: ["component-script"],
+      source: { file: VUE, startLine: 1, endLine: lines },
+    })
+    expect(await callsOf(source, "ts:src/Counter.vue#<default>", VUE)).toEqual([])
+  })
+
+  it("is the declaration its module script exports by name, and no other", async () => {
+    const source = [
+      "<script>",
+      "const Counter = defineComponent({})",
+      "export default Counter",
+      "</script>",
+    ].join("\n")
+
+    expect(await namesOf(source, VUE)).toEqual(["Counter"])
+  })
+
+  it("is nothing in a module file, whose values run once", async () => {
+    expect(await namesOf('const { data } = useFetch("/count")\n')).toEqual(["data"])
   })
 })
 
 describe("the end of a component's script", () => {
   it.each([
-    ["on one line", ["<script>const config = load()</script><script setup>run(config)</script>"]],
+    [
+      "on one line",
+      ["<script>const config = load()</script><script setup>run(config)</script>"],
+      1,
+    ],
+    [
+      "in a line comment",
+      ["<script>const config = load() // once</script><script setup>run(config)</script>"],
+      1,
+    ],
     [
       "before a script that opens with a parenthesis",
       [
@@ -281,12 +478,76 @@ describe("the end of a component's script", () => {
         "(run)(config)",
         "</script>",
       ],
+      2,
     ],
-  ])("ends its last statement %s", async (_label, lines) => {
+  ])("ends its last statement %s", async (_label, lines, line) => {
     const source = lines.join("\n")
 
     expect(await parseErrorsOf(source, VUE)).toEqual([])
+    expect(await symbolOf(source, "ts:src/Counter.vue#config", VUE)).toMatchObject({
+      source: { startLine: line, endLine: line },
+    })
     expect(await callsOf(source, "ts:src/Counter.vue#config", VUE)).toEqual(["load"])
     expect(await callsOf(source, "ts:src/Counter.vue#<default>", VUE)).toEqual(["run"])
+  })
+
+  it.each([
+    [
+      "a template literal",
+      ["<script>const note = `once</script><script setup>run()</script>"],
+      "1:22 unclosed template literal",
+    ],
+    [
+      "a comment",
+      ["<script>", "const n = 1 /* once", "</script>", "<script setup>run() /* again */</script>"],
+      "2:13 unclosed comment",
+    ],
+    [
+      "a call",
+      ["<script>", "configure(1,", "</script>", "<script setup>run()</script>"],
+      "2:10 unclosed (",
+    ],
+  ])("closes %s its script leaves open, where it is reported", async (_label, lines, error) => {
+    const source = lines.join("\n")
+
+    expect(await parseErrorsOf(source, VUE)).toEqual([error])
+    expect(await callsOf(source, "ts:src/Counter.vue#<default>", VUE)).toEqual(["run"])
+  })
+
+  it("reports a statement it cannot end where its script ends, at that script", async () => {
+    const source = [
+      '<script lang="tsx">',
+      "const view = <div>",
+      "</script>",
+      '<script setup lang="tsx">',
+      "const later = 1",
+      "</script>",
+    ].join("\n")
+
+    expect(await parseErrorsOf(source, VUE)).toEqual([
+      "1:20 statement runs past the end of its <script>",
+      "2:1 syntax error",
+    ])
+  })
+
+  it("closes a body its script leaves open, so the next script's code is its own", async () => {
+    const source = [
+      '<script lang="ts">',
+      "export function helper() {",
+      "  return 1",
+      "</script>",
+      '<script setup lang="ts">',
+      "const count = ref(0)",
+      "function save() {}",
+      "</script>",
+    ].join("\n")
+
+    expect(await parseErrorsOf(source, VUE)).toEqual(["2:26 unclosed {"])
+    expect(await declaredIn(source, VUE)).toEqual(["count", "helper", "save"])
+    expect((await symbolOf(source, "ts:src/Counter.vue#helper", VUE)).source).toMatchObject({
+      startLine: 2,
+      endLine: 3,
+    })
+    expect(await callsOf(source, "ts:src/Counter.vue#count", VUE)).toEqual(["ref"])
   })
 })

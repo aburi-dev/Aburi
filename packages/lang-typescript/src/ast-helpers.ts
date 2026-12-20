@@ -1,6 +1,7 @@
 import { unwrapValue } from "@aburi/core"
 import type { ExtractionContext, SymbolCandidate, WrittenSourceRange } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { writtenEndRow } from "./component-scripts"
 import { arrowBodyTop, arrowReadingOf } from "./typed-tag"
 
 export function bodyNodesOf(symbol: SymbolCandidate<Node>): Node[] {
@@ -15,7 +16,7 @@ export function makeSourceRange(node: Node, ctx: ExtractionContext): WrittenSour
   return {
     file: ctx.file.path,
     startLine: node.startPosition.row + 1,
-    endLine: node.endPosition.row + 1,
+    endLine: writtenEndRow(node) + 1,
     startColumn: null,
     endColumn: null,
   }
