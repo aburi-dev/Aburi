@@ -168,6 +168,22 @@ describe("aburi init — the plugins it writes", () => {
   )
 
   it.each([
+    [{ express: "^5.0.0", hono: "^4.6.0" }, ["framework-hono", "framework-express"]],
+    [{ express: "^5.0.0", fastify: "^5.0.0" }, ["framework-fastify", "framework-express"]],
+    [
+      { express: "^5.0.0", next: "^15.0.0", react: "^19.0.0" },
+      ["framework-next", "framework-express", "framework-react"],
+    ],
+  ])(
+    "writes Express's plugin, which reads any receiver, after those anchored on their framework, for %o",
+    async (dependencies, plugins) => {
+      const { config } = await initWithDependencies(dependencies)
+
+      expect(config.frameworks).toEqual(plugins)
+    },
+  )
+
+  it.each([
     [
       { "@prisma/client": "^5.0.0", "@nestjs/event-emitter": "^2.0.0" },
       ["effects-nest", "effects-prisma"],

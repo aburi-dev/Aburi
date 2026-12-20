@@ -13,6 +13,7 @@ export {
   reconstructCallEdgesFromIR,
   resolveCallGraph,
 } from "./callgraph"
+export { isRelativeSpecifier } from "./callgraph-specifier"
 export { type SerializeOptions, serializeCanonical, writeCanonical } from "./canonical"
 export { describeCodePoints, stripUtf8Bom } from "./codepoints"
 export { countBy, groupBy } from "./collections"
@@ -31,6 +32,7 @@ export {
   frameworksSignalledBy,
   type IgnoredPublicApiReason,
   NPM_MANIFEST,
+  packageName,
   readWorkspacePackages,
   type WorkspacePackage,
 } from "./component-manifest"

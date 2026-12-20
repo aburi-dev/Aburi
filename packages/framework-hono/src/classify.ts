@@ -12,15 +12,25 @@ import {
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import type {
-  Confidence,
-  FrameworkClassifyContext,
-  OpaqueAstNode,
-  RouteDeclaration,
-  SymbolCandidate,
-  SymbolClassification,
+import {
+  COMPUTED_TARGET_SEGMENT,
+  type Confidence,
+  type FrameworkClassifyContext,
+  type OpaqueAstNode,
+  type RouteDeclaration,
+  type SymbolCandidate,
+  type SymbolClassification,
 } from "@aburi/types"
-import { type Chain, dottedName, isFactory, type RouteStep, readChain, type Step } from "./chain"
+import {
+  type Chain,
+  type ChainPath,
+  dottedName,
+  factoryMethodOf,
+  type RouteStep,
+  readChain,
+  type Step,
+  type UseStep,
+} from "./chain"
 import { HONO_DERIVED_BY_PREFIX, type HonoExtKind } from "./ext-kinds"
 import { type HonoImports, honoImportsOf } from "./imports"
 import { frameworkHonoManifest } from "./manifest"
@@ -32,9 +42,12 @@ type HonoRole = HonoExtKind extends `${typeof HONO_DERIVED_BY_PREFIX}:${infer Ro
 interface Reading {
   readonly imports: HonoImports
   readonly module: HonoModule
-  /** Whether the file is written against Hono: it imports it, or its package depends on it. */
+  /** Whether a name the module makes no app of may be one of Hono's. */
   readonly honoFile: boolean
 }
+
+/** The frameworks whose apps register routes by Hono's method names, and have a plugin of their own. */
+const OTHER_ROUTERS: ReadonlySet<string> = new Set(["express", "fastify"])
 
 export function classifyHonoSymbol(
   symbol: SymbolCandidate<OpaqueAstNode>,
@@ -46,11 +59,7 @@ export function classifyHonoSymbol(
   const reading: Reading = {
     imports,
     module: honoModuleOf(moduleRoot(node), ctx, imports),
-    honoFile:
-      imports.any ||
-      recordedFrameworks(ctx.component, ctx.nearestPackage).some((framework) =>
-        frameworkHonoManifest.provides.frameworks.includes(framework),
-      ),
+    honoFile: isWrittenAgainstHono(imports, ctx),
   }
   switch (symbol.kind) {
     case "call":
@@ -64,10 +73,25 @@ export function classifyHonoSymbol(
   }
 }
 
+/**
+ * A file that imports Hono, or one that imports no other router in a package that depends on Hono
+ * and on no other router: where the package depends on two, only an import says which a file is
+ * written against.
+ */
+function isWrittenAgainstHono(imports: HonoImports, ctx: FrameworkClassifyContext): boolean {
+  if (imports.any) return true
+  if (imports.otherRouter) return false
+  const recorded = recordedFrameworks(ctx.component, ctx.nearestPackage)
+  return (
+    recorded.some((framework) => frameworkHonoManifest.provides.frameworks.includes(framework)) &&
+    !recorded.some((framework) => OTHER_ROUTERS.has(framework))
+  )
+}
+
 /** A registration a module makes at its top level, the language plugin's call Symbol. */
 function classifyStatement(call: SyntaxNode, reading: Reading): SymbolClassification | null {
   const chain = readChain(call, reading.module)
-  return chain === null ? null : classifyRegistrations(chain, reading)
+  return chain === null ? null : classifyRegistrations(chain, reading, false)
 }
 
 function classifyBinding(
@@ -83,13 +107,15 @@ function classifyBinding(
   const chain = readChain(value, reading.module)
   if (chain === null) return null
   if (chain.start.kind === "made") {
+    // A call the scan does not read hands back what it likes, which need not be the app.
+    if (!chain.handsBackApp) return null
     const exportedHere = statement.type === "export_statement" && isDefaultExportQname(name)
     return classifyApp(chain, name, exportedHere, reading)
   }
   if (chain.steps.length === 0) return null
   return chain.steps.some(({ kind }) => kind === "base-path")
     ? classifyView(chain, reading)
-    : classifyRegistrations(chain, reading)
+    : classifyRegistrations(chain, reading, true)
 }
 
 /**
@@ -125,25 +151,44 @@ function classifyApp(
   exportedHere: boolean,
   { module }: Reading,
 ): SymbolClassification {
+  const bound = [...module.apps].filter(([, app]) => app.origin === name).map(([each]) => each)
   const served = [
     ...(exportedHere ? ["export-default"] : []),
-    ...[...module.apps]
-      .filter(([, app]) => app.origin === name)
-      .flatMap(([bound]) => module.served.get(bound) ?? []),
+    ...bound.flatMap((each) => module.served.get(each) ?? []),
   ]
   const entries = [...new Set(served)]
+  const views = bound.filter((each) => module.apps.get(each)?.view === true)
   return classified({
     extKind: role("app"),
     derivedBy: [
       `${role("app")}:${chain.start.kind === "made" ? chain.start.how : ""}`,
       ...basePathEntries(chain),
       ...entries.map((how) => `${HONO_DERIVED_BY_PREFIX}:entry:${how}`),
+      ...routeEntries(chain),
     ],
     confidence: "high",
     chain,
     on: undefined,
-    scope: { kind: "scope", protocol: "http", ...(entries.length > 0 ? { root: true } : {}) },
+    declared: [
+      { kind: "scope", protocol: "http", ...(entries.length > 0 ? { root: true } : {}) },
+      ...views.map((view) => ({
+        kind: "mount" as const,
+        protocol: "http" as const,
+        path: "/",
+        name: view,
+      })),
+    ],
   })
+}
+
+/**
+ * A name bound to a chain on an app holds the app or a view sharing its routes, so whatever mounts
+ * one serves the other's too: each mounts the other at its root, and where neither is mounted
+ * elsewhere the ring leaves the app served as it was. An app the module does not make cannot
+ * mount the name back, so the name mounts nothing.
+ */
+function ringMounts({ name, app }: Origin): RouteDeclaration[] {
+  return app.made ? [{ kind: "mount", protocol: "http", path: "/", name }] : []
 }
 
 /** A const bound to another app's `basePath`: an app of its own whose routes are the other's. */
@@ -153,38 +198,55 @@ function classifyView(chain: Chain, reading: Reading): SymbolClassification | nu
   const basePath = chain.steps.find(({ kind }) => kind === "base-path")
   return classified({
     extKind: role("app"),
-    derivedBy: [`${role("app")}:${basePath?.callee.name ?? ""}`, ...basePathEntries(chain)],
-    confidence: origin.app.made ? "high" : "medium",
-    chain,
-    on: origin.name,
-  })
-}
-
-function classifyRegistrations(chain: Chain, reading: Reading): SymbolClassification | null {
-  const origin = originOf(chain, reading)
-  const registering = chain.steps.filter(({ kind }) => kind !== "base-path")
-  const outermost = registering.at(-1)
-  if (origin === null || outermost === undefined || outermost.kind === "base-path") return null
-  const routes = registering.filter((step): step is RouteStep => step.kind === "route")
-  const kind = routes.length > 0 ? "route" : outermost.kind
-  const own = registering.filter((step) => step.kind === kind).toReversed()
-  const [only, ...others] = routes
-  const [onlyPath, ...otherPaths] = only?.at ?? []
-  const path =
-    others.length === 0 && onlyPath !== undefined && otherPaths.length === 0
-      ? writtenPath(onlyPath)
-      : null
-  return classified({
-    extKind: role(ROLE_OF_STEP[kind]),
     derivedBy: [
-      ...new Set(own.map(({ callee }) => `${role(ROLE_OF_STEP[kind])}:${callee.name}`)),
-      ...new Set(routes.flatMap(({ methods }) => (methods ?? []).map(methodEntry))),
-      ...(path === null ? [] : [`${HONO_DERIVED_BY_PREFIX}:path:${path}`]),
+      `${role("app")}:${basePath?.callee.name ?? ""}`,
+      ...basePathEntries(chain),
+      ...routeEntries(chain),
     ],
     confidence: origin.app.made ? "high" : "medium",
     chain,
     on: origin.name,
+    declared: ringMounts(origin),
   })
+}
+
+function classifyRegistrations(
+  chain: Chain,
+  reading: Reading,
+  bound: boolean,
+): SymbolClassification | null {
+  const origin = originOf(chain, reading)
+  const registering = chain.steps.filter(({ kind }) => kind !== "base-path")
+  const outermost = registering.at(-1)
+  if (origin === null || outermost === undefined || outermost.kind === "base-path") return null
+  const kind = registering.some((step) => step.kind === "route") ? "route" : outermost.kind
+  const own = registering.filter((step) => step.kind === kind).toReversed()
+  return classified({
+    extKind: role(ROLE_OF_STEP[kind]),
+    derivedBy: [
+      ...new Set(own.map(({ callee }) => `${role(ROLE_OF_STEP[kind])}:${callee.name}`)),
+      ...routeEntries(chain),
+    ],
+    confidence: origin.app.made ? "high" : "medium",
+    chain,
+    on: origin.name,
+    declared: bound ? ringMounts(origin) : [],
+  })
+}
+
+/** Each method the chain's routes register, and the path where it registers one route at one. */
+function routeEntries({ steps, registersUnread }: Chain): string[] {
+  const routes = steps.filter((step): step is RouteStep => step.kind === "route")
+  const [only, ...others] = routes
+  const [onlyPath, ...otherPaths] = only?.at ?? []
+  const path =
+    !registersUnread && others.length === 0 && onlyPath !== undefined && otherPaths.length === 0
+      ? writtenPath(onlyPath)
+      : null
+  return [
+    ...new Set(routes.flatMap(({ methods }) => (methods ?? []).map(methodEntry))),
+    ...(path === null ? [] : [`${HONO_DERIVED_BY_PREFIX}:path:${path}`]),
+  ]
 }
 
 const ROLE_OF_STEP = {
@@ -195,23 +257,25 @@ const ROLE_OF_STEP = {
   "not-found-handler": "not-found-handler",
 } as const satisfies Record<Exclude<Step["kind"], "base-path">, HonoRole>
 
-const NO_APP: AppBinding = { origin: "", basePaths: [], made: false }
+const NO_APP: AppBinding = { origin: "", basePaths: [], made: false, view: false }
+
+interface Origin {
+  readonly name: string
+  readonly app: AppBinding
+}
 
 /**
  * The app a chain on a name registers on, read through the views the module binds. A name the
- * module binds to anything else is no app, and one it does not bind is Hono's only in a file
- * written against Hono.
+ * module binds to anything else is no app; one bound to no app it makes is Hono's only in a file
+ * written against Hono, and never where an import of another package binds it.
  */
-function originOf(
-  chain: Chain,
-  { module, honoFile }: Reading,
-): { readonly name: string; readonly app: AppBinding } | null {
+function originOf(chain: Chain, { imports, module, honoFile }: Reading): Origin | null {
   if (chain.start.kind !== "named") return null
-  const { name } = chain.start
-  const app = module.apps.get(name)
-  if (app !== undefined) return { name: app.origin, app }
-  if (module.others.has(name) || !honoFile) return null
-  return { name, app: NO_APP }
+  const app = module.apps.get(chain.start.name)
+  if (app?.made === true) return { name: app.origin, app }
+  if (module.others.has(chain.start.name) || !honoFile) return null
+  const name = app?.origin ?? chain.start.name
+  return imports.fromOtherPackages.has(name) ? null : { name, app: app ?? NO_APP }
 }
 
 interface Classified {
@@ -221,7 +285,8 @@ interface Classified {
   readonly chain: Chain
   /** The app the chain's routes are in, where it is not the Symbol's own. */
   readonly on: string | undefined
-  readonly scope?: RouteDeclaration
+  /** What the Symbol declares besides the routes and mounts its chain registers. */
+  readonly declared: readonly RouteDeclaration[]
 }
 
 function classified({
@@ -230,11 +295,11 @@ function classified({
   confidence,
   chain,
   on,
-  scope,
+  declared,
 }: Classified): SymbolClassification {
   const middleware = registrationMiddleware(chain.steps)
   const calls = referenceCalls(chain.steps.flatMap(handlersOf))
-  const routes = [...(scope === undefined ? [] : [scope]), ...declarationsOf(chain.steps, on)]
+  const routes = [...declared, ...declarationsOf(chain.steps, on)]
   return {
     extKind,
     derivedBy: derivedBy.join(";"),
@@ -259,18 +324,57 @@ function handlersOf(step: Step): readonly SyntaxNode[] {
 
 /**
  * What each registration runs ahead of its handler: every handler a `use` takes, and all but the
- * last a route takes. Where the chain registers several routes, each name says which it guards.
+ * last a route takes. Where the chain makes several registrations, each name is led by the method
+ * and the path of the one that runs it, written as one string literal, so a diff reading the entry
+ * as code takes neither for a name a rename rewrites; a registration that runs none is marked by
+ * its method and path alone.
  */
 function registrationMiddleware(steps: readonly Step[]): string[] {
-  const qualified = steps.filter(({ kind }) => kind === "route").length > 1
-  return steps.flatMap((step) => {
-    if (step.kind === "use") return middlewareNames(step.handlers)
-    if (step.kind !== "route") return []
-    const names = middlewareNames(step.handlers.slice(0, -1))
+  const registrations = steps.filter(
+    (step): step is RouteStep | UseStep => step.kind === "route" || step.kind === "use",
+  )
+  const qualified = registrations.length > 1
+  return registrations.flatMap((step) => {
+    const names = middlewareNames(step.kind === "use" ? step.handlers : aheadOfLast(step.handlers))
     if (!qualified) return names
-    if (names.length === 0) return [`${step.callee.leaf}:`]
-    return names.map((name) => `${step.callee.leaf}:${name}`)
+    return registrationKeys(step).flatMap((key) =>
+      names.length === 0 ? [key] : names.map((name) => `${key} ${name}`),
+    )
   })
+}
+
+// A spread may hold middleware as well as the handler, and what it holds is not seen.
+function aheadOfLast(handlers: readonly SyntaxNode[]): readonly SyntaxNode[] {
+  const last = handlers.at(-1)
+  return last !== undefined && unwrapValue(last).type === "spread_element"
+    ? handlers
+    : handlers.slice(0, -1)
+}
+
+/** Each method and path a registration answers, in the order Hono registers them. */
+function registrationKeys(step: RouteStep | UseStep): string[] {
+  const methods =
+    step.kind === "use"
+      ? [USE_KEY]
+      : (step.methods?.map((method) => (method === "*" ? ALL_KEY : method.toLowerCase())) ?? [
+          COMPUTED_TARGET_SEGMENT,
+        ])
+  const paths = step.kind === "use" ? [step.written] : step.written
+  return paths.flatMap((path) =>
+    methods.map((method) => JSON.stringify(`${method} ${chainPathText(path)}`)),
+  )
+}
+
+const USE_KEY = "use"
+const ALL_KEY = "all"
+
+function chainPathText(pieces: ChainPath): string {
+  const segments = pieces.flatMap((piece) =>
+    piece === null || piece === undefined
+      ? [COMPUTED_TARGET_SEGMENT]
+      : piece.split("/").filter((segment) => segment.length > 0),
+  )
+  return `/${segments.join("/")}`
 }
 
 const UNSAID_PREFIX = "*/"
@@ -334,18 +438,19 @@ function role(name: HonoRole): HonoExtKind {
 function middlewareDefiner(value: SyntaxNode, { imports, module }: Reading): string | null {
   if (value.type !== "call_expression") return null
   const callee = value.childForFieldName("function")
-  const written = callee === null ? null : unwrapValue(callee)
-  const definer = written === null ? null : dottedName(written)
+  const definer = callee === null ? null : dottedName(unwrapValue(callee))
   if (definer !== null && imports.middlewareDefiners.has(definer)) return definer
-  if (written?.type !== "member_expression") return null
-  if (written.childForFieldName("property")?.text !== CREATE_MIDDLEWARE) return null
-  const object = written.childForFieldName("object")
-  return object !== null && isFactory(unwrapValue(object), module)
-    ? (calleeName(value)?.name ?? CREATE_MIDDLEWARE)
+  const method = factoryMethodOf(value, module)
+  return method !== null && FACTORY_MIDDLEWARE_DEFINERS.has(method)
+    ? (calleeName(value)?.name ?? method)
     : null
 }
 
-const CREATE_MIDDLEWARE = "createMiddleware"
+// `defineMiddleware` is Hono 5's name for what `createMiddleware` still does.
+const FACTORY_MIDDLEWARE_DEFINERS: ReadonlySet<string> = new Set([
+  "createMiddleware",
+  "defineMiddleware",
+])
 
 /** Hono's type of a middleware handler, where the declarator's annotation names it. */
 function annotatedMiddleware(declarator: SyntaxNode | null, { imports }: Reading): string | null {

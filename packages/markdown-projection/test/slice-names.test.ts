@@ -107,6 +107,18 @@ function honoRoute(
   })
 }
 
+function honoApp(
+  methods: readonly string[],
+  path?: string,
+  served: readonly [string, string][] = [],
+): IRSymbol {
+  return {
+    ...honoRoute("app", methods, path, served),
+    kind: "const",
+    extKind: "framework:hono:app",
+  }
+}
+
 function nextFile(file: string, name: string, role: string, verbs: readonly string[] = []) {
   return symbolAt(file, name, 1, {
     extKind: `framework:next:${role}`,
@@ -205,7 +217,20 @@ describe("projectDiff — a Slice named after its entry points", () => {
     [
       "a Hono route `on` several methods",
       honoRoute("app__on__$invoices$Zid__d0", ["PUT", "DELETE"], "/invoices/:id"),
-      "`PUT, DELETE /invoices/:id`",
+      "`DELETE, PUT /invoices/:id`",
+    ],
+    [
+      "a Hono route `on` several methods, at the one path the scan served it",
+      honoRoute("app__on__$invoices$Zid__d0", ["PUT", "DELETE"], "/invoices/:id", [
+        ["PUT", "/invoices/{id}"],
+        ["DELETE", "/invoices/{id}"],
+      ]),
+      "`DELETE, PUT /invoices/{id}`",
+    ],
+    [
+      "a Hono app whose own chain registers one route",
+      honoApp(["GET"], "/health", [["GET", "/health"]]),
+      "`GET /health`",
     ],
     [
       "a Hono route of a sub-app, at the one path the scan served it",
@@ -340,6 +365,7 @@ describe("projectDiff — a Slice named after its entry points", () => {
       "a Hono chain registering routes at two paths",
       honoRoute("app__post__$b__d0", ["GET", "POST"]),
     ],
+    ["a Hono app registering no route", honoApp([])],
     [
       "a NestJS method guarded but not routed",
       nestMethod("src/ctl.ts", "Ctl.guarded", "handler", [

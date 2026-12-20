@@ -1,6 +1,11 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { frameworkEntries, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import {
+  classifiedIn as classifiedInFile,
+  frameworkClassification,
+  symbolNamed,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import type { IR, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { trpcFrameworkPlugin } from "../src/index"
@@ -17,19 +22,9 @@ async function scanWorkspace(): Promise<IR> {
   return ir
 }
 
-/** `"<extKind> <confidence> <derivedBy tags>"` for a classified Symbol, `null` for any other. */
-function classification(s: IRSymbol): string | null {
-  if (s.extKind === null) return null
-  return [s.extKind, s.confidence, ...frameworkEntries(s, "framework:trpc:")].join(" ")
-}
+const TRPC = "framework:trpc:"
 
-/** `"<name> <classification>"` per classified Symbol in `path`, sorted. */
-function classifiedIn(ir: IR, path: string): string[] {
-  return ir.symbols
-    .filter((s) => s.source.file === path && s.extKind !== null)
-    .map((s) => `${s.name} ${classification(s)}`)
-    .sort()
-}
+const classifiedIn = (ir: IR, path: string) => classifiedInFile(ir, path, TRPC)
 
 /** The classification of `subject`, declared as `export const subject = <initializer>` under `header`. */
 async function subjectIn(initializer: string, header = SERVER_IMPORT): Promise<string | null> {
@@ -37,7 +32,8 @@ async function subjectIn(initializer: string, header = SERVER_IMPORT): Promise<s
     "src/server.ts",
     [header, `export const subject = ${initializer}`].join("\n"),
   )
-  return classification(symbolNamed({ ir: await scanWorkspace() }, "subject"))
+  const subject = symbolNamed({ ir: await scanWorkspace() }, "subject")
+  return subject.extKind === null ? null : frameworkClassification(subject, TRPC)
 }
 
 describe("scan — a tRPC server laid out as create-t3-app writes it", () => {

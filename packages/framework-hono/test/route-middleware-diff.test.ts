@@ -41,3 +41,65 @@ describe("diff — a Hono route's middleware", () => {
     expect(change.delta).toMatchObject({ logicChanged: true, middleware })
   })
 })
+
+describe("diff — the middleware of a chain registering several routes", () => {
+  const chain = (...routes: string[]) =>
+    [
+      `import { Hono } from "hono"`,
+      `import { audit, requireAdmin, requireUser } from "./middleware"`,
+      `export const app = new Hono()${routes.join("")}`,
+      `function list() {}`,
+      "",
+    ].join("\n")
+
+  it("is a logic change when a guard moves from one route to another", async () => {
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/app.ts",
+      chain(`.get("/a", requireUser, requireAdmin, list)`, `.get("/b", audit, list)`),
+      chain(`.get("/a", requireUser, list)`, `.get("/b", requireAdmin, audit, list)`),
+    )
+
+    const change = onlyChange(diff)
+    expect(change.after.id).toBe("ts:src/app.ts#app")
+    expect(change.delta).toMatchObject({
+      logicChanged: true,
+      middleware: {
+        added: ['"get /b" requireAdmin'],
+        removed: ['"get /a" requireAdmin'],
+        reordered: false,
+      },
+    })
+  })
+})
+
+describe("diff — a guard handed through a factory's handlers", () => {
+  const route = (...guards: string[]) =>
+    [
+      `import { Hono } from "hono"`,
+      `import { createFactory } from "hono/factory"`,
+      `import { requireAdmin } from "./middleware"`,
+      `const factory = createFactory()`,
+      `export const app = new Hono()`,
+      `app.delete("/users/:id", ...factory.createHandlers(${[...guards, "(c) => c.body(null)"].join(", ")}))`,
+      "",
+    ].join("\n")
+
+  it("is a logic change when it is removed", async () => {
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/app.ts",
+      route("requireAdmin"),
+      route(),
+    )
+
+    const change = onlyChange(diff)
+    expect(change.after.id).toBe("ts:src/app.ts#app__delete__$users$Zid__d0")
+    expect(change.delta).toMatchObject({
+      logicChanged: true,
+      middleware: { added: [], removed: ["requireAdmin"], reordered: false },
+    })
+  })
+})

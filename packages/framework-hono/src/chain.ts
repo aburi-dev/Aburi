@@ -21,16 +21,25 @@ interface StepOf<K extends string> {
   readonly callee: CalleeName
 }
 
+/**
+ * Where a registration is made, as the chain writes it: each path's pieces, the base paths the
+ * chain's own `basePath` calls add ahead of it first. `undefined` stands for a path the module
+ * leaves to the app's earlier registrations, which the chain does not show.
+ */
+export type ChainPath = readonly (WrittenPath | undefined)[]
+
 export interface RouteStep extends StepOf<"route"> {
   /** Upper-case, `*` for `all`; `null` where the module computes them. */
   readonly methods: readonly string[] | null
-  /** Each path's pieces, the base paths ahead of it first; `null` where the module does not say it. */
+  readonly written: readonly ChainPath[]
+  /** Each path's pieces, every base path ahead of it first; `null` where the module does not say it. */
   readonly at: readonly (readonly WrittenPath[])[] | null
-  /** What it hands Hono to run, the path and methods left out. */
+  /** What it hands Hono to run, one by one as Hono registers them, the path and methods left out. */
   readonly handlers: readonly SyntaxNode[]
 }
 
 export interface UseStep extends StepOf<"use"> {
+  readonly written: ChainPath
   readonly handlers: readonly SyntaxNode[]
 }
 
@@ -55,13 +64,22 @@ export interface Chain {
   readonly steps: readonly Step[]
   /** The base paths the app the chain ends on serves its routes under, the start's included. */
   readonly basePaths: readonly WrittenPath[]
+  /**
+   * Whether the chain hands back an app: not where a call the scan does not read as Hono's ends
+   * it, which leaves what that call and every call after it do unread.
+   */
+  readonly handsBackApp: boolean
+  /** Whether it makes a registration the scan does not read, such as `@hono/zod-openapi`'s. */
+  readonly registersUnread: boolean
 }
 
-/** What the module binds that a chain reads its start and its paths through. */
+/** What the module binds that a chain reads its start, its paths and its handlers through. */
 export interface ChainScope {
   readonly imports: HonoImports
-  /** Bound by `const` to a string: its text where the literal writes it whole, else `null`. */
+  /** Bound to a string: its text where a `const` writes it whole, else `null`. */
   readonly strings: ReadonlyMap<string, WrittenPath>
+  /** Bound to a function, or to a call's result, which hands a handler far more often than a path. */
+  readonly handlers: ReadonlySet<string>
   /** Bound to a factory `createFactory()` makes. */
   readonly factories: ReadonlySet<string>
   /** The base paths the app a name is bound to serves under, where the module says. */
@@ -87,13 +105,29 @@ const BASE_PATH = "basePath"
 const ON_ERROR = "onError"
 const NOT_FOUND = "notFound"
 const CREATE_APP = "createApp"
+const CREATE_HANDLERS = "createHandlers"
+const DEFINE_HANDLER = "defineHandler"
 /** Where Hono serves what `use` is handed with no path, and the path a new app starts from. */
 const EVERY_PATH = "*"
 const ROOT_PATH = "/"
 
 /**
- * The registrations a chain of Hono's methods makes, read as Hono reads them, or `null` where a
- * step is no call Hono's app answers with itself or another app.
+ * Methods an app answers with itself whose registrations the scan does not read: Hono 4's `mount`,
+ * which serves another framework's app and leaves the path where it was, and `@hono/zod-openapi`'s,
+ * which register a route at the path their route or the first argument says.
+ */
+const UNREAD_REGISTRATIONS: ReadonlyMap<string, "keeps-path" | "unsaid-path" | "first-argument"> =
+  new Map([
+    ["mount", "keeps-path"],
+    ["openapi", "unsaid-path"],
+    ["openapiRoutes", "unsaid-path"],
+    ["doc", "first-argument"],
+    ["doc31", "first-argument"],
+  ])
+
+/**
+ * The registrations a chain of Hono's methods makes, read as Hono reads them up to the first call
+ * that is not one; `null` where the chain starts from no app or name.
  */
 export function readChain(node: SyntaxNode, scope: ChainScope): Chain | null {
   const calls: SyntaxNode[] = []
@@ -109,10 +143,14 @@ export function readChain(node: SyntaxNode, scope: ChainScope): Chain | null {
   const start = startOf(cursor, scope)
   if (start === null) return null
   const reader = new StepReader(start, scope)
-  for (const call of calls.toReversed()) {
-    if (!reader.read(call)) return null
+  const handsBackApp = calls.toReversed().every((call) => reader.read(call))
+  return {
+    start,
+    steps: reader.steps,
+    basePaths: reader.basePaths,
+    handsBackApp,
+    registersUnread: reader.registersUnread,
   }
-  return { start, steps: reader.steps, basePaths: reader.basePaths }
 }
 
 function startOf(node: SyntaxNode, scope: ChainScope): ChainStart | null {
@@ -129,16 +167,25 @@ function startOf(node: SyntaxNode, scope: ChainScope): ChainStart | null {
 }
 
 function makesAppFromFactory(call: SyntaxNode, scope: ChainScope): boolean {
+  return factoryMethodOf(call, scope) === CREATE_APP
+}
+
+/** The method a call makes on a factory, or `null` for a call of anything else. */
+export function factoryMethodOf(call: SyntaxNode, scope: ChainScope): string | null {
+  if (call.type !== "call_expression") return null
   const callee = call.childForFieldName("function")
   const member = callee === null ? null : unwrapValue(callee)
-  if (member?.type !== "member_expression") return false
-  if (member.childForFieldName("property")?.text !== CREATE_APP) return false
+  if (member?.type !== "member_expression") return null
   const object = member.childForFieldName("object")
-  return object !== null && isFactory(unwrapValue(object), scope)
+  if (object === null || !isFactory(unwrapValue(object), scope)) return null
+  return member.childForFieldName("property")?.text ?? null
 }
 
 /** A name the module binds to a factory, or a call that makes one in place. */
-export function isFactory(node: SyntaxNode, scope: ChainScope): boolean {
+export function isFactory(
+  node: SyntaxNode,
+  scope: Pick<ChainScope, "factories" | "imports">,
+): boolean {
   if (node.type === "identifier") return scope.factories.has(node.text)
   if (node.type !== "call_expression") return false
   const callee = node.childForFieldName("function")
@@ -161,6 +208,9 @@ export function dottedName(node: SyntaxNode): string | null {
 class StepReader {
   readonly steps: Step[] = []
   basePaths: readonly WrittenPath[]
+  registersUnread = false
+  /** The base paths the chain's own `basePath` calls add. */
+  private own: readonly WrittenPath[] = []
   /** Hono's path for a registration handed none: the last one written, `undefined` where unsaid. */
   private current: WrittenPath | undefined
 
@@ -191,23 +241,31 @@ class StepReader {
       case NOT_FOUND:
         return this.readHandler("not-found-handler", call, callee, args)
       default:
-        return false
+        return this.passUnread(callee.leaf, args)
     }
   }
 
   private readRoute(call: SyntaxNode, callee: CalleeName, args: readonly SyntaxNode[]): boolean {
-    const lead = leadOf(args, this.scope)
-    const handlers = lead === undefined ? args : args.slice(1)
+    const lead = this.leadOf(args)
+    const handlers = this.registered(lead === undefined ? args : args.slice(1))
     if (!hasHandler(handlers)) return false
     if (lead !== undefined) this.current = lead
     const method = callee.leaf === ALL_METHODS ? ANY_METHOD : callee.leaf.toUpperCase()
-    const at = this.current === undefined ? null : [this.under(this.current)]
-    this.steps.push({ kind: "route", call, callee, methods: [method], at, handlers })
+    this.steps.push({
+      kind: "route",
+      call,
+      callee,
+      methods: [method],
+      written: [this.written(this.current)],
+      at: this.current === undefined ? null : [this.under(this.current)],
+      handlers,
+    })
     return true
   }
 
   private readOn(call: SyntaxNode, callee: CalleeName, args: readonly SyntaxNode[]): boolean {
-    const [methods, paths, ...handlers] = args
+    const [methods, paths, ...rest] = args
+    const handlers = this.registered(rest)
     if (methods === undefined || paths === undefined || !hasHandler(handlers)) return false
     const written = writtenPaths(paths, this.scope)
     this.current = written.at(-1)
@@ -216,6 +274,7 @@ class StepReader {
       call,
       callee,
       methods: writtenMethods(methods),
+      written: written.map((path) => this.written(path)),
       at: written.map((path) => this.under(path)),
       handlers,
     })
@@ -223,11 +282,11 @@ class StepReader {
   }
 
   private readUse(call: SyntaxNode, callee: CalleeName, args: readonly SyntaxNode[]): boolean {
-    const lead = leadOf(args, this.scope)
-    const handlers = lead === undefined ? args : args.slice(1)
+    const lead = this.leadOf(args)
+    const handlers = this.registered(lead === undefined ? args : args.slice(1))
     if (!hasHandler(handlers)) return false
     this.current = lead === undefined ? EVERY_PATH : lead
-    this.steps.push({ kind: "use", call, callee, handlers })
+    this.steps.push({ kind: "use", call, callee, written: this.written(this.current), handlers })
     return true
   }
 
@@ -243,6 +302,7 @@ class StepReader {
     if (path === undefined || args.length > 1) return false
     const written = pathOf(path, this.scope)
     this.basePaths = [...this.basePaths, written]
+    this.own = [...this.own, written]
     // `basePath` hands back a new app, whose path starts where a new app's does.
     this.current = ROOT_PATH
     this.steps.push({ kind: "base-path", call, callee, path: written })
@@ -260,28 +320,108 @@ class StepReader {
     return true
   }
 
+  private passUnread(method: string, args: readonly SyntaxNode[]): boolean {
+    const path = UNREAD_REGISTRATIONS.get(method)
+    if (path === undefined) return false
+    this.registersUnread = true
+    if (path === "unsaid-path") this.current = undefined
+    if (path === "first-argument") {
+      const [first] = args
+      this.current = first === undefined ? undefined : pathOf(first, this.scope)
+    }
+    return true
+  }
+
+  /**
+   * The path a registration is handed first, `undefined` where it is handed a handler first. Hono
+   * tells the two apart by whether the value is a string. Of a name or a member the module binds to
+   * neither a string nor a function, the scan cannot say: handed ahead of more, it is read as the
+   * path it more often is, one the module does not spell, and alone, as the handler it must be.
+   */
+  private leadOf(args: readonly SyntaxNode[]): WrittenPath | undefined {
+    const [first] = args
+    if (first === undefined) return undefined
+    const value = unwrapValue(first)
+    if (isStringValue(value)) return pathOf(value, this.scope)
+    if (value.type === "identifier") {
+      if (this.scope.strings.has(value.text)) return this.scope.strings.get(value.text) ?? null
+      if (this.scope.handlers.has(value.text)) return undefined
+    } else if (value.type !== "member_expression" && value.type !== "subscript_expression") {
+      return undefined
+    }
+    return args.length > 1 ? null : undefined
+  }
+
+  /** What Hono registers of the handlers it is handed, each a composer is handed in its place. */
+  private registered(args: readonly SyntaxNode[]): SyntaxNode[] {
+    return args.flatMap((arg) => {
+      const value = unwrapValue(arg)
+      if (value.type !== "spread_element") return this.composedParts(value) ?? [value]
+      const [held] = writtenChildren(value)
+      const spread = held === undefined ? null : unwrapValue(held)
+      if (spread?.type === "array") return this.registered(writtenChildren(spread))
+      if (spread !== null && factoryMethodOf(spread, this.scope) === CREATE_HANDLERS) {
+        return this.registered(writtenChildren(spread.childForFieldName("arguments")))
+      }
+      return [value]
+    })
+  }
+
+  /** The handlers a composer makes one of, which Hono registers one by one. */
+  private composedParts(value: SyntaxNode): SyntaxNode[] | null {
+    if (value.type !== "call_expression") return null
+    const callee = value.childForFieldName("function")
+    const written = callee === null ? null : unwrapValue(callee)
+    if (written === null) return null
+    const args = writtenChildren(value.childForFieldName("arguments"))
+    if (this.isComposer(written)) return handedOptions(args) ? null : this.registered(args)
+    // `defineHandler(options)` hands back the composer the handlers are then handed to.
+    if (written.type === "call_expression") {
+      const inner = written.childForFieldName("function")
+      const options = writtenChildren(written.childForFieldName("arguments"))
+      if (inner !== null && this.isComposer(unwrapValue(inner)) && handedOptions(options)) {
+        return this.registered(args)
+      }
+    }
+    return null
+  }
+
+  private isComposer(callee: SyntaxNode): boolean {
+    const name = dottedName(callee)
+    if (name !== null && this.scope.imports.handlerComposers.has(name)) return true
+    if (callee.type !== "member_expression") return false
+    const object = callee.childForFieldName("object")
+    return (
+      callee.childForFieldName("property")?.text === DEFINE_HANDLER &&
+      object !== null &&
+      isFactory(unwrapValue(object), this.scope)
+    )
+  }
+
   private under(path: WrittenPath): WrittenPath[] {
     return [...this.basePaths, path]
   }
+
+  private written(path: WrittenPath | undefined): ChainPath {
+    return [...this.own, path]
+  }
 }
+
+function handedOptions(args: readonly SyntaxNode[]): boolean {
+  const [first] = args
+  return first !== undefined && unwrapValue(first).type === "object"
+}
+
+const ONE_BY_ONE = { flattensArrays: false }
 
 function hasHandler(handlers: readonly SyntaxNode[]): boolean {
-  return handlers.some((handler) => isHandlerShaped(handler, { flattensArrays: false }))
-}
-
-/**
- * The path a registration is handed first, `undefined` where it is handed a handler first. Hono
- * tells the two apart by whether the value is a string; of a name the module binds to no string,
- * the scan cannot say, and reads it as the handler a name more often holds.
- */
-function leadOf(args: readonly SyntaxNode[], scope: ChainScope): WrittenPath | undefined {
-  const [first] = args
-  if (first === undefined) return undefined
-  const value = unwrapValue(first)
-  if (value.type === "identifier") {
-    return scope.strings.has(value.text) ? (scope.strings.get(value.text) ?? null) : undefined
-  }
-  return isStringValue(value) ? pathOf(value, scope) : undefined
+  return handlers.some((handler) => {
+    const value = unwrapValue(handler)
+    if (value.type !== "spread_element") return isHandlerShaped(value, ONE_BY_ONE)
+    // A spread hands Hono each value it holds, any of which may be a handler.
+    const [held] = writtenChildren(value)
+    return held !== undefined && isHandlerShaped(held, ONE_BY_ONE)
+  })
 }
 
 export function pathOf(node: SyntaxNode, scope: Pick<ChainScope, "strings">): WrittenPath {

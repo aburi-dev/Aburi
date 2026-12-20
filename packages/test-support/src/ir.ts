@@ -13,6 +13,7 @@ import {
   type Symbol as IRSymbol,
   type LanguageId,
   type RelativePath,
+  type Route,
   type Rule,
   type ShapeMember,
   type Signature,
@@ -53,6 +54,11 @@ export type SourceRangeOverride = WithLiteralFile<SourceRange>
 /** Dependency endpoints hold either id kind and are told apart by shape. */
 export function endpoint(raw: string): DependencyEndpoint {
   return raw as DependencyEndpoint
+}
+
+/** A route an HTTP framework serves, as a Symbol's `routes` lists it. */
+export function httpRoute(method: string, path: string): Route {
+  return { protocol: "http", method, path }
 }
 
 export function makeSymbol(

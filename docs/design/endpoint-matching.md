@@ -188,7 +188,9 @@ After call resolution, the core builds every scope's prefixes per protocol:
    says, and over tRPC, whose paths have no spelling for one, at no path, so its procedures serve
    nothing.
 6. A mount that would reach a scope through itself is not followed, and a scope reached only
-   through such a ring is placed as one no mount reaches.
+   through such a ring is placed as one no mount reaches. Where the ring closes at a scope further
+   up the walk, the scopes inside it are placed through that one, so what a ring's member mounts is
+   served under the member's prefixes, as the member is placed.
 7. Each endpoint is served at each of its scope's prefixes joined with its path. A tRPC endpoint
    whose path is then empty — a procedure no router mounts — is served at no path a client can
    name, and is not written.
@@ -278,7 +280,7 @@ say what each Symbol serves and sends whatever is matched.
 | `@aburi/framework-express` | A root scope for the app `express()` makes, through the default or namespace import of `express`, and a scope for a `Router()`. For a registration, each route its chain registers on the receiver it starts from (`on`); for a `use`, a mount of each name or member path it hands Express, at each path it writes: `/` where it hands only handlers, `*/` where the path is one the module does not spell; `all` serves `*` |
 | `@aburi/framework-next` | For a route handler, a root scope and each verb it exports at the path its `app/` directories spell: route groups `(name)` and slots `@name` leave none, `%5F` is `_`. For a Pages Router API route, a root scope and `*` at the path its directories under `pages/` and its name spell, `index` spelling none |
 | `@aburi/framework-trpc` | For a router, a scope, a root one where its own file writes its type for clients (`typeof appRouter`), makes callers of it, or hands it to an adapter as `router`; each procedure written in it at its path, and a mount of each name a key or `mergeRouters` hands it. For a procedure, its own at the empty path |
-| `@aburi/framework-hono` | A scope for each app a module makes (`new Hono()`, a factory's `createApp()`), a root one where the module exports it by default, writes it as its default export's `fetch`, or hands it, or its `fetch`, to a `serve` or `handle` call (`serve(app)`, `Bun.serve({ fetch: app.fetch })`, `export const GET = handle(app)`). For a registration, each route its chain registers on the app its receiver names (`on`), or on the Symbol's own app for a chain written in the app's declaration: each method `on` is handed, `all` as `*`, at each path, a registration handed none at the last one its chain wrote; behind every base path the module's `basePath` calls give that app, a view `const v1 = app.basePath("/v1")` registering on the app it views; an optional last parameter (`:id?`) as two paths. For a `route(path, subApp)`, a mount of the sub-app's name at the path |
+| `@aburi/framework-hono` | A scope for each app a module makes (`new Hono()`, an `OpenAPIHono`, a factory's `createApp()`), a root one where the module exports it by default, writes it as its default export's `fetch`, or hands it, or its `fetch`, to a `serve` or `handle` call (`serve(app)`, `Bun.serve({ fetch: app.fetch })`, `export const GET = handle(app)`). For a registration, each route its chain registers on the app its receiver names (`on`), or on the Symbol's own app for a chain written in the app's declaration: each method `on` is handed, `all` as `*`, at each path, a registration handed none at the last one its chain wrote; behind every base path the module's `basePath` calls give that app, a view `const v1 = app.basePath("/v1")` registering on the app it views; an optional last parameter (`:id?`) as two paths. A path held in a `const` the module writes whole is that path; one the module does not spell (an import, a member, a `let`) leaves the route undeclared. A view is a scope of its own, and it and the app it views mount each other at `/`, as Hono's clone shares the app's routes: whatever mounts one serves the other's routes there. For a `route(path, subApp)`, a mount of the sub-app's name at the path, `*/` where the module does not spell the path; a sub-app written in place is no name, so it is mounted nowhere and its routes are not declared |
 | `@aburi/effects-fetch`, `@aburi/effects-axios` | For a request, its method and whole URL; axios's joined to a `baseURL` the call's own config writes |
 | `@aburi/effects-trpc` | For a client call, the procedure family and path |
 
@@ -297,7 +299,8 @@ The other framework plugins declare no routes yet.
   registered on an app the file imports is served at the path it writes, under the app's mounts
   alone.
 - A Hono path whose parameter a pattern narrows (`:id{[0-9]+}`): the route is left undeclared, as a
-  regular expression is.
+  regular expression is. So is a Hono route at a path the module does not spell, and every route of
+  a sub-app written in place in a `route()` call.
 - An Express app made by a function of the workspace (`const app = createApp()`): it is no scope a
   plugin declares, so the routes registered on it are left out.
 - A tRPC router no root reaches through mounts the scan reads: one whose root names it only in

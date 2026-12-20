@@ -18,6 +18,10 @@ describe("honoRoutePaths", () => {
     ["a piece the module computes", ["/api", null]],
     ["a parameter its pattern narrows", ["/post/:id{[0-9]+}"]],
     ["a wildcard within a segment", ["/static/*.css"]],
+    [
+      "a segment Hono matches as written but the declared form reads as a parameter",
+      ["/files/{name}"],
+    ],
     ["a wildcard before the last segment", ["/wild/*/card"]],
     ["an optional parameter before the last segment", ["/:lang?/docs"]],
   ])("refuses %s", (_label, pieces) => {

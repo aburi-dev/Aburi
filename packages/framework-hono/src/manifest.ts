@@ -12,7 +12,7 @@ const EXT_KIND_ENTRIES: HonoExtKindEntry[] = [
     id: "framework:hono:app",
     baseKind: "const",
     description:
-      "Hono app — a const bound to `new Hono()` (or `new OpenAPIHono()`, or a factory's `createApp()`), whatever its chain registers, or to another app's `basePath(path)`; served from the root where the module exports it by default or hands it to a server or adapter.",
+      "Hono app — a const bound to `new Hono()` (or `new OpenAPIHono()`, or a factory's `createApp()`) through a chain of Hono's methods that hands the app back, whatever that chain registers, or to another app's `basePath(path)`; served from the root where the module exports it by default or hands it to a server or adapter.",
   },
   {
     id: "framework:hono:route",
@@ -46,7 +46,7 @@ const EXT_KIND_ENTRIES: HonoExtKindEntry[] = [
     id: "framework:hono:middleware-definition",
     baseKind: "const",
     description:
-      "Middleware definition — a const bound to `createMiddleware(handler)` from `hono/factory`, to a factory's `createMiddleware(handler)`, or annotated as Hono's `MiddlewareHandler`.",
+      "Middleware definition — a const bound to `createMiddleware(handler)` from `hono/factory`, to `defineMiddleware(handler)` from `hono/handler`, to a factory's `createMiddleware(handler)` or `defineMiddleware(handler)`, or annotated as Hono's `MiddlewareHandler`.",
   },
 ]
 

@@ -309,6 +309,7 @@ describe("the walk up to the entry points", () => {
       }),
       true,
     ],
+    ["a Hono app", at("app", { kind: "const", extKind: "framework:hono:app" }), true],
     [
       "a Hono route",
       at("app__get__$users__d0", { kind: "call", extKind: "framework:hono:route" }),
@@ -375,7 +376,6 @@ describe("the walk up to the entry points", () => {
       at("app", { kind: "const", extKind: "framework:fastify:instance" }),
       false,
     ],
-    ["a Hono app", at("app", { kind: "const", extKind: "framework:hono:app" }), false],
     [
       "a Hono sub-app mount",
       at("app__route__$users__d0", { kind: "call", extKind: "framework:hono:mount" }),

@@ -176,6 +176,7 @@ function labelOf(symbol: IRSymbol, ownerOf: OwnerOf): EntryLabel | null {
   switch (symbol.extKind) {
     case "framework:express:route":
       return expressRouteLabel(symbol)
+    case "framework:hono:app":
     case "framework:hono:route":
       return honoRouteLabel(symbol)
     case "framework:next:route":
@@ -279,8 +280,7 @@ function honoRouteLabel(symbol: IRSymbol): EntryLabel | null {
   const paths = new Set(served.map((route) => route.path))
   const [path] = paths
   if (paths.size === 1 && path !== undefined && !path.startsWith(UNSAID_PREFIX)) {
-    const methods = new Set(served.map(({ method }) => (method === ANY_METHOD ? "ALL" : method)))
-    return { text: `${[...methods].join(", ")} ${path}`, path }
+    return { text: `${methodList(served.map(({ method }) => method))} ${path}`, path }
   }
   const methods = symbol.derivedBy
     .filter((entry) => entry.startsWith(HONO_METHOD))
@@ -288,7 +288,13 @@ function honoRouteLabel(symbol: IRSymbol): EntryLabel | null {
   const written = symbol.derivedBy.find((entry) => entry.startsWith(HONO_PATH))
   if (methods.length === 0 || written === undefined) return null
   const value = written.slice(HONO_PATH.length)
-  return { text: `${methods.join(", ")} ${value}`, path: value }
+  return { text: `${methodList(methods)} ${value}`, path: value }
+}
+
+function methodList(methods: readonly string[]): string {
+  return [...new Set(methods.map((method) => (method === ANY_METHOD ? "ALL" : method)))]
+    .sort(compareStrings)
+    .join(", ")
 }
 
 function nextRouteLabel(symbol: IRSymbol): EntryLabel | null {

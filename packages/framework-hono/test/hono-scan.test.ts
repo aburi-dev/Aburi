@@ -1,6 +1,10 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWithoutWarnings } from "@aburi/test-harness"
-import { frameworkEntries, symbolById, useScratchWorkspace } from "@aburi/test-support"
+import {
+  classifiedIn as classifiedInFile,
+  symbolById,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import type { IR, Symbol as IRSymbol } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { honoFrameworkPlugin } from "../src/index"
@@ -9,21 +13,8 @@ const workspace = useScratchWorkspace("hono-scan")
 
 const lineup = { languages: [langTypescriptPlugin], frameworks: [honoFrameworkPlugin] }
 
-/** `"<extKind> <confidence> <framework:hono: entries>"` for a classified Symbol. */
-function classification(symbol: IRSymbol): string {
-  return [symbol.extKind, symbol.confidence, ...frameworkEntries(symbol, "framework:hono:")].join(
-    " ",
-  )
-}
-
-/** `name: classification` per classified Symbol in `path`, sorted. */
-function classifiedIn(ir: IR, path: string, kind?: IRSymbol["kind"]): string[] {
-  return ir.symbols
-    .filter((symbol) => symbol.source.file === path && symbol.extKind !== null)
-    .filter((symbol) => kind === undefined || symbol.kind === kind)
-    .map((symbol) => `${symbol.name}: ${classification(symbol)}`)
-    .sort()
-}
+const classifiedIn = (ir: IR, path: string, kind?: IRSymbol["kind"]) =>
+  classifiedInFile(ir, path, "framework:hono:", kind)
 
 async function scanOf(source: string, path = "src/app.ts"): Promise<IR> {
   await workspace.writeSource(path, source)
@@ -63,14 +54,14 @@ describe("scan — a Hono app", () => {
 
   it("classifies the app and every registration made on it", () => {
     expect(classifiedIn(ir, "src/app.ts")).toEqual([
-      "app: framework:hono:app high framework:hono:app:Hono framework:hono:base-path:/api framework:hono:entry:export-default",
-      "app__get__$posts$Zid__d0: framework:hono:route high framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/api/posts/:id",
-      "app__notFound__missing__d0: framework:hono:not-found-handler high framework:hono:not-found-handler:app.notFound",
-      "app__onError__d0: framework:hono:error-handler high framework:hono:error-handler:app.onError",
-      "app__on__$posts$Zid__d0: framework:hono:route high framework:hono:route:app.on framework:hono:method:PUT framework:hono:method:DELETE framework:hono:path:/api/posts/:id",
-      "app__post__$a__d0: framework:hono:route high framework:hono:route:app.post framework:hono:route:app.get framework:hono:method:GET framework:hono:method:POST",
-      "app__route__$users__d0: framework:hono:mount high framework:hono:mount:app.route",
-      "app__use_____d0: framework:hono:middleware high framework:hono:middleware:app.use",
+      "app framework:hono:app high framework:hono:app:Hono framework:hono:base-path:/api framework:hono:entry:export-default",
+      "app__get__$posts$Zid__d0 framework:hono:route high framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/api/posts/:id",
+      "app__notFound__missing__d0 framework:hono:not-found-handler high framework:hono:not-found-handler:app.notFound",
+      "app__onError__d0 framework:hono:error-handler high framework:hono:error-handler:app.onError",
+      "app__on__$posts$Zid__d0 framework:hono:route high framework:hono:route:app.on framework:hono:method:PUT framework:hono:method:DELETE framework:hono:path:/api/posts/:id",
+      "app__post__$a__d0 framework:hono:route high framework:hono:route:app.post framework:hono:route:app.get framework:hono:method:GET framework:hono:method:POST",
+      "app__route__$users__d0 framework:hono:mount high framework:hono:mount:app.route",
+      "app__use_____d0 framework:hono:middleware high framework:hono:middleware:app.use",
     ])
   })
 
@@ -79,7 +70,7 @@ describe("scan — a Hono app", () => {
     ["app__get__$posts$Zid__d0", ["requireUser", 'requireRole("admin")']],
     ["app__on__$posts$Zid__d0", ["requireUser"]],
     // One Symbol holds both routes, so each name says which route it guards.
-    ["app__post__$a__d0", ["get:requireUser", "post:"]],
+    ["app__post__$a__d0", ['"get /a" requireUser', '"post /b"']],
   ])("names what `%s` runs ahead of its handler", (name, middleware) => {
     expect(symbolById({ ir }, `ts:src/app.ts#${name}`).middleware).toEqual(middleware)
   })
@@ -99,35 +90,236 @@ describe("scan — a Hono app", () => {
 })
 
 describe("scan — a const a chain of Hono's methods is bound to", () => {
+  const HEADER = [`import { Hono } from "hono"`, `function create() {}`]
+
   it.each([
     [
       "an app whose chain registers its routes",
-      `const books = new Hono().get("/", (c) => c.json([])).post("/", create)`,
-      "books: framework:hono:app high framework:hono:app:Hono",
+      [`const books = new Hono().get("/", (c) => c.json([])).post("/", create)`],
+      [
+        "books framework:hono:app high framework:hono:app:Hono framework:hono:method:GET framework:hono:method:POST",
+      ],
     ],
     [
       "a view of another app under a base path",
-      `const app = new Hono()\nconst v1 = app.basePath("/v1")`,
-      "v1: framework:hono:app high framework:hono:app:app.basePath framework:hono:base-path:/v1",
+      [`const app = new Hono()`, `const v1 = app.basePath("/v1")`],
+      [
+        "app framework:hono:app high framework:hono:app:Hono",
+        "v1 framework:hono:app high framework:hono:app:app.basePath framework:hono:base-path:/v1",
+      ],
     ],
     [
       "the routes a chain on another app registers, kept for their type",
-      `const app = new Hono()\nconst route = app.get("/me", (c) => c.json({}))`,
-      "route: framework:hono:route high framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/me",
+      [`const app = new Hono()`, `const route = app.get("/me", (c) => c.json({}))`],
+      [
+        "app framework:hono:app high framework:hono:app:Hono",
+        "route framework:hono:route high framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/me",
+      ],
     ],
     [
       "an app a factory makes",
-      `import { createFactory } from "hono/factory"\nconst factory = createFactory()\nconst api = factory.createApp()`,
-      "api: framework:hono:app high framework:hono:app:factory.createApp",
+      [
+        `import { createFactory } from "hono/factory"`,
+        `const factory = createFactory()`,
+        `const api = factory.createApp()`,
+      ],
+      ["api framework:hono:app high framework:hono:app:factory.createApp"],
     ],
     [
-      "an app of a subclass of Hono's",
-      `import { OpenAPIHono } from "@hono/zod-openapi"\nconst api = new OpenAPIHono()`,
-      "api: framework:hono:app high framework:hono:app:OpenAPIHono",
+      "an app of a subclass of Hono's, whatever its own methods register",
+      [
+        `import { OpenAPIHono } from "@hono/zod-openapi"`,
+        `const api = new OpenAPIHono().openapi(route, (c) => c.json({})).get("/health", ok)`,
+        `api.use("*", cors())`,
+      ],
+      [
+        "api framework:hono:app high framework:hono:app:OpenAPIHono framework:hono:method:GET",
+        // `openapi` registers a route the scan does not read, so no one path stands for the app.
+        "api__use_____d0 framework:hono:middleware high framework:hono:middleware:api.use",
+      ],
     ],
-  ])("classifies %s", async (_label, source, expected) => {
-    const ir = await scanOf(`import { Hono } from "hono"\nfunction create() {}\n${source}`)
-    expect(classifiedIn(ir, "src/app.ts").at(-1)).toBe(expected)
+    [
+      "an app whose chain mounts another framework's",
+      [`const app = new Hono().mount("/legacy", legacy.fetch)`, `app.get("/x", create)`],
+      [
+        "app framework:hono:app high framework:hono:app:Hono",
+        "app__get__$x__d0 framework:hono:route high framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/x",
+      ],
+    ],
+    [
+      "an app made under another name its import gives the class",
+      [`import { Hono as App } from "hono"`, `const app = new App()`],
+      ["app framework:hono:app high framework:hono:app:App"],
+    ],
+    [
+      "an app made through a namespace",
+      [`import * as hono from "hono"`, `const app = new hono.Hono()`],
+      ["app framework:hono:app high framework:hono:app:hono.Hono"],
+    ],
+  ])("classifies %s", async (_label, lines, expected) => {
+    const ir = await scanOf([...HEADER, ...lines].join("\n"))
+    expect(classifiedIn(ir, "src/app.ts")).toEqual(expected)
+  })
+
+  it.each(["hono/tiny", "hono/quick"])("classifies an app the %s preset makes", async (preset) => {
+    const ir = await scanOf(
+      [`import { Hono } from "${preset}"`, `const app = new Hono()`].join("\n"),
+    )
+    expect(classifiedIn(ir, "src/app.ts")).toEqual([
+      "app framework:hono:app high framework:hono:app:Hono",
+    ])
+  })
+
+  it("leaves a const whose chain ends in a call that hands back no app unclassified", async () => {
+    const ir = await scanOf(
+      [
+        ...HEADER,
+        `const response = new Hono().get("/a", create).request("/a")`,
+        `response.get("/b", create)`,
+      ].join("\n"),
+    )
+    expect(classifiedIn(ir, "src/app.ts")).toEqual([])
+  })
+})
+
+describe("scan — what a registration hands Hono", () => {
+  const scanRoute = async (...lines: string[]) =>
+    scanOf(
+      [
+        `import { Hono } from "hono"`,
+        `import { createFactory } from "hono/factory"`,
+        `import { composeHandlers, defineHandler } from "hono/handler"`,
+        `import { ROUTES, USERS, requireUser, requireAdmin, guards } from "./shared"`,
+        `const factory = createFactory()`,
+        `const app = new Hono()`,
+        ...lines,
+        `export default app`,
+      ].join("\n"),
+    )
+  const statement = (ir: IR) => {
+    const [only, ...others] = ir.symbols.filter(
+      (symbol) => symbol.kind === "call" && symbol.extKind !== null,
+    )
+    if (only === undefined || others.length > 0) throw new Error("expected one registration")
+    return only
+  }
+
+  it.each([
+    ["a member", `app.get(ROUTES.users, requireUser, list)`, ["requireUser"]],
+    ["an imported name", `app.get(USERS, requireUser, list)`, ["requireUser"]],
+    ["an imported name, to `use`", `app.use(USERS, requireUser)`, ["requireUser"]],
+    ["a `let`", `let path = "/users"\napp.get(path, requireUser, list)`, ["requireUser"]],
+  ])(
+    "reads %s handed ahead of the handlers as a path the module does not spell",
+    async (_label, line, middleware) => {
+      const route = statement(await scanRoute(line, `function list() {}`))
+      expect(route.middleware).toEqual(middleware)
+      expect(route.routes).toBeUndefined()
+    },
+  )
+
+  it.each([
+    [
+      "a function the module declares",
+      `app.get(requireAuth, list)\nfunction requireAuth() {}`,
+      ["requireAuth"],
+    ],
+    ["a name handed alone", `app.get(requireUser)`, []],
+    [
+      "a call",
+      `app.get(requireRole("admin"), list)\nconst requireRole = (role: string) => role`,
+      ['requireRole("admin")'],
+    ],
+  ])("reads %s handed first as a handler", async (_label, line, middleware) => {
+    const route = statement(await scanRoute(line, `function list() {}`))
+    expect(route.middleware ?? []).toEqual(middleware)
+  })
+
+  it.each([
+    ["a factory's `createHandlers`", `...factory.createHandlers(requireAdmin, remove)`],
+    ["`composeHandlers`", `composeHandlers(requireAdmin, remove)`],
+    ["`defineHandler`", `defineHandler(requireAdmin, remove)`],
+    [
+      "`defineHandler` handed its options first",
+      `defineHandler({ json: schema })(requireAdmin, remove)`,
+    ],
+    ["an array spread in place", `...[requireAdmin, remove]`],
+  ])("registers what %s hands Hono one by one", async (_label, handlers) => {
+    const route = statement(
+      await scanRoute(`app.delete("/users/:id", ${handlers})`, `function remove() {}`),
+    )
+    expect(route.extKind).toBe("framework:hono:route")
+    expect(route.middleware).toEqual(["requireAdmin"])
+    expect(route.calls.map(({ target }) => target)).toEqual(
+      expect.arrayContaining(["requireAdmin", "remove"]),
+    )
+  })
+
+  it("names a spread it cannot see into among the middleware, as it may hold some", async () => {
+    const route = statement(await scanRoute(`app.get("/admin", requireUser, ...guards)`))
+    expect(route.middleware).toEqual(["requireUser", "...guards"])
+    expect(route.routes).toEqual([{ protocol: "http", method: "GET", path: "/admin" }])
+  })
+
+  it.each([
+    [
+      "lower-case",
+      `app.on("purge", "/cache", flush)`,
+      [{ protocol: "http", method: "PURGE", path: "/cache" }],
+    ],
+    ["held in a name", `app.on(METHODS, "/cache", flush)\nconst METHODS = ["PURGE"]`, undefined],
+  ])("reads the methods `on` is handed %s", async (_label, line, routes) => {
+    const route = statement(await scanRoute(line, `function flush() {}`))
+    expect(route.routes).toEqual(routes)
+  })
+})
+
+describe("scan — a chain making several registrations", () => {
+  it.each([
+    [
+      "routes at their paths",
+      `app.get("/a", requireUser, list).get("/b", requireAdmin, audit, list)`,
+      ['"get /a" requireUser', '"get /b" requireAdmin', '"get /b" audit'],
+    ],
+    [
+      "`on` at each path for each method",
+      `app.on(["PUT", "DELETE"], ["/a", "/b"], requireAdmin, list).get(list)`,
+      [
+        '"put /a" requireAdmin',
+        '"delete /a" requireAdmin',
+        '"put /b" requireAdmin',
+        '"delete /b" requireAdmin',
+        '"get /b"',
+      ],
+    ],
+    [
+      "`use` at the path it guards",
+      `app.use("/admin/*", requireAdmin).get("/admin", list).use(audit)`,
+      ['"use /admin/*" requireAdmin', '"get /admin"', '"use /*" audit'],
+    ],
+    [
+      "a route at a path the chain does not show",
+      `app.get(list).post(requireRole("user"), list)`,
+      ['"get /<computed>"', '"post /<computed>" requireRole("user")'],
+    ],
+    [
+      "routes behind the chain's own base path",
+      `app.basePath("/v1").get("/a", requireUser, list).all("/b", list)`,
+      ['"get /v1/a" requireUser', '"all /v1/b"'],
+    ],
+  ])("names the middleware of %s after each registration", async (_label, line, middleware) => {
+    const ir = await scanOf(
+      [
+        `import { Hono } from "hono"`,
+        `import { audit, requireAdmin, requireUser } from "./guards"`,
+        `const app = new Hono()`,
+        line,
+        `function list() {}`,
+        `function requireRole(role: string) { return role }`,
+      ].join("\n"),
+    )
+    const [registration] = ir.symbols.filter((symbol) => symbol.kind === "call")
+    expect(registration?.middleware).toEqual(middleware)
   })
 })
 
@@ -136,22 +328,32 @@ describe("scan — a middleware definition", () => {
     [
       "createMiddleware",
       `import { createMiddleware } from "hono/factory"\nexport const auth = createMiddleware(async (c, next) => { await next() })`,
-      "auth: framework:hono:middleware-definition high framework:hono:middleware-definition:createMiddleware",
+      "auth framework:hono:middleware-definition high framework:hono:middleware-definition:createMiddleware",
     ],
     [
       "a namespace's createMiddleware",
       `import * as f from "hono/factory"\nexport const auth = f.createMiddleware(async (c, next) => { await next() })`,
-      "auth: framework:hono:middleware-definition high framework:hono:middleware-definition:f.createMiddleware",
+      "auth framework:hono:middleware-definition high framework:hono:middleware-definition:f.createMiddleware",
     ],
     [
       "a factory's createMiddleware",
       `import { createFactory } from "hono/factory"\nconst factory = createFactory<Env>()\nexport const auth = factory.createMiddleware(async (c, next) => { await next() })`,
-      "auth: framework:hono:middleware-definition high framework:hono:middleware-definition:factory.createMiddleware",
+      "auth framework:hono:middleware-definition high framework:hono:middleware-definition:factory.createMiddleware",
+    ],
+    [
+      "a factory's defineMiddleware",
+      `import { createFactory } from "hono/factory"\nconst factory = createFactory<Env>()\nexport const auth = factory.defineMiddleware(async (c, next) => { await next() })`,
+      "auth framework:hono:middleware-definition high framework:hono:middleware-definition:factory.defineMiddleware",
+    ],
+    [
+      "defineMiddleware",
+      `import { defineMiddleware } from "hono/handler"\nexport const auth = defineMiddleware(async (c, next) => { await next() })`,
+      "auth framework:hono:middleware-definition high framework:hono:middleware-definition:defineMiddleware",
     ],
     [
       "an annotation naming MiddlewareHandler",
       `import type { MiddlewareHandler } from "hono"\nexport const auth: MiddlewareHandler<Env> = async (c, next) => { await next() }`,
-      "auth: framework:hono:middleware-definition high framework:hono:middleware-definition:MiddlewareHandler",
+      "auth framework:hono:middleware-definition high framework:hono:middleware-definition:MiddlewareHandler",
     ],
   ])("classifies one %s defines", async (_label, source, expected) => {
     expect(classifiedIn(await scanOf(source), "src/app.ts")).toEqual([expected])
@@ -159,33 +361,32 @@ describe("scan — a middleware definition", () => {
 })
 
 describe("scan — how sure a registration is", () => {
+  const imported = [`import { app } from "./app"`, `app.get("/me", (c) => c.json({}))`]
+  const medium =
+    "app__get__$me__d0 framework:hono:route medium framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/me"
+
   it("is medium on an app the file imports, where it imports Hono", async () => {
     const ir = await scanOf(
-      [
-        `import type { Context } from "hono"`,
-        `import { app } from "./app"`,
-        `app.get("/me", (c: Context) => c.json({}))`,
-      ].join("\n"),
+      [`import type { Context } from "hono"`, ...imported].join("\n"),
       "src/me.ts",
     )
-    expect(classifiedIn(ir, "src/me.ts")).toEqual([
-      "app__get__$me__d0: framework:hono:route medium framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/me",
-    ])
+    expect(classifiedIn(ir, "src/me.ts")).toEqual([medium])
   })
 
-  it("is medium on an app the file imports, where its package depends on Hono", async () => {
-    await workspace.writeSource(
-      "package.json",
-      JSON.stringify({ name: "api", dependencies: { hono: "^4.6.0" } }),
-    )
-    const ir = await scanOf(
-      [`import { app } from "./app"`, `app.get("/me", (c) => c.json({}))`].join("\n"),
-      "src/me.ts",
-    )
-    expect(classifiedIn(ir, "src/me.ts")).toEqual([
-      "app__get__$me__d0: framework:hono:route medium framework:hono:route:app.get framework:hono:method:GET framework:hono:path:/me",
-    ])
-  })
+  it.each([
+    [{ hono: "^4.6.0" }, [], [medium]],
+    [{ hono: "^4.6.0" }, [`import type { Request } from "express"`], []],
+    [{ hono: "^4.6.0", express: "^5.0.0" }, [], []],
+    [{ hono: "^4.6.0", express: "^5.0.0" }, [`import type { Context } from "hono"`], [medium]],
+    [{ hono: "^4.6.0", fastify: "^5.0.0" }, [], []],
+  ])(
+    "reads an app the file imports in a package depending on %j, where the file imports %j",
+    async (dependencies, extra, expected) => {
+      await workspace.writeSource("package.json", JSON.stringify({ name: "api", dependencies }))
+      const ir = await scanOf([...extra, ...imported].join("\n"), "src/me.ts")
+      expect(classifiedIn(ir, "src/me.ts")).toEqual(expected)
+    },
+  )
 })
 
 describe("scan — what is not Hono's", () => {
@@ -193,6 +394,10 @@ describe("scan — what is not Hono's", () => {
     [
       "a registration in a file written against something else",
       [`import { app } from "./app"`, `app.get("/me", (c) => c.json({}))`],
+    ],
+    [
+      "a chain on a view of an app the file imports, in a file written against something else",
+      [`import { router } from "./r"`, `const v = router.get("/a", show)`, `v.post("/b", show)`],
     ],
     [
       "a name the module binds to something else",
@@ -205,6 +410,19 @@ describe("scan — what is not Hono's", () => {
         `import express from "express"`,
         `const router = express.Router()`,
         `router.get("/me", (req, res) => res.json({}))`,
+      ],
+    ],
+    [
+      "what an import of another package binds, in a file that imports Hono",
+      [
+        `import type { Context } from "hono"`,
+        `import chai from "chai"`,
+        `import { marked } from "marked"`,
+        `import i18n from "i18next"`,
+        `chai.use(chaiAsPromised)`,
+        `marked.use(highlight)`,
+        `i18n.use(Backend)`,
+        `i18n.onError(report)`,
       ],
     ],
     [

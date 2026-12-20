@@ -242,6 +242,18 @@ describe("a Hono registration", () => {
       ["app.on"],
     ],
     [
+      'const CACHE = "/cache"\napp.on("PURGE", CACHE, handler)',
+      "ts:src/a.ts#app__on__CACHE$handler__d0",
+      ["call-statement:app.on", "argument-names:CACHE$handler"],
+      ["app.on"],
+    ],
+    [
+      'app.on(["GET"], "*", handler)',
+      "ts:src/a.ts#app__on_____d0",
+      ["call-statement:app.on", "path-literal:*"],
+      ["app.on"],
+    ],
+    [
       "app.onError((err, c) => { report(err) })",
       "ts:src/a.ts#app__onError__d0",
       ["call-statement:app.onError", "inline-handler"],
@@ -264,6 +276,13 @@ describe("a Hono registration", () => {
     'server.on("request", "/x")',
   ])("leaves an `on` that is handed no path and handler to `<module>`: `%s`", async (source) => {
     expect(await idsOf(source)).toEqual(["ts:src/a.ts#<module>"])
+  })
+
+  it("leaves an `on` handed a name a `let` binds to `<module>`, as it may hold anything by then", async () => {
+    expect(await idsOf('let CACHE = "/cache"\napp.on("PURGE", CACHE, handler)')).toEqual([
+      "ts:src/a.ts#<module>",
+      "ts:src/a.ts#CACHE",
+    ])
   })
 
   it("names an event listener earlier in the chain by its event, not by its listener", async () => {

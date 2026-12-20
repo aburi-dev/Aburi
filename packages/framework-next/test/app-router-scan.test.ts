@@ -3,6 +3,7 @@ import { scanWith } from "@aburi/test-harness"
 import {
   type ComponentOverrides,
   component,
+  httpRoute,
   symbolById,
   useScratchWorkspace,
 } from "@aburi/test-support"
@@ -288,9 +289,12 @@ describe("scan — the App Router of each Next.js project", () => {
     )
 
     const file = "ts:apps/web/app/api/(admin)/users/[id]/route.ts"
-    const route = (method: string) => ({ protocol: "http", method, path: "/api/users/{id}" })
-    expect(symbolById(result, `${file}#GET`).routes).toEqual([route("GET")])
-    expect(symbolById(result, `${file}#update`).routes).toEqual([route("PATCH"), route("PUT")])
+    const path = "/api/users/{id}"
+    expect(symbolById(result, `${file}#GET`).routes).toEqual([httpRoute("GET", path)])
+    expect(symbolById(result, `${file}#update`).routes).toEqual([
+      httpRoute("PATCH", path),
+      httpRoute("PUT", path),
+    ])
   })
 
   it.each<[string, Record<string, string>, ComponentOverrides[], Record<string, string | null>]>([

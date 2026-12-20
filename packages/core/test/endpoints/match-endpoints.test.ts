@@ -239,6 +239,28 @@ describe("matchEndpoints: composing routes", () => {
     expect([result.pathsOf(a), result.pathsOf(b)]).toEqual([["*/x"], ["*/y"]])
   })
 
+  it.each([
+    ["a root", scope({ root: true }), "/api/books/{id}"],
+    ["no root", scope(), "*/api/books/{id}"],
+  ])(
+    "places what a ring member reached through the ring alone mounts as the member is placed, with %s",
+    (_label, appScope, path) => {
+      const app = "ts:api/app.ts#app"
+      const view = "ts:api/app.ts#v1"
+      const books = "ts:api/books.ts#books"
+      const result = run(
+        [server(app), server(view), server(books)],
+        {
+          [app]: [appScope, mount("v1", "/"), mount("books", "/api/books")],
+          [view]: [mount("app", "/")],
+          [books]: [scope({ root: true }), get("/{id}")],
+        },
+        { [app]: { v1: view, books }, [view]: { app } },
+      )
+      expect(result.pathsOf(books)).toEqual([path])
+    },
+  )
+
   it("composes nothing a dropped Symbol declares", () => {
     const result = run(
       [server(APP), server(APP_MODULE, { dropped: true }), server(USERS), server(USERS_MODULE)],

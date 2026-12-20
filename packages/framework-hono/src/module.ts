@@ -16,6 +16,8 @@ export interface AppBinding {
   readonly basePaths: readonly WrittenPath[]
   /** Whether the module makes the app, as against an import handing it over. */
   readonly made: boolean
+  /** Whether the name is bound to a chain on another name, as against the app or a copy of it. */
+  readonly view: boolean
 }
 
 /** What a module binds and serves at its top level. */
@@ -45,10 +47,12 @@ function readModule(program: SyntaxNode, imports: HonoImports): HonoModule {
   const apps = new Map<string, AppBinding>()
   const others = new Set<string>()
   const strings = new Map<string, WrittenPath>()
+  const handlers = new Set<string>()
   const factories = new Set<string>()
   const scope: ChainScope = {
     imports,
     strings,
+    handlers,
     factories,
     basePathsOf: (name) => apps.get(name)?.basePaths ?? [],
   }
@@ -57,11 +61,16 @@ function readModule(program: SyntaxNode, imports: HonoImports): HonoModule {
       others.add(name)
       return
     }
-    if (constant && isStringValue(value)) strings.set(name, pathOf(value, scope))
+    // A `let` or `var` may be reassigned before the registration reads it.
+    if (isStringValue(value)) strings.set(name, constant ? pathOf(value, scope) : null)
     if (isFactory(value, scope)) factories.add(name)
     const app = appBindingOf(name, value, scope, apps, others)
-    if (app === null) others.add(name)
-    else apps.set(name, app)
+    if (app !== null) {
+      apps.set(name, app)
+      return
+    }
+    others.add(name)
+    if (HANDLER_VALUES.has(value.type)) handlers.add(name)
   }
   for (const statement of writtenChildren(program)) {
     const declaration =
@@ -69,7 +78,9 @@ function readModule(program: SyntaxNode, imports: HonoImports): HonoModule {
     if (declaration === null) continue
     if (declaration.type !== "lexical_declaration" && declaration.type !== "variable_declaration") {
       const name = declaration.childForFieldName("name")
-      if (name?.type === "identifier") others.add(name.text)
+      if (name?.type !== "identifier") continue
+      others.add(name.text)
+      if (FUNCTION_DECLARATIONS.has(declaration.type)) handlers.add(name.text)
       continue
     }
     const constant = declaration.childForFieldName("kind")?.text === "const"
@@ -89,15 +100,38 @@ function appBindingOf(
   apps: ReadonlyMap<string, AppBinding>,
   others: ReadonlySet<string>,
 ): AppBinding | null {
-  if (value.type === "identifier") return apps.get(value.text) ?? null
+  if (value.type === "identifier") {
+    const copied = apps.get(value.text)
+    return copied === undefined ? null : { ...copied, view: false }
+  }
   const chain = readChain(value, scope)
-  if (chain === null) return null
-  if (chain.start.kind === "made") return { origin: name, basePaths: chain.basePaths, made: true }
+  if (chain === null || !chain.handsBackApp) return null
+  if (chain.start.kind === "made") {
+    return { origin: name, basePaths: chain.basePaths, made: true, view: false }
+  }
   const { name: start } = chain.start
-  if (chain.steps.length === 0 || others.has(start)) return null
+  if (others.has(start)) return null
   const base = apps.get(start)
-  return { origin: base?.origin ?? start, basePaths: chain.basePaths, made: base?.made ?? false }
+  return {
+    origin: base?.origin ?? start,
+    basePaths: chain.basePaths,
+    made: base?.made ?? false,
+    view: true,
+  }
 }
+
+const FUNCTION_DECLARATIONS: ReadonlySet<string> = new Set([
+  "function_declaration",
+  "generator_function_declaration",
+])
+
+// A call's result is a handler a factory makes (`cors()`, `createMiddleware(…)`) far more often
+// than a path.
+const HANDLER_VALUES: ReadonlySet<string> = new Set([
+  "arrow_function",
+  "function_expression",
+  "call_expression",
+])
 
 const DEFAULT_EXPORT = "export-default"
 const FETCH_EXPORT = "fetch"

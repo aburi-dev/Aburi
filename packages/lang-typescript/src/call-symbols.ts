@@ -20,6 +20,7 @@ import {
   functionBodyOf,
   makeSourceRange,
 } from "./ast-helpers"
+import { bindingOf, isModuleBinding } from "./name-binding"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { awaitedCallOf, callOf } from "./typed-tag"
 
@@ -51,7 +52,7 @@ const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
 ])
 
 // Hono's `on` takes the methods a route answers ahead of its path; an event listener's `on` takes
-// an event and a listener, so only a written path makes the call a registration.
+// an event and a listener, so only a path makes the call a registration.
 const ROUTE_ON_METHODS = "on"
 
 interface RunnerSpelling {
@@ -328,9 +329,27 @@ function routesOn(call: Node): boolean {
 }
 
 function writesRoutePaths(value: Node): boolean {
-  if (value.type !== "array") return readStaticString(value)?.startsWith("/") === true
+  if (value.type === "identifier") return isRoutePath(moduleConstString(value))
+  if (value.type !== "array") return isRoutePath(readStaticString(value))
   const entries = writtenChildren(value)
   return entries.length > 0 && entries.every((entry) => writesRoutePaths(unwrapValue(entry)))
+}
+
+// `*` alone is Hono's path for every request; an event name never opens with `/`.
+function isRoutePath(text: string | null): boolean {
+  return text !== null && (text.startsWith("/") || text === "*")
+}
+
+/** The string a module-level `const` binds the name to, where the literal writes it whole. */
+function moduleConstString(name: Node): string | null {
+  const binding = bindingOf(name, name.text)
+  const [declarator, ...others] = binding?.declarations ?? []
+  if (binding === null || !isModuleBinding(binding) || others.length > 0) return null
+  const declaration = declarator?.type === "variable_declarator" ? declarator.parent : null
+  if (declaration?.type !== "lexical_declaration") return null
+  if (declaration.childForFieldName("kind")?.type !== "const") return null
+  const value = declarator?.childForFieldName("value")
+  return value === null || value === undefined ? null : readStaticString(unwrapValue(value))
 }
 
 // `void` marks a call whose promise is left unawaited on purpose; the call registers all the same.
