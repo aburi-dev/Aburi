@@ -2,7 +2,6 @@ import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { CACHE_DIRNAME } from "@aburi/cli"
 import {
-  git,
   gitTestEnv,
   type ScratchWorkspace,
   takenFromExtractionCache,
@@ -94,7 +93,6 @@ export interface ServerUnderTest {
   connected(env?: NodeJS.ProcessEnv, options?: Partial<AburiServerOptions>): Promise<Client>
   /** What the server's own directory holds besides the scans it keeps and the cache its runs share. */
   leftInServer(): Promise<string[]>
-  worktrees(): Promise<string[]>
   pidOnceLoaded(): Promise<number>
 }
 
@@ -129,11 +127,6 @@ export function useServer(): ServerUnderTest {
       return (await readdir(server.open?.aburi.directory ?? "")).filter(
         (name) => !/^scan-\d+$/.test(name) && name !== CACHE_DIRNAME,
       )
-    },
-
-    async worktrees() {
-      const listed = await git(["worktree", "list", "--porcelain"], workspace.root)
-      return listed.split("\n").filter((line) => line.startsWith("worktree "))
     },
 
     async pidOnceLoaded() {

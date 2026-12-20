@@ -324,14 +324,17 @@ head is checked out into a temporary worktree of its own, so
 `v1.3.0` checked out: then the head is your working tree, uncommitted changes
 included. A ref that names no commit, such as `HEAD^{tree}`, exits `2`.
 
-Three dots compare the head with the **merge base** of the two refs, the commit
-the head branched from, as a GitHub compare URL and `git diff main...HEAD` do.
-On a branch whose `main` has moved on, `aburi diff main..HEAD` reports everything
-merged into `main` since you branched as undone by your branch;
+Three dots compare the head with the **merge base** of the two refs, the last
+commit both descend from, as a GitHub compare URL and `git diff main...HEAD` do:
+the commit your branch started from, or the last `main` commit it merged in.
+On a branch whose `main` has gained commits you have not merged,
+`aburi diff main..HEAD` reports each of their changes as undone by your branch;
 `aburi diff main...HEAD` reports only what your branch did. The head is read as
-with two dots, and the report names the merge base by its commit. Refs with no
-common history, or with more than one merge base (criss-cross merges), exit `2`,
-naming each merge base so you can pick one and compare with two dots.
+with two dots, and the report names the merge base by its commit: `diff.json`
+by its full id, warnings and errors as `merge base <abbreviated id> of "main" and
+"HEAD"`. Refs with no common history exit `2` pointing at the two-dot form; refs
+with more than one merge base (criss-cross merges) exit `2` naming each, so you
+can pick one and compare with two dots.
 
 By default both scans read your working tree's config — the one discovery finds
 from your working directory, or the one `--config` names there — even when the
@@ -351,7 +354,8 @@ the file the head reads, or the path of a config file.
 aburi diff main..HEAD --base-config base
 ```
 
-The base scan then reads `main:aburi.json`. When the two configs differ (as
+The base scan then reads `main:aburi.json`, or under three dots the merge base's
+copy, `<abbreviated id>:aburi.json`. When the two configs differ (as
 read: comments, layout, key order, line endings and a byte-order mark do not
 count), `diff.json` names each side's config under `base.config` and
 `head.config`, `diff.md` says so under its Summary, and a change the config made,

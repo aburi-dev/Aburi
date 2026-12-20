@@ -133,7 +133,7 @@ export async function scanRevisions(
     spec.mergeBase === true
       ? { base: await assertSingleMergeBase(git, cwd, spec, named), head: named.head }
       : named
-  // No ref names a merge base: git is given its id, and the report its abbreviation.
+  // No ref names a merge base: git is given its full id, messages and paths its abbreviation.
   const mergeBase = spec.mergeBase === true ? await shortCommit(git, cwd, commits.base) : null
 
   const headIsWorkingTree = commits.head === (await checkedOutCommit(git, cwd))
@@ -143,11 +143,11 @@ export async function scanRevisions(
     base:
       mergeBase === null
         ? labelFor("base", spec.base)
-        : `merge base of "${spec.base}" and "${spec.head}"`,
+        : `merge base ${mergeBase} of "${spec.base}" and "${spec.head}"`,
     head: labelFor("head", headIsWorkingTree ? null : spec.head),
   }
   const shownCommits: Record<DiffSide, string | null> = {
-    base: mergeBase ?? (await commitBesideRef(git, cwd, spec.base, commits.base)),
+    base: mergeBase === null ? await commitBesideRef(git, cwd, spec.base, commits.base) : null,
     head: headIsWorkingTree ? null : await commitBesideRef(git, cwd, spec.head, commits.head),
   }
   // What git checks out for each side, and how a path in that checkout is written.

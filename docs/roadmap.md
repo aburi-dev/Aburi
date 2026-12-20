@@ -43,7 +43,7 @@ statuses, a configurable threshold for pairing renamed symbols, and Slice View, 
 clusters changed symbols along the call graph so a feature cutting through
 controller, service, and repository reads as one section, headed by the route,
 page, procedure or handler it holds or is reached from. `aburi diff main...HEAD`
-compares a branch with the commit it left `main` at, as a GitHub compare URL does.
+compares a branch with its merge base with `main`, as a GitHub compare URL does.
 
 **Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, per-symbol explain views, and, with `--graph`, a [graph view](./design/graph-view.md) that opens from disk in a browser to browse the components, the call graph, the path from a route to the effects it reaches, and what a diff changed. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each. `aburi watch` keeps all of it current while you edit, rescanning on each change and, unless the cache is off, taking the files that did not change from the extraction cache.
 

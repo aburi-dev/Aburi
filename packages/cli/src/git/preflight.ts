@@ -138,10 +138,8 @@ export async function assertSingleMergeBase(
   try {
     stdout = (await git.run(["merge-base", "--all", commits.base, commits.head], { cwd })).stdout
   } catch (error) {
-    // git says nothing and exits 1 for two commits with no common ancestor.
-    if (error instanceof GitCommandError && error.exitCode === 1 && error.stderr.trim() === "") {
-      throw unrelated(error)
-    }
+    // git exits 1 only for two commits with no common ancestor; a failure dies at 128.
+    if (error instanceof GitCommandError && error.exitCode === 1) throw unrelated(error)
     throw new CliError(
       `git could not find the merge base of '${refs.base}' and '${refs.head}': ${errorMessage(error).trim()}`,
       "runtime-error",

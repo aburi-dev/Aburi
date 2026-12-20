@@ -52,9 +52,10 @@ as `scan`.
 
 `diff` takes either a `refspec`, as `aburi diff` does, or two sides:
 
-- `{ refspec: "main...HEAD" }` is what the branch changed since it left `main`, uncommitted edits
-  included, because a head naming the commit checked out is read from the working tree. Two dots,
-  `main..HEAD`, compare with `main` as it is now, so what `main` gained since reads as undone.
+- `{ refspec: "main...HEAD" }` is what the branch changed since the last commit it and `main` both
+  descend from, uncommitted edits included, because a head naming the commit checked out is read
+  from the working tree. Two dots, `main..HEAD`, compare with `main` as it is now, so what `main`
+  gained since reads as undone.
 - `{ refspec: "v1.2.0..v1.3.0" }` is what the release changed, read as committed unless `v1.3.0`
   is what is checked out.
 - `{ refspec: "HEAD..HEAD" }` is what the uncommitted edits did.

@@ -5,6 +5,7 @@ import {
   escapedForPattern,
   git,
   initRepository,
+  shortCommit,
   useScratchWorkspace,
 } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
@@ -36,10 +37,6 @@ async function writeFiles(root: string, files: Files): Promise<void> {
     if (content === null) await rm(resolve(root, path))
     else await writeFileAt(root, path, content)
   }
-}
-
-async function shortCommit(root: string, ref: string): Promise<string> {
-  return (await git(["rev-parse", "--short", ref], root)).trim()
 }
 
 /** One line that starts with `start`, whatever V8 then says of a JSON text. */
@@ -153,7 +150,7 @@ describe("aburi diff — a scan of a checked-out revision that fails", () => {
     },
   )
 
-  it("says a merge base that fails by the two refs and its commit, its paths by that commit", async () => {
+  it("says a merge base that fails by its commit, once, and the two refs, its paths by that commit", async () => {
     const root = await repository({ ...PNPM_WORKSPACE, "packages/a/package.json": "{" }, {})
     const mergeBase = await shortCommit(root, "main")
     await git(["checkout", "-q", "-b", "feature"], root)
@@ -169,7 +166,7 @@ describe("aburi diff — a scan of a checked-out revision that fails", () => {
     expect(run.code).toBe(EXIT.INPUT_ERROR)
     expect(run.stderr).toMatch(
       lineStarting(
-        `merge base of "main" and "HEAD" (${mergeBase}): ${JSON_FAULT} ${mergeBase}:packages/a/package.json: `,
+        `merge base ${mergeBase} of "main" and "HEAD": ${JSON_FAULT} ${mergeBase}:packages/a/package.json: `,
       ),
     )
   })

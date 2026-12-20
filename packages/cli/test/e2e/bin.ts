@@ -1,10 +1,9 @@
-import { execFileSync, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { closeSync, existsSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs"
 import { readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { gitTestEnv } from "@aburi/test-support"
 import { beforeAll } from "vitest"
 
 export const CLI_BIN: string = fileURLToPath(new URL("../../dist/bin/aburi.mjs", import.meta.url))
@@ -77,19 +76,6 @@ function readOnlyDescriptor(): { fd: number; close: () => void } {
       rmSync(directory, { recursive: true, force: true })
     },
   }
-}
-
-/** The linked worktrees git has registered for `repo`, the main one excluded. */
-export function linkedWorktrees(repo: string): string[] {
-  return execFileSync("git", ["worktree", "list", "--porcelain"], {
-    cwd: repo,
-    encoding: "utf8",
-    env: gitTestEnv(repo),
-  })
-    .split("\n")
-    .filter((line) => line.startsWith("worktree "))
-    .map((line) => line.slice("worktree ".length))
-    .slice(1)
 }
 
 /** The `aburi-worktree-*` directories `aburi diff` made to check out a base of `repo` in. */

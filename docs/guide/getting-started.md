@@ -146,10 +146,11 @@ calls 1043 · resolved 917 · unresolved 126 (external 108 · dynamic 14 · no-m
 ```
 
 `.aburi/diff.md` is the report you hand to a reviewer, and `.aburi/diff.json` sits
-beside it. Once `main` has moved on since your branch left it, write three dots,
-`aburi diff main...HEAD`: the head is then compared with the commit it branched
-from, so what `main` gained since is not read as undone by your branch. A tripped `--fail-on` clause prints the reason on stderr, with the Symbols
-that tripped it, and exits `3`, which is what CI gates on:
+beside it. Once `main` has commits your branch has not merged, write three dots,
+`aburi diff main...HEAD`: the head is then compared with the last commit both
+descend from, so what `main` gained since is not read as undone by your branch.
+A tripped `--fail-on` clause prints the reason on stderr, with the Symbols that
+tripped it, and exits `3`, which is what CI gates on:
 
 ```
 --fail-on removed tripped (observed: 1 removed)

@@ -3,9 +3,9 @@ import { resolve } from "node:path"
 import {
   commitAll,
   errorFrom,
-  git,
   initRepository,
   recordingLogger,
+  shortCommit,
   useScratchWorkspace,
 } from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL, type DiffResult, type Summary } from "@aburi/types"
@@ -178,10 +178,6 @@ function recordingGit(answer: (args: readonly string[]) => Promise<never> | null
     },
   }
   return { runner, ran }
-}
-
-async function shortCommit(ref: string): Promise<string> {
-  return (await git(["rev-parse", "--short", ref], workspace.root)).trim()
 }
 
 const IGNORING_PLUGINS = { ...TYPESCRIPT, ignore: ["plugins/**"] }
@@ -382,7 +378,9 @@ describe("aburi diff --base-config", () => {
     const error = await errorFrom(CliError, () => diffWorkingTree({ baseConfig: "base" }))
 
     expect(error.message).toMatch(
-      new RegExp(`^base ref "main" \\(${await shortCommit("main")}\\): .*effects-missing`),
+      new RegExp(
+        `^base ref "main" \\(${await shortCommit(workspace.root, "main")}\\): .*effects-missing`,
+      ),
     )
   })
 
@@ -395,7 +393,7 @@ describe("aburi diff --base-config", () => {
     expect(run.code).toBe(EXIT.INPUT_ERROR)
     expect(run.stderr).toMatch(
       new RegExp(
-        `^base ref "main" \\(${await shortCommit("main")}\\): Failed to load Aburi config: Config at main:aburi\\.json is not valid JSONC`,
+        `^base ref "main" \\(${await shortCommit(workspace.root, "main")}\\): Failed to load Aburi config: Config at main:aburi\\.json is not valid JSONC`,
       ),
     )
   })
