@@ -228,10 +228,16 @@ published once by hand before the release PR that first versions it is merged:
    a `package.json` with the package's name, license and `repository`, its `LICENSE`, and a README
    saying the version only reserves the name — with `npm publish <directory> --access public`.
    That leaves the first real version to the release workflow, which publishes it with provenance.
-2. On the package's access page (`https://www.npmjs.com/package/@aburi/<name>/access`), add the
-   trusted publisher above and allow **npm publish**. A new entry allows only `npm stage publish`,
-   which `changeset publish` never runs.
-3. Merge the release PR the same day: an entry that no publish uses within two days expires.
+2. Add the trusted publisher above, with npm 11.15 or later:
+   `npm trust github @aburi/<name> --file release.yml --repo aburi-dev/Aburi --allow-publish --yes`.
+   `--allow-publish` is what `changeset publish` needs; `--allow-stage-publish` allows only
+   `npm stage publish`. The first call asks for two-factor authentication and can skip it for the
+   next five minutes, so several packages go in one loop with a two-second pause between calls.
+   The package's access page (`https://www.npmjs.com/package/@aburi/<name>/access`) takes the same
+   entry; allow **npm publish** there, which a new entry leaves off.
+3. Wait until `npm view @aburi/<name> version` answers `0.0.0` for every new package, which can take
+   about five minutes after the publish, then merge the release PR the same day: an entry that no
+   publish uses within two days expires.
 4. Once the release is out, deprecate `0.0.0` and the `0.0.0-stage` npm creates beside it.
 
 Skip a step and the release run publishes every other package, fails on the new one, and skips
