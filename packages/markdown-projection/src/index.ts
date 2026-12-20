@@ -8,8 +8,10 @@ export {
   type SymbolBlockOptions,
 } from "./component"
 export {
+  type ProjectDiffAnnotationsOptions,
   type ProjectDiffOptions,
   projectDiff,
+  projectDiffAnnotations,
   projectDiffSummaryLine,
   projectSliceTitles,
 } from "./diff"

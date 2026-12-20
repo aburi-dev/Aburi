@@ -124,7 +124,9 @@ uses the alias.
 | `pr-number` | *(empty)* | The pull request to comment on. Empty takes the one the event carries. On an event that carries none (`push`, `schedule`, `workflow_dispatch`) nothing is posted unless this names one, and a notice says so instead of failing the job. A positive integer, or empty. |
 | `max-bytes` | *(empty)* | Cap for `diff.md`, in UTF-8 bytes, forwarded to `--max-bytes`. Empty means `65507` — GitHub's 65536-byte comment limit less the hidden marker. `0` means no cap. See [Report size](#report-size). |
 | `source-links` | `true` | Link each `file:line` in `diff.md` to that line on this repository, at the base commit for a removed Symbol and the other locations marked `(base)`, and at the head commit for the rest (`--source-url`). `false` keeps plain locations. A CLI without `--source-url` writes plain ones either way. |
-| `token` | `${{ github.token }}` | Token used for the comment API. |
+| `annotations` | `none` | Put the report's entries beside the code they are about: `check` as annotations on a check run, `review` as line comments of a review, `none` neither. See [Annotations](#annotations). |
+| `post-annotations` | `true` | `false` places the annotations and posts nothing, leaving `github-annotations.json` for a companion workflow to post — what a fork's pull request needs. Not read under `annotations: none`. |
+| `token` | `${{ github.token }}` | Token used for the comment, and for the check run or review of `annotations`. |
 | `node-version` | `24` | Node.js version installed via `actions/setup-node`. `cli: dlx` only. |
 | `pnpm-version` | *(empty)* | pnpm version installed via `pnpm/action-setup`. `cli: dlx` only. Empty installs the version your root `package.json` pins in `packageManager` or `devEngines.packageManager`, and pnpm 10 when it pins neither. A version set here must equal a `packageManager` pin, because `pnpm/action-setup` refuses any other, and replaces a `devEngines.packageManager` one. |
 
@@ -137,6 +139,8 @@ uses the alias.
 | `cli-exit-code` | `0` clean · `1` runtime error · `2` input error · `3` `--fail-on` gate or plugin error. Matches [`packages/cli/src/exit-codes.ts`](../cli/src/exit-codes.ts). Set even when the run stops before the diff: `2` for a rejected input, a ref spec that cannot be read from the checkout, or a `cli: workspace` that finds no CLI to run; `1` when a setup step failed. Never empty. |
 | `comment-id` | Numeric id of the created/updated comment. Empty when no comment was written: `comment=false`, a run that skipped the comment step (exit 1 or 2, or no `diff.md`), an event with no pull request and no `pr-number`, or an upsert that failed. |
 | `comment-action` | `created` / `updated` / `unchanged`; empty whenever `comment-id` is. |
+| `annotations-path` | Absolute path to the `github-annotations.json` this run placed: the entries of `annotations.json`, each with the lines it holds at the commit it is posted on, or none. Empty under `annotations: none`, with a CLI that has no `--annotations`, and when the diff exited 1 or 2. |
+| `annotations-id` | Numeric id of the check run or the review this run wrote. Empty when it wrote none: nothing placed, `post-annotations: false`, a review with nothing new or no pull request, or a post that failed. |
 
 ## Choosing `cli`
 
@@ -229,6 +233,51 @@ reported as a missing flag.
 
 Under `format: json` nothing is capped, because nothing writes `diff.md`.
 
+## Annotations
+
+The comment is the overview. `annotations` also puts the report's entries where a reviewer reads
+the code: every API, logic and Type change, a new handler or a new Symbol with effects, and a
+removal that duplicates nothing, each at the lines of the Symbol it is about, saying what the
+report says of it.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write          # for annotations: check
+steps:
+  # …checkout with fetch-depth: 0, and install…
+  - uses: aburi-dev/Aburi/packages/github-action@v0
+    with:
+      cli: workspace
+      annotations: check   # or review
+```
+
+- **`check`** creates a check run named `Aburi annotations` (`Aburi annotations (<dir>)` for a
+  `working-directory` other than `.`) on the pull request's head commit,
+  each entry an annotation at its Symbol's first line, which GitHub shows in the Checks tab and
+  beside the code in the Files tab. API changes and removals are warnings, the rest notices; the
+  run concludes `neutral` whatever they say, since the gate is `fail-on`'s. Don't make it a
+  required check, and don't give the job that runs the action the same name: `neutral` counts as
+  passing. A removed Symbol has no line in the head, so it is listed in the run's summary
+  instead. Needs `checks: write` and `github.token` or a GitHub App's token: a personal access
+  token cannot create check runs.
+- **`review`** posts one review of line comments, each on the first line inside the Symbol that the
+  pull request's diff shows, a removal on the deleted side. The next push keeps a comment that
+  still stands, rewrites one whose text changed, and deletes one that no change asks for any
+  more unless someone replied to it; with nothing new it posts no review, so nobody is notified.
+  A run for another `working-directory` leaves these comments alone, and a run whose pull request
+  has been pushed to since posts nothing, the newer run's comments being the ones to keep.
+  Needs `pull-requests: write`.
+
+An entry goes on a line only when the commit it is posted on holds the file the report read, byte
+for byte: the report reads the merge commit a pull request's checkout holds, and where the base
+branch has also changed a file, its line numbers there are not the pull request's. Such an entry
+stays in the run's summary, or is counted in the review's body, and the report has it. `diff.md`
+is not read for any of this: the CLI writes the entries as `annotations.json` with
+`aburi diff --annotations`, under any `format`, and a CLI without the flag gets a warning and
+posts nothing.
+
 ## Pull requests from a fork
 
 A `pull_request` run started by a fork — and by Dependabot, whose branch lives inside the
@@ -249,7 +298,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Tells the action not to try on a fork's pull request or Dependabot's, where the token is
-      # read-only whatever `permissions:` says. The hand-off below keys on the *outcome*, not on
+      # read-only whatever `permissions:` says. The hand-offs below key on the *outcome*, not on
       # this — see the comment there.
       CAN_COMMENT: >-
         ${{ github.event.pull_request.head.repo.full_name == github.repository
@@ -262,6 +311,9 @@ jobs:
           cli: workspace
           # `false` on a fork's pull request and Dependabot's; the diff and the gate still run.
           comment: ${{ env.CAN_COMMENT }}
+          # With annotations, the same run places them, and the companion posts them.
+          annotations: review
+          post-annotations: ${{ env.CAN_COMMENT }}
       # The companion posts when this file is in the artifact and exits when it is not, so the
       # decision lives in one place instead of being written twice, in two event shapes.
       #
@@ -276,6 +328,13 @@ jobs:
           && steps.aburi.outputs.comment-id == ''
           && (steps.aburi.outputs.cli-exit-code == '0' || steps.aburi.outputs.cli-exit-code == '3')
         run: echo "posted by the companion" > .aburi/comment-pending
+      # The same for the annotations: `annotations-id` is empty when they were not posted, and
+      # when a review had nothing new to post, which the companion's run then finds again.
+      - name: Hand the annotations to the companion workflow
+        if: >-
+          always() && steps.aburi.outputs.annotations-path != ''
+          && steps.aburi.outputs.annotations-id == ''
+        run: echo "posted by the companion" > .aburi/annotations-pending
       - uses: actions/upload-artifact@v7
         if: always() && hashFiles('.aburi/diff.md') != ''
         with:
@@ -325,6 +384,15 @@ jobs:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           MARKDOWN_PATH: report/diff.md
         run: node packages/github-action/scripts/upsert-comment.mjs
+      # With `annotations`: `pull-requests: write` covers a review, and `checks: write` a check run.
+      - if: hashFiles('report/annotations-pending') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PLACED_PATH: report/github-annotations.json
+          # From the event, never the artifact: a file placed at another commit is refused.
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node packages/github-action/scripts/post-annotations.mjs
 ```
 
 [`.github/workflows/aburi-comment.yml`](../../.github/workflows/aburi-comment.yml) is Aburi's own
@@ -354,6 +422,24 @@ tarball, for a job that does have the package installed.) Input is environment o
 
 Exit `0` posted, `2` the invocation is wrong, `1` the API refused — each failure one
 `::error::` line.
+
+### Posting the annotations yourself
+
+`scripts/post-annotations.mjs` posts a `github-annotations.json` — the `annotations-path` of a run
+with `post-annotations: false` — the same way, environment only:
+
+| Variable | |
+|---|---|
+| `GITHUB_TOKEN` | Token that may write check runs (`checks: write`) or reviews (`pull-requests: write`). |
+| `GITHUB_REPOSITORY` | `owner/repo`, as the runner already sets it. |
+| `PLACED_PATH` | The `github-annotations.json` to post. Its mode, `check` or `review`, is the run's. |
+| `PR_NUMBER` | The pull request to review. Empty under `review` posts nothing, with a notice. |
+| `HEAD_SHA` | The commit the file must have been placed at: the pull request's head, from the event (`workflow_run.head_sha`), never from the file. |
+| `WORKING_DIRECTORY` | Optional; the action's `working-directory` the annotations were made under, `.` by default. It names the check run, `Aburi annotations (<dir>)` elsewhere than `.`, and scopes a review's comments, so runs for two directories leave each other's alone. |
+| `GITHUB_API_URL` | Optional; the runner sets it, and Enterprise Server needs it. |
+| `GITHUB_OUTPUT` | Optional; `annotations-id` is appended when set. |
+
+Exit codes as for the comment.
 
 ## Programmatic API
 

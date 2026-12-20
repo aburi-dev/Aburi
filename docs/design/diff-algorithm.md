@@ -49,6 +49,7 @@ Using a git worktree allows generating the base IR while keeping head intact, so
 <output-dir>/diff.json     # diff result (aburi.diff.v1.json schema)
 <output-dir>/diff.md       # Markdown projection for pasting into PR comments
 <output-dir>/diff.full.md  # diff.md without its size cap, only when --max-bytes shortened it
+<output-dir>/annotations.json  # the report's entries at their lines, only under --annotations (aburi.annotations.v1.json schema)
 ```
 
 `<output-dir>` is `--output-dir`, then `config.output.dir`, then `.aburi` — resolved against the

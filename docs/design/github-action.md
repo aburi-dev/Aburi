@@ -1,8 +1,8 @@
 # GitHub Action
 
 The contract of `@aburi/github-action`: a composite action that runs `aburi diff` for a pull
-request, posts the report as one comment it keeps rewriting, and fails the check when a
-`--fail-on` gate trips.
+request, posts the report as one comment it keeps rewriting, can put the report's entries beside
+the lines they are about, and fails the check when a `--fail-on` gate trips.
 
 See: [`cli-spec.md`](./cli-spec.md) §6.4 (`aburi diff`), §9 (exit codes), §6.7 (`--fail-on` grammar)
 Implementation: [`packages/github-action/action.yml`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/action.yml)
@@ -35,12 +35,15 @@ prefixing a marker, and never decides what is worth failing on — `--fail-on` i
 | `pr-number` | *(empty)* | The pull request the comment goes on. Empty takes the event's own (`pull_request.number`, or `issue.number` for a comment); an event with neither posts nothing (§5). A positive integer or empty, else exit 2. |
 | `max-bytes` | *(empty)* | Forwarded to `--max-bytes`. Empty means 65507; `0` means no cap. §5.2. |
 | `source-links` | `true` | Whether `diff.md` links each location to this repository's file at its side's commit, through `--source-url`. §5.3. |
-| `token` | `github.token` | Token for the comment API. |
+| `annotations` | `none` | `check` puts the report's entries on a check run's annotations, `review` on a review's line comments, at the lines they are about; `none` posts neither. §6. |
+| `post-annotations` | `true` | `false` places the annotations and posts nothing, for a companion workflow to post them (§6.5). Not read under `annotations: none`. |
+| `token` | `github.token` | Token for the comment, check run and review APIs. |
 | `node-version` / `pnpm-version` | `24` / *(empty)* | Toolchain for `cli: dlx` only. An empty `pnpm-version` installs the pnpm the repository pins, or 10 (§3.1). |
 
-Eight input values are validated up front rather than at the point of use: `format`, `cli`,
-`comment` and `source-links`, because each of them has a wrong value that otherwise runs green and
-does nothing (`comment: yes` is the sharp one: every non-`true` value reads as false, silently), and
+Ten input values are validated up front rather than at the point of use: `format`, `cli`,
+`comment`, `source-links`, `annotations` and `post-annotations`, because each of them has a wrong
+value that otherwise runs green and does nothing (`comment: yes` is the sharp one: every non-`true`
+value reads as false, silently), and
 `max-bytes` (a non-negative integer, or empty), `pr-number` (a positive integer, or empty),
 `output-dir` (not empty, and holding no line break, since the action names its reports in
 `$GITHUB_OUTPUT` lines) and `pnpm-version` under `cli: dlx`, the only mode that reads it (no line
@@ -458,7 +461,136 @@ document, and cutting the string would post half a `<details>` block; what they 
 file is how large, and which flag makes a smaller one, instead of relaying a 422 that never
 mentions size.
 
-## 6. The extraction cache across runs
+## 6. Annotations
+
+The comment is the overview, and on a large pull request it is the capped one (§5.2): a reviewer
+reading the code in the Files tab sees nothing from Aburi at the line they are on. `annotations`
+puts the report's entries there as well, the comment staying where it is. `check` writes them as
+the annotations of a check run, which GitHub shows in the pull request's Checks tab and beside the
+code in its Files tab; `review` as the line comments of a review, which a reviewer can answer.
+`none`, the default, posts neither.
+
+### 6.1 What is annotated
+
+The entries are the CLI's, not the action's, for §1's reason: `aburi diff --annotations` writes
+them as `annotations.json` ([`cli-spec.md`](./cli-spec.md) §6.10) — every API, logic and Type
+change, an added Symbol a framework calls or that has effects, and a removal that duplicates
+nothing, each with what changed in the words the report notes a changed callee with, the report's
+diff lines and the commit each side was read from ([`markdown-projection.md`](./markdown-projection.md) §6.7). The action passes the flag
+whenever `annotations` is not `none`, under any `format`, and probes for it in the same
+`diff --help` as `--max-bytes` (§5.2): a CLI without it gets a warning naming both upgrade routes,
+and nothing is posted. The one thing the action adds is how loud an entry is: an API change and a
+removal, which can break a caller, are a `warning`, and the rest a `notice`.
+
+### 6.2 The commit and the lines
+
+A line number is a line of one file at one commit. The report's head, on a `pull_request` run, is
+the merge commit the checkout holds (§2.1), and GitHub shows annotations and review comments on the
+pull request's own head, `pull_request.head.sha`: the commit they are posted on, or the report's
+head on an event that names none. In a file the base branch has also changed since, the two hold
+different lines, and an entry placed by the merge's numbers would sit on other code.
+
+So the entries are placed before they are posted, by
+[`scripts/place-annotations.mjs`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/scripts/place-annotations.mjs),
+which compares blobs, not text: a head entry is placed at its lines when the commit it is posted
+on holds the file the report read at its head, byte for byte. A removal is on the base side,
+which a check run has no place for, so it is placed only in a review, whose left side is the
+pull request's merge base with its base branch, and only when that commit holds the file the
+report read at its base. Every other entry is placed nowhere, and stays in the run's summary
+(§6.3) or is counted in the review's body (§6.4), the report listing it either way. The script
+writes what it placed as `github-annotations.json` beside `annotations.json`, the
+`annotations-path` output, and is git alone, so it runs where the commits are: the clone that
+`fetch-depth: 0` (§2.1) already gives the diff. A commit the clone lacks is exit 2, naming it.
+
+The steps run only after a report was written: under `annotations` other than `none`, with an
+`annotations-path` from the diff step and its exit code 0 or 3, as the comment step's guard
+(§4). A placement or a post that fails fails its step and so the job, as a failed comment does,
+and `cli-exit-code` stays the diff's.
+
+### 6.3 A check run
+
+[`scripts/post-annotations.mjs`](https://github.com/aburi-dev/Aburi/blob/main/packages/github-action/scripts/post-annotations.mjs)
+creates one check run per run on that commit, named `Aburi annotations`, or
+`Aburi annotations (<working-directory>)` when the action runs elsewhere than `.`, so two
+directories' runs are told apart. A push gets a run on its own commit, and a re-run of the same
+commit another under the same name. `neutral` is the conclusion whatever the entries say, because
+the gate is `fail-on`'s (§1): a red annotation run would be a second gate nobody set. Branch
+protection counts `neutral` as passing, so the name must not be one a rule requires, nor the name
+of the job that runs the action, whose check it could stand in for.
+
+Each placed entry is an annotation at the Symbol's first line, its declaration, titled
+`<heading>: <name> (<kind>)` and holding the summary, the callers and entry points, and the diff
+lines. The API takes 50 annotations a request, so a run with more is created with the first 50,
+`in_progress`, and the rest are added 50 at a time, the last request completing it. A request
+that fails on the way completes the run with what it holds, its summary saying how many of the
+annotations it has and why the rest are missing, so the pull request is not left with a check
+that never finishes; the step fails, naming the run, and `annotations-id` is its id. A title over
+255 characters and a message over 64 KiB are cut with `…`. The summary says how many entries were
+annotated and lists the ones placed nowhere, as many as its 65535 characters hold, and how many
+more the report has.
+
+Writing a check run takes `checks: write` and an installation token — `github.token` or a GitHub
+App's. GitHub refuses one to a personal access token, and the error says so.
+
+### 6.4 A review
+
+A review needs a pull request, which the event or `pr-number` names as for the comment (§5); a run
+with neither posts nothing and says so in a `::notice::`. Runs end in any order, and one placed at a
+head the pull request has been pushed past would comment that head's lines on the newer diff and
+take the newer run's comments down, so the script reads the pull request first and, when its head is
+not the commit the entries were placed at, posts and removes nothing, with a `::notice::`. Its
+comments can sit only on lines the pull request's diff shows, so the script reads each file's patch
+from the pull request's file list and comments on the first line inside the Symbol's lines that the
+diff shows on its side: an added or unchanged line on the right for a head entry, a deleted one on
+the left for a removal. A renamed file is found by the name its base had. An entry with no such line
+— the Symbol changed through something outside its own lines, or a file past the 3000 the list
+returns or with no patch — is counted in the review's body and not commented, apart from the entries
+placed nowhere (§6.2), which the body counts on their own. A comment is held to GitHub's 65536
+bytes, as the comment of §5.2 is: the diff lines that do not fit are counted in their place.
+
+Each comment opens with a marker, `<!-- aburi:annotation <directory> <side>:<Symbol id> -->` (the
+`working-directory` and the key, each URI-encoded), and the next run matches its own comments by
+directory, key, file, side and line, own by the author rule of §5. The directory keeps two
+`working-directory` runs on one pull request apart: under an installation token every bot comment
+passes that rule, and each would otherwise take the other's comments for its own stale ones. A
+comment still standing where it was is kept, and rewritten in place when its text changed; a new
+entry, or one now on another line, is a new comment; and a comment no entry matches any longer — a
+change undone, a Symbol whose lines moved, or a comment GitHub marked outdated — is deleted after
+the new review, if there is one, is posted, unless someone replied to it, since that conversation is
+the reviewer's. A comment someone deleted meanwhile is no failure: a rewrite of it is posted as a
+new comment, and its deletion is done already. A failure after the review is posted names the
+review, and `annotations-id` is its id. The new comments go in one review, `COMMENT`, never an
+approval or a request for changes, its body opening with `<!-- aburi:annotations -->`; a run with
+nothing new posts no review, so an unchanged push notifies nobody. Writing a review takes
+`pull-requests: write`.
+
+Every request, `GET /user` included, waits out a rate limit that lifts within a minute, as a
+burst of rewrites can draw: the seconds `retry-after` gives, the primary limit's reset when
+`x-ratelimit-remaining` is `0`, or a minute for a 403 that says it is a secondary limit and names
+no wait, as GitHub asks; up to three times. A limit that lifts later fails the step rather than
+hold the job, a primary one being up to an hour from its reset.
+
+### 6.5 A pull request that cannot post for itself
+
+A fork's pull request has the read-only token of §5.1, and neither a check run nor a review can be
+written with it. `post-annotations: false` keeps the placing and leaves the posting:
+`github-annotations.json` is in the output directory the analysis run uploads, and the
+`workflow_run` companion runs `scripts/post-annotations.mjs` on it with its writable token, the
+pull request resolved from the event as for the comment. Placing has to happen in the analysis
+run, which has the commits; the companion has none of the pull request's.
+
+The file is the contributor's to write, as the report is (§5.1), and two things in it would reach
+beyond their pull request if the companion took them from it: the commit the run is created on,
+and the run's name. So the name is the companion's, derived from `WORKING_DIRECTORY` in the
+environment and never read from the file, and `HEAD_SHA` is required: the companion passes the
+pull request's head, `workflow_run.head_sha`, and a file placed at any other commit is refused,
+exit 2, and nothing is posted. The action's own post step passes the commit its place step placed
+at, so no caller can leave the check out. Every entry is checked before anything is posted — its
+fields' types, and lines that start at 1 and do not run backwards — and one that fails is refused,
+exit 2, naming its index; nothing in the file decides how long the script runs. The rest of the
+file is text on the contributor's own pull request.
+
+## 7. The extraction cache across runs
 
 `aburi diff` keeps the extraction cache under its output directory
 ([`cli-spec.md`](./cli-spec.md) §14.3), which a fresh runner starts without. The action does not

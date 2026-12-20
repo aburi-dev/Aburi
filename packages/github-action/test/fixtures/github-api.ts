@@ -19,6 +19,7 @@ export interface Reply {
   readonly status?: number
   readonly json?: unknown
   readonly text?: string
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 /** What `GET /user` answers an installation token, such as the default `github.token`. */
@@ -30,8 +31,8 @@ const INSTALLATION_TOKEN_REFUSAL: Reply = {
 export interface FakeApi {
   /** Every request but `GET /user`. */
   readonly replies: (request: RecordedRequest) => Reply
-  /** `GET /user`: who the token says it is. */
-  readonly user?: Reply
+  /** `GET /user`: who the token says it is, or a reply for each time it is asked. */
+  readonly user?: Reply | (() => Reply)
 }
 
 /** Serve `api` on a local port for the length of `run`, recording every request it gets. */
@@ -51,9 +52,11 @@ export async function withApi(
     }
     requests.push(request)
     const reply = request.path.endsWith("/user")
-      ? (api.user ?? INSTALLATION_TOKEN_REFUSAL)
+      ? typeof api.user === "function"
+        ? api.user()
+        : (api.user ?? INSTALLATION_TOKEN_REFUSAL)
       : api.replies(request)
-    res.writeHead(reply.status ?? 200, { "content-type": "application/json" })
+    res.writeHead(reply.status ?? 200, { "content-type": "application/json", ...reply.headers })
     res.end(reply.text ?? JSON.stringify(reply.json ?? {}))
   })
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening))
@@ -74,13 +77,14 @@ export async function refusingBase(): Promise<string> {
   return `http://127.0.0.1:${port}`
 }
 
+/** Decoded once whole: a chunk can end inside a multi-byte character. */
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((done) => {
-    let raw = ""
-    req.on("data", (chunk) => {
-      raw += String(chunk)
+    const chunks: Buffer[] = []
+    req.on("data", (chunk: Buffer) => {
+      chunks.push(chunk)
     })
-    req.on("end", () => done(raw))
+    req.on("end", () => done(Buffer.concat(chunks).toString("utf8")))
   })
 }
 
@@ -128,6 +132,12 @@ export function created(id: number): Reply {
 /** A write's reply: comment `id`, updated. */
 export function updated(id: number): Reply {
   return { json: comment(id, "patched") }
+}
+
+/** Answers with each of `replies` in turn, and with the last from then on. */
+export function inTurn(...replies: readonly Reply[]): () => Reply {
+  let next = 0
+  return () => replies[Math.min(next++, replies.length - 1)] ?? {}
 }
 
 export function writesOf(requests: readonly RecordedRequest[]): string[] {

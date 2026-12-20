@@ -95,8 +95,8 @@ you:
 
 Behaviour is specified before it is implemented. Every package's contract
 lives under [`docs/design/`](docs/design/), and the JSON Schemas under
-[`schema/`](schema/) are the source of truth for the IR, diff, config, and
-plugin manifest shapes. If your change alters a contract, update the design
+[`schema/`](schema/) are the source of truth for the IR, diff, diff annotations,
+config, and plugin manifest shapes. If your change alters a contract, update the design
 doc and schema in the same PR.
 
 The `v1` schemas are frozen: additive changes only. Anything that would break

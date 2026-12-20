@@ -1575,6 +1575,51 @@ went. A report `sourceUrl` gave no URL for, which reads the same without links, 
 left out. The links go all at once rather than from the bottom up: a report whose links stop
 halfway down reads as one whose lower half has nowhere to go. The full report is the linked one.
 
+### 6.7 Annotations (`projectDiffAnnotations`)
+
+`projectDiffAnnotations(diff, { head, emoji, commits })` writes the report's entries as a list a
+code host can show beside the code they are about, one per Symbol, at the lines of its source. It
+is the document `aburi diff --annotations` writes as `annotations.json`
+([`cli-spec.md`](./cli-spec.md) §6.10), validated by
+[`aburi.annotations.v1.json`](https://github.com/aburi-dev/Aburi/blob/main/schema/aburi.annotations.v1.json), and what the GitHub Action
+posts as a check run's annotations or a review's comments
+([`github-action.md`](./github-action.md) §6). It writes the report's own words: the host gets no
+diff to interpret.
+
+An entry is one a reviewer is best told at the line, in the report's order:
+
+| Section | Entries |
+|---|---|
+| `api` | Every entry of ⚠ API changes, at the head's lines |
+| `logic` | Every entry of 🔧 Logic changes, at the head's lines |
+| `types` | Every entry of 🧬 Type changes, at the head's lines |
+| `added` | An added Symbol a framework calls (the handlers §6.2.2 walks up to) or that has effects, at its lines |
+| `removed` | A removed Symbol that duplicates nothing, at the base's lines |
+
+The other sections stay in the report alone. An added Symbol's code is all on the lines the pull
+request adds, so what is worth a note beside it is that it is an entry point or has an effect;
+a removal that duplicates a head Symbol (§6.2) moved rather than went. A move, a rename, a syntax
+or confidence change, an unknown Symbol and a dropped one say nothing at a line the reviewer would
+not see there already. Test code and generated files are left out, as the report folds them away
+(§6.1). `statuses` and `maxBytes` do not apply: like `diff.json`, the list holds every entry, and a
+host that shows a few at a time decides which.
+
+Each entry carries:
+
+| Field | Holds |
+|---|---|
+| `section`, `heading` | The section, and its heading as the report writes it, emoji included unless `emoji: false` |
+| `side`, `symbol` | `base` for a removal and `head` otherwise, and the Symbol's id on that side: a moved pair's head id |
+| `title` | `<name> (<kind>)` |
+| `summary` | What changed, in the words a diff block notes a changed callee with (`API and logic changed`, `new function with db.write`): the report writes no such line for the entry itself |
+| `lines` | The entry's diff block's lines (§6.2.1), as the report writes them |
+| `details` | The callers and entry points of §6.2.2, or what names a type, each a `label` and its `text` in plain text; none without `head` |
+| `file`, `startLine`, `endLine` | The Symbol's source on its side |
+
+`base.commit` and `head.commit` name the commit each side was read from when `commits` gives them,
+which a ref diff does, so a host can tell whether the file it shows is the one these lines are in.
+Two IR files name none.
+
 ## 7. `aburi explain <id>` — single Symbol
 
 Renders L2 standalone. Printed to `stdout`, or written to the path `--output` names.
@@ -1759,6 +1804,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP34e | a pair whose base records no members and whose head records one, and the reverse | the member's `+` line followed by `the base records no members, so each shows as added`; its `-` line followed by `the head records no members, so each shows as removed` |
 | MP34f | a kept namespace whose merged interface's member was edited, with `delta.syntaxChanged` and `delta.shapeChanged` true | a Type changes entry holding the two `member` lines and no note: they explain both flags |
 | MP38 | diff whose `base.config` is `main:aburi.json` and `head.config` `aburi.json`; one with `base.config` alone; one with neither; the first projected with `statuses` that leave a change out | ``> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. …`` directly under the Summary; the same naming the head as having no config file; no note; the configs' note, then the filter's |
+| MP39 | diff with an API change, a logic change and a Type change; an added handler, an added Symbol with an effect and one with neither; a removal duplicating nothing and one duplicating a head Symbol; a syntax-only change, a move alone, a test file's change and a generated file's added Symbol; a moved+changed pair whose logic changed; projected for annotations with the head IR and both commits, and again without the head IR, without emoji and without commits | One annotation each for the changes, the handler, the Symbol with an effect, the first removal and the pair, in the report's order: the removal on the base side at its base lines, the pair at its head id and lines, the rest at the head's; none for the others. Each `summary` and `lines` equal the report entry's, `details` read `Callers: 1 in 1 file`, `Entry points: <name>` or `Named by: …` without Markdown; without the head IR no `details`; without emoji `heading` is the words alone; without commits neither side names one. The document validates against `aburi.annotations.v1.json` |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
