@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { readdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { makeLanguageId } from "@aburi/core"
-import { git, makeSymbol, useScratchWorkspace } from "@aburi/test-support"
+import { linkedWorktrees, makeSymbol, shortCommit, useScratchWorkspace } from "@aburi/test-support"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   CliError,
@@ -288,12 +288,11 @@ describe("aburi diff — its two scans at once", () => {
         "--parallel-scans",
       ])
 
-      const commit = (await git(["rev-parse", "--short", "main"], repository)).trim()
+      const commit = await shortCommit(repository, "main")
       expect(code).toBe(EXIT.RUNTIME)
       expect(stderr).toContain(`base ref "main" (${commit}): ${says}`)
       expect(stderr).toContain("Run with --no-parallel-scans (parallelScans: false)")
-      const worktrees = await git(["worktree", "list", "--porcelain"], repository)
-      expect(worktrees.split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(1)
+      expect(await linkedWorktrees(repository)).toEqual([])
       expect(await readdir(tmp)).toEqual([".keep"])
     },
   )

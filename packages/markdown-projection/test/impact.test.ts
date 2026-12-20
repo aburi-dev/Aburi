@@ -266,6 +266,11 @@ describe("the walk up to the entry points", () => {
     ["a Next.js route handler", at("POST", { extKind: "framework:next:route" }), true],
     ["a Next.js page", at("Page", { extKind: "framework:next:page" }), true],
     ["a Next.js server action", at("save", { extKind: "framework:next:server-action" }), true],
+    ["a Next.js API route", at("handler", { extKind: "framework:next:api-route" }), true],
+    ["a Next.js data function", at("getServerSideProps", { extKind: "framework:next:data" }), true],
+    ["a Next.js custom App", at("App", { extKind: "framework:next:app" }), true],
+    ["a Next.js custom Document", at("Doc", { extKind: "framework:next:document" }), true],
+    ["a Next.js config", at("config", { kind: "const", extKind: "framework:next:config" }), false],
     [
       "an Express route",
       at("router__get__$users__d0", { kind: "call", extKind: "framework:express:route" }),

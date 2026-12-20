@@ -1,11 +1,12 @@
 import { access, readFile } from "node:fs/promises"
 import { join } from "node:path"
+import { linkedWorktrees } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { call, useServer } from "./server"
 import { hangingPlugin, installWorkspaceCli, writeRepository } from "./workspace"
 
 const server = useServer()
-const { workspace, connected, leftInServer, worktrees, pidOnceLoaded } = server
+const { workspace, connected, leftInServer, pidOnceLoaded } = server
 
 describe("the aburi MCP server", () => {
   it("runs the calls it is sent at once one after the other", async () => {
@@ -55,12 +56,12 @@ process.exitCode = 1
       { signal: cancel.signal },
     )
     await pidOnceLoaded()
-    await expect.poll(worktrees, { timeout: 20_000 }).toHaveLength(2)
+    await expect.poll(() => linkedWorktrees(workspace.root), { timeout: 20_000 }).toHaveLength(1)
     cancel.abort()
     await expect(diffing).rejects.toThrow()
     await call(client, "workspace", { scan: "scan-1" })
 
-    expect(await worktrees()).toHaveLength(1)
+    expect(await linkedWorktrees(workspace.root)).toEqual([])
     expect(await leftInServer()).toEqual([])
     expect(server.open?.warned).toEqual([])
   })

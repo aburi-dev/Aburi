@@ -55,7 +55,8 @@ run, as `aburi --config` takes it.
 
 - `workspace`, `component` and `explain` scan the working tree first unless `scan` names an
   earlier scan, since the agent is the one editing the tree between calls.
-- `refspec` is `<base>..<head>`. A head that names the commit checked out is read from the
+- `refspec` is `<base>..<head>`, or `<base>...<head>` to compare the head with the merge base of
+  the two, as a GitHub compare URL does. A head that names the commit checked out is read from the
   working tree, so `HEAD..HEAD` is what the uncommitted edits did; any other head is read as
   committed.
 - `base` and `head` each take a scan's id or the path of an `aburi.ir.json`, so

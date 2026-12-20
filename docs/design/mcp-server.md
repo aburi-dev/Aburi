@@ -126,8 +126,9 @@ during a long session among them. The cache goes with the server's directory.
   scan first and answer from that scan, whose id their answer carries for the next call. A scan is
   never reused unasked: an agent edits the tree between calls, and a stale answer would read as a
   fresh one.
-- `refspec` is `<base>..<head>` as `aburi diff` takes it. The head is scanned from the working
-  tree, so `HEAD..HEAD` is what the uncommitted edits did.
+- `refspec` is `<base>..<head>` as `aburi diff` takes it, or `<base>...<head>` to compare the
+  head with the merge base of the two ([`cli-spec.md`](./cli-spec.md) §6.3). The head is scanned
+  from the working tree, so `HEAD..HEAD` is what the uncommitted edits did.
 - `base` and `head` are each a scan's id or the path of an IR file, so `diff` with `base: "scan-1"`
   and `head: "scan-2"` is what changed between two scans of the tree, committed or not. A scan's
   files are kept in a directory named after its id, so the report's title, which names the two IR

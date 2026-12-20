@@ -1,10 +1,15 @@
 import { readdir, rm } from "node:fs/promises"
-import { commitAll, gitTestEnv, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import {
+  commitAll,
+  gitTestEnv,
+  initRepository,
+  linkedWorktrees,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { EXIT, type ExitCode } from "../../src"
 import { defaultOutput } from "../workspace"
 import {
-  linkedWorktrees,
   type OutputStream,
   removeWorktreeTempDirs,
   runBin,
@@ -65,7 +70,7 @@ describe("aburi, when the reader of stdout or stderr has gone", () => {
       expect(unreadRun.code, unreadRun[other]).toBe(code)
       expect(unreadRun[other]).toBe(read[other])
       expect(unreadRun.written).toEqual(read.written)
-      expect(linkedWorktrees(workspace.root)).toEqual([])
+      expect(await linkedWorktrees(workspace.root)).toEqual([])
       expect(await worktreeTempDirs(workspace.root)).toEqual([])
     },
   )
@@ -98,7 +103,7 @@ describe("aburi, when stdout or stderr refuses a write", () => {
         `${read[other]}aburi: could not write to ${refused}: ${REFUSED}\n`,
       )
       expect(refusedRun.written).toEqual(read.written)
-      expect(linkedWorktrees(workspace.root)).toEqual([])
+      expect(await linkedWorktrees(workspace.root)).toEqual([])
       expect(await worktreeTempDirs(workspace.root)).toEqual([])
     },
   )
@@ -115,7 +120,7 @@ describe("aburi, when stdout or stderr refuses a write", () => {
     const faulted = await runFromScratch(argv, faults)
     expect(faulted.code).toBe(EXIT.RUNTIME)
     expect(faulted.written).toEqual(read.written)
-    expect(linkedWorktrees(workspace.root)).toEqual([])
+    expect(await linkedWorktrees(workspace.root)).toEqual([])
     expect(await worktreeTempDirs(workspace.root)).toEqual([])
   })
 })

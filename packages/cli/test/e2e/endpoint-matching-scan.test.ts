@@ -147,6 +147,27 @@ describe("e2e — requests matched to the routes that serve them", () => {
     ])
   })
 
+  it("joins a request of any method to the Pages Router API route serving its path", async () => {
+    await workspace.writeSource(
+      "pages/api/orders/[id].ts",
+      [
+        `import type { NextApiRequest, NextApiResponse } from "next"`,
+        `export default function handler(req: NextApiRequest, res: NextApiResponse) { res.end() }`,
+        ``,
+      ].join("\n"),
+    )
+    await workspace.writeSource(
+      "src/orders.ts",
+      `export async function cancelOrder(id: string) { return fetch(\`/api/orders/\${id}\`, { method: "DELETE" }) }\n`,
+    )
+
+    const result = await scanWorkspace()
+
+    expect(
+      symbolById(result, "ts:src/orders.ts#cancelOrder").effects[0]?.request?.servedBy,
+    ).toEqual(["ts:pages/api/orders/[id].ts#handler"])
+  })
+
   it("draws a request and the handler serving it as one Slice when both change", async () => {
     const base = await scanWorkspace()
     await writeFile(
