@@ -1,23 +1,7 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
-import type { Rule } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { canonicalText } from "./canonical-text"
-
-export function makeRule(
-  type: Rule["type"],
-  node: Node,
-  overrides: Partial<Pick<Rule, "condition" | "what" | "expr" | "loopKind">> = {},
-): Rule {
-  return {
-    type,
-    line: node.startPosition.row + 1,
-    condition: overrides.condition ?? null,
-    what: overrides.what ?? null,
-    expr: overrides.expr ?? null,
-    loopKind: overrides.loopKind ?? null,
-  }
-}
 
 /** `iota`, where given, is the index of the constant the text is the value of. */
 export function ruleText(

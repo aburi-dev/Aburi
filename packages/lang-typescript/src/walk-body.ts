@@ -1,3 +1,4 @@
+import { makeRule } from "@aburi/core"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -22,7 +23,7 @@ import {
 } from "./class-members"
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
-import { conditionText, isTrivialExpr, LOOP_KINDS, makeRule, ruleText } from "./rules"
+import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
 import { arrowReadingOf, callOf, isAwaitedTypedTagChain } from "./typed-tag"
 import { declaredValueRules, objectEntryValueRule } from "./value-rules"
 
@@ -235,7 +236,7 @@ function visitNode(node: Node, walk: Walk): void {
     case "throw_statement": {
       const thrown = thrownValue(node)
       walk.rules.push(
-        makeRule("throw", node, { what: thrown === null ? null : ruleText(thrown.node) }),
+        makeRule("throw", node, { what: thrown === null ? "" : ruleText(thrown.node) }),
       )
       visitCallsInside(node, walk.calls)
       return
@@ -252,12 +253,10 @@ function visitNode(node: Node, walk: Walk): void {
       visitChildren(node, walk)
       return
     case "switch_case":
-    case "switch_default": {
-      const label = caseLabel(node)
-      if (label !== null) walk.rules.push(makeRule("case", node, { condition: label }))
+    case "switch_default":
+      walk.rules.push(makeRule("case", node, { condition: caseLabel(node) }))
       visitChildren(node, walk)
       return
-    }
     default:
       if (isCallSite(node)) recordCall(node, walk.calls)
       visitChildren(node, walk)
@@ -370,13 +369,13 @@ function loopHeader(node: Node): string | null {
   return awaited ? `await ${header}` : header
 }
 
-function caseLabel(clause: Node): string | null {
+function caseLabel(clause: Node): string {
   if (clause.type === "switch_default") return "default"
   const value = clause.childForFieldName("value")
-  return value === null ? null : ruleText(value)
+  return value === null ? "" : ruleText(value)
 }
 
-function switchCondition(node: Node): string | null {
+function switchCondition(node: Node): string {
   const cond = node.childForFieldName("value") ?? node.childForFieldName("condition")
-  return cond !== null ? conditionText(cond) : null
+  return cond !== null ? conditionText(cond) : ""
 }

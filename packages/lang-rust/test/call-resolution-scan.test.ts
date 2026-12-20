@@ -42,6 +42,12 @@ describe("a call within a file", () => {
       "Repo::open();",
       "rs:src/lib.rs#Repo.open",
     ],
+    [
+      "an associated function a raw identifier names",
+      "struct Reader; impl Reader { fn r#async() -> Self { make() } }",
+      "Reader::r#async();",
+      "rs:src/lib.rs#Reader.async",
+    ],
   ])("resolves %s", async (_label, declaration, call, target) => {
     const edges = await edgesFrom({
       "Cargo.toml": CARGO,
@@ -112,6 +118,16 @@ describe("a call into another module of the crate", () => {
     })
 
     expect(edges).toContain(`rs:src/lib.rs#run -> rs:src/models.rs#${target}`)
+  })
+
+  it("resolves into a module a raw identifier names, held by the file of its name", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/impl.rs": MODELS,
+      "src/lib.rs": rust("mod r#impl;", "use crate::r#impl::count;", "pub fn run() { count(); }"),
+    })
+
+    expect(edges).toContain("rs:src/lib.rs#run -> rs:src/impl.rs#count")
   })
 
   it("resolves a module of a directory, through super from a nested file", async () => {
@@ -255,6 +271,73 @@ describe("a call through a value's type", () => {
       "rs:src/lib.rs#direct -> rs:src/lib.rs#Shape.area",
       "rs:src/lib.rs#dynamic -> rs:src/lib.rs#Shape.area",
     ])
+  })
+})
+
+describe("a call through a raw identifier", () => {
+  it.each<[string, string[], string]>([
+    [
+      "a method it names",
+      [
+        "pub struct Reader;",
+        "impl Reader { pub fn r#async(&self) -> u32 { make() } }",
+        "pub fn run(r: &Reader) { r.r#async(); }",
+      ],
+      "rs:src/lib.rs#run -> rs:src/lib.rs#Reader.async",
+    ],
+    [
+      "a local it names",
+      ["pub fn run() { let r#ref = User::new(1); r#ref.save(); }"],
+      "rs:src/lib.rs#run -> rs:src/models.rs#User.save",
+    ],
+    [
+      "a parameter it names",
+      ["pub fn run(r#ref: &User) { r#ref.save(); }"],
+      "rs:src/lib.rs#run -> rs:src/models.rs#User.save",
+    ],
+    [
+      "a field it names",
+      [
+        "pub struct Service { r#type: User }",
+        "impl Service { pub fn run(&self) { self.r#type.save(); } }",
+      ],
+      "rs:src/lib.rs#Service.run -> rs:src/models.rs#User.save",
+    ],
+    [
+      "an alias it names",
+      ["use crate::models::count as r#try;", "pub fn run() { r#try(); }"],
+      "rs:src/lib.rs#run -> rs:src/models.rs#count",
+    ],
+    [
+      "a module alias it names",
+      ["use crate::models as r#mod;", "pub fn run() { r#mod::count(); }"],
+      "rs:src/lib.rs#run -> rs:src/models.rs#count",
+    ],
+  ])("resolves through %s", async (_label, lines, edge) => {
+    const edges = await edgesFrom({
+      "Cargo.toml": CARGO,
+      "src/models.rs": MODELS,
+      "src/lib.rs": rust("mod models;", "use crate::models::User;", ...lines),
+    })
+
+    expect(edges).toContain(edge)
+  })
+
+  it("resolves into another member's library through an extern crate alias it names", async () => {
+    const edges = await edgesFrom({
+      "Cargo.toml": '[workspace]\nmembers = ["app", "core-lib"]\n',
+      "core-lib/Cargo.toml": '[package]\nname = "core-lib"\n',
+      "core-lib/src/lib.rs": rust("pub mod models;"),
+      "core-lib/src/models.rs": MODELS,
+      "app/Cargo.toml":
+        '[package]\nname = "app"\n[dependencies]\ncore-lib = { path = "../core-lib" }\n',
+      "app/src/main.rs": rust(
+        "extern crate core_lib as r#box;",
+        "fn main() { r#box::models::count(); }",
+      ),
+    })
+
+    expect(edges).toEqual(["rs:app/src/main.rs#main -> rs:core-lib/src/models.rs#count"])
   })
 })
 

@@ -1,4 +1,4 @@
-import { MODULE_SCOPE_QNAME } from "@aburi/core"
+import { MODULE_SCOPE_QNAME, makeRule } from "@aburi/core"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
@@ -11,7 +11,7 @@ import type {
 import type { Node } from "web-tree-sitter"
 import { callsExit, isRecordedCall, readCall } from "./calls"
 import { holdsValue, isMemberDeclaration, isModuleDeclaration } from "./declarations"
-import { conditionText, isTrivialExpr, makeRule, ruleText } from "./rules"
+import { conditionText, isTrivialExpr, ruleText } from "./rules"
 import { assignedValue } from "./scopes"
 
 /** What says whether a module's export never returns to its caller. */
@@ -71,7 +71,7 @@ function visitNode(node: Node, walk: Walk): void {
       return
     case "raise_statement": {
       const raised = raisedValue(node)
-      walk.rules.push(makeRule("throw", node, { what: raised === null ? null : ruleText(raised) }))
+      walk.rules.push(makeRule("throw", node, { what: raised === null ? "" : ruleText(raised) }))
       visitChildren(node, walk)
       return
     }
@@ -189,7 +189,7 @@ function visitTry(node: Node, walk: Walk): void {
 function visitMatch(node: Node, walk: Walk): void {
   const subject = node.childForFieldName("subject")
   walk.rules.push(
-    makeRule("match", node, { condition: subject === null ? null : conditionText(subject) }),
+    makeRule("match", node, { condition: subject === null ? "" : conditionText(subject) }),
   )
   for (const child of writtenChildren(node)) {
     if (child.type !== "block") {
@@ -209,11 +209,11 @@ function visitMatch(node: Node, walk: Walk): void {
   }
 }
 
-function caseLabel(clause: Node): string | null {
+function caseLabel(clause: Node): string {
   const patterns = writtenChildren(clause).filter((child) => child.type === "case_pattern")
   const first = patterns[0]
   const last = patterns.at(-1)
-  if (first === undefined || last === undefined) return null
+  if (first === undefined || last === undefined) return ""
   const pattern = ruleText(clause, first.startIndex, last.endIndex)
   const guard = clause.childForFieldName("guard")
   const test = guard === null ? undefined : writtenChildren(guard)[0]

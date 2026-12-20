@@ -1,3 +1,4 @@
+import { makeRule } from "@aburi/core"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
@@ -11,7 +12,7 @@ import type { Node } from "web-tree-sitter"
 import { tailOf, WILDCARD } from "./ast"
 import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
-import { conditionText, isTrivialExpr, makeRule, ruleText } from "./rules"
+import { conditionText, isTrivialExpr, ruleText } from "./rules"
 import { pathSegments } from "./types"
 
 /** What says whether a crate's function never returns to its caller. */
@@ -173,17 +174,16 @@ const ASSERTING_MACROS: ReadonlyMap<string, number> = new Map([
   ["debug_assert_ne", 2],
 ])
 
-// The first `count` arguments a macro is given, its brackets aside; null for none.
-function macroInput(call: Node, count: number): string | null {
+// The first `count` arguments a macro is given, its brackets aside; empty for none.
+function macroInput(call: Node, count: number): string {
   const tree = writtenChildren(call).find((child) => child.type === "token_tree")
-  if (tree === undefined) return null
+  if (tree === undefined) throw new Error("a macro invocation without its token tree")
   const inner = tree.children.slice(1, -1).filter((child): child is Node => child !== null)
   const commas = inner.filter((child) => child.type === ",")
   const last = commas.length >= count ? commas[count - 1]?.previousSibling : inner.at(-1)
   const first = inner[0]
-  if (first === undefined || last === undefined || last === null || first.type === ",") return null
-  const text = ruleText(tree, first.startIndex, last.endIndex)
-  return text.length === 0 ? null : text
+  if (first === undefined || last === undefined || last === null || first.type === ",") return ""
+  return ruleText(tree, first.startIndex, last.endIndex)
 }
 
 function visitIf(node: Node, walk: Walk): void {
@@ -221,7 +221,7 @@ function visitMatch(node: Node, walk: Walk): void {
   const value = node.childForFieldName("value")
   const from = walk.rules.length
   walk.rules.push(
-    makeRule("match", node, { condition: value === null ? null : conditionText(value) }),
+    makeRule("match", node, { condition: value === null ? "" : conditionText(value) }),
   )
   if (value !== null) visitNode(value, walk)
   const arms = armsOf(node)
