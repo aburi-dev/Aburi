@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-winston",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi winston plugin: drops the calls into winston, logform, its transports and nest-winston, and every call on a logger, format or transport they make, from effects and calls, wherever the file got them from",
   "license": "Apache-2.0",
   "author": "kage1020",

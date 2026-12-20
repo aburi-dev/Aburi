@@ -1,6 +1,6 @@
 {
   "name": "@aburi/effects-bullmq",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Aburi BullMQ effects plugin: classifies a Queue's and a FlowProducer's add calls into the core queue.publish effect, and a Worker built with a processor into queue.consume",
   "license": "Apache-2.0",
   "author": "kage1020",

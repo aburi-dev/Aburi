@@ -1,5 +1,36 @@
 # @aburi/mcp
 
+## 0.2.0
+
+### Minor Changes
+
+- 2e1943a: Add `aburi diff <base>..<head> --base-config <path>`, which scans the base with a config of its own: a file, or `base` for the base revision's own copy of the config the head reads. A branch's `aburi.json` edits then show in the diff. When the two configs differ, `diff.json` records each side's under `base.config` and `head.config`, `diff.md` notes it under the Summary, each scan's `pluginOptions` warning is labelled by side, and a warning names each plugin only one config lists. A base copy that is missing, is not a file, or does not load is refused before anything is checked out.
+  
+  The MCP server's `diff` tool takes `baseConfig`, and the GitHub Action takes `base-config`, both forwarded to `--base-config`.
+- b80fb7a: `aburi diff <base>...<head>` compares the head with the merge base of the two refs, the last commit both descend from, as a GitHub compare URL and `git diff main...HEAD` do, so a branch is no longer charged with undoing what `main` gained after that commit. The head is read as with two dots, the working tree when it names the commit checked out. `diff.json` names the merge base by its full commit id, and the base's warnings and failures are labelled `merge base <abbreviated id> of "<base>" and "<head>"`, with its paths written `<abbreviated id>:<path>`. Refs with no common history, or with more than one merge base, are refused at exit 2 before any worktree is made, the second naming each merge base. The three-dot form was a syntax error before.
+  
+  The MCP server's `diff` tool takes the same form in `refspec`.
+- aed9a58: `aburi explain` takes a glob: an argument holding `*` or `?` that is not a Symbol id or a file path answers with every Symbol whose whole qualified name it spells, `*` standing for any run of characters and `?` for one, case-sensitively. `aburi explain '*Service.create*'` prints `InvoiceService.createInvoice` and `OrderService.create` one after another, separated by `---`, and exits 0, where a substring that several Symbols hold still lists them and exits 2. A glob nothing matches is `No matches`, exit 1, as a substring is.
+  
+  `aburi explain --max-bytes <n>` caps a file's or a glob's answer at n UTF-8 bytes, keeping whole Symbol pages in order under a first line saying how many are shown (`> ⚠ **The first 2 of 40 Symbols that match "*Service*" are shown**, …`); a single Symbol is never cut. `explain --help` now names the glob form.
+  
+  Library surface: `ExplainOutcome` gains `kind: "glob"`, shaped like `kind: "file"`, and both carry `leftOut`, the number of Symbols `maxBytes` left out after the ones in `symbols`.
+  
+  The MCP server's `explain` tool takes a glob too, and caps a file's or a glob's answer at `maxBytes`, 65536 unless given, so `*` cannot bring back the page of every Symbol in the workspace. A workspace CLI that does not know `explain --max-bytes` answers uncapped.
+- 4945fc2: `aburi diff --fail-on-scope exported` makes every `--fail-on` clause count only the changes to what another module can reach by name: a Symbol whose `visibility` is `public` and whose every enclosing class or object is too. Deleting an unexported helper, a `private` or `protected` method, or a method of a class its module keeps to itself no longer trips `--fail-on removed`. A pair counts when either revision exports the Symbol, so un-exporting a function still counts as a change. The value may now be a comma-separated list, and `non-test,exported` narrows both ways; the tripped line says `among exported Symbols` and `outside test files` for what it left out. `all` beside another name, an empty name and any other name exit 2. The action's `fail-on-scope` input and the MCP server's `failOnScope` take the new values, and `FailOnScope` in `@aburi/cli`'s API is now `{ nonTest, exported }` rather than a string, with `changeScope` building the `ChangeScope` that `evaluateFailOn` takes.
+
+### Patch Changes
+
+- cafed1a: The MCP server looks up the workspace's `@aburi/cli` again for every run, so one updated while the server runs is the one run, where the server kept running the copy it first found (and, once that copy was pruned, failed every call with `ENOENT`). Under Yarn PnP it asks PnP's runtime for every run. A workspace `@aburi/cli` that is there but cannot be run now fails the call, naming its path and what is wrong with it: a directory with no `package.json`, a file, or a link to a directory since removed, each of which fell back to the server's own CLI without a word. A CLI reachable only through `NODE_PATH` or the global folders is no longer run.
+- 21566fe: `aburi-mcp --cwd` checks its directory as `aburi --cwd` does. A directory it may not list or enter is refused as `cannot be read (EACCES)` rather than with the filesystem's whole message, one whose listing a Windows ACL denies is refused at startup rather than at the first run, and one the filesystem fails to answer for (`EIO`) exits 1 without the usage, not 2.
+- f93bbb8: The MCP server's runs share one extraction cache in the server's directory, so a `scan`, or a `diff` that scans, takes every file an earlier call extracted and the workspace has not changed since, where each run kept a cache of its own that no later run read. A scan of an unchanged workspace now extracts no file again, and the server's directory no longer holds a copy of the cache for every scan it keeps. A run whose link to the shared cache cannot be made keeps a cache of its own, as before, and the server says so once on its stderr.
+- ca63901: Add `output.format`, `output.compact`, `output.mermaid` and `output.emoji` to `aburi.json`. `format` and `compact` stand in for `--format` and `--compact` when no flag is given, and the new `--no-compact` overrides a `compact: true` for one run. `mermaid: false` lists the Component dependencies of `workspace.md` without a Mermaid graph, and `emoji: false` names every section of `diff.md` in words alone: its heading, the Overview, the size cap's note, the section named beside an entry written elsewhere and a generated file's count of dropped changes. The ⚠ of a badge or warning stays.
+  
+  `aburi diff` now reads the config with IR files and `--output-dir` too, since the config decides what the report holds: a config there that does not parse or is invalid fails the run with exit 2. The scans of a ref diff and of `aburi explain` keep their IR whatever `output.format` says, and `aburi explain --no-rescan` names a config's `"md"` format when it finds no IR. The MCP server asks every scan and diff for both formats, so a config that leaves one out does not leave a tool without its answer.
+  
+  `projectDiff` takes `emoji` and `projectWorkspace` takes `mermaid`, both defaulting to `true`.
+- Updated dependencies: `@aburi/cli@0.11.0`
+
 ## 0.1.1
 
 ### Patch Changes
