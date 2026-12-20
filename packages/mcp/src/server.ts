@@ -337,7 +337,12 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
         description:
           "Runs `aburi diff` and answers with its report: the Symbols added, removed, moved and changed, grouped into Slices along the call graph. Compare two git refs with `refspec` (a head naming the commit checked out is read from the working tree, so HEAD..HEAD is what the uncommitted edits did; any other head is read as committed), or two scans or IR files with `base` and `head`.",
         inputSchema: z.object({
-          refspec: z.string().optional().describe("<base>..<head>, as `aburi diff` takes it"),
+          refspec: z
+            .string()
+            .optional()
+            .describe(
+              "<base>..<head>, as `aburi diff` takes it, or <base>...<head> to compare the head with the merge base of the two, as a GitHub compare URL does",
+            ),
           base: z.string().optional().describe("A scan's id or an IR file, with `head`"),
           head: z.string().optional().describe("A scan's id or an IR file, with `base`"),
           baseConfig: z

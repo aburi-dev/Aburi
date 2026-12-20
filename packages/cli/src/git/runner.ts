@@ -17,11 +17,14 @@ export interface GitRunner {
 /** A git command that ran and failed: its exit code, null for one a signal ended, and its stderr. */
 export class GitCommandError extends Error {
   constructor(
-    message: string,
+    args: readonly string[],
     readonly exitCode: number | null,
     readonly stderr: string,
+    signal: NodeJS.Signals | null = null,
   ) {
-    super(message)
+    const how =
+      exitCode === null ? `was killed by ${signal ?? "a signal"}` : `exited with code ${exitCode}`
+    super(`git ${args.join(" ")} ${how}: ${stderr}`)
     this.name = "GitCommandError"
   }
 }
@@ -56,9 +59,7 @@ export const defaultGitRunner: GitRunner = {
         const stdout = Buffer.concat(stdoutChunks).toString("utf8")
         const stderr = Buffer.concat(stderrChunks).toString("utf8")
         if (code === 0) return resolvePromise({ stdout, stderr })
-        const how =
-          code === null ? `was killed by ${signal ?? "a signal"}` : `exited with code ${code}`
-        rejectPromise(new GitCommandError(`git ${args.join(" ")} ${how}: ${stderr}`, code, stderr))
+        rejectPromise(new GitCommandError(args, code, stderr, signal))
       })
     })
   },

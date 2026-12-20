@@ -62,6 +62,7 @@ import {
   normalizeCandidates,
   normalizeImportEdges,
   normalizeSeparatePackage,
+  writtenRulesFault,
   writtenShape,
 } from "./normalize"
 import { type ClassifyTimeoutEvent, type ParseTimeoutEvent, startParseDeadline } from "./timeout"
@@ -360,6 +361,8 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
 
       const walkCtx: WalkContext<OpaqueAstNode> = { ...extractCtx, symbol: candidate }
       const body: BodyExtraction = language.walkBody(candidate, walkCtx)
+      const ruleFault = writtenRulesFault(body.rules, language.manifest.name, candidate.id)
+      if (ruleFault !== null) return faultedFile(ruleFault)
       let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
       let receiverTypeValues: ReadonlyMap<CallCandidate, ImportedValue> = new Map()
       let classifyImports = importsSeenBy(effectImports ?? imports, candidate.name)

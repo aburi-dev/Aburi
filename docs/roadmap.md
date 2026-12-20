@@ -19,8 +19,8 @@ hatch, and poetry workspaces through the Python plugin, `go.work` and `go.mod`
 modules through the Go plugin, and Cargo workspaces through the Rust plugin.
 The Rust plugin writes the functional vocabulary: enums as algebraic data
 types, `match` arms as rules, exhaustive matches, and `async` and `Future`
-effect wrappers. Aburi recognises NestJS, Next.js App
-Router, Express, Fastify, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
+effect wrappers. Aburi recognises NestJS, Next.js (App
+Router and Pages Router), Express, Fastify, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
 frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
 requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
@@ -43,7 +43,8 @@ not read), a `--fail-on` gate, a `--filter` that narrows the report to chosen
 statuses, a configurable threshold for pairing renamed symbols, and Slice View, which
 clusters changed symbols along the call graph so a feature cutting through
 controller, service, and repository reads as one section, headed by the route,
-page, procedure or handler it holds or is reached from.
+page, procedure or handler it holds or is reached from. `aburi diff main...HEAD`
+compares a branch with its merge base with `main`, as a GitHub compare URL does.
 
 **Output.** The JSON analysis, a workspace overview, per-component detail, the pull request diff, per-symbol explain views, and, with `--graph`, a [graph view](./design/graph-view.md) that opens from disk in a browser to browse the components, the call graph, the path from a route to the effects it reaches, and what a diff changed. `aburi vocab` lists the effect ids and extension kinds the configured plugins declare, and which plugin owns each. `aburi watch` keeps all of it current while you edit, rescanning on each change and, unless the cache is off, taking the files that did not change from the extraction cache.
 
@@ -114,9 +115,6 @@ thread.
 
 Nothing here is committed.
 
-- A merge-base ref form, `aburi diff main...HEAD`, comparing the head against
-  the point it branched from the way a GitHub compare URL reads. Today the
-  three-dot spelling is rejected with a message pointing at `git merge-base`.
 - `aburi review`, feeding the diff to a model for automated review comments.
 
 ---

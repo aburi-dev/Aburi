@@ -6,12 +6,13 @@ import {
   initRepository,
   makeIR,
   makeSymbol,
-  recordingLogger,
+  shortCommit,
   useScratchWorkspace,
 } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { EXIT, runDiff } from "../src"
+import { EXIT } from "../src"
 import { describeLinksReadAsSource, linksReadAsSource, plainFileLinks } from "../src/git/symlinks"
+import { diffIn } from "./run-diff"
 import { writeDiffWorkspace, writeFileAt } from "./workspace"
 
 const workspace = useScratchWorkspace("diff-symlinks")
@@ -69,17 +70,6 @@ async function changeMain(repo: string): Promise<void> {
   await commitAll(repo, "change main")
 }
 
-async function diffIn(cwd: string, refSpec = "HEAD~1..HEAD") {
-  const log = recordingLogger()
-  const report = await runDiff({
-    cwd,
-    refSpec,
-    outputDir: resolve(cwd, "out"),
-    warn: log.warn,
-  })
-  return { exitCode: report.exitCode, warnings: log.warnings }
-}
-
 describe("aburi diff over symbolic links git checked out as plain files", () => {
   it.each([
     ["the repository root", ""],
@@ -89,9 +79,9 @@ describe("aburi diff over symbolic links git checked out as plain files", () => 
     await commitLinks(demo, LINKS)
     await changeMain(demo)
 
-    const { exitCode, warnings } = await diffIn(resolve(demo, below))
+    const { report, warnings } = await diffIn(resolve(demo, below), "HEAD~1..HEAD")
 
-    expect(exitCode).toBe(EXIT.SUCCESS)
+    expect(report.exitCode).toBe(EXIT.SUCCESS)
     expect(warnings).toEqual([baseWarning(READ), headWarning(READ)])
   })
 
@@ -101,12 +91,28 @@ describe("aburi diff over symbolic links git checked out as plain files", () => 
     await changeMain(demo)
     await git(["checkout", "-q", "HEAD~1"], demo)
 
-    const { exitCode, warnings } = await diffIn(demo, "HEAD..main")
+    const { report, warnings } = await diffIn(demo, "HEAD..main")
 
-    expect(exitCode).toBe(EXIT.SUCCESS)
+    expect(report.exitCode).toBe(EXIT.SUCCESS)
     expect(warnings).toEqual([
       baseWarning(READ, 'base ref "HEAD"'),
       baseWarning(READ, 'head ref "main"'),
+    ])
+  })
+
+  it("names a merge base's by its commit and the two refs it is the merge base of", async () => {
+    const demo = await repository("false")
+    await commitLinks(demo, LINKS)
+    const mergeBase = await shortCommit(demo, "HEAD")
+    await git(["checkout", "-q", "-b", "feature"], demo)
+    await changeMain(demo)
+
+    const { report, warnings } = await diffIn(demo, "main...HEAD")
+
+    expect(report.exitCode).toBe(EXIT.SUCCESS)
+    expect(warnings).toEqual([
+      baseWarning(READ, `merge base ${mergeBase} of "main" and "HEAD"`),
+      headWarning(READ),
     ])
   })
 
@@ -117,9 +123,9 @@ describe("aburi diff over symbolic links git checked out as plain files", () => 
       await commitLinks(demo, LINKS)
       await git(["config", "core.symlinks", setting], demo)
 
-      const { exitCode, warnings } = await diffIn(demo)
+      const { report, warnings } = await diffIn(demo, "HEAD~1..HEAD")
 
-      expect(exitCode).toBe(EXIT.SUCCESS)
+      expect(report.exitCode).toBe(EXIT.SUCCESS)
       expect(warnings).toEqual([headWarning(READ)])
     },
   )
@@ -132,9 +138,9 @@ describe("aburi diff over symbolic links git checked out as plain files", () => 
       await commitLinks(demo, LINKS)
       await changeMain(demo)
 
-      const { exitCode, warnings } = await diffIn(demo)
+      const { report, warnings } = await diffIn(demo, "HEAD~1..HEAD")
 
-      expect(exitCode).toBe(EXIT.SUCCESS)
+      expect(report.exitCode).toBe(EXIT.SUCCESS)
       expect(warnings).toEqual([])
     },
   )

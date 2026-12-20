@@ -1,6 +1,20 @@
 import { isComment, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
+const RAW_PREFIX = "r#"
+
+/** What an identifier names: `r#async` names `async`, the prefix only letting a keyword be a name. */
+export function identifierName(node: Node): string {
+  const text = node.text
+  return text.startsWith(RAW_PREFIX) ? text.slice(RAW_PREFIX.length) : text
+}
+
+/** The name a node's `field` holds, as `identifierName` reads it. */
+export function nameIn(node: Node, field = "name"): string | undefined {
+  const named = node.childForFieldName(field)
+  return named === null ? undefined : identifierName(named)
+}
+
 export function parentThroughParentheses(node: Node): Node | null {
   let parent = node.parent
   while (parent?.type === "parenthesized_expression") parent = parent.parent

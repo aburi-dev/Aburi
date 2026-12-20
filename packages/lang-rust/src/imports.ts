@@ -1,7 +1,7 @@
 import { line, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Reexport, WrittenImportEdge } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { ITEM_TYPES, visibilityModifierOf, WILDCARD } from "./ast"
+import { ITEM_TYPES, identifierName, nameIn, visibilityModifierOf, WILDCARD } from "./ast"
 import { CRATES_ROOT, pathSegments, placedPath, ROOT_SEGMENTS } from "./types"
 
 /** One name a `use` binds, or the module a glob reads every name of. */
@@ -77,7 +77,7 @@ function useEdges(binding: UseBinding): WrittenImportEdge[] {
 // `mod a;` reads the module from the file beside it, which the file then calls through as `a`.
 function moduleFileEdge(item: Node): WrittenImportEdge | null {
   if (item.childForFieldName("body") !== null) return null
-  const name = item.childForFieldName("name")?.text
+  const name = nameIn(item)
   if (name === undefined) return null
   return {
     source: `self${PATH_SEPARATOR}${name}`,
@@ -93,8 +93,8 @@ function moduleFileEdge(item: Node): WrittenImportEdge | null {
 
 function externCrateEdge(item: Node): WrittenImportEdge | null {
   if (item.type !== "extern_crate_declaration") return null
-  const name = item.childForFieldName("name")?.text
-  const alias = item.childForFieldName("alias")?.text ?? name
+  const name = nameIn(item)
+  const alias = nameIn(item, "alias") ?? name
   if (name === undefined || alias === undefined || name === "self") return null
   return { source: name, symbols: "*", line: line(item), dynamic: false, namespaceBinding: alias }
 }
@@ -134,7 +134,7 @@ function readUseTree(node: Node, prefix: readonly string[]): ReadUse[] {
   switch (node.type) {
     case "use_as_clause": {
       const path = pathSegments(node.childForFieldName("path"))
-      const alias = node.childForFieldName("alias")?.text
+      const alias = nameIn(node, "alias")
       if (path === null || alias === undefined) return []
       const local = alias === WILDCARD ? null : alias
       // `use a::b::{self as m}` binds the module `b` itself.
@@ -177,7 +177,7 @@ export function inlineModulesAround(node: Node): string[] {
   const names: string[] = []
   for (let at = node.parent; at !== null; at = at.parent) {
     if (at.type !== "mod_item") continue
-    const name = at.childForFieldName("name")?.text
+    const name = nameIn(at)
     if (name !== undefined) names.unshift(name)
   }
   return names
@@ -278,11 +278,11 @@ function namesBoundIn(root: Node): Set<string> {
   const names = new Set<string>()
   for (const node of walkDescendants(root)) {
     if (ITEM_TYPES.has(node.type)) {
-      const name = node.childForFieldName("name")?.text
+      const name = nameIn(node)
       if (name !== undefined) names.add(name)
     } else if (node.type === "extern_crate_declaration") {
       const alias = node.childForFieldName("alias") ?? node.childForFieldName("name")
-      if (alias !== null) names.add(alias.text)
+      if (alias !== null) names.add(identifierName(alias))
     } else if (node.type === "use_declaration") {
       const argument = node.childForFieldName("argument")
       for (const read of argument === null ? [] : readUseTree(argument, [])) {

@@ -1,5 +1,6 @@
 import {
   CLASSIFY_TIMEOUT_MAX_MS,
+  ruleViolation,
   type ScanInput,
   type ScanResult,
   scan,
@@ -157,6 +158,19 @@ export async function extractFile<TTree, TNode>(
   return { ctx, candidates: language.extractSymbols(tree, ctx) }
 }
 
+/**
+ * `walked`, the walk of the Symbol `symbol` names, or a failure naming the first of its rules the
+ * schema refuses: a rule the scan would withdraw the file for fails every case that walks it,
+ * whatever the case pins.
+ */
+export function wellFormedWalk(walked: BodyExtraction, symbol: string): BodyExtraction {
+  for (const rule of walked.rules) {
+    const violation = ruleViolation(rule)
+    if (violation !== null) throw new Error(`${symbol}: walkBody wrote ${violation}`)
+  }
+  return walked
+}
+
 /** One language plugin's parse, extraction and walk over in-memory source, as a suite reads them. */
 export interface LanguageFixtures<TTree, TNode> {
   /** The source parsed as the scan parses a file at `path`. */
@@ -199,7 +213,7 @@ export function languageFixtures<TTree, TNode>(
   const walkOf = async (source: string, qname: string, registry: VocabLookup = noopRegistry) => {
     const symbol = await symbolNamed(source, qname)
     const file = { path: toDocumentPath(defaultPath), content: source }
-    return language.walkBody(symbol, { file, registry, config: {}, symbol })
+    return wellFormedWalk(language.walkBody(symbol, { file, registry, config: {}, symbol }), qname)
   }
   const callsOf = async (source: string, qname: string) => (await walkOf(source, qname)).calls
   return {

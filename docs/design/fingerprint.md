@@ -278,6 +278,8 @@ For such a Symbol the diff reads its shape rather than its hash (`logicShapeFing
 
 `middleware[]` changes the hash but is not counted as naming something. A guard such as `auth` fronts many routes, so two registrations that agree on it alone say no more about being one route than two bodies that agree on `rules[].type` do; counted, it let a deleted endpoint and an unrelated one added behind the same guard pair as a single move, and `--fail-on removed` never saw the deletion.
 
+An empty payload carries no text either: a bare `raise`, `todo!()` and `select {}` write `""` ([ir-schema.md](./ir-schema.md) §8.2), and every body that only throws or switches on nothing hashes alike, so such a rule counts as one whose payload is `null` does. Counted, a deleted `todo!()` stub was the duplicate of any stub that survived it, and `--fail-on removed` never saw the deletion.
+
 `logicNamesNothing` (`@aburi/core`) tells such a Symbol apart, reading the same input the hash is. A field added to the input counts as naming something until it is listed as classifying only.
 
 ## 5. `syntax` fingerprint

@@ -111,8 +111,32 @@ describe("the rules a body states", () => {
       "a switch without a value",
       ["switch {", "case x > 1:", "\tgo1()", "}"],
       [
-        ["switch", null],
+        ["switch", ""],
         ["case", "x > 1"],
+      ],
+    ],
+    [
+      "a switch on what its initializer assigns",
+      ["switch x := f(); x {", "case 1:", "\tgo1()", "}"],
+      [
+        ["switch", "x := f(); x"],
+        ["case", "1"],
+      ],
+    ],
+    [
+      "a switch with an initializer and no value",
+      ["switch x := f(); {", "case x > 1:", "\tgo1()", "}"],
+      [
+        ["switch", "x := f()"],
+        ["case", "x > 1"],
+      ],
+    ],
+    [
+      "a type switch with an initializer",
+      ["switch y := g(); w := y.(type) {", "case int:", "\tuse(w)", "}"],
+      [
+        ["switch", "y := g(); w := y.(type)"],
+        ["case", "int"],
       ],
     ],
     [
@@ -128,7 +152,7 @@ describe("the rules a body states", () => {
       "a select",
       ["select {", "case n := <-ch:", "\tuse(n)", "case ch <- 1:", "default:", "}"],
       [
-        ["switch", null],
+        ["switch", ""],
         ["case", "n := <-ch"],
         ["case", "ch <- 1"],
         ["case", "default"],
@@ -154,7 +178,7 @@ describe("the rules a body states", () => {
 
   it.each([
     ["a switch", ["switch x {", "case 1:", "\tbreak", "}"], ["switch", "x"]],
-    ["a select", ["select {", "default:", "\tbreak", "}"], ["switch", null]],
+    ["a select", ["select {", "default:", "\tbreak", "}"], ["switch", ""]],
   ])(
     "states a branch for an if whose break leaves only %s inside it",
     async (_, statement, opened) => {

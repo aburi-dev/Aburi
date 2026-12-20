@@ -1,18 +1,19 @@
-import { appendFile, mkdir, readdir, readFile } from "node:fs/promises"
+import { appendFile, mkdir, readdir } from "node:fs/promises"
 import { basename, dirname, resolve } from "node:path"
 import {
   commitAll,
   errorFrom,
   git,
   initRepository,
+  linkedWorktrees,
   makeGitDirectory,
   recordingLogger,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { DiffResult } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CliError, EVERY_CHANGE, EXIT, runDiff } from "../src"
 import { fakeGit, gitOutput } from "./git"
+import { diffIn } from "./run-diff"
 import {
   TYPESCRIPT,
   writeConfig,
@@ -47,25 +48,7 @@ async function addFunction(directory: string, file: string, name: string): Promi
   await commitAll(directory, `add ${name}`)
 }
 
-async function diffIn(cwd: string, refSpec: string, failOn = "added") {
-  const log = recordingLogger()
-  const report = await runDiff({
-    cwd,
-    refSpec,
-    outputDir: resolve(workspace.root, "out"),
-    failOn,
-    warn: log.warn,
-  })
-  const diff = JSON.parse(await readFile(report.diffJsonPath ?? "", "utf8")) as DiffResult
-  return { report, diff, warnings: log.warnings }
-}
-
 const UNCOMMITTED = "export function uncommitted(): number { return 3 }\n"
-
-async function worktreesOf(directory: string): Promise<string[]> {
-  const listing = await git(["worktree", "list", "--porcelain"], directory)
-  return listing.split("\n").filter((line) => line.startsWith("worktree "))
-}
 
 /** A commit past the one checked out, so the head names a revision Aburi checks out apart. */
 async function checkOutBefore(directory: string): Promise<string> {
@@ -89,7 +72,7 @@ describe("aburi diff — where the base revision is checked out", () => {
     const feat = resolve(main, ".worktrees", "feat")
     await addFunction(feat, "src/feat.ts", "featOnly")
 
-    const { report, warnings } = await diffIn(feat, "main..feat")
+    const { report, warnings } = await diffIn(feat, "main..feat", { failOn: "added" })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
     expect(report.triggered).toEqual(addedOne("ts:src/feat.ts#featOnly"))
@@ -119,7 +102,7 @@ describe("aburi diff — where the base revision is checked out", () => {
     await repository(inner)
     await addFunction(inner, "src/one.ts", "two")
 
-    const { report, warnings } = await diffIn(inner, "HEAD~1..HEAD", "moved")
+    const { report, warnings } = await diffIn(inner, "HEAD~1..HEAD", { failOn: "moved" })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
     expect(report.triggered).toBeNull()
@@ -134,7 +117,7 @@ describe("aburi diff — where the base revision is checked out", () => {
     await mkdir(inside)
     tempDirectoryAt(inside)
 
-    const { report, warnings } = await diffIn(workspace.root, "HEAD~1..HEAD")
+    const { report, warnings } = await diffIn(workspace.root, "HEAD~1..HEAD", { failOn: "added" })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
     expect(report.triggered).toEqual(addedOne("ts:src/one.ts#two"))
@@ -150,12 +133,12 @@ describe("aburi diff — which tree the head side is", () => {
     await git(["checkout", "-q", "HEAD~1"], workspace.root)
     await appendFile(resolve(workspace.root, "src/one.ts"), UNCOMMITTED)
 
-    const { report, warnings } = await diffIn(workspace.root, "HEAD..main")
+    const { report, warnings } = await diffIn(workspace.root, "HEAD..main", { failOn: "added" })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
     expect(report.triggered).toEqual(addedOne("ts:src/one.ts#two"))
     expect(warnings).toEqual([])
-    expect(await worktreesOf(workspace.root)).toHaveLength(1)
+    expect(await linkedWorktrees(workspace.root)).toEqual([])
   })
 
   it.each([
@@ -242,7 +225,7 @@ describe("aburi diff — cleaning up the checkouts", () => {
 
     await expect(diffIn(demo, refSpec)).rejects.toThrow(/Failed to parse JSON/)
 
-    expect(await worktreesOf(demo)).toHaveLength(1)
+    expect(await linkedWorktrees(demo)).toEqual([])
     expect(await readdir(temp)).toEqual([])
   })
 
