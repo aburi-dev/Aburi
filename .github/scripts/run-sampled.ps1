@@ -1,8 +1,13 @@
-# Runs `pnpm <task>` with the flags in TURBO_ARGS while a thread of this process samples the runner.
+# Runs `pnpm <task>` with the flags in TURBO_ARGS, and what follows `--` for the task's own command, while a
+# thread of this process samples the runner.
 # Once a process on a Windows runner fails to initialise (0xC0000142), no new process starts there, not
 # even a step that would look. This process is already running, so its samples and its read of the System
 # log still show what the runner held when that happened.
-param([Parameter(Mandatory)] [string] $Task)
+param(
+    [Parameter(Mandatory)] [string] $Task,
+    # PowerShell takes the `--` before these as the end of its own parameters, so it is put back for turbo.
+    [Parameter(ValueFromRemainingArguments)] [string[]] $TaskArgs
+)
 
 # The workflow's shell stops at the first error, and the report after the task must still run and keep the
 # task's exit code.
@@ -90,6 +95,7 @@ function Show-SystemEvents([string] $Heading, [hashtable] $Filter) {
 }
 
 $turboArgs = @($env:TURBO_ARGS -split ' ' | Where-Object { $_ })
+if ($TaskArgs) { $turboArgs += @('--') + $TaskArgs }
 $code = $null
 try {
     pnpm $Task @turboArgs
