@@ -1,55 +1,29 @@
 import type { Rule, RuleType } from "@aburi/types"
 import { describeJsonType } from "./scan/faults"
 
-type LoopKind = NonNullable<Rule["loopKind"]>
+export type LoopKind = NonNullable<Rule["loopKind"]>
 
-/**
- * What each rule type carries, as aburi.ir.v1 requires it. Where the source writes nothing for a
- * payload (a bare `raise`, `panic!()`, Go's `switch {`), the payload is the empty string.
- */
-export interface RulePayloads {
-  readonly guard: { readonly condition: string }
-  readonly branch: { readonly condition: string }
-  readonly switch: { readonly condition: string }
-  readonly case: { readonly condition: string }
-  readonly match: { readonly condition: string }
-  readonly throw: { readonly what: string }
-  readonly return: { readonly expr: string }
-  readonly value: { readonly expr: string }
-  readonly loop: { readonly loopKind: LoopKind; readonly condition?: string | null }
-}
+/** The rule types whose payload is a `condition`. */
+export type ConditionRuleType = Extract<RuleType, "guard" | "branch" | "switch" | "case" | "match">
 
-/** A syntax node the rule is written at; `row` counts from 0, as tree-sitter's does. */
-export interface RuleSite {
-  readonly startPosition: { readonly row: number }
-}
+/** The rule types whose payload is an `expr`. */
+export type ExpressionRuleType = Extract<RuleType, "return" | "value">
 
-export function makeRule(type: "try", at: RuleSite): Rule
-export function makeRule<T extends keyof RulePayloads>(
-  type: T,
-  at: RuleSite,
-  payload: RulePayloads[T],
-): Rule
-export function makeRule(
-  type: RuleType,
-  at: RuleSite,
-  payload: Partial<Pick<Rule, "condition" | "what" | "expr" | "loopKind">> = {},
-): Rule {
-  return {
-    type,
-    line: at.startPosition.row + 1,
-    condition: payload.condition ?? null,
-    what: payload.what ?? null,
-    expr: payload.expr ?? null,
-    loopKind: payload.loopKind ?? null,
-  }
-}
+type PayloadField = "condition" | "what" | "expr" | "loopKind"
 
-type PayloadField = "condition" | "what" | "expr"
+type PayloadFieldOf<T extends RuleType> = T extends ConditionRuleType
+  ? "condition"
+  : T extends "throw"
+    ? "what"
+    : T extends ExpressionRuleType
+      ? "expr"
+      : T extends "loop"
+        ? "loopKind"
+        : null
 
-const PAYLOAD_FIELDS: readonly PayloadField[] = ["condition", "what", "expr"]
-
-const REQUIRED_PAYLOAD: Readonly<Record<RuleType, PayloadField | null>> = {
+// Typed by the overloads' groups, so a rule type the schema adds, or one moved between groups,
+// does not compile until both agree.
+const PAYLOAD_FIELD: { readonly [T in RuleType]: PayloadFieldOf<T> } = {
   guard: "condition",
   branch: "condition",
   switch: "condition",
@@ -58,51 +32,116 @@ const REQUIRED_PAYLOAD: Readonly<Record<RuleType, PayloadField | null>> = {
   throw: "what",
   return: "expr",
   value: "expr",
-  loop: null,
+  loop: "loopKind",
   try: null,
 }
+
+/** A syntax node the rule is written at; `row` counts from 0, as tree-sitter's does. */
+export interface RuleSite {
+  readonly startPosition: { readonly row: number }
+}
+
+/**
+ * A rule of `type` at `at`, carrying the payload its type takes and `null` in every other field.
+ * Where the source writes nothing for the payload (a bare `raise`, `panic!()`, Go's `switch {`),
+ * it is the empty string. A loop's header is `null` where it has none.
+ */
+export function makeRule(
+  type: ConditionRuleType,
+  at: RuleSite,
+  payload: { readonly condition: string },
+): Rule
+export function makeRule(type: "throw", at: RuleSite, payload: { readonly what: string }): Rule
+export function makeRule(
+  type: ExpressionRuleType,
+  at: RuleSite,
+  payload: { readonly expr: string },
+): Rule
+export function makeRule(
+  type: "loop",
+  at: RuleSite,
+  payload: { readonly loopKind: LoopKind; readonly condition?: string | null },
+): Rule
+export function makeRule(type: "try", at: RuleSite): Rule
+export function makeRule(
+  type: RuleType,
+  at: RuleSite,
+  payload: Partial<Pick<Rule, PayloadField>> = {},
+): Rule {
+  const field = PAYLOAD_FIELD[type]
+  return {
+    type,
+    line: at.startPosition.row + 1,
+    condition: field === "condition" || type === "loop" ? (payload.condition ?? null) : null,
+    what: field === "what" ? (payload.what ?? null) : null,
+    expr: field === "expr" ? (payload.expr ?? null) : null,
+    loopKind: field === "loopKind" ? (payload.loopKind ?? null) : null,
+  }
+}
+
+const RULE_KEYS: ReadonlySet<string> = new Set<keyof Rule>([
+  "type",
+  "line",
+  "condition",
+  "what",
+  "expr",
+  "loopKind",
+])
+
+const TEXT_FIELDS = ["condition", "what", "expr"] as const
 
 const LOOP_KINDS: ReadonlySet<unknown> = new Set<LoopKind>(["for", "while", "do"])
 
 /**
- * Why aburi.ir.v1 refuses `written` as a Rule: a type outside the enum, a line that is not one, a
- * payload its type requires that is not a string, or one it does not take that is not null. Null
- * when it is a Rule. A string's length is not checked: the scan cuts it.
+ * Why aburi.ir.v1 refuses `written` as a Rule: a key no rule has, a type outside the enum, a line
+ * that is not one, a payload its type requires that is not a string, a loop's header that is
+ * neither a string nor null, a loop kind outside the enum, or a field its type does not take that
+ * is not null. Null when the schema accepts it. A string's length is not checked: the scan cuts it.
  */
 export function ruleViolation(written: unknown): string | null {
   if (typeof written !== "object" || written === null || Array.isArray(written)) {
-    return `${describeJsonType(written)} where a rule belongs`
+    return `${described(written)} where a rule belongs`
   }
   const rule = written as Record<string, unknown>
   const type = rule.type
-  if (typeof type !== "string" || !Object.hasOwn(REQUIRED_PAYLOAD, type)) {
-    return `type ${described(type)}, which is no rule type`
+  if (typeof type !== "string" || !Object.hasOwn(PAYLOAD_FIELD, type)) {
+    return `a rule of type ${described(type)}, which is no rule type`
   }
   const ruleType = type as RuleType
   if (typeof rule.line !== "number" || !Number.isInteger(rule.line) || rule.line < 1) {
     return `a ${ruleType} rule with line ${described(rule.line)}, where a line number belongs`
   }
   const at = `a ${ruleType} rule at line ${rule.line}`
-  const required = REQUIRED_PAYLOAD[ruleType]
-  for (const field of PAYLOAD_FIELDS) {
+  const unknown = Object.keys(rule).find((key) => !RULE_KEYS.has(key))
+  if (unknown !== undefined) {
+    return `${at} with the key ${JSON.stringify(unknown)}, which no rule has`
+  }
+  const required = PAYLOAD_FIELD[ruleType]
+  for (const field of TEXT_FIELDS) {
     const value = rule[field]
     if (field === required) {
-      if (typeof value !== "string")
-        return `${at} whose ${field} is ${described(value)}, where a string belongs`
+      if (typeof value !== "string") return wrongField(at, field, value, "a string")
     } else if (ruleType === "loop" && field === "condition") {
       if (value !== null && typeof value !== "string") {
-        return `${at} whose ${field} is ${described(value)}, where a string or null belongs`
+        return wrongField(at, field, value, "a string or null")
       }
     } else if (value !== null) {
-      return `${at} whose ${field} is ${described(value)}, where null belongs`
+      return wrongField(at, field, value, "null")
     }
   }
   const loopKind = rule.loopKind
-  if (ruleType === "loop" ? !LOOP_KINDS.has(loopKind) : loopKind !== null) {
-    const belongs = ruleType === "loop" ? `"for", "while" or "do"` : "null"
-    return `${at} whose loopKind is ${described(loopKind)}, where ${belongs} belongs`
+  if (required === "loopKind") {
+    if (!LOOP_KINDS.has(loopKind)) {
+      return wrongField(at, "loopKind", loopKind, `"for", "while" or "do"`)
+    }
+  } else if (loopKind !== null) {
+    return wrongField(at, "loopKind", loopKind, "null")
   }
   return null
+}
+
+function wrongField(at: string, field: string, value: unknown, belongs: string): string {
+  return `${at} whose ${field} is ${described(value)}, where ${belongs} belongs`
 }
 
 function described(value: unknown): string {

@@ -253,12 +253,10 @@ function visitNode(node: Node, walk: Walk): void {
       visitChildren(node, walk)
       return
     case "switch_case":
-    case "switch_default": {
-      const label = caseLabel(node)
-      if (label !== null) walk.rules.push(makeRule("case", node, { condition: label }))
+    case "switch_default":
+      walk.rules.push(makeRule("case", node, { condition: caseLabel(node) }))
       visitChildren(node, walk)
       return
-    }
     default:
       if (isCallSite(node)) recordCall(node, walk.calls)
       visitChildren(node, walk)
@@ -371,10 +369,10 @@ function loopHeader(node: Node): string | null {
   return awaited ? `await ${header}` : header
 }
 
-function caseLabel(clause: Node): string | null {
+function caseLabel(clause: Node): string {
   if (clause.type === "switch_default") return "default"
   const value = clause.childForFieldName("value")
-  return value === null ? null : ruleText(value)
+  return value === null ? "" : ruleText(value)
 }
 
 function switchCondition(node: Node): string {

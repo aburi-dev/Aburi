@@ -70,23 +70,22 @@ export interface RuleFault {
 }
 
 /**
- * The first of the rules `walkBody` wrote for the Symbol `id` that the schema refuses, naming the
- * plugin; null when each is a Rule. The projection would refuse it only when rendering, which
- * costs the run its report and names no file.
+ * Why the schema refuses the rules `walkBody` wrote for the Symbol `id`, naming the plugin: the
+ * list is not one, or the first rule it refuses. Null when each is a Rule. Unchecked, the
+ * projection would throw on some of them only when rendering, which costs the run its report and
+ * names no file, and the Document would fail the schema on the rest.
  */
-export function writtenRulesFault(
-  rules: readonly unknown[],
-  plugin: string,
-  id: string,
-): RuleFault | null {
-  for (const rule of Array.isArray(rules) ? rules : []) {
-    const violation = ruleViolation(rule)
-    if (violation !== null) {
-      return {
-        code: "rule-malformed",
-        message: `${plugin}.walkBody, walking ${id}, wrote ${violation}`,
-      }
+export function writtenRulesFault(rules: unknown, plugin: string, id: string): RuleFault | null {
+  const wrote = `${plugin}.walkBody, walking ${id}, wrote`
+  if (!Array.isArray(rules)) {
+    return {
+      code: "rule-malformed",
+      message: `${wrote} rules as ${describeJsonType(rules)}, where a list of rules belongs`,
     }
+  }
+  for (const rule of rules) {
+    const violation = ruleViolation(rule)
+    if (violation !== null) return { code: "rule-malformed", message: `${wrote} ${violation}` }
   }
   return null
 }

@@ -164,7 +164,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 | `match v {` | `match` on `v` |
 | each arm `P => …`, `P if g => …`, `_ => …`, `_ if g => …` | `case` on `P`, `P if g`, `_`, `_ if g` |
 | `panic!("…", x)`, `unreachable!()`, `todo!()`, `unimplemented!()` | `throw`, `what` = what the macro is given, `""` where it is given nothing |
-| `assert!(c, "…")`, `assert_eq!(a, b, "…")`, `assert_ne!`, `debug_assert*!` | `guard` on `c`, on `a, b`: the message is left out |
+| `assert!(c, "…")`, `assert_eq!(a, b, "…")`, `assert_ne!`, `debug_assert*!` | `guard` on `c`, on `a, b`: the message is left out; `""` where it is given nothing |
 | `return e`, and the value the function's body gives back without one: its tail, or each tail of the `if` branches and `match` arms it ends with | `return`, unless `e` is trivial (names, paths, literals, fields, references, tuples of them, and `Some`, `Ok` or `Err` of one) or a lone call, which the calls record |
 | `for p in xs {` | `loop` `for`, header `p in xs` |
 | `while c {`, `while let P = v {`, `loop {` | `loop` `while`, header `c`, `let P = v`, none |

@@ -31,6 +31,25 @@ describe("makeRule", () => {
     )
   })
 
+  it("writes only the field its type takes, whatever else a payload held apart holds", () => {
+    const payload = { condition: "x", what: "e", expr: "y", loopKind: "for" as const }
+    expect(makeRule("guard", AT, payload)).toEqual(rule({ type: "guard", line: 3, condition: "x" }))
+    expect(makeRule("loop", AT, payload)).toEqual(
+      rule({ type: "loop", line: 3, loopKind: "for", condition: "x" }),
+    )
+  })
+
+  it("compiles no rule whose type may take another payload, or whose payload is missing", () => {
+    const types = ["throw", "guard"] as const
+    for (const type of types) {
+      // @ts-expect-error a throw takes a what, so a type that may be one cannot be given a condition
+      const written = makeRule(type, AT, { condition: "x" })
+      expect(written.condition).toBe(type === "guard" ? "x" : null)
+    }
+    // @ts-expect-error a throw takes its what as a string
+    expect(makeRule("throw", AT, { what: null }).what).toBeNull()
+  })
+
   it.each(WELL_FORMED.map((written) => [written.type, written]))(
     "writes a %s rule the schema accepts",
     (_, written) => {
@@ -78,9 +97,19 @@ describe("ruleViolation", () => {
       'a try rule at line 3 whose loopKind is "do", where null belongs',
     ],
     [
+      "a key no rule has",
+      { ...rule({ type: "try", line: 3 }), column: 4 },
+      'a try rule at line 3 with the key "column", which no rule has',
+    ],
+    [
+      "a loop of a kind outside the enum",
+      rule({ type: "loop", line: 3, loopKind: "until" as never }),
+      'a loop rule at line 3 whose loopKind is "until", where "for", "while" or "do" belongs',
+    ],
+    [
       "a type outside the enum",
       rule({ type: "raise" as never }),
-      'type "raise", which is no rule type',
+      'a rule of type "raise", which is no rule type',
     ],
     [
       "a line before the first",

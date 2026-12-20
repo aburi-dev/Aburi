@@ -1,3 +1,4 @@
+import { wellFormedWalk } from "@aburi/test-harness"
 import { makeExtractionCtx, noopRegistry, relativePath } from "@aburi/test-support"
 import type {
   BodyExtraction,
@@ -118,7 +119,12 @@ export async function walksOf(
   const result = await parseSource(source, path)
   const ctx = { ...makeExtractionCtx(path, source), registry }
   const symbols = extractSymbols(requireTree(result.tree), ctx)
-  return new Map(symbols.map((symbol) => [symbol.id, walkBody(symbol, { ...ctx, symbol })]))
+  return new Map(
+    symbols.map((symbol) => [
+      symbol.id,
+      wellFormedWalk(walkBody(symbol, { ...ctx, symbol }), symbol.id),
+    ]),
+  )
 }
 
 export async function walkOf(

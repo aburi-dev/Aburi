@@ -69,6 +69,23 @@ describe("the rules a body yields", () => {
         ["case", "default"],
       ],
     ],
+    [
+      "a `switch` whose value a syntax error left out",
+      "switch () { case 1: go() }",
+      [
+        ["switch", ""],
+        ["case", "1"],
+      ],
+    ],
+    [
+      "a `case` whose value a syntax error left out",
+      "switch (x) { case : go(); default: stop() }",
+      [
+        ["switch", "x"],
+        ["case", ""],
+        ["case", "default"],
+      ],
+    ],
     ["a `try`", "try { doThing() } catch {}", [["try", null]]],
   ])("reads %s", async (_label, body, expected) => {
     expect(described((await walked(body)).rules)).toEqual(expected)

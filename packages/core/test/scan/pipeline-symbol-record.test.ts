@@ -308,21 +308,28 @@ describe("runFilePipeline — the Symbol record", () => {
     },
   )
 
-  it.each<[string, Rule, string]>([
-    ["a throw without what it throws", rule({ type: "throw", line: 4 }), "what is null"],
-    ["a switch without its condition", rule({ type: "switch", line: 4 }), "condition is null"],
-  ])(
-    "withdraws the file, naming the plugin, where walkBody writes %s",
-    async (_, written, said) => {
-      const { symbols, fault } = await extractOneSymbol({ body: { rules: [written], calls: [] } })
+  it.each<[string, unknown, string]>([
+    [
+      "a throw without what it throws",
+      [rule({ type: "throw", line: 4 })],
+      "a throw rule at line 4 whose what is null, where a string belongs",
+    ],
+    [
+      "a switch without its condition",
+      [rule({ type: "switch", line: 4 })],
+      "a switch rule at line 4 whose condition is null, where a string belongs",
+    ],
+    ["its rules as no list", null, "rules as null, where a list of rules belongs"],
+  ])("withdraws the file, naming the plugin, where walkBody writes %s", async (_, rules, said) => {
+    const body = { rules: rules as Rule[], calls: [] }
+    const { symbols, fault } = await extractOneSymbol({ body })
 
-      expect(symbols).toEqual([])
-      expect(fault).toEqual({
-        code: "rule-malformed",
-        message: `lang-stub.walkBody, walking stub:test.stub#Fn, wrote a ${written.type} rule at line 4 whose ${said}, where a string belongs`,
-      })
-    },
-  )
+    expect(symbols).toEqual([])
+    expect(fault).toEqual({
+      code: "rule-malformed",
+      message: `lang-stub.walkBody, walking stub:test.stub#Fn, wrote ${said}`,
+    })
+  })
 
   it.each([
     ["namespaceBinding", null, "null"],

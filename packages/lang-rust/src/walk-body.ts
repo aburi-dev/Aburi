@@ -177,7 +177,7 @@ const ASSERTING_MACROS: ReadonlyMap<string, number> = new Map([
 // The first `count` arguments a macro is given, its brackets aside; empty for none.
 function macroInput(call: Node, count: number): string {
   const tree = writtenChildren(call).find((child) => child.type === "token_tree")
-  if (tree === undefined) return ""
+  if (tree === undefined) throw new Error("a macro invocation without its token tree")
   const inner = tree.children.slice(1, -1).filter((child): child is Node => child !== null)
   const commas = inner.filter((child) => child.type === ",")
   const last = commas.length >= count ? commas[count - 1]?.previousSibling : inner.at(-1)

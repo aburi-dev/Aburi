@@ -116,6 +116,30 @@ describe("the rules a body states", () => {
       ],
     ],
     [
+      "a switch on what its initializer assigns",
+      ["switch x := f(); x {", "case 1:", "\tgo1()", "}"],
+      [
+        ["switch", "x := f(); x"],
+        ["case", "1"],
+      ],
+    ],
+    [
+      "a switch with an initializer and no value",
+      ["switch x := f(); {", "case x > 1:", "\tgo1()", "}"],
+      [
+        ["switch", "x := f()"],
+        ["case", "x > 1"],
+      ],
+    ],
+    [
+      "a type switch with an initializer",
+      ["switch y := g(); w := y.(type) {", "case int:", "\tuse(w)", "}"],
+      [
+        ["switch", "y := g(); w := y.(type)"],
+        ["case", "int"],
+      ],
+    ],
+    [
       "a type switch",
       ["switch w := v.(type) {", "case int, string:", "\tuse(w)", "case nil:", "}"],
       [

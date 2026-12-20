@@ -143,7 +143,7 @@ function caseLabel(clause: Node): string {
       return communication === null ? "" : ruleText(communication)
     }
     default:
-      return ""
+      throw new Error(`a ${clause.type} is no case clause`)
   }
 }
 

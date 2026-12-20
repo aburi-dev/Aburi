@@ -106,6 +106,14 @@ describe("the rules a body states", () => {
       ],
     ],
     [
+      "an assertion given nothing",
+      ["assert!();", "assert_eq!();"],
+      [
+        ["guard", ""],
+        ["guard", ""],
+      ],
+    ],
+    [
       "a match on values, arms in source order",
       ["match x {", "  1 | 2 => go1(),", "  n if n > 9 => go2(),", "  _ => {}", "}"],
       [

@@ -242,10 +242,11 @@ Contracts to know:
   has the reasoning.
 - **Build each rule with `makeRule` from `@aburi/core`.** It takes the rule's
   type and a payload typed by it, so a `throw` without its `what` or a `switch`
-  without its `condition` does not compile. Where the source writes nothing for
-  the payload, as Python's bare `raise` or Rust's `unreachable!()` does, write
-  `""`. A rule the schema refuses, `null` where it requires a string among them,
-  withdraws the file with `rule-malformed`.
+  without its `condition` does not compile, and it writes `null` in every field
+  the type does not take. Where the source writes nothing for the payload, as
+  Python's bare `raise` or Rust's `unreachable!()` does, write `""`. A rule the
+  schema refuses, `null` where it requires a string among them, withdraws the
+  file with `rule-malformed`; `ruleViolation` says why it would.
 - **Say what a module exports through its imports.** An edge's `symbols` are the
   names it takes from its source. On a re-export, and on an import the module
   republishes in an export clause, also set `reexports` to each
