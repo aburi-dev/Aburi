@@ -12,21 +12,6 @@ export const LOOP_KINDS: ReadonlyMap<string, NonNullable<Rule["loopKind"]>> = ne
   ["do_statement", "do"],
 ])
 
-export function makeRule(
-  type: Rule["type"],
-  node: Node,
-  overrides: Partial<Pick<Rule, "condition" | "what" | "expr" | "loopKind">> = {},
-): Rule {
-  return {
-    type,
-    line: node.startPosition.row + 1,
-    condition: overrides.condition ?? null,
-    what: overrides.what ?? null,
-    expr: overrides.expr ?? null,
-    loopKind: overrides.loopKind ?? null,
-  }
-}
-
 export function ruleText(
   node: Node,
   from: number = node.startIndex,

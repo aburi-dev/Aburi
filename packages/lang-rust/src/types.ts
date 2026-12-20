@@ -1,5 +1,6 @@
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
+import { identifierName, nameIn } from "./ast"
 
 /** The types the prelude names, which no crate of the workspace declares. */
 export const PRELUDE_TYPES: ReadonlySet<string> = new Set([
@@ -100,7 +101,7 @@ function typeNameOf(
         return name
       }
       case "type_identifier": {
-        const name = node.text
+        const name = identifierName(node)
         if (name === "Self") return context.self
         return context.typeParameters.has(name) ? null : name
       }
@@ -181,17 +182,17 @@ export function pathSegments(node: Node | null): string[] | null {
     case "self":
     case "super":
     case "primitive_type":
-      return [node.text]
+      return [identifierName(node)]
     case "scoped_identifier":
     case "scoped_type_identifier": {
       const path = node.childForFieldName("path")
       const name = node.childForFieldName("name")
       if (name === null) return null
       // Only a path written from the crates' root leaves out what comes before its `::`.
-      if (path === null) return [`${CRATES_ROOT}${name.text}`]
+      if (path === null) return [`${CRATES_ROOT}${identifierName(name)}`]
       const head = path.type === "generic_type" ? path.childForFieldName("type") : path
       const before = pathSegments(head)
-      return before === null ? null : [...before, name.text]
+      return before === null ? null : [...before, identifierName(name)]
     }
     default:
       return null
@@ -202,12 +203,12 @@ export function pathSegments(node: Node | null): string[] | null {
 export function typeParameterNames(list: Node | null): string[] {
   if (list === null) return []
   return writtenChildren(list).flatMap((parameter) => {
-    if (parameter.type === "type_identifier") return [parameter.text]
+    if (parameter.type === "type_identifier") return [identifierName(parameter)]
     if (parameter.type !== "type_parameter" && parameter.type !== "constrained_type_parameter") {
       return []
     }
     const name = parameter.childForFieldName("name") ?? parameter.childForFieldName("left")
-    return name?.type === "type_identifier" ? [name.text] : []
+    return name?.type === "type_identifier" ? [identifierName(name)] : []
   })
 }
 
@@ -314,7 +315,7 @@ export function ownerOf(item: Node): Node | null {
 export function selfTypeOf(item: Node): string | null {
   for (let at: Node | null = item; at !== null; at = at.parent) {
     if (at.type === "impl_item") return implTypeName(at)
-    if (at.type === "trait_item") return at.childForFieldName("name")?.text ?? null
+    if (at.type === "trait_item") return nameIn(at) ?? null
   }
   return null
 }

@@ -1,5 +1,5 @@
 import { errorFrom, makeCall, rule, symbolId } from "@aburi/test-support"
-import type { ImportEdge, Symbol as IRSymbol } from "@aburi/types"
+import type { ImportEdge, Symbol as IRSymbol, Rule } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { CoreError, shapeFingerprint, ZERO_FINGERPRINT } from "../../src"
 import {
@@ -68,7 +68,7 @@ describe("runFilePipeline — list fields leave in line order", () => {
         body: {
           rules: [
             rule({ type: "throw", line: 9, what: "Error" }),
-            rule({ type: "guard", line: 3 }),
+            rule({ type: "guard", line: 3, condition: "x" }),
           ],
           calls: [],
         },
@@ -162,7 +162,10 @@ describe("runFilePipeline — the Symbol record", () => {
       language: {
         walkBody: (symbol) => {
           walked.push(symbol.name)
-          return { rules: [rule({ type: "guard" })], calls: [makeCall({ target: "x.y" })] }
+          return {
+            rules: [rule({ type: "guard", condition: "x" })],
+            calls: [makeCall({ target: "x.y" })],
+          }
         },
       },
     })
@@ -304,6 +307,29 @@ describe("runFilePipeline — the Symbol record", () => {
       })
     },
   )
+
+  it.each<[string, unknown, string]>([
+    [
+      "a throw without what it throws",
+      [rule({ type: "throw", line: 4 })],
+      "a throw rule at line 4 whose what is null, where a string belongs",
+    ],
+    [
+      "a switch without its condition",
+      [rule({ type: "switch", line: 4 })],
+      "a switch rule at line 4 whose condition is null, where a string belongs",
+    ],
+    ["its rules as no list", null, "rules as null, where a list of rules belongs"],
+  ])("withdraws the file, naming the plugin, where walkBody writes %s", async (_, rules, said) => {
+    const body = { rules: rules as Rule[], calls: [] }
+    const { symbols, fault } = await extractOneSymbol({ body })
+
+    expect(symbols).toEqual([])
+    expect(fault).toEqual({
+      code: "rule-malformed",
+      message: `lang-stub.walkBody, walking stub:test.stub#Fn, wrote ${said}`,
+    })
+  })
 
   it.each([
     ["namespaceBinding", null, "null"],

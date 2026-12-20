@@ -116,10 +116,12 @@ describe("a removed duplicate of a head Symbol", () => {
 describe("a removed Symbol that duplicates nothing on the head side", () => {
   const OTHER_LOGIC = { api: "aaaaaaaaaaaa", logic: "111111111111", syntax: "bbbbbbbbbbbb" }
   const BARE = { rules: [] }
+  const STUB = { rules: [rule({ type: "throw", what: "", line: 2 })] }
 
   it.each<[string, Partial<IRSymbol>, Partial<IRSymbol>]>([
     ["no head Symbol with its logic", {}, { fingerprint: OTHER_LOGIC }],
     ["logic that names nothing", BARE, BARE],
+    ["logic that throws nothing it names", STUB, STUB],
     ["a head Symbol of another kind", {}, { kind: "class" }],
     ["a dropped head Symbol", {}, { dropped: true, dropReason: "size" }],
   ])("is bare beside %s, and says so with null", (_, removed, survivor) => {

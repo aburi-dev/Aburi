@@ -1,4 +1,4 @@
-import { reportedChanges, useScratchWorkspace } from "@aburi/test-support"
+import { reportedChanges, soleChange, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { editOf, rust } from "./fixtures/rust"
 
@@ -306,5 +306,17 @@ describe("an edit to a data model", () => {
 
   it("shows a field added to a struct on its shape", async () => {
     expect(await changesOf(model(), model("pub total: u64"))).toEqual(["changed Receipt: shape"])
+  })
+})
+
+describe("a stub deleted beside another", () => {
+  it("is a removal, not a duplicate of a stub that panics alike", async () => {
+    const stubs = ["pub fn alpha() { todo!() }", "pub fn beta() { todo!() }"]
+    const { diff } = await editOf(workspace, FILE, rust(...stubs), rust(stubs[1] ?? ""))
+
+    expect(soleChange(diff.symbols, "removed")).toMatchObject({
+      symbol: { id: "rs:src/lib.rs#alpha" },
+      duplicateOf: null,
+    })
   })
 })
