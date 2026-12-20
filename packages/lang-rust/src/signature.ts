@@ -2,7 +2,7 @@ import { compareCodeUnit } from "@aburi/core"
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { WILDCARD } from "./ast"
+import { nameIn, WILDCARD } from "./ast"
 import { canonicalText } from "./canonical-text"
 import { fallibleTypeOf, typeContextOf } from "./types"
 
@@ -99,7 +99,7 @@ export function variantsOf(enumItem: Node): Variant[] {
   const list = enumItem.childForFieldName("body")
   return (list === null ? [] : writtenChildren(list)).flatMap((variant): Variant[] => {
     if (variant.type !== "enum_variant") return []
-    const name = variant.childForFieldName("name")?.text
+    const name = nameIn(variant)
     if (name === undefined) return []
     const body = variant.childForFieldName("body")
     const value = variant.childForFieldName("value")

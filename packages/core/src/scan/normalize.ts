@@ -10,6 +10,7 @@ import type {
 } from "@aburi/types"
 import { toNfc } from "../codepoints"
 import { documentPathOrViolation, type GrammarViolation } from "../id"
+import { ruleViolation } from "../rule"
 import { describeJsonType } from "./faults"
 
 /**
@@ -61,6 +62,32 @@ function shapeFault(answered: string, plugin: string, id: string): ShapeFault {
     code: "shape-malformed",
     message: `${plugin}.describeShape answered ${answered} for ${id}, where a list of members, each a string name and a string text, or null belongs`,
   }
+}
+
+export interface RuleFault {
+  readonly code: "rule-malformed"
+  readonly message: string
+}
+
+/**
+ * Why the schema refuses the rules `walkBody` wrote for the Symbol `id`, naming the plugin: the
+ * list is not one, or the first rule it refuses. Null when each is a Rule. Unchecked, the
+ * projection would throw on some of them only when rendering, which costs the run its report and
+ * names no file, and the Document would fail the schema on the rest.
+ */
+export function writtenRulesFault(rules: unknown, plugin: string, id: string): RuleFault | null {
+  const wrote = `${plugin}.walkBody, walking ${id}, wrote`
+  if (!Array.isArray(rules)) {
+    return {
+      code: "rule-malformed",
+      message: `${wrote} rules as ${describeJsonType(rules)}, where a list of rules belongs`,
+    }
+  }
+  for (const rule of rules) {
+    const violation = ruleViolation(rule)
+    if (violation !== null) return { code: "rule-malformed", message: `${wrote} ${violation}` }
+  }
+  return null
 }
 
 function isShapeMember(member: unknown): member is ShapeMember {

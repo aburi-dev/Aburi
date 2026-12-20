@@ -1,8 +1,8 @@
-import { lastQnameSegment } from "@aburi/core"
+import { lastQnameSegment, makeRule } from "@aburi/core"
 import type { Rule, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { findChild, walkDescendants } from "./ast-helpers"
-import { makeRule, ruleText } from "./rules"
+import { ruleText } from "./rules"
 import { typedTagOf } from "./typed-tag"
 
 export function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {

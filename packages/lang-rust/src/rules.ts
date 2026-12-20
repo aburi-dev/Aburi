@@ -1,23 +1,8 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
 import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
-import type { Rule } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { identifierName } from "./ast"
 import { canonicalText } from "./canonical-text"
-
-export function makeRule(
-  type: Rule["type"],
-  node: Node,
-  overrides: Partial<Pick<Rule, "condition" | "what" | "expr" | "loopKind">> = {},
-): Rule {
-  return {
-    type,
-    line: node.startPosition.row + 1,
-    condition: overrides.condition ?? null,
-    what: overrides.what ?? null,
-    expr: overrides.expr ?? null,
-    loopKind: overrides.loopKind ?? null,
-  }
-}
 
 export function ruleText(
   node: Node,
@@ -64,7 +49,7 @@ export function isTrivialExpr(written: Node): boolean {
       const args = node.childForFieldName("arguments")
       return (
         callee?.type === "identifier" &&
-        WRAPPING_VARIANTS.has(callee.text) &&
+        WRAPPING_VARIANTS.has(identifierName(callee)) &&
         args !== null &&
         writtenChildren(args).every(isTrivialExpr)
       )

@@ -127,7 +127,7 @@ A conversion is no call: `int(x)`, `[]byte(s)`, `(*T)(p)` unless `T` names a val
 | `panic(v)` through the builtin | `throw`, `what` = `v` |
 | `return e` | `return`, unless `e` is trivial (names, `iota`, literals, selectors and index expressions of them, a unary operator other than a receive on one, `-n` or `&v`, and their lists) or a lone call, which the calls record |
 | `for init; c; post {`, `for c {`, `for k, v := range xs {`, `for {` | `loop` `for`, header `init; c; post`, `c`, `k, v := range xs`, none |
-| `switch v {`, `switch x := v.(type) {`, `select {` | `switch` on `v`, on `x := v.(type)`, on nothing |
+| `switch v {`, `switch x := v.(type) {`, `switch {`, `select {` | `switch` on `v`, on `x := v.(type)`, on `""`, on `""`; written `init; v` where the `switch` has an initializer, and `init` where it has one and no value |
 | `case a, b:`, `case int, string:`, `case n := <-ch:`, `default:` | `case` on `a, b`, `int, string`, `n := <-ch`, `default` |
 | a package-level constant or variable without a body | `value` on its value |
 

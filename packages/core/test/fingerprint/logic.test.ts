@@ -215,8 +215,8 @@ describe("logicNamesNothing", () => {
     ],
     ["a try", withRules(rule({ type: "try" }))],
     [
-      "a guard and a throw it could not read",
-      withRules(rule({ type: "guard" }), rule({ type: "throw" })),
+      "a throw and a switch given nothing",
+      withRules(rule({ type: "throw", what: "" }), rule({ type: "switch", condition: "" })),
     ],
     ["a try at any line", withRules(rule({ type: "try", line: 40 }))],
     ["a middleware alone", makeSymbol("ts:src/a.ts#foo", { middleware: ["requireAdmin"] })],
