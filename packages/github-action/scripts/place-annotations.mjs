@@ -16,7 +16,9 @@ const MODES = ["check", "review"]
 /** Runs git in the checkout; a failure to start or a non-zero exit throws with git's own words. */
 function git(args, input) {
   const run = spawnSync("git", args, { encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 })
-  if (run.error !== undefined) throw run.error
+  // A git that exits before reading all of its input fails the write with EPIPE; its exit says why.
+  const exitedEarly = run.error?.code === "EPIPE" && run.status !== null && run.status !== 0
+  if (run.error !== undefined && !exitedEarly) throw run.error
   if (run.status !== 0) {
     const said = (run.stderr ?? "").trim().split("\n")[0] || `exit ${String(run.status)}`
     throw new Error(`git ${args[0]}: ${said}`)
