@@ -212,7 +212,7 @@ entry has no Boundary line.
 `db.write` now writes to your database.
 
 A framework registration also lists its **Middleware**, the functions an
-Express route or `use` runs before its handler, in order. Removing one is a
+Express or Hono route or `use` runs before its handler, in order. Removing one is a
 logic change that names it:
 
 ```diff

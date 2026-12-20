@@ -60,6 +60,10 @@ const NEXT_FILE_ROLES: ReadonlyMap<string, string> = new Map([
 ])
 
 const EXPRESS_ROUTE = "framework:express:route:"
+const HONO_METHOD = "framework:hono:method:"
+const HONO_PATH = "framework:hono:path:"
+const UNSAID_PREFIX = "*/"
+const ANY_METHOD = "*"
 const CHAINED_CALL = "chained-call"
 const PATH_LITERAL = "path-literal:"
 const NEXT_ROUTE = "framework:next:route:"
@@ -172,6 +176,9 @@ function labelOf(symbol: IRSymbol, ownerOf: OwnerOf): EntryLabel | null {
   switch (symbol.extKind) {
     case "framework:express:route":
       return expressRouteLabel(symbol)
+    case "framework:hono:app":
+    case "framework:hono:route":
+      return honoRouteLabel(symbol)
     case "framework:next:route":
       return nextRouteLabel(symbol)
     case "framework:next:api-route":
@@ -264,6 +271,30 @@ function expressRouteLabel(symbol: IRSymbol): EntryLabel | null {
   const [method] = methods
   const value = path.slice(PATH_LITERAL.length)
   return { text: `${method} ${value}`, path: value }
+}
+
+// The path the scan served the route at says where its app is mounted; where it serves none, or
+// several, or one under a prefix no file says, the path its registration writes stands in.
+function honoRouteLabel(symbol: IRSymbol): EntryLabel | null {
+  const served = (symbol.routes ?? []).filter((route) => route.protocol === "http")
+  const paths = new Set(served.map((route) => route.path))
+  const [path] = paths
+  if (paths.size === 1 && path !== undefined && !path.startsWith(UNSAID_PREFIX)) {
+    return { text: `${methodList(served.map(({ method }) => method))} ${path}`, path }
+  }
+  const methods = symbol.derivedBy
+    .filter((entry) => entry.startsWith(HONO_METHOD))
+    .map((entry) => entry.slice(HONO_METHOD.length))
+  const written = symbol.derivedBy.find((entry) => entry.startsWith(HONO_PATH))
+  if (methods.length === 0 || written === undefined) return null
+  const value = written.slice(HONO_PATH.length)
+  return { text: `${methodList(methods)} ${value}`, path: value }
+}
+
+function methodList(methods: readonly string[]): string {
+  return [...new Set(methods.map((method) => (method === ANY_METHOD ? "ALL" : method)))]
+    .sort(compareStrings)
+    .join(", ")
 }
 
 function nextRouteLabel(symbol: IRSymbol): EntryLabel | null {

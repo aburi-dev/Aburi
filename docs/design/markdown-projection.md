@@ -824,6 +824,7 @@ framework calls when a request or an event comes in:
   | Next.js | `framework:next:page`, `layout`, `template`, `loading`, `error`, `not-found`, `route`, `server-action`, `middleware`, and the Pages Router's `api-route`, `data` (`getServerSideProps` and its kin), `app` and `document` |
   | Express | `framework:express:route`, `middleware`, `error-middleware`: the registrations, which call what they register |
   | Fastify | `framework:fastify:route`, `hook`, `error-handler`, `not-found-handler`, and `plugin`, which holds the routes it serves |
+  | Hono | `framework:hono:route`, `middleware`, `error-handler`, `not-found-handler`: the registrations, which call what they register; and `app`, an app or a `basePath` view of one, which the runtime calls and which holds the routes its own chain registers (`new Hono().get(…).post(…)`) |
   | NestJS | `framework:nestjs:route` |
   | tRPC | `framework:trpc:procedure` |
   | React Router | `framework:react-router:loader`, `action`, `client-loader`, `client-action`, `middleware`, `client-middleware`, `component`, `layout`, `error-boundary`, `hydrate-fallback`, `meta`, `links`, `headers`, `should-revalidate`: every route module export the framework calls |
@@ -831,8 +832,8 @@ framework calls when a request or an event comes in:
   | SvelteKit | `framework:sveltekit:endpoint`, `page-load`, `layout-load`, `page-server-load`, `layout-server-load`, `actions`, `action`, `entries`, `handle`, `handle-fetch`, `handle-error`, `init`, `reroute`, `transport`: each module export SvelteKit calls, all but a page option |
 
 Other extKinds are not handlers. A React hook or component, a NestJS provider or module, a tRPC
-base procedure or middleware, an Express router or mount, and a Fastify instance or a registration
-of a plugin written elsewhere are what the code calls or builds on the way to a handler. Stopping at one would name the hook a change passes through, not the page
+base procedure or middleware, an Express router or mount, a Hono mount or middleware definition, and a
+Fastify instance or a registration of a plugin written elsewhere are what the code calls or builds on the way to a handler. Stopping at one would name the hook a change passes through, not the page
 behind it, and would call every changed hook its own entry point. An extKind set by a Framework
 hint ([`config.md`](./config.md) §8) is not a handler either. A hint's boundary decorator makes one
 of a Symbol other than a class, as any boundary decorator does. Rendering a component in JSX is not a call, so a walk up from a

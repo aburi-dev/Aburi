@@ -116,11 +116,17 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 5. Generate JSON and write it to `--output`, creating the directories that path names
 6. Print a summary to stdout
 
-The plugins of each field are written in name order, except that the plugin of a framework built
-on another that detection records comes before the other's (`framework-next` and
-`framework-react-router` before `framework-react`): the first framework plugin to classify a
-Symbol decides it ([`lang-plugin.md`](./lang-plugin.md) §5.2.1), and React's would take a page's
-or a route module's component.
+The plugins of each field are written in name order, but the first framework plugin to classify a
+Symbol decides it ([`lang-plugin.md`](./lang-plugin.md) §5.2.1), so two kinds of framework plugin
+move back:
+
+1. `framework-express`, which reads a route method's call on any receiver at `medium`, goes after
+   the plugins that need their framework's import: ahead of `framework-hono` it would take a Hono
+   app's routes in a package that records both, while Hono's plugin declines a file that imports
+   Express.
+2. Last come the plugins of the frameworks another detected one is built on (`framework-react`
+   after `framework-next` and `framework-react-router`): React's would take a page's or a route
+   module's component.
 
 ### 4.4 When the File Already Exists
 

@@ -1,4 +1,4 @@
-import type { IR, Symbol as IRSymbol } from "@aburi/types"
+import type { IR, Symbol as IRSymbol, SymbolKind } from "@aburi/types"
 
 /** The Symbol with exactly this id, or a failure that lists what the scan produced. */
 export function symbolById(result: { readonly ir: IR }, id: string): IRSymbol {
@@ -29,6 +29,20 @@ export function callTargetsOf(
 export function frameworkEntries(symbol: IRSymbol, prefix: string): string[] {
   const own = symbol.derivedBy.findIndex((entry) => entry.startsWith(prefix))
   return own < 0 ? [] : symbol.derivedBy.slice(own)
+}
+
+/** `"<extKind> <confidence> <entries>"`: a classified Symbol, its entries `frameworkEntries` reads. */
+export function frameworkClassification(symbol: IRSymbol, prefix: string): string {
+  return [symbol.extKind, symbol.confidence, ...frameworkEntries(symbol, prefix)].join(" ")
+}
+
+/** `"<name> <frameworkClassification>"` for each classified Symbol `file` declares, sorted. */
+export function classifiedIn(ir: IR, file: string, prefix: string, kind?: SymbolKind): string[] {
+  return ir.symbols
+    .filter((symbol) => symbol.source.file === file && symbol.extKind !== null)
+    .filter((symbol) => kind === undefined || symbol.kind === kind)
+    .map((symbol) => `${symbol.name} ${frameworkClassification(symbol, prefix)}`)
+    .sort()
 }
 
 /** The Symbol with exactly this qualified name, or a failure that lists what the scan produced. */

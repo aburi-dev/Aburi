@@ -86,6 +86,39 @@ function expressRoute(
   })
 }
 
+function honoRoute(
+  name: string,
+  methods: readonly string[],
+  path?: string,
+  served: readonly [string, string][] = [],
+) {
+  return symbolAt("src/app.ts", name, 3, {
+    kind: "call",
+    extKind: "framework:hono:route",
+    derivedBy: [
+      ...methods.map((method) => `framework:hono:method:${method}`),
+      ...(path === undefined ? [] : [`framework:hono:path:${path}`]),
+    ],
+    ...(served.length === 0
+      ? {}
+      : {
+          routes: served.map(([method, at]) => ({ protocol: "http" as const, method, path: at })),
+        }),
+  })
+}
+
+function honoApp(
+  methods: readonly string[],
+  path?: string,
+  served: readonly [string, string][] = [],
+): IRSymbol {
+  return {
+    ...honoRoute("app", methods, path, served),
+    kind: "const",
+    extKind: "framework:hono:app",
+  }
+}
+
 function nextFile(file: string, name: string, role: string, verbs: readonly string[] = []) {
   return symbolAt(file, name, 1, {
     extKind: `framework:next:${role}`,
@@ -175,6 +208,52 @@ describe("projectDiff — a Slice named after its entry points", () => {
         { name: "Cron", arguments: ['"0 9 * * *"'] },
       ]),
       "`@Cron Jobs.sendReminders`",
+    ],
+    [
+      "a Hono route, under its app's base path",
+      honoRoute("app__post__$invoices$Zid$refund__d0", ["POST"], "/api/invoices/:id/refund"),
+      "`POST /api/invoices/:id/refund`",
+    ],
+    [
+      "a Hono route `on` several methods",
+      honoRoute("app__on__$invoices$Zid__d0", ["PUT", "DELETE"], "/invoices/:id"),
+      "`DELETE, PUT /invoices/:id`",
+    ],
+    [
+      "a Hono route `on` several methods, at the one path the scan served it",
+      honoRoute("app__on__$invoices$Zid__d0", ["PUT", "DELETE"], "/invoices/:id", [
+        ["PUT", "/invoices/{id}"],
+        ["DELETE", "/invoices/{id}"],
+      ]),
+      "`DELETE, PUT /invoices/{id}`",
+    ],
+    [
+      "a Hono app whose own chain registers one route",
+      honoApp(["GET"], "/health", [["GET", "/health"]]),
+      "`GET /health`",
+    ],
+    [
+      "a Hono route of a sub-app, at the one path the scan served it",
+      honoRoute("orders__delete__$Zid__d0", ["DELETE"], "/:id", [["DELETE", "/api/orders/{id}"]]),
+      "`DELETE /api/orders/{id}`",
+    ],
+    [
+      "a Hono route served for every method",
+      honoRoute("app__all__$health__d0", ["ALL"], "/health", [["*", "/health"]]),
+      "`ALL /health`",
+    ],
+    [
+      "a Hono route of a sub-app mounted twice, at the path its registration writes",
+      honoRoute("orders__get__$Zid__d0", ["GET"], "/:id", [
+        ["GET", "/v1/orders/{id}"],
+        ["GET", "/v2/orders/{id}"],
+      ]),
+      "`GET /:id`",
+    ],
+    [
+      "a Hono route of an app no mount reaches, at the path its registration writes",
+      honoRoute("orders__get__$Zid__d0", ["GET"], "/:id", [["GET", "*/{id}"]]),
+      "`GET /:id`",
     ],
     [
       "a Next.js route handler",
@@ -282,6 +361,11 @@ describe("projectDiff — a Slice named after its entry points", () => {
       "an Express route whose path is no literal",
       expressRoute("src/server.ts", "app__get__ROUTES_x__d0", ["app.get"]),
     ],
+    [
+      "a Hono chain registering routes at two paths",
+      honoRoute("app__post__$b__d0", ["GET", "POST"]),
+    ],
+    ["a Hono app registering no route", honoApp([])],
     [
       "a NestJS method guarded but not routed",
       nestMethod("src/ctl.ts", "Ctl.guarded", "handler", [

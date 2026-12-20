@@ -246,10 +246,13 @@ function pluginRefsFor(
   return [...out].sort()
 }
 
+// Express's plugin classifies a route call on a receiver it cannot trace to `express` at medium.
+const ANY_RECEIVER_FRAMEWORK_PLUGINS: ReadonlySet<string> = new Set(["framework-express"])
+
 /**
- * In name order, but a plugin for a framework built on another comes before that framework's own:
- * the first framework plugin to classify a Symbol wins, and React's would take a route module's
- * component.
+ * In name order, but the first framework plugin to classify a Symbol wins: a plugin that reads any
+ * receiver goes after those that need their framework's import, and the plugin of a framework
+ * another is built on goes last, or React's would take a route module's component.
  */
 function frameworkPluginRefs(detected: ReadonlySet<string>): string[] {
   const underneath = new Set(
@@ -259,9 +262,9 @@ function frameworkPluginRefs(detected: ReadonlySet<string>): string[] {
       ),
     ),
   )
-  return pluginRefsFor(detected, FRAMEWORK_TO_PLUGIN).sort(
-    (a, b) => Number(underneath.has(a)) - Number(underneath.has(b)),
-  )
+  const rank = (plugin: string) =>
+    underneath.has(plugin) ? 2 : ANY_RECEIVER_FRAMEWORK_PLUGINS.has(plugin) ? 1 : 0
+  return pluginRefsFor(detected, FRAMEWORK_TO_PLUGIN).sort((a, b) => rank(a) - rank(b))
 }
 
 function serversFor(languagePlugins: readonly string[], workspaceRoot: string): LanguageServer[] {

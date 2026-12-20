@@ -4,6 +4,7 @@ import { axiosEffectsPlugin } from "@aburi/effects-axios"
 import { fetchEffectsPlugin } from "@aburi/effects-fetch"
 import { trpcEffectsPlugin } from "@aburi/effects-trpc"
 import { expressFrameworkPlugin } from "@aburi/framework-express"
+import { honoFrameworkPlugin } from "@aburi/framework-hono"
 import { nestjsFrameworkPlugin } from "@aburi/framework-nestjs"
 import { nextFrameworkPlugin } from "@aburi/framework-next"
 import { trpcFrameworkPlugin } from "@aburi/framework-trpc"
@@ -22,6 +23,7 @@ const lineup = {
     nextFrameworkPlugin,
     nestjsFrameworkPlugin,
     expressFrameworkPlugin,
+    honoFrameworkPlugin,
     trpcFrameworkPlugin,
   ],
   effects: [fetchEffectsPlugin, axiosEffectsPlugin, trpcEffectsPlugin],
@@ -38,6 +40,7 @@ const CLIENT_SOURCE = [
   `export async function loadBilling(id: string) { return axios.get(\`\${API}/billing/\${id}\`) }`,
   `export async function ping() { return fetch("http://localhost:3000/health") }`,
   `export async function charge() { return fetch("https://api.stripe.com/v1/charges") }`,
+  `export async function cancelOrder(id: string) { return fetch(\`/v2/orders/\${id}\`, { method: "DELETE" }) }`,
   ``,
 ].join("\n")
 
@@ -61,6 +64,15 @@ const SERVERS = {
     `app.all("/health", (req, res) => res.end())`,
     ``,
   ].join("\n"),
+  // Its package depends on Hono alone, so the Express plugin, listed first, reads none of it.
+  "worker/package.json": JSON.stringify({ name: "worker", dependencies: { hono: "^4.6.0" } }),
+  "worker/src/index.ts": [
+    `import { Hono } from "hono"`,
+    `const app = new Hono().basePath("/v2")`,
+    `app.delete("/orders/:id", (c) => c.body(null, 204))`,
+    `export default app`,
+    ``,
+  ].join("\n"),
   "server/router.ts": [
     `import { initTRPC } from "@trpc/server"`,
     `const t = initTRPC.create()`,
@@ -82,6 +94,7 @@ const SERVED = {
   "ts:src/client.ts#createInvoice": "ts:app/api/invoices/route.ts#POST",
   "ts:src/client.ts#loadBilling": "ts:api/billing.controller.ts#BillingController.find",
   "ts:src/client.ts#ping": "ts:server/app.ts#app__all__$health__d0",
+  "ts:src/client.ts#cancelOrder": "ts:worker/src/index.ts#app__delete__$orders$Zid__d0",
   "ts:src/post.ts#usePost": "ts:server/router.ts#postRouter",
 }
 
@@ -92,7 +105,7 @@ describe("e2e — requests matched to the routes that serve them", () => {
     await workspace.writeSource(CLIENT, CLIENT_SOURCE)
   })
 
-  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express and tRPC", async () => {
+  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express, Hono and tRPC", async () => {
     const result = await scanWorkspace()
 
     const servedBy = Object.fromEntries(
