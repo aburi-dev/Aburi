@@ -52,8 +52,14 @@ jobs:
 
       # The release job versions only after a merge: here a bump that breaks versioning fails its own pull request.
       # Last, because it rewrites the manifests and changelogs the steps above check.
+      # `changeset version` exits 1 with no changeset, as on the release pull request and on main right after it.
       - name: Version the pending changesets as the release job does
-        run: pnpm changeset version
+        run: |
+          if find .changeset -maxdepth 1 -name '*.md' ! -name README.md | grep -q .; then
+            pnpm changeset version
+          else
+            echo "No pending changesets."
+          fi
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.shard }})

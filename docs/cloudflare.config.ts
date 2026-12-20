@@ -16,12 +16,7 @@ const config: CloudflareConfig = defineConfig({
     env: { ASSETS: bindings.assets() },
     // Every page request runs the Worker, so a throw from it would fail the whole site.
     observability: { enabled: true },
-    domains: [
-      "aburi.dev",
-      // The former host stays attached so its links and `$schema` lines keep resolving; a redirect
-      // rule in its zone answers it with a 301 to aburi.dev before the Worker runs.
-      "aburi.kage1020.com",
-    ],
+    domains: ["aburi.dev"],
   },
 })
 
