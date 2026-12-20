@@ -1,11 +1,17 @@
 import { spawnSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { fail, INPUT_ERROR, RUNTIME_ERROR, reasonOf, setOutputs } from "./github-api.mjs"
+import {
+  COMMIT_SHA,
+  fail,
+  INPUT_ERROR,
+  RUNTIME_ERROR,
+  reasonOf,
+  setOutputs,
+} from "./github-api.mjs"
 
 const PLACED_FILENAME = "github-annotations.json"
 const MODES = ["check", "review"]
-const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
 /** Runs git in the checkout; a failure to start or a non-zero exit throws with git's own words. */
 function git(args, input) {
@@ -18,8 +24,11 @@ function git(args, input) {
   return run.stdout
 }
 
-function hasCommit(sha) {
-  return spawnSync("git", ["cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" }).status === 0
+/** The commits of `shas` this clone does not hold; git failing for any other reason throws. */
+function missingCommits(shas) {
+  const asked = shas.map((sha) => `${sha}^{commit}\n`).join("")
+  const answers = git(["cat-file", "--batch-check"], asked).split("\n")
+  return shas.filter((_, index) => answers[index]?.endsWith(" missing") ?? true)
 }
 
 /** The blob id each `<commit>:<path>` names, or null where the commit holds no file there. */
@@ -48,7 +57,7 @@ function readInputs(env) {
     return { error: "ANNOTATIONS_PATH is empty: there are no annotations to place." }
   }
   if (!MODES.includes(mode)) return { error: `MODE must be check or review (got "${mode}").` }
-  if (target !== "" && !COMMIT.test(target)) {
+  if (target !== "" && !COMMIT_SHA.test(target)) {
     return { error: `TARGET_SHA must be a full commit SHA, or empty (got "${target}").` }
   }
   return { annotationsPath, mode, target }
@@ -85,7 +94,13 @@ function main() {
   // The pull request's head when the event names one: the check or the review goes on it, and a
   // merge commit's lines can sit elsewhere in a file both branches changed.
   const commit = inputs.target === "" ? head : inputs.target
-  const missing = [...new Set([base, head, commit])].filter((sha) => !hasCommit(sha))
+  let missing
+  try {
+    missing = missingCommits([...new Set([base, head, commit])])
+  } catch (error) {
+    fail(RUNTIME_ERROR, `The clone could not be asked for the commits: ${reasonOf(error)}`)
+    return
+  }
   if (missing.length > 0) {
     fail(
       INPUT_ERROR,
@@ -110,16 +125,22 @@ function main() {
     return
   }
   const count = placed.filter((annotation) => annotation.placed !== null).length
-  setOutputs({ "placed-path": path }, `The annotations were placed in ${path}`)
+  setOutputs(
+    { "placed-path": path, "placed-commit": commit },
+    `The annotations were placed in ${path}`,
+  )
+  const rest =
+    inputs.mode === "check" ? "stay in the run's summary" : "are counted in the review's body"
   process.stdout.write(
-    `Placed ${count} of ${placed.length} annotation(s) at ${commit}; ${placed.length - count} stay in the summary.\n`,
+    `Placed ${count} of ${placed.length} annotation(s) at ${commit}; ${placed.length - count} ${rest}.\n`,
   )
 }
 
 /**
  * Each annotation, with the lines it holds in the commit the check or review is read at: a head
  * Symbol's where that commit holds the file the report read, a removed one's (in a review alone)
- * where the pull request's base does. Elsewhere its lines may be other code, so it is placed nowhere.
+ * where the commit's merge base with the report's base does, the left side a review shows.
+ * Elsewhere its lines may be other code, so it is placed nowhere.
  */
 function place(annotations, { mode, base, head, commit }) {
   const reviewsBase = mode === "review" && annotations.some(({ side }) => side === "base")

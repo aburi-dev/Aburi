@@ -242,8 +242,11 @@ describe("place-annotations.mjs", () => {
     })
     expect(run.outputs).toEqual({
       "placed-path": join(scratch.root, "report", "github-annotations.json"),
+      "placed-commit": pr.prHead,
     })
-    expect(run.stdout).toBe(`Placed 1 of 4 annotation(s) at ${pr.prHead}; 3 stay in the summary.\n`)
+    expect(run.stdout).toBe(
+      `Placed 1 of 4 annotation(s) at ${pr.prHead}; 3 stay in the run's summary.\n`,
+    )
   })
 
   it("places a removed Symbol in a review where the pull request's base holds the file the report read", async () => {
@@ -274,7 +277,7 @@ describe("place-annotations.mjs", () => {
     expect(head.placed?.commit).toBe(pr.prHead)
     expect(head.placed?.annotations).toEqual(ALL.map(placedAtItsLines))
     expect(head.stdout).toBe(
-      `Placed 4 of 4 annotation(s) at ${pr.prHead}; 0 stay in the summary.\n`,
+      `Placed 4 of 4 annotation(s) at ${pr.prHead}; 0 are counted in the review's body.\n`,
     )
   })
 
@@ -300,6 +303,19 @@ describe("place-annotations.mjs", () => {
     expect(run.status).toBe(2)
     expect(run.stderr).toContain(`::error::${absent} is not in this clone`)
     expect(run.stderr).toContain("fetch-depth: 0")
+    expect(run.placed).toBeNull()
+  })
+
+  it("reports git's own words, not a shallow clone, when git cannot answer at all", async () => {
+    await scratch.writeSource("repo/README.md", "not a repository")
+    const run = await place({
+      ANNOTATIONS_PATH: await writeAnnotations({ base: "1".repeat(40), head: "2".repeat(40) }),
+      MODE: "check",
+      GIT_CEILING_DIRECTORIES: scratch.root,
+    })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain("not a git repository")
+    expect(run.stderr).not.toContain("fetch-depth")
     expect(run.placed).toBeNull()
   })
 

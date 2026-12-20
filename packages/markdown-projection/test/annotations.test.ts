@@ -143,10 +143,20 @@ describe("projectDiffAnnotations — the report's entries a reviewer reads at th
     [
       "a changed function",
       apiChange,
-      ["Callers: 1 in 1 file", "Entry points: OrdersController.create"],
+      [
+        { label: "Callers", text: "1 in 1 file" },
+        { label: "Entry points", text: "OrdersController.create" },
+      ],
     ],
-    ["a changed handler", logicChange, ["Callers: none resolved", "Entry points: itself"]],
-    ["a changed type", typeChange, ["Named by: none found in signatures"]],
+    [
+      "a changed handler",
+      logicChange,
+      [
+        { label: "Callers", text: "none resolved" },
+        { label: "Entry points", text: "itself" },
+      ],
+    ],
+    ["a changed type", typeChange, [{ label: "Named by", text: "none found in signatures" }]],
   ])("writes who reaches %s as plain text", (_, change, details) => {
     expect(annotate([change]).annotations[0]?.details).toEqual(details)
   })

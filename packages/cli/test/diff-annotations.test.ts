@@ -86,6 +86,7 @@ describe("aburi diff --annotations", () => {
   it.each([
     ["the default format", {}],
     ["--format json, which writes no diff.md", { format: "json" as const }],
+    ["--filter removed, which lists no changed Symbol in diff.md", { filter: "removed" }],
   ])("writes annotations.json under %s, naming no commit for two IR files", async (_, options) => {
     const { report } = await diffDocuments(workspace.root, BASE, HEAD, {
       ...options,

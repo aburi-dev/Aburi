@@ -3,6 +3,7 @@ import { ABURI_COMMENT_MARKER } from "../src/comment"
 import {
   comment,
   created,
+  inTurn,
   listing,
   marked,
   updated,
@@ -55,8 +56,15 @@ describe("upsert-comment.mjs, on whose comment it rewrites", () => {
     ["a 502", { status: 502, json: { message: "bad gateway" } }, "identify the token's user: 502"],
     ["a bad token's 401", { status: 401, json: { message: "Bad credentials" } }, "user: 401"],
     [
-      "a secondary rate limit's 403",
-      { status: 403, json: { message: "You have exceeded a secondary rate limit." } },
+      "a rate limit's 403 that lifts in an hour",
+      {
+        status: 403,
+        headers: {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 3600),
+        },
+        json: { message: "API rate limit exceeded." },
+      },
       "user: 403",
     ],
     ["a user with no login", { json: { id: 1 } }, "a user without a login"],
@@ -67,6 +75,27 @@ describe("upsert-comment.mjs, on whose comment it rewrites", () => {
       expect(run.status).toBe(1)
       expect(run.stderr).toContain(named)
       expect(writesOf(requests)).toEqual([])
+    })
+  })
+
+  it("waits out a secondary rate limit on GET /user as on any request", async () => {
+    const api = {
+      user: inTurn(
+        {
+          status: 403,
+          headers: { "retry-after": "0" },
+          json: { message: "You have exceeded a secondary rate limit." },
+        },
+        { json: { login: "kage1020" } },
+      ),
+      replies: listing(
+        [[comment(301, marked("# mine"), { login: "kage1020", type: "User" })]],
+        updated(301),
+      ),
+    }
+    await withApi(api, async (base) => {
+      const run = await upsert(base, "report\n")
+      expect(run.outputs).toEqual({ action: "updated", "comment-id": "301" })
     })
   })
 

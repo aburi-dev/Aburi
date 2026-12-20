@@ -1596,7 +1596,7 @@ An entry is one a reviewer is best told at the line, in the report's order:
 | `removed` | A removed Symbol that duplicates nothing, at the base's lines |
 
 The other sections stay in the report alone. An added Symbol's code is all on the lines the pull
-request adds, so what is worth a note beside it is that it is an entry point or writes something;
+request adds, so what is worth a note beside it is that it is an entry point or has an effect;
 a removal that duplicates a head Symbol (§6.2) moved rather than went. A move, a rename, a syntax
 or confidence change, an unknown Symbol and a dropped one say nothing at a line the reviewer would
 not see there already. Test code and generated files are left out, as the report folds them away
@@ -1610,8 +1610,9 @@ Each entry carries:
 | `section`, `heading` | The section, and its heading as the report writes it, emoji included unless `emoji: false` |
 | `side`, `symbol` | `base` for a removal and `head` otherwise, and the Symbol's id on that side: a moved pair's head id |
 | `title` | `<name> (<kind>)` |
-| `summary`, `lines` | The entry's one-line summary and its diff block's lines (§6.2.1), as the report writes them |
-| `details` | The callers and entry points of §6.2.2, or what names a type, as plain `Label: text` lines; none without `head` |
+| `summary` | What changed, in the words a diff block notes a changed callee with (`API and logic changed`, `new function with db.write`): the report writes no such line for the entry itself |
+| `lines` | The entry's diff block's lines (§6.2.1), as the report writes them |
+| `details` | The callers and entry points of §6.2.2, or what names a type, each a `label` and its `text` in plain text; none without `head` |
 | `file`, `startLine`, `endLine` | The Symbol's source on its side |
 
 `base.commit` and `head.commit` name the commit each side was read from when `commits` gives them,

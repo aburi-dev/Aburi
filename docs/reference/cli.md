@@ -529,8 +529,9 @@ aburi diff main..HEAD --annotations
 ```
 
 It holds every API, logic and type change, an added symbol a framework calls or that has effects,
-and a removal that duplicates nothing — each with its section's heading, `name (kind)`, the
-report's one-line summary and diff lines, and its callers and entry points in plain text. A
+and a removal that duplicates nothing — each with its section's heading, `name (kind)`, what
+changed in the words the report notes a changed callee with, the report's diff lines, and its
+callers and entry points in plain text. A
 removal is placed at the base's lines, the rest at the head's. Test code and generated files are
 left out, as the report folds them away. In ref mode the file names the commit each side was read
 from, so whatever shows it can check that the file it shows is the one these lines are in; two IR

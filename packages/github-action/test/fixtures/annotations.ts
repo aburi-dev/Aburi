@@ -1,13 +1,16 @@
 import type { DiffAnnotation } from "@aburi/types"
 
-/** Where an annotation sits in the commit the check or review is read at; `null` is nowhere. */
+/** Where an annotation sits in the commit the check or review is read at. */
 export interface Placement {
   readonly path: string
   readonly startLine: number
   readonly endLine: number
 }
 
-export type PlacedAnnotation = DiffAnnotation & { readonly placed: Placement | null }
+export type PlacedAnnotation = DiffAnnotation & {
+  /** `null` when that commit holds the Symbol nowhere the report read it. */
+  readonly placed: Placement | null
+}
 
 /** One entry of `annotations.json`: an API change to `charge` in `src/pay.ts`, lines 3 to 5. */
 export function annotation(overrides: Partial<DiffAnnotation> = {}): DiffAnnotation {

@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs"
 import {
   apiContextFrom,
+  COMMIT_SHA,
   fail,
   githubError,
   INPUT_ERROR,
   isIntegrationRefusal,
+  isRateLimited,
   listAll,
   notice,
   RUNTIME_ERROR,
@@ -19,15 +21,16 @@ const ANNOTATIONS_PER_REQUEST = 50
 const TITLE_MAX_CHARS = 255
 const MESSAGE_MAX_BYTES = 64 * 1024
 const OUTPUT_MAX_CHARS = 65535
-const COMMENT_MAX_CHARS = 65536
+/** GitHub's limit on a comment body, which the comment the action upserts is held to as well. */
+const COMMENT_MAX_BYTES = 65536
 /** GitHub lists at most 3000 files of a pull request, 100 to a page. */
 const FILE_PAGES = 30
 
-const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
-const DEFAULT_CHECK_NAME = "Aburi annotations"
+const CHECK_NAME = "Aburi annotations"
+const SIDES = new Set(["base", "head"])
 
 const REVIEW_MARKER = "<!-- aburi:annotations -->"
-const COMMENT_MARKER = /^<!-- aburi:annotation (\S+) -->/
+const COMMENT_MARKER = /^<!-- aburi:annotation (\S+) (\S+) -->/
 
 /** A change that can break a caller is a warning; the rest are notes. */
 const LEVELS = {
@@ -48,29 +51,80 @@ function readInputs(env) {
     return { error: `PR_NUMBER must be a positive integer, or empty (got "${rawNumber}").` }
   }
   const headSha = env.HEAD_SHA ?? ""
-  if (headSha !== "" && !COMMIT.test(headSha)) {
-    return { error: `HEAD_SHA must be a full commit SHA, or empty (got "${headSha}").` }
+  if (headSha === "") {
+    return {
+      error:
+        "HEAD_SHA is empty: name the commit the annotations must have been placed at, the pull request's head from the event (workflow_run.head_sha in a companion).",
+    }
   }
-  const checkName = env.CHECK_NAME || DEFAULT_CHECK_NAME
-  if (/[\r\n]/.test(checkName)) return { error: "CHECK_NAME must be one line." }
+  if (!COMMIT_SHA.test(headSha)) {
+    return { error: `HEAD_SHA must be a full commit SHA (got "${headSha}").` }
+  }
+  const directory = env.WORKING_DIRECTORY || "."
+  if (/[\r\n]/.test(directory)) return { error: "WORKING_DIRECTORY must be one line." }
   return {
     ...api,
     placedPath,
     prNumber: rawNumber === "" ? null : Number(rawNumber),
-    headSha: headSha === "" ? null : headSha,
-    checkName,
+    headSha,
+    checkName: directory === "." ? CHECK_NAME : `${CHECK_NAME} (${directory})`,
+    scope: encodeURIComponent(directory),
   }
 }
 
+/** The file `place-annotations.mjs` wrote, which a fork's contributor may have written instead. */
 function readPlaced(path) {
   const placed = JSON.parse(readFileSync(path, "utf8"))
   if (placed?.mode !== "check" && placed?.mode !== "review") {
     throw new Error(`its mode is ${JSON.stringify(placed?.mode)}, not check or review`)
   }
-  if (typeof placed.commit !== "string" || !Array.isArray(placed.annotations)) {
-    throw new Error("it names no commit, or holds no annotations array")
+  if (typeof placed.commit !== "string" || !COMMIT_SHA.test(placed.commit)) {
+    throw new Error("it names no full commit SHA")
+  }
+  if (!Array.isArray(placed.annotations)) throw new Error("it holds no annotations array")
+  for (const [index, entry] of placed.annotations.entries()) {
+    const wrong = entryError(entry)
+    if (wrong !== null) throw new Error(`its annotation ${index} ${wrong}`)
   }
   return placed
+}
+
+function entryError(entry) {
+  if (typeof entry !== "object" || entry === null) return "is no object"
+  for (const field of ["section", "heading", "symbol", "title", "summary", "file"]) {
+    if (typeof entry[field] !== "string" || entry[field] === "") return `has no ${field}`
+  }
+  if (!SIDES.has(entry.side)) return `is on side ${JSON.stringify(entry.side)}, not base or head`
+  if (!isSpan(entry)) return "has no lines from a startLine of 1 or more to an endLine as late"
+  if (!Array.isArray(entry.details) || !entry.details.every(isDetail)) {
+    return "has details that are not label and text pairs"
+  }
+  if (!Array.isArray(entry.lines) || !entry.lines.every((line) => typeof line === "string")) {
+    return "has lines that are not strings"
+  }
+  if (entry.placed === null) return null
+  if (typeof entry.placed?.path !== "string" || entry.placed.path === "" || !isSpan(entry.placed)) {
+    return "is placed neither at a path's lines nor nowhere (null)"
+  }
+  return null
+}
+
+function isSpan({ startLine, endLine }) {
+  return (
+    Number.isSafeInteger(startLine) &&
+    Number.isSafeInteger(endLine) &&
+    startLine >= 1 &&
+    startLine <= endLine
+  )
+}
+
+function isDetail(detail) {
+  return (
+    typeof detail?.label === "string" &&
+    detail.label !== "" &&
+    typeof detail.text === "string" &&
+    detail.text !== ""
+  )
 }
 
 async function main() {
@@ -94,8 +148,8 @@ async function main() {
     return
   }
   // A file a fork's run uploaded is the contributor's to write: the commit it is posted on comes
-  // from the event when the caller names one, never from the file alone.
-  if (context.headSha !== null && placed.commit !== context.headSha) {
+  // from the event, never from the file alone.
+  if (placed.commit !== context.headSha) {
     fail(
       INPUT_ERROR,
       `${context.placedPath} was placed at ${placed.commit}, not at HEAD_SHA ${context.headSha}: its lines are not that commit's, so nothing was posted.`,
@@ -116,11 +170,20 @@ async function main() {
         ? await postCheckRun(context, placed)
         : await postReview(context, placed)
   } catch (error) {
+    // A run or review already written is still the caller's to find, whatever failed after it.
+    if (typeof error?.postedId === "number") {
+      setOutputs({ "annotations-id": error.postedId }, "Some annotations were posted")
+    }
     fail(RUNTIME_ERROR, reasonOf(error))
     return
   }
   setOutputs({ "annotations-id": outcome.id ?? "" }, outcome.said)
   process.stdout.write(`${outcome.said}.\n`)
+}
+
+/** `error`, carrying the id of what was written before it, for the `annotations-id` output. */
+function afterPosting(error, id) {
+  return Object.assign(error, { postedId: id })
 }
 
 // ── check run ────────────────────────────────────────────────────────────────
@@ -143,16 +206,51 @@ async function postCheckRun(context, placed) {
     ...(batches.length <= 1 ? done : { status: "in_progress" }),
     output: { ...output, annotations: batches[0] ?? [] },
   })
-  for (const [index, batch] of batches.slice(1).entries()) {
-    await writeCheckRun(context, "PATCH", `repos/${context.repository}/check-runs/${created.id}`, {
-      ...(index === batches.length - 2 ? done : {}),
-      output: { ...output, annotations: batch },
-    })
+  const runPath = `repos/${context.repository}/check-runs/${created.id}`
+  let sent = batches[0]?.length ?? 0
+  try {
+    for (const [index, batch] of batches.slice(1).entries()) {
+      await writeCheckRun(context, "PATCH", runPath, {
+        ...(index === batches.length - 2 ? done : {}),
+        output: { ...output, annotations: batch },
+      })
+      sent += batch.length
+    }
+  } catch (error) {
+    throw await abandonRun(context, created, runPath, output, { sent, of: located.length, error })
   }
   return {
     id: created.id,
     said: `Check run ${created.id} carries ${counted(located.length, "annotation")}: ${created.html_url}`,
   }
+}
+
+/**
+ * Completes a run whose annotations could not all be added, saying so in its summary, so the pull
+ * request is not left with a check that never finishes; the error names the run either way.
+ */
+async function abandonRun(context, run, runPath, output, { sent, of, error }) {
+  const why = reasonOf(error)
+  const said = `Only ${sent} of ${counted(of, "annotation")} could be added to this run (${why}); the report has every change.`
+  let completed = true
+  try {
+    await writeCheckRun(context, "PATCH", runPath, {
+      status: "completed",
+      conclusion: "neutral",
+      output: {
+        title: `${sent} of ${counted(of, "change")} annotated`,
+        summary: truncate(`${said}\n\n${output.summary}`, OUTPUT_MAX_CHARS),
+      },
+    })
+  } catch {
+    completed = false
+  }
+  return afterPosting(
+    new Error(
+      `Check run ${run.id} (${run.html_url}) holds ${sent} of ${counted(of, "annotation")}: adding the rest failed (${why})${completed ? ", and the run was completed saying so" : ", and so did completing it, so it is still in progress"}.`,
+    ),
+    run.id,
+  )
 }
 
 async function writeCheckRun(context, method, path, body) {
@@ -163,11 +261,12 @@ async function writeCheckRun(context, method, path, body) {
     )
   }
   if (!response.ok) {
+    const limited = await isRateLimited(response)
     const error = await githubError(
       method === "POST" ? "create the check run" : "add annotations to the check run",
       response,
     )
-    if (response.status === 403) {
+    if (response.status === 403 && !limited) {
       error.message +=
         " Check runs are written with an installation token, github.token or a GitHub App's; a personal access token cannot write one."
     }
@@ -188,7 +287,7 @@ function checkAnnotation(annotation) {
     message: truncateBytes(
       [
         annotation.summary,
-        ...annotation.details,
+        ...annotation.details.map(({ label, text }) => `${label}: ${text}`),
         ...(annotation.lines.length === 0 ? [] : ["", ...annotation.lines]),
       ].join("\n"),
       MESSAGE_MAX_BYTES,
@@ -229,11 +328,25 @@ function fitted(head, items, max) {
 
 async function postReview(context, placed) {
   const pull = `repos/${context.repository}/pulls/${context.prNumber}`
+  // Runs finish in any order: one placed at an older head would comment that head's lines on the
+  // newer diff and take down the newer run's comments.
+  const current = await headOf(context, pull)
+  if (current !== placed.commit) {
+    notice(
+      `The pull request's head is ${current}, not ${placed.commit}, the commit these annotations were placed at: the run for the newer head posts its own, so this one posted and removed nothing.`,
+    )
+    return { id: null, said: `No review posted: the pull request moved on to ${current}` }
+  }
   const files = await listAll(context, `${pull}/files`, "list the pull request's files", FILE_PAGES)
   const diffLines = diffLinesOf(files)
-  const wanted = placed.annotations
-    .map((annotation) => reviewComment(annotation, diffLines))
+  const located = placed.annotations.filter((annotation) => annotation.placed !== null)
+  const wanted = located
+    .map((annotation) => reviewComment(annotation, diffLines, context.scope))
     .filter((comment) => comment !== null)
+  const left = {
+    offDiff: located.length - wanted.length,
+    elsewhere: placed.annotations.length - located.length,
+  }
   const listed = await listAll(
     context,
     `${pull}/comments`,
@@ -243,10 +356,11 @@ async function postReview(context, placed) {
     (row) => typeof row?.body === "string" && COMMENT_MARKER.test(row.body),
   )
   const self = marked.length === 0 ? null : await tokenAccount(context)
-  const own = marked.flatMap((row) => ownAnnotation(row, self))
+  const own = marked.flatMap((row) => ownAnnotation(row, self, context.scope))
   const answered = new Set(listed.map((row) => row?.in_reply_to_id).filter(Number.isInteger))
 
   const kept = new Set()
+  const gone = new Set()
   const fresh = []
   for (const comment of wanted) {
     const same = own.find(
@@ -262,47 +376,60 @@ async function postReview(context, placed) {
       continue
     }
     kept.add(same.id)
-    if (same.body !== comment.body) {
-      await writeReview(
-        context,
-        "PATCH",
-        `repos/${context.repository}/pulls/comments/${same.id}`,
-        {
-          body: comment.body,
-        },
-        "update a review comment",
-      )
+    if (same.body === comment.body) continue
+    const patched = await writeReview(
+      context,
+      "PATCH",
+      `repos/${context.repository}/pulls/comments/${same.id}`,
+      { body: comment.body },
+      "update a review comment",
+    )
+    // Deleted since it was listed, by a person or an overlapping run: it is posted afresh.
+    if (patched === GONE) {
+      kept.delete(same.id)
+      gone.add(same.id)
+      fresh.push(comment)
     }
   }
-  let review = null
-  if (fresh.length > 0) {
-    review = await writeReview(
-      context,
-      "POST",
-      `${pull}/reviews`,
-      {
-        commit_id: placed.commit,
-        event: "COMMENT",
-        body: reviewBody(fresh.length, placed.annotations.length - wanted.length),
-        comments: fresh.map(({ path, line, side, body }) => ({ path, line, side, body })),
-      },
-      "post the review",
-    )
-  }
+  const review =
+    fresh.length === 0
+      ? null
+      : await writeReview(
+          context,
+          "POST",
+          `${pull}/reviews`,
+          {
+            commit_id: placed.commit,
+            event: "COMMENT",
+            body: reviewBody(fresh.length, left),
+            comments: fresh.map(({ path, line, side, body }) => ({ path, line, side, body })),
+          },
+          "post the review",
+        )
   // After the review, so a refused post leaves the comments it would have replaced.
   let removed = 0
-  for (const old of own) {
-    if (kept.has(old.id) || answered.has(old.id)) continue
-    await writeReview(
-      context,
-      "DELETE",
-      `repos/${context.repository}/pulls/comments/${old.id}`,
-      undefined,
-      "delete a superseded review comment",
+  try {
+    for (const old of own) {
+      if (kept.has(old.id) || gone.has(old.id) || answered.has(old.id)) continue
+      await writeReview(
+        context,
+        "DELETE",
+        `repos/${context.repository}/pulls/comments/${old.id}`,
+        undefined,
+        "delete a superseded review comment",
+      )
+      removed += 1
+    }
+  } catch (error) {
+    if (review === null) throw error
+    throw afterPosting(
+      new Error(
+        `Review ${review.id} was posted (${review.html_url}), but its superseded comments could not all be removed: ${reasonOf(error)}`,
+      ),
+      review.id,
     )
-    removed += 1
   }
-  const said = `${counted(fresh.length, "new comment")}, ${kept.size} kept, ${removed} removed`
+  const said = `${counted(fresh.length, "new comment")}, ${kept.size} kept, ${removed} removed, ${left.offDiff + left.elsewhere} left to the report`
   return {
     id: review?.id ?? null,
     said:
@@ -312,6 +439,17 @@ async function postReview(context, placed) {
   }
 }
 
+async function headOf(context, pull) {
+  const response = await request(context, { method: "GET", path: pull })
+  if (!response.ok) throw await githubError("read the pull request", response)
+  const sha = (await response.json())?.head?.sha
+  if (typeof sha !== "string") throw new Error("GitHub returned a pull request without a head.")
+  return sha
+}
+
+/** What a write to a comment someone has deleted since it was listed answers. */
+const GONE = Symbol("gone")
+
 async function writeReview(context, method, path, body, operation) {
   const response = await request(context, { method, path, body })
   if (await isIntegrationRefusal(response)) {
@@ -319,6 +457,7 @@ async function writeReview(context, method, path, body, operation) {
       "The token may not write to the pull request (403 Resource not accessible by integration): give the job pull-requests: write. A fork's pull request has a read-only token whatever the workflow asks; post its annotations from a workflow_run companion.",
     )
   }
+  if (response.status === 404 && method !== "POST") return GONE
   if (!response.ok) throw await githubError(operation, response)
   return method === "DELETE" ? null : await response.json()
 }
@@ -362,18 +501,15 @@ function commentableLines(patch) {
   return { right, left }
 }
 
-function reviewComment(annotation, diffLines) {
-  if (annotation.placed === null) return null
+function reviewComment(annotation, diffLines, scope) {
   const { path, startLine, endLine } = annotation.placed
   const onBase = annotation.side === "base"
   const file = (onBase ? diffLines.get(`base:${path}`) : undefined) ?? diffLines.get(path)
   if (file === undefined) return null
-  const lines = onBase ? file.left : file.right
   let line = null
-  for (let candidate = startLine; candidate <= endLine; candidate++) {
-    if (lines.has(candidate)) {
+  for (const candidate of onBase ? file.left : file.right) {
+    if (candidate >= startLine && candidate <= endLine && (line === null || candidate < line)) {
       line = candidate
-      break
     }
   }
   if (line === null) return null
@@ -383,38 +519,46 @@ function reviewComment(annotation, diffLines) {
     path: file.filename,
     line,
     side: onBase ? "LEFT" : "RIGHT",
-    body: commentBody(key, annotation),
+    body: commentBody(`<!-- aburi:annotation ${scope} ${encodeURIComponent(key)} -->`, annotation),
   }
 }
 
-function commentBody(key, annotation) {
+/**
+ * The comment for `annotation`, under `marker`: its heading, details and as many of the report's
+ * diff lines as GitHub's limit on a comment holds, the rest counted.
+ */
+function commentBody(marker, annotation) {
   const head = [
-    `<!-- aburi:annotation ${encodeURIComponent(key)} -->`,
+    marker,
     `**${annotation.heading}**: ${code(annotation.title)}: ${annotation.summary}`,
     ...(annotation.details.length === 0
       ? []
-      : ["", ...annotation.details.map((detail) => `- ${detail}`)]),
+      : ["", ...annotation.details.map(({ label, text }) => `- **${label}**: ${text}`)]),
   ].join("\n")
-  if (annotation.lines.length === 0) return head
+  if (annotation.lines.length === 0) return truncateBytes(head, COMMENT_MAX_BYTES)
   const fence = "`".repeat(Math.max(3, longestBacktickRun(annotation.lines.join("\n")) + 1))
+  const opening = `${head}\n\n${fence}diff\n`
+  const closing = `\n${fence}`
   const shown = []
-  let size = head.length + 2 * fence.length + 16
+  let size = byteLength(opening) + byteLength(closing)
   for (const [index, line] of annotation.lines.entries()) {
     const tail = `… ${annotation.lines.length - index} more lines: the report has them all`
-    if (size + line.length + 1 + tail.length + 1 > COMMENT_MAX_CHARS) {
+    const separator = shown.length === 0 ? 0 : 1
+    if (size + separator + byteLength(line) + 1 + byteLength(tail) > COMMENT_MAX_BYTES) {
       shown.push(tail)
       break
     }
     shown.push(line)
-    size += line.length + 1
+    size += separator + byteLength(line)
   }
-  return `${head}\n\n${fence}diff\n${shown.join("\n")}\n${fence}`
+  return truncateBytes(`${opening}${shown.join("\n")}${closing}`, COMMENT_MAX_BYTES)
 }
 
-function ownAnnotation(row, self) {
+function ownAnnotation(row, self, scope) {
   if (typeof row?.id !== "number" || typeof row.body !== "string") return []
   const marked = COMMENT_MARKER.exec(row.body)
-  if (marked === null) return []
+  // Another `working-directory`'s run leaves its comments under its own scope.
+  if (marked === null || marked[1] !== scope) return []
   if (typeof row.user?.login !== "string") return []
   if (!writtenBy({ login: row.user.login, isBot: row.user.type === "Bot" }, self)) return []
   // An outdated comment has no line in the pull request as it is now.
@@ -422,7 +566,7 @@ function ownAnnotation(row, self) {
   return [
     {
       id: row.id,
-      key: decodeURIComponent(marked[1]),
+      key: decodeURIComponent(marked[2]),
       path: row.path,
       side: row.side,
       line,
@@ -431,13 +575,19 @@ function ownAnnotation(row, self) {
   ]
 }
 
-function reviewBody(posted, notOnLines) {
-  const placed = `Aburi notes ${counted(posted, "changed Symbol")} at the lines of this pull request that change ${posted === 1 ? "it" : "them"}.`
+function reviewBody(posted, { offDiff, elsewhere }) {
+  const lead = `Aburi notes ${counted(posted, "changed Symbol")} at the lines of this pull request that change ${posted === 1 ? "it" : "them"}.`
+  const parts = [
+    ...(offDiff === 0 ? [] : [`${offDiff} on no line the pull request's diff shows`]),
+    ...(elsewhere === 0
+      ? []
+      : [`${elsewhere} in a file the commit holds otherwise than the report read it`]),
+  ]
   const rest =
-    notOnLines === 0
+    parts.length === 0
       ? ""
-      : ` ${counted(notOnLines, "more change")} of the report's ${notOnLines === 1 ? "is" : "are"} not on lines this pull request changes; the report lists ${notOnLines === 1 ? "it" : "them"}.`
-  return `${REVIEW_MARKER}\n${placed}${rest}`
+      : ` The report has ${counted(offDiff + elsewhere, "more change")}: ${parts.join(", and ")}.`
+  return `${REVIEW_MARKER}\n${lead}${rest}`
 }
 
 // ── text ─────────────────────────────────────────────────────────────────────
@@ -453,15 +603,26 @@ function chunks(items, size) {
   return out
 }
 
+/** `text` cut to `max` UTF-16 units with `…`, never between the halves of a surrogate pair. */
 function truncate(text, max) {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1)
+  return `${/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut}…`
 }
 
+const ELLIPSIS_BYTES = 3
+
+/** `text` cut to `max` UTF-8 bytes with `…`, never inside a character. */
 function truncateBytes(text, max) {
-  if (Buffer.byteLength(text, "utf8") <= max) return text
-  let cut = text.slice(0, max - 3)
-  while (Buffer.byteLength(`${cut}…`, "utf8") > max) cut = cut.slice(0, -1)
-  return `${cut}…`
+  const bytes = Buffer.from(text, "utf8")
+  if (bytes.length <= max) return text
+  // A character the cut splits decodes as one U+FFFD at the end.
+  const cut = new TextDecoder().decode(bytes.subarray(0, max - ELLIPSIS_BYTES))
+  return `${cut.endsWith("\uFFFD") ? cut.slice(0, -1) : cut}…`
+}
+
+function byteLength(text) {
+  return Buffer.byteLength(text, "utf8")
 }
 
 function longestBacktickRun(text) {

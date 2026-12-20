@@ -97,7 +97,8 @@ you a wrong diff.
 
 The comment sits at the top of the pull request, and a reviewer reading the code in the Files tab
 does not see it. `annotations` puts the report's entries at the lines they are about too: every
-API, logic and type change, each new handler or new symbol with effects, and each removal.
+API, logic and type change, each new handler or new symbol with effects, and each removal that
+duplicates nothing.
 
 ```yaml
 permissions:
@@ -115,7 +116,8 @@ permissions:
 changes and removals as warnings, the rest as notices. It always concludes `neutral`, since the
 gate is `fail-on`'s, so don't make it a required check. `review` posts line comments in a review
 instead, which reviewers can reply to; each push keeps the comments that still stand and removes
-the ones no change asks for, and a push with nothing new posts nothing.
+the ones no change asks for any longer, unless someone replied to them, and a push with nothing new
+posts nothing.
 
 An entry is placed only where the pull request's head holds the same file the report read, so a
 file the base branch has also changed since keeps its entries in the check run's summary or the

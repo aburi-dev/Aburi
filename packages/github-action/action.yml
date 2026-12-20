@@ -177,8 +177,9 @@ outputs:
   annotations-id:
     description: >-
       Numeric id of the check run (`annotations: check`) or the review (`annotations: review`) this
-      run wrote, or empty when it wrote none: no annotations were placed, `post-annotations` is
-      `false`, a review found nothing new to say or no pull request to say it on, or the post failed.
+      run wrote, a failure after writing it included, or empty when it wrote none: no annotations
+      were placed, `post-annotations` is `false`, a review found nothing new to say, no pull request
+      to say it on or a head pushed to since, or the post failed before writing anything.
     value: ${{ steps.post-annotations.outputs.annotations-id }}
 
 runs:
@@ -361,7 +362,8 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
         PLACED_PATH: ${{ steps.place-annotations.outputs.placed-path }}
-        CHECK_NAME: ${{ inputs.working-directory == '.' && 'Aburi annotations' || format('Aburi annotations ({0})', inputs.working-directory) }}
+        HEAD_SHA: ${{ steps.place-annotations.outputs.placed-commit }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
         PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number || github.event.issue.number }}
       run: node "$GITHUB_ACTION_PATH/scripts/post-annotations.mjs"
 

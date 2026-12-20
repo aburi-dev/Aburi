@@ -6,6 +6,9 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["$schema", "generator", "base", "head", "annotations"],
+  "if": { "properties": { "base": { "required": ["commit"] } } },
+  "then": { "properties": { "head": { "required": ["commit"] } } },
+  "else": { "properties": { "head": { "not": { "required": ["commit"] } } } },
   "properties": {
     "$schema": {
       "enum": ["https://aburi.dev/schema/aburi.annotations.v1.json"],
@@ -43,13 +46,23 @@
         "commit": {
           "type": "string",
           "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
-          "description": "The commit the side was read from, so a reader can find the lines an annotation names: for a head read from the working tree, the commit checked out. Absent when the diff compared two IR files, which name no commit."
+          "description": "The commit the side was read from, so a reader can find the lines an annotation names: for a head read from the working tree, the commit checked out. Both sides carry one, or neither does: absent when the diff compared two IR files, which name no commit."
         }
       }
     },
     "Annotation": {
       "type": "object",
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "section": { "const": "removed" } } },
+          "then": { "properties": { "side": { "const": "base" } } }
+        },
+        {
+          "if": { "properties": { "section": { "enum": ["api", "logic", "types", "added"] } } },
+          "then": { "properties": { "side": { "const": "head" } } }
+        }
+      ],
       "required": [
         "section",
         "heading",
@@ -65,8 +78,9 @@
       ],
       "properties": {
         "section": {
-          "enum": ["api", "logic", "types", "added", "removed"],
-          "description": "The section of diff.md the entry is in: API changes, Logic changes, Type changes, Added or Removed."
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*$",
+          "description": "The section of diff.md the entry is in: api (API changes), logic (Logic changes), types (Type changes), added (Added) or removed (Removed). A later writer of this version may annotate another of the report's sections under a name of its own, so a reader takes a section it does not know as one more entry, which its heading names."
         },
         "heading": {
           "type": "string",
@@ -103,12 +117,29 @@
         "details": {
           "type": "array",
           "description": "The lines the entry writes between its location and its diff block, as plain text: who calls the Symbol and the entry points that reach it, or the signatures that name a type.",
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "$ref": "#/$defs/Detail" }
         },
         "lines": {
           "type": "array",
           "description": "The entry's diff block, a line each, as diff.md writes it inside the fence: `- middleware requireAdmin`. Empty when the entry has no block.",
           "items": { "type": "string" }
+        }
+      }
+    },
+    "Detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "text"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the line is about, as diff.md labels it: `Callers`, `Entry points`, `Named by`."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What diff.md writes after the label: `2 in 1 file`."
         }
       }
     }

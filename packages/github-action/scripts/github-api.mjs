@@ -5,6 +5,9 @@ export const INPUT_ERROR = 2
 export const RUNTIME_ERROR = 1
 export const PER_PAGE = 100
 
+/** A full commit id, SHA-1 or SHA-256. */
+export const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+
 /** One line, because the Checks UI shows the first line of an annotation and nothing after it. */
 export function fail(code, message) {
   process.stderr.write(`::error::${oneLine(message)}\n`)
@@ -74,10 +77,7 @@ export async function isIntegrationRefusal(response) {
  * token, which `GET /user` refuses and which writes as a `[bot]` account.
  */
 export async function tokenAccount(context) {
-  const response = await fetch(apiUrl(context.apiBase, "user"), {
-    method: "GET",
-    headers: headers(context.token),
-  })
+  const response = await request(context, { method: "GET", path: "user" })
   if (await isIntegrationRefusal(response)) return { login: null }
   if (!response.ok) throw await githubError("identify the token's user", response)
   const user = await response.json()
@@ -92,13 +92,18 @@ export function writtenBy(author, self) {
   return self.login === null ? author.isBot : author.login === self.login
 }
 
-/** The longest GitHub asks a client to wait before it retries is about a minute. */
+/**
+ * The longest this action waits before it retries, so a run that drew a limit lifting later fails
+ * rather than holding its job: a primary limit can be up to an hour from its reset.
+ */
 const LONGEST_WAIT_SECONDS = 60
+/** What GitHub asks of a client that drew a secondary rate limit and was told no wait. */
+const SECONDARY_LIMIT_WAIT_SECONDS = 60
 const RETRIES = 3
 
 /**
- * A request that waits out a secondary rate limit, which GitHub answers with a 403 or a 429 and the
- * seconds to wait, as many writes in a row can draw. Resolves to the response, ok or not.
+ * A request that waits out a rate limit that lifts within `LONGEST_WAIT_SECONDS`, as many writes
+ * in a row can draw, up to `RETRIES` times. Resolves to the response, ok or not.
  */
 export async function request(context, { method, path, query = {}, body }) {
   const url = apiUrl(context.apiBase, path)
@@ -112,22 +117,42 @@ export async function request(context, { method, path, query = {}, body }) {
           : { ...headers(context.token), "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-    const wait = rateLimitWait(response)
+    const wait = await rateLimitWait(response)
     if (wait === null || attempt === RETRIES) return response
     await sleep(wait * 1000)
   }
 }
 
-function rateLimitWait(response) {
+/**
+ * The seconds to wait before sending again what `response` refused for a rate limit: what
+ * `retry-after` says, the primary limit's reset, or a minute for a secondary limit that names no
+ * wait. `null` when it is no rate limit, or one that lifts later than this action waits.
+ */
+export async function rateLimitWait(response) {
+  const limit = await rateLimitOf(response)
+  return limit === null || limit > LONGEST_WAIT_SECONDS ? null : limit
+}
+
+/** Whether `response` is GitHub refusing a request for a rate limit, primary or secondary. */
+export async function isRateLimited(response) {
+  return (await rateLimitOf(response)) !== null
+}
+
+async function rateLimitOf(response) {
   if (response.status !== 403 && response.status !== 429) return null
   const retryAfter = Number(response.headers.get("retry-after") ?? Number.NaN)
-  if (Number.isFinite(retryAfter) && retryAfter >= 0 && retryAfter <= LONGEST_WAIT_SECONDS) {
-    return retryAfter
+  if (Number.isFinite(retryAfter) && retryAfter >= 0) return retryAfter
+  if (response.headers.get("x-ratelimit-remaining") === "0") {
+    const reset = Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN)
+    const seconds = Math.ceil(reset - Date.now() / 1000)
+    return Number.isFinite(seconds) ? Math.max(seconds, 0) : Number.POSITIVE_INFINITY
   }
-  if (response.headers.get("x-ratelimit-remaining") !== "0") return null
-  const reset = Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN)
-  const seconds = Math.ceil(reset - Date.now() / 1000)
-  return Number.isFinite(seconds) && seconds <= LONGEST_WAIT_SECONDS ? Math.max(seconds, 0) : null
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null)
+  const message = typeof body?.message === "string" ? body.message : ""
+  return /secondary rate limit/i.test(message) ? SECONDARY_LIMIT_WAIT_SECONDS : null
 }
 
 /** Every item of a listing, page by page, as long as a page comes back full. */

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -49,6 +49,11 @@ async function execute(
 /** Run one of the committed `scripts/*.mjs` the way a step does; a non-zero exit is a result. */
 export function runScript(name: string, options: RunOptions = {}): Promise<RunResult> {
   return execute(process.execPath, [join(SCRIPTS, name), ...(options.args ?? [])], options)
+}
+
+/** One of the committed `scripts/*.mjs` that only exports, imported as `T` to test what it exports. */
+export function scriptModule<T>(name: string): Promise<T> {
+  return import(pathToFileURL(join(SCRIPTS, name)).href) as Promise<T>
 }
 
 /** Run one of the committed `scripts/*.sh` step bodies under bash, as the step's `run:` does. */

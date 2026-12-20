@@ -8,7 +8,7 @@ import {
   type SymbolChange,
 } from "@aburi/types"
 import { type CalleeNotes, calleeNotesOf } from "./diff-block"
-import { type SectionNames, sectionNames } from "./headings"
+import { type SectionKey, type SectionNames, sectionNames } from "./headings"
 import {
   type CallGraph,
   headIdsOf,
@@ -33,7 +33,7 @@ export interface ProjectDiffAnnotationsOptions {
   readonly commits?: Readonly<Record<"base" | "head", string>>
 }
 
-type AnnotatedSection = DiffAnnotation["section"]
+type AnnotatedSection = Extract<SectionKey, "api" | "logic" | "types" | "added" | "removed">
 
 const PLAIN: NameStyle = (text) => text
 
@@ -117,7 +117,7 @@ function annotationWriter(notes: CalleeNotes, names: SectionNames): AnnotationWr
       file: symbol.source.file,
       startLine: symbol.source.startLine,
       endLine: symbol.source.endLine,
-      details: impact.map(({ label, text }) => `${label}: ${text}`),
+      details: impact.map(({ label, text }) => ({ label, text })),
       lines: [...lines],
     }
   }

@@ -237,7 +237,8 @@ Under `format: json` nothing is capped, because nothing writes `diff.md`.
 
 The comment is the overview. `annotations` also puts the report's entries where a reviewer reads
 the code: every API, logic and Type change, a new handler or a new Symbol with effects, and a
-removal, each at the lines of the Symbol it is about, saying what the report says of it.
+removal that duplicates nothing, each at the lines of the Symbol it is about, saying what the
+report says of it.
 
 ```yaml
 permissions:
@@ -252,7 +253,8 @@ steps:
       annotations: check   # or review
 ```
 
-- **`check`** creates a check run named `Aburi annotations` on the pull request's head commit,
+- **`check`** creates a check run named `Aburi annotations` (`Aburi annotations (<dir>)` for a
+  `working-directory` other than `.`) on the pull request's head commit,
   each entry an annotation at its Symbol's first line, which GitHub shows in the Checks tab and
   beside the code in the Files tab. API changes and removals are warnings, the rest notices; the
   run concludes `neutral` whatever they say, since the gate is `fail-on`'s. Don't make it a
@@ -264,6 +266,8 @@ steps:
   pull request's diff shows, a removal on the deleted side. The next push keeps a comment that
   still stands, rewrites one whose text changed, and deletes one that no change asks for any
   more unless someone replied to it; with nothing new it posts no review, so nobody is notified.
+  A run for another `working-directory` leaves these comments alone, and a run whose pull request
+  has been pushed to since posts nothing, the newer run's comments being the ones to keep.
   Needs `pull-requests: write`.
 
 An entry goes on a line only when the commit it is posted on holds the file the report read, byte
@@ -294,7 +298,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Tells the action not to try on a fork's pull request or Dependabot's, where the token is
-      # read-only whatever `permissions:` says. The hand-off below keys on the *outcome*, not on
+      # read-only whatever `permissions:` says. The hand-offs below key on the *outcome*, not on
       # this — see the comment there.
       CAN_COMMENT: >-
         ${{ github.event.pull_request.head.repo.full_name == github.repository
@@ -324,8 +328,12 @@ jobs:
           && steps.aburi.outputs.comment-id == ''
           && (steps.aburi.outputs.cli-exit-code == '0' || steps.aburi.outputs.cli-exit-code == '3')
         run: echo "posted by the companion" > .aburi/comment-pending
+      # The same for the annotations: `annotations-id` is empty when they were not posted, and
+      # when a review had nothing new to post, which the companion's run then finds again.
       - name: Hand the annotations to the companion workflow
-        if: always() && steps.aburi.outputs.annotations-path != '' && env.CAN_COMMENT != 'true'
+        if: >-
+          always() && steps.aburi.outputs.annotations-path != ''
+          && steps.aburi.outputs.annotations-id == ''
         run: echo "posted by the companion" > .aburi/annotations-pending
       - uses: actions/upload-artifact@v7
         if: always() && hashFiles('.aburi/diff.md') != ''
@@ -426,8 +434,8 @@ with `post-annotations: false` — the same way, environment only:
 | `GITHUB_REPOSITORY` | `owner/repo`, as the runner already sets it. |
 | `PLACED_PATH` | The `github-annotations.json` to post. Its mode, `check` or `review`, is the run's. |
 | `PR_NUMBER` | The pull request to review. Empty under `review` posts nothing, with a notice. |
-| `HEAD_SHA` | Optional; the commit the file must have been placed at. Set it from the event when the file comes from another run. |
-| `CHECK_NAME` | Optional; the check run's name, `Aburi annotations` by default. |
+| `HEAD_SHA` | The commit the file must have been placed at: the pull request's head, from the event (`workflow_run.head_sha`), never from the file. |
+| `WORKING_DIRECTORY` | Optional; the action's `working-directory` the annotations were made under, `.` by default. It names the check run, `Aburi annotations (<dir>)` elsewhere than `.`, and scopes a review's comments, so runs for two directories leave each other's alone. |
 | `GITHUB_API_URL` | Optional; the runner sets it, and Enterprise Server needs it. |
 | `GITHUB_OUTPUT` | Optional; `annotations-id` is appended when set. |
 

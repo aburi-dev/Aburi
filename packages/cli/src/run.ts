@@ -477,7 +477,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option(
       "--annotations",
-      "also write annotations.json: the report's API, logic and type changes, new handlers and writers, and removals, each at its Symbol's lines, for a code host to show beside the code",
+      "also write annotations.json: the report's API, logic and type changes, new handlers and Symbols with effects, and removals, each at its Symbol's lines, for a code host to show beside the code",
     )
     .option("--parallel-scans", "scan the base and the head at once, even on a single CPU")
     .option(

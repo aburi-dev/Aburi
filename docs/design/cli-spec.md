@@ -1343,9 +1343,9 @@ for a code host to show in its diff view. The selection and the fields are
 and the GitHub Action posts it as a check run or a review ([`github-action.md`](./github-action.md)
 §6).
 
-The document is the report's, not a second analysis: each entry's summary and lines are the ones
-its `diff.md` entry writes, and the callers and entry points come from the head's call graph as
-the report's do. It is written under every `--format`, since `diff.md` is not what it reads, and
+The document is the report's, not a second analysis: each entry's lines are the ones its
+`diff.md` entry writes, its summary is in the words `diff.md` notes a changed callee with, and the
+callers and entry points come from the head's call graph as the report's do. It is written under every `--format`, since `diff.md` is not what it reads, and
 is not narrowed by `--filter` nor capped by `--max-bytes`: like `diff.json`, it holds every entry,
 and a host that shows fewer decides which. `output.emoji` applies to the section headings it
 repeats, and `--compact` and `output.compact` to its layout, as to `diff.json`'s.
