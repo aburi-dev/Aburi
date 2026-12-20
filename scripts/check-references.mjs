@@ -14,7 +14,7 @@ const DOCUMENTS = execFileSync("git", ["ls-files", "docs/*.md", "CONTRIBUTING.md
   .split("\n")
   .map((path) => path.split("/").at(-1) ?? "")
   .filter((name) => name !== "" && name !== "index.md")
-  .map((name) => name.replaceAll(".", "\\."))
+  .map((name) => RegExp.escape(name))
 const REFERENCE = new RegExp(
   [
     "§",

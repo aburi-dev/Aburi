@@ -87,6 +87,10 @@ describe("fileRouteOf — the route a module under the file-route directory is",
     ["one of a brace's names", ["routes/{a,b}.tsx"], "routes/b.tsx", false],
     ["a character class", ["**/*.test.[jt]sx"], "routes/a.test.tsx", false],
     ["an extglob", ["**/*.@(test|spec).tsx"], "routes/a.spec.tsx", false],
+    ["a folder by a final globstar", ["**/components/**"], "routes/components/index.tsx", false],
+    ["what a negated glob does not name", ["!routes/home.tsx"], "routes/about.tsx", false],
+    ["no file a negated glob names", ["!routes/home.tsx"], "routes/home.tsx", true],
+    ["no folder a negated globstar names", ["!routes/staff/**"], "routes/staff/route.tsx", true],
     ["no other file", ["routes/home.tsx"], "routes/about.tsx", true],
   ])("leaves out what ignoredRouteFiles names: %s", (_case, globs, relative, routed) => {
     const routes = { ...ROUTES, ignored: ignoredPatterns(globs) }

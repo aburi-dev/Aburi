@@ -94,7 +94,10 @@ const config: UserConfig<DefaultTheme.Config> = defineConfig({
       },
       {
         text: "Project",
-        items: [{ text: "Roadmap", link: "/roadmap" }],
+        items: [
+          { text: "Roadmap", link: "/roadmap" },
+          { text: "Benchmarks", link: "/benchmarks/" },
+        ],
       },
       {
         text: "Design notes",

@@ -3,14 +3,18 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/schema/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/schema/**",
+        "$TURBO_ROOT$/benchmarks/public-repos/results/**"
+      ],
       "outputs": [".vitepress/dist/**", "public/schema/**"]
     },
     "test": {
       "dependsOn": []
     },
     "typecheck": {
-      "dependsOn": []
+      "dependsOn": ["@aburi/github-action#build"]
     }
   }
 }
