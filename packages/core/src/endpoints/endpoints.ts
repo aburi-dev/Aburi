@@ -187,10 +187,7 @@ class ScopePrefixes {
   }
 
   of(protocol: DeclaredProtocol, scope: SymbolId): readonly string[] {
-    const found = this.#prefixes(protocol, scope, new Set())
-    return found.prefixes.length === 0 && found.cut
-      ? this.#unmounted(protocol, scope)
-      : found.prefixes
+    return this.#prefixes(protocol, scope, new Set()).prefixes
   }
 
   #unmounted(protocol: DeclaredProtocol, scope: SymbolId): readonly string[] {
@@ -198,27 +195,27 @@ class ScopePrefixes {
     return protocol === "http" ? [UNKNOWN_HTTP_PREFIX] : []
   }
 
-  /** `cut` says a mount was left because it closed a ring through the scopes being walked. */
+  /** `cut` holds the scopes being walked that a mount was left at, as it closed a ring through them. */
   #prefixes(
     protocol: DeclaredProtocol,
     scope: SymbolId,
     walking: Set<SymbolId>,
-  ): { prefixes: readonly string[]; cut: boolean } {
+  ): { prefixes: readonly string[]; cut: ReadonlySet<SymbolId> } {
     const key = scopeKey(protocol, scope)
     const settled = this.#settled.get(key)
-    if (settled !== undefined) return { prefixes: settled, cut: false }
+    if (settled !== undefined) return { prefixes: settled, cut: NO_SCOPES }
     const into = this.#mounts.get(key)
-    if (into === undefined) return { prefixes: this.#unmounted(protocol, scope), cut: false }
+    if (into === undefined) return { prefixes: this.#unmounted(protocol, scope), cut: NO_SCOPES }
     walking.add(scope)
     const prefixes = new Set<string>()
-    let cut = false
+    const cut = new Set<SymbolId>()
     for (const { from, path } of into) {
       if (walking.has(from)) {
-        cut = true
+        cut.add(from)
         continue
       }
       const outer = this.#prefixes(protocol, from, walking)
-      cut ||= outer.cut
+      for (const ring of outer.cut) cut.add(ring)
       for (const prefix of outer.prefixes) {
         const joined =
           protocol === "http" ? joinHttpPaths(prefix, path) : joinTrpcPaths(prefix, path)
@@ -226,12 +223,21 @@ class ScopePrefixes {
       }
     }
     walking.delete(scope)
-    const written = [...prefixes].sort(compareCodeUnit)
+    const ringed = cut.size > 0
+    // Reached only through rings that close at it, the scope is placed as one no mount reaches; a
+    // ring closing further up the walk places it through the scope it closes at.
+    const closesHere = cut.delete(scope)
+    const written =
+      prefixes.size === 0 && closesHere && cut.size === 0
+        ? this.#unmounted(protocol, scope)
+        : [...prefixes].sort(compareCodeUnit)
     // What a ring left out depends on where the walk entered it.
-    if (!cut) this.#settled.set(key, written)
+    if (!ringed) this.#settled.set(key, written)
     return { prefixes: written, cut }
   }
 }
+
+const NO_SCOPES: ReadonlySet<SymbolId> = new Set()
 
 function routeKey(route: Route): string {
   return `${route.protocol} ${route.method} ${route.path}`

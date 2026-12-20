@@ -1,13 +1,11 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { useScratchWorkspace } from "@aburi/test-support"
+import { httpRoute as route, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { expressFrameworkPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("express-endpoints")
-
-const route = (method: string, path: string) => ({ protocol: "http", method, path })
 
 describe("scan — the routes Express registrations serve", () => {
   let ir: IR

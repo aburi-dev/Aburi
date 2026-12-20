@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import { httpRoute as route, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { nestjsFrameworkPlugin } from "../src/index"
 
@@ -26,7 +26,6 @@ async function routesOf(controller: string, member: string): Promise<unknown> {
   return symbolNamed(scan, "InvoicesController.handle").routes
 }
 
-const route = (method: string, path: string) => ({ protocol: "http", method, path })
 const get = (path: string) => route("GET", path)
 
 describe("scan — the routes a NestJS controller method serves", () => {

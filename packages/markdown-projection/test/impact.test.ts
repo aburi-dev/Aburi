@@ -309,6 +309,27 @@ describe("the walk up to the entry points", () => {
       }),
       true,
     ],
+    ["a Hono app", at("app", { kind: "const", extKind: "framework:hono:app" }), true],
+    [
+      "a Hono route",
+      at("app__get__$users__d0", { kind: "call", extKind: "framework:hono:route" }),
+      true,
+    ],
+    [
+      "a Hono middleware registration",
+      at("app__use__logger__d0", { kind: "call", extKind: "framework:hono:middleware" }),
+      true,
+    ],
+    [
+      "a Hono error handler",
+      at("app__onError__d0", { kind: "call", extKind: "framework:hono:error-handler" }),
+      true,
+    ],
+    [
+      "a Hono not-found handler",
+      at("app__notFound__d0", { kind: "call", extKind: "framework:hono:not-found-handler" }),
+      true,
+    ],
     ["a NestJS route", route, true],
     [
       "a tRPC procedure",
@@ -353,6 +374,16 @@ describe("the walk up to the entry points", () => {
     [
       "a Fastify instance",
       at("app", { kind: "const", extKind: "framework:fastify:instance" }),
+      false,
+    ],
+    [
+      "a Hono sub-app mount",
+      at("app__route__$users__d0", { kind: "call", extKind: "framework:hono:mount" }),
+      false,
+    ],
+    [
+      "a Hono middleware definition",
+      at("auth", { kind: "const", extKind: "framework:hono:middleware-definition" }),
       false,
     ],
     [

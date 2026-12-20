@@ -56,6 +56,7 @@ describe("aburi init — the plugins it writes", () => {
     ["@nestjs/core", "nestjs", "framework-nestjs"],
     ["@trpc/server", "trpc", "framework-trpc"],
     ["fastify", "fastify", "framework-fastify"],
+    ["hono", "hono", "framework-hono"],
     ["nuxt", "nuxt", "framework-nitro"],
     ["nitropack", "nitro", "framework-nitro"],
     ["nitro", "nitro", "framework-nitro"],
@@ -163,6 +164,22 @@ describe("aburi init — the plugins it writes", () => {
       expect(config.frameworks).toEqual(plugins)
       expect(config.components).toEqual([expect.objectContaining({ frameworks })])
       expect(report.unmappedFrameworks).toEqual([])
+    },
+  )
+
+  it.each([
+    [{ express: "^5.0.0", hono: "^4.6.0" }, ["framework-hono", "framework-express"]],
+    [{ express: "^5.0.0", fastify: "^5.0.0" }, ["framework-fastify", "framework-express"]],
+    [
+      { express: "^5.0.0", next: "^15.0.0", react: "^19.0.0" },
+      ["framework-next", "framework-express", "framework-react"],
+    ],
+  ])(
+    "writes Express's plugin, which reads any receiver, after those anchored on their framework, for %o",
+    async (dependencies, plugins) => {
+      const { config } = await initWithDependencies(dependencies)
+
+      expect(config.frameworks).toEqual(plugins)
     },
   )
 

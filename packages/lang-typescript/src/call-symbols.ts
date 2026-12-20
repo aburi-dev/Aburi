@@ -20,6 +20,7 @@ import {
   functionBodyOf,
   makeSourceRange,
 } from "./ast-helpers"
+import { bindingOf, isModuleBinding } from "./name-binding"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { awaitedCallOf, callOf } from "./typed-tag"
 
@@ -45,7 +46,14 @@ const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
   "addHook",
   "setErrorHandler",
   "setNotFoundHandler",
+  // Hono's handlers for an error and an unmatched route.
+  "onError",
+  "notFound",
 ])
+
+// Hono's `on` takes the methods a route answers ahead of its path; an event listener's `on` takes
+// an event and a listener, so only a path makes the call a registration.
+const ROUTE_ON_METHODS = "on"
 
 interface RunnerSpelling {
   readonly asAMethodOnly: boolean
@@ -110,7 +118,7 @@ export function visitCallStatement(
   if (callee === null) return null
   const parsed = parseMemberCallee(callee)
   if (parsed === null) return null
-  if (!PROMOTABLE_METHOD_NAMES.has(parsed.method)) return null
+  if (!isRegistration(parsed.method, call)) return null
 
   const receiver = receiverSegment(parsed.receiver)
   if (receiver === null) return null
@@ -311,6 +319,39 @@ function rootReceiver(node: Node): { name: string; chained: boolean } | null {
   return { name: root.text, chained: steps.some((step) => step.type === "call_expression") }
 }
 
+function isRegistration(method: string, call: Node): boolean {
+  return PROMOTABLE_METHOD_NAMES.has(method) || (method === ROUTE_ON_METHODS && routesOn(call))
+}
+
+function routesOn(call: Node): boolean {
+  const [, path, ...handlers] = writtenChildren(argumentsOf(call))
+  return path !== undefined && handlers.length > 0 && writesRoutePaths(unwrapValue(path))
+}
+
+function writesRoutePaths(value: Node): boolean {
+  if (value.type === "identifier") return isRoutePath(moduleConstString(value))
+  if (value.type !== "array") return isRoutePath(readStaticString(value))
+  const entries = writtenChildren(value)
+  return entries.length > 0 && entries.every((entry) => writesRoutePaths(unwrapValue(entry)))
+}
+
+// `*` alone is Hono's path for every request; an event name never opens with `/`.
+function isRoutePath(text: string | null): boolean {
+  return text !== null && (text.startsWith("/") || text === "*")
+}
+
+/** The string a module-level `const` binds the name to, where the literal writes it whole. */
+function moduleConstString(name: Node): string | null {
+  const binding = bindingOf(name, name.text)
+  const [declarator, ...others] = binding?.declarations ?? []
+  if (binding === null || !isModuleBinding(binding) || others.length > 0) return null
+  const declaration = declarator?.type === "variable_declarator" ? declarator.parent : null
+  if (declaration?.type !== "lexical_declaration") return null
+  if (declaration.childForFieldName("kind")?.type !== "const") return null
+  const value = declarator?.childForFieldName("value")
+  return value === null || value === undefined ? null : readStaticString(unwrapValue(value))
+}
+
 // `void` marks a call whose promise is left unawaited on purpose; the call registers all the same.
 function firstCallExpression(exprStatement: Node): Node | null {
   for (const child of exprStatement.namedChildren) {
@@ -340,7 +381,7 @@ function registrationPath(call: Node): string | null {
     const args = argumentsOf(step)
     // The chain is walked outermost first, so the earliest-written list comes last.
     if (args === null || args.startIndex >= at) continue
-    const literal = firstStringLiteralArg(args)
+    const literal = stringLiteralArg(args, pathArgumentIndex(step, callee))
     if (literal === null || literal === "") continue
     path = literal
     at = args.startIndex
@@ -348,9 +389,14 @@ function registrationPath(call: Node): string | null {
   return path
 }
 
-function firstStringLiteralArg(argsNode: Node): string | null {
-  const first = firstNonCommentChild(argsNode)
-  return first === null ? null : readStaticString(unwrapValue(first))
+function pathArgumentIndex(call: Node, callee: Node): number {
+  const method = unwrapValue(callee).childForFieldName("property")?.text
+  return method === ROUTE_ON_METHODS && routesOn(call) ? 1 : 0
+}
+
+function stringLiteralArg(argsNode: Node, index: number): string | null {
+  const argument = writtenChildren(argsNode)[index]
+  return argument === undefined ? null : readStaticString(unwrapValue(argument))
 }
 
 function argumentNames(argsNode: Node): string {

@@ -1,6 +1,11 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWith } from "@aburi/test-harness"
-import { frameworkEntries, useScratchWorkspace } from "@aburi/test-support"
+import {
+  classifiedIn as classifiedInFile,
+  frameworkClassification,
+  frameworkEntries,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import type { IR, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { expressFrameworkPlugin } from "../src/index"
@@ -15,18 +20,11 @@ async function scanWorkspace(): Promise<IR> {
   return ir
 }
 
-/** `"<extKind> <confidence> <derivedBy tags>"` for a classified Symbol. */
-function classification(s: IRSymbol): string {
-  return [s.extKind, s.confidence, ...frameworkEntries(s, "framework:express:")].join(" ")
-}
+const EXPRESS = "framework:express:"
 
-/** `classification` per classified Symbol in `path`, sorted. */
-function classifiedIn(ir: IR, path: string): string[] {
-  return ir.symbols
-    .filter((s) => s.source.file === path && s.extKind !== null)
-    .map(classification)
-    .sort()
-}
+const classification = (symbol: IRSymbol) => frameworkClassification(symbol, EXPRESS)
+
+const classifiedIn = (ir: IR, path: string) => classifiedInFile(ir, path, EXPRESS)
 
 /**
  * The one call Symbol `source` produces. Throws when there is not exactly one, so an abstention
@@ -52,7 +50,7 @@ async function callIn(source: string): Promise<string | null> {
 /** `callIn`, for a call whose Express entry must name it as its `call-statement:` entry does. */
 async function namedCallIn(source: string): Promise<string | null> {
   const call = await oneCallIn(source)
-  const [entry] = frameworkEntries(call, "framework:express:")
+  const [entry] = frameworkEntries(call, EXPRESS)
   const statement = call.derivedBy.find((tag) => tag.startsWith("call-statement:"))
   expect(entry?.replace(/^framework:express:[a-z-]+:/, "")).toBe(
     statement?.slice("call-statement:".length),
@@ -108,18 +106,18 @@ describe("scan — an Express app", () => {
     const ir = await scanWorkspace()
 
     expect(classifiedIn(ir, "src/users.ts")).toEqual([
-      "framework:express:route high framework:express:route:usersRouter.get",
-      "framework:express:route high framework:express:route:usersRouter.get",
-      "framework:express:route high framework:express:route:usersRouter.post",
-      "framework:express:router high framework:express:router:Router",
+      "usersRouter framework:express:router high framework:express:router:Router",
+      "usersRouter__get__$Zid__d0 framework:express:route high framework:express:route:usersRouter.get",
+      "usersRouter__get__$__d0 framework:express:route high framework:express:route:usersRouter.get",
+      "usersRouter__post__$__d0 framework:express:route high framework:express:route:usersRouter.post",
     ])
     expect(classifiedIn(ir, "src/app.ts")).toEqual([
-      "framework:express:error-middleware high framework:express:error-middleware:app.use arity-4",
-      "framework:express:middleware high framework:express:middleware:app.use arity-3",
-      "framework:express:middleware medium framework:express:middleware:app.use identifier-arg",
-      "framework:express:mount high framework:express:mount:app.use router-identifier",
-      "framework:express:mount medium framework:express:mount:app.use router-identifier",
-      "framework:express:router high framework:express:router:express.Router",
+      "adminRouter framework:express:router high framework:express:router:express.Router",
+      "app__use__$admin__d0 framework:express:mount high framework:express:mount:app.use router-identifier",
+      "app__use__$users__d0 framework:express:mount medium framework:express:mount:app.use router-identifier",
+      "app__use__d0 framework:express:middleware high framework:express:middleware:app.use arity-3",
+      "app__use__d1 framework:express:error-middleware high framework:express:error-middleware:app.use arity-4",
+      "app__use__logger__d0 framework:express:middleware medium framework:express:middleware:app.use identifier-arg",
     ])
   })
 
@@ -139,11 +137,11 @@ describe("scan — an Express app", () => {
     const ir = await scanWorkspace()
 
     expect(classifiedIn(ir, "src/mystery.ts")).toEqual([
-      "framework:express:middleware medium framework:express:middleware:app.use arity-3",
-      "framework:express:mount medium framework:express:mount:app.use router-call",
-      "framework:express:mount medium framework:express:mount:app.use router-identifier",
-      "framework:express:route medium framework:express:route:app.get",
-      "framework:express:router medium framework:express:router:Router",
+      "app__get__$__d0 framework:express:route medium framework:express:route:app.get",
+      "app__use__$api__d0 framework:express:mount medium framework:express:mount:app.use router-identifier",
+      "app__use__$v1__d0 framework:express:mount medium framework:express:mount:app.use router-call",
+      "app__use__d0 framework:express:middleware medium framework:express:middleware:app.use arity-3",
+      "router framework:express:router medium framework:express:router:Router",
     ])
   })
 
@@ -447,7 +445,7 @@ describe("scan — a call's derivedBy", () => {
     ["a factory reached through require", `require("express").Router()`, "require.Router"],
   ])("names a Router made by %s", async (_label, initializer, callee) => {
     expect(await routerIn(initializer)).toEqual([
-      `framework:express:router high framework:express:router:${callee}`,
+      `router framework:express:router high framework:express:router:${callee}`,
     ])
   })
 
@@ -458,7 +456,7 @@ describe("scan — a call's derivedBy", () => {
     )
 
     expect(classifiedIn(await scanWorkspace(), "src/app.ts")).toEqual([
-      "framework:express:router high framework:express:router:express.Router",
+      "<default> framework:express:router high framework:express:router:express.Router",
     ])
   })
 })

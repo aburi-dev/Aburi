@@ -20,7 +20,7 @@ modules through the Go plugin, and Cargo workspaces through the Rust plugin.
 The Rust plugin writes the functional vocabulary: enums as algebraic data
 types, `match` arms as rules, exhaustive matches, and `async` and `Future`
 effect wrappers. Aburi recognises NestJS, Next.js (App
-Router and Pages Router), Express, Fastify, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
+Router and Pages Router), Express, Fastify, Hono, React, React Router and Remix, SvelteKit, Nuxt and Nitro, and the tRPC server as
 frameworks, and reads Prisma,
 Drizzle, Kysely, TypeORM, Mongoose, tRPC client calls, NestJS events, `fetch` and axios
 requests, BullMQ jobs, and Redis commands as effects. It leaves the calls into
@@ -31,7 +31,7 @@ the report.
 an import, a component, or the workspace, and builds a symbol-level dependency
 graph from them. It draws an edge between two components wherever a file of one
 imports a module of the other, and from a `fetch`, axios or tRPC client request
-to the NestJS, Express, Next.js or tRPC route that serves it, across components
+to the NestJS, Express, Hono, Next.js or tRPC route that serves it, across components
 and, once other languages land, across languages. It counts and buckets the calls it could not resolve, so you
 can see what the graph is missing. Effects propagate along that graph, so a
 controller that reaches `prisma.invoice.create` through a service carries the

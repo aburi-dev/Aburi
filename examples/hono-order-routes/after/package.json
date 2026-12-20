@@ -1,0 +1,8 @@
+{
+  "name": "order-api",
+  "private": true,
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.3"
+  }
+}
