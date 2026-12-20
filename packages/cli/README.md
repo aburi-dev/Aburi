@@ -46,6 +46,9 @@ defined in [`docs/design/cli-spec.md`](../../docs/design/cli-spec.md).
     two scans running at once each have half the free memory, and by default
     half the processors. Rename collection failures warn on stderr rather than silently
     degrading `moved` to `removed + added`.
+  - `<base>...<head>` — the same, with the merge base of the two refs
+    (`git merge-base --all`) as the base, as a GitHub compare URL reads; no
+    merge base, or more than one, is exit 2.
   - `--base <ir.json> --head <ir.json>` — file mode, skips git entirely.
   `--fail-on <spec>` supports the full grammar (see below) and returns
   `EXIT.GATE = 3` when a clause trips. `--filter <statuses>` lists only those statuses'

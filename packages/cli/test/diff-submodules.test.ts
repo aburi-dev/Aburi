@@ -1,15 +1,10 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises"
+import { appendFile, mkdir } from "node:fs/promises"
 import { resolve } from "node:path"
-import {
-  commitAll,
-  git,
-  initRepository,
-  recordingLogger,
-  useScratchWorkspace,
-} from "@aburi/test-support"
+import { commitAll, git, initRepository, useScratchWorkspace } from "@aburi/test-support"
 import type { DiffResult } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { EVERY_CHANGE, EXIT, runDiff } from "../src"
+import { EVERY_CHANGE, EXIT } from "../src"
+import { diffIn } from "./run-diff"
 import { writeDiffWorkspace, writeFileAt } from "./workspace"
 
 const workspace = useScratchWorkspace("diff-submodules")
@@ -54,21 +49,8 @@ async function commitFunction(directory: string, file: string, name: string): Pr
   await commitAll(directory, `add ${name}`)
 }
 
-async function diffIn(cwd: string, refSpec = "HEAD~1..HEAD") {
-  const log = recordingLogger()
-  const report = await runDiff({
-    cwd,
-    refSpec,
-    outputDir: resolve(cwd, "out"),
-    failOn: "added",
-    warn: log.warn,
-  })
-  return { report, warnings: log.warnings }
-}
-
-/** The names of the Symbols `diff.json` reports added, so a count cannot hide which ones. */
-async function addedNames(diffJsonPath: string | null): Promise<string[]> {
-  const diff = JSON.parse(await readFile(diffJsonPath ?? "", "utf8")) as DiffResult
+/** The names of the Symbols `diff` reports added, so a count cannot hide which ones. */
+function addedNames(diff: DiffResult): string[] {
   return diff.symbols
     .flatMap((change) => (change.status === "added" ? [change.symbol.name] : []))
     .sort()
@@ -82,10 +64,12 @@ describe("aburi diff in a repository with a submodule", () => {
     const demo = await superproject("libs/sub")
     await commitFunction(demo, "src/main.ts", "main2")
 
-    const { report, warnings } = await diffIn(resolve(demo, below))
+    const { report, diff, warnings } = await diffIn(resolve(demo, below), "HEAD~1..HEAD", {
+      failOn: "added",
+    })
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
-    expect(await addedNames(report.diffJsonPath)).toEqual(["main2"])
+    expect(addedNames(diff)).toEqual(["main2"])
     expect(report.triggered).toEqual({
       clause: { token: "added", threshold: null },
       observed: 1,
@@ -100,10 +84,10 @@ describe("aburi diff in a repository with a submodule", () => {
     const demo = await superproject("libs/[x]")
     await commitFunction(demo, "libs/x/keep.ts", "keep")
 
-    const { report, warnings } = await diffIn(demo)
+    const { report, diff, warnings } = await diffIn(demo, "HEAD~1..HEAD")
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
-    expect(await addedNames(report.diffJsonPath)).toEqual(["keep"])
+    expect(addedNames(diff)).toEqual(["keep"])
     expect(warnings).toEqual([WARNING("libs/[x]")])
   })
 
@@ -113,7 +97,7 @@ describe("aburi diff in a repository with a submodule", () => {
     await git(["add", "libs/sub"], demo)
     await git(["commit", "-q", "-m", "bump libs/sub"], demo)
 
-    const { report, warnings } = await diffIn(demo)
+    const { report, warnings } = await diffIn(demo, "HEAD~1..HEAD", { failOn: "added" })
 
     expect(report.summaryLine).toBe("+0 -0 ~0 ↔0 ⤴0")
     expect(report.triggered).toBeNull()
@@ -130,7 +114,7 @@ describe("aburi diff in a repository with a submodule", () => {
     await addSubmodule(demo, lib, "libs/sub")
     await commitAll(demo, "libs/sub becomes a submodule")
 
-    const { report, warnings } = await diffIn(demo)
+    const { report, warnings } = await diffIn(demo, "HEAD~1..HEAD")
 
     expect(report.summaryLine).toBe("+0 -0 ~0 ↔0 ⤴0")
     expect(report.exitCode).toBe(EXIT.SUCCESS)
@@ -157,7 +141,7 @@ describe("aburi diff in a repository with a submodule", () => {
     await commitAll(demo, "c1")
     await commitFunction(demo, "src/main.ts", "main2")
 
-    const { report, warnings } = await diffIn(demo)
+    const { report, warnings } = await diffIn(demo, "HEAD~1..HEAD")
 
     expect(report.summaryLine).toBe("+1 -0 ~0 ↔0 ⤴0")
     expect(warnings).toEqual([])

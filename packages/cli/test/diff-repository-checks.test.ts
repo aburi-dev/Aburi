@@ -1,6 +1,13 @@
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { commitAll, errorFrom, git, initRepository, useScratchWorkspace } from "@aburi/test-support"
+import {
+  commitAll,
+  errorFrom,
+  git,
+  initRepository,
+  linkedWorktrees,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { CliError, runDiff } from "../src"
 import { TYPESCRIPT, writeConfig, writeFileAt } from "./workspace"
@@ -23,14 +30,6 @@ function diffIn(cwd: string, refSpec = "HEAD~1..HEAD"): Promise<CliError> {
   return errorFrom(CliError, () =>
     runDiff({ cwd, refSpec, outputDir: resolve(cwd, "out"), warn: () => {} }),
   )
-}
-
-async function linkedWorktrees(directory: string): Promise<string[]> {
-  const listing = await git(["worktree", "list", "--porcelain"], directory)
-  return listing
-    .split("\n")
-    .filter((line) => line.startsWith("worktree "))
-    .slice(1)
 }
 
 describe("aburi diff in a sparse checkout", () => {

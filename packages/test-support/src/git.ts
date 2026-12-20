@@ -59,6 +59,21 @@ export async function commitAll(directory: string, message = "commit"): Promise<
   await git(["commit", "-q", "-m", message], directory)
 }
 
+/** The linked worktrees git has registered for `repository`, its main working tree left out. */
+export async function linkedWorktrees(repository: string): Promise<string[]> {
+  const listing = await git(["worktree", "list", "--porcelain"], repository)
+  return listing
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length))
+    .slice(1)
+}
+
+/** `ref`'s commit abbreviated as `git rev-parse --short` prints it. */
+export async function shortCommit(repository: string, ref: string): Promise<string> {
+  return (await git(["rev-parse", "--short", ref], repository)).trim()
+}
+
 /**
  * Make `path` the least git reads as a git directory, without running git: a `HEAD` naming a
  * branch, `objects/` and `refs/`.
