@@ -1,5 +1,5 @@
 ---
-description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, Hono, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
+description: "The language, framework and effects plugins Aburi ships: TypeScript and JavaScript with Vue and Svelte components, Python, Go, Rust, NestJS, Next.js, React Router and Remix, SvelteKit, Nuxt and Nitro, Express, Fastify, Hono, React, tRPC, Prisma, Drizzle, Kysely, TypeORM, Mongoose, BullMQ, Redis, pino, winston, OpenTelemetry."
 ---
 
 # Supported stacks
@@ -29,7 +29,7 @@ You need one language plugin per language in the repository.
 
 | Package | Covers |
 |---|---|
-| `@aburi/lang-typescript` | `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx` |
+| `@aburi/lang-typescript` | `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx`, and the `<script>` blocks of `.vue` and `.svelte` components |
 | `@aburi/lang-python` | `.py` |
 | `@aburi/lang-go` | `.go` |
 | `@aburi/lang-rust` | `.rs` |
@@ -44,6 +44,17 @@ file, `const x = require("m")`, `const { a } = require("m")` and
 call resolution, as the matching `import` would. A `require()` anywhere else
 records only that the file loads the module, and one a function receives as a
 parameter is that function's own and is not read.
+
+In a Vue or Svelte component, the plugin reads the `<script>` blocks
+(`<script setup>` and `<script>` in Vue, `<script>` and `<script module>` in
+Svelte) as one module, at the component's own lines. Their declarations are
+Symbols under their own names. Every component is its module's default
+export, `<default>`, which holds what the instance script runs each time the
+component is created, `const { count } = useCounter()` among it, so a call from
+a component into a composable or a store in a `.ts` file resolves like any
+other, and so does a construction of the component. The template is
+not read: a handler bound only in markup (`@click="save"`) is not a call, and
+an edit to markup alone shows no change.
 
 The Python plugin reads modules, classes, functions and methods with their
 decorators, the rules their bodies state, and the imports a call goes through:

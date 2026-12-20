@@ -112,8 +112,9 @@ describe("every rationale extraction emits is one the manifest declares", () => 
       ["call-statement:app.get", "chained-call", "path-literal:/x", "inline-handler"],
     ],
     ["app.use(logger)", ["call-statement:app.use", "argument-names:logger"]],
-  ])("declares the rationales %s produces", async (source, expected) => {
-    const { ctx, candidates } = await extractFile(langTypescriptPlugin, "src/a.ts", source)
+    ["<script setup>\nload()\n</script>\n", ["component-script"], "src/Counter.vue"],
+  ])("declares the rationales %s produces", async (source, expected, path = "src/a.ts") => {
+    const { ctx, candidates } = await extractFile(langTypescriptPlugin, path, source)
     const emitted = candidates.flatMap((s) => s.derivedBy)
     const undeclared = emitted.filter(
       (token) => ctx.registry.findDerivedByOwner(token)?.name !== langTypescriptManifest.name,
@@ -125,7 +126,7 @@ describe("every rationale extraction emits is one the manifest declares", () => 
 })
 
 describe("the files this plugin claims and drops", () => {
-  it("claims every TypeScript and JavaScript module extension", () => {
+  it("claims every TypeScript and JavaScript module extension, and Vue's and Svelte's components", () => {
     expect([...TYPESCRIPT_FILE_EXTENSIONS].sort()).toEqual([
       ".cjs",
       ".cts",
@@ -133,8 +134,10 @@ describe("the files this plugin claims and drops", () => {
       ".jsx",
       ".mjs",
       ".mts",
+      ".svelte",
       ".ts",
       ".tsx",
+      ".vue",
     ])
   })
 

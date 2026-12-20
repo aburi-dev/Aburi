@@ -211,6 +211,8 @@ Extension mapping:
 | `.tsx` | `tsx` |
 | `.js`/`.mjs`/`.cjs` | `js` |
 | `.jsx` | `jsx` |
+| `.vue` | `vue` |
+| `.svelte` | `svelte` |
 | `.py` | `py` |
 | `.go` | `go` |
 | `.rs` | `rs` |

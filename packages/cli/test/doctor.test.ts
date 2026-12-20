@@ -461,6 +461,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
     })
     for (let index = 0; index < 12; index += 1) {
       await writeFileAt(workspace.root, `src/module${index}.ts`, "export const value = 1\n")
+      await writeFileAt(workspace.root, `src/View${index}.vue`, "<script setup></script>\n")
     }
 
     const { results } = await doctor(workspace.root)
@@ -470,7 +471,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
       ...of(results, "frameworks"),
       ...of(results, "effects"),
     ]).toEqual([
-      "pass: ts: each read by a loaded language plugin",
+      "pass: ts, vue: each read by a loaded language plugin",
       "pass: nestjs: each provided by a loaded plugin; vue: recorded, with no plugin Aburi ships",
       "pass: effects-prisma: listed for the libraries the workspace depends on",
     ])
@@ -617,27 +618,25 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
 
   it("passes a declared language a third-party plugin reads, and the ts a component that declares none is given", async () => {
     await repositoryWith({
-      languages: ["./plugins/svelte.mjs"],
+      languages: ["./plugins/ruby.mjs"],
       components: [
-        { id: "app", roots: ["app"], languages: ["svelte"] },
+        { id: "app", roots: ["app"], languages: ["rb"] },
         { id: "lib", roots: ["lib"] },
       ],
     })
     await writeFileAt(
       workspace.root,
-      "plugins/svelte.mjs",
+      "plugins/ruby.mjs",
       stubPluginSource({
         ...LANG_MANIFEST,
-        name: "lang-svelte",
-        languageId: makeLanguageId("svelte"),
+        name: "lang-ruby",
+        languageId: makeLanguageId("rb"),
       }),
     )
 
     const { results } = await doctor(workspace.root)
 
-    expect(of(results, "languages")).toEqual([
-      "pass: svelte: each read by a loaded language plugin",
-    ])
+    expect(of(results, "languages")).toEqual(["pass: rb: each read by a loaded language plugin"])
   })
 
   it("warns of a workspace package no component holds whose package.json does not parse, as a scan does", async () => {

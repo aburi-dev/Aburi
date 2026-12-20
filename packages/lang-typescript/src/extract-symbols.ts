@@ -1,6 +1,7 @@
-import { unwrapValue } from "@aburi/core"
+import { compareBy, DEFAULT_EXPORT_QNAME, unwrapValue } from "@aburi/core"
 import {
   AMBIENT_DECLARATION_DERIVED_BY,
+  EXPORT_DEFAULT_DERIVED_BY,
   type ExtractionContext,
   type SymbolCandidate,
 } from "@aburi/types"
@@ -27,6 +28,7 @@ import {
 } from "./call-symbols"
 import { callSiteOf } from "./callee"
 import { addClassAndMembers, addNamedClass, makeClassCandidate } from "./class-candidates"
+import { type ComponentReading, componentOf, scriptHolding } from "./component-scripts"
 import { type CandidateSink, makeCandidateSink } from "./declaration-merge"
 import { declaredOrDefaultQname } from "./declared-name"
 import { readDecorators } from "./decorators"
@@ -40,7 +42,14 @@ import {
   topLevelVisibility,
 } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
-import { isControlStatement, makeModuleScopeCandidate, runsCode } from "./module-scope"
+import {
+  isControlStatement,
+  makeComponentScopeCandidate,
+  makeEmptyComponentCandidate,
+  makeModuleScopeCandidate,
+  runsCode,
+  runsOnEvaluation,
+} from "./module-scope"
 import { assignedValueName } from "./name-binding"
 import { defaultExportQname, makeTsSymbolId, nestedQname } from "./qname"
 import { returnedValueOf } from "./returned-value"
@@ -60,17 +69,63 @@ export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandid
   const root = tree.rootNode
   if (root === null) return []
   const out = makeCandidateSink()
+  const component = componentOf(tree)
   const state: FileState = {
     calls: makeCallExtractionState(),
     tests: makeTestScope(),
     moduleScope: [],
+    inInstanceScript: instanceScriptTest(component),
+    unwalkedValues: [],
   }
   for (const stmt of root.namedChildren) {
     if (stmt !== null) visitStatement(stmt, ctx, [], out, state)
   }
-  const moduleScope = makeModuleScopeCandidate(state.moduleScope, ctx)
-  if (moduleScope !== null) out.add(moduleScope)
-  return promoteDetachedExports(root, out.list()).map(withReturnedValue)
+  for (const candidate of scopeCandidates(state, ctx)) out.add(candidate)
+  const symbols = promoteDetachedExports(root, out.list())
+  const empty = component === null ? null : emptyComponentCandidate(root, component, symbols, ctx)
+  const listed = empty === null ? symbols : [...symbols, empty].sort(compareBy((s) => s.id))
+  return listed.map(withReturnedValue)
+}
+
+// A component's instance script runs each time the component is created, so the code in it that no
+// Symbol of its own walks is the component's: a value as much as a statement.
+function scopeCandidates(state: FileState, ctx: ExtractionContext): SymbolCandidate<Node>[] {
+  const { inInstanceScript } = state
+  const componentCode = [...state.moduleScope.filter(inInstanceScript), ...state.unwalkedValues]
+  return [
+    makeModuleScopeCandidate(
+      state.moduleScope.filter((statement) => !inInstanceScript(statement)),
+      ctx,
+    ),
+    makeComponentScopeCandidate(
+      componentCode.sort((a, b) => a.startIndex - b.startIndex),
+      ctx,
+    ),
+  ].filter((candidate) => candidate !== null)
+}
+
+/** Whether a node starts in a component's instance script. */
+function instanceScriptTest(component: ComponentReading | null): (node: Node) => boolean {
+  if (component === null) return () => false
+  const { scripts } = component
+  return (node) => scriptHolding(scripts, node.startIndex)?.scope === "instance"
+}
+
+// The compiler makes a component its module's default export whatever its scripts hold, unless
+// the module script exports one of its own.
+function emptyComponentCandidate(
+  root: Node,
+  component: ComponentReading,
+  symbols: readonly SymbolCandidate<Node>[],
+  ctx: ExtractionContext,
+): SymbolCandidate<Node> | null {
+  const exported = symbols.some(
+    (symbol) =>
+      symbol.name === DEFAULT_EXPORT_QNAME || symbol.derivedBy.includes(EXPORT_DEFAULT_DERIVED_BY),
+  )
+  if (exported || component.anchor === null) return null
+  const anchor = root.namedChildren.find((child) => child?.startIndex === component.anchor)
+  return anchor?.type === "empty_statement" ? makeEmptyComponentCandidate(anchor, ctx) : null
 }
 
 function withReturnedValue(candidate: SymbolCandidate<Node>): SymbolCandidate<Node> {
@@ -81,7 +136,14 @@ function withReturnedValue(candidate: SymbolCandidate<Node>): SymbolCandidate<No
 interface FileState {
   calls: CallExtractionState
   tests: TestScope
+  /** The top-level statements that run code and declare nothing. */
   moduleScope: Node[]
+  inInstanceScript: (node: Node) => boolean
+  /**
+   * The values of the instance script's top-level declarations that run code no Symbol of their
+   * binding walks.
+   */
+  unwalkedValues: Node[]
 }
 
 function visitStatement(
@@ -153,8 +215,17 @@ function visitStatement(
     case "variable_declaration":
       for (const declarator of node.namedChildren) {
         if (declarator === null || declarator.type !== "variable_declarator") continue
-        for (const candidate of makeVariableCandidates(declarator, node, ctx, namespacePath)) {
-          out.add(candidate)
+        const candidates = makeVariableCandidates(declarator, node, ctx, namespacePath)
+        for (const candidate of candidates) out.add(candidate)
+        const value = declarator.childForFieldName("value")
+        if (
+          namespacePath.length === 0 &&
+          value !== null &&
+          state.inInstanceScript(value) &&
+          candidates.every((candidate) => candidate.bodyNode === null) &&
+          runsOnEvaluation(value)
+        ) {
+          state.unwalkedValues.push(value)
         }
       }
       return

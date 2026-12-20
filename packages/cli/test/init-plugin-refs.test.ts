@@ -314,6 +314,25 @@ describe("aburi init — the plugins it writes", () => {
     },
   )
 
+  it.each([
+    ["Vue", "vue"],
+    ["Svelte", "svelte"],
+  ])(
+    "writes the TypeScript plugin for a workspace of %s components alone",
+    async (_framework, language) => {
+      for (let i = 0; i < 12; i++) {
+        await workspace.writeSource(`src/View${i}.${language}`, "<script>\n</script>\n")
+      }
+
+      const report = await runInit({ cwd: workspace.root })
+      const config = JSON.parse(await readFile(report.outputPath, "utf8")) as WrittenConfig
+
+      expect(config.components[0]?.languages).toEqual([language])
+      expect(report.unmappedLanguages).toEqual([])
+      expect(config.languages).toEqual(["lang-typescript"])
+    },
+  )
+
   it("writes a plugin for each language of a workspace too small for the census to name one", async () => {
     for (let i = 0; i < 9; i++) {
       await workspace.writeSource(`app/m${i}.py`, "def f():\n    return 1\n")

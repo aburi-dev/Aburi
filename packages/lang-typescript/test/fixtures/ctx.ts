@@ -74,6 +74,11 @@ export async function idsOf(source: string, path: string = DEFAULT_PATH): Promis
   return (await symbolsOf(source, path)).map((s) => s.id)
 }
 
+/** The qualified names of the Symbols the fixture declares, in id order. */
+export async function namesOf(source: string, path: string = DEFAULT_PATH): Promise<string[]> {
+  return (await symbolsOf(source, path)).map((s) => s.name)
+}
+
 /** The Symbol with exactly this id, or a failure naming the ids the fixture did produce. */
 export async function symbolOf(
   source: string,

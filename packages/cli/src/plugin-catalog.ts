@@ -3,6 +3,8 @@ export const LANGUAGE_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["tsx", "lang-typescript"],
   ["js", "lang-typescript"],
   ["jsx", "lang-typescript"],
+  ["vue", "lang-typescript"],
+  ["svelte", "lang-typescript"],
   ["py", "lang-python"],
   ["go", "lang-go"],
   ["rs", "lang-rust"],

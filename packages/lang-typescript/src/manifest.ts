@@ -7,6 +7,7 @@ import {
   PLUGIN_SCHEMA_URL,
 } from "@aburi/types"
 import grammars from "@vscode/tree-sitter-wasm/package.json" with { type: "json" }
+import { COMPONENT_SCRIPT_DERIVED_BY } from "./module-scope"
 import { TYPESCRIPT_LANGUAGE_ID } from "./qname"
 import { TEST_CASE_DERIVED_BY, TEST_SUITE_DERIVED_BY } from "./test-symbols"
 
@@ -42,6 +43,7 @@ export const langTypescriptManifest: LangManifest = {
       "call-argument-function",
       "invoked-function",
       "module-scope",
+      COMPONENT_SCRIPT_DERIVED_BY,
       TEST_SUITE_DERIVED_BY,
       TEST_CASE_DERIVED_BY,
       "object-literal-initializer",
