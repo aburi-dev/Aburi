@@ -821,7 +821,7 @@ framework calls when a request or an event comes in:
 
   | Plugin | extKinds |
   |---|---|
-  | Next.js | `framework:next:page`, `layout`, `template`, `loading`, `error`, `not-found`, `route`, `server-action`, `middleware` |
+  | Next.js | `framework:next:page`, `layout`, `template`, `loading`, `error`, `not-found`, `route`, `server-action`, `middleware`, and the Pages Router's `api-route`, `data` (`getServerSideProps` and its kin), `app` and `document` |
   | Express | `framework:express:route`, `middleware`, `error-middleware`: the registrations, which call what they register |
   | Fastify | `framework:fastify:route`, `hook`, `error-handler`, `not-found-handler`, and `plugin`, which holds the routes it serves |
   | NestJS | `framework:nestjs:route` |
