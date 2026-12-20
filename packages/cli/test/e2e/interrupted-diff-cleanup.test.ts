@@ -3,9 +3,9 @@ import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { gitTestEnv } from "@aburi/test-support"
+import { gitTestEnv, linkedWorktrees } from "@aburi/test-support"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { CLI_BIN, linkedWorktrees, removeWorktreeTempDirs, useBuiltBin } from "./bin"
+import { CLI_BIN, removeWorktreeTempDirs, useBuiltBin } from "./bin"
 
 const STALLING_PLUGIN = `
 import { writeFileSync } from "node:fs"
@@ -91,7 +91,7 @@ describe.skipIf(process.platform === "win32")("aburi diff, interrupted in the ba
       )
 
       await until(() => existsSync(ready), "the base scan to reach the stalling plugin")
-      const [worktree] = linkedWorktrees(repo)
+      const [worktree] = await linkedWorktrees(repo)
       expect(worktree, "the run should be holding a base worktree").toBeDefined()
       const checkoutParent = dirname(dirname(worktree as string))
       expect(existsSync(checkoutParent)).toBe(true)
@@ -101,7 +101,7 @@ describe.skipIf(process.platform === "win32")("aburi diff, interrupted in the ba
 
       // Re-raised rather than swallowed: the shell sees 128+N, as without the listener.
       expect(outcome).toEqual({ code: null, signal })
-      expect(linkedWorktrees(repo)).toEqual([])
+      expect(await linkedWorktrees(repo)).toEqual([])
       expect(existsSync(checkoutParent)).toBe(false)
       expect(await readFile(decoyIndex)).toEqual(decoyIndexBefore)
     },

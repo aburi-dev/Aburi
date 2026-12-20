@@ -429,7 +429,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     .description("Compute the semantic diff between two IRs")
     .argument(
       "[refspec]",
-      "<base>..<head> ref spec; a head naming the commit checked out is read from the working tree, uncommitted changes included",
+      "<base>..<head> ref spec, or <base>...<head> to compare the head with the merge base of the two; a head naming the commit checked out is read from the working tree, uncommitted changes included",
     )
     .option("--base <path>", "base IR file", parsePath)
     .option("--head <path>", "head IR file", parsePath)

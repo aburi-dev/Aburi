@@ -1,14 +1,14 @@
 import { access, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DEFAULT_OUTPUT_DIRNAME } from "@aburi/cli"
-import { git } from "@aburi/test-support"
+import { git, linkedWorktrees } from "@aburi/test-support"
 import type { DiffResult } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { call, ID, irOf, useServer } from "./server"
 import { aburi, editService, SERVICE_PATH, writeRepository } from "./workspace"
 
 const server = useServer()
-const { workspace, cli, connected, leftInServer, worktrees } = server
+const { workspace, cli, connected, leftInServer } = server
 
 describe("the aburi MCP server", () => {
   it("diffs a refspec that reads as an option as a refspec, and refuses it", async () => {
@@ -43,7 +43,7 @@ describe("the aburi MCP server", () => {
     expect(json.text).toBe(await readFile(join(cli.root, "diff.json"), "utf8"))
     await expect(access(join(workspace.root, DEFAULT_OUTPUT_DIRNAME))).rejects.toThrow()
     expect(await git(["status", "--porcelain"], workspace.root)).toBe(` M ${SERVICE_PATH}\n`)
-    expect(await worktrees()).toHaveLength(1)
+    expect(await linkedWorktrees(workspace.root)).toEqual([])
     expect(await leftInServer()).toEqual([])
   })
 

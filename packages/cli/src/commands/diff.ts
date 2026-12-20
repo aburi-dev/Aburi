@@ -309,7 +309,9 @@ interface ComparedSides {
 async function readSides(inputs: DiffInputs, context: RevisionScanContext): Promise<ComparedSides> {
   if (inputs.kind === "refs") {
     const scanned = await scanRevisions(inputs.spec, context)
-    return { ...scanned, baseRef: inputs.spec.base, headRef: inputs.spec.head }
+    // No ref names a merge base, so the report names it by its commit.
+    const baseRef = inputs.spec.mergeBase === true ? scanned.commits.base : inputs.spec.base
+    return { ...scanned, baseRef, headRef: inputs.spec.head }
   }
   return {
     baseIR: await readIR(resolve(context.cwd, inputs.base)),
