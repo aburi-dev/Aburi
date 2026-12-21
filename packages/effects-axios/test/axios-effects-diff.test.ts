@@ -30,16 +30,20 @@ function diffOf(before: string, after: string): Promise<EditDiff> {
 }
 
 describe("scan + diff — an axios request", () => {
-  it("reports an edit to the URL alone as no effect added or removed", async () => {
+  it("reports an edit to the URL alone as a logic change, the effect modified", async () => {
     const { diff } = await diffOf('carrier.get("/orders")', 'carrier.get("/invoices")')
     expect(diff.symbols).toMatchObject([
       {
         status: "changed",
         after: { id: "ts:src/sync.ts#sync" },
         delta: {
-          logicChanged: false,
+          logicChanged: true,
           syntaxChanged: true,
-          effects: { added: [], removed: [], modified: [] },
+          effects: {
+            added: [],
+            removed: [],
+            modified: [{ target: "carrier.get", request: { method: "GET", path: "/invoices" } }],
+          },
         },
       },
     ])

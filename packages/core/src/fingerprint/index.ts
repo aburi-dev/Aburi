@@ -9,7 +9,10 @@ import { syntaxFingerprint } from "./syntax"
 export { apiFingerprint } from "./api"
 export { FP_HEX_LENGTH, hashCanonicalObject, hashRawString, ZERO_FINGERPRINT } from "./hash"
 export {
+  canonicalLocalEffect,
   canonicalLogicRule,
+  type LogicEffect,
+  type LogicRequest,
   type LogicRule,
   logicFingerprint,
   logicNamesNothing,

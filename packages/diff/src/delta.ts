@@ -1,8 +1,8 @@
 import {
+  canonicalLocalEffect,
   compareCodeUnit,
   compareShapeMembers,
   exportNames,
-  normalizeFingerprintString,
   stringArraysEqual,
 } from "@aburi/core"
 import type {
@@ -10,6 +10,7 @@ import type {
   Call,
   Decorator,
   Effect,
+  EndpointRequest,
   Symbol as IRSymbol,
   MiddlewareDelta,
   Rule,
@@ -61,10 +62,7 @@ export function computeSymbolDelta(
     shapeChanged: shapeChanged(base, head),
     rules: diffRules(base.rules, head.rules, origins, fuzz),
     effects: diffEffects(base.effects, head.effects, origins),
-    effectsReordered: appearInAnotherOrder(
-      localEffectTargets(base.effects),
-      localEffectTargets(head.effects),
-    ),
+    effectsReordered: appearInAnotherOrder(localEffects(base.effects), localEffects(head.effects)),
     calls: diffCalls(base.calls, head.calls, origins, fuzz),
     decorators: diffDecorators(base.decorators, head.decorators, origins, fuzz),
     exportedAs: diffStringSet(exportNames(base), exportNames(head)),
@@ -283,10 +281,10 @@ function diffEffects(
 }
 
 // The sequence `logic` hashes, so the flag moves exactly when that order does.
-function localEffectTargets(effects: readonly Effect[]): string[] {
+function localEffects(effects: readonly Effect[]): string[] {
   return effects
     .filter((effect) => effect.propagated !== true)
-    .map((effect) => normalizeFingerprintString(effect.target))
+    .map((effect) => JSON.stringify(canonicalLocalEffect(effect)))
 }
 
 function effectsEqual(a: Effect, b: Effect): boolean {
@@ -296,8 +294,15 @@ function effectsEqual(a: Effect, b: Effect): boolean {
     a.plugin === b.plugin &&
     a.confidence === b.confidence &&
     (a.propagated ?? false) === (b.propagated ?? false) &&
-    stringArraysEqual(sortedStrings(a.derivedFrom), sortedStrings(b.derivedFrom))
+    stringArraysEqual(sortedStrings(a.derivedFrom), sortedStrings(b.derivedFrom)) &&
+    requestsEqual(a.request, b.request)
   )
+}
+
+// `servedBy` follows the routes other Symbols declare, which their own entries report.
+function requestsEqual(a: EndpointRequest | undefined, b: EndpointRequest | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b
+  return a.protocol === b.protocol && a.method === b.method && a.path === b.path
 }
 
 function sortedStrings(list: readonly string[] | undefined): string[] {

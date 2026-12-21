@@ -37,6 +37,7 @@ const functionWith = (signatureOf: Parameters<typeof sig>[0]) =>
 
 const PAYMENT = { id: "db.write", target: "prisma.payment.create", plugin: "effects-prisma" }
 const AUDIT = { id: "db.write", target: "prisma.audit.create", plugin: "effects-prisma" }
+const FETCH = { id: "network.http", target: "fetch", plugin: "effects-fetch" }
 const fromCallee = { propagated: true, derivedFrom: ["ts:src/b.ts#charge"] }
 
 /** `before` → `after` with the effects delta the diff writes for it. */
@@ -235,6 +236,20 @@ const ROWS: readonly RowCase[] = [
     },
     "+ effect     db.write prisma.payment.create  L2 [effects-prisma] ⚠ medium",
     [],
+  ],
+  [
+    "the endpoint an effect's request asks for",
+    (flags) => {
+      const sent = (method: string) =>
+        effect({
+          ...FETCH,
+          line: 2,
+          request: { protocol: "http", method, path: "/api/invoices/*" },
+        })
+      return effectsChange([sent("POST")], [sent("DELETE")], { modified: [sent("DELETE")] }, flags)
+    },
+    "+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L2 [effects-fetch]",
+    ["logic", "syntax"],
   ],
   [
     "an effect's id",

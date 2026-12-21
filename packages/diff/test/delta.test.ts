@@ -14,6 +14,7 @@ import {
 import type {
   Decorator,
   Effect,
+  EndpointRequest,
   Symbol as IRSymbol,
   ShapeDelta,
   ShapeMember,
@@ -237,20 +238,29 @@ describe("effects", () => {
     ).toEqual(NOTHING)
   })
 
-  it("compares an effect without the request it sends or the Symbols serving it", () => {
+  const sends = (request: Partial<EndpointRequest> | null): Partial<Effect> =>
+    request === null
+      ? {}
+      : { request: { protocol: "http", method: "POST", path: "/api/invoices/*", ...request } }
+
+  it.each<[string, Partial<Effect>, Partial<Effect>]>([
+    ["its method", sends({}), sends({ method: "DELETE" })],
+    ["its path", sends({}), sends({ path: "/api/archive/*" })],
+    ["its protocol", sends({}), sends({ protocol: "trpc" })],
+    ["a request read where none was", sends(null), sends({})],
+  ])("reports a request whose %s changed as modified", (_label, before, after) => {
+    expect(effectDelta([local(before)], [local(after)])).toEqual({
+      added: [],
+      removed: [],
+      modified: [local(after)],
+    })
+  })
+
+  it("compares a request without the Symbols serving it", () => {
     expect(
       effectDelta(
-        [
-          local({
-            request: {
-              protocol: "http",
-              method: "GET",
-              path: "/users",
-              servedBy: [symbolId("ts:src/server.ts#users")],
-            },
-          }),
-        ],
-        [local({ request: { protocol: "http", method: "POST", path: "/accounts" } })],
+        [local(sends({ servedBy: [symbolId("ts:src/server.ts#invoices")] }))],
+        [local(sends({}))],
       ),
     ).toEqual(NOTHING)
   })
@@ -288,6 +298,14 @@ describe("effects that appear in another order", () => {
       propagated: true,
       derivedFrom: ["ts:src/b.ts#b"],
     })
+  const post = (path: string, line: number) =>
+    effect({
+      id: "network.http",
+      target: "fetch",
+      plugin: "effects-fetch",
+      line,
+      request: { protocol: "http", method: "POST", path },
+    })
   const effectsOf = (base: Effect[], head: Effect[]) => {
     const delta = computeSymbolDelta(
       symbolWith({ effects: base }, "a"),
@@ -312,6 +330,11 @@ describe("effects that appear in another order", () => {
       [save, emit],
       [emit, { ...save, id: "db.delete" }],
     ],
+    [
+      "two requests on one target that traded places",
+      [post("/a", 2), post("/b", 3)],
+      [post("/b", 2), post("/a", 3)],
+    ],
   ])("flags %s", (_label, base, head) => {
     expect(effectsOf(base, head).reordered).toBe(true)
   })
@@ -331,6 +354,11 @@ describe("effects that appear in another order", () => {
       [viaCallee("y"), viaCallee("x")],
     ],
     ["a local effect moved past a propagated one", [save, viaCallee("x")], [viaCallee("x"), save]],
+    [
+      "two requests on one target that kept their places, one of them sent elsewhere",
+      [post("/a", 2), post("/b", 3)],
+      [post("/a", 2), post("/c", 3)],
+    ],
   ])("does not flag %s", (_label, base, head) => {
     expect(effectsOf(base, head).reordered).toBe(false)
   })

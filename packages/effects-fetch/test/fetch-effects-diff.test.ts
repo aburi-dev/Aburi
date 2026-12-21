@@ -24,22 +24,42 @@ function diffOf(before: string, after: string): Promise<EditDiff> {
 
 describe("scan + diff — a request's method and URL", () => {
   it.each([
-    ["the method alone", 'fetch("/orders")', 'fetch("/orders", { method: "POST" })'],
-    ["the URL alone", 'fetch("/orders")', 'fetch("/invoices")'],
-  ])("reports an edit to %s as no effect added or removed", async (_, before, after) => {
-    const { diff } = await diffOf(before, after)
-    expect(diff.symbols).toMatchObject([
-      {
-        status: "changed",
-        after: { id: SYNC },
-        delta: {
-          logicChanged: false,
-          syntaxChanged: true,
-          effects: { added: [], removed: [], modified: [] },
+    [
+      "the method alone",
+      'fetch("/orders")',
+      'fetch("/orders", { method: "POST" })',
+      "POST",
+      "/orders",
+    ],
+    ["the URL alone", 'fetch("/orders")', 'fetch("/invoices")', "GET", "/invoices"],
+    [
+      "the method of a request to a path the source builds",
+      `fetch(\`/api/invoices/\${id}\`, { method: "POST" })`,
+      `fetch(\`/api/invoices/\${id}\`, { method: "DELETE" })`,
+      "DELETE",
+      "/api/invoices/*",
+    ],
+  ])(
+    "reports an edit to %s as a logic change, the effect modified",
+    async (_, before, after, method, path) => {
+      const { diff } = await diffOf(before, after)
+      expect(diff.symbols).toMatchObject([
+        {
+          status: "changed",
+          after: { id: SYNC },
+          delta: {
+            logicChanged: true,
+            syntaxChanged: true,
+            effects: {
+              added: [],
+              removed: [],
+              modified: [{ id: "network.http", target: "fetch", request: { method, path } }],
+            },
+          },
         },
-      },
-    ])
-  })
+      ])
+    },
+  )
 
   it("reports a request sent through another client as an effect added and one removed", async () => {
     const { diff } = await diffOf('fetch("/orders")', 'globalThis.fetch("/orders")')

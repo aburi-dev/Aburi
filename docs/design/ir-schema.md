@@ -695,7 +695,9 @@ closely ([`endpoint-matching.md`](./endpoint-matching.md) §5, §6), ascending a
 Class B, absent where none does, on a dropped Symbol's effects and wherever `matchEndpoints` is
 off. `request` is Class B itself: absent where the plugin says
 nothing, the URL names a host outside the workspace or no path can be read from it, and on every
-propagated entry. No fingerprint reads it, and the diff compares an effect without it.
+propagated entry. The `logic` fingerprint reads its `protocol`, `method` and `path` ([`fingerprint.md`](./fingerprint.md) §4.1), and the diff compares an effect
+with them ([`diff-algorithm.md`](./diff-algorithm.md) §5.2), so a request sent elsewhere is a logic change
+with its effect `modified`. Neither reads `servedBy`, which the routes of other Symbols decide.
 
 ## 10. Call
 

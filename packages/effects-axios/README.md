@@ -61,13 +61,14 @@ has the contract.
 
 ## Known limitations
 
-- **The method and the URL are evidence, not identity.** `Effect.target` is the
+- **A request is read where the workspace serves it.** `Effect.target` is the
   callee (`carrier.get`), the string the call would have in `calls[]`, so the
-  method and the URL ride in `derivedBy`. Neither the `logic` fingerprint nor
-  the diff's effect delta reads `derivedBy`: an edit to the URL alone is
-  reported as a `syntax` change. A request added or removed, or sent with
-  another method (`carrier.get` → `carrier.delete`), is an effect added or
-  removed.
+  method and the URL ride in `derivedBy` and `request`. The `logic` fingerprint
+  and the diff's effect delta read the request's method and path, so an edit to
+  the URL alone is a logic change with the effect modified. A URL naming a host
+  outside the workspace records no request, and an edit to it is reported as a
+  `syntax` change. A request added or removed, or sent with another method
+  (`carrier.get` → `carrier.delete`), is an effect added or removed.
 - **An instance's `baseURL` is not joined to the URL.** The call that made the
   instance reaches the plugin as a name, not with its arguments, and a
   `baseURL` is usually read from the environment. Two instances are told apart

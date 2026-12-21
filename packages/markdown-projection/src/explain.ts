@@ -13,6 +13,7 @@ import {
   inlineCode,
   joinCode,
   orderEffects,
+  protocolLabel,
   renderDocument,
   requireDropReason,
   ruleRow,
@@ -220,14 +221,12 @@ function collectSources(
   return [...sources].sort(compareStrings)
 }
 
-const PROTOCOL_LABELS: Readonly<Record<EndpointProtocol, string>> = { http: "HTTP", trpc: "tRPC" }
-
 function endpointText(endpoint: {
   readonly protocol: EndpointProtocol
   readonly method: string
   readonly path: string
 }): string {
-  return `${PROTOCOL_LABELS[endpoint.protocol]} ${inlineCode(`${endpoint.method} ${endpoint.path}`)}`
+  return `${protocolLabel(endpoint.protocol)} ${inlineCode(`${endpoint.method} ${endpoint.path}`)}`
 }
 
 function requestsSection(symbol: IRSymbol): string[] {

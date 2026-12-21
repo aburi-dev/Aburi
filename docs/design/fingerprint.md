@@ -178,7 +178,12 @@ Represents the **meaning executed by the symbol's body**. Changes when the meani
   ],                                            // input order (= source order = ascending line) preserved
   "effects": [
     {
-      "target": <canonical(Effect.target)>
+      "target": <canonical(Effect.target)>,
+      "request": {                              // only on a locally detected effect that carries one
+        "protocol": <Effect.request.protocol>,
+        "method": <canonical(Effect.request.method)>,
+        "path": <canonical(Effect.request.path)>
+      }
     }
   ],                                            // locally detected effects in input order, then propagated targets (below)
   "middleware": [Symbol.middleware[i]]               // only when Symbol.middleware is present; as the IR holds it; input order preserved
@@ -189,10 +194,12 @@ Represents the **meaning executed by the symbol's body**. Changes when the meani
 
 The rule strings are the ones the IR holds, already in the ir-schema.md §8.2 form: comments removed, whitespace collapsed, and cut to 120 characters plus `...`. Reading what the IR holds keeps `logic` recomputable from a Document alone. The cost is that an edit past the 120th character of a long condition, throw value or return expression moves neither `logic` nor the diff's rule delta; `syntax` still moves, so the change is reported as syntax-only rather than missed.
 
-`effects` is built in two segments, split on `Effect.propagated`, the one field besides `target` the input reads ([`effect-propagation.md`](./effect-propagation.md) §5.1):
+`effects` is built in two segments, split on `Effect.propagated` ([`effect-propagation.md`](./effect-propagation.md) §5.1), and reads besides `target` only the request a locally detected effect sends (below):
 
 1. **Locally detected effects** (`propagated` absent or `false`), in input order (= call order: ascending `line`, and on one line the order the language plugin wrote the calls in), one entry per effect: a target called twice is two entries.
 2. **Propagated effects** (`propagated: true`), after every locally detected one, by `canonical(target)` alone: sorted ascending by UTF-16 code unit, each target once, and leaving out any target segment 1 already holds.
+
+A locally detected effect that carries a `request` ([`ir-schema.md`](./ir-schema.md) §9.5) adds its `protocol`, its `method` and its `path`. The key is left out rather than written empty, so an effect that sends no request hashes as it always has. `target` alone says little of a request: every `fetch` is `fetch`, so a request sent to another endpoint or with another method, the change a reviewer most needs to see of a client, moved only `syntax` and was filed as a reformat. `servedBy` is not read: it lists the Symbols whose routes the request matches, which their own declarations decide, so a route added elsewhere would move the sender. A propagated entry carries no request.
 
 Segment 2 is not read as the IR stores it. The IR orders that segment by `(id, target)` and merges it on that pair ([`effect-propagation.md`](./effect-propagation.md) §5.1, §8), and `id` is not part of the input (below), so reading it as stored would let an id change reorder a caller's targets, repeat one, or leave in place a target the caller's own effects already name. Each moves the `logic` of every transitive caller while the callee's own stays put (§4.5). Propagated entries have no call-site position, and propagation already merges their repeats, so this loses nothing §4.7 protects.
 
@@ -226,6 +233,7 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 - Reordering **locally detected effects** → changes (side-effect occurrence order carries meaning). The order of propagated effects is not read (§4.1)
 - Changing the expression of `rules[].condition` / `what` / `expr` itself → changes. That covers the condition of every `if`, a guard's and a branch's alike, a loop's header (`i < n` → `i <= n`), a `case` label, and a declared value: a constant's initializer (`TIMEOUT_MS = 5000` → `5`), an entry of an object a constant holds, and an enum member ([`ir-schema.md`](./ir-schema.md) §8.1). Adding or removing an enum member adds or removes a rule, and so changes `logic` too
 - Adding / removing an effect, or changing its `target` → changes, except that a propagated effect on a target another effect of the Symbol already names adds or removes nothing (§4.1)
+- Changing the protocol, method or path of the request a locally detected effect sends (`fetch(u, { method: "POST" })` → `"DELETE"`, `` `/api/invoices/${id}` `` → `` `/api/archive/${id}` ``) → changes, and so does an effect plugin starting or ceasing to read a request off a call, as one starting or ceasing to classify the call does. A URL the core records no request for, such as one naming a host outside the workspace ([`ir-schema.md`](./ir-schema.md) §9.5), is not read, and an edit to it moves `syntax` alone where the call sits outside every rule
 - Adding, removing, reordering or renaming a Symbol's **middleware** → changes. A route that loses `requireAdmin` runs a different request path, and before the field it moved only `syntax`, so the report filed it as a reformat
 
 ### 4.5 Guaranteed invariance conditions (plugin-configuration robustness)
@@ -479,6 +487,7 @@ The reference implementation and every language plugin must pass the following t
 | L12b | L11/L12 unifies the ids under which two callees classify one target, which reached a caller as two propagated effects on that target and now reaches it as one; the caller is compared | logic unchanged |
 | L12c | L11/L12 unifies a callee's id for a target with the id of the caller's own locally detected effect on that target, so propagation now drops the propagated entry it kept before; the caller is compared | logic unchanged |
 | L12d | A Symbol with no `middleware`, compared with the value it hashed to before the field existed | logic unchanged |
+| L12e | Change the Symbols serving a request (`request.servedBy`); compare an effect that sends no request with the value it hashed to before requests were read | logic unchanged |
 
 ### 7.5 logic change conditions
 
@@ -491,6 +500,7 @@ The reference implementation and every language plugin must pass the following t
 | L9 | Change an effect's target | logic changes |
 | L10 | Add / remove an effect, locally detected or propagated (a propagated one on a target no other effect of the Symbol names) | logic changes |
 | L10a | Add, remove, reorder or rename an entry of `middleware` | logic changes |
+| L10b | Change the method, path or protocol of the request a locally detected effect sends (`method: "POST"` → `"DELETE"`, `/api/invoices/*` → `/api/archive/*`), or send one where the effect sent none | logic changes |
 
 ### 7.6 syntax invariance conditions
 

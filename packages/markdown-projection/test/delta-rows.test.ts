@@ -356,6 +356,14 @@ describe("a changed Symbol's rule, effect and call rows", () => {
 describe("a modified element's row beside the base element the diff paired it with", () => {
   const userCreate = (overrides: Partial<Parameters<typeof effect>[0]> = {}) =>
     effect({ id: "db.write", target: "prisma.user.create", plugin: "effects-prisma", ...overrides })
+  const invoiceRequest = (method: string) =>
+    effect({
+      id: "network.http",
+      target: "fetch",
+      plugin: "effects-fetch",
+      line: 3,
+      request: { protocol: "http", method, path: "/api/invoices/*" },
+    })
   const loop = (line: number, loopKind: "for" | "while" | "do") =>
     rule({ type: "loop", line, loopKind })
   const guard = (line: number, condition: string) => rule({ type: "guard", line, condition })
@@ -442,6 +450,13 @@ describe("a modified element's row beside the base element the diff paired it wi
       { effects: [userCreate({ line: 5 })] },
       { effects: { ...none(), modified: [userCreate({ line: 5 })] } },
       "- effect     db.write prisma.user.create  base L5 [effects-drizzle]\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
+    ],
+    [
+      "the endpoint a request asked for before",
+      { effects: [invoiceRequest("POST")] },
+      { effects: [invoiceRequest("DELETE")] },
+      { effects: { ...none(), modified: [invoiceRequest("DELETE")] } },
+      "- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]\n+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L3 [effects-fetch]\n",
     ],
     [
       "the plugin a head effect without one had",
@@ -967,6 +982,29 @@ describe("a changed Symbol's effect order lines", () => {
         "- effects    db.write a.save, event.publish events.emit  # order",
         "+ effects    event.publish events.emit, db.write a.save  # order",
         "+ calls      go  # unresolved",
+      ].join("\n"),
+    )
+  })
+
+  it("tells two requests on one target apart by the endpoint each asks for", () => {
+    const post = (path: string, line: number) =>
+      effect({
+        id: "network.http",
+        target: "fetch",
+        plugin: "effects-fetch",
+        line,
+        request: { protocol: "http", method: "POST", path },
+      })
+    const md = renderDelta(
+      { apiChanged: false, logicChanged: true, effectsReordered: true },
+      { effects: [post("/a", 2), post("/b", 3)] },
+      { effects: [post("/b", 2), post("/a", 3)] },
+    )
+
+    expect(md).toContain(
+      [
+        "- effects    network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order",
+        "+ effects    network.http fetch → HTTP POST /b, network.http fetch → HTTP POST /a  # order",
       ].join("\n"),
     )
   })

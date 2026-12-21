@@ -1,6 +1,7 @@
 import type { Effect, Symbol as IRSymbol, Signature, SymbolChange } from "@aburi/types"
 import {
   confidenceBadge,
+  endpointWords,
   fencedBlock,
   formatInput,
   LINE_ENDING,
@@ -118,9 +119,16 @@ export function ruleLine(sign: Side, rule: RuleParts): ElementLine {
   return line(sign, rule.type, `${payload ?? ""}${loopKind}`.trim(), { line: rule.line })
 }
 
+export interface RequestParts {
+  readonly protocol: string
+  readonly method: string
+  readonly path: string
+}
+
 export interface EffectParts {
   readonly id: string
   readonly target: string
+  readonly request?: RequestParts | undefined
   readonly line?: number | undefined
   readonly propagated?: boolean | undefined
   readonly derivedFrom?: readonly string[] | undefined
@@ -136,7 +144,13 @@ export function effectLine(sign: Side, effect: EffectParts): ElementLine {
   const plugin = effect.plugin === undefined ? "" : `[${effect.plugin}]`
   const badge = effect.confidence === undefined ? "" : confidenceBadge(effect.confidence).trim()
   const marks = [plugin, badge].filter((mark) => mark !== "").join(" ")
-  return line(sign, "effect", `${effect.id} ${effect.target}`, { ...origin, marks })
+  return line(sign, "effect", effectText(effect), { ...origin, marks })
+}
+
+/** An effect's id and target, and the endpoint its request asks for where it sends one. */
+export function effectText(effect: EffectParts): string {
+  const sent = effect.request === undefined ? "" : ` → ${endpointWords(effect.request)}`
+  return `${effect.id} ${effect.target}${sent}`
 }
 
 export function symbolName(id: string): string {

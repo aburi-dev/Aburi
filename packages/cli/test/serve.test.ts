@@ -263,7 +263,7 @@ describe("aburi serve — what changed since HEAD", () => {
         "",
         "```diff",
         "+ signature  (id: string): Promise<void> async",
-        "+ effect     network.http fetch  L12 [effects-fetch]",
+        "+ effect     network.http fetch → HTTP DELETE /orders/*  L12 [effects-fetch]",
         "```",
         "",
         "**Slice**: this Symbol alone",
