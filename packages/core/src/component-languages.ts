@@ -5,6 +5,7 @@ import { languageOfExtension } from "./language-extensions"
 import { compareCodeUnit } from "./order"
 import { CORE_IGNORE_PATTERNS } from "./scan/discover"
 import { openGitignoreTree } from "./scan/gitignore"
+import { languageDropMatcher } from "./scan/language-drops"
 import { walk } from "./scan/walk"
 
 const LANGUAGE_SCAN_DEPTH = 3
@@ -24,7 +25,7 @@ export interface LanguageCensus {
 export async function countLanguagesPerRoot(
   workspaceRoot: string,
   roots: readonly string[],
-  options: Pick<DetectComponentsOptions, "ignore" | "respectGitignore">,
+  options: Pick<DetectComponentsOptions, "ignore" | "languageDrops" | "respectGitignore">,
 ): Promise<Map<string, LanguageCensus>> {
   const gitignore = (options.respectGitignore ?? true) ? openGitignoreTree(workspaceRoot) : null
   const files = await walk(["**/*"], {
@@ -40,10 +41,11 @@ export async function countLanguagesPerRoot(
     gitignore,
   })
 
+  const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
   const counts = new Map<string, Map<LanguageId, number>>(roots.map((root) => [root, new Map()]))
   for (const file of files) {
     const language = languageOfExtension(file)
-    if (language === null) continue
+    if (language === null || droppedByLanguage(file)) continue
     if (gitignore !== null && (await gitignore.ignores(file))) continue
     const normalized = toNfc(file)
     for (const root of roots) {

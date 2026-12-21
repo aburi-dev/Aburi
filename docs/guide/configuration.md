@@ -62,6 +62,12 @@ built-in exclusions keep out Yarn's `.yarn`, `.pnp.cjs` and `.pnp.loader.mjs`
 and VitePress's `.vitepress/cache`, beside dependency, build and cache
 directories such as `node_modules`, `dist` and `.next`.
 
+A language plugin may leave out files of its own language: `lang-go` skips the
+Go files the go tool skips, under `testdata` and under a directory whose name
+starts with `_` or `.`, and `lang-python` the modules protoc generates. Each
+leaves out only its own language's files, so with `lang-go` loaded a
+TypeScript file under `__tests__` or `.storybook` is still scanned.
+
 Aburi never reads `.git`, and it does not scan another checkout kept inside the
 repository as part of it: a linked worktree under `.worktrees` or
 `.claude/worktrees`, a nested repository and a submodule are left out, since git

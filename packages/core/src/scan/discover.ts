@@ -8,6 +8,7 @@ import { languageOfExtension } from "../language-extensions"
 import { compareBy } from "../order"
 import { describeThrown, isVanishedFile } from "./faults"
 import { openGitignoreTree } from "./gitignore"
+import { type LanguageFileDrops, languageDropMatcher } from "./language-drops"
 import type { PackageManifestFile } from "./packages"
 import { fileExtension } from "./route"
 import { walk } from "./walk"
@@ -52,7 +53,8 @@ export const DEFAULT_MAX_FILE_SIZE_BYTES: number = 2 * 1024 * 1024
 export interface DiscoverOptions {
   workspaceRoot: string
   ignore?: readonly string[]
-  langDropPatterns?: readonly string[]
+  /** Each language's drop patterns, which leave out only the files of the extensions it claims. */
+  languageDrops?: readonly LanguageFileDrops[]
   respectGitignore?: boolean
   maxFileSizeBytes?: number
   languageExtensions?: readonly string[]
@@ -104,11 +106,8 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
   const maxSize = options.maxFileSizeBytes ?? DEFAULT_MAX_FILE_SIZE_BYTES
   const respectGitignore = options.respectGitignore ?? true
 
-  const dropGlobs = [
-    ...CORE_IGNORE_PATTERNS,
-    ...(options.ignore ?? []),
-    ...(options.langDropPatterns ?? []),
-  ]
+  const dropGlobs = [...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])]
+  const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
 
   const gitignore = respectGitignore ? openGitignoreTree(workspaceRoot) : null
 
@@ -140,6 +139,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
     const claimed = extensions.size === 0 || hasKnownExtension(rawPath, extensions)
     const unclaimedLanguage = claimed ? null : languageOfExtension(rawPath)
     if (!claimed && unclaimedLanguage === null) continue
+    if (claimed && droppedByLanguage(rawPath)) continue
 
     if (gitignore !== null && (await gitignore.ignores(rawPath))) continue
 

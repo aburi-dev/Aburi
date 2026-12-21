@@ -15,7 +15,7 @@ import type { LangManifest, LanguagePlugin, VocabRegistry } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   CoreError,
-  languageFileDropPatterns,
+  languageFileDrops,
   logicFingerprint,
   serializeCanonical,
   writeCanonicalIR,
@@ -410,15 +410,18 @@ describe("scan — declarations outside the endpoint grammar", () => {
   })
 })
 
-describe("languageFileDropPatterns", () => {
-  it("gathers every language's file-drop patterns in plugin order", () => {
+describe("languageFileDrops", () => {
+  it("scopes each language's file-drop patterns to the extensions it claims, in plugin order", () => {
     expect(
-      languageFileDropPatterns([
+      languageFileDrops([
         stubLanguagePlugin({ fileDropPatterns: ["**/*.d.stub", "gen/**"] }),
-        stubLanguagePlugin(),
-        stubLanguagePlugin({ fileDropPatterns: ["**/*.min.stub"] }),
+        stubLanguagePlugin({ fileExtensions: [".other"] }),
+        stubLanguagePlugin({ fileExtensions: [".min"], fileDropPatterns: ["**/_*/**"] }),
       ]),
-    ).toEqual(["**/*.d.stub", "gen/**", "**/*.min.stub"])
+    ).toEqual([
+      { extensions: [".stub"], patterns: ["**/*.d.stub", "gen/**"] },
+      { extensions: [".min"], patterns: ["**/_*/**"] },
+    ])
   })
 })
 

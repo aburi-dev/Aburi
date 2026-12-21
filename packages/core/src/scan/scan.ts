@@ -46,6 +46,7 @@ import {
 } from "./extract-files"
 import type { ExtractionCacheSettings } from "./extraction-cache"
 import { markGeneratedFiles, withGeneratedCallCensus } from "./generated-files"
+import { languageFileDrops } from "./language-drops"
 import { readFilePackages } from "./packages"
 import type { TreeReleaseFailure } from "./pipeline"
 import { withPublicApiSources } from "./public-api"
@@ -145,12 +146,10 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   const { signal } = input
   signal?.throwIfAborted()
 
-  const langDropPatterns = languageFileDropPatterns(input.languages)
-
   const discoverOptions: Parameters<typeof discoverFiles>[0] = {
     workspaceRoot: input.workspaceRoot,
     ignore: [...(input.config.ignore ?? []), ...(input.passOver ?? [])],
-    langDropPatterns,
+    languageDrops: languageFileDrops(input.languages),
     respectGitignore: input.config.respectGitignore ?? true,
     languageExtensions: router.knownExtensions,
   }
@@ -433,14 +432,6 @@ function assertGrammarRevisionsWellFormed(languages: readonly LanguagePlugin[]):
       { code: "scan-plugin-misconfigured", value: manifest.name },
     )
   }
-}
-
-export function languageFileDropPatterns(languages: readonly LanguagePlugin[]): string[] {
-  const patterns: string[] = []
-  for (const language of languages) {
-    if (language.fileDropPatterns) patterns.push(...language.fileDropPatterns)
-  }
-  return patterns
 }
 
 function moduleFilesOf(paths: Iterable<string>, router: LanguageRouter): Map<string, Set<string>> {

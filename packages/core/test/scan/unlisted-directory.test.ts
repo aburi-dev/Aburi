@@ -320,8 +320,7 @@ describe("discovery's walk", () => {
     const result = await discoverFiles({
       workspaceRoot: tree.root,
       languageExtensions: [".ts"],
-      ignore: ["fixtures/**"],
-      langDropPatterns: ["**/legacy/**"],
+      ignore: ["fixtures/**", "**/legacy/**"],
     })
 
     expect(result.files.map((file) => file.path)).toEqual(["src/b.ts"])

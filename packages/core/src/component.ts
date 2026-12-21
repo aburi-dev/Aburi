@@ -15,6 +15,7 @@ import {
 import { CoreError, type CoreErrorCode } from "./errors"
 import { makeLanguageId, toDocumentPath } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
+import type { LanguageFileDrops } from "./scan/language-drops"
 import {
   type DetectManagersOptions,
   type DetectManagersResult,
@@ -30,6 +31,8 @@ export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
   workspaceRoot: string
   ignore?: readonly string[]
+  /** Each language's drop patterns, which leave out only the files of the extensions it claims. */
+  languageDrops?: readonly LanguageFileDrops[]
   /**
    * What a Component's dependencies record as its frameworks: `frameworkDetectionTable` of the
    * registry `scan` is given, so the two agree on which plugins a Component rules out, or

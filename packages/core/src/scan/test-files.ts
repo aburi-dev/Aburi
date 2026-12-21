@@ -1,6 +1,6 @@
 import type { Config, Symbol as IRSymbol } from "@aburi/types"
 import picomatch from "picomatch"
-import { asTheWalkReads, isNegated } from "./workspace-filter"
+import { asTheWalkReads, isNegated } from "./drop-patterns"
 
 export const DEFAULT_TEST_FILES: readonly string[] = [
   "**/*.test.*",

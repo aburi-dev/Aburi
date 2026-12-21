@@ -1,14 +1,16 @@
-import { join, posix } from "node:path"
+import { join } from "node:path"
 import picomatch from "picomatch"
 import { toNfc } from "../codepoints"
 import { isRepository } from "../git-directory"
 import { REPOSITORY_MARKER } from "../workspace-root"
 import { CORE_IGNORE_PATTERNS, type DiscoverOptions } from "./discover"
+import { asTheWalkReads, isNegated } from "./drop-patterns"
 import { openGitignoreTree } from "./gitignore"
+import { languageDropMatcher } from "./language-drops"
 
 export type WorkspaceFilterOptions = Pick<
   DiscoverOptions,
-  "workspaceRoot" | "ignore" | "langDropPatterns" | "respectGitignore"
+  "workspaceRoot" | "ignore" | "languageDrops" | "respectGitignore"
 >
 
 /**
@@ -31,18 +33,19 @@ export interface WorkspaceFilter {
  */
 export function workspaceFilter(options: WorkspaceFilterOptions): WorkspaceFilter {
   const dropped = picomatch(
-    [...CORE_IGNORE_PATTERNS, ...(options.ignore ?? []), ...(options.langDropPatterns ?? [])]
+    [...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])]
       .filter((pattern) => !isNegated(pattern))
       .map(asTheWalkReads),
     { dot: true, posix: true },
   )
+  const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
   const gitignore =
     (options.respectGitignore ?? true) ? openGitignoreTree(options.workspaceRoot) : null
   // The walk prunes a directory a pattern names, so a pattern such as `src/*` drops what lies
   // below, and lists none of a nested checkout, which git reads as another repository's.
   const passesOver = (path: string): boolean => {
     const segments = toNfc(path).split("/")
-    if (segments.includes(REPOSITORY_MARKER)) return true
+    if (segments.includes(REPOSITORY_MARKER) || droppedByLanguage(path)) return true
     for (let end = 1; end <= segments.length; end++) {
       const prefix = segments.slice(0, end).join("/")
       if (dropped(prefix)) return true
@@ -64,14 +67,4 @@ function isCheckout(directory: string): boolean {
   } catch {
     return false
   }
-}
-
-/** The walk skips a `!` entry of `ignore`; an extglob's `!(` is a pattern like any other. */
-export function isNegated(pattern: string): boolean {
-  return pattern.startsWith("!") && !pattern.startsWith("!(")
-}
-
-/** The walk reads an `ignore` entry that does not end in `*` as a directory too; the IR spells every path in NFC. */
-export function asTheWalkReads(pattern: string): string {
-  return posix.normalize(toNfc(pattern.endsWith("*") ? pattern : `${pattern}/**`))
 }

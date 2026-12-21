@@ -194,6 +194,11 @@ export {
 } from "./scan/extraction-cache"
 export type { ExtractionEvent, ExtractionLogLevel } from "./scan/extraction-events"
 export { describeJsonType, describeThrown, errorCode, isPluginSetFault } from "./scan/faults"
+export {
+  type LanguageFileDrops,
+  languageDropMatcher,
+  languageFileDrops,
+} from "./scan/language-drops"
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
 export { frameworksRecordedAt } from "./scan/packages"
 export {
@@ -210,7 +215,6 @@ export {
   LanguageRouter,
 } from "./scan/route"
 export {
-  languageFileDropPatterns,
   languageRouterFor,
   type ParseErrorRecord,
   type ScanInput,

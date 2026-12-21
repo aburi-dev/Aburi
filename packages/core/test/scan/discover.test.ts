@@ -41,9 +41,9 @@ describe("discoverFiles", () => {
     ],
     ["what config.ignore names", ["src/generated.ts"], { ignore: ["src/generated.ts"] }],
     [
-      "what a language plugin's drop patterns name",
-      ["src/lib.ts"],
-      { langDropPatterns: ["**/lib.ts"] },
+      "what a language plugin's drop patterns name among the files it claims",
+      ["src/lib.ts", "_internal/util.ts"],
+      { languageDrops: [{ extensions: [".ts"], patterns: ["**/lib.ts", "**/_*/**"] }] },
     ],
     [
       "git's own files: a .git directory at any depth, and a .git file",
@@ -107,10 +107,50 @@ describe("discoverFiles", () => {
         ".config/legacy/a.ts",
         ".config/setup.ts",
       ],
-      { ignore: ["docs/**", "*/setup.ts"], langDropPatterns: ["**/legacy/**"] },
+      {
+        ignore: ["docs/**", "*/setup.ts"],
+        languageDrops: [{ extensions: [".ts"], patterns: ["**/legacy/**"] }],
+      },
     )
 
     expect(result.files.map((f) => f.path)).toEqual([".storybook/main.ts"])
+  })
+
+  it("leaves another language's files where a language's drop patterns name their directory", async () => {
+    const result = await discover(
+      [
+        "src/index.ts",
+        "src/_internal/util.ts",
+        "src/__tests__/index.test.ts",
+        ".storybook/main.ts",
+        "py/_private/mod.py",
+        "srv/srv.go",
+        "srv/_old/srv.go",
+        "srv/.hidden/srv.go",
+        "srv/testdata/case.go",
+        "srv/testdata/case.ts",
+        "srv/_skip.go",
+      ],
+      {
+        languageExtensions: [".ts", ".py", ".go"],
+        languageDrops: [
+          {
+            extensions: [".go"],
+            patterns: ["**/testdata/**", "**/_*.go", "**/.*.go", "**/_*/**", "**/.*/**"],
+          },
+        ],
+      },
+    )
+
+    expect(result.files.map((f) => f.path)).toEqual([
+      ".storybook/main.ts",
+      "py/_private/mod.py",
+      "src/__tests__/index.test.ts",
+      "src/_internal/util.ts",
+      "src/index.ts",
+      "srv/srv.go",
+      "srv/testdata/case.ts",
+    ])
   })
 
   it("takes every extension when no language narrows them", async () => {

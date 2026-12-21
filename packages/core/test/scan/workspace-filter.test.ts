@@ -41,8 +41,18 @@ describe("workspaceFilter", () => {
       },
     ],
     [
-      "a language plugin's drop patterns",
-      { respectGitignore: false, langDropPatterns: ["**/scripts/**"] },
+      "a language plugin's drop patterns, which name only the files it claims",
+      {
+        respectGitignore: false,
+        languageDrops: [{ extensions: [".ts"], patterns: ["**/scripts/**", "**/.*/**"] }],
+      },
+    ],
+    [
+      "another language's drop patterns over the same directories",
+      {
+        respectGitignore: false,
+        languageDrops: [{ extensions: [".go"], patterns: ["**/scripts/**", "**/.*/**"] }],
+      },
     ],
     ["the .gitignore files, respected", { respectGitignore: true }],
   ])("excludes exactly the files the walk leaves out, under %s", async (_, options) => {
