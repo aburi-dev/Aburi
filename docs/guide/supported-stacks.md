@@ -50,9 +50,13 @@ In a Vue or Svelte component, the plugin reads the `<script>` blocks
 Svelte) as one module, at the component's own lines. Their declarations are
 Symbols under their own names. Every component is its module's default
 export, `<default>`, which holds what the instance script runs each time the
-component is created, `const { count } = useCounter()` among it, so a call from
-a component into a composable or a store in a `.ts` file resolves like any
-other, and so does a construction of the component. The template is
+component is created, `const { count } = useCounter()` among it, and the
+functions of an Options API object the module script exports
+(`export default { methods: { … } }`), so a call from a component into a
+composable or a store in a `.ts` file resolves like any other, and so does a
+construction of the component. The same object exported from a `.ts` or `.js`
+file, such as a Workers, Bun or Deno `export default { fetch(request) { … } }`,
+is that module's `<default>`, holding its functions' calls and rules. The template is
 not read: a handler bound only in markup (`@click="save"`) is not a call, and
 an edit to markup alone shows no change.
 
