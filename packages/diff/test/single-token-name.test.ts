@@ -1,7 +1,8 @@
-import { guardedBody, sig } from "@aburi/test-support"
+import { call, guardedBody, sig } from "@aburi/test-support"
+import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { matchStageNameSignature } from "../src"
-import { diffSymbols, fn, method, pairedNames } from "./helpers"
+import { changesBetween, diffSymbols, fn, method, pairedNames } from "./helpers"
 
 /** The same name on both sides, in two files, with edited bodies: only stage 4 could pair it. */
 function movedAndEdited(name: string, build = fn): string[] {
@@ -133,6 +134,92 @@ describe("a name that says more than one thing is paired", () => {
     expect(pairedNames(original("getUserInformation"), widened("getUserInformation"))).toEqual([
       "getUserInformation -> getUserInformation",
     ])
+  })
+})
+
+describe("a name of one word its callers followed", () => {
+  const FROM = "ts:src/route.ts#fail"
+  const TO = "ts:src/shared.ts#fail"
+  /** A caller that stage 1 pairs by its id, calling `resolved` on each side. */
+  const caller = (file: string, seed: string, ...resolved: (string | null)[]) =>
+    fn(file, "resolve", seed, {
+      calls: resolved.map((id, line) => call({ target: "fail", line: line + 2, resolved: id })),
+    })
+  const moved = (file: string, seed: string, overrides: Partial<IRSymbol> = {}) =>
+    fn(file, "fail", seed, overrides)
+
+  it.each([
+    [
+      "its one caller now calls it",
+      [caller("src/main.ts", "m1", FROM)],
+      [caller("src/main.ts", "m2", TO)],
+    ],
+    [
+      "its callers in two files now call it",
+      [caller("src/main.ts", "m1", FROM), caller("src/cli.ts", "c1", FROM)],
+      [caller("src/main.ts", "m2", TO), caller("src/cli.ts", "c2", TO)],
+    ],
+  ])("pairs it moved with an edited body where %s", (_label, base, head) => {
+    expect(
+      changesBetween(
+        [...base, moved("src/route.ts", "aaa")],
+        [...head, moved("src/shared.ts", "bbb")],
+      ),
+    ).toContain(`moved+changed ${FROM} -> ${TO}`)
+  })
+
+  it.each([
+    ["no caller", [], [], [moved("src/route.ts", "aaa")], [moved("src/shared.ts", "bbb")]],
+    [
+      "a caller that calls nothing it resolves any more",
+      [caller("src/main.ts", "m1", FROM)],
+      [caller("src/main.ts", "m2", null)],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "a caller the diff paired nowhere",
+      [caller("src/main.ts", "m1", FROM)],
+      [],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "one of two callers that calls another `fail`",
+      [caller("src/main.ts", "m1", FROM), caller("src/cli.ts", "c1", FROM)],
+      [caller("src/main.ts", "m2", TO), caller("src/cli.ts", "c2", "ts:src/cli.ts#fail")],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb"), moved("src/cli.ts", "ccc")],
+    ],
+    [
+      "a signature that changed",
+      [caller("src/main.ts", "m1", FROM)],
+      [caller("src/main.ts", "m2", TO)],
+      [moved("src/route.ts", "aaa")],
+      [
+        moved("src/shared.ts", "bbb", {
+          signature: sig({ inputs: [{ name: "code", type: "number" }] }),
+        }),
+      ],
+    ],
+    [
+      "two moved Symbols of the name whose callers both lead to it",
+      [caller("src/main.ts", "m1", FROM, "ts:src/other.ts#fail")],
+      [caller("src/main.ts", "m2", TO, TO)],
+      [moved("src/route.ts", "aaa"), moved("src/other.ts", "ooo")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "two Symbols of the name and signature the callers both call",
+      [caller("src/main.ts", "m1", FROM)],
+      [caller("src/main.ts", "m2", TO, "ts:src/extra.ts#fail")],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb"), moved("src/extra.ts", "eee")],
+    ],
+  ])("leaves it removed and added with %s", (_label, baseCallers, headCallers, base, head) => {
+    expect(pairedNames([...baseCallers, ...base], [...headCallers, ...head])).not.toContain(
+      "fail -> fail",
+    )
   })
 })
 

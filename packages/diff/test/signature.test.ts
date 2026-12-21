@@ -30,9 +30,15 @@ describe("signatureSimilarity", () => {
       (0.5 + 1 + 1) / 3,
     ],
     [
-      "inputs of differing count as disagreeing outright",
+      "an input added at the end by the positions that agree over the longer list",
+      sig({ inputs: [input("string[]"), input("number")] }),
+      sig({ inputs: [input("string[]"), input("number"), input("string")] }),
+      (2 / 3 + 1 + 1) / 3,
+    ],
+    [
+      "an input added ahead of the others as moving every position",
       sig({ inputs: [input("string")] }),
-      sig({ inputs: [input("string"), input("number")] }),
+      sig({ inputs: [input("number"), input("string")] }),
       (0 + 1 + 1) / 3,
     ],
     [
