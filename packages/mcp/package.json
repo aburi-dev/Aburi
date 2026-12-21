@@ -44,14 +44,14 @@
   },
   "dependencies": {
     "@aburi/cli": "workspace:*",
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@aburi/lang-typescript": "workspace:*",
     "@aburi/test-support": "workspace:*",
     "@aburi/types": "workspace:*",
-    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
