@@ -284,7 +284,7 @@ An empty payload carries no text either: a bare `raise`, `todo!()` and `select {
 
 ## 5. `syntax` fingerprint
 
-Represents the **AST structure** of the Symbol: its body, and the parts of its declaration the api axis does not read, a class's head, a function's parameter list and a member's own head, its modifiers and, for a field holding a function, its annotation and its `=` ([lang-plugin.md](./lang-plugin.md) LP8p, LP8p1, LP8p2). Changes on any structural change other than formatting.
+Represents the **AST structure** of the Symbol: its body, and the parts of its declaration the api axis does not read, a class's head, a function's parameter list and a member's own head, its modifiers and, for a field holding a function, its annotation and its `=`, and for a binding holding one its declaration keyword and its annotation, with the assertions either's value is read through ([lang-plugin.md](./lang-plugin.md) LP8p, LP8p1, LP8p2, LP8p3). Changes on any structural change other than formatting.
 
 ### 5.1 Input fields
 
@@ -342,6 +342,7 @@ Line terminators are held by the core, not by `normalizeAst`, which is why S2d i
 - Changing an operator, a declaration keyword (`let` / `const`), a modifier or a primitive type → changes
 - Changing a function's parameter list where the api axis does not read it — a parameter's name, a destructuring pattern, a default's value, the order of its decorators → changes. The api input reads a parameter's type, form, modifiers and decorators only (§3.1), so the language plugin's normalized string covers the list as well as the body ([lang-plugin.md](./lang-plugin.md) LP8p1). The list goes in whole, so an edit to a parameter's type, form, modifier or decorator changes `syntax` as well as `api`; a return type or a type parameter, outside the list, changes `api` alone
 - Changing a member's own modifiers where neither its id nor the api axis reads them (`override`, `?`, `get` / `set`, and on a field holding a function `readonly` and `accessor`), that field's type annotation, or rewriting it as a method of the same name → changes, on the member as well as its class ([lang-plugin.md](./lang-plugin.md) LP8p2)
+- Changing the declaration keyword or the type annotation of a binding holding a function, or the type the value of a binding, a field or an object entry is asserted as or satisfies on its way to the function (`export let h = () => …` → `export const h = () => …`, `h: (a: number) => number` → `h: (a: string) => number`, `(() => …) as A` → `as B`) → changes, on the member as well as its owner where the function is a member's ([lang-plugin.md](./lang-plugin.md) LP8p3). The api axis does not read them: a parameter the annotation alone types is written with an empty type
 
 ### 5.5 Uses of the syntax fingerprint
 
@@ -517,6 +518,7 @@ The reference implementation and every language plugin must pass the following t
 | S5b | Change a destructuring parameter's pattern (`{ a: b }` → `{ c: b }`, `[, b]` → `[b]`) or a parameter's default value (`limit = 20` → `limit = 10`) | syntax changes; api unchanged (A1, A23) |
 | S5c | In a file with a syntax error, change the text the parser could not place (`type T = \| A B` → `\| X B`, `save(a b)` → `save(a c)`, `f(): Map<A B, C>` → `Map<A X, C>`, `class K extends A B` → `extends A X`) | syntax changes; a comment added there, a stray `)` or the spacing inside a run the parser could not lex (`# #` → `#   #`) does not (§5.1 item 7) |
 | S5d | Add `override` to a method or an accessor, make it optional (`m()` → `m?()`), turn it into a getter (`m()` → `get m()`), or add `readonly` / `override` / `accessor` / `?` to a field holding a function | syntax changes on the member as well as its class; api unchanged |
+| S5e | Make a binding holding a function `const` (`export let h = (a) => …` → `export const h = (a) => …`), change its type annotation (`h: (a: number) => number` → `h: (a: string) => number`), or change the type its value, a field's or an object entry's is asserted as or satisfies (`(() => …) as A` → `as B`) | syntax changes, on the member as well as its owner where the function is a member's; api unchanged |
 
 ### 7.7.1 syntax test criteria every language plugin must satisfy
 

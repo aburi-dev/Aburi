@@ -37,7 +37,7 @@ export function normalizeAst(symbol: SymbolCandidate<Node>): string {
       // A declaration described whole already carries its list, its modifiers and its head.
       ...(node.id === fullNode.id
         ? []
-        : [parameterList(fullNode), memberHead(fullNode), parkedInHead(fullNode, node)]),
+        : [parameterList(fullNode), ownHead(fullNode), parkedInHead(fullNode, node)]),
     ])
     .filter((part) => part.length > 0)
     .join(" ")
@@ -89,36 +89,97 @@ const MEMBER_HEAD_MODIFIERS: ReadonlySet<string> = new Set([
   "accessor",
 ])
 
-// A field is described by the function it holds, so its annotation, which the function's signature
-// does not read, and the `=` that tells it from a method of its name sit outside that string.
-const FIELD_HEAD_TYPES: ReadonlySet<string> = new Set(["type_annotation", "="])
+// A field, a variable or an object entry is described by the function it holds, whose signature
+// reads none of what that holder is declared with; a field's `=` tells it from a method of its name.
+const FIELD_HEAD_TYPES: ReadonlySet<string> = new Set([
+  ...MEMBER_HEAD_MODIFIERS,
+  "type_annotation",
+  "=",
+])
 
-function memberHead(fullNode: Node): string {
-  const field = fullNode.type === "method_definition" ? null : fieldHolding(fullNode)
-  const member = field ?? (fullNode.type === "method_definition" ? fullNode : null)
-  if (member === null) return ""
+function ownHead(fullNode: Node): string {
+  if (fullNode.type === "method_definition") return headParts(fullNode, MEMBER_HEAD_MODIFIERS)
+  const holding = holderOf(fullNode)
+  if (holding === null) return ""
+  const { holder, wrappers } = holding
+  const head =
+    holder.type === "public_field_definition"
+      ? headParts(holder, FIELD_HEAD_TYPES)
+      : holder.type === "variable_declarator"
+        ? declaratorHead(holder)
+        : ""
+  return [head, ...wrappers.map(assertionOf)].filter((part) => part.length > 0).join(" ")
+}
+
+function headParts(member: Node, read: ReadonlySet<string>): string {
   const parts: string[] = []
   for (const child of member.children) {
-    if (child === null) continue
-    const read =
-      MEMBER_HEAD_MODIFIERS.has(child.type) || (field !== null && FIELD_HEAD_TYPES.has(child.type))
-    if (read) parts.push(child.isNamed ? serialize(child) : JSON.stringify(child.type))
+    if (child === null || !read.has(child.type)) continue
+    parts.push(child.isNamed ? serialize(child) : JSON.stringify(child.type))
   }
   return parts.join(" ")
 }
 
-function fieldHolding(fn: Node): Node | null {
+function declaratorHead(declarator: Node): string {
+  const declaration = declarator.parent
+  const keyword = declaration?.children.find((child) => child !== null && !child.isNamed) ?? null
+  const annotation = declarator.childForFieldName("type")
+  return [
+    keyword === null ? "" : JSON.stringify(keyword.type),
+    annotation === null ? "" : serialize(annotation),
+  ]
+    .filter((part) => part.length > 0)
+    .join(" ")
+}
+
+// The wrapped expression is described where the function is; parentheses add nothing to it.
+function assertionOf(wrapper: Node): string {
+  const wrapped = firstNonCommentChild(wrapper)
+  return wrapper.children
+    .flatMap((child) => {
+      if (child === null || child.id === wrapped?.id) return []
+      if (child.isNamed) return [serialize(child)]
+      return FORMATTING_TOKENS.has(child.type) ? [] : [JSON.stringify(child.type)]
+    })
+    .filter((part) => part.length > 0)
+    .join(" ")
+}
+
+const HOLDER_TYPES: ReadonlySet<string> = new Set([
+  "public_field_definition",
+  "variable_declarator",
+  "pair",
+])
+
+const VALUE_WRAPPER_TYPES: ReadonlySet<string> = new Set([
+  "parenthesized_expression",
+  "as_expression",
+  "satisfies_expression",
+  "non_null_expression",
+])
+
+/** The field, variable or object entry whose value is `fn`, and the wrappers between, outermost first. */
+function holderOf(fn: Node): { holder: Node; wrappers: Node[] } | null {
+  const wrappers: Node[] = []
   for (let node = fn.parent; node !== null; node = node.parent) {
-    if (node.type === "public_field_definition") {
+    if (HOLDER_TYPES.has(node.type)) {
       const value = node.childForFieldName("value")
-      return value !== null && asFunctionValue(value)?.id === fn.id ? node : null
+      return value !== null && asFunctionValue(value)?.id === fn.id
+        ? { holder: node, wrappers }
+        : null
     }
-    if (FIELD_BOUNDARIES.has(node.type)) return null
+    if (HOLDER_BOUNDARIES.has(node.type)) return null
+    if (VALUE_WRAPPER_TYPES.has(node.type)) wrappers.unshift(node)
   }
   return null
 }
 
-const FIELD_BOUNDARIES: ReadonlySet<string> = new Set(["class_body", "statement_block", "program"])
+const HOLDER_BOUNDARIES: ReadonlySet<string> = new Set([
+  "class_body",
+  "statement_block",
+  "program",
+  "object",
+])
 
 function classHead(fullNode: Node): string {
   if (!CLASS_TYPES.has(fullNode.type)) return ""

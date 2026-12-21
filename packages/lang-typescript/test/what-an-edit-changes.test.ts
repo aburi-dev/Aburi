@@ -144,6 +144,9 @@ const PAGE = "function Page() {\n  return render()\n}\n"
 
 const SYNTAX_ONLY = delta({ syntaxChanged: true })
 
+/** A function whose parameter carries no type, held by what `before` and `after` write around it. */
+const holding = (before: string, after = "") => `${before}(a) => {\n  use(a)\n}${after}\n`
+
 describe("an edit to what a caller passes or gets is an api change", () => {
   it.each([
     [
@@ -550,6 +553,54 @@ describe("an edit outside every rule and signature is a syntax-only change", () 
       "export const larger = (a: number, b: number): number => (a > b ? a : b)\n",
       "export const larger = (a: number, b: number): number => {\n  return (a > b ? a : b)\n}\n",
       ["larger"],
+    ],
+    [
+      "the type annotation of a binding holding a function",
+      holding("export const h: (a: number) => void = "),
+      holding("export const h: (a: string) => void = "),
+      ["h"],
+    ],
+    [
+      "a type annotation added to a binding holding a function",
+      holding("export const h = "),
+      holding("export const h: Handler = "),
+      ["h"],
+    ],
+    [
+      "the type a binding's function is asserted as",
+      holding("export const h = (", ") as ByNumber"),
+      holding("export const h = (", ") as ByString"),
+      ["h"],
+    ],
+    [
+      "the type a binding's function satisfies",
+      holding("export const h = (", ") satisfies ByNumber"),
+      holding("export const h = (", ") satisfies ByString"),
+      ["h"],
+    ],
+    [
+      "a binding holding a function made `const`",
+      holding("export let h = "),
+      holding("export const h = "),
+      ["h"],
+    ],
+    [
+      "a binding holding a function made `let`",
+      holding("export var h = "),
+      holding("export let h = "),
+      ["h"],
+    ],
+    [
+      "the type an object entry's function is asserted as, on the entry as well as its binding",
+      holding("export const api = {\n  m: (", ") as A,\n}"),
+      holding("export const api = {\n  m: (", ") as B,\n}"),
+      ["api", "api.m"],
+    ],
+    [
+      "the type a field's function is asserted as, on the member as well as its class",
+      holding("export class C {\n  m = (", ") as A\n}"),
+      holding("export class C {\n  m = (", ") as B\n}"),
+      ["C", "C.m"],
     ],
   ])("reports %s", async (_label, before, after, names) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)
