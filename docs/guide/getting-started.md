@@ -76,8 +76,15 @@ frameworks and the libraries an effects plugin reads, and reports what it found:
 ```
 
 The file it wrote names the plugins to load, the components it detected,
-and the language servers it recognized. This example uses TypeScript's built-in
-language server.
+and the known language server command for each language plugin that defines
+one. `init` checks whether that command is installed; it does not discover
+other language servers.
+
+This example shows TypeScript 7, which uses its own language server via
+`tsc --lsp`. When the workspace's TypeScript includes `lib/tsserver.js`, as in a
+Next.js project using TypeScript 5, `init` instead writes
+`typescript-language-server --stdio`. The status line shows `found` or
+`not found` for the selected command.
 
 ```json
 {
@@ -103,8 +110,8 @@ language server.
 }
 ```
 
-The generated LSP block is off by default. Set `"enabled": true` in `lsp` to
-enable it in the config, or run `aburi scan --lsp` for one scan.
+LSP is off by default. Set `lsp.enabled` to `true` to use it on every scan, or
+run `aburi scan --lsp` for one scan.
 
 Everything else has a default, and [Configuration](./configuration.md) covers
 the knobs you may want later.
