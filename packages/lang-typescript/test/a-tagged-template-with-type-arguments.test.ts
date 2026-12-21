@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { BACKSLASH, parseErrorsOf, symbolsOf, walkFirstSymbol, walksOf } from "./fixtures/ctx"
+import { BACKSLASH, parseErrorsOf, readingOf, walkFirstSymbol } from "./fixtures/ctx"
 
 /** A path whose `\u` opens no escape, which only a tag may hold. */
 const RAW_PATH = ["C:", "Users", "u", "Aburi"].join(BACKSLASH)
@@ -150,36 +150,6 @@ describe("the call a tagged template with type arguments makes", () => {
 
 describe("a tagged template reads the same with type arguments as without", () => {
   const TYPE_ARGUMENTS = ["<Row[]>", "<number>", "<A | B>", "<A, B>", "<Array<{ id: number }>>"]
-
-  // Rule texts quote the source, which differs by the type arguments alone.
-  const readingOf = async (source: string, typeArguments = "") => {
-    const walks = await walksOf(source)
-    const reading = (await symbolsOf(source)).map((symbol) => {
-      const walk = walks.get(symbol.id)
-      return {
-        id: symbol.id,
-        kind: symbol.kind,
-        lines: [symbol.source.startLine, symbol.source.endLine],
-        returns: symbol.returns ?? null,
-        calls: walk?.calls.map((c) => ({
-          target: c.target,
-          dynamic: c.dynamicReceiver === true,
-          inAwait: c.inAwait,
-          argumentCount: c.argumentCount,
-          literalArgs: c.literalArgs,
-          receiverCall: c.receiverCall?.target ?? null,
-          chainedCalls: c.chainedCalls ?? null,
-          localHead: c.localHead === true,
-          unboundHead: c.unboundHead === true,
-        })),
-        rules: walk?.rules.map((r) => [r.type, r.expr ?? r.condition ?? r.what]),
-      }
-    })
-    const unspelled: typeof reading = JSON.parse(
-      JSON.stringify(reading).replaceAll(typeArguments, ""),
-    )
-    return unspelled
-  }
 
   it.each([
     ["returned", (tag: string) => `export function f() {\n  return ${tag}\n}\n`],

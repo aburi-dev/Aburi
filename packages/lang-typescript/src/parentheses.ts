@@ -326,7 +326,8 @@ const PRIMARY_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function levelOf(node: Node): number {
-  // The grammar binds what is written before a typed tag inside the chain it applies to.
+  // The grammar binds what is written before a typed tag or a typed callee inside the chain it
+  // applies to.
   const before = boundBeforeTypedChain(node)
   if (before !== null) return levelOf(before)
   if (isAwaitedTypedChain(node)) return UNARY

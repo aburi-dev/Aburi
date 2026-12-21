@@ -12,7 +12,7 @@ import { handedFunctions, layOutBodies, writtenBody } from "./call-symbols"
 import type { CandidateSink } from "./declaration-merge"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { isTrivialExpr } from "./rules"
-import { writtenCallee } from "./typed-tag"
+import { boundAlone, boundBeforeTypedChain, writtenCallee } from "./typed-tag"
 
 export const TEST_SUITE_DERIVED_BY = "test-suite"
 export const TEST_CASE_DERIVED_BY = "test-case"
@@ -218,7 +218,11 @@ function testDeclaredBy(written: Node): DeclaredTest | null {
   const expression = written.type === "expression_statement" ? onlyExpressionOf(written) : written
   if (expression === null) return null
   let value = unwrapValue(expression)
-  if (value.type === "await_expression") {
+  const bound = boundBeforeTypedChain(value)
+  if (bound !== null) {
+    // TypeScript reads the operators the grammar bound to a typed callee around the whole chain.
+    if (bound.type !== "await_expression" || !boundAlone(bound)) return null
+  } else if (value.type === "await_expression") {
     const awaited = writtenChildren(value)[0]
     if (awaited === undefined) return null
     value = unwrapValue(awaited)

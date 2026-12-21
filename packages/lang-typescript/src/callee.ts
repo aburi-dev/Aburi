@@ -21,6 +21,7 @@ import {
   callOfCallee,
   endsTypedChainInside,
   isAwaitedTypedChain,
+  prefixedChainHead,
   type TypedTag,
   typedTagCalledBy,
   typedTagOf,
@@ -72,9 +73,8 @@ function callParts(node: Node): CallParts | null {
     case "call_expression": {
       const typed = typedTagCalledBy(node)
       if (typed !== null) return typedTagParts(typed)
-      const callee = writtenCallee(node)
-      // An operator the grammar bound to the callee is written before the call, not in it.
-      return writtenParts(node, callee, callee?.parent?.equals(node) === false ? callee : node)
+      // An operator the grammar bound to the callee a chain starts from is written before the chain.
+      return writtenParts(node, writtenCallee(node), prefixedChainHead(node) ?? node)
     }
     case "new_expression":
       return writtenParts(node, node.childForFieldName("constructor") ?? node.namedChild(0), node)
@@ -219,8 +219,8 @@ const VALUE_WRAPPERS: ReadonlySet<string> = new Set([
 ])
 
 // The wrapper furthest out that holds `node` as the value it wraps, through the grouping the grammar
-// split a typed tag's type arguments into and short of the end of a typed tag's chain an `await` or
-// operator written before the tag applies to.
+// split a typed tag's type arguments into and short of the end of a chain on a typed tag or a typed
+// call that an `await` or operator written before the tag or the callee applies to.
 function outermostOf(node: Node): Node {
   let at = node
   while (!endsTypedChainInside(at)) {

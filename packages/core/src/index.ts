@@ -272,6 +272,7 @@ export {
   receiverChain,
   type SyntaxNode,
   syntaxTreeRoot,
+  TYPED_CALLEE_PREFIX_TYPES,
   topLevelValue,
   unwrapValue,
   walkReceiverChain,

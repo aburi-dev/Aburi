@@ -23,7 +23,13 @@ import {
 } from "./ast-helpers"
 import { bindingOf, isModuleBinding } from "./name-binding"
 import { makeTsSymbolId, nestedQname } from "./qname"
-import { awaitedCallOf, boundBeforeTypedChain, callOf, writtenCallee } from "./typed-tag"
+import {
+  awaitedCallOf,
+  boundAlone,
+  boundBeforeTypedChain,
+  callOf,
+  writtenCallee,
+} from "./typed-tag"
 
 const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
   "get",
@@ -359,7 +365,10 @@ function firstCallExpression(exprStatement: Node): Node | null {
   for (const child of exprStatement.namedChildren) {
     if (child === null) continue
     const bound = boundBeforeTypedChain(child)
-    if (child.type === "call_expression" && (bound === null || registersThrough(bound))) {
+    if (
+      child.type === "call_expression" &&
+      (bound === null || (registersThrough(bound) && boundAlone(bound)))
+    ) {
       return child
     }
     const inner = registersThrough(child) ? prefixOperand(child) : null
