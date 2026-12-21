@@ -72,9 +72,12 @@ frameworks and the libraries an effects plugin reads, and reports what it found:
   frameworks: nextjs, react
   effects: —
   components: 1
+  lsp: off (ts: tsc, found)
 ```
 
-The file it wrote names the plugins to load and the components it detected:
+The file it wrote names the plugins to load, the components it detected,
+and the language servers it recognized. This example uses TypeScript's built-in
+language server.
 
 ```json
 {
@@ -90,9 +93,18 @@ The file it wrote names the plugins to load and the components it detected:
       "languages": ["ts"],
       "frameworks": ["nextjs", "react"]
     }
-  ]
+  ],
+  "lsp": {
+    "enabled": false,
+    "servers": {
+      "ts": { "command": "tsc", "args": ["--lsp", "--stdio"] }
+    }
+  }
 }
 ```
+
+The generated LSP block is off by default. Set `"enabled": true` in `lsp` to
+enable it in the config, or run `aburi scan --lsp` for one scan.
 
 Everything else has a default, and [Configuration](./configuration.md) covers
 the knobs you may want later.
