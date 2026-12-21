@@ -18,14 +18,16 @@ import {
   withoutNonNullAssertion,
 } from "./receiver-type"
 import {
-  endsTypedTagChainInside,
-  isAwaitedTypedTagChain,
+  callOfCallee,
+  endsTypedChainInside,
+  isAwaitedTypedChain,
   type TypedTag,
   typedTagCalledBy,
   typedTagOf,
   typedTagResult,
   typedTagSplitAround,
   typedTagSplitReading,
+  writtenCallee,
 } from "./typed-tag"
 
 /**
@@ -69,10 +71,13 @@ function callParts(node: Node): CallParts | null {
     }
     case "call_expression": {
       const typed = typedTagCalledBy(node)
-      return typed === null ? writtenParts(node, "function") : typedTagParts(typed)
+      if (typed !== null) return typedTagParts(typed)
+      const callee = writtenCallee(node)
+      // An operator the grammar bound to the callee is written before the call, not in it.
+      return writtenParts(node, callee, callee?.parent?.equals(node) === false ? callee : node)
     }
     case "new_expression":
-      return writtenParts(node, "constructor")
+      return writtenParts(node, node.childForFieldName("constructor") ?? node.namedChild(0), node)
     default:
       return null
   }
@@ -81,7 +86,7 @@ function callParts(node: Node): CallParts | null {
 // What a call is made on, as `callParts` reads it, without the parent its `inAwait` asks the tree
 // for: a callee is read down a chain, where each parent costs the chain's depth.
 function calledFunction(call: Node): Node | null {
-  return typedTagCalledBy(call)?.tag ?? call.childForFieldName("function") ?? call.namedChild(0)
+  return typedTagCalledBy(call)?.tag ?? writtenCallee(call)
 }
 
 function typedTagParts(typed: TypedTag): CallParts {
@@ -96,15 +101,14 @@ function typedTagParts(typed: TypedTag): CallParts {
   }
 }
 
-function writtenParts(node: Node, calleeField: string): CallParts | null {
-  const callee = node.childForFieldName(calleeField) ?? node.namedChild(0)
+function writtenParts(node: Node, callee: Node | null, start: Node): CallParts | null {
   if (callee === null) return null
   return {
     callee,
     argsNode: node.childForFieldName("arguments") ?? findChild(node, "arguments"),
-    inAwait: node.parent?.type === "await_expression" || isAwaitedTypedTagChain(node),
+    inAwait: node.parent?.type === "await_expression" || isAwaitedTypedChain(node),
     inNew: node.type === "new_expression",
-    start: node,
+    start,
     result: node,
   }
 }
@@ -201,9 +205,8 @@ function chainStep(call: Node): { readonly member: string; readonly next: Node }
   if (member.childForFieldName("object")?.id !== read.id) return null
   const property = member.childForFieldName("property")
   const called = outermostOf(member)
-  const next = called.parent
-  if (property === null || next?.type !== "call_expression") return null
-  if (calledFunction(next)?.id !== called.id) return null
+  const next = callOfCallee(called)
+  if (property === null || next === null || calledFunction(next)?.id !== called.id) return null
   return { member: property.text, next }
 }
 
@@ -220,7 +223,7 @@ const VALUE_WRAPPERS: ReadonlySet<string> = new Set([
 // operator written before the tag applies to.
 function outermostOf(node: Node): Node {
   let at = node
-  while (!endsTypedTagChainInside(at)) {
+  while (!endsTypedChainInside(at)) {
     const split = typedTagSplitAround(at)
     const parent = at.parent
     if (split !== null) at = split
@@ -252,7 +255,7 @@ function headBindingFlags(callee: Node): { unboundHead?: true; localHead?: true 
 // The name the target spells first, read down the chain as `describeCallee` reads it.
 function leadingName(callee: Node): Node | null {
   let node: Node | null = callee
-  while (node !== null && !endsTypedTagChainInside(node)) {
+  while (node !== null && !endsTypedChainInside(node)) {
     switch (node.type) {
       case "identifier":
         return node
@@ -440,7 +443,7 @@ export function wrappedExpression(node: Node): Node | null {
 }
 
 export function describeCallee(node: Node): CalleeShape | null {
-  if (endsTypedTagChainInside(node)) return UNMODELLED_EXPRESSION
+  if (endsTypedChainInside(node)) return UNMODELLED_EXPRESSION
   switch (node.type) {
     case "identifier":
     case "property_identifier":

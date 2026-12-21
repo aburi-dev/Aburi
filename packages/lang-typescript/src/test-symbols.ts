@@ -12,6 +12,7 @@ import { handedFunctions, layOutBodies, writtenBody } from "./call-symbols"
 import type { CandidateSink } from "./declaration-merge"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { isTrivialExpr } from "./rules"
+import { writtenCallee } from "./typed-tag"
 
 export const TEST_SUITE_DERIVED_BY = "test-suite"
 export const TEST_CASE_DERIVED_BY = "test-case"
@@ -233,7 +234,7 @@ function onlyExpressionOf(statement: Node): Node | null {
 function testDeclaredByCall(call: Node, written: Node): DeclaredTest | null {
   const args = argumentsOf(call)
   if (args?.type !== "arguments" || isOptionalCall(call)) return null
-  const callee = call.childForFieldName("function")
+  const callee = writtenCallee(call)
   const declaring = callee === null ? null : declaringChain(callee)
   if (declaring === null) return null
   const title = titleOf(writtenChildren(args), declaring.root)

@@ -96,8 +96,38 @@ export function findFirstDescendantOfType(node: SyntaxNode, typeName: string): S
   return null
 }
 
+// The TypeScript grammar binds an `await` or a prefix operator written before a call with type
+// arguments to the callee alone, `(await f)<T>()`, where TypeScript reads it around the call.
+const BOUND_TO_A_TYPED_CALLEE: ReadonlySet<string> = new Set([
+  "await_expression",
+  "unary_expression",
+])
+
+/** The outermost `await` or prefix operator the grammar bound to the callee of a typed call. */
+export function prefixBoundToCallee<N extends ChainNode<N>>(call: N): N | null {
+  if (call.type !== "call_expression" || call.childForFieldName("type_arguments") === null) {
+    return null
+  }
+  const callee = call.childForFieldName("function")
+  return callee !== null && BOUND_TO_A_TYPED_CALLEE.has(callee.type) ? callee : null
+}
+
+/** What an `await` or a prefix operator applies to; null for any other node. */
+export function prefixOperand<N extends ChainNode<N>>(prefix: N): N | null {
+  if (prefix.type === "unary_expression") return prefix.childForFieldName("argument")
+  return prefix.type === "await_expression" ? (writtenChildren(prefix)[0] ?? null) : null
+}
+
+/** What a call calls, read past any `await` or prefix operator the grammar bound to its callee. */
+export function calledNode<N extends ChainNode<N>>(call: N): N | null {
+  let callee = call.childForFieldName("function")
+  if (prefixBoundToCallee(call) === null) return callee
+  while (callee !== null && BOUND_TO_A_TYPED_CALLEE.has(callee.type)) callee = prefixOperand(callee)
+  return callee
+}
+
 export function calleeText(callNode: SyntaxNode): string | null {
-  const callee = callNode.childForFieldName("function")
+  const callee = calledNode(callNode)
   if (callee === null) return null
   return callee.text.length > 0 ? callee.text : null
 }
@@ -113,7 +143,7 @@ export interface CalleeName {
 }
 
 export function calleeName(callNode: SyntaxNode): CalleeName | null {
-  const callee = callNode.childForFieldName("function")
+  const callee = calledNode(callNode)
   if (callee === null) return null
   if (callee.type === "identifier") {
     return callee.text.length > 0 ? { name: callee.text, leaf: callee.text } : null
@@ -181,7 +211,7 @@ function rootName(root: SyntaxNode): string {
 }
 
 function chainStep<N extends ChainNode<N>>(node: N): N | null {
-  if (node.type === "call_expression") return node.childForFieldName("function")
+  if (node.type === "call_expression") return calledNode(node)
   if (node.type === "member_expression" || node.type === "subscript_expression") {
     return node.childForFieldName("object")
   }

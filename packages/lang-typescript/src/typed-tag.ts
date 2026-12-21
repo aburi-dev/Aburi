@@ -1,4 +1,4 @@
-import { unwrapValue } from "@aburi/core"
+import { calledNode, prefixBoundToCallee, prefixOperand, unwrapValue } from "@aburi/core"
 import type { Node, Tree } from "web-tree-sitter"
 
 /**
@@ -66,15 +66,22 @@ interface Readings {
   /** By a concise arrow's id, the chain its body runs to the end of. */
   readonly chainOfArrow: ReadonlyMap<number, Chain>
   /**
-   * The ids of the ends of the chains written on typed tags the grammar bound an `await` to: the
-   * last link or `!` of each, or the tag's result where nothing is written on it.
+   * The ids of the ends of the chains written on typed tags and typed calls the grammar bound an
+   * `await` to: the last link or `!` of each, or the tag's or call's result where nothing is written
+   * on it.
    */
   readonly awaitedChainTops: ReadonlySet<number>
   /**
-   * By the id of a node that ends a chain written on a typed tag, the expression written before the
-   * tag that the grammar bound into it, which TypeScript applies to the whole chain.
+   * By the id of a node that ends a chain written on a typed tag or a typed call, the expression
+   * written before the tag or callee that the grammar bound into it, which TypeScript applies to the
+   * whole chain.
    */
   readonly boundBefore: ReadonlyMap<number, Node>
+  /**
+   * By the id of the last link and of the end of each chain written on a typed call the grammar bound
+   * a prefix to, that chain, and whether TypeScript awaits it.
+   */
+  readonly prefixedChains: ReadonlyMap<number, PrefixedChain>
   /** By the id of a node the grammar split a typed tag's type arguments into, what it reads as. */
   readonly readingOfSplit: ReadonlyMap<number, Node>
   /** By the id of what a split reads as, the outermost split that reads as it. */
@@ -96,9 +103,20 @@ function readingsOf(tree: Tree): Readings {
   const boundBefore = new Map<number, Node>()
   const readingOfSplit = new Map<number, Node>()
   const splitOfReading = new Map<number, Node>()
-  for (const template of tree.rootNode.descendantsOfType("template_string")) {
+  const prefixedChains = new Map<number, PrefixedChain>()
+  for (const node of tree.rootNode.descendantsOfType(["template_string", ...BOUND_PREFIXES])) {
+    const prefixed = node === null ? null : prefixedChainOf(node)
+    if (prefixed !== null) {
+      const { chain, prefix, awaited } = prefixed
+      boundBefore.set(chain.end.id, prefix)
+      if (awaited) awaitedChainTops.add(chain.end.id)
+      prefixedChains.set(chain.lastLink.id, prefixed)
+      prefixedChains.set(chain.end.id, prefixed)
+      continue
+    }
+    const template = node?.type === "template_string" ? node : null
     const reading = template === null ? null : readTypedTag(template)
-    if (reading === null) continue
+    if (template === null || reading === null) continue
     const { typed, chain } = reading
     for (const { split, reading } of chain.splits) {
       readingOfSplit.set(split.id, reading)
@@ -132,6 +150,7 @@ function readingsOf(tree: Tree): Readings {
     boundBefore,
     readingOfSplit,
     splitOfReading,
+    prefixedChains,
   }
   READINGS.set(tree, readings)
   return readings
@@ -147,24 +166,29 @@ export function typedTagCalledBy(call: Node): TypedTag | null {
 }
 
 /**
- * Whether TypeScript awaits `node`, the end of the chain written on a typed tag's result or that
- * result itself, where the grammar bound the `await` written before the tag to the tag alone.
+ * Whether TypeScript awaits `node`, the end of the chain written on a typed tag's or typed call's
+ * result or that result itself, where the grammar bound the `await` written before the tag or the
+ * callee to it alone.
  */
-export function isAwaitedTypedTagChain(node: Node): boolean {
+export function isAwaitedTypedChain(node: Node): boolean {
   return readingsOf(node.tree).awaitedChainTops.has(node.id)
 }
 
 /**
  * The `await` or operator written before a typed tag that the grammar bound into the instantiation
- * it completed with a `!`, where `node` ends the chain on the tag's result: TypeScript applies it to
- * the whole chain, so `node` spans it.
+ * it completed with a `!`, or before a typed call that the grammar bound to the callee, where `node`
+ * ends the chain on the tag's or call's result: TypeScript applies it to the whole chain, so `node`
+ * spans it.
  */
-export function boundBeforeTypedTagChain(node: Node): Node | null {
+export function boundBeforeTypedChain(node: Node): Node | null {
   return readingsOf(node.tree).boundBefore.get(node.id) ?? null
 }
 
-/** Whether TypeScript reads `node`, the end of a chain on a typed tag, inside what precedes the tag. */
-export function endsTypedTagChainInside(node: Node): boolean {
+/**
+ * Whether TypeScript reads `node`, the end of a chain on a typed tag or a typed call, inside what
+ * precedes the tag or the callee.
+ */
+export function endsTypedChainInside(node: Node): boolean {
   const readings = readingsOf(node.tree)
   return readings.awaitedChainTops.has(node.id) || readings.boundBefore.has(node.id)
 }
@@ -231,9 +255,14 @@ interface Split {
 }
 
 function chainOf(typed: TypedTag): Chain {
-  const start = (tagAwait(typed) ?? typed.tag).startIndex
+  return chainFrom(typedTagResult(typed), (tagAwait(typed) ?? typed.tag).startIndex)
+}
+
+// `start` is where what TypeScript reads as the chain's head begins: a grouping the grammar split
+// out of type arguments only reads as part of the chain where it starts there or later.
+function chainFrom(result: Node, start: number): Chain {
   const splits: Split[] = []
-  let lastLink = typedTagResult(typed)
+  let lastLink = result
   let end = lastLink
   // A `,` binds looser than `as` and `satisfies`, so the grammar puts one written after the template
   // inside the sequence it split `<A, B>` into, where it asserts the call and ends the chain.
@@ -268,6 +297,7 @@ const ASSERTIONS: ReadonlySet<string> = new Set(["as_expression", "satisfies_exp
  */
 export function callOf(value: Node): Node | null {
   if (arrowReadingOf(value) !== null) return null
+  if (readingsOf(value.tree).prefixedChains.has(value.id)) return null
   const typed = typedTagBelow(value)
   if (typed === null) return value.type === "call_expression" ? value : null
   return spans(value, typed) && tagAwait(typed) === null ? lastCall(typed) : null
@@ -278,6 +308,11 @@ export function awaitedCallOf(value: Node): Node | null {
   if (value.type === "await_expression") {
     const operand = firstWrittenChild(value)
     return operand === null ? null : callOf(unwrapValue(operand))
+  }
+  const prefixed = readingsOf(value.tree).prefixedChains.get(value.id)
+  if (prefixed !== undefined) {
+    const { lastLink } = prefixed.chain
+    return prefixed.awaited && lastLink.type === "call_expression" ? lastLink : null
   }
   const typed = typedTagBelow(value)
   return typed !== null && spans(value, typed) && tagAwait(typed) !== null ? lastCall(typed) : null
@@ -359,6 +394,47 @@ export function arrowBodyTop(arrow: Node): Node | null {
 export function arrowAround(node: Node, child: Node): Node | null {
   const arrow = readingsOf(node.tree).arrowOnChain.get(node.id)
   return arrow === undefined || arrow.id === child.id ? null : arrow
+}
+
+// Without type arguments the grammar reads an `await` or a prefix operator around the call, so only a
+// typed call's callee is ever one of these.
+const BOUND_PREFIXES: readonly string[] = ["await_expression", "unary_expression"]
+
+/** The chain on a typed call's result that the grammar bound an `await` or a prefix operator to. */
+interface PrefixedChain {
+  readonly chain: Chain
+  /** The outermost operator written before the callee. */
+  readonly prefix: Node
+  /** Whether the operator nearest the callee is an `await`, which waits on the whole chain. */
+  readonly awaited: boolean
+}
+
+function prefixedChainOf(prefix: Node): PrefixedChain | null {
+  const call = prefix.parent
+  const bound = call === null ? null : prefixBoundToCallee(call)
+  if (call === null || bound === null || !bound.equals(prefix)) return null
+  let nearest = prefix
+  for (let operand = prefixOperand(prefix); operand !== null; operand = prefixOperand(operand)) {
+    if (!BOUND_PREFIXES.includes(operand.type)) break
+    nearest = operand
+  }
+  return {
+    chain: chainFrom(call, prefix.startIndex),
+    prefix,
+    awaited: nearest.type === "await_expression",
+  }
+}
+
+/** What `call` calls, read past any `await` or prefix operator the grammar bound to its callee. */
+export function writtenCallee(call: Node): Node | null {
+  return call.childForFieldName("function") === null ? call.namedChild(0) : calledNode(call)
+}
+
+/** The call that calls `callee`, read past any `await` or prefix operator bound between them. */
+export function callOfCallee(callee: Node): Node | null {
+  let at = callee.parent
+  while (at !== null && BOUND_PREFIXES.includes(at.type)) at = at.parent
+  return at?.type === "call_expression" && writtenCallee(at)?.equals(callee) === true ? at : null
 }
 
 const CHAIN_FIELDS: ReadonlyMap<string, string> = new Map([
