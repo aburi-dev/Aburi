@@ -1,7 +1,6 @@
 import type {
   DeclinedCall,
   Dependency,
-  EndpointProtocol,
   Symbol as IRSymbol,
   UnresolvedCallDiagnostic,
 } from "@aburi/types"
@@ -9,11 +8,11 @@ import {
   callRowText,
   compareStrings,
   effectRow,
+  endpointWords,
   groupedCallRows,
   inlineCode,
   joinCode,
   orderEffects,
-  protocolLabel,
   renderDocument,
   requireDropReason,
   ruleRow,
@@ -86,7 +85,7 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
   if (symbol.routes !== undefined && symbol.routes.length > 0) {
     lines.push("## Routes")
     lines.push("")
-    for (const route of symbol.routes) lines.push(`- ${endpointText(route)}`)
+    for (const route of symbol.routes) lines.push(`- ${endpointWords(route, inlineCode)}`)
     lines.push("")
   }
 
@@ -221,14 +220,6 @@ function collectSources(
   return [...sources].sort(compareStrings)
 }
 
-function endpointText(endpoint: {
-  readonly protocol: EndpointProtocol
-  readonly method: string
-  readonly path: string
-}): string {
-  return `${protocolLabel(endpoint.protocol)} ${inlineCode(`${endpoint.method} ${endpoint.path}`)}`
-}
-
 function requestsSection(symbol: IRSymbol): string[] {
   const rows: string[] = []
   const sent = symbol.effects.flatMap(({ request, line }) =>
@@ -245,7 +236,7 @@ function requestsSection(symbol: IRSymbol): string[] {
     const servers = request.servedBy ?? []
     const served =
       servers.length === 0 ? "" : ` → ${servers.map((id) => inlineCode(id)).join(", ")}`
-    rows.push(`- ${endpointText(request)} (L${line})${served}`)
+    rows.push(`- ${endpointWords(request, inlineCode)} (L${line})${served}`)
   }
   return rows.length === 0 ? [] : ["## Requests", "", ...rows, ""]
 }

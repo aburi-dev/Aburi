@@ -4,6 +4,7 @@ import {
   componentId,
   decorator,
   effect,
+  httpRequestEffect,
   rule,
   sectionOf,
   sig,
@@ -356,14 +357,6 @@ describe("a changed Symbol's rule, effect and call rows", () => {
 describe("a modified element's row beside the base element the diff paired it with", () => {
   const userCreate = (overrides: Partial<Parameters<typeof effect>[0]> = {}) =>
     effect({ id: "db.write", target: "prisma.user.create", plugin: "effects-prisma", ...overrides })
-  const invoiceRequest = (method: string) =>
-    effect({
-      id: "network.http",
-      target: "fetch",
-      plugin: "effects-fetch",
-      line: 3,
-      request: { protocol: "http", method, path: "/api/invoices/*" },
-    })
   const loop = (line: number, loopKind: "for" | "while" | "do") =>
     rule({ type: "loop", line, loopKind })
   const guard = (line: number, condition: string) => rule({ type: "guard", line, condition })
@@ -453,10 +446,27 @@ describe("a modified element's row beside the base element the diff paired it wi
     ],
     [
       "the endpoint a request asked for before",
-      { effects: [invoiceRequest("POST")] },
-      { effects: [invoiceRequest("DELETE")] },
-      { effects: { ...none(), modified: [invoiceRequest("DELETE")] } },
+      { effects: [httpRequestEffect(3)] },
+      { effects: [httpRequestEffect(3, { method: "DELETE" })] },
+      { effects: { ...none(), modified: [httpRequestEffect(3, { method: "DELETE" })] } },
       "- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]\n+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L3 [effects-fetch]\n",
+    ],
+    [
+      "the endpoint of the request that changed, beside another on the same target that kept its own",
+      { effects: [httpRequestEffect(3, { path: "/a" }), httpRequestEffect(4, { path: "/b" })] },
+      {
+        effects: [
+          httpRequestEffect(3, { path: "/a" }),
+          httpRequestEffect(4, { method: "DELETE", path: "/b" }),
+        ],
+      },
+      {
+        effects: {
+          ...none(),
+          modified: [httpRequestEffect(4, { method: "DELETE", path: "/b" })],
+        },
+      },
+      "- effect     network.http fetch → HTTP POST /b  base L4 [effects-fetch]\n+ effect     network.http fetch → HTTP DELETE /b  L4 [effects-fetch]\n",
     ],
     [
       "the plugin a head effect without one had",
@@ -859,6 +869,23 @@ describe("a changed Symbol's delta entries that cannot be read", () => {
       "- effect",
     ],
     [
+      "an effect whose request has no method",
+      {
+        effects: {
+          ...none(),
+          added: [
+            {
+              id: "network.http",
+              target: "fetch",
+              line: 3,
+              request: { protocol: "http", path: "/x" },
+            },
+          ],
+        },
+      },
+      "+ effect",
+    ],
+    [
       "a propagated effect with no direct sources",
       {
         effects: {
@@ -987,14 +1014,7 @@ describe("a changed Symbol's effect order lines", () => {
   })
 
   it("tells two requests on one target apart by the endpoint each asks for", () => {
-    const post = (path: string, line: number) =>
-      effect({
-        id: "network.http",
-        target: "fetch",
-        plugin: "effects-fetch",
-        line,
-        request: { protocol: "http", method: "POST", path },
-      })
+    const post = (path: string, line: number) => httpRequestEffect(line, { path })
     const md = renderDelta(
       { apiChanged: false, logicChanged: true, effectsReordered: true },
       { effects: [post("/a", 2), post("/b", 3)] },
@@ -1007,6 +1027,7 @@ describe("a changed Symbol's effect order lines", () => {
         "+ effects    network.http fetch → HTTP POST /b, network.http fetch → HTTP POST /a  # order",
       ].join("\n"),
     )
+    expect(md).not.toContain("no field-level detail")
   })
 
   it.each([

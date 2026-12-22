@@ -1,5 +1,5 @@
-import { decorator, effect, rule, sig, symbolId } from "@aburi/test-support"
-import type { Effect, EndpointRequest, Symbol as IRSymbol, Rule } from "@aburi/types"
+import { decorator, effect, httpRequestEffect, rule, sig, symbolId } from "@aburi/test-support"
+import type { Effect, Symbol as IRSymbol, Rule } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { logicFingerprint, logicNamesNothing, logicShapeFingerprint } from "../../src/index"
 import { makeSymbol, type SymbolOverrides } from "../fixtures/ir"
@@ -16,16 +16,6 @@ function propagatedEffect(id: string, target: string): Effect {
     propagated: true,
     derivedFrom: ["ts:src/invoice.ts#saveInvoice"],
   })
-}
-
-/** A `fetch` the plugin read a request off, `request` replacing what it asks for. */
-function send(request: Partial<EndpointRequest> | null = {}): Effect {
-  const sent = localEffect("network.http", "fetch", 6)
-  if (request === null) return sent
-  return {
-    ...sent,
-    request: { protocol: "http", method: "POST", path: "/api/invoices/*", ...request },
-  }
 }
 
 const GUARD = rule({ type: "guard", line: 3, condition: "amount <= 0" })
@@ -146,8 +136,8 @@ describe("logicFingerprint ignores", () => {
     ],
     [
       "the Symbols serving a request",
-      caller(send({ servedBy: [symbolId("ts:src/server.ts#POST")] })),
-      caller(send()),
+      caller(httpRequestEffect(6, { servedBy: [symbolId("ts:src/server.ts#POST")] })),
+      caller(httpRequestEffect(6)),
     ],
   ])("%s", (_what, a, b) => {
     expect(logicFingerprint(a)).toBe(logicFingerprint(b))
@@ -186,10 +176,26 @@ describe("logicFingerprint moves with", () => {
       caller(propagatedEffect("db.write", "prisma.invoice.create")),
       caller(),
     ],
-    ["a request's method", caller(send({ method: "DELETE" })), caller(send())],
-    ["a request's path", caller(send({ path: "/api/archive/*" })), caller(send())],
-    ["a request's protocol", caller(send({ protocol: "trpc" })), caller(send())],
-    ["a request read where none was", caller(send()), caller(send(null))],
+    [
+      "a request's method",
+      caller(httpRequestEffect(6, { method: "DELETE" })),
+      caller(httpRequestEffect(6)),
+    ],
+    [
+      "a request's path",
+      caller(httpRequestEffect(6, { path: "/api/archive/*" })),
+      caller(httpRequestEffect(6)),
+    ],
+    [
+      "a request's protocol",
+      caller(httpRequestEffect(6, { protocol: "trpc" })),
+      caller(httpRequestEffect(6)),
+    ],
+    [
+      "a request read where none was",
+      caller(httpRequestEffect(6)),
+      caller(localEffect("network.http", "fetch", 6)),
+    ],
     ["an added middleware", body({ middleware: ["requireAdmin"] }), body()],
     [
       "the order of middleware",

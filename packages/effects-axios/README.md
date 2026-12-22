@@ -61,14 +61,19 @@ has the contract.
 
 ## Known limitations
 
-- **A request is read where the workspace serves it.** `Effect.target` is the
-  callee (`carrier.get`), the string the call would have in `calls[]`, so the
-  method and the URL ride in `derivedBy` and `request`. The `logic` fingerprint
-  and the diff's effect delta read the request's method and path, so an edit to
-  the URL alone is a logic change with the effect modified. A URL naming a host
-  outside the workspace records no request, and an edit to it is reported as a
-  `syntax` change. A request added or removed, or sent with another method
-  (`carrier.get` → `carrier.delete`), is an effect added or removed.
+- **A request is read unless its URL names another host.** `Effect.target` is
+  the callee (`carrier.get`), the string the call would have in `calls[]`, so
+  the method and the URL ride in `derivedBy` and `request`. The `logic`
+  fingerprint and the diff's effect delta read the request's method and path,
+  so an edit to the URL alone is a logic change with the effect modified,
+  whether or not a route in the workspace serves it. A URL naming a host
+  outside the workspace records no request, and neither does one the source
+  does not spell, such as a variable; an edit to it is reported as a `syntax`
+  change. A request added or removed is an effect added or removed, and so is
+  one switched to another method of the instance (`carrier.get` →
+  `carrier.delete`), which is its target; a method a config names
+  (`axios.request({ method: "get" })` → `"post"`) keeps the target, so the
+  effect is modified.
 - **An instance's `baseURL` is not joined to the URL.** The call that made the
   instance reaches the plugin as a name, not with its arguments, and a
   `baseURL` is usually read from the environment. Two instances are told apart

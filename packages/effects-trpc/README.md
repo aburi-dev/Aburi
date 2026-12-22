@@ -114,9 +114,11 @@ the router that holds `byId` under `post`. A path with a computed key declares n
   `client.user.byId.query()` and for `this.trpc.user.byId.query()` after the `this`
   strip. A client reached through a longer chain — `api.trpc.user.byId.query()`, or
   a `this` aliased to `self` — records `trpc.user.byId` instead of `user.byId`. The
-  effect and its `target` are still correct; only `derivedBy`'s path is
-  over-qualified. Nothing in the target string marks where the binding ends and the
-  router path begins, so this is a floor for any syntactic classifier.
+  effect and its `target` are still correct; `derivedBy`'s path and the request's
+  are over-qualified, and the request's path is what the `logic` fingerprint reads
+  and what is matched against the procedures a router serves. Nothing in the target
+  string marks where the binding ends and the router path begins, so this is a
+  floor for any syntactic classifier.
 
 ### Deliberately unclassified surfaces
 

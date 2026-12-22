@@ -6,6 +6,7 @@ import type {
   DependencyEndpoint,
   Effect,
   EndpointProtocol,
+  EndpointRequest,
   Fingerprint,
   Symbol as IRSymbol,
   Rule,
@@ -23,22 +24,24 @@ export function lineNumber(line: number, revision: Revision = "head"): string {
   return revision === "base" ? `base L${line}` : `L${line}`
 }
 
-const PROTOCOL_LABELS: ReadonlyMap<string, string> = new Map(
-  Object.entries({ http: "HTTP", trpc: "tRPC" } satisfies Record<EndpointProtocol, string>),
-)
+/** The endpoint a request asks for or a route serves. */
+export type EndpointParts = Readonly<Pick<EndpointRequest, "protocol" | "method" | "path">>
 
-/** How a report names a protocol; one a later producer adds is written as the IR holds it. */
-export function protocolLabel(protocol: string): string {
-  return PROTOCOL_LABELS.get(protocol) ?? protocol
-}
+const PROTOCOL_LABELS: ReadonlyMap<EndpointProtocol, string> = new Map<EndpointProtocol, string>([
+  ["http", "HTTP"],
+  ["trpc", "tRPC"],
+])
 
-/** A request or a route in a line of a code block, where no Markdown is read. */
-export function endpointWords(endpoint: {
-  readonly protocol: string
-  readonly method: string
-  readonly path: string
-}): string {
-  return `${protocolLabel(endpoint.protocol)} ${endpoint.method} ${endpoint.path}`
+/**
+ * `HTTP POST /x`, its method and path passed through `code`. A protocol a later producer adds is
+ * written as the IR holds it.
+ */
+export function endpointWords(
+  endpoint: EndpointParts,
+  code: (text: string) => string = (text) => text,
+): string {
+  const protocol = PROTOCOL_LABELS.get(endpoint.protocol) ?? endpoint.protocol
+  return `${protocol} ${code(`${endpoint.method} ${endpoint.path}`)}`
 }
 
 export function confidenceBadge(value: Confidence): string {

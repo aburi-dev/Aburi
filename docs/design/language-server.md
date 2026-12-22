@@ -193,7 +193,7 @@ status, and its message the Symbol's name and the words of §4.1, then the `diff
 ```
 cancelOrder: new function with network.http
 + signature  (id: string): Promise<void> async
-+ effect     network.http fetch  L12 [effects-fetch]
++ effect     network.http fetch → HTTP DELETE /orders/*  L12 [effects-fetch]
 ```
 
 A file that had diagnostics and has none after a scan is published empty.

@@ -118,19 +118,15 @@ function canonicalizeEffects(effects: readonly Effect[]): LogicEffect[] {
 
 /**
  * A locally detected effect as `logic` reads it: its target, and the request it sends where its
- * plugin reads one. `servedBy` follows the routes other Symbols declare, so it is left out.
+ * plugin reads one. `servedBy` follows the routes other Symbols declare, so it is left out. Only an
+ * effect whose `propagated` is not `true` is passed: a propagated one is read by its target alone.
  */
 export function canonicalLocalEffect(effect: Effect): LogicEffect {
   const target = normalizeFingerprintString(effect.target)
   const { request } = effect
   // Left out rather than empty, so an effect that sends no request hashes as it always has.
   if (request === undefined) return { target }
-  return {
-    request: {
-      method: normalizeFingerprintString(request.method),
-      path: normalizeFingerprintString(request.path),
-      protocol: request.protocol,
-    },
-    target,
-  }
+  // Hashed as the IR holds it, so the diff's effect delta compares the same.
+  const { method, path, protocol } = request
+  return { request: { method, path, protocol }, target }
 }

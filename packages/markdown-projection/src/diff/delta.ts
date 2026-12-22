@@ -8,7 +8,13 @@ import {
   type Signature,
   type SignatureDelta,
 } from "@aburi/types"
-import { compareStrings, endpointWords, formatInput, typeParametersText } from "../format"
+import {
+  compareStrings,
+  type EndpointParts,
+  endpointWords,
+  formatInput,
+  typeParametersText,
+} from "../format"
 import {
   type CalleeNotes,
   callLines,
@@ -19,7 +25,6 @@ import {
   line,
   markedChanged,
   note,
-  type RequestParts,
   renderDiffBlock,
   renderLine,
   ruleLine,
@@ -325,7 +330,7 @@ function baseOf<T>(
  * The effects rows explain what the logic fingerprint reads of the effects where it differs: the
  * targets of those detected in the body and the requests they send, in call order, which the
  * syntax string writes too, then the other propagated targets, each once. An id, a plugin, a
- * confidence, a source or the Symbols serving a request is read by neither.
+ * confidence, a source or the Symbols serving a request are read by neither.
  */
 function effectAxes(
   before: readonly Effect[],
@@ -496,7 +501,7 @@ const RULES: DeltaElements<RuleLike> = {
 interface EffectLike {
   id: string
   target: string
-  request: RequestParts | undefined
+  request: EndpointParts | undefined
   line: number | undefined
   propagated: boolean | undefined
   derivedFrom: readonly string[] | undefined
@@ -635,10 +640,12 @@ function asEffectLike(value: unknown): EffectLike | null {
   if (derivedFrom !== undefined && stringsOf(derivedFrom) === undefined) return null
   if (propagated !== true && line === undefined) return null
   if (propagated === true && (stringsOf(derivedFrom) ?? []).length === 0) return null
+  const endpoint = request === undefined ? undefined : asEndpointParts(request)
+  if (endpoint === null) return null
   return {
     id,
     target,
-    request: asRequestParts(request),
+    request: endpoint,
     line,
     propagated,
     derivedFrom: stringsOf(derivedFrom),
@@ -647,11 +654,11 @@ function asEffectLike(value: unknown): EffectLike | null {
   }
 }
 
-function asRequestParts(value: unknown): RequestParts | undefined {
-  if (!isRecord(value)) return undefined
+function asEndpointParts(value: unknown): EndpointParts | null {
+  if (!isRecord(value)) return null
   const { protocol, method, path } = value
   if (typeof protocol !== "string" || typeof method !== "string" || typeof path !== "string") {
-    return undefined
+    return null
   }
   return { protocol, method, path }
 }

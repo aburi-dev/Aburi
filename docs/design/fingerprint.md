@@ -238,8 +238,8 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 ### 4.5 Guaranteed invariance conditions (plugin-configuration robustness)
 
-- Even if the `effects[].id` classification of an effect plugin changes (e.g. `db.write` ↔ `x-prisma:create`), `logic` is unchanged as long as the target is the same
-- Adding / removing effect plugins or reordering the config does not break the logic stability of the IR
+- Even if the `effects[].id` classification of an effect plugin changes (e.g. `db.write` ↔ `x-prisma:create`), `logic` is unchanged as long as the target and the request it reads are the same
+- Adding / removing effect plugins or reordering the config does not break the logic stability of the IR, unless the plugins that claim one call differ in whether they read its request: the one the config puts first decides whether the effect carries one, which `logic` reads (§4.4)
 - Time-series comparison against past IRs is robust to plugin configuration changes
 - This holds for propagated effects too. The IR orders their segment by `(id, target)` and merges it on that pair ([`effect-propagation.md`](./effect-propagation.md) §5.1, §8), so an id change can reorder its entries, split one target into two entries or merge two into one, and decide whether a locally detected effect on the same target suppresses one. The fingerprint reads the segment by target alone (§4.1): sorted, each target once, and none a locally detected effect already names, so none of this reaches `logic`. Locally detected effects keep their call order and their repeats (§4.7)
 - The guarantee is the effect plugins'. A framework plugin's answers are inputs of `logic`: the middleware it reports (§4.1), and the calls its manifest declares never return, which make an `if` around one a guard ([ir-schema.md](./ir-schema.md) §8). Adding or removing `@aburi/framework-next` moves `logic` for a Symbol with `if (!session) redirect("/login")` in it, since the `if` is a guard only when the plugin is loaded
@@ -248,7 +248,7 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 `logic` reads the rules, the effects and the middleware, and nothing else of a body. An edit to any of the following moves `syntax` alone, so the diff files it under Syntax-only changes, with `--fail-on logic-changed` not firing:
 
-- an operator, a ternary or a call argument outside every rule: `total += x` → `total -= x`, `audit(a && b)` → `audit(a || b)`, `const next = ok ? a : b` swapped
+- an operator, a ternary or a call argument outside every rule: `total += x` → `total -= x`, `audit(a && b)` → `audit(a || b)`, `const next = ok ? a : b` swapped. The URL and method of a request an effect plugin reads off a call are the exception: they are the effect's `request`, which `logic` reads (§4.4)
 - which function a call outside every rule calls: `validate(x)` → `destroy(x)`, where `if (validate(x))` → `if (destroy(x))` changes a rule's condition and moves `logic`. The call graph does read it, so the dependency section reports the edge that went and the one that came, and an effect classified from either call moves `logic` through `effects`
 - an `await` added or removed, and an assignment, outside every rule: `if (await ok())`, `for await` and a loop header's `i++` → `i += 2` are a rule's text
 - a `break` removed so that a `case` falls through to the next one. The labels are rules; where control goes after one is not
