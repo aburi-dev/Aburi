@@ -144,6 +144,51 @@ export async function walkOf(
 }
 
 /** Walk the first Symbol extraction answers, for a fixture that declares exactly one. */
+/** What the Symbols a source declares and their walks say, as `readingOf` compares them. */
+export interface SourceReading {
+  readonly id: string
+  readonly kind: string
+  readonly lines: readonly [number, number]
+  readonly returns: unknown
+  readonly calls: readonly unknown[] | undefined
+  readonly rules: readonly (readonly [string, string | null])[] | undefined
+}
+
+/**
+ * What the Symbols `source` declares and their walks say, with `typeArguments` left out of every
+ * text: rule texts quote the source, which a typed spelling differs from an untyped one by alone.
+ */
+export async function readingOf(
+  source: string,
+  typeArguments: string | RegExp = "",
+  path: string = DEFAULT_PATH,
+): Promise<SourceReading[]> {
+  const walks = await walksOf(source, path)
+  const reading = (await symbolsOf(source, path)).map((symbol): SourceReading => {
+    const walk = walks.get(symbol.id)
+    return {
+      id: symbol.id,
+      kind: symbol.kind,
+      lines: [symbol.source.startLine, symbol.source.endLine],
+      returns: symbol.returns ?? null,
+      calls: walk?.calls.map((c) => ({
+        target: c.target,
+        line: c.line,
+        dynamic: c.dynamicReceiver === true,
+        inAwait: c.inAwait,
+        argumentCount: c.argumentCount,
+        literalArgs: c.literalArgs,
+        receiverCall: c.receiverCall?.target ?? null,
+        chainedCalls: c.chainedCalls ?? null,
+        localHead: c.localHead === true,
+        unboundHead: c.unboundHead === true,
+      })),
+      rules: walk?.rules.map((r) => [r.type, r.expr ?? r.condition ?? r.what] as const),
+    }
+  })
+  return JSON.parse(JSON.stringify(reading).replaceAll(typeArguments, ""))
+}
+
 export async function walkFirstSymbol(
   source: string,
   path: string = DEFAULT_PATH,

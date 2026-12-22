@@ -1,5 +1,6 @@
 import {
   asSyntaxNode,
+  calledNode,
   chainCalls,
   isHandlerShaped,
   type SyntaxNode,
@@ -46,11 +47,11 @@ const ROUTE_CHAIN_METHOD = "route"
 
 /** True when the registration is chained on a `.route("/…")` call, which wrote its path. */
 export function hasRouteCallUpTheChain(call: SyntaxNode): boolean {
-  const callee = call.childForFieldName("function")
+  const callee = calledNode(call)
   return (
     callee !== null &&
     chainCalls(callee).some((step) => {
-      const stepCallee = step.childForFieldName("function")
+      const stepCallee = calledNode(step)
       return stepCallee !== null && isRouteCall(unwrapValue(stepCallee), step)
     })
   )

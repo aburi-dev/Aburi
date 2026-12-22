@@ -1,5 +1,6 @@
 import {
   type CalleeName,
+  calledNode,
   calleeName,
   chainCalls,
   isHandlerShaped,
@@ -151,7 +152,7 @@ export function registrationsOn(
 const RECEIVER_TYPES: ReadonlySet<string> = new Set(["identifier", "call_expression"])
 
 function registrationOf(call: SyntaxNode, file: FastifyFile): Registration | null {
-  const written = call.childForFieldName("function")
+  const written = calledNode(call)
   const member = written === null ? null : unwrapValue(written)
   const receiver = member?.type === "member_expression" ? member.childForFieldName("object") : null
   if (receiver === null || receiver === undefined) return null

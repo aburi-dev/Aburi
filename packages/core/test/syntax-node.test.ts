@@ -243,6 +243,54 @@ describe("walkReceiverChain", () => {
   })
 })
 
+describe("a call with type arguments the grammar bound an operator to", () => {
+  const app = identifier("app")
+  const register = { ...member(app, "register"), text: "app.register" }
+  const typeArguments = node({ type: "type_arguments" })
+  const typed = (callee: SyntaxNode) =>
+    withFields("call_expression", { function: callee, type_arguments: typeArguments })
+  const operator = (type: string, written: SyntaxNode[], argument: SyntaxNode) =>
+    node({
+      type,
+      children: written,
+      namedChildren: [argument],
+      childForFieldName: (name) => (name === "argument" ? argument : null),
+    })
+  const awaited = (operand: SyntaxNode) =>
+    node({
+      type: "await_expression",
+      children: [node({ type: "await" }), operand],
+      namedChildren: [operand],
+    })
+  const unary = (token: string, operand: SyntaxNode) =>
+    operator("unary_expression", [node({ type: token }), operand], operand)
+  const preIncrement = (operand: SyntaxNode) =>
+    operator("update_expression", [node({ type: "++" }), operand], operand)
+  const postIncrement = (operand: SyntaxNode) =>
+    operator("update_expression", [operand, node({ type: "++" })], operand)
+
+  it.each([
+    ["an `await`", awaited(register)],
+    ["a `void`", unary("void", register)],
+    ["a `++`", preIncrement(register)],
+    ["stacked operators", unary("!", unary("void", awaited(register)))],
+  ])("reads the callee past %s", (_label, callee) => {
+    const call = typed(callee)
+    expect(calleeName(call)).toEqual({ name: "app.register", leaf: "register" })
+    expect(calleeText(call)).toBe("app.register")
+    expect(walkReceiverChain(call)).toEqual({ steps: [call, register], root: app })
+  })
+
+  it.each([
+    ["a call with no type arguments", call(awaited(register))],
+    ["an operator written after the callee", typed(postIncrement(register))],
+  ])("does not read past the operator of %s", (_label, written) => {
+    const callee = written.childForFieldName("function")
+    expect(calleeName(written)).toBeNull()
+    expect(walkReceiverChain(written)).toEqual({ steps: [written], root: callee })
+  })
+})
+
 describe("chainCalls", () => {
   it("lists the calls a chain passes, outermost first", () => {
     const start = callWith(null)

@@ -24,7 +24,7 @@ import {
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
 import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
-import { arrowReadingOf, callOf, isAwaitedTypedTagChain } from "./typed-tag"
+import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
 import { declaredValueRules, objectEntryValueRule } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
@@ -321,7 +321,7 @@ function visitConciseBody(body: Node, walk: Walk): void {
 // is the arrow and what follows it, from the arrow's own body on.
 function visitArrowReading(top: Node, arrow: Node, walk: Walk): void {
   const body = arrow.childForFieldName("body") ?? top
-  if (top.type !== "call_expression" || isAwaitedTypedTagChain(top)) {
+  if (top.type !== "call_expression" || isAwaitedTypedChain(top)) {
     walk.rules.push(
       makeRule("return", body, { expr: ruleText(top, body.startIndex, top.endIndex) }),
     )
