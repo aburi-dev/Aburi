@@ -196,38 +196,6 @@ describe("normalizeAst — what changes the string", () => {
     ],
     ["a name recovery skips before a body", "export function f() B {}", "export function f() X {}"],
     ["a hole before a trailing comma", fn("save([x, ,])"), fn("save([x,])")],
-    [
-      "a binding's type annotation",
-      "export const h: (a: number) => number = (a) => a + 1",
-      "export const h: (a: string) => number = (a) => a + 1",
-    ],
-    [
-      "a type annotation added to a binding",
-      "export const h = (a: number) => a",
-      "export const h: H = (a: number) => a",
-    ],
-    [
-      "the type a binding's function is asserted as",
-      "export const g = ((a) => 1) as ByNumber",
-      "export const g = ((a) => 1) as ByString",
-    ],
-    [
-      "the type a binding's function satisfies",
-      "export const g = ((a) => 1) satisfies ByNumber",
-      "export const g = ((a) => 1) satisfies ByString",
-    ],
-    [
-      "`as` against `satisfies` on a binding's function",
-      "export const g = ((a) => 1) as ByNumber",
-      "export const g = ((a) => 1) satisfies ByNumber",
-    ],
-    [
-      "a non-null assertion on a binding's function",
-      "export const g = (() => 1)",
-      "export const g = (() => 1)!",
-    ],
-    ["`let` against `const` on a binding", "export let k = () => 1", "export const k = () => 1"],
-    ["`var` against `let` on a binding", "export var k = () => 1", "export let k = () => 1"],
   ])("tells %s", async (_label, before, after) => {
     expect(await normalizeFirstSymbol(after)).not.toBe(await normalizeFirstSymbol(before))
   })
@@ -286,23 +254,10 @@ describe("normalizeAst — the shape of the string", () => {
     },
   )
 
-  it.each([
-    [
-      "a field's",
-      classOf("  m = (() => { go() }) as A"),
-      classOf("  m = (() => { go() }) as B"),
-      "C.m",
-    ],
-    [
-      "an object entry's",
-      "export const api = { m: (() => { go() }) as A }",
-      "export const api = { m: (() => { go() }) as B }",
-      "api.m",
-    ],
-  ])("tells the type %s function is asserted as", async (_label, before, after, id) => {
-    const symbolId = `ts:src/a.ts#${id}`
-
-    expect(await normalizedOf(after, symbolId)).not.toBe(await normalizedOf(before, symbolId))
+  it("reads a binding's keyword, annotation and assertions, outermost first, after its body and its parameter list", async () => {
+    expect(await normalizeFirstSymbol("export let h: H = ((a) => 1) as A satisfies B")).toBe(
+      '(number "1") (formal_parameters (required_parameter (identifier "a"))) "let" (type_annotation ":" (type_identifier "H")) "satisfies" (type_identifier "B") "as" (type_identifier "A")',
+    )
   })
 
   it("keeps the tokens a formatter owns out, and every other token in", async () => {

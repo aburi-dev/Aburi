@@ -147,6 +147,10 @@ const SYNTAX_ONLY = delta({ syntaxChanged: true })
 /** A function whose parameter carries no type, held by what `before` and `after` write around it. */
 const holding = (before: string, after = "") => `${before}(a) => {\n  use(a)\n}${after}\n`
 
+/** One statement declaring `a` and `b`, each holding a function. */
+const twoBindings = (keyword: string, b = "b") =>
+  `export ${keyword} a = (x) => {\n  use(x)\n}, ${b} = (y) => {\n  use(y)\n}\n`
+
 describe("an edit to what a caller passes or gets is an api change", () => {
   it.each([
     [
@@ -579,6 +583,36 @@ describe("an edit outside every rule and signature is a syntax-only change", () 
       ["h"],
     ],
     [
+      "`as` made `satisfies` on a binding's function",
+      holding("export const h = (", ") as Handler"),
+      holding("export const h = (", ") satisfies Handler"),
+      ["h"],
+    ],
+    [
+      "a non-null assertion added to a binding's function",
+      holding("export const h = (", ")"),
+      holding("export const h = (", ")!"),
+      ["h"],
+    ],
+    [
+      "a function declaration rewritten as a binding holding a function",
+      "export function h(a) {\n  use(a)\n}\n",
+      holding("export const h = "),
+      ["h"],
+    ],
+    [
+      "a type annotation added to one of two bindings a statement declares",
+      twoBindings("const"),
+      twoBindings("const", "b: Handler"),
+      ["b"],
+    ],
+    [
+      "the keyword of a statement declaring two bindings",
+      twoBindings("const"),
+      twoBindings("let"),
+      ["a", "b"],
+    ],
+    [
       "a binding holding a function made `const`",
       holding("export let h = "),
       holding("export const h = "),
@@ -595,12 +629,6 @@ describe("an edit outside every rule and signature is a syntax-only change", () 
       holding("export const api = {\n  m: (", ") as A,\n}"),
       holding("export const api = {\n  m: (", ") as B,\n}"),
       ["api", "api.m"],
-    ],
-    [
-      "the type a field's function is asserted as, on the member as well as its class",
-      holding("export class C {\n  m = (", ") as A\n}"),
-      holding("export class C {\n  m = (", ") as B\n}"),
-      ["C", "C.m"],
     ],
   ])("reports %s", async (_label, before, after, names) => {
     const diff = await diffOfEdit(workspace, FILE, before, after)
@@ -669,6 +697,11 @@ describe("an edit to a member's own head moves the member", () => {
       "the type annotation of a field holding a function changed",
       member("", FIELD.replace("m =", "m: A =")),
       member("", FIELD.replace("m =", "m: X =")),
+    ],
+    [
+      "the type a field's function is asserted as changed",
+      member("", "m = (() => {\n    use()\n  }) as A"),
+      member("", "m = (() => {\n    use()\n  }) as B"),
     ],
     ["a field holding a function rewritten as a method", member("", FIELD), member("")],
   ])("reports %s on the member and its class", async (_label, before, after) => {

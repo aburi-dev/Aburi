@@ -1,3 +1,4 @@
+import { VALUE_WRAPPER_TYPES } from "@aburi/core"
 import { unlexedPieces } from "@aburi/tree-sitter-support"
 import type { MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Language, Node, TreeCursor } from "web-tree-sitter"
@@ -89,14 +90,16 @@ const MEMBER_HEAD_MODIFIERS: ReadonlySet<string> = new Set([
   "accessor",
 ])
 
-// A field, a variable or an object entry is described by the function it holds, whose signature
-// reads none of what that holder is declared with; a field's `=` tells it from a method of its name.
+// The function's signature does not read a field's annotation, and the `=` tells a field from a
+// method of its name.
 const FIELD_HEAD_TYPES: ReadonlySet<string> = new Set([
   ...MEMBER_HEAD_MODIFIERS,
   "type_annotation",
   "=",
 ])
 
+// A field, a variable or an object entry is described by the function it holds, whose signature
+// reads none of what that holder is declared with or the assertions its value is read through.
 function ownHead(fullNode: Node): string {
   if (fullNode.type === "method_definition") return headParts(fullNode, MEMBER_HEAD_MODIFIERS)
   const holding = holderOf(fullNode)
@@ -132,7 +135,8 @@ function declaratorHead(declarator: Node): string {
     .join(" ")
 }
 
-// The wrapped expression is described where the function is; parentheses add nothing to it.
+// What a wrapper holds is described on its own, as the next wrapper or as the function; its brackets
+// are formatting.
 function assertionOf(wrapper: Node): string {
   const wrapped = firstNonCommentChild(wrapper)
   return wrapper.children
@@ -149,13 +153,6 @@ const HOLDER_TYPES: ReadonlySet<string> = new Set([
   "public_field_definition",
   "variable_declarator",
   "pair",
-])
-
-const VALUE_WRAPPER_TYPES: ReadonlySet<string> = new Set([
-  "parenthesized_expression",
-  "as_expression",
-  "satisfies_expression",
-  "non_null_expression",
 ])
 
 /** The field, variable or object entry whose value is `fn`, and the wrappers between, outermost first. */

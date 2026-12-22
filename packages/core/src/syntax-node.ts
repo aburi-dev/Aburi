@@ -67,9 +67,10 @@ export function declaratorValue(statement: SyntaxNode, name: string): SyntaxNode
   return null
 }
 
+/** The node types {@link unwrapValue} reads a value through to the expression each wraps. */
 // lang-typescript names Symbols through this reader too, so a framework's role and the Symbol's name
 // read the same initializer. `<T>x` is left out because Symbol naming does not read through it.
-const VALUE_WRAPPER_TYPES: ReadonlySet<string> = new Set([
+export const VALUE_WRAPPER_TYPES: ReadonlySet<string> = new Set([
   "parenthesized_expression",
   "as_expression",
   "satisfies_expression",
