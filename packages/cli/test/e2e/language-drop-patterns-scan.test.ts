@@ -48,6 +48,7 @@ describe("e2e: aburi scan with lang-go beside other languages", () => {
       "ts:src/index.ts#main",
     ])
     expect(ir.stats.totalFiles).toBe(7)
+    expect(ir.stats.skippedFiles).toBeUndefined()
     expect(symbolNamed({ ir }, "main").calls).toEqual([
       expect.objectContaining({ target: "helper", resolved: "ts:src/_internal/util.ts#helper" }),
     ])

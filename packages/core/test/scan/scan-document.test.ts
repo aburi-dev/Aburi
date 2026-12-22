@@ -13,13 +13,7 @@ import {
 } from "@aburi/test-support"
 import type { LangManifest, LanguagePlugin, VocabRegistry } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import {
-  CoreError,
-  languageFileDrops,
-  logicFingerprint,
-  serializeCanonical,
-  writeCanonicalIR,
-} from "../../src"
+import { CoreError, logicFingerprint, serializeCanonical, writeCanonicalIR } from "../../src"
 import {
   langManifest,
   oneSymbolPerFile,
@@ -407,21 +401,6 @@ describe("scan — declarations outside the endpoint grammar", () => {
     expect(logger.debugs.map((each) => each.message)).toContain(
       'scan/endpoints: Plugin framework-stub declared routes on stub:c.stub#c_stub that are no list, so the scan leaves them out: "GET /x".',
     )
-  })
-})
-
-describe("languageFileDrops", () => {
-  it("scopes each language's file-drop patterns to the extensions it claims, in plugin order", () => {
-    expect(
-      languageFileDrops([
-        stubLanguagePlugin({ fileDropPatterns: ["**/*.d.stub", "gen/**"] }),
-        stubLanguagePlugin({ fileExtensions: [".other"] }),
-        stubLanguagePlugin({ fileExtensions: [".min"], fileDropPatterns: ["**/_*/**"] }),
-      ]),
-    ).toEqual([
-      { extensions: [".stub"], patterns: ["**/*.d.stub", "gen/**"] },
-      { extensions: [".min"], patterns: ["**/_*/**"] },
-    ])
   })
 })
 

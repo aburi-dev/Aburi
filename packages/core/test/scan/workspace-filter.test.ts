@@ -12,6 +12,7 @@ const TREE = [
   "src/view.generated.ts",
   "legacy/c.ts",
   "scripts/build.ts",
+  "scripts/tool.go",
   "dist/bundle.ts",
   "packages/app/dist/out.ts",
   "packages/app/src/d.ts",
@@ -19,6 +20,7 @@ const TREE = [
   ".git/HEAD",
   "libs/vendored/.git/config",
   ".cache/e.ts",
+  ".cache/x.go",
   "logs/today.log",
   "README.md",
 ]
@@ -45,6 +47,13 @@ describe("workspaceFilter", () => {
       {
         respectGitignore: false,
         languageDrops: [{ extensions: [".ts"], patterns: ["**/scripts/**", "**/.*/**"] }],
+      },
+    ],
+    [
+      "a language plugin's drop patterns ending in a star, which name what lies below too",
+      {
+        respectGitignore: false,
+        languageDrops: [{ extensions: [".ts"], patterns: ["src/*", "**/.*"] }],
       },
     ],
     [

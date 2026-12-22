@@ -153,6 +153,57 @@ describe("discoverFiles", () => {
     ])
   })
 
+  const PATTERN_TREE = [
+    "src/a.ts",
+    "legacy/b.ts",
+    "legacy/deep/c.ts",
+    "gen/d.ts",
+    "gen/sub/e.ts",
+    "gen/sub/deep/f.ts",
+    "srv/_old/g.ts",
+    "srv/_h.ts",
+    "srv/.cache/i.ts",
+    ".storybook/j.ts",
+    "keep/k.ts",
+  ]
+
+  it.each<[string[], string[]]>([
+    [["legacy"], ["legacy/b.ts", "legacy/deep/c.ts"]],
+    [["gen/*"], ["gen/d.ts", "gen/sub/e.ts", "gen/sub/deep/f.ts"]],
+    [["**/_*"], ["srv/_h.ts", "srv/_old/g.ts"]],
+    [["**/.*/**"], [".storybook/j.ts", "srv/.cache/i.ts"]],
+    [["!keep/**"], []],
+    [
+      ["legacy", "!legacy/b.ts"],
+      ["legacy/b.ts", "legacy/deep/c.ts"],
+    ],
+  ])(
+    "leaves out the same files under %j whether config.ignore or a language claiming them holds it",
+    async (patterns, dropped) => {
+      const kept = PATTERN_TREE.filter((file) => !dropped.includes(file)).sort()
+
+      const ignored = await discover(PATTERN_TREE, { ignore: patterns })
+      const byLanguage = await discover(PATTERN_TREE, {
+        languageDrops: [{ extensions: [".ts"], patterns }],
+      })
+
+      expect(ignored.files.map((f) => f.path)).toEqual(kept)
+      expect(byLanguage.files.map((f) => f.path)).toEqual(kept)
+    },
+  )
+
+  it("finds a package.json under a directory only a language's drop patterns name", async () => {
+    const result = await discover(["tools/_scripts/package.json", "tools/_scripts/run.ts"], {
+      languageExtensions: [".ts", ".go"],
+      languageDrops: [{ extensions: [".go"], patterns: ["**/_*/**"] }],
+    })
+
+    expect(result.packageManifests.map((manifest) => manifest.fsPath)).toEqual([
+      "tools/_scripts/package.json",
+    ])
+    expect(result.files.map((f) => f.path)).toEqual(["tools/_scripts/run.ts"])
+  })
+
   it("takes every extension when no language narrows them", async () => {
     const result = await discover(["src/a.ts", "src/b.md"], { languageExtensions: [] })
     expect(result.files.map((f) => f.path)).toEqual(["src/a.ts", "src/b.md"])

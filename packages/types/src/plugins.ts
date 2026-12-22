@@ -694,7 +694,11 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
   walkBody(symbol: SymbolCandidate<TNode>, ctx: WalkContext<TNode>): BodyExtraction
   normalizeAst(symbol: SymbolCandidate<TNode>): string
 
-  /** Language-specific glob list (e.g. `["** /*.d.ts"]`, sans the space). */
+  /**
+   * Workspace-relative globs (e.g. `["** /*.d.ts"]`, sans the space) dropping a file of this plugin's
+   * `fileExtensions` whole, where one names the file or a directory above it. Another language's
+   * files there are still scanned.
+   */
   fileDropPatterns?: string[]
   symbolDropHint?(symbol: SymbolCandidate<TNode>, ctx: ExtractionContext): DropHint | null
   /**
