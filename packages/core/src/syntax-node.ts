@@ -3,7 +3,6 @@ import { DEFAULT_EXPORT_QNAME } from "./id"
 
 export interface SyntaxNode extends ChainNode<SyntaxNode> {
   readonly text: string
-  readonly children: readonly (SyntaxNode | null)[]
   /** `row` is 0-based, as tree-sitter counts it. */
   readonly startPosition: { readonly row: number }
 }
@@ -14,6 +13,7 @@ interface ValueNode<N> {
 }
 
 interface ChainNode<N> extends ValueNode<N> {
+  readonly children: readonly (N | null)[]
   childForFieldName(name: string): N | null
 }
 
@@ -96,8 +96,54 @@ export function findFirstDescendantOfType(node: SyntaxNode, typeName: string): S
   return null
 }
 
+/**
+ * The node types the TypeScript grammar binds to the callee alone when they are written before a
+ * call with type arguments, `(await f)<T>()`, where TypeScript reads them around the call.
+ */
+export const TYPED_CALLEE_PREFIX_TYPES: ReadonlySet<string> = new Set([
+  "await_expression",
+  "unary_expression",
+  "update_expression",
+])
+
+const UPDATE_OPERATORS: ReadonlySet<string> = new Set(["++", "--"])
+
+/** The outermost `await` or prefix operator the grammar bound to the callee of a typed call. */
+export function prefixBoundToCallee<N extends ChainNode<N>>(call: N): N | null {
+  if (call.type !== "call_expression" || call.childForFieldName("type_arguments") === null) {
+    return null
+  }
+  const callee = call.childForFieldName("function")
+  return callee !== null && prefixOperand(callee) !== null ? callee : null
+}
+
+/** What an `await` or a prefix operator applies to; null for any other node. */
+export function prefixOperand<N extends ChainNode<N>>(prefix: N): N | null {
+  switch (prefix.type) {
+    case "await_expression":
+      return writtenChildren(prefix)[0] ?? null
+    case "unary_expression":
+      return prefix.childForFieldName("argument")
+    case "update_expression":
+      // The grammar binds `a++` to a typed callee too, which TypeScript does not read as a call.
+      return UPDATE_OPERATORS.has(prefix.children[0]?.type ?? "")
+        ? prefix.childForFieldName("argument")
+        : null
+    default:
+      return null
+  }
+}
+
+/** What a call calls, read past any `await` or prefix operator the grammar bound to its callee. */
+export function calledNode<N extends ChainNode<N>>(call: N): N | null {
+  let callee = call.childForFieldName("function")
+  if (prefixBoundToCallee(call) === null) return callee
+  for (let operand = callee; operand !== null; operand = prefixOperand(operand)) callee = operand
+  return callee
+}
+
 export function calleeText(callNode: SyntaxNode): string | null {
-  const callee = callNode.childForFieldName("function")
+  const callee = calledNode(callNode)
   if (callee === null) return null
   return callee.text.length > 0 ? callee.text : null
 }
@@ -113,7 +159,7 @@ export interface CalleeName {
 }
 
 export function calleeName(callNode: SyntaxNode): CalleeName | null {
-  const callee = callNode.childForFieldName("function")
+  const callee = calledNode(callNode)
   if (callee === null) return null
   if (callee.type === "identifier") {
     return callee.text.length > 0 ? { name: callee.text, leaf: callee.text } : null
@@ -181,7 +227,7 @@ function rootName(root: SyntaxNode): string {
 }
 
 function chainStep<N extends ChainNode<N>>(node: N): N | null {
-  if (node.type === "call_expression") return node.childForFieldName("function")
+  if (node.type === "call_expression") return calledNode(node)
   if (node.type === "member_expression" || node.type === "subscript_expression") {
     return node.childForFieldName("object")
   }

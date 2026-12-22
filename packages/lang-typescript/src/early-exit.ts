@@ -3,6 +3,7 @@ import type { Node } from "web-tree-sitter"
 import { describeCallee } from "./callee"
 import { importedValueOf } from "./name-binding"
 import { LOOP_KINDS } from "./rules"
+import { writtenCallee } from "./typed-tag"
 
 /** What says whether a module's export never returns to its caller. */
 export type ExitCalls = Pick<VocabRegistry, "isExitCall">
@@ -62,7 +63,7 @@ function exitsFrom(node: Node, scope: ExitScope): boolean {
       return node.type === "break_statement" ? !scope.inLoop && !scope.inSwitch : !scope.inLoop
     }
     case "call_expression": {
-      const callee = node.childForFieldName("function")
+      const callee = writtenCallee(node)
       if (callee !== null && callsExit(callee, scope.exitCalls)) return true
       break
     }

@@ -149,6 +149,46 @@ describe("scan — axios", () => {
     ])
   })
 
+  it("records a request whose response type is written on the call, awaited or not, and hands it to a typed caller", async () => {
+    await workspace.writeSources({
+      "src/users.ts": [
+        'import axios from "axios"',
+        "",
+        "interface User { id: string }",
+        "",
+        "export async function typed(id: string) {",
+        `  const res = await axios.get<User>(\`/api/users/\${id}\`)`,
+        "  return res.data",
+        "}",
+        "",
+        "export function fireAndForget(id: string) {",
+        `  void axios.post<User>(\`/api/users/\${id}/touch\`)`,
+        "}",
+        "",
+        "async function getJson<T>(url: string): Promise<T> {",
+        "  return (await axios.get(url)).data as T",
+        "}",
+        "",
+        "export async function me() {",
+        '  return await getJson<User>("/api/me")',
+        "}",
+      ],
+    })
+    const scanned = await scanWorkspace()
+    expect(
+      ["typed", "fireAndForget", "me"].map((name) =>
+        effectsAndCallsIn(scanned, `ts:src/users.ts#${name}`),
+      ),
+    ).toEqual([
+      { effects: ["axios.get effects-plugin:axios:GET:/api/users/*"], calls: [] },
+      { effects: ["axios.post effects-plugin:axios:POST:/api/users/*/touch"], calls: [] },
+      { effects: ["axios.get effects-plugin:axios:GET:*"], calls: ["getJson"] },
+    ])
+    expect(symbolById(scanned, "ts:src/users.ts#me").calls).toMatchObject([
+      { target: "getJson", resolved: "ts:src/users.ts#getJson" },
+    ])
+  })
+
   it("records NestJS's HttpService, whatever the field is called", async () => {
     await workspace.writeSources({
       "src/payments.service.ts": [

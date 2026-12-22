@@ -1,5 +1,6 @@
 import {
   type CalleeName,
+  calledNode,
   calleeName,
   decodeStringLiteral,
   isHandlerShaped,
@@ -133,7 +134,7 @@ export function readChain(node: SyntaxNode, scope: ChainScope): Chain | null {
   const calls: SyntaxNode[] = []
   let cursor = unwrapValue(node)
   while (cursor.type === "call_expression" && !makesAppFromFactory(cursor, scope)) {
-    const callee = cursor.childForFieldName("function")
+    const callee = calledNode(cursor)
     const member = callee === null ? null : unwrapValue(callee)
     const object = member?.type === "member_expression" ? member.childForFieldName("object") : null
     if (object === null || object === undefined) return null
