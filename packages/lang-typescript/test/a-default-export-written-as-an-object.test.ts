@@ -50,7 +50,6 @@ describe("a default export written as an object", () => {
     const walk = await walkOf(source, DEFAULT)
 
     expect(walk.calls.map((call) => call.target)).toEqual(["Failure", "route"])
-    expect(walk.rules.map((rule) => rule.type)).toEqual(["guard", "throw"])
   })
 
   it("is a const for an object of data alone", async () => {

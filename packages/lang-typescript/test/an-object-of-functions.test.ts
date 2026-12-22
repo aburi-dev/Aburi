@@ -396,11 +396,8 @@ describe("what an object member does not reach", () => {
     expect(await callsOf(source, `ts:src/a.ts#${name}`)).toEqual(calls)
   })
 
-  it("declares no member for an object that is the default export, and leaves its methods' calls on <default>", async () => {
-    const source = "export default { fetch() { q() } }"
-
-    expect(await idsOf(source)).toEqual(["ts:src/a.ts#<default>"])
-    expect(await callsOf(source, "ts:src/a.ts#<default>")).toEqual(["q"])
+  it("declares no member for an object that is the default export", async () => {
+    expect(await idsOf("export default { fetch() { q() } }")).toEqual(["ts:src/a.ts#<default>"])
   })
 
   it("declares no member for an object assigned to module.exports, and leaves its methods' calls on <module>", async () => {

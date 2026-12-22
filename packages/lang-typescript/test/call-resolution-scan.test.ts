@@ -167,6 +167,21 @@ describe("scan — calls through a default import", () => {
     })
   })
 
+  it("leaves an entry of a default export written as an object unresolved, over a namesake", async () => {
+    const result = await callsFromMain(
+      {
+        "src/worker.ts": "export default {\n  fetch() { return 1 }\n}\n",
+        "src/namesake.ts": "export class Client {\n  fetch() { return 5 }\n}\n",
+      },
+      ['import worker from "./worker"'],
+      ["worker.fetch()"],
+    )
+    expect(result).toEqual({
+      resolved: [["worker.fetch", null]],
+      unresolved: [["worker.fetch", "no-match"]],
+    })
+  })
+
   it("reaches a default export a barrel re-exports, as its default or by name", async () => {
     const result = await callsFromMain(
       {

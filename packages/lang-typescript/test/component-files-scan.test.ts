@@ -1,4 +1,4 @@
-import { useScratchWorkspace } from "@aburi/test-support"
+import { delta, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { changedSymbols, diffOfEdit, scanWithoutWarnings } from "./fixtures/scan"
 
@@ -20,6 +20,25 @@ function counter({ start = "", step = "1", label = "{{ count }}" } = {}): string
     "</script>",
     "",
     `<template><button @click="bump">${label}</button></template>`,
+    "",
+  ].join("\n")
+}
+
+/** A Vue component written with the Options API, its one method opening with `guard`. */
+function optionsForm(guard = ""): string {
+  return [
+    "<script>",
+    "export default {",
+    "  methods: {",
+    "    submit() {",
+    guard,
+    "      archive()",
+    "    },",
+    "  },",
+    "}",
+    "</script>",
+    "",
+    '<template><button @click="submit">Save</button></template>',
     "",
   ].join("\n")
 }
@@ -125,6 +144,20 @@ describe("scan — Vue and Svelte components", () => {
     const diff = await diffOfEdit(workspace, "src/components/Counter.vue", counter(), counter(edit))
 
     expect(changedSymbols(diff).map((change) => change.name)).toEqual(changed)
+    expect(diff.symbols.filter((change) => change.status !== "changed")).toEqual([])
+  })
+
+  it("reports a guard added to an Options API component's method as a logic change of its <default>", async () => {
+    const diff = await diffOfEdit(
+      workspace,
+      "src/components/Form.vue",
+      optionsForm(),
+      optionsForm('      if (this.readonly) throw new Error("read-only")'),
+    )
+
+    expect(changedSymbols(diff)).toMatchObject([
+      { name: "<default>", ...delta({ logicChanged: true, syntaxChanged: true }) },
+    ])
     expect(diff.symbols.filter((change) => change.status !== "changed")).toEqual([])
   })
 })
