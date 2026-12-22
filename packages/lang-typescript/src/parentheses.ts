@@ -1,9 +1,9 @@
 import type { Node } from "web-tree-sitter"
 import { hasErrorChild } from "./ast-helpers"
 import {
-  boundBeforeTypedTagChain,
-  endsTypedTagChainInside,
-  isAwaitedTypedTagChain,
+  boundBeforeTypedChain,
+  endsTypedChainInside,
+  isAwaitedTypedChain,
   typedTagCalledBy,
   typedTagOf,
   typedTagSplitReading,
@@ -101,7 +101,7 @@ export function clarifiedOperand(parent: Node, child: Node): Node | null {
     case "arrow_function":
       return holds(parent, "body", child) && operand.type === "ternary_expression" ? operand : null
     default: {
-      const read = boundBeforeTypedTagChain(operand) ?? operand
+      const read = boundBeforeTypedChain(operand) ?? operand
       if (read.type === "await_expression") return operand
       if (read.type !== "binary_expression") return null
       return mixesUp(operatorOf(parent), operatorOf(read)) ? operand : null
@@ -326,10 +326,11 @@ const PRIMARY_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function levelOf(node: Node): number {
-  // The grammar binds what is written before a typed tag inside the chain it applies to.
-  const before = boundBeforeTypedTagChain(node)
+  // The grammar binds what is written before a typed tag or a typed callee inside the chain it
+  // applies to.
+  const before = boundBeforeTypedChain(node)
   if (before !== null) return levelOf(before)
-  if (isAwaitedTypedTagChain(node)) return UNARY
+  if (isAwaitedTypedChain(node)) return UNARY
   if (node.type === "sequence_expression") return SEQUENCE
   if (node.type === "binary_expression") {
     return BINARY_LEVELS.get(operatorOf(node)) ?? SEQUENCE
@@ -363,7 +364,7 @@ const CHAIN_HEAD_TYPES: ReadonlySet<string> = new Set([
 
 function isChainHead(node: Node): boolean {
   let cursor: Node | null = node
-  while (cursor !== null && CHAIN_HEAD_TYPES.has(cursor.type) && !endsTypedTagChainInside(cursor)) {
+  while (cursor !== null && CHAIN_HEAD_TYPES.has(cursor.type) && !endsTypedChainInside(cursor)) {
     if (cursor.children.some((child) => child?.type === "optional_chain")) return false
     const next: Node | null =
       typedTagOf(cursor)?.tag ??

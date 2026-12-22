@@ -1,4 +1,5 @@
 import {
+  calledNode,
   calleeName,
   chainCalls,
   decodeStringLiteral,
@@ -65,7 +66,7 @@ function firstArgumentPaths(call: SyntaxNode): string[] | null {
 }
 
 function routeCallPath(call: SyntaxNode): string[] | null {
-  const callee = call.childForFieldName("function")
+  const callee = calledNode(call)
   if (callee === null) return null
   const route = chainCalls(callee).find((step) => calleeName(step)?.leaf === "route")
   return route === undefined ? null : firstArgumentPaths(route)
