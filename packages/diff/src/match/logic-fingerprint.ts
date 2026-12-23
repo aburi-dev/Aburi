@@ -1,18 +1,15 @@
 import { logicNamesNothing, logicShapeFingerprint, ZERO_FINGERPRINT } from "@aburi/core"
 import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
 import { createNameScorer, type NameScorer } from "../similarity"
+import { pairsOfNearNames } from "./near-names"
 import {
-  acceptInScoreOrder,
   languageAndKind,
-  type ScoredPair,
   type StageResult,
   type SymbolPair,
   saysEnoughToPair,
   stageResult,
-  unclaimed,
+  unpaired,
 } from "./pairing"
-
-const NAME_DISAMBIGUATION_THRESHOLD = 0.85
 
 export function matchStageLogicFingerprint(
   remainingBase: readonly IRSymbol[],
@@ -104,34 +101,24 @@ function pairWithinLogicGroup(
   scorer: NameScorer,
   evidenceless: boolean,
 ): SymbolPair[] {
-  const admissible = (symbol: IRSymbol) => !evidenceless || saysEnoughToPair(symbol.name)
-  let freeBase = bases.filter(admissible)
-  let freeHead = heads.filter(admissible)
-  const matched: SymbolPair[] = []
-  while (freeBase.length > 0 && freeHead.length > 0) {
-    const lone = !evidenceless && freeBase.length === 1 ? freeBase[0] : undefined
-    if (lone !== undefined) {
-      const head = closestNameTo(lone, freeHead, scorer)
-      if (head === undefined) break
-      matched.push({ base: lone, head, rationale: "logic-fingerprint" })
-      break
-    }
-    const candidates: ScoredPair[] = []
-    for (const base of freeBase) {
-      for (const head of freeHead) {
-        const score = scorer.name(base.name, head.name)
-        if (score >= NAME_DISAMBIGUATION_THRESHOLD) candidates.push({ base, head, score })
-      }
-    }
-    const accepted = acceptInScoreOrder(candidates)
-    if (accepted.pairs.length === 0) break
-    for (const { base, head } of accepted.pairs) {
-      matched.push({ base, head, rationale: "logic-fingerprint+name-disambiguation" })
-    }
-    freeBase = unclaimed(freeBase, accepted.baseIds)
-    freeHead = unclaimed(freeHead, accepted.headIds)
+  const byName = (base: readonly IRSymbol[], head: readonly IRSymbol[]): SymbolPair[] =>
+    pairsOfNearNames(base, head, scorer).map((pair) => ({
+      ...pair,
+      rationale: "logic-fingerprint+name-disambiguation",
+    }))
+  if (evidenceless) {
+    return byName(
+      bases.filter(({ name }) => saysEnoughToPair(name)),
+      heads.filter(({ name }) => saysEnoughToPair(name)),
+    )
   }
-  return matched
+  const matched = bases.length === 1 ? [] : byName(bases, heads)
+  const { remainingBase, remainingHead } = unpaired(matched, bases, heads)
+  const [lone, ...others] = remainingBase
+  if (lone === undefined || others.length > 0) return matched
+  const head = closestNameTo(lone, remainingHead, scorer)
+  if (head === undefined) return matched
+  return [...matched, { base: lone, head, rationale: "logic-fingerprint" }]
 }
 
 function closestNameTo(

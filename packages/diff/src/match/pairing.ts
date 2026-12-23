@@ -64,10 +64,17 @@ export function stageResult(
   base: readonly IRSymbol[],
   head: readonly IRSymbol[],
 ): StageResult {
+  return { matched, ...unpaired(matched, base, head) }
+}
+
+export function unpaired(
+  pairs: readonly Endpoints[],
+  base: readonly IRSymbol[],
+  head: readonly IRSymbol[],
+): Omit<StageResult, "matched"> {
   return {
-    matched,
-    remainingBase: unclaimed(base, new Set(matched.map((pair) => pair.base.id))),
-    remainingHead: unclaimed(head, new Set(matched.map((pair) => pair.head.id))),
+    remainingBase: unclaimed(base, new Set(pairs.map((pair) => pair.base.id))),
+    remainingHead: unclaimed(head, new Set(pairs.map((pair) => pair.head.id))),
   }
 }
 

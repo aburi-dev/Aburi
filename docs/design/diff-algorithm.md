@@ -170,21 +170,26 @@ for each group:
   if the group's logic names nothing:
     # a value unrelated bodies share (fingerprint.md §4.8): no evidence of identity
     drop every base and head with nameEvidence(name) <= 1      # §3.4.3, inadmissible
-  while bases and heads remain:
-    if len(bases) == 1 and the group's logic names something:
-      # identical logic is proof enough on its own; no similarity test
-      pair with the head of highest nameSimilarity, ties to the lower head id
-      rationale: 'logic-fingerprint'
-      break
+  if len(bases) > 1 or the group's logic names nothing:
     candidates = [(b, h, nameSimilarity(b.name, h.name))
-                  for b in bases for h in heads
+                  for b in bases for h in heads       # read through an index, below
                   if nameSimilarity >= 0.85]
     accepted = acceptInScoreOrder(candidates)     # §3.8
-    if accepted is empty:
-      break   # fall through to stage 4 with the group intact
     pair each, rationale: 'logic-fingerprint+name-disambiguation'
-    remove them and repeat — a round that leaves one base makes it the lone candidate above
+    remove them from bases and heads
+  if len(bases) == 1 and heads remain and the group's logic names something:
+    # identical logic is proof enough on its own; no similarity test
+    pair with the head of highest nameSimilarity, ties to the lower head id
+    rationale: 'logic-fingerprint'
+  # what is left falls through to stage 4
 ```
+
+One round of names is enough: §3.8 passes over a candidate only when one of its two Symbols is paired, so no two Symbols it leaves are near.
+
+**The index.** A group whose logic names nothing holds every class, every constant or every call-only method of what moved, so scoring each base against each head took 8 of the 9.6 seconds of a diff over 10,000 Symbols a side whose directory was renamed with no git rename information. Two readings settle the names without it, and neither loses a pair:
+
+- **Names of the same words** score 1, the highest there is, so §3.8 takes them first, lower ids first. Grouping both sides by their set of tokens and pairing each group off in id order gives the same pairs with nothing scored.
+- **Any other pair at 0.85** shares at least ⌈0.85 × n⌉ of the tokens of each of its names, *n* being how many that name has. With both names' tokens in one order, two that agree on that many agree on one of the first n − ⌈0.85 × n⌉ + 1 of each: one token for a name of up to six, two up to thirteen. The order is the rarest among the group's bases first, ties by code unit, so a base is found by the words that tell it apart (`42` of `OrderService42.handle`) and not by the ones the whole group shares, which an index on every token (§3.4.0) would walk. Only the bases a head reaches this way are scored.
 
 Matching logic fingerprint = same meaning. This catches a good share of "file move without rename" and "file move with a minor refactor".
 
@@ -1310,7 +1315,7 @@ Collapsed sections are visible at **zero review cost**.
 |---|---|
 | Stage 1 (ID match) | O(N) hash map lookup |
 | Stage 2 (git rename) | O(R) where R = renamed files |
-| Stage 3 (logic fingerprint) | O(N) grouping, then per group of B bases and H heads O(H) for the lone branch and O(B x H) per scored round; a group whose logic names nothing always scores (§3.3) |
+| Stage 3 (logic fingerprint) | O(N) grouping, then per group of B bases and H heads O(H) for the lone branch, a sort of both for the names of the same words, and O(H x C) for the rest, where C = bases sharing one of a name's rarest tokens (§3.3); O(B x H) when many names of seven words or more differ from each other in one |
 | Stage 4 (name+signature) | O(K x C) where K = remaining unmatched and C = bases sharing a member token (§3.4.0); O(K^2) when one token is shared by everything. Pairing owners through their members (§3.4.8) adds O(P x D) for P pairs and a qualified-name depth D, and a sort of the unpaired owners |
 
 K is usually < 100 (most symbols are settled in stage 1). Effectively O(N), i.e. linear.
@@ -1453,6 +1458,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF19p | A class pluralised in place (`UserRepo` → `UsersRepo`) with three methods; namespace `Billing` holding class `Billing.Invoice` → `Billing.Invoices` and its method; `const api = { v1: { get } }` moved file | the class moved, `throughMembers: 3`; both owners paired, the namespace through the class's pair, `throughMembers: 1` each, in either order of `symbols[]`; `api` paired through `api.v1.get`, the object between having no Symbol (§3.4.8) |
 | DF19q | A class that moved file losing one method and gaining another; a static nested `Billing::Invoice` whose method came from a top-level `BillingInvoices` beside `Billing`, whose method moved with it, in whichever file `BillingInvoices` sits | the class paired on the one method that came along, `throughMembers: 1`; `Billing` paired, `BillingInvoices` removed and `Billing::Invoice` added in every layout: two owners a scope apart never pair, so no owner this pass pairs gains a member from outside its partner (§3.4.8) |
 | DF19h | A function whose body only calls something, or is one `for` loop over calls, is deleted, and an unrelated function of the same shape is added elsewhere; both names say two words or more | removed: 1, added: 1 — §3.3 has no lone-candidate branch where the logic names nothing |
+| DF19h1 | DF19h's bodies, 20,000 a side: each under its own name in both directories, all under one name, and each renamed by one word (`OrderService42.run` → `OrderQueue42.run`); a name of twenty words beside others of the same words, keeping 17 of them, and keeping 16 | paired one to one in id order, the same, and none; paired, at exactly 0.85, and not — whatever the size of the group, no base is scored against every head (§3.3) |
 | DF19i | A function whose body returns a non-trivial expression moved file and was renamed, without git rename information — written as a concise arrow (`export const isAdminUser = (u) => u.role === "admin"`) or with a block body | moved+changed: 1, rationale: "logic-fingerprint", for both spellings — the arrow's expression is its `return` rule ([`lang-plugin.md`](./lang-plugin.md) LP19a), so its logic names something and §3.3's lone-candidate branch applies |
 | DF19j | git renames `src/big.ts` → `src/billing.ts`; the head skips `src/billing.ts` (or the base skips `src/big.ts`, or both do) | the base Symbols are `unknown` with `absentFrom: "head"` and `lostPath: "src/billing.ts"` (or the head Symbols `unknown` with `absentFrom: "base"` and `lostPath: "src/big.ts"`), never `removed` / `added`; skipped on both sides, one `notCompared[]` entry with `path: "src/billing.ts"` and `basePath: "src/big.ts"` (§3.5.1, §6.3) |
 | DF19k | DF19j with the head skipping `src/billing.ts`, and the base holding an edge `ts:src/big.ts#Billing` → `ts:src/kept.ts#kept` | the edge is in `dependencies.unknown` with `absentFrom: "head"` and `lostFiles: [{ path: "src/billing.ts", … }]` — the head's name for the file, not the holder's `src/big.ts` — never in `removed` (§6.2.1) |
