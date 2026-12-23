@@ -1,3 +1,4 @@
+import { createRequire } from "node:module"
 import { PLUGIN_SCHEMA_URL } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { loadPlugins } from "../../src"
@@ -6,6 +7,8 @@ import {
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
 } from "../../src/plugin-catalog"
+
+const require = createRequire(import.meta.url)
 
 type PluginField = "languages" | "frameworks" | "effects"
 
@@ -37,15 +40,18 @@ const BUNDLED = [
 
 describe("a bundled plugin, loaded the way aburi scan loads it", () => {
   it.each(BUNDLED)(
-    "in %s, %s names the plugin schema by the URL Aburi writes",
+    "in %s, %s names the schema URL Aburi writes and the version of the package it ships in",
     async (field, name) => {
       const loaded = await loadPlugins({
         config: { [field]: [name] },
         workspaceRoot: process.cwd(),
       })
-      const [plugin] = loaded[field]
-      expect(plugin?.manifest.name).toBe(name)
-      expect(plugin?.manifest.$schema).toBe(PLUGIN_SCHEMA_URL)
+      const { version } = require(`@aburi/${name}/package.json`) as { version: string }
+      expect(loaded[field][0]?.manifest).toMatchObject({
+        $schema: PLUGIN_SCHEMA_URL,
+        name,
+        version,
+      })
     },
   )
 

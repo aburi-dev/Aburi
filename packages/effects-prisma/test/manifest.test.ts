@@ -7,7 +7,7 @@ describe("effectsPrismaManifest", () => {
     expect(effectsPrismaManifest).toEqual({
       $schema: PLUGIN_SCHEMA_URL,
       name: "effects-prisma",
-      version: "0.0.0",
+      version: expect.any(String),
       type: "effects",
       engines: { aburi: "*" },
       provides: {

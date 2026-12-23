@@ -2,7 +2,15 @@ import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tre
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
 import { dottedName } from "./ast"
-import { type Binding, lookupName, type Scope, scopesOf } from "./scopes"
+import {
+  type Binding,
+  boundAsAtModule,
+  lookupName,
+  type Scope,
+  type Scopes,
+  scopesOf,
+  typeGivenBy,
+} from "./scopes"
 
 /** What a class declares, read once per class of a tree. */
 export interface ClassInfo {
@@ -12,7 +20,7 @@ export interface ClassInfo {
   readonly bases: readonly string[]
   /** Every name it gives its instances: a method, a class attribute, one its methods assign. */
   readonly members: ReadonlySet<string>
-  /** By member, the one named type every assignment of it gives. */
+  /** By member, the one named type every assignment of it gives, as the module reads it. */
   readonly memberTypes: ReadonlyMap<string, string>
   /** Its data members, each with its first declaration: in the class body, else in a method. */
   readonly fields: readonly { readonly name: string; readonly declaration: Node }[]
@@ -65,7 +73,7 @@ function readClass(classNode: Node): ClassInfo {
         const field = binding.by === "assignment" && !holdsLambda(binding.at)
         note(
           name,
-          field ? typeOfBinding(binding) : undefined,
+          field ? typeOfBinding(scopes, classScope, binding) : undefined,
           field ? statementOf(binding.at) : null,
         )
       }
@@ -106,8 +114,8 @@ function readClass(classNode: Node): ClassInfo {
 }
 
 // `None` sets a member no value yet, so it neither gives the member a type nor takes one away.
-function typeOfBinding(binding: Binding): string | null | undefined {
-  if (binding.type !== undefined) return binding.type
+function typeOfBinding(scopes: Scopes, scope: Scope, binding: Binding): string | null | undefined {
+  if (binding.type !== undefined) return typeGivenBy(scopes, scope, binding)
   const right = binding.at.childForFieldName("right")
   if (right !== null && throughParentheses(right).type === "none") return undefined
   return null
@@ -164,7 +172,7 @@ function receiverAssignments(method: Node): ReceiverAssignment[] {
       out.push({
         name: attribute.text,
         assignment: node,
-        type: single && node.type === "assignment" ? assignedType(node, scope) : null,
+        type: single && node.type === "assignment" ? assignedType(node, scopes, scope) : null,
       })
     }
   }
@@ -188,20 +196,20 @@ function assignedTargets(left: Node): Node[] {
 }
 
 // An annotation that names no one type leaves it to the value, as a binding's type does.
-function assignedType(assignment: Node, scope: Scope): string | null | undefined {
+function assignedType(assignment: Node, scopes: Scopes, scope: Scope): string | null | undefined {
   const annotation = assignment.childForFieldName("type")
   const annotated = annotation === null ? null : namedTypeOf(annotation)
-  if (annotated !== null) return annotated
+  if (annotated !== null) return boundAsAtModule(scopes, assignment, annotated)
   const right = assignment.childForFieldName("right")
   if (right === null) return null
   const value = throughParentheses(right)
   if (value.type === "none") return undefined
   const constructed = constructedClassOf(value)
-  if (constructed !== null) return constructed
+  if (constructed !== null) return boundAsAtModule(scopes, assignment, constructed)
   if (value.type !== "identifier") return null
   const parameter = scope.bindings.get(value.text)
   const [only, ...more] = parameter ?? []
-  return more.length === 0 && only?.by === "parameter" ? (only.type ?? null) : null
+  return more.length === 0 && only?.by === "parameter" ? typeGivenBy(scopes, scope, only) : null
 }
 
 /** The names a class's bases are written with, type arguments and keyword arguments aside. */

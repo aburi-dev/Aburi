@@ -7,7 +7,7 @@ describe("effectsTrpcManifest", () => {
     expect(effectsTrpcManifest).toEqual({
       $schema: PLUGIN_SCHEMA_URL,
       name: "effects-trpc",
-      version: "0.0.0",
+      version: expect.any(String),
       type: "effects",
       engines: { aburi: "*" },
       provides: {

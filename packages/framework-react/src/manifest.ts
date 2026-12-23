@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 import { REACT_DERIVED_BY_PREFIX, type ReactExtKind } from "./ext-kinds"
 
 /** `id` is pinned to `ReactExtKind` so the manifest cannot drift from `classify.ts`. */
@@ -55,7 +56,7 @@ const EXT_KIND_ENTRIES: ReactExtKindEntry[] = [
 export const frameworkReactManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-react",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {

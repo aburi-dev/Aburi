@@ -99,6 +99,15 @@ function validateTypeNamespaces(m: PluginManifest): void {
         value,
       )
     }
+    if (!value.includes(":")) {
+      raise(
+        `Plugin "${m.name}" declares ${kind} "${value}", the root every ${m.type} plugin shares: ` +
+          `write a name below it, as in "${value}:<name>".`,
+        "manifest-invalid",
+        [m.name],
+        value,
+      )
+    }
   }
   for (const ek of m.provides.extKinds) checkRoot(ek.id, "extKind id")
   for (const p of m.provides.extKindPrefixes) checkRoot(p, "extKind prefix")
