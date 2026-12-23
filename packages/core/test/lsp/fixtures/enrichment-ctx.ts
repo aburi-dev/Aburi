@@ -54,6 +54,8 @@ export interface EnrichmentCase {
   signal?: AbortSignal
   /** A directory that exists, for a run that starts a server in it. */
   workspaceRoot?: string
+  installedRoot?: string
+  withoutLanguages?: ReadonlySet<LanguageId>
 }
 
 export function makeEnrichmentInput(input: EnrichmentCase): EnrichmentInput {

@@ -92,7 +92,8 @@ scanning it again while nothing it read has changed: the commit the base names, 
 reads, and the file it is read from), the submodules the working tree's index leaves out, and the
 code that extracts — this CLI and each plugin module with what it imports, as the extraction cache
 names it (cli-spec §14.3). The working tree's scan names the code it ran; where that differs from
-the kept scan's, the base is checked out and scanned again before the two are compared. A save
+the kept scan's, the base is checked out and scanned again before the two are compared, and so it is
+where the kept scan lost a language server that now answers the working tree's. A save
 therefore scans the working tree alone, from the extraction cache. With `--no-cache` nothing names
 the code, so nothing is kept and each scan reads both sides.
 

@@ -1,7 +1,9 @@
 import { appendFileSync, readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { pathToFileURL } from "node:url"
 
 const behaviour = process.argv[2]
-const { log, bodies = {} } = JSON.parse(process.argv[3] ?? "{}")
+const { log, refusesRoot, bodies = {} } = JSON.parse(process.argv[3] ?? "{}")
 if (behaviour === "exits") {
   process.stderr.write("fake-language-server: cannot start\n")
   process.exit(3)
@@ -20,14 +22,23 @@ const send = (message) => write(JSON.stringify({ jsonrpc: "2.0", ...message }))
 
 const open = new Map()
 
+const moduleOf = (specifier, uri) => {
+  if (specifier.startsWith(".")) return new URL(`${specifier}.ts`, uri)
+  try {
+    return pathToFileURL(createRequire(uri).resolve(specifier))
+  } catch {
+    return null
+  }
+}
 const ownerOf = (method, uri, text) => {
   let owner = null
   for (const line of text.split("\n")) {
     owner = /\bclass (\w+)/.exec(line)?.[1] ?? owner
     if (owner !== null && new RegExp(`^\\s+${method}\\(.*\\{`).test(line)) return owner
   }
-  for (const [, specifier] of text.matchAll(/ from "(\.[^"]*)"/g)) {
-    const imported = new URL(`${specifier}.ts`, uri)
+  for (const [, specifier] of text.matchAll(/ from "([^"]*)"/g)) {
+    const imported = moduleOf(specifier, uri)
+    if (imported === null) continue
     const found = ownerOf(method, imported.href, readFileSync(imported, "utf8"))
     if (found !== null) return found
   }
@@ -56,8 +67,9 @@ const handle = (message) => {
   if (bodies[message.method] !== undefined) {
     write(bodies[message.method].replace("<id>", message.id))
   } else if (message.method === "initialize") {
+    const refused = refusesRoot !== undefined && message.params.rootUri.includes(refusesRoot)
     send(
-      behaviour === "refuses"
+      behaviour === "refuses" || refused
         ? { id: message.id, error: { code: -32603, message: "no workspace" } }
         : {
             id: message.id,

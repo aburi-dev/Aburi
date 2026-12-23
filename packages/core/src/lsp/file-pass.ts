@@ -40,6 +40,8 @@ export interface LanguageFilesInput {
   fileContents: ReadonlyMap<string, ReadFile>
   workspaceRoot: string
   stats: LspStatsBuilder
+  /** Given `language` once its server answers a request. */
+  answered: Set<LanguageId>
   fallback: FallbackState
   receiverHints: Map<string, ReceiverHint>
   thisBindings: ThisBindingSites
@@ -71,6 +73,7 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
       const failure = isLspFailure(result) ? result : null
       if (failure?.kind === "timeout") stats.requestsTimedOut += 1
       else if (failure !== null) stats.requestsFailed += 1
+      else input.answered.add(input.language)
       if (fallback.onRequest(file, failure === null).escalate) {
         failing = true
         fileFellBack = true

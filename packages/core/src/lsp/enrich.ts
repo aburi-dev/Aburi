@@ -31,8 +31,15 @@ export interface ReadFile {
 export interface EnrichmentInput {
   symbols: readonly IRSymbol[]
   workspaceRoot: string
+  /**
+   * Absolute: the checkout a server is looked for and started in, where `workspaceRoot` is another
+   * of the same repository without its dependencies. The server still reads `workspaceRoot`.
+   */
+  installedRoot?: string
   fileContents: ReadonlyMap<string, ReadFile>
   lspConfig: Config["lsp"] | undefined
+  /** Languages to start no server for, reported as disabled as one whose server is lost is. */
+  withoutLanguages?: ReadonlySet<LanguageId>
   /**
    * The loaded language plugins' ids. Without them an unknown `lsp.servers` key cannot be told
    * from a plugin that was not loaded, so `null` checks no key.
@@ -52,6 +59,8 @@ export interface EnrichmentResult {
   receiverHints: ReadonlyMap<string, ReceiverHint>
   implementerHints: ReadonlyMap<SymbolId, readonly SymbolId[]>
   stats: LspProducerStats | undefined
+  /** The languages a server answered for, whether or not it was then lost. */
+  answeredLanguages: readonly LanguageId[]
   /** Returned rather than logged, so a caller that scans twice can say which scan each came from. */
   warnings: readonly string[]
 }
@@ -64,7 +73,8 @@ export interface ReceiverHint {
 export type ServerFactory = (
   language: LanguageId,
   serverConfig: LspServerConfig,
-  workspaceRoot: string,
+  /** The directory the server is looked for and started in. */
+  serverRoot: string,
 ) => Promise<LspClient | null> | LspClient | null
 
 export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentResult> {
@@ -78,6 +88,7 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
   const workingSymbols = input.symbols.map(cloneSymbol)
   const workingById = new Map(workingSymbols.map((symbol) => [symbol.id, symbol]))
   const receiverHints = new Map<string, ReceiverHint>()
+  const answered = new Set<LanguageId>()
   const factory = input.serverFactory ?? defaultServerFactory
   const disableLanguage = (language: LanguageId, warning: string): void => {
     logger.warn(warning)
@@ -90,10 +101,14 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
     if (serverConfig === undefined) continue
     input.signal?.throwIfAborted()
     stats.enabled = true
+    if (input.withoutLanguages?.has(language) === true) {
+      stats.languagesDisabled.add(language)
+      continue
+    }
 
     let client: LspClient | null
     try {
-      client = await factory(language, serverConfig, input.workspaceRoot)
+      client = await factory(language, serverConfig, input.installedRoot ?? input.workspaceRoot)
     } catch (error) {
       disableLanguage(
         language,
@@ -126,6 +141,7 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
         fileContents: input.fileContents,
         workspaceRoot: input.workspaceRoot,
         stats,
+        answered,
         fallback,
         receiverHints,
         thisBindings: input.thisBindings ?? NO_THIS_BINDINGS,
@@ -156,6 +172,7 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
     receiverHints,
     implementerHints: new Map(),
     stats: finalizeStats(stats),
+    answeredLanguages: [...answered],
     warnings,
   }
 }
@@ -166,6 +183,7 @@ function untouched(symbols: readonly IRSymbol[], warnings: readonly string[]): E
     receiverHints: new Map(),
     implementerHints: new Map(),
     stats: undefined,
+    answeredLanguages: [],
     warnings,
   }
 }
@@ -240,8 +258,8 @@ async function safeShutdown(
 async function defaultServerFactory(
   _language: LanguageId,
   serverConfig: LspServerConfig,
-  workspaceRoot: string,
+  serverRoot: string,
 ): Promise<LspClient | null> {
-  const server = await startServer(serverConfig, workspaceRoot)
+  const server = await startServer(serverConfig, serverRoot)
   return server instanceof Error ? null : createLspClient(server)
 }

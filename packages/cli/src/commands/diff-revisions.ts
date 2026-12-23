@@ -5,13 +5,17 @@ import { availableParallelism, tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { parseConfig } from "@aburi/config"
-import type { ScanProgress } from "@aburi/core"
+import { compareCodeUnit, type ScanProgress } from "@aburi/core"
 import type { GitRenameMap } from "@aburi/diff"
-import type { IR } from "@aburi/types"
+import type { IR, LanguageId } from "@aburi/types"
 import { classifyConfigError, loadPinnedConfig, type PinnedConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, ScanSetupError } from "../errors"
 import { listIndex } from "../git/index-listing"
+import {
+  linkInstalledDependencies,
+  unlinkInstalledDependencies,
+} from "../git/installed-dependencies"
 import {
   assertNotShallow,
   assertNotSparse,
@@ -173,7 +177,9 @@ export async function scanRevisions(
   }
   // Read before either worktree exists, as every other check is, unless the head has an index
   // only once it is checked out.
-  const workingTreeListing = headIsWorkingTree ? await listHead(git, headWorkspaceRoot, warn) : null
+  const workingTreeListing = headIsWorkingTree
+    ? await headListing(await listIndex(git, headWorkspaceRoot), headWorkspaceRoot, warn)
+    : null
   const tempParent = await mkdtemp(resolve(tmpdir(), "aburi-worktree-"))
   // Each side's checkout under a level of its own, so the leaf is free to be any name the workspace has.
   const checkoutOf = (side: DiffSide): Checkout => ({
@@ -206,14 +212,27 @@ export async function scanRevisions(
   const kept = keyOfBase !== null && context.keptBase?.key === keyOfBase ? context.keptBase : null
   const planned = SIDES.flatMap((side) => checkouts[side] ?? [])
   const added: string[] = []
-  const checkOut = async ({ dir, ref }: Checkout): Promise<void> => {
+  const linked: string[] = []
+  const checkOut = async (side: DiffSide, { dir, ref }: Checkout): Promise<void> => {
     await mkdir(dirname(dir), { recursive: true })
     await git.run(["worktree", "add", "--detach", dir, ref], { cwd })
     added.push(dir)
+    listings[side] = await listIndex(git, dir)
+    if (!(await enrichesWithLsp(pinnedFor(side)))) return
+    try {
+      await linkInstalledDependencies(dir, headWorkspaceRoot, listings[side], (directory) => {
+        linked.push(directory)
+      })
+    } catch (error) {
+      warn(
+        `⚠ ${labels[side]}: the installed dependencies could not be linked into its checkout (${errorMessage(error)}), so its language server may miss what comes from a package.`,
+      )
+    }
   }
 
   const said = new Set<string>()
   const together = kept === null && (context.parallelScans ?? availableParallelism() >= 2)
+  const listings: Record<DiffSide, string> = { base: "", head: "" }
   const plainLinks: Record<DiffSide, string[]> = { base: [], head: [] }
   const sayPlainFileLinks = (side: DiffSide, ir: IR): IR => {
     const read = linksReadAsSource(plainLinks[side], ir)
@@ -223,11 +242,10 @@ export async function scanRevisions(
     }
     return ir
   }
-  const readerOf =
+  const writtenBy =
     (side: DiffSide) =>
     async (report: ScanReport): Promise<IR> => {
       const label = labels[side]
-      reportScanIncidents(report, warn, label, baseConfig.shown === null ? said : "labelled")
       const checkout = checkouts[side]
       if (checkout !== null && report.workspaceRoot !== checkout.dir) {
         throw internalFault(
@@ -239,7 +257,13 @@ export async function scanRevisions(
       if (report.irPath === null) {
         throw new CliError(`Scan for ${label} produced no IR file.`, "runtime-error")
       }
-      return sayPlainFileLinks(side, await readIR(report.irPath))
+      return await readIR(report.irPath)
+    }
+  const readerOf =
+    (side: DiffSide) =>
+    async (report: ScanReport): Promise<IR> => {
+      reportScanIncidents(report, warn, labels[side], baseConfig.shown === null ? said : "labelled")
+      return sayPlainFileLinks(side, await writtenBy(side)(report))
     }
   // A scan loads its config and plugins from the working tree, so a failure to load them is no
   // revision's, and is said as `aburi scan` says it; unless the base reads the config its revision holds.
@@ -259,6 +283,7 @@ export async function scanRevisions(
     }
 
   const releaseSignals = cleanUpOnFatalSignal(() => {
+    unlinkDependencies(linked, reportFromSignal)
     for (const { dir } of planned) removeCheckoutSynchronously(cwd, dir)
     removeTemporaryDirectorySynchronously(tempParent)
   })
@@ -271,16 +296,22 @@ export async function scanRevisions(
         : { base: revisions.base, head: revisions.head },
       warn,
     )
-    // A head read from the working tree is all a kept base leaves to check out.
-    if (kept === null) for (const checkout of planned) await checkOut(checkout)
     const rootOf = (side: DiffSide): string => checkouts[side]?.dir ?? headWorkspaceRoot
-    const { submoduleIgnore, links } =
-      workingTreeListing ?? (await listHead(git, rootOf("head"), warn))
-    plainLinks.head = links
-    const listBase = async (): Promise<void> => {
-      plainLinks.base = await plainFileLinks(await listIndex(git, rootOf("base")), rootOf("base"))
+    let checkedOut = false
+    const checkOutPlanned = async (): Promise<void> => {
+      if (checkedOut) return
+      checkedOut = true
+      for (const side of SIDES) {
+        const checkout = checkouts[side]
+        if (checkout !== null) await checkOut(side, checkout)
+      }
+      plainLinks.base = await plainFileLinks(listings.base, rootOf("base"))
     }
-    if (kept === null) await listBase()
+    // A head read from the working tree is all a kept base leaves to check out.
+    if (kept === null) await checkOutPlanned()
+    const { submoduleIgnore, links } =
+      workingTreeListing ?? (await headListing(listings.head, rootOf("head"), warn))
+    plainLinks.head = links
 
     const sideScan = (side: DiffSide): SideScan => {
       const checkout = checkouts[side]
@@ -329,16 +360,19 @@ export async function scanRevisions(
         : await scanInTurn(base, head, log, signal)
     } else {
       const headReport = await scanSide(head, log, signal)
-      if (headReport.codeIdentity === kept.codeIdentity) {
+      if (
+        headReport.codeIdentity === kept.codeIdentity &&
+        !lostOnlyByBase({ base: kept.report, head: headReport })
+      ) {
         scanned = {
           baseIR: kept.ir,
           headIR: await head.read(headReport),
           scans: { base: kept.report, head: headReport },
         }
       } else {
-        // The code that extracts changed since the kept scan, and with it what the base reads as.
-        for (const checkout of planned) await checkOut(checkout)
-        await listBase()
+        // The code that extracts changed since the kept scan, and with it what the base reads as, or
+        // the kept scan lost a language server that answers now.
+        await checkOutPlanned()
         const baseReport = await scanSide(base, log, signal)
         const baseIR = await base.read(baseReport)
         scanned = {
@@ -358,9 +392,40 @@ export async function scanRevisions(
             ir: scanned.baseIR,
             report: scanned.scans.base,
           }
+    const withoutLspFor = new Set<LanguageId>()
+    for (
+      let uneven = unevenlyEnriched(scanned.scans);
+      uneven.length > 0;
+      uneven = unevenlyEnriched(scanned.scans)
+    ) {
+      const { scans } = scanned
+      const losers = SIDES.filter((side) =>
+        lostLanguages(scans[side]).some((l) => uneven.includes(l)),
+      )
+      warn(
+        `⚠ LSP enrichment is left out of both sides for ${uneven.join(", ")}: ${losers.map((side) => labels[side]).join(" and ")} lost the language server, and what only one side resolves would read as a change.`,
+      )
+      for (const language of uneven) withoutLspFor.add(language)
+      const again = async (side: DiffSide): Promise<[ScanReport, IR] | null> => {
+        if (!scans[side].lspAnsweredLanguages.some((l) => uneven.includes(l))) return null
+        if (side === "base") await checkOutPlanned()
+        const { options, thread, failed, read } = sideScan(side)
+        const report = await scanSide(
+          { options: { ...options, withoutLspFor: [...withoutLspFor] }, thread, failed, read },
+          // What the scan has to say, its first run said.
+          () => {},
+          signal,
+        )
+        return [report, await writtenBy(side)(report)]
+      }
+      const [baseScan, baseIR] = (await again("base")) ?? [scans.base, scanned.baseIR]
+      const [headScan, headIR] = (await again("head")) ?? [scans.head, scanned.headIR]
+      scanned = { baseIR, headIR, scans: { base: baseScan, head: headScan } }
+    }
     return { ...scanned, gitRenames, commits, configs: baseConfig.shown, keptBase }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
+    unlinkDependencies(linked, warn)
     for (const checkout of added) {
       try {
         await git.run(["worktree", "remove", "--force", checkout], { cwd })
@@ -517,8 +582,7 @@ interface HeadListing {
   links: string[]
 }
 
-async function listHead(git: GitRunner, root: string, warn: WarnFn): Promise<HeadListing> {
-  const index = await listIndex(git, root)
+async function headListing(index: string, root: string, warn: WarnFn): Promise<HeadListing> {
   return {
     submoduleIgnore: submoduleIgnorePatterns(index, warn),
     links: await plainFileLinks(index, root),
@@ -539,6 +603,28 @@ interface SideReport {
   progress: (progress: ScanProgress) => void
   /** Called once the side's scan has returned, whatever it returned. */
   scanned: () => void
+}
+
+const lostLanguages = (report: ScanReport): readonly LanguageId[] =>
+  report.lspEnrichment?.languagesDisabled ?? []
+
+/** Whether a server the base's scan lost answers the head's. */
+function lostOnlyByBase({ base, head }: ScanPair): boolean {
+  return lostLanguages(base).some(
+    (language) =>
+      head.lspAnsweredLanguages.includes(language) && !lostLanguages(head).includes(language),
+  )
+}
+
+/**
+ * The languages a side lost the server of, where either side's IR holds what a server answered:
+ * the other side has more of it, and the comparison would report the difference as changes.
+ */
+function unevenlyEnriched(scans: ScanPair): LanguageId[] {
+  const lost = new Set(SIDES.flatMap((side) => lostLanguages(scans[side])))
+  return [...lost]
+    .filter((language) => SIDES.some((side) => scans[side].lspAnsweredLanguages.includes(language)))
+    .sort(compareCodeUnit)
 }
 
 type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits" | "configs" | "keptBase">
@@ -642,6 +728,27 @@ function heldLog(log: LogWrite): { write: LogWrite; release: () => void } {
       for (const [line, level] of held ?? []) log(line, level)
       held = null
     },
+  }
+}
+
+/** Whether a side's config turns LSP enrichment on; a config that cannot be read is its scan's to report. */
+async function enrichesWithLsp(pinned: PinnedConfig): Promise<boolean> {
+  try {
+    return (await loadPinnedConfig(pinned)).config.lsp?.enabled === true
+  } catch {
+    return false
+  }
+}
+
+function unlinkDependencies(directories: readonly string[], say: WarnFn): void {
+  for (const directory of directories) {
+    try {
+      unlinkInstalledDependencies(directory)
+    } catch (error) {
+      say(
+        `⚠ Failed to remove the links to the installed dependencies in "${directory}"; ${errorMessage(error)}.`,
+      )
+    }
   }
 }
 

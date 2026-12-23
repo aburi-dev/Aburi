@@ -52,6 +52,8 @@ The pass lives in `@aburi/core`, not in a language plugin. A single LSP session 
 |---|---|---|
 | `SymbolCandidate[]` | language plugin | one entry per Symbol; carries file, line ranges, target strings |
 | `WorkspaceRoot` | `PluginContext.workspaceRoot` ([`lang-plugin.md`](./lang-plugin.md) §4.7) | absolute path passed to the server as `rootUri` |
+| `installedRoot` | the scan's caller, for a checkout made without its dependencies ([`cli-spec.md`](./cli-spec.md) §6.4.1.5) | absolute path of the checkout they are installed in: a server is looked for and spawned there (§12.2) |
+| `withoutLspFor` | the scan's caller, for a scan compared with one that lost a server (§8 Corollary) | languages no server is started for; each is reported in `languagesDisabled`, without a warning |
 | `lspConfig` | `Config.lsp` (§12) | server binary, timeouts, concurrency, opt-in flag |
 | `languageServer` | spawned per language | one persistent stdio process per enabled language |
 
@@ -68,7 +70,7 @@ Preconditions:
 
 At scan start:
 
-1. Spawn one server process per language for which `lsp.enabled` and `lsp.servers.<lang>` are both configured.
+1. Spawn one server process per language for which `lsp.enabled` and `lsp.servers.<lang>` are both configured, in the installed root when the scan has one and in the workspace root otherwise (§12.2).
 2. Send `initialize` with `rootUri = WorkspaceRoot`, `initializationOptions` from config (opaque, forwarded verbatim), and the client capability set `{ textDocument: { hover, typeDefinition, implementation, documentSymbol } }`.
 3. Wait for the `initialize` response within `initializeTimeoutMs`, then send `initialized`.
 
@@ -306,7 +308,7 @@ Where `logic` **is** guaranteed byte-identical:
 - Callees whose transitive out-closure contains no classified effects (their propagated `effects[]` is empty in both modes).
 - Symbols outside the transitive caller closure of any LSP-newly-resolved edge (locality per [`effect-propagation.md`](./effect-propagation.md) §10).
 
-**Corollary — diff stability requires a stable LSP configuration**. Two `aburi scan` invocations compared by `aburi diff` MUST run with matching `lsp.enabled` and matching per-language server availability if the resulting `changed` / `unchanged` classifications are to reflect source changes only, not enablement changes. In practice this means: choose one setting for the project (on or off) and use it uniformly across every environment that produces IR intended for time-series comparison. See §13.
+**Corollary — diff stability requires a stable LSP configuration**. Two `aburi scan` invocations compared by `aburi diff` MUST run with matching `lsp.enabled` and matching per-language server availability if the resulting `changed` / `unchanged` classifications are to reflect source changes only, not enablement changes. In practice this means: choose one setting for the project (on or off) and use it uniformly across every environment that produces IR intended for time-series comparison. See §13. `aburi diff <base>..<head>` runs both scans itself and holds them to this: both start the head's servers, and where one side loses a language's server, that language is left out of both ([`cli-spec.md`](./cli-spec.md) §6.4.1.5).
 
 ## 9. Diff Implications / Failure Modes
 
@@ -353,6 +355,8 @@ Concrete rules:
 - LE1a (decorated and default-exported declarations get columns): on the `documentSymbol` answer typescript-language-server gives for a decorated exported class, a decorated method, a method whose decorator closes on its own line (`}) find()`) and an anonymous `export default function`, each Symbol gets columns. A decorated one starts after its decorators: the class at `export`, both methods at their names. A class whose IR line is its first decorator's own starts at that decorator. An entry outside the range-to-name span matches nothing, and a member whose own entry starts on its line keeps that entry's columns beside a decorated class of its name whose range spans the line.
 - LE2: Server `command` binary absent → per-language fallback fires at initialize, one CLI warning emitted, IR still produced from the untyped tier.
 - LE2a (a server named by its command is looked for where the workspace installs it): a `command` the workspace root's `node_modules/.bin` alone holds, with nothing on `PATH` → the server is spawned from that file and starts; with a file of that name in a `PATH` directory too → the installed one; on Windows, the npm shim `<command>.cmd` → found through `PATHEXT` and spawned through the shell, its path quoted when it holds a space. A directory named like the command, and elsewhere than Windows a file without the execute permission, are passed over.
+- LE2b (a checkout's server is the installed one): `aburi diff HEAD..HEAD` over a workspace whose `node_modules/.bin` alone holds the server → both sides are enriched and nothing is reported as changed; so too where the call's owner class is in a workspace package that the install links into `node_modules`. A server handed an installed root is spawned there and initialized with the workspace root.
+- LE2c (both sides of a ref diff are enriched, or neither): `aburi diff HEAD..HEAD` with a server that answers one side only → nothing is reported as changed, and one warning names the language and the side that lost the server. A base kept without a server's answers is scanned again once that server answers the head ([`language-server.md`](./language-server.md) §3.2).
 - LE3: Server process is `SIGKILL`ed mid-scan → per-language fallback fires on the next request, subsequent files use the untyped tier only.
 
 ### 11.2 Enrichment correctness — LE4..LE6
@@ -445,7 +449,7 @@ The warnings of LE29 and LE30 are returned with the scan rather than logged, so 
 - `lsp.enabled` (bool, default `false`): master switch. `false` short-circuits the pass to a no-op regardless of `servers`.
 - `lsp.servers` (object, default `{}`): the servers by language. Leaving it out is writing it empty.
 - `lsp.servers.<language-id>` (object): one entry per language plugin, keyed by that plugin's language id exactly as Symbol ids carry it ([`ir-schema.md`](./ir-schema.md) §3): `ts` for `@aburi/lang-typescript`, which covers `.js` / `.jsx` / `.tsx` as well. A key that names no loaded plugin is never looked up; the pass warns about each one, and about a configuration in which no key matches at all, rather than leaving the servers unused in silence (§11.8).
-- `lsp.servers.<lang>.command` (string, required when the entry is present): a path, absolute or relative to the workspace root, or a name. A name is looked for in the workspace root's `node_modules/.bin`, where a package manager installs a dev dependency's command, then in each directory of `PATH`: on Windows with one of `PATHEXT`'s endings unless it carries one, elsewhere as a file with the execute permission. The server is spawned from the file found, a `.cmd` or `.bat` (npm's shim on Windows) through the shell; a name found nowhere is handed to the system as written, and fails to start (LE2). So a scan finds a server the workspace installs however it is run, through the package manager, `node <cli>` (the GitHub Action, the MCP server) or a global install.
+- `lsp.servers.<lang>.command` (string, required when the entry is present): a path, absolute or relative to the workspace root, or a name. A name is looked for in the workspace root's `node_modules/.bin`, where a package manager installs a dev dependency's command, then in each directory of `PATH`: on Windows with one of `PATHEXT`'s endings unless it carries one, elsewhere as a file with the execute permission. The server is spawned from the file found, a `.cmd` or `.bat` (npm's shim on Windows) through the shell; a name found nowhere is handed to the system as written, and fails to start (LE2). So a scan finds a server the workspace installs however it is run, through the package manager, `node <cli>` (the GitHub Action, the MCP server) or a global install. A scan of a checkout made without its dependencies looks in the installed root in place of the workspace root, for a relative path and for a name alike, and spawns the server there (§3).
 - `lsp.servers.<lang>.args` (string[], default `[]`).
 - `lsp.servers.<lang>.initializeTimeoutMs` / `requestTimeoutMs` / `fileBudgetMs` / `concurrency`: the knobs specified in §4.3 / §4.4.
 - `lsp.servers.<lang>.initializationOptions` (opaque object): forwarded verbatim to the server's `initialize` request; contents are server-specific and outside Aburi's compatibility scope ([`config.md`](./config.md) §5.4).

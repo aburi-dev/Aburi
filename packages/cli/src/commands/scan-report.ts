@@ -8,7 +8,7 @@ import type {
   UnrepresentableFile,
   UnresolvedDeclaration,
 } from "@aburi/core"
-import type { LspEnrichmentStats, UnresolvedCallDiagnostic } from "@aburi/types"
+import type { LanguageId, LspEnrichmentStats, UnresolvedCallDiagnostic } from "@aburi/types"
 import type { ExitCode } from "../exit-codes"
 import type { DiscoveredVocabItem } from "../vocab-discovered"
 
@@ -77,6 +77,8 @@ export interface ScanReport {
   classifyFailures: readonly ClassifyFailure[]
   lspEnrichment: LspEnrichmentStats | undefined
   lspWarnings: readonly string[]
+  /** The languages a language server answered for, whether or not it was then lost. */
+  lspAnsweredLanguages: readonly LanguageId[]
   unreadLanguages: readonly UnreadLanguage[]
   callResolutionLine: string
   unresolvedCalls: readonly UnresolvedCallDiagnostic[]

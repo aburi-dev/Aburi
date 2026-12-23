@@ -10,11 +10,17 @@ export async function listIndex(git: GitRunner, checkoutRoot: string): Promise<s
 }
 
 export function pathsWithMode(listing: string, mode: "120000" | "160000"): string[] {
-  const prefix = `${mode} `
+  return pathsOf(listing.split("\0").filter((record) => record.startsWith(`${mode} `)))
+}
+
+export function trackedPaths(listing: string): string[] {
+  return pathsOf(listing.split("\0"))
+}
+
+function pathsOf(records: readonly string[]): string[] {
   // A Set, since an unmerged path has a record for each of its stages.
   const paths = new Set<string>()
-  for (const record of listing.split("\0")) {
-    if (!record.startsWith(prefix)) continue
+  for (const record of records) {
     const tab = record.indexOf("\t")
     if (tab !== -1) paths.add(record.slice(tab + 1))
   }

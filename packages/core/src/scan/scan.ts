@@ -8,6 +8,7 @@ import {
   GRAMMAR_REVISION_PATTERN,
   type IR,
   IR_SCHEMA_URL,
+  type LanguageId,
   type LanguagePlugin,
   type Logger,
   type UnresolvedCallDiagnostic,
@@ -78,7 +79,8 @@ export interface ScanInput {
   workspaceRoot: string
   /**
    * Absolute: the checkout of the same repository whose installed dependencies stand in for the
-   * workspace's, when the workspace is a checkout made without them.
+   * workspace's, when the workspace is a checkout made without them. A language server is started
+   * there too.
    */
   installedRoot?: string
   config: Config
@@ -105,6 +107,11 @@ export interface ScanInput {
   workspacePackages?: readonly WorkspacePackage[]
   generator?: { name: string; version: string }
   lspServerFactory?: ServerFactory
+  /**
+   * Languages to leave out of LSP enrichment, as if their servers were lost before the first file.
+   * Unlike a change to the config, they are no part of the extraction cache's key.
+   */
+  withoutLspFor?: readonly LanguageId[]
   /** Without one, or when it answers `null`, the scan extracts one file at a time on its own thread. */
   parsePool?: ParsePoolFactory
   /** Left out, every file is extracted and none is kept for a later scan. */
@@ -134,6 +141,8 @@ export interface ScanResult {
   undeclaredVocab: readonly UndeclaredVocabOccurrence[]
   unrepresentableFiles: readonly UnrepresentableFile[]
   lspWarnings: readonly string[]
+  /** The languages a language server answered for, whether or not it was then lost. */
+  lspAnsweredLanguages: readonly LanguageId[]
   unreadLanguages: readonly UnreadLanguage[]
 }
 
@@ -196,6 +205,10 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     languageIds: input.languages.map((plugin) => plugin.manifest.languageId),
     thisBindings: extracted.thisBindings,
     logger,
+  }
+  if (input.installedRoot !== undefined) enrichmentInput.installedRoot = input.installedRoot
+  if (input.withoutLspFor !== undefined) {
+    enrichmentInput.withoutLanguages = new Set(input.withoutLspFor)
   }
   if (input.lspServerFactory !== undefined) enrichmentInput.serverFactory = input.lspServerFactory
   if (signal !== undefined) enrichmentInput.signal = signal
@@ -348,6 +361,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     unrepresentableFiles: discovered.unrepresentableFiles,
     undeclaredVocab: extracted.undeclaredVocab,
     lspWarnings: enrichment.warnings,
+    lspAnsweredLanguages: enrichment.answeredLanguages,
     unreadLanguages: unreadLanguages(ir.components, discovered.files, discovered.unclaimedFiles),
   }
 }
