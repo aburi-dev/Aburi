@@ -1,10 +1,11 @@
-import { chmod, mkdir, readFile } from "node:fs/promises"
+import { chmod, mkdir, readFile, symlink } from "node:fs/promises"
 import { resolve } from "node:path"
 import { errorFrom, makeGitDirectory, useScratchWorkspace } from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL, type LangManifest } from "@aburi/types"
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { CliError, EXIT, runInit } from "../src"
 import { loadPinnedConfig, pinConfig } from "../src/config-load"
+import { pathExists } from "../src/fs-probe"
 import { LANG_MANIFEST } from "./plugin-fakes"
 import { runCliIn } from "./run-cli"
 import { stubPluginSource } from "./stub-language"
@@ -360,6 +361,118 @@ describe("aburi init — a config already there", () => {
     expect(stderr).not.toContain("Overwrote")
   })
 })
+
+describe("aburi init — beside an aburi.jsonc, which discovery reads first", () => {
+  const jsonc = () => resolve(workspace.root, "aburi.jsonc")
+  const json = () => resolve(workspace.root, "aburi.json")
+
+  beforeEach(async () => {
+    await pnpmWorkspace()
+    await workspace.writeSource("aburi.jsonc", '// by hand\n{ "languages": [] }\n')
+  })
+
+  it("refuses naming it, and writes no aburi.json", async () => {
+    const { code, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(code).toBe(EXIT.INPUT_ERROR)
+    expect(stderr).toContain(`${jsonc()} already exists. Use --force to overwrite`)
+    expect(await pathExists(json())).toBe(false)
+  })
+
+  it("overwrites it under --force, and writes no aburi.json", async () => {
+    const report = await runInit({ cwd: workspace.root, force: true })
+
+    expect(report).toMatchObject({ outputPath: jsonc(), overwrote: true })
+    expect(await readFile(jsonc(), "utf8")).not.toContain("by hand")
+    expect(await pathExists(json())).toBe(false)
+  })
+
+  it.each([false, true])("refuses an --output it would hide, with --force %s", async (force) => {
+    const error = await errorFrom(CliError, () =>
+      runInit({ cwd: workspace.root, output: "aburi.json", force }),
+    )
+
+    expect(error.code).toBe("input-error")
+    expect(error.message).toContain(
+      `Discovery reads ${jsonc()} first, so it would never read ${json()} beside it`,
+    )
+    expect(await pathExists(json())).toBe(false)
+  })
+
+  it("refuses an --output it would hide in another case, where the directory ignores case", async () => {
+    const ignoresCase = await pathExists(resolve(workspace.root, "ABURI.JSONC"))
+
+    const { code } = await runCliIn(workspace.root, ["init", "--output", "Aburi.json"])
+
+    expect(code).toBe(ignoresCase ? EXIT.INPUT_ERROR : EXIT.SUCCESS)
+  })
+
+  it.each(["other.json", "config/aburi.json"])(
+    "writes an --output discovery reads no other file for: %s",
+    async (output) => {
+      const report = await runInit({ cwd: workspace.root, output })
+
+      expect(report).toMatchObject({ outputPath: resolve(workspace.root, output), hidden: null })
+    },
+  )
+})
+
+describe("aburi init --output aburi.jsonc — beside an aburi.json, which discovery then never reads", () => {
+  const ARGS = ["init", "--output", "aburi.jsonc"]
+  const jsonc = () => resolve(workspace.root, "aburi.jsonc")
+  const json = () => resolve(workspace.root, "aburi.json")
+
+  beforeEach(async () => {
+    await pnpmWorkspace()
+    await workspace.writeSource("aburi.json", "{}")
+  })
+
+  it("refuses naming both, and writes nothing", async () => {
+    const { code, stderr } = await runCliIn(workspace.root, ARGS)
+
+    expect(code).toBe(EXIT.INPUT_ERROR)
+    expect(stderr).toContain(`Discovery would read ${jsonc()} first, and never ${json()}`)
+    expect(await pathExists(jsonc())).toBe(false)
+  })
+
+  it("writes it under --force, leaves the aburi.json as it was and says to remove it", async () => {
+    const { code, stderr } = await runCliIn(workspace.root, [...ARGS, "--force"])
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(stderr).toContain(
+      `⚠ Discovery reads ${jsonc()} first now, and never ${json()} beside it. Remove that one.`,
+    )
+    expect(stderr).not.toContain("Overwrote")
+    expect(await readFile(json(), "utf8")).toBe("{}")
+  })
+})
+
+describe.skipIf(process.platform === "win32")(
+  "aburi init — where it cannot tell whether a config stands",
+  () => {
+    beforeEach(async () => {
+      await pnpmWorkspace()
+      await symlink("aburi.jsonc", resolve(workspace.root, "aburi.jsonc"))
+    })
+
+    it("ends in its own words, with the operating system's reason", async () => {
+      const error = await errorFrom(CliError, () => runInit({ cwd: workspace.root }))
+
+      expect(error.code).toBe("runtime-error")
+      expect(error.message).toMatch(
+        /^aburi init could not tell whether a config already stands in /,
+      )
+      expect(error.message).toContain(workspace.root)
+      expect(error.message).toContain("ELOOP")
+    })
+
+    it("writes an --output that no config beside it hides", async () => {
+      const report = await runInit({ cwd: workspace.root, output: "other.json" })
+
+      expect(report.outputPath).toBe(resolve(workspace.root, "other.json"))
+    })
+  },
+)
 
 describe("aburi init — a .gitignore it cannot use", () => {
   it("refuses at exit 1, naming the flag that leaves it alone", async () => {

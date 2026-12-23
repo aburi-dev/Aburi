@@ -143,7 +143,7 @@ describe("a pinned config replaces discovery rather than seeding it", () => {
         outputDir: resolve(workspace.root, "out"),
         format: "json",
       }),
-    ).rejects.toThrow(/no aburi.json was found/)
+    ).rejects.toThrow(/no config was found/)
   })
 })
 
@@ -444,7 +444,7 @@ describe("aburi diff --base-config", () => {
           return { baseConfig: "configs/base.json" }
         },
         "config-error",
-        /^No language plugin is configured \(no aburi\.json was found\)/,
+        /^No language plugin is configured \(no config was found\)/,
       ],
       [
         "a head config outside the repository",

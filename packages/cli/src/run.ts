@@ -151,7 +151,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
   program
     .command("init")
     .description("Generate aburi.json from autodetect")
-    .option("--output <path>", "output path (default: ./aburi.json)", parsePath)
+    .option(
+      "--output <path>",
+      "output path (default: the config of this directory, or ./aburi.json)",
+      parsePath,
+    )
     .option("--force", "overwrite existing config")
     .option(
       "--with-suggestions",
@@ -188,6 +192,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           out(`✓ Wrote ${report.outputPath}\n`)
           if (report.overwrote) {
             warn(`⚠ Overwrote ${report.outputPath}; the config that was there is gone.`)
+          }
+          if (report.hidden !== null) {
+            warn(
+              `⚠ Discovery reads ${report.outputPath} first now, and never ${report.hidden} beside it. Remove that one.`,
+            )
           }
           out(
             `  managers: ${report.detectedManagers.join(", ") || "—"}\n` +

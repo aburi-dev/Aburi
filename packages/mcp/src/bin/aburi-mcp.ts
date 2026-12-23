@@ -15,7 +15,8 @@ Answers an AI agent's questions about a workspace over MCP on stdio, from runs o
 
 Options:
   --cwd <path>     the directory whose workspace it answers about (default: the current one)
-  --config <path>  the config file every run reads, as aburi's --config does
+  --config <path>  the config file every run reads, as aburi's --config does; a relative one is
+                   looked for from --cwd
   -v, --version    output the version number
   -h, --help       display help
 `
@@ -54,7 +55,7 @@ function main(): void {
 
   const aburi = createAburiServer({
     cwd,
-    ...(parsed.config === undefined ? {} : { configPath: resolve(parsed.config) }),
+    ...(parsed.config === undefined ? {} : { configPath: resolve(cwd, parsed.config) }),
     version,
   })
   const connection = serveStdio(aburi.server, {

@@ -851,12 +851,12 @@ describe("typedReceiverConfidence", () => {
 })
 
 describe("defineEffectsManifest", () => {
-  it("builds the shared effects-plugin manifest around the two chosen literals", () => {
-    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo")
+  it("builds the shared effects-plugin manifest around the two chosen literals and the version", () => {
+    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo", "1.2.3")
     expect(manifest).toEqual({
       $schema: PLUGIN_SCHEMA_URL,
       name: "effects-foo",
-      version: "0.0.0",
+      version: "1.2.3",
       type: "effects",
       engines: { aburi: "*" },
       provides: {
@@ -880,7 +880,7 @@ describe("defineEffectsManifest", () => {
   })
 
   it("keeps xPrefix and capabilities off the shape, so reading either is a compile error", () => {
-    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo")
+    const manifest = defineEffectsManifest("effects-foo", "effects-plugin:foo", "1.2.3")
     // @ts-expect-error `xPrefix` is the registry's to derive, not the manifest's to declare.
     const xPrefix = manifest.xPrefix
     // @ts-expect-error a first-party effects plugin claims no capabilities.

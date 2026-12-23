@@ -25,6 +25,7 @@ import type { Component, Config, IR, Logger } from "@aburi/types"
 import { CliError, type CliErrorCode, errorCode, errorMessage, internalFault } from "../errors"
 import { frameworkIdsForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
+import type { graphViewsPassedOver } from "./graph"
 import type {
   PackageInNoComponent,
   PluginNamedFramework,
@@ -85,10 +86,11 @@ function componentFaultClass(error: unknown): CliErrorCode {
 export function languageCensusOptions(
   config: Partial<Config>,
   languages: LoadedPlugins["languages"],
-  passOver: readonly string[],
+  graphViews: ReturnType<typeof graphViewsPassedOver>,
 ): LanguageCensusOptions {
   return {
-    ignore: [...(config.ignore ?? []), ...passOver],
+    ignore: [...(config.ignore ?? []), ...graphViews.passOver],
+    passesOverDirectory: graphViews.passesOverDirectory,
     languageDrops: languageFileDrops(languages),
     respectGitignore: config.respectGitignore,
   }
@@ -100,7 +102,7 @@ export async function resolveComponents(
   workspaceRoot: string,
   plugins: Pick<LoadedPlugins, "languages" | "registry">,
   managers: Pick<DetectManagersResult, "workspaces">,
-  passOver: readonly string[],
+  graphViews: ReturnType<typeof graphViewsPassedOver>,
 ): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi" | "languageFallbacks">> {
   const declared = declaredComponents(config)
   try {
@@ -116,7 +118,7 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ...languageCensusOptions(config, plugins.languages, passOver),
+      ...languageCensusOptions(config, plugins.languages, graphViews),
       frameworkDetection: frameworkDetectionTable(plugins.registry),
       managers,
     })

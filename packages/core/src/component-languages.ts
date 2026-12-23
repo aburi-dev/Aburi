@@ -25,7 +25,7 @@ export interface LanguageCensus {
 
 export type LanguageCensusOptions = Pick<
   DetectComponentsOptions,
-  "ignore" | "languageDrops" | "respectGitignore"
+  "ignore" | "passesOverDirectory" | "languageDrops" | "respectGitignore"
 >
 
 export async function countLanguagesPerRoot(
@@ -100,6 +100,7 @@ async function sourceFiles(
     dot: true,
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
+    passesOverDirectory: options.passesOverDirectory,
     ...(deep === undefined ? {} : { deep }),
     gitignore,
   })

@@ -100,7 +100,7 @@ Both may be combined. With `effects: [{id: "x-acme:explicit"}]` + `effectPrefixe
 - Elements of `effectPrefixes[]` match `^x-[a-z][a-z0-9-]*$` (no trailing `:`; a following `:<action>` is implied)
 - Elements of `extKindPrefixes[]` match `^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+$` (**at least 2 segments required**, i.e. `<ns>:<sub-ns>` or deeper)
 
-The 2-segment minimum on `extKindPrefixes` is deliberate. Allowing single-segment ownership such as bare `framework` would let multiple framework plugins fight over the same top-level namespace, breaking the registry's prefix exclusivity. Including the plugin name, as in `<ns>:<plugin-id>`, lets `framework:nestjs` and `framework:fastify` coexist.
+The 2-segment minimum on `extKindPrefixes` is deliberate. Allowing single-segment ownership such as bare `framework` would let multiple framework plugins fight over the same top-level namespace, breaking the registry's prefix exclusivity. `register` refuses a whole root, as a prefix or as an `extKinds[].id`, and names the form to write (`framework:<name>`). Including the plugin name, as in `<ns>:<plugin-id>`, lets `framework:nestjs` and `framework:fastify` coexist.
 
 A prefix means "one or more namespace segments owned by this plugin". A plugin declaring `extKindPrefixes: ["framework:acme"]` may freely emit `framework:acme:controller` / `framework:acme:job` etc. at runtime.
 
@@ -119,7 +119,9 @@ A prefix means "one or more namespace segments owned by this plugin". A plugin d
 | `provides.derivedByPrefixes[]` | `^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)*$` |
 | `provides.frameworks[]` | `^[a-z][a-z0-9-]*$` |
 
-These are machine-validated by [`aburi.plugin.v1.json`](https://github.com/aburi-dev/Aburi/blob/main/schema/aburi.plugin.v1.json).
+These are machine-validated by [`aburi.plugin.v1.json`](https://github.com/aburi-dev/Aburi/blob/main/schema/aburi.plugin.v1.json), which `register` holds every manifest a config lists to, as `parsePluginManifest` does a manifest file. The rules of §6 whose refusal says what to write instead are checked first, so a manifest that breaks both a rule and the schema is refused in the rule's words. The manifest synthesized for a `frameworkHints` entry (§11.3) is not held to it, since its prefixes come from values the config allows and `provides` does not: a `derivedBy` is any text, and a segment of a hint's `extKind` may hold a dot (`framework:acme.v2:controller` owns `framework:hint:acme.v2`).
+
+`version` is the plugin's own release, and the IR records it (`generator.plugins[].version`). A diff of two IR files warns where it differs ([`cli-spec.md`](./cli-spec.md) §6.6), so a plugin that leaves it at one value hides its upgrades. Aburi's own plugins take it from their `package.json`.
 
 `provides.extKinds[].baseKind` says what kind of Symbol the extKind describes; it does not constrain `Symbol.kind`. A plugin may give the extKind to a Symbol the language plugin read as another kind, as `framework:next:route` (`baseKind: "function"`) goes to a route handler that is a `const` because its value cannot be seen to be a function.
 
@@ -262,6 +264,7 @@ The same applies to `fp:` / `oop:` / `meta:`: each sub-namespace is owned by exa
 | A `type` other than `effects` declares `x-*` | **startup error** |
 | A `type` other than `lang` declares `fp:*` / `oop:*` / `meta:*` | **startup error** |
 | A `type` other than `framework` declares `framework:*` | **startup error** |
+| An `extKinds[].id` or `extKindPrefixes[]` entry is a whole root (`framework`, `fp`, `oop`, `meta`) | **manifest validation error**, and a startup error from `register` naming the form to write |
 | The prefix part of `x-<prefix>` does not match `xPrefix` (default: `name` with `effects-` removed) | **manifest validation error** |
 | A `type: effects` plugin declares `extKinds` / `extKindPrefixes` / `frameworks` | **manifest validation error** (schema if/then) |
 | A `type: framework` plugin declares `effects` / `effectPrefixes`, or declares extKinds outside the `framework:` prefix | **manifest validation error** |
@@ -356,6 +359,9 @@ description.
 | V1 | Load a single plugin's manifest | All vocab registered in the registry |
 | V1a | `parsePluginManifest` / `loadPluginManifest` given JSONC that names one key twice in an object, at any depth, or names `__proto__` at all | manifest validation error naming the key, its object and the line. A manifest exported from a TypeScript module does not pass through JSONC, and repeating a key there is a compile error |
 | V1b | `parsePluginManifest` / `loadPluginManifest` given text that opens with one byte order mark (U+FEFF) | Loads as without it. Two of them, or one after the first character, is a manifest parse error saying where |
+| V1c | A config lists a plugin whose `name` is `Framework Wide!`, `version` `not-semver`, `extKindPrefixes` `["framework:Wide"]`, `derivedByPrefixes` `["Wide Thing"]`, `frameworks` `["Wide"]`, or `capabilities.wasmHeapPerWorkerMB` `"big"`, `0` or `4097`; or whose manifest lacks `$schema` or `engines`, or carries a key the schema does not name | startup error (`manifest-invalid`) naming each path that broke the schema |
+| V1d | A config lists a plugin whose `extKindPrefixes` is `["framework"]`, or whose `extKinds[].id` is `fp` | startup error (`manifest-invalid`) naming the form to write, `framework:<name>` or `fp:<name>` |
+| V1e | Each of Aburi's own plugins, loaded from its build | its manifest's `version` is its `package.json`'s |
 | V2 | Two plugins declare the same effect id | startup error |
 | V3 | Two plugins declare the same extKind | startup error |
 | V3a | One plugin declares the same effect id or extKind id twice, whatever the two entries say | startup error |
@@ -368,7 +374,7 @@ description.
 | V9 | Loading the same manifest twice | idempotent |
 | V10 | Emitting `x-acme:anything` at extraction time under a declared `effectPrefixes: ["x-acme"]` | passes |
 | V11 | A declares `extKinds[].id: "framework:acme:job"`, B declares `extKindPrefixes: ["framework:acme"]` | startup error (subsumption conflict) |
-| V11a | One plugin declares two extKind prefixes or two derivedBy prefixes where one contains the other (`fp:pipe` and `fp:pipe:async`) | startup error. The same prefix written twice in one list is refused earlier, by the schema's `uniqueItems`; `register` itself leaves an exact repeat alone, since it cannot give a lookup two owners |
+| V11a | One plugin declares two extKind prefixes or two derivedBy prefixes where one contains the other (`fp:pipe` and `fp:pipe:async`) | startup error. The same prefix written twice in one list is refused by the schema's `uniqueItems` |
 | V12 | Emitting undeclared values under `aburi scan --discover` | warning only; recorded in `aburi-vocab-discovered.json` |
 | V13 | Treating `@Foo` as a boundary via Framework hints (§11.3) alone | OK; no plugin manifest required |
 | V13a | Two lang manifests declare the same `languageId`; a lang manifest declares none, one outside `[a-z][a-z0-9]*`, or `slice`; an effects or framework manifest declares one | startup error naming the plugin (and, for a duplicate, the plugin that declared it first) |
