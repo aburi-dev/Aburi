@@ -282,6 +282,40 @@ describe("a call on a value of a declared type", () => {
   })
 })
 
+describe("a call that instantiates a generic function", () => {
+  it.each([
+    ["no argument", "New[int]()"],
+    ["one", "New[int](1)"],
+    ["several", "New[int](1, 2)"],
+  ])("resolves with %s, and so does a method on its result", async (_, call) => {
+    const edges = await edgesFrom({
+      "go.mod": GO_MOD,
+      "list/list.go": pkg(
+        "list",
+        "type List[T any] struct{ items []T }",
+        "",
+        "func (l *List[T]) Push(x T) { l.items = append(l.items, x) }",
+        "",
+        "func New[T any](xs ...T) *List[T] { return &List[T]{items: xs} }",
+      ),
+      "app/main.go": pkg(
+        "app",
+        'import "example.com/app/list"',
+        "",
+        "func Run() {",
+        `\tl := list.${call}`,
+        "\tl.Push(3)",
+        "}",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "go:app/main.go#Run -> go:list/list.go#List.Push",
+      "go:app/main.go#Run -> go:list/list.go#New",
+    ])
+  })
+})
+
 describe("a call between the modules of a go.work workspace", () => {
   it("resolves into the module that declares the package", async () => {
     const edges = await edgesFrom({
