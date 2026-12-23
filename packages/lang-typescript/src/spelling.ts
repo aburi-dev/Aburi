@@ -1,4 +1,4 @@
-import { decodeStringLiteral } from "@aburi/core"
+import { decodeStringLiteral, isQnameSegment } from "@aburi/core"
 import type { Node } from "web-tree-sitter"
 
 /**
@@ -140,10 +140,8 @@ export function canonicalNumber(text: string): string {
 export function unquotedKey(node: Node): string | null {
   if (node.type !== "string" || !isKeyPosition(node)) return null
   const name = stringValueOf(node)
-  return name !== null && IDENTIFIER_NAME.test(name) ? name : null
+  return name !== null && isQnameSegment(name) ? name : null
 }
-
-const IDENTIFIER_NAME = /^[A-Za-z_$][\w$]*$/
 
 /** Whether a node of this type names a property, a member or an enum member with a string. */
 export function holdsKeys(type: string): boolean {

@@ -166,6 +166,12 @@ describe("a spelling a formatter chooses moves no fingerprint", () => {
       "export interface I { a: string }\nexport class K {\n  f = 1\n  m() { return 1 }\n}\nexport enum E { X = 1 }\nexport function g(o: any) {\n  const { p: q } = o\n  return h(q)\n}\n",
     ],
     [
+      "the quotes around a key outside ASCII that needs none",
+      "src/a.ts",
+      "export interface Row { '名前': string }\nexport enum Field { '名前' = 1 }\nexport function labels() {\n  return { 'ä': 1, 'ユーザー': 2, '名前-1': 3 }\n}\n",
+      'export interface Row { 名前: string }\nexport enum Field { 名前 = 1 }\nexport function labels() {\n  return { ä: 1, ユーザー: 2, "名前-1": 3 }\n}\n',
+    ],
+    [
       "JSX text re-wrapped over lines",
       "src/a.tsx",
       "export function View(p: { a: boolean }) {\n  if (!p.a) return null\n  return <p>Some long text here</p>\n}\n",

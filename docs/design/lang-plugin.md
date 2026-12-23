@@ -415,7 +415,9 @@ stay apart:
   ECMAScript gives no value in a module (`'\1'`, `'\8'`, `'\u{110000}'`) is kept as written. A
   JSX attribute's string holds no escapes, and is quoted with `"` unless its content holds one. A
   property key, a member name or an enum member written as a quoted name that needs no quotes is
-  written bare, so `{ 'a': 1 }` reads `{ a: 1 }`. A number is written in lower case, with a `0`
+  written bare, so `{ 'a': 1 }` reads `{ a: 1 }` and `{ '名前': 1 }` reads `{ 名前: 1 }`: a name is
+  an identifier by the rule a qualified name's segments follow ([ir-schema.md](./ir-schema.md)
+  §3.1), in any script. A number is written in lower case, with a `0`
   before a leading `.`, and without trailing fractional zeros, a trailing `.`, a `+` or leading
   zeros in its exponent, or an exponent of zero: `1.50` reads `1.5`, `0XFF` reads `0xff`,
   `.5E+01` reads `0.5e1`, `1e0` reads `1`. A template keeps its text and only what `${}` holds is
