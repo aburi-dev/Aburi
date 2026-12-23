@@ -11,7 +11,7 @@ import { openGitignoreTree } from "./gitignore"
 import { type LanguageFileDrops, languageDropMatcher } from "./language-drops"
 import type { PackageManifestFile } from "./packages"
 import { fileExtension } from "./route"
-import { walk } from "./walk"
+import { type PassesOverDirectory, walk } from "./walk"
 
 export const CORE_IGNORE_PATTERNS: readonly string[] = [
   "**/node_modules/**",
@@ -48,6 +48,7 @@ export const DEFAULT_MAX_FILE_SIZE_BYTES: number = 2 * 1024 * 1024
 export interface DiscoverOptions {
   workspaceRoot: string
   ignore?: readonly string[]
+  passesOverDirectory?: PassesOverDirectory | undefined
   /** Each language's drop patterns, which leave out only the files of the extensions it claims. */
   languageDrops?: readonly LanguageFileDrops[]
   respectGitignore?: boolean
@@ -116,6 +117,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
     // outside the workspace. Git keeps the link itself as an entry, but never looks behind it.
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
+    passesOverDirectory: options.passesOverDirectory,
     gitignore,
   })
 

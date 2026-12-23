@@ -13,7 +13,7 @@ References:
 
 ## 1. File Format and Placement
 
-- File name: `aburi.json` or `aburi.jsonc`
+- File name: `aburi.json` or `aburi.jsonc`. In a directory that holds both, discovery reads `aburi.jsonc` and never the other
 - Placement: workspace root (same level as `pnpm-workspace.yaml` / `package.json`, etc.).
   A config in a subdirectory is also honoured — discovery walks up from `cwd` ([CLI reference](../reference/cli.md#config-discovery)) — but every relative path *inside* it (`ignore`,
   `components[].roots`, relative plugin refs) still resolves against the workspace root,
@@ -386,8 +386,8 @@ Each `frameworkHints` entry is internally registered as a single ad-hoc plugin:
 name: hint-<name>
 version: 0.0.0
 type: framework
-provides.extKindPrefixes:  each extKind value's namespace with "hint:" prepended
-provides.derivedByPrefixes: each derivedBy value's namespace, as written
+provides.extKindPrefixes:  each extKind value's namespace with "hint:" prepended, the outermost only
+provides.derivedByPrefixes: each derivedBy value's namespace, as written, the outermost only
 provides.frameworks: [<name>]
 ```
 
@@ -404,6 +404,8 @@ This avoids:
 The `hint:` prefixing is done transparently by the core, so users keep writing `extKind: "framework:acme:controller"`. It appears in the generated IR and Markdown as `framework:hint:acme:controller`.
 
 Example: `extKind: "framework:acme:controller"` → internally `framework:hint:acme:controller` → `extKindPrefixes: ["framework:hint:acme"]` is inferred automatically.
+
+A value's namespace is the value without its last segment, or the value itself where it has one segment, as a `derivedBy` of `acme` may. Where one entry's values differ in depth, a namespace under another of the same list is left out, since the outer one already owns it: `framework:acme:controller` beside `framework:acme:job:cron` infers `["framework:hint:acme"]`.
 
 Users never need to think about prefix declarations.
 
@@ -738,6 +740,7 @@ Each names a package an effects plugin's import gate reads, so a plugin is writt
 | C36 | `output.compact: true` with no flag, and with `--no-compact`; `output.compact: false` with `--compact` | The IR and `diff.json` on one line; indented by two spaces; on one line |
 | C37 | `output.mermaid: false` and `output.emoji: false` | `workspace.md`'s Component dependencies lists the dependencies with no Mermaid block and no `Fallback list:`; `diff.md`'s headings read `## Added`, `## Removed` and so on, with no emoji |
 | C38 | `matchEndpoints: false`, and a request a route in the workspace matches | No `via: "http"` Dependency and no `servedBy`; the route and the request are recorded |
+| C39 | One `frameworkHints` entry whose rules give the extKinds `framework:acme:controller` and `framework:acme:job:cron`, or the `derivedBy` values `acme:x:a` and `acme:y` | The entry registers, owning `framework:hint:acme`, or `acme`; both rules apply |
 
 ## 14.1 Config Schema Compatibility Policy
 

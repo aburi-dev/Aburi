@@ -10,7 +10,10 @@ const tree = useWorkspaceTree("core-component-languages")
 
 /** A single-project workspace: no manager markers, so the root itself is the one component. */
 async function languagesOfRoot(
-  options: Pick<DetectComponentsOptions, "ignore" | "languageDrops" | "respectGitignore"> = {},
+  options: Pick<
+    DetectComponentsOptions,
+    "ignore" | "passesOverDirectory" | "languageDrops" | "respectGitignore"
+  > = {},
 ): Promise<readonly string[]> {
   const { components } = await detectComponents({
     workspaceRoot: tree.root,
@@ -138,6 +141,18 @@ describe("detection drops what discovery drops", () => {
     await makeGitPointer(join(tree.root, ".claude/worktrees/feat/.git"), "../../../.git/wt/feat")
 
     expect(await languagesOfRoot()).toEqual(["ts"])
+  })
+
+  it("does not count a directory the caller passes over for what it holds", async () => {
+    await tree.writeLanguageFiles("src", ".ts")
+    await tree.writeLanguageFiles("reports/site", ".py")
+    await tree.writeSource("reports/site/index.html", "")
+
+    expect(
+      await languagesOfRoot({
+        passesOverDirectory: async (_directory, names) => names.includes("index.html"),
+      }),
+    ).toEqual(["ts"])
   })
 
   it("does not count a tree the workspace git-ignores", async () => {

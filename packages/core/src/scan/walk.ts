@@ -8,6 +8,12 @@ import { REPOSITORY_MARKER } from "../workspace-root"
 import { describeThrown, isVanishedFile } from "./faults"
 import type { GitignoreTree } from "./gitignore"
 
+/**
+ * Whether a walk passes over a directory, given its absolute path and the names it lists. A
+ * rejection ends the walk, naming the directory.
+ */
+export type PassesOverDirectory = (directory: string, names: readonly string[]) => Promise<boolean>
+
 export interface WalkOptions
   extends Pick<
     GlobOptions,
@@ -30,33 +36,63 @@ export interface WalkOptions
    * takes it for another checkout and lists none of its files as this one's.
    */
   skipNestedCheckouts: boolean
+  /** Asked of each directory the walk lists below `cwd`, save the checkouts it skips. */
+  passesOverDirectory?: PassesOverDirectory | undefined
 }
 
 interface UnreadPath {
   path: string
-  step: "listed" | "followed" | "checked"
-  error: NodeJS.ErrnoException
+  step: "listed" | "followed" | "checked" | "asked"
+  error: unknown
+}
+
+interface PassOverCheck {
+  step: "checked" | "asked"
+  passesOver: (directory: string, names: readonly string[]) => boolean | Promise<boolean>
 }
 
 type Callback<T> = (error: NodeJS.ErrnoException | null, value: T) => void
 
 export async function walk(patterns: readonly string[], options: WalkOptions): Promise<string[]> {
-  const { gitignore, skipNestedCheckouts, ...globOptions } = options
+  const { gitignore, skipNestedCheckouts, passesOverDirectory, ...globOptions } = options
   const root = resolve(options.cwd)
   const unread: UnreadPath[] = []
-  const listed = (directory: string, entries: Dirent[]): Dirent[] => {
-    const kept = withoutGitStore(directory, entries, skipNestedCheckouts ? root : null)
-    return gitignore === null ? kept : withoutExcluded(posixFrom(root, directory), kept, gitignore)
+  const checks: PassOverCheck[] = []
+  if (skipNestedCheckouts) checks.push({ step: "checked", passesOver: holdsRepository })
+  if (passesOverDirectory !== undefined) {
+    checks.push({ step: "asked", passesOver: passesOverDirectory })
   }
-  const matches = await glob(patterns, { ...globOptions, fs: recordingFailures(unread, listed) })
+  const fs = recordingFailures(unread, root, checks, gitignore)
+  const matches = await glob(patterns, { ...globOptions, fs })
   refuseUnread(root, unread, gitignore !== null)
   return matches
 }
 
 function recordingFailures(
   unread: UnreadPath[],
-  listed: (directory: string, entries: Dirent[]) => Dirent[],
+  root: string,
+  checks: readonly PassOverCheck[],
+  gitignore: GitignoreTree | null,
 ): FileSystemAdapter {
+  const passedOver = async (path: string, entries: readonly Dirent[]): Promise<boolean> => {
+    const directory = resolve(path)
+    if (directory === root) return false
+    const names = entries.map((entry) => entry.name)
+    for (const { step, passesOver } of checks) {
+      try {
+        if (await passesOver(directory, names)) return true
+      } catch (error) {
+        unread.push({ path, step, error })
+        return true
+      }
+    }
+    return false
+  }
+  const keptOf = async (path: string, entries: readonly Dirent[]): Promise<Dirent[]> => {
+    if (await passedOver(path, entries)) return []
+    const kept = withoutGitStore(entries)
+    return gitignore === null ? kept : withoutExcluded(posixFrom(root, path), kept, gitignore)
+  }
   const listing = (path: string, options: { withFileTypes: true }, done: Callback<Dirent[]>) => {
     readdir(path, options, (error, entries) => {
       if (error !== null) {
@@ -64,15 +100,13 @@ function recordingFailures(
         done(error, entries)
         return
       }
-      let kept: Dirent[]
-      try {
-        kept = listed(path, entries)
-      } catch (cause) {
-        unread.push({ path, step: "checked", error: cause as NodeJS.ErrnoException })
-        done(cause as NodeJS.ErrnoException, [])
-        return
-      }
-      done(null, kept)
+      keptOf(path, entries).then(
+        (kept) => done(null, kept),
+        (cause: unknown) => {
+          unread.push({ path, step: "listed", error: cause })
+          done(null, [])
+        },
+      )
     })
   }
   // The crawler stats what a link resolves to, and a failure there is named after the link.
@@ -102,12 +136,12 @@ function recordingFailures(
 
 // The `.git` is dropped in the listing rather than by a glob, which would not reach it under a
 // pattern that spells a dot when `dot` is off.
-function withoutGitStore(path: string, entries: Dirent[], checkoutRoot: string | null): Dirent[] {
-  const store = entries.find((entry) => entry.name === REPOSITORY_MARKER)
-  if (store === undefined) return entries
-  const below = checkoutRoot !== null && resolve(path) !== checkoutRoot
-  if (below && isRepository(join(path, REPOSITORY_MARKER))) return []
-  return entries.filter((entry) => entry !== store)
+function withoutGitStore(entries: readonly Dirent[]): Dirent[] {
+  return entries.filter((entry) => entry.name !== REPOSITORY_MARKER)
+}
+
+function holdsRepository(directory: string, names: readonly string[]): boolean {
+  return names.includes(REPOSITORY_MARKER) && isRepository(join(directory, REPOSITORY_MARKER))
 }
 
 // Nothing under a directory git excludes can be re-included, so git does not list one either.
@@ -140,7 +174,10 @@ function refuseUnread(root: string, unread: readonly UnreadPath[], readsGitignor
     .sort(compareBy((entry) => entry.directory))
   if (first === undefined) return
   const absolute = resolve(root, first.directory)
-  const remedy = readsGitignore ? ". Exclude it in .gitignore, or let this process read it" : ""
+  const remedy =
+    readsGitignore && first.step !== "asked"
+      ? ". Exclude it in .gitignore, or let this process read it"
+      : ""
   throw new CoreError(
     `${UNREAD_SUBJECT[first.step](absolute)}: ${describeThrown(first.error)}${remedy}`,
     { code: "scan-directory-unreadable", value: absolute },
@@ -153,4 +190,5 @@ const UNREAD_SUBJECT: Record<UnreadPath["step"], (path: string) => string> = {
   followed: (path) => `Link "${path}" could not be followed`,
   checked: (path) =>
     `The .git in "${path}" could not be read to tell whether it is another checkout`,
+  asked: (path) => `Whether to pass over directory "${path}" could not be told`,
 }

@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises"
+import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import {
   GRAPH_INDEX_DATA,
@@ -18,7 +18,7 @@ import {
   useScratchWorkspace,
 } from "@aburi/test-support"
 import type { DiffResult, IR } from "@aburi/types"
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import {
   CliError,
   DIFF_JSON_FILENAME,
@@ -27,6 +27,7 @@ import {
   GRAPH_DIRNAME,
   IR_JSON_FILENAME,
   runDiff,
+  runInit,
   runScan,
   WORKSPACE_MD_FILENAME,
 } from "../src"
@@ -250,6 +251,12 @@ async function writeReportsWorkspace(root: string): Promise<void> {
   await writeConfig(root, { ...TYPESCRIPT, output: { dir: "reports" } })
 }
 
+/** Writes the view of the workspace at `root`, and moves it out of the output directory's `graph/`. */
+async function publishGraphView(root: string): Promise<void> {
+  await runScan({ cwd: root, graph: true, outputDir: "reports" })
+  await rename(resolve(root, "reports", GRAPH_DIRNAME), resolve(root, "site"))
+}
+
 async function scannedIds(irPath: string): Promise<string[]> {
   const ir = JSON.parse(await readFile(irPath, "utf8")) as IR
   return ir.symbols.map(({ id }) => id).sort()
@@ -327,52 +334,129 @@ describe("a graph/ Aburi did not write", () => {
 })
 
 describe("a graph view in the workspace", () => {
-  it("is passed over by the next scan, as is one still being written", async () => {
-    await writeReportsWorkspace(workspace.root)
-    await runScan({ cwd: workspace.root, graph: true })
+  it.each([
+    ["the scan's own output directory", "reports", "reports"],
+    ["an output directory an earlier run was given", "reports", ".aburi"],
+    ["a directory at any depth", "apps/web/.aburi-old", ".aburi"],
+  ])("is passed over under %s, as is one still being written", async (_, written, outputDir) => {
+    await writeAlphaWorkspace(workspace.root)
+    await runScan({ cwd: workspace.root, graph: true, outputDir: written })
     await writeFileAt(
       workspace.root,
-      `reports/.${GRAPH_DIRNAME}.left-by-a-run-that-stopped.partial/viewer.js`,
+      `${written}/.${GRAPH_DIRNAME}.left-by-a-run-that-stopped.partial/viewer.js`,
       "export function stray() {}\n",
     )
+
+    const report = await runScan({ cwd: workspace.root, outputDir })
+
+    expect(await scannedIds(report.irPath ?? "")).toEqual(ALPHA_IDS)
+  })
+
+  it("is passed over where it was published under another name", async () => {
+    await writeAlphaWorkspace(workspace.root)
+    await publishGraphView(workspace.root)
 
     const report = await runScan({ cwd: workspace.root })
 
     expect(await scannedIds(report.irPath ?? "")).toEqual(ALPHA_IDS)
   })
 
-  it("adds nothing to a diff of the working tree against the commit it holds", async () => {
-    await initRepository(workspace.root)
-    await writeReportsWorkspace(workspace.root)
-    await commitAll(workspace.root)
-    await runScan({ cwd: workspace.root, graph: true })
+  it("leaves in a directory of the workspace's own that holds a page and a viewer.js", async () => {
+    await writeAlphaWorkspace(workspace.root)
+    await writeFileAt(workspace.root, "web/index.html", "<!doctype html><title>Ours</title>\n")
+    await writeFileAt(workspace.root, "web/viewer.js", "export function view() {}\n")
 
-    const report = await runDiff({
-      cwd: workspace.root,
-      refSpec: "HEAD..HEAD",
-      failOn: "added",
-      warn: () => {},
-    })
+    const report = await runScan({ cwd: workspace.root })
 
-    expect(report.triggered).toBeNull()
-    expect(await changeStatuses(report.diffJsonPath ?? "")).toEqual([])
+    expect(await scannedIds(report.irPath ?? "")).toEqual([...ALPHA_IDS, "ts:web/viewer.js#view"])
   })
 
-  it("is passed over by a base revision that holds one", async () => {
-    await initRepository(workspace.root)
-    await writeReportsWorkspace(workspace.root)
-    await runScan({ cwd: workspace.root, graph: true })
-    await commitAll(workspace.root)
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "is read as source where its page cannot be read, with one warning that names it",
+    async () => {
+      await writeAlphaWorkspace(workspace.root)
+      await writeFileAt(workspace.root, "web/index.html", "")
+      await writeFileAt(workspace.root, "web/viewer.js", "export function view() {}\n")
+      const page = resolve(workspace.root, "web/index.html")
+      await chmod(page, 0o000)
+      const log: string[] = []
 
-    const report = await runDiff({
-      cwd: workspace.root,
-      refSpec: "HEAD..HEAD",
-      failOn: "removed",
-      warn: () => {},
+      const report = await runScan({ cwd: workspace.root, log: (line) => log.push(line) })
+
+      expect(await scannedIds(report.irPath ?? "")).toEqual([...ALPHA_IDS, "ts:web/viewer.js#view"])
+      expect(log).toEqual([
+        expect.stringMatching(/^warn: .* could not be read to tell whether .* EACCES/),
+      ])
+      expect(log[0]).toContain(page)
+    },
+  )
+
+  describe("written to a workspace of Python alone", () => {
+    beforeEach(async () => {
+      await writeFileAt(workspace.root, "main.py", "def main():\n    return 1\n")
+      await writeConfig(workspace.root, { languages: ["lang-python"] })
+      await runScan({ cwd: workspace.root, graph: true, outputDir: "reports" })
     })
 
-    expect(report.triggered).toBeNull()
-    expect(await changeStatuses(report.diffJsonPath ?? "")).toEqual([])
+    it("gives its Component no JavaScript", async () => {
+      const report = await runScan({ cwd: workspace.root })
+
+      const ir = JSON.parse(await readFile(report.irPath ?? "", "utf8")) as IR
+      expect(ir.components.map((component) => component.languages)).toEqual([["py"]])
+    })
+
+    it("puts no JavaScript in the config init writes", async () => {
+      const report = await runInit({ cwd: workspace.root, force: true })
+
+      expect(report.detectedLanguages).toEqual(["py"])
+    })
+  })
+
+  describe.each<[string, (root: string) => Promise<void>, (root: string) => Promise<void>]>([
+    [
+      "the output directory",
+      writeReportsWorkspace,
+      async (root) => {
+        await runScan({ cwd: root, graph: true })
+      },
+    ],
+    [
+      "another output directory",
+      writeAlphaWorkspace,
+      async (root) => {
+        await runScan({ cwd: root, graph: true, outputDir: "reports" })
+      },
+    ],
+    ["another name", writeAlphaWorkspace, publishGraphView],
+  ])("standing under %s", (_, writeWorkspace, writeView) => {
+    beforeEach(async () => {
+      await initRepository(workspace.root)
+      await writeWorkspace(workspace.root)
+    })
+
+    async function changesAgainstHead(failOn: string) {
+      const { triggered, diffJsonPath } = await runDiff({
+        cwd: workspace.root,
+        refSpec: "HEAD..HEAD",
+        failOn,
+        warn: () => {},
+      })
+      return { triggered, statuses: await changeStatuses(diffJsonPath ?? "") }
+    }
+
+    it("adds nothing to a diff of the working tree against the commit it holds", async () => {
+      await commitAll(workspace.root)
+      await writeView(workspace.root)
+
+      expect(await changesAgainstHead("added")).toEqual({ triggered: null, statuses: [] })
+    })
+
+    it("is passed over by a base revision that holds one", async () => {
+      await writeView(workspace.root)
+      await commitAll(workspace.root)
+
+      expect(await changesAgainstHead("removed")).toEqual({ triggered: null, statuses: [] })
+    })
   })
 })
 
