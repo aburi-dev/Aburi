@@ -251,6 +251,22 @@ describe("scan — what the modules a file imports from import, as an effect plu
     expect(upstreamOf(seen.imports.get(CONSUMER))).toEqual(expected)
   })
 
+  it.each<[string, ImportEdge, true | undefined]>([
+    ["a package no workspace file answers", named("@vendor/orm", "Client"), true],
+    ["such a package bound whole", wholeModule("@vendor/orm", "orm"), true],
+    ["a workspace package's name no file answers", named("@acme/db/missing", "client"), undefined],
+    ["a workspace package", named("@acme/db", "client"), undefined],
+    ["a path alias", named("@app/db", "client"), undefined],
+    ["a relative module the workspace does not hold", named("./missing.stub", "client"), undefined],
+  ])("marks an edge external for %s, and for nothing else", async (_case, edge, external) => {
+    const seen = await scanModules({
+      [CONSUMER]: consumerOf(edge),
+      "libs/db/index.stub": { imports: [] },
+      "packages/db/index.stub": { imports: [] },
+    })
+    expect(seen.imports.get(CONSUMER)?.map((read) => read.external)).toEqual([external])
+  })
+
   const BROKEN = "src/broken.stub"
 
   it.each<[string, StubModules]>([
@@ -1120,12 +1136,15 @@ describe("scan — what a variable the file itself declares holds, as an effect 
 })
 
 describe("scan — what a language plugin writes of an edge", () => {
-  it.each(["origins", "originNames", "upstream", "values"] as const)(
-    "drops %s, which the scan alone sets",
-    async (field) => {
-      const written = { ...named("@vendor/orm", "Client"), [field]: new Map<string, never>() }
-      const seen = await scanModules({ [CONSUMER]: consumerOf(written) })
-      expect(seen.imports.get(CONSUMER)?.[0]).not.toHaveProperty(field)
-    },
-  )
+  it.each<[string, unknown]>([
+    ["origins", new Map()],
+    ["originNames", new Map()],
+    ["upstream", new Map()],
+    ["external", true],
+    ["values", new Map()],
+  ])("drops %s, which the scan alone sets", async (field, value) => {
+    const written = { ...named("./missing.stub", "Client"), [field]: value }
+    const seen = await scanModules({ [CONSUMER]: consumerOf(written) })
+    expect(seen.imports.get(CONSUMER)?.[0]).not.toHaveProperty(field)
+  })
 })

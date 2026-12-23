@@ -3,6 +3,9 @@ import {
   declaredByTypeorm,
   hasLiteralFirstArgument,
   importGate,
+  isReceiverOfAnother,
+  isTypeOfAnother,
+  type LibraryNaming,
   namedForTypeorm,
   type PluginInputOrigin,
   receiverTypeFromMatchingModule,
@@ -44,12 +47,17 @@ export function classifyPrismaCall(
   const gate = importGate(ctx.file.imports, segments[0], origin, matches)
   if (gate === null) return null
   if (declaredByTypeorm(ctx.file.imports, call, origin)) return null
+  const library: LibraryNaming = { matches, word: "prisma" }
+  if (isReceiverOfAnother(ctx.file.imports, call, origin, library)) return null
   // A receiver declared with the library's own type is its client whatever it is called.
   const typed = receiverTypeFromMatchingModule(ctx.file.imports, call.receiverType, origin, matches)
-  // A module the file imports from using Prisma is a weaker sign than the file's own import, so
-  // there the client must be one its type or its name places.
+  // A module the file imports from using Prisma is a weaker sign than the file's own import, and an
+  // object of another API's no sign at all, so there the client must be one its type or its name
+  // places: `fastify.prisma.user.create(…)`, not `stripe.customers.create(…)`.
+  const placesAny =
+    gate === "direct" && !isTypeOfAnother(ctx.file.imports, call.receiverRootType, origin, library)
   const placed = (clientSegment: string | undefined): boolean =>
-    gate === "direct" || typed || (clientSegment !== undefined && namesPrismaClient(clientSegment))
+    placesAny || typed || (clientSegment !== undefined && namesPrismaClient(clientSegment))
 
   if (isPrismaTransactionMethod(method)) {
     // A bare `$transaction()` is not a Prisma call; the API is a method on the client.

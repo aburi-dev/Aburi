@@ -387,7 +387,7 @@ export class ImportOrigins {
   /**
    * The edges with `upstream` set on each that binds names from a workspace file: for each name,
    * what the last workspace module on its chain imports, and its origin where the chain ends at a
-   * package outside the workspace.
+   * package outside the workspace. An edge that binds names from such a package is `external`.
    */
   async attachUpstream(
     fromFile: string,
@@ -395,9 +395,16 @@ export class ImportOrigins {
   ): Promise<readonly ImportEdge[]> {
     let attached: ImportEdge[] | null = null
     for (const [index, edge] of imports.entries()) {
+      const names = boundNames(edge)
+      if (names.length === 0) continue
+      if (await this.#isExternal(fromFile, edge.source)) {
+        attached ??= [...imports]
+        attached[index] = { ...edge, external: true }
+        continue
+      }
       const upstream = new Map<string, readonly string[]>()
       const origins = new PackageOrigins(edge)
-      for (const name of boundNames(edge)) {
+      for (const name of names) {
         const followed = await this.#upstreamOf(fromFile, edge.source, name)
         if (followed === null) continue
         upstream.set(name, followed.sources)
@@ -1003,6 +1010,11 @@ export class ImportOrigins {
         ),
       }
     }
+  }
+
+  async #isExternal(fromFile: string, specifier: string): Promise<boolean> {
+    const target = await this.#upstreamTarget(fromFile, specifier)
+    return target === "outside" && this.#isForeign(fromFile, specifier)
   }
 
   // An origin names a package outside the workspace, so a workspace package's name ends the chain.

@@ -9,6 +9,46 @@ const workspace = useScratchWorkspace("foreign-calls")
 const scanWorkspace = () =>
   scanWith(workspace.root, { languages: [langTypescriptPlugin], effects: [drizzleEffectsPlugin] })
 
+describe("scan — collections beside a Drizzle client", () => {
+  it("records the client's write and leaves a Map's and another driver's calls", async () => {
+    await workspace.writeSources({
+      "src/db.ts": [
+        'import { drizzle } from "drizzle-orm/node-postgres"',
+        "export const db = drizzle(process.env.DATABASE_URL!)",
+      ],
+      "src/schema.ts": [
+        'import { pgTable, text } from "drizzle-orm/pg-core"',
+        'export const users = pgTable("users", { id: text("id") })',
+      ],
+      "src/cache.ts": [
+        'import { eq } from "drizzle-orm"',
+        'import type { PoolConnection } from "mysql2/promise"',
+        'import { db } from "./db"',
+        'import { users } from "./schema"',
+        "",
+        "const dbCache = new Map<string, string>()",
+        "",
+        "export async function forget(id: string, cache: Map<string, string>, conn: PoolConnection) {",
+        "  dbCache.delete(id)",
+        "  cache.delete(id)",
+        "  await conn.execute(statement)",
+        "  await db.delete(users).where(eq(users.id, id))",
+        "}",
+      ],
+    })
+    const result = await scanWorkspace()
+    const forget = symbolNamed(result, "forget")
+
+    expect(forget.effects.map((e) => [e.id, e.target, e.confidence])).toEqual([
+      ["db.write", "db.delete", "high"],
+    ])
+    expect(forget.calls.map((call) => call.target)).toEqual(
+      expect.arrayContaining(["dbCache.delete", "cache.delete", "conn.execute"]),
+    )
+    expect(result.ir.stats.declinedCalls).toBeUndefined()
+  })
+})
+
 describe("scan — a Firestore batch beside a Drizzle query", () => {
   beforeEach(async () => {
     await workspace.writeSource(

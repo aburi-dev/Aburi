@@ -295,6 +295,19 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
       { target: `${composed}.emit` },
     ],
     [
+      "what the receiver's members are read off",
+      {
+        target: "x.a.run",
+        receiverRootType: decomposed,
+        receiverRootCall: { target: decomposed, line: 2 },
+      },
+      {
+        target: "x.a.run",
+        receiverRootType: composed,
+        receiverRootCall: { target: composed, line: 2 },
+      },
+    ],
+    [
       "the members called in place on its result",
       { target: "make", chainedCalls: [decomposed, "run"] },
       { target: "make", chainedCalls: [composed, "run"] },

@@ -35,6 +35,39 @@ describe("scan — a tRPC client the workspace wraps in a module of its own", ()
     )
   })
 
+  it("classifies the calls a component makes through the hooks the context's module exports", async () => {
+    await workspace.writeSources({
+      "src/utils/trpc.ts": [
+        'import { createTRPCContext } from "@trpc/tanstack-react-query"',
+        'import type { AppRouter } from "../server"',
+        "",
+        "export const { TRPCProvider, useTRPC, useTRPCClient } = createTRPCContext<AppRouter>()",
+      ],
+      "src/components/UserList.tsx": [
+        'import { useMutation, useQuery } from "@tanstack/react-query"',
+        'import { useTRPC, useTRPCClient } from "../utils/trpc"',
+        "",
+        "export default function UserList() {",
+        "  const trpc = useTRPC()",
+        '  const userQuery = useQuery(trpc.getUser.queryOptions({ id: "id_bilbo" }))',
+        "  const userCreator = useMutation(trpc.createUser.mutationOptions())",
+        "  const trpcClient = useTRPCClient()",
+        '  const onClick = () => trpcClient.createUser.mutate({ name: "x" })',
+        "  userCreator.mutate(null)",
+        "  return <button onClick={onClick}>{userQuery.data}</button>",
+        "}",
+      ],
+    })
+    const userList = symbolById(await scanWorkspace(), "ts:src/components/UserList.tsx#UserList")
+    expect(
+      userList.effects.map(({ target, confidence, derivedBy }) => [target, confidence, derivedBy]),
+    ).toEqual([
+      ["trpc.getUser.queryOptions", "medium", "effects-plugin:trpc:query:getUser"],
+      ["trpc.createUser.mutationOptions", "medium", "effects-plugin:trpc:mutation:createUser"],
+      ["trpcClient.createUser.mutate", "high", "effects-plugin:trpc:mutation:createUser"],
+    ])
+  })
+
   it("leaves a call on another name alone though the file imports from the wrapper", async () => {
     await workspace.writeSources({
       "src/utils/trpc.ts": CLIENT,

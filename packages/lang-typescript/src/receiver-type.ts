@@ -23,18 +23,60 @@ export function receiverTypeOf(callee: Node): string | null {
   if (callee.type === "super") return extendedClassOf(callee)
   if (callee.type !== "member_expression") return null
   const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
-  if (receiver?.type === "this") return instanceClassOf(receiver)
-  if (receiver?.type === "super") return extendedClassOf(receiver)
-  if (receiver?.type === "identifier") return nameTypeOf(receiver)
-  if (receiver?.type === "new_expression") return constructedClass(receiver)
-  if (receiver?.type !== "member_expression") return null
-  if (receiver.childForFieldName("object")?.type !== "this") return null
-  const field = receiver.childForFieldName("property")
+  return receiver === null ? null : valueTypeOf(receiver)
+}
+
+/**
+ * What a callee's receiver is read off, where the receiver is a member of it: a name, or a field of
+ * `this`. `null` where the receiver is itself the name or the field.
+ */
+export function receiverRootOf(callee: Node): Node | null {
+  if (callee.type !== "member_expression") return null
+  const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
+  let root = receiver
+  while (root !== null && MEMBER_READS.has(root.type) && !isFieldOfThis(root)) {
+    root = withoutNonNullAssertion(root.childForFieldName("object"))
+  }
+  if (root === null || root.id === receiver?.id) return null
+  return root.type === "identifier" || isFieldOfThis(root) ? root : null
+}
+
+const MEMBER_READS: ReadonlySet<string> = new Set(["member_expression", "subscript_expression"])
+
+function isFieldOfThis(node: Node): boolean {
+  return node.type === "member_expression" && node.childForFieldName("object")?.type === "this"
+}
+
+/** The call a name or a field of `this` holds the result of, for as long as it is bound. */
+export function heldCallOf(value: Node): Node | null {
+  if (value.type === "identifier") return initializingCall(value)
+  const field = fieldOfThis(value)
+  if (field?.type !== "public_field_definition" || !hasChildOfType(field, "readonly")) return null
+  const held = field.childForFieldName("type") === null ? field.childForFieldName("value") : null
+  return held === null ? null : callOf(held)
+}
+
+export function valueTypeOf(receiver: Node): string | null {
+  if (receiver.type === "this") return instanceClassOf(receiver)
+  if (receiver.type === "super") return extendedClassOf(receiver)
+  if (receiver.type === "identifier") return nameTypeOf(receiver)
+  if (receiver.type === "new_expression") return constructedClass(receiver)
+  const field = fieldOfThis(receiver)
   if (field === null) return null
-  const scope = thisScope(receiver)
-  if (scope === null || scope.declaresThis) return null
-  const type = declaredType(scope, field.text)
-  return type === null || isShadowed(scope.classBody, headOf(type)) ? null : type
+  const type = PARAMETER_TYPES.has(field.type) ? namedType(field) : fieldType(field)
+  const classBody = thisScope(receiver)?.classBody
+  return type === null || classBody === undefined || isShadowed(classBody, headOf(type))
+    ? null
+    : type
+}
+
+/** The declaration of the field `this.x` reads: the class's own field, or a parameter property. */
+function fieldOfThis(read: Node): Node | null {
+  if (!isFieldOfThis(read)) return null
+  const field = read.childForFieldName("property")
+  const scope = field === null ? null : thisScope(read)
+  if (field === null || scope === null || scope.declaresThis) return null
+  return declaredField(scope, field.text)
 }
 
 // The assertion takes `null` and `undefined` out of the value's type and leaves the rest, which is
@@ -261,17 +303,17 @@ function bindsThisFor(member: Node, child: Node): boolean {
   }
 }
 
-function declaredType(scope: ThisScope, name: string): string | null {
+function declaredField(scope: ThisScope, name: string): Node | null {
   for (const member of scope.classBody.namedChildren) {
     if (member === null) continue
     if (member.type === "public_field_definition") {
       if (member.childForFieldName("name")?.text !== name) continue
       if (hasChildOfType(member, "static") !== scope.isStatic) continue
-      return fieldType(member)
+      return member
     }
     if (!scope.isStatic && isConstructor(member)) {
       const property = parameterProperty(member, name)
-      if (property !== null) return namedType(property)
+      if (property !== null) return property
     }
   }
   return null

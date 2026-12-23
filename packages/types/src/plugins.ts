@@ -117,6 +117,13 @@ export interface ImportEdge {
    */
   upstream?: ReadonlyMap<string, readonly string[]>
   /**
+   * Set by the scan, never by the language plugin, and only on the edges an effect plugin is
+   * handed: the edge's module is a package outside the workspace, one that no workspace file
+   * answers and that names no workspace package. Absent where the scan cannot say where the module
+   * is, as for a relative specifier no file answers.
+   */
+  external?: true
+  /**
    * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
    * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
    * through a member of a name the edge binds (`CallCandidate.importedReceiver`), or with a call
@@ -131,7 +138,10 @@ export interface ImportEdge {
 }
 
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
-export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream" | "values">
+export type WrittenImportEdge = Omit<
+  ImportEdge,
+  "origins" | "originNames" | "upstream" | "external" | "values"
+>
 
 /**
  * What a workspace module declares a name to hold, read where it declares the name:
@@ -180,7 +190,7 @@ export interface Reexport {
 export interface ParseResult<TTree = ParsedTree> {
   tree: TTree | null
   errors: ParseError[]
-  /** The scan writes `origins`, `originNames`, `upstream` and `values`, and drops any a plugin returns. */
+  /** The scan writes `origins`, `originNames`, `upstream`, `external` and `values`, and drops any a plugin returns. */
   imports: WrittenImportEdge[]
   /**
    * For a language whose packages are directories (`moduleLayout.directoryPackage`): the package
@@ -322,6 +332,18 @@ export interface CallCandidate {
    * initializes the `const` the receiver names.
    */
   receiverCall?: CallSiteRef
+  /**
+   * Where the receiver is a member read off a name or a field of `this`, the named type that name
+   * or field is declared with, as `receiverType` reads a receiver's own: `Stripe` for
+   * `stripe.customers.create()` beside `const stripe = new Stripe(key)`.
+   */
+  receiverRootType?: string
+  /**
+   * Where the receiver is such a member, the call the name or the field holds the result of, as
+   * `receiverCall` reads a receiver's own: `useTRPC` for `trpc.post.byId.queryOptions()` beside
+   * `const trpc = useTRPC()`.
+   */
+  receiverRootCall?: CallSiteRef
   /**
    * The members called in place, one after another, on what the call gives back:
    * `["sort", "countDocuments"]` for `User.find(filter).sort(s).countDocuments()`. Absent where

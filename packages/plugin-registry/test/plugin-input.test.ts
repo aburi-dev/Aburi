@@ -1,5 +1,10 @@
 import { errorFrom, importEdge, makeCall } from "@aburi/test-support"
-import { type EffectsManifest, type ImportEdge, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import {
+  type EffectsManifest,
+  type ImportEdge,
+  type PackageReference,
+  PLUGIN_SCHEMA_URL,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   assertImportBinding,
@@ -21,8 +26,11 @@ import {
   importBindingsOf,
   importedReceiverOf,
   importGate,
+  isReceiverOfAnother,
+  isTypeOfAnother,
   matchesModuleOrSubpath,
   namedForTypeorm,
+  nameImportGate,
   namesPrismaClient,
   PluginInputError,
   type PluginInputOrigin,
@@ -315,6 +323,15 @@ describe("fileImportGate", () => {
   ])("answers by %s, whatever an import binds", (_case, imports, expected) => {
     expect(fileImportGate(imports, ORIGIN, isOrm)).toBe(expected)
     expect(importGate(imports, "db", ORIGIN, isOrm)).toBeNull()
+  })
+
+  it.each<[string, string, ReturnType<typeof nameImportGate>]>([
+    ["leads to the library", "store", "bound"],
+    ["leads elsewhere", "db", null],
+    ["does not exist, though the file imports the library", "this", "unfollowed"],
+  ])("is not asked where the import that binds the name alone %s", (_case, name, expected) => {
+    const imports = [elsewhere, reaching, importEdge({ source: "example-orm" })]
+    expect(nameImportGate(imports, name, ORIGIN, isOrm)).toBe(expected)
   })
 
   it("validates every edge", () => {
@@ -990,6 +1007,66 @@ describe("declaredByTypeorm", () => {
     const call = makeCall({ target: "this.users.update", ...overrides })
     expect(declaredByTypeorm(imports, call, ORIGIN)).toBe(expected)
   })
+})
+
+describe("isTypeOfAnother", () => {
+  const library = { matches: (source: string) => source === "example-orm", word: "orm" }
+  const imports = [
+    importEdge({ source: "example-orm", symbols: ["Client"], external: true }),
+    importEdge({ source: "stripe", symbols: ["default as Stripe"], external: true }),
+    importEdge({ source: "mysql2", symbols: "*", namespaceBinding: "mysql", external: true }),
+    importEdge({ source: "nestjs-orm", symbols: ["OrmService"], external: true }),
+    importEdge({ source: "@acme/db", symbols: ["Db"] }),
+    importEdge({ source: "./types", symbols: ["Cache"], upstream: new Map([["Cache", []]]) }),
+    importEdge({
+      source: "./clients",
+      symbols: ["Redis", "Store"],
+      upstream: new Map([
+        ["Redis", ["ioredis"]],
+        ["Store", ["example-orm"]],
+      ]),
+      origins: new Map([
+        ["Redis", "ioredis"],
+        ["Store", "example-orm"],
+      ]),
+    }),
+  ]
+
+  it.each<[string, string | undefined, boolean]>([
+    ["a class of the platform's", "Map", true],
+    ["a package's default export", "Stripe", true],
+    ["a member of a package bound whole", "mysql.Connection", true],
+    ["a package's type a workspace module passes on", "Redis", true],
+    ["the library's type", "Client", false],
+    ["the library's type a workspace module passes on", "Store", false],
+    ["a package's type named for the library", "OrmService", false],
+    ["a type of a module the scan could not follow", "Db", false],
+    ["a workspace type named like the platform's", "Cache", false],
+    ["a name nothing binds", "Db2", false],
+    ["no type", undefined, false],
+  ])("answers for %s", (_case, type, expected) => {
+    expect(isTypeOfAnother(imports, type, ORIGIN, library)).toBe(expected)
+  })
+
+  it.each<[string, PackageReference, boolean]>([
+    [
+      "another package's class",
+      { written: "Base", source: "@vendor/base", imported: "Base" },
+      true,
+    ],
+    ["the library's", { written: "Client", source: "example-orm", imported: "Client" }, false],
+    [
+      "a package's class named for the library",
+      { written: "OrmService", source: "nestjs-orm", imported: "OrmService" },
+      false,
+    ],
+  ])(
+    "reads a workspace class by the class it inherits from: %s",
+    (_case, inheritedFrom, expected) => {
+      const call = makeCall({ target: "this.x.run", receiverType: "X", inheritedFrom })
+      expect(isReceiverOfAnother(imports, call, ORIGIN, library)).toBe(expected)
+    },
+  )
 })
 
 describe("databaseDerivedBy", () => {

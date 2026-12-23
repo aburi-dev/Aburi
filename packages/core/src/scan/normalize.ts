@@ -290,6 +290,7 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     !("origins" in written) &&
     !("originNames" in written) &&
     !("upstream" in written) &&
+    !("external" in written) &&
     !("values" in written) &&
     source === written.source &&
     namespaceBinding === binding &&
@@ -323,12 +324,19 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   const receiverType = typeof written === "string" ? toNfc(written) : written
   const writtenCall = call.receiverCall
   const receiverCall = normalizeCallSiteRef(writtenCall)
+  const writtenRootType = call.receiverRootType
+  const receiverRootType =
+    typeof writtenRootType === "string" ? toNfc(writtenRootType) : writtenRootType
+  const writtenRootCall = call.receiverRootCall
+  const receiverRootCall = normalizeCallSiteRef(writtenRootCall)
   const writtenChain = call.chainedCalls
   const chainedCalls = normalizeNames(writtenChain)
   if (
     target === call.target &&
     receiverType === written &&
     receiverCall === writtenCall &&
+    receiverRootType === writtenRootType &&
+    receiverRootCall === writtenRootCall &&
     chainedCalls === writtenChain
   ) {
     return call
@@ -336,6 +344,8 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   const next: CallCandidate = { ...call, target }
   if (receiverType !== undefined) next.receiverType = receiverType
   if (receiverCall !== undefined) next.receiverCall = receiverCall
+  if (receiverRootType !== undefined) next.receiverRootType = receiverRootType
+  if (receiverRootCall !== undefined) next.receiverRootCall = receiverRootCall
   if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
   return next
 }

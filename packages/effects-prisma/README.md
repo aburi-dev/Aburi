@@ -95,7 +95,13 @@ short of that still records the effect, at `confidence: "medium"`.
 
 A receiver declared with a class `typeorm` exports (`users: Repository<User>`),
 or with a workspace class that inherits the member called from one, is never
-Prisma's, whatever it is called.
+Prisma's, whatever it is called. Neither is one declared as another API's: a
+collection of the platform's (`sessions = new Map()`) or a type another package
+exports, unless its name says Prisma (`PrismaService` from `nestjs-prisma`). A
+member of such an object is Prisma's only behind a client's name, so
+`stripe.customers.create(…)` beside `new Stripe(key)` is left alone and
+`fastify.prisma.user.findMany()` is not. A package that publishes your client
+under another type name goes in the plugin's `clientModules` option.
 
 The `medium` tier is deliberate. Without the AST — which effect plugins never
 see — a client bound under a house naming convention and an unrelated object of

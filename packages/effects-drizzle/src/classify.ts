@@ -3,6 +3,9 @@ import {
   declaredByTypeorm,
   hasLiteralFirstArgument,
   importGate,
+  isReceiverOfAnother,
+  isTypeOfAnother,
+  type LibraryNaming,
   namedForTypeorm,
   type PluginInputOrigin,
   receiverTypeFromMatchingModule,
@@ -29,6 +32,8 @@ import {
 } from "./methods"
 import { classificationConfidence, namesDrizzleClient, namesOrmClient } from "./receivers"
 
+const DRIZZLE: LibraryNaming = { matches: isDrizzleModule, word: "drizzle" }
+
 export function classifyDrizzleCall(
   call: CallCandidate,
   ctx: ClassifyContext,
@@ -40,6 +45,7 @@ export function classifyDrizzleCall(
   const gate = importGate(ctx.file.imports, segments[0], origin, isDrizzleModule)
   if (gate === null) return null
   if (declaredByTypeorm(ctx.file.imports, call, origin)) return null
+  if (isReceiverOfAnother(ctx.file.imports, call, origin, DRIZZLE)) return null
 
   // A bare `select()` has no client receiver and is not Drizzle.
   if (segments.length < 2) return null
@@ -60,10 +66,13 @@ export function classifyDrizzleCall(
     origin,
     isDrizzleModule,
   )
-  // A module the file imports from using Drizzle is a weaker sign than the file's own import, so
-  // there the client must be one its type or its name places.
+  // A module the file imports from using Drizzle is a weaker sign than the file's own import, and an
+  // object of another API's no sign at all, so there the client must be one its type or its name
+  // places: `fastify.db.insert(…)`, not `app.store.insert(…)`.
+  const placesAny =
+    gate === "direct" && !isTypeOfAnother(ctx.file.imports, call.receiverRootType, origin, DRIZZLE)
   const placed = (clientSegment: string | undefined): boolean =>
-    gate === "direct" || typed || (clientSegment !== undefined && namesDrizzleClient(clientSegment))
+    placesAny || typed || (clientSegment !== undefined && namesDrizzleClient(clientSegment))
 
   if (segments.length >= 4 && segments.at(-3) === "query" && isDrizzleQueryMethod(method)) {
     if (hasLiteralFirstArgument(call)) return null

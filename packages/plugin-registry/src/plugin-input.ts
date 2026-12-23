@@ -258,11 +258,24 @@ export function importGate(
   origin: PluginInputOrigin,
   matches: (source: string) => boolean,
 ): ImportGate {
-  const bound = importBindingOf(imports, head, origin)
   // What the name is bound to says more than what else the file imports, so a type imported from
   // the library beside it leaves the answer as it was.
-  const binding = bound === null ? "unfollowed" : bindingGate(bound, matches)
+  const binding = nameImportGate(imports, head, origin, matches)
   return binding === "unfollowed" ? fileImportGate(imports, origin, matches) : binding
+}
+
+/**
+ * `importGate` answered by the import that binds the name alone: `unfollowed` where no import binds
+ * it, or one the scan could not follow does.
+ */
+export function nameImportGate(
+  imports: readonly ImportEdge[],
+  name: string,
+  origin: PluginInputOrigin,
+  matches: (source: string) => boolean,
+): Exclude<ImportGate, "reached"> | "unfollowed" {
+  const bound = importBindingOf(imports, name, origin)
+  return bound === null ? "unfollowed" : bindingGate(bound, matches)
 }
 
 /**
@@ -291,7 +304,7 @@ export function fileImportGate(
 function bindingGate(
   bound: BoundImport,
   matches: (source: string) => boolean,
-): ImportGate | "unfollowed" {
+): Exclude<ImportGate, "reached"> | "unfollowed" {
   const { edge, imported } = bound
   const reexported = edge.origins?.get(imported)
   if (matches(edge.source) || (reexported !== undefined && matches(reexported))) return "direct"
@@ -350,6 +363,80 @@ export function receiverTypeFromMatchingModule(
   const bound = importBindingOfPath(imports, segmentsOf(receiverType), origin)
   if (bound === null) return false
   return matches(bound.edge.origins?.get(bound.imported) ?? bound.edge.source)
+}
+
+// The platform's own collections and stores, whose `delete`, `update`, `select` and `transaction` a
+// database client's methods share a name with.
+const PLATFORM_CLASSES: ReadonlySet<string> = new Set([
+  "Array",
+  "Cache",
+  "CacheStorage",
+  "CookieStore",
+  "FormData",
+  "Headers",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
+  "IDBCursor",
+  "IDBCursorWithValue",
+  "IDBDatabase",
+  "IDBIndex",
+  "IDBObjectStore",
+  "Map",
+  "ReadonlyArray",
+  "ReadonlyMap",
+  "ReadonlySet",
+  "Set",
+  "Storage",
+  "URLSearchParams",
+  "WeakMap",
+  "WeakSet",
+])
+
+/** What tells a library's types from another's: its modules, and the word its name is. */
+export interface LibraryNaming {
+  readonly matches: (source: string) => boolean
+  readonly word: string
+}
+
+/**
+ * Whether a declared type is another API's than the library's: a class of the platform's, or a type
+ * a package outside the workspace exports. `false` for a type the source leaves open: one a
+ * workspace module declares, one whose import leads nowhere the scan can tell, and one whose name
+ * carries the library's, as a package that wraps the library names its client (`PrismaService` from
+ * `nestjs-prisma`).
+ */
+export function isTypeOfAnother(
+  imports: readonly ImportEdge[],
+  type: string | undefined,
+  origin: PluginInputOrigin,
+  library: LibraryNaming,
+): boolean {
+  if (type === undefined || type.length === 0) return false
+  const bound = importBindingOfPath(imports, segmentsOf(type), origin)
+  if (bound === null) return PLATFORM_CLASSES.has(type)
+  const { edge, imported } = bound
+  const source = edge.origins?.get(imported) ?? (edge.external === true ? edge.source : null)
+  return source !== null && isAnothersExport(source, type, library)
+}
+
+/**
+ * Whether the source declares a call's receiver as another API's object: with a type
+ * `isTypeOfAnother` tells, or with a workspace class that inherits the member called from one.
+ */
+export function isReceiverOfAnother(
+  imports: readonly ImportEdge[],
+  call: Pick<CallCandidate, "receiverType" | "inheritedFrom">,
+  origin: PluginInputOrigin,
+  library: LibraryNaming,
+): boolean {
+  const { receiverType, inheritedFrom } = call
+  return inheritedFrom === undefined
+    ? isTypeOfAnother(imports, receiverType, origin, library)
+    : isAnothersExport(inheritedFrom.source, inheritedFrom.written, library)
+}
+
+function isAnothersExport(source: string, written: string, library: LibraryNaming): boolean {
+  return !library.matches(source) && !identifierWords(written).includes(library.word)
 }
 
 /**

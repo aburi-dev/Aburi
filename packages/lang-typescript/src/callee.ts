@@ -11,10 +11,13 @@ import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import {
+  heldCallOf,
   initializingCall,
   isImportedReceiver,
+  receiverRootOf,
   receiverTypeOf,
   thisBindingAt,
+  valueTypeOf,
   withoutNonNullAssertion,
 } from "./receiver-type"
 import {
@@ -124,6 +127,7 @@ export function readCall(node: Node): CallCandidate | null {
   const called = withoutNonNullAssertion(callee) ?? callee
   const receiverType = receiverTypeOf(called)
   const receiverCall = receiverType === null ? receiverCallOf(called) : null
+  const root = receiverRootOf(called)
   const thisBinding = THIS_RECEIVERS.has(receiverHead(shape.target) ?? "")
     ? thisBindingAt(node)
     : null
@@ -139,6 +143,7 @@ export function readCall(node: Node): CallCandidate | null {
     ...(receiverType === null ? {} : { receiverType }),
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...(receiverCall === null ? {} : { receiverCall }),
+    ...(root === null ? {} : rootReadings(root)),
     ...chainedCallsOf(parts.result),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
@@ -158,6 +163,14 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
   }
   const call = receiver?.type === "identifier" ? initializingCall(receiver) : null
   return call === null ? null : callSiteOf(call)
+}
+
+function rootReadings(root: Node): Pick<CallCandidate, "receiverRootType" | "receiverRootCall"> {
+  const receiverRootType = valueTypeOf(root)
+  if (receiverRootType !== null) return { receiverRootType }
+  const held = heldCallOf(root)
+  const receiverRootCall = held === null ? null : callSiteOf(held)
+  return receiverRootCall === null ? {} : { receiverRootCall }
 }
 
 const CHAINED = new WeakMap<Tree, Map<number, readonly string[]>>()
