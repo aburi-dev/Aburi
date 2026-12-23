@@ -1,3 +1,4 @@
+import { quotedText } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
@@ -66,10 +67,16 @@ function prefixOf(node: Node): string {
 export function canonicalString(node: Node): string {
   if (node.type === "char_literal") {
     const value = charValueOf(node)
-    return value === null ? node.text : `${prefixOf(node)}'${JSON.stringify(value).slice(1, -1)}'`
+    return value === null
+      ? node.text
+      : `${prefixOf(node)}'${quotedText(value, bracedEscape).slice(1, -1)}'`
   }
   const value = stringValueOf(node)
-  return value === null ? node.text : `${prefixOf(node)}${JSON.stringify(value)}`
+  return value === null ? node.text : `${prefixOf(node)}${quotedText(value, bracedEscape)}`
+}
+
+function bracedEscape(codePoint: number): string {
+  return `\\u{${codePoint.toString(16)}}`
 }
 
 export function charValueOf(node: Node): string | null {

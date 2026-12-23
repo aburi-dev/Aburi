@@ -1,5 +1,5 @@
 import { normalizeRuleText } from "@aburi/core"
-import { useScratchWorkspace } from "@aburi/test-support"
+import { reportedChanges, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { symbolOf, walkOf } from "./fixtures/ctx"
 import { changedSymbols, diffOfEdit } from "./fixtures/scan"
@@ -278,6 +278,37 @@ describe("an edit to what the code says still moves one", () => {
   })
 })
 
+describe("an edit to the whitespace a literal holds", () => {
+  const route = (type: string) => `export function route(path: ${type}) {\n  return g(path)\n}\n`
+  const guard = (value: string) =>
+    `export function f(a: string) {\n  if (a === ${value}) throw new E()\n}\n`
+
+  it.each([
+    ["a string literal type", route('"fast  lane"'), route('"fast lane"'), true, false],
+    ["a template literal type", route(`\`/a  \${B}\``), route(`\`/a \${B}\``), true, false],
+    [
+      "a no-break space of a template literal type",
+      route(`\`/a\u00a0\${B}\``),
+      route(`\`/a \${B}\``),
+      true,
+      false,
+    ],
+    ["a string a guard compares", guard('"x  y"'), guard('"x y"'), false, true],
+  ])("moves its axis for %s", async (_label, before, after, apiChanged, logicChanged) => {
+    const diff = await diffOfEdit(workspace, "src/a.ts", before, after)
+
+    expect(changedSymbols(diff)).toMatchObject([{ apiChanged, logicChanged, syntaxChanged: true }])
+  })
+
+  it("reaches a decorator's argument and a dropped type's member", async () => {
+    const source = (space: string) =>
+      `@Named("a${space}b")\nexport class C {\n  m() { return g() }\n}\nexport interface I { a: "a${space}b" }\n`
+    const diff = await diffOfEdit(workspace, "src/a.ts", source("  "), source(" "))
+
+    expect(reportedChanges(diff)).toEqual(["changed C: api", "changed I: shape"])
+  })
+})
+
 describe("the one spelling the IR records", () => {
   it("writes a rule with double quotes, regenerated spacing and no trailing separator", async () => {
     const { rules } = await walkOf(
@@ -402,6 +433,9 @@ describe("the one spelling the IR records", () => {
     [String.raw`'\x41\u{1F600}'`, `"A😀"`],
     [String.raw`'a\u00a0b\u200b\t'`, String.raw`"a\u00a0b\u200b\t"`],
     [String.raw`'\1'`, String.raw`'\1'`],
+    ["'a   b c'", String.raw`"a \u0020\u0020b c"`],
+    ["'  a '", String.raw`" \u0020a "`],
+    [String.raw`'a:\n   b  c'`, String.raw`"a:\n b \u0020c"`],
   ])("writes the string %s as %s", async (written, recorded) => {
     const { rules } = await walkOf(
       `export function f(a: any) {\n  if (eq(a, ${written})) return\n}`,

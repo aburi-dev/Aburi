@@ -136,7 +136,7 @@ Examples:
 
 - `visibility` changes → changes
 - A parameter becomes optional or required, gains or loses a default, or becomes or stops being a rest parameter → changes (`signature.inputs[].optional` / `.rest`, [ir-schema.md](./ir-schema.md) §7). A default's value does not (§3.4)
-- Any of `signature.inputs[].type` / `outputs` / `throws` changes → changes
+- Any of `signature.inputs[].type` / `outputs` / `throws` changes → changes, the whitespace inside a literal type included: `"fast  lane"` → `"fast lane"` and `` `/a  ${string}` `` → `` `/a ${string}` `` are other types, and the plugin records each space apart, since §2.2 would merge them ([lang-plugin.md](./lang-plugin.md) §4.4)
 - A parameter property's modifier, or a parameter's decorator, is added, removed or changed → changes (`signature.inputs[].modifiers` / `.decorators`). Reordering a parameter's decorators does not (§3.4)
 - Adding / removing a decorator or changing its arguments → changes (whether boundary or non-boundary)
 - `shortName` change (= renaming the method/function itself) → changes
@@ -221,7 +221,7 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 - Reordering the **declaration order** of methods leaves each method's `logic` unchanged (computed per-symbol)
 - Renaming a local variable that does **not appear** in the strings of rules/effects leaves `logic` unchanged
-- Lengthening, shortening or re-wrapping a run of whitespace, or writing or leaving out a space between two tokens → unchanged. The language plugin writes a rule's strings from the tokens and regenerates the spacing between them ([ir-schema.md](./ir-schema.md) §8.2), so `a||b` and `a || b` are one string. The collapse reaches inside a literal too, so `"a  b"` and `"a b"` are one string, the one case where two programs share a rule's string
+- Lengthening, shortening or re-wrapping a run of whitespace, or writing or leaving out a space between two tokens → unchanged. The language plugin writes a rule's strings from the tokens and regenerates the spacing between them ([ir-schema.md](./ir-schema.md) §8.2), so `a||b` and `a || b` are one string. The collapse reaches inside a literal too, so the plugin escapes the spaces of a string it would merge, and `"a  b"` and `"a b"` stay two. The indentation of a string laid out over lines and a template's text are left to it, the one case where two programs share a rule's string
 - Adding or removing a comment → unchanged. The language plugin leaves comments out of a rule's strings, and the spacing it regenerates does not depend on them, so `a/**/||b` reads `a || b`, as `a||b` does, and `a-/**/-b`, which is `a - (-b)`, reads `a - -b`, never `a--b`
 - A spelling a formatter chooses → unchanged: the quotes around a string and the escapes they take, the quotes around a key that needs none, a trailing comma, the `;` that ends a statement, the parentheses around an arrow's lone parameter, `new A` against `new A()`, parentheses the grouping does not need or that spell out mixed operators, a number's letter case and zeros, and JSX's layout, the `{" "}` written where it breaks a line and the parentheses around it. The language plugin writes each one way ([lang-plugin.md](./lang-plugin.md) §4.4, LP19d): a string as its value between `"`, so `'it\'s'` and `"it's"` are one string
 - Adding a call classified as decoration (logger / `console.log` / anything dropped at extraction) → unchanged
@@ -461,6 +461,7 @@ The reference implementation and every language plugin must pass the following t
 | A4 | Change `visibility` | api changes |
 | A5 | Add a type to `signature.outputs` | api changes |
 | A6 | Add a type to `signature.throws` | api changes |
+| A30 | Change the whitespace inside a string or template literal type, or inside a string a decorator is handed (`mode: "fast  lane"` → `"fast lane"`) | api changes |
 | A7 | Add a decorator | api changes |
 | A8 | Change decorator arguments (`@Post('/x')` → `@Post('/y')`) | api changes |
 | A9 | `async` true ↔ false | api changes |
@@ -496,7 +497,7 @@ The reference implementation and every language plugin must pass the following t
 |---|---|---|
 | L6 | Reorder rules | logic changes |
 | L7 | Reorder locally detected effects, including two written one after another on one line | logic changes |
-| L8 | Change a rule's condition | logic changes |
+| L8 | Change a rule's condition, the spaces inside a string it holds included (`x === "a  b"` → `"a b"`) | logic changes |
 | L8a | Change the condition of an `if` that does not leave early, a loop's header, a `case` label, a constant's initializer, an entry of an object a constant holds, or an enum member's value; add or remove an enum member | logic changes |
 | L9 | Change an effect's target | logic changes |
 | L10 | Add / remove an effect, locally detected or propagated (a propagated one on a target no other effect of the Symbol names) | logic changes |

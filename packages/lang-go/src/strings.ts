@@ -1,3 +1,4 @@
+import { quotedText, shortOrLongEscape } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 const SIMPLE_ESCAPES: Readonly<Record<string, number>> = {
@@ -115,7 +116,7 @@ function escapedBytes(sequence: string): readonly number[] {
 /** A string literal as one spelling of its value, whichever quotes it was written with. */
 export function canonicalString(node: Node): string {
   const value = stringValueOf(node)
-  return value === null ? node.text : JSON.stringify(value)
+  return value === null ? node.text : quotedText(value, shortOrLongEscape)
 }
 
 /** A number as one spelling of its value's literal: lower case, without `_` separators. */

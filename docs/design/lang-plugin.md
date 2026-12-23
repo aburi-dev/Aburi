@@ -411,7 +411,8 @@ stay apart:
   `"it's"`, and `'a"b'` and `"a\"b"` both read `"a\"b"`. A `"` and a `\` are escaped, as JSON
   writes them, and so are a control or format character and any whitespace but the space, which
   a reader could not see or which the collapse below would merge with a space (`'\u00a0'` reads
-  `"\u00a0"`); every other escape is decoded (`'\x41'` reads `"A"`). A string holding an escape
+  `"\u00a0"`), and each space of a run after the first (`'a  b'` reads `"a \u0020b"`); every other
+  escape is decoded (`'\x41'` reads `"A"`). A string holding an escape
   ECMAScript gives no value in a module (`'\1'`, `'\8'`, `'\u{110000}'`) is kept as written. A
   JSX attribute's string holds no escapes, and is quoted with `"` unless its content holds one. A
   property key, a member name or an enum member written as a quoted name that needs no quotes is
@@ -421,7 +422,8 @@ stay apart:
   before a leading `.`, and without trailing fractional zeros, a trailing `.`, a `+` or leading
   zeros in its exponent, or an exponent of zero: `1.50` reads `1.5`, `0XFF` reads `0xff`,
   `.5E+01` reads `0.5e1`, `1e0` reads `1`. A template keeps its text and only what `${}` holds is
-  respaced, and a regex is kept as written.
+  respaced, and a regex is kept as written. A template literal *type* writes its whitespace as a
+  string does, since it is part of the type.
 - **Separators.** A `,` before a closing bracket and a `;` before `}` are left out, except the
   `,` of an array hole (`[a, ,]` keeps one, `[a,]` none). The `;` that ends a statement is left
   out wherever the statement is written, since automatic semicolon insertion lets a formatter
@@ -485,9 +487,13 @@ stay apart:
 - **Repairs.** Inside a node the grammar repaired, a token's role is not the one its type names,
   so the source's spacing around it is kept.
 
-Whitespace inside a literal is the one place two different programs share a string: the collapse
-below makes one space of every run, so `"a  b"` and `"a b"` give one string, as they do for
-every plugin.
+The collapse below makes one space of every run, inside a literal too, so a plugin escapes the
+spaces of a string that it would merge, or `"a  b"` and `"a b"` would give one string and an edit
+to a literal type would reach no axis but `syntax`. Every first-party plugin writes a string so,
+each in its language's own escape. What is left to the collapse is laid out over lines more often
+than it is read space by space: the indentation of a string written over lines (Python's `"""`,
+Go's raw string), and the text of a TypeScript template, regex or JSX attribute outside a type. There
+alone two different programs share a string.
 
 A type (LP11e) and a decorator's `raw` and `arguments` (LP11f, LP14) are written in the same
 spelling, uncut.

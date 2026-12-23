@@ -1,3 +1,4 @@
+import { quotedText, shortOrLongEscape } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /** A string literal's prefix, quotes and content, as the parser spans them. */
@@ -88,7 +89,7 @@ export function canonicalString(node: Node, respell: (expression: Node) => strin
       return templated ? piece.replace(BRACE, (brace) => brace.repeat(2)) : piece
     })
     .join("")
-  return `${read.kind}${quoted(text)}`
+  return `${read.kind}${quotedText(text, shortOrLongEscape)}`
 }
 
 // An f-string or a t-string writes a brace of its text twice, as one alone opens a substitution.
@@ -146,18 +147,6 @@ function decodeEscapes(written: string, prefix: string): string {
       : whole
   })
 }
-
-function quoted(value: string): string {
-  return JSON.stringify(value).replace(UNSEEN, (character) => {
-    const code = character.codePointAt(0) ?? 0
-    const hex = code.toString(16)
-    return code > 0xffff ? `\\U${hex.padStart(8, "0")}` : `\\u${hex.padStart(4, "0")}`
-  })
-}
-
-// JSON.stringify escapes the C0 controls; the other controls, the format characters and every
-// whitespace character but the space are left to this.
-const UNSEEN = /(?! )[\p{Z}\p{Cc}\p{Cf}]/gu
 
 /**
  * A number with the spelling a formatter may rewrite settled: lower case, no `_` between digits,

@@ -98,6 +98,18 @@ describe("an edit to what a function does", () => {
     ],
     ["the exception it raises", ["raise ValueError()"], ["raise KeyError()"], "api logic syntax"],
     [
+      "a space of a string it compares",
+      ["if currency == 'u  s':", "    raise ValueError()"],
+      ["if currency == 'u s':", "    raise ValueError()"],
+      "logic syntax",
+    ],
+    [
+      "the indentation of a query written over lines, which its rule does not hold",
+      ['return db.run("""select 1', '    from t""")'],
+      ['return db.run("""select 1', '      from t""")'],
+      "syntax",
+    ],
+    [
       "what a subscript is read off",
       ["if (amount or limits)[0]:", "    raise ValueError()", "return gateway.charge(amount)"],
       ["if amount or limits[0]:", "    raise ValueError()", "return gateway.charge(amount)"],
@@ -122,6 +134,12 @@ describe("an edit to what a function promises", () => {
       "a parameter's type",
       "def charge(amount: int) -> Receipt:",
       "def charge(amount: float) -> Receipt:",
+      "api syntax",
+    ],
+    [
+      "a space of a literal type",
+      "def charge(amount: Literal['fast  lane']) -> Receipt:",
+      "def charge(amount: Literal['fast lane']) -> Receipt:",
       "api syntax",
     ],
     [

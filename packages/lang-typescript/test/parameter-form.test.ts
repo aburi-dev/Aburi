@@ -92,7 +92,7 @@ const FORMS: Array<[string, string, Input]> = [
   [
     "a decorator whose strings hold spacing and commas",
     `@Use('a ,  b', \`c,\n  \${ d }\`) s: S`,
-    { name: "s", type: "S", decorators: [`Use("a ,  b", \`c,\n  \${d}\`)`] },
+    { name: "s", type: "S", decorators: [`Use("a , ${"\\u0020"}b", \`c,\n  \${d}\`)`] },
   ],
   [
     "a parameter property",

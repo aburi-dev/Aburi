@@ -9,6 +9,7 @@ import {
   isBareNew,
   isKeyPosition,
   JsxTextRun,
+  templateTypeText,
   unquotedKey,
 } from "./spelling"
 import { inSplitTypeArguments } from "./typed-tag"
@@ -276,22 +277,24 @@ function verbatimText(node: Node, parent: string, enough: number): string | null
   }
 }
 
-// A template's text is content, character for character; only what `${}` holds is code.
+// A template's text is content, character for character; only what `${}` holds is code. A template
+// in an expression often lays its text out over lines, which the collapse of whitespace joins.
 function templateText(node: Node): string {
+  const textOf = node.type === "template_literal_type" ? templateTypeText : String
   let out = ""
   let at = node.startIndex
   for (const child of node.children) {
     if (child === null) continue
-    out += node.text.slice(at - node.startIndex, child.startIndex - node.startIndex)
+    out += textOf(node.text.slice(at - node.startIndex, child.startIndex - node.startIndex))
     if (child.type === "template_substitution" || child.type === "template_type") {
       const held = named(child)
       out += `\${${held.map((part) => canonicalText(part)).join(" ")}}`
     } else {
-      out += child.text
+      out += textOf(child.text)
     }
     at = child.endIndex
   }
-  return out + node.text.slice(at - node.startIndex)
+  return out + textOf(node.text.slice(at - node.startIndex))
 }
 
 function join(tokens: readonly Token[]): string {
