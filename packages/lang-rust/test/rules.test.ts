@@ -204,11 +204,14 @@ describe("the rules a body states", () => {
     ])
   })
 
-  it("reads no value from a block ended with `;`", async () => {
-    const source = rust("fn f(x: i32) {", "  x + 1;", "}")
+  it.each(["x + 1;", "{ x + 1 };", "{ x + 1 } /* counted */ ;", "{ x + 1 };;"])(
+    "reads no value from a body that ends with %s",
+    async (statement) => {
+      const source = rust("fn f(x: i32) {", `  ${statement}`, "}")
 
-    expect(await rulesOf(source, "f")).toEqual([])
-  })
+      expect(await rulesOf(source, "f")).toEqual([])
+    },
+  )
 })
 
 describe("a match whose arms may run in any order", () => {

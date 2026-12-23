@@ -41,11 +41,12 @@ export function attributesOf(item: Node): Node[] {
 
 /** What a block holds, one statement or expression after another. */
 export function statementsOf(block: Node | null): Node[] {
-  return block === null ? [] : writtenChildren(block).filter((child) => !isEmptyStatement(child))
+  return block === null ? [] : writtenChildren(block).filter(isStatement)
 }
 
-function isEmptyStatement(node: Node): boolean {
-  return node.type === "empty_statement"
+// A `;` that ends nothing is an `empty_statement`.
+function isStatement(node: Node): boolean {
+  return node.type !== "empty_statement"
 }
 
 /** The expression a statement position holds: `f();` and `match x {…}` alike. */
@@ -59,11 +60,12 @@ export function expressionOf(statement: Node): Node {
  * expression the block ends with is one too, as `match` and `if` give their arm's or branch's value.
  */
 export function tailOf(block: Node | null): Node | null {
-  const last = statementsOf(block).at(-1)
+  const written = block === null ? [] : writtenChildren(block)
+  const last = written.findLast(isStatement)
   if (last === undefined || DECLARATIONS.has(last.type)) return null
   if (last.type !== "expression_statement") return last
   if (last.children.some((child) => child?.type === ";")) return null
-  if (last.nextSibling?.type === "empty_statement") return null
+  if (last !== written.at(-1)) return null
   return expressionOf(last)
 }
 

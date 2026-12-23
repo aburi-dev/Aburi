@@ -40,6 +40,7 @@ export interface Binding {
 
 export interface Scope {
   readonly node: Node
+  /** The nearest scope around that declares a name. */
   readonly parent: Scope | null
   readonly bindings: Map<string, Binding[]>
   /** The type parameters the declarations around the scope declare. */
@@ -117,6 +118,7 @@ const SCOPE_TYPES: ReadonlySet<string> = new Set([
 
 function buildScopes(root: Node): Scopes {
   const byNode = new Map<number, Scope | null>()
+  const opened: OpenedScope[] = []
   const unread = new Unread<Reached>([{ node: root, scope: null }])
   for (const { node, scope } of unread) {
     let current = scope
@@ -125,13 +127,19 @@ function buildScopes(root: Node): Scopes {
       const typeParameters = FUNCTION_TYPES.has(node.type)
         ? new Set([...around, ...declaredTypeParameters(node)])
         : around
-      current = { node, parent: scope, bindings: new Map(), typeParameters }
+      const opening = { node, parent: scope, bindings: new Map(), typeParameters }
+      opened.push(opening)
+      current = opening
       if (FUNCTION_TYPES.has(node.type)) declareSignature(node, current)
       if (node.type === "type_case") declareCaseAlias(node, current)
     }
     byNode.set(node.id, current)
     if (current !== null) declareIn(node, current)
     unread.add(childrenBelow(node).map((child) => ({ node: child, scope: current })))
+  }
+  // Each `else if` nests two scopes in the ones before it, and a lookup would climb them all.
+  for (const scope of opened) {
+    if (scope.parent?.bindings.size === 0) scope.parent = scope.parent.parent
   }
   return {
     file: fileScopeOf(root),
@@ -148,6 +156,10 @@ function buildScopes(root: Node): Scopes {
 interface Reached {
   readonly node: Node
   readonly scope: Scope | null
+}
+
+interface OpenedScope extends Scope {
+  parent: Scope | null
 }
 
 const FUNCTION_TYPES: ReadonlySet<string> = new Set([

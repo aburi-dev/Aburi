@@ -32,6 +32,8 @@ export interface PluginLineup {
   effects?: readonly EffectPlugin[]
 }
 
+const PARSE_TIMEOUT_MS = 60_000
+
 /** The parts of `ScanInput` a suite occasionally sets beyond plugins and config. */
 export type ScanExtras = Pick<
   ScanInput,
@@ -39,9 +41,9 @@ export type ScanExtras = Pick<
 >
 
 /**
- * `scan` over `workspaceRoot` with `lineup`, every plugin's manifest registered first. Classification
- * gets the ceiling budget unless `config` sets one: on a slow CI runner the 50 ms default is
- * overrun by the first classification in a process, and `stats.effectClassifyTimeouts` lists it.
+ * `scan` over `workspaceRoot` with `lineup`, every plugin's manifest registered first. Unless
+ * `config` sets them, the time budgets are ones no slow CI runner overruns: the defaults are, by the
+ * first classification in a process and by a file of ten thousand branches, and the IR says so.
  */
 export async function scanWith(
   workspaceRoot: string,
@@ -58,7 +60,11 @@ export async function scanWith(
 
   return scan({
     workspaceRoot,
-    config: { classifyTimeoutMs: CLASSIFY_TIMEOUT_MAX_MS, ...config },
+    config: {
+      classifyTimeoutMs: CLASSIFY_TIMEOUT_MAX_MS,
+      parseTimeoutMs: PARSE_TIMEOUT_MS,
+      ...config,
+    },
     languages,
     frameworks,
     effects,

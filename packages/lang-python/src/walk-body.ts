@@ -1,5 +1,6 @@
 import { MODULE_SCOPE_QNAME, makeRule } from "@aburi/core"
 import {
+  childrenBelow,
   type Descent,
   descend,
   throughParentheses,
@@ -84,7 +85,7 @@ function* visitNode(node: Node, walk: Walk): Descent {
       return
     default:
       recordNode(node, walk)
-      for (const child of writtenChildren(node)) yield visitNode(child, walk)
+      for (const child of childrenBelow(node)) yield visitNode(child, walk)
   }
 }
 
