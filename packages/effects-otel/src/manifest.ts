@@ -1,10 +1,11 @@
 import { PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 import { EFFECTS_OTEL_PLUGIN_NAME } from "./constants"
 
 export interface EffectsOtelManifest {
   readonly $schema: typeof PLUGIN_SCHEMA_URL
   readonly name: typeof EFFECTS_OTEL_PLUGIN_NAME
-  readonly version: "0.0.0"
+  readonly version: string
   readonly type: "effects"
   readonly engines: { readonly aburi: "*" }
   readonly provides: {
@@ -21,7 +22,7 @@ export interface EffectsOtelManifest {
 export const effectsOtelManifest: EffectsOtelManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: EFFECTS_OTEL_PLUGIN_NAME,
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "effects",
   engines: { aburi: "*" },
   provides: {
