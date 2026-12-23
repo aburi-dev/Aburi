@@ -169,8 +169,8 @@ function synthesizeManifest(hintName: string, rules: readonly CompiledRule[]): F
       effects: [],
       effectPrefixes: [],
       extKinds: [],
-      extKindPrefixes: uniqueSortedParentPrefixes(extKinds),
-      derivedByPrefixes: uniqueSortedParentPrefixes(derivedBys),
+      extKindPrefixes: outermostParentPrefixes(extKinds),
+      derivedByPrefixes: outermostParentPrefixes(derivedBys),
       frameworks: [hintName],
     },
   }
@@ -192,12 +192,13 @@ function injectHintSegment(extKind: string): string {
   return segments.join(":")
 }
 
-function uniqueSortedParentPrefixes(values: Set<string>): string[] {
-  const prefixes = new Set<string>()
-  for (const value of values) {
-    const segments = value.split(":")
-    const parent = segments.length > 1 ? segments.slice(0, -1).join(":") : value
-    prefixes.add(parent)
-  }
-  return [...prefixes].sort()
+/** Values of different depths have parents that nest, and one manifest may not declare both. */
+function outermostParentPrefixes(values: ReadonlySet<string>): string[] {
+  const parents = [...new Set([...values].map(parentPrefix))]
+  return parents.filter((prefix) => !parents.some((other) => prefix.startsWith(`${other}:`))).sort()
+}
+
+function parentPrefix(value: string): string {
+  const segments = value.split(":")
+  return segments.length > 1 ? segments.slice(0, -1).join(":") : value
 }
