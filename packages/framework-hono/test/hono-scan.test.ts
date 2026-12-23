@@ -438,3 +438,30 @@ describe("scan — what is not Hono's", () => {
     expect(classifiedIn(ir, "src/other.ts", "call")).toEqual([])
   })
 })
+
+describe("scan — a registration written with type arguments behind an `await` or a `void`", () => {
+  const app = (statement: string) =>
+    [
+      `import { Hono } from "hono"`,
+      `import { guard, h } from "./handlers"`,
+      `const app = new Hono()`,
+      statement,
+      `export default app`,
+    ].join("\n")
+
+  it.each([
+    ["an awaited route", `await app.get<Ctx>("/users", h)`],
+    ["a `void` route", `void app.get<Ctx>("/users", h)`],
+    ["an awaited chain of routes", `await app.get<Ctx>("/a", h).post("/b", h)`],
+    ["an awaited middleware", `await app.use<E>("*", guard)`],
+  ])("classifies %s as it does without them", async (_label, statement) => {
+    const typed = classifiedIn(await scanOf(app(statement)), "src/app.ts", "call")
+    const untyped = classifiedIn(
+      await scanOf(app(statement.replaceAll(/<\w+>/g, ""))),
+      "src/app.ts",
+      "call",
+    )
+    expect(typed).toEqual(untyped)
+    expect(typed).toHaveLength(1)
+  })
+})

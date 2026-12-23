@@ -798,3 +798,25 @@ describe("scan — what a use hands over", () => {
     expect(await callIn(inExpressApp(lines))).toBe(expected)
   })
 })
+
+describe("scan — a registration written with type arguments behind an `await` or a `void`", () => {
+  const read = async (statement: string) => {
+    const call = await oneCallIn(inExpressApp(statement))
+    return {
+      classification: classification(call),
+      middleware: call.middleware ?? [],
+      routes: call.routes ?? [],
+    }
+  }
+
+  it.each([
+    ["a `void` route", 'void app.get<P>("/users", auth, h)'],
+    ["an awaited route", 'await app.get<P>("/users", auth, h)'],
+    ["a route chained on a `void` path", 'void app.route<P>("/users").get(auth, h)'],
+    ["an awaited route typed after its path", 'await app.route("/users").get<P>(auth, h)'],
+    ["a `void` use", "void app.use<P>(auth)"],
+  ])("reads %s as it reads it without them", async (_label, statement) => {
+    const typed = await read(statement)
+    expect(typed).toEqual(await read(statement.replaceAll(/<\w+>/g, "")))
+  })
+})

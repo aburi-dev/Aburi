@@ -896,3 +896,40 @@ describe("scan — the instance a module makes", () => {
     )
   })
 })
+
+describe("scan — a registration written with type arguments behind an `await` or a `void`", () => {
+  const server = (statement: string) =>
+    [
+      'import Fastify from "fastify"',
+      'import { a, guard } from "./handlers"',
+      "const app = Fastify()",
+      statement,
+      "",
+    ].join("\n")
+
+  it.each([
+    [
+      "an awaited plugin",
+      'await app.register<Opts>(async (child) => { child.get("/a", a) }, { prefix: "/v1" })',
+      "app__register__d0",
+    ],
+    [
+      "a `void` plugin",
+      'void app.register<Opts>(async (child) => { child.get("/a", a) }, { prefix: "/v1" })',
+      "app__register__d0",
+    ],
+    [
+      "an awaited route with a hook",
+      'await app.get<Ctx>("/a", { preHandler: guard }, a)',
+      "app__get__$a__d0",
+    ],
+    ["an awaited hook", 'await app.addHook<H>("onRequest", guard)', "app__addHook__onRequest__d0"],
+  ])("reads %s as it reads it without them", async (_label, statement, name) => {
+    const typed = (await scanOf("src/server.ts", server(statement)))(name)
+    const untyped = (await scanOf("src/server.ts", server(statement.replaceAll(/<\w+>/g, ""))))(
+      name,
+    )
+    expect(typed).toEqual(untyped)
+    expect(typed.extKind).not.toBeNull()
+  })
+})

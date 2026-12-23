@@ -1,5 +1,6 @@
 import {
   chainCalls,
+  prefixOperand,
   readStaticString,
   unwrapValue,
   walkReceiverChain,
@@ -22,7 +23,13 @@ import {
 } from "./ast-helpers"
 import { bindingOf, isModuleBinding } from "./name-binding"
 import { makeTsSymbolId, nestedQname } from "./qname"
-import { awaitedCallOf, callOf } from "./typed-tag"
+import {
+  awaitedCallOf,
+  boundAlone,
+  boundBeforeTypedChain,
+  callOf,
+  writtenCallee,
+} from "./typed-tag"
 
 const PROMOTABLE_METHOD_NAMES: ReadonlySet<string> = new Set([
   "get",
@@ -114,7 +121,7 @@ export function visitCallStatement(
 ): SymbolCandidate<Node> | null {
   const call = firstCallExpression(node)
   if (call === null) return null
-  const callee = call.childForFieldName("function") ?? call.namedChild(0)
+  const callee = writtenCallee(call)
   if (callee === null) return null
   const parsed = parseMemberCallee(callee)
   if (parsed === null) return null
@@ -223,7 +230,7 @@ function wrappedHandlers(call: Node): Node[] {
 }
 
 function runsOrSchedulesItsArgument(call: Node): boolean {
-  const written = call.childForFieldName("function")
+  const written = writtenCallee(call)
   const callee = written === null ? null : calleeName(unwrapValue(written))
   const spelling = callee === null ? undefined : RUNS_OR_SCHEDULES_ITS_ARGUMENT.get(callee.name)
   if (callee === null || spelling === undefined) return false
@@ -276,7 +283,8 @@ function functionsHandedTo(steps: readonly Node[], throughLiterals: boolean): No
 }
 
 function invokedBody(call: Node): Node | null {
-  const callee = chainCalls(call).at(-1)?.childForFieldName("function") ?? null
+  const last = chainCalls(call).at(-1)
+  const callee = last === undefined ? null : writtenCallee(last)
   const invoked = callee === null ? null : asFunctionValue(callee)
   return invoked === null ? null : writtenBody(invoked)
 }
@@ -356,16 +364,24 @@ function moduleConstString(name: Node): string | null {
 function firstCallExpression(exprStatement: Node): Node | null {
   for (const child of exprStatement.namedChildren) {
     if (child === null) continue
-    if (child.type === "call_expression") return child
-    const inner =
-      child.type === "await_expression"
-        ? firstNonCommentChild(child)
-        : child.type === "unary_expression" && child.childForFieldName("operator")?.type === "void"
-          ? child.childForFieldName("argument")
-          : null
+    const bound = boundBeforeTypedChain(child)
+    if (
+      child.type === "call_expression" &&
+      (bound === null || (registersThrough(bound) && boundAlone(bound)))
+    ) {
+      return child
+    }
+    const inner = registersThrough(child) ? prefixOperand(child) : null
     if (inner !== null && inner.type === "call_expression") return inner
   }
   return null
+}
+
+function registersThrough(prefix: Node): boolean {
+  return (
+    prefix.type === "await_expression" ||
+    (prefix.type === "unary_expression" && prefix.childForFieldName("operator")?.type === "void")
+  )
 }
 
 function argumentsOf(call: Node): Node | null {
@@ -376,7 +392,7 @@ function registrationPath(call: Node): string | null {
   let path: string | null = null
   let at = Number.POSITIVE_INFINITY
   for (const step of chainCalls(call)) {
-    const callee = step.childForFieldName("function")
+    const callee = writtenCallee(step)
     if (callee === null || unwrapValue(callee).type !== "member_expression") continue
     const args = argumentsOf(step)
     // The chain is walked outermost first, so the earliest-written list comes last.
