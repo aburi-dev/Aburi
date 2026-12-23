@@ -35,6 +35,12 @@ export interface MappedSpecifier {
   readonly guessed?: readonly string[]
 }
 
+/** The file a specifier leads to, and whether it was reached by a guess (`MappedSpecifier`). */
+export interface SpecifierTarget {
+  readonly file: string
+  readonly guessed: boolean
+}
+
 export function isRelativeSpecifier(specifier: string): boolean {
   return (
     specifier === "." ||

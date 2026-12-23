@@ -42,6 +42,8 @@ type Result = ReturnType<typeof resolveCallGraph>
 
 const bucketsOf = (result: Result) => result.diagnostics.map((d) => [d.bucket, d.candidates])
 
+const STAR_MODULES = Array.from({ length: 3000 }, (_, index) => `./m${index}`)
+
 const classes = (...ids: string[]) => ids.map((id) => makeSymbol(id, { kind: "class" }))
 
 describe("a call through a barrel", () => {
@@ -321,6 +323,79 @@ describe("a call through a barrel", () => {
     expect(bucketsOf(result)).toEqual([["no-match", []]])
   })
 
+  it.each<[string, Modules, readonly string[], readonly (readonly string[])[]]>([
+    [
+      "takes a module's own export over what its star re-exports lead to",
+      {
+        "src/a.ts": [importing("./barrel", "X")],
+        "src/barrel.ts": [starReexportEdge("./one")],
+        "src/one.ts": [starReexportEdge("./x")],
+      },
+      ["ts:src/one.ts#X", "ts:src/x.ts#X"],
+      [["ts:src/a.ts#caller", "ts:src/one.ts#X", "high"]],
+    ],
+    [
+      "finds the disagreement where another star re-export reaches what that module hides",
+      {
+        "src/a.ts": [importing("./barrel", "X")],
+        "src/barrel.ts": [starReexportEdge("./one"), starReexportEdge("./x")],
+        "src/one.ts": [starReexportEdge("./x")],
+      },
+      ["ts:src/one.ts#X", "ts:src/x.ts#X"],
+      [],
+    ],
+    [
+      "finds one answer in two re-exports of one declaration",
+      {
+        "src/a.ts": [importing("./barrel", "X")],
+        "src/barrel.ts": [starReexportEdge("./one"), starReexportEdge("./two")],
+        "src/one.ts": [reexportEdge("./x", "X")],
+        "src/two.ts": [reexportEdge("./x", "X")],
+      },
+      ["ts:src/x.ts#X"],
+      [["ts:src/a.ts#caller", "ts:src/x.ts#X", "high"]],
+    ],
+  ])("%s", (_label, modules, callees, edges) => {
+    const result = resolveThrough({ "src/a.ts": "X" }, modules, classes(...callees))
+    expect(edgesOf(result)).toEqual(edges)
+  })
+
+  it.each<[string, Modules]>([
+    [
+      "one barrel re-exports every module",
+      { "src/index.ts": STAR_MODULES.map((module) => starReexportEdge(module)) },
+    ],
+    [
+      "two barrels re-export half the modules each, and each other",
+      {
+        "src/index.ts": [
+          starReexportEdge("./other"),
+          ...STAR_MODULES.filter((_, index) => index % 2 === 0).map((m) => starReexportEdge(m)),
+        ],
+        "src/other.ts": [
+          starReexportEdge("./index"),
+          ...STAR_MODULES.filter((_, index) => index % 2 === 1).map((m) => starReexportEdge(m)),
+        ],
+      },
+    ],
+  ])(
+    "resolves thousands of names through thousands of star re-exports where %s",
+    (_label, barrels) => {
+      const calls: Record<string, string> = {}
+      const modules: Record<string, readonly ImportClause[]> = { ...barrels }
+      const callees: IRSymbol[] = []
+      STAR_MODULES.forEach((module, index) => {
+        for (const name of [`first${index}`, `second${index}`, `third${index}`]) {
+          calls[`src/${name}.ts`] = name
+          modules[`src/${name}.ts`] = [importing("./index", name)]
+          callees.push(makeSymbol(`ts:src/${module.slice(2)}.ts#${name}`))
+        }
+      })
+      const result = resolveThrough(calls, modules, callees)
+      expect(result.edges).toHaveLength(3 * STAR_MODULES.length)
+    },
+  )
+
   it("asks each barrel once per search where every barrel re-exports every other", () => {
     const barrels = Array.from({ length: 12 }, (_, index) => `src/b${index}.ts`)
     const modules: Modules = Object.fromEntries([
@@ -357,6 +432,14 @@ describe("a call through a barrel", () => {
         "src/barrel.ts": [starReexportEdge("lodash"), starReexportEdge("./x")],
       },
     ],
+    [
+      "a star re-export of a package beside a module re-exporting the name from a missing file",
+      {
+        "src/a.ts": [importing("./barrel", "sortBy")],
+        "src/barrel.ts": [starReexportEdge("lodash"), starReexportEdge("./inner")],
+        "src/inner.ts": [reexportEdge("./missing", "sortBy")],
+      },
+    ],
   ])("buckets a chain that leaves the workspace through %s `external`", (_label, modules) => {
     const result = resolveThrough({ "src/a.ts": "sortBy" }, modules, classes("ts:src/x.ts#X"))
     expect(result.edges).toEqual([])
@@ -377,6 +460,14 @@ describe("a call through a barrel", () => {
       {
         "src/a.ts": [importing("./barrel", "Logger")],
         "src/barrel.ts": [reexportEdge("./missing", "Logger")],
+      },
+    ],
+    [
+      "a relative specifier naming no file, whose module also re-exports a package whole",
+      {
+        "src/a.ts": [importing("./barrel", "Logger")],
+        "src/barrel.ts": [starReexportEdge("./inner")],
+        "src/inner.ts": [reexportEdge("./missing", "Logger"), starReexportEdge("pino")],
       },
     ],
     [

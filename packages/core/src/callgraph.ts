@@ -162,7 +162,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     workspacePackageNames: input.workspacePackageNames ?? EMPTY_NAMES,
     mappedTargets: new Map(),
     importsByFile: input.importsByFile,
-    exportAnswers: new Map(),
+    moduleExports: null,
   }
 
   let names: WorkspaceNames | null = null
