@@ -97,7 +97,7 @@ const SHAPE_MEMBER: RecordSpec = { name: str, text: str }
 
 const FIELD_MEMBER: RecordSpec = { name: str, text: str, static: optional(bool) }
 
-const SIGNATURE: RecordSpec = {
+const CALL_SIGNATURE: RecordSpec = {
   inputs: recordArray({
     name: str,
     type: str,
@@ -113,6 +113,11 @@ const SIGNATURE: RecordSpec = {
   async: bool,
   generator: bool,
   typeParameters: strs,
+}
+
+const SIGNATURE: RecordSpec = {
+  ...CALL_SIGNATURE,
+  overloads: optional(recordArray(CALL_SIGNATURE)),
 }
 
 const SYMBOL: RecordSpec = {

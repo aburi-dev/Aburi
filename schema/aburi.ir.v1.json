@@ -775,6 +775,12 @@
         "typeParameters": {
           "type": "array",
           "items": { "type": "string" }
+        },
+        "overloads": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Signature" },
+          "description": "The other signatures the entity is declared with, in source order: each overload written beside an implementation, whose own signature the fields above hold, or beside the ambient or abstract signature that leads. A caller is checked against them, and the first that matches wins. An entry holds no overloads of its own. Hashed by the api fingerprint. Class B: writers MUST omit the key where nothing is overloaded, never emit as []."
         }
       }
     },

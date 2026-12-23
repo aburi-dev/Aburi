@@ -1,7 +1,7 @@
 import { compareBy } from "@aburi/core"
-import type { MergedDeclaration, SymbolCandidate, SymbolKind } from "@aburi/types"
+import type { MergedDeclaration, Signature, SymbolCandidate, SymbolKind } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { inAmbientContext } from "./ast-helpers"
+import { hasChildOfType, inAmbientContext } from "./ast-helpers"
 
 export interface CandidateSink {
   add(candidate: SymbolCandidate<Node>): void
@@ -91,11 +91,34 @@ function foldDeclarations(
   ]
   return {
     ...lead,
+    signature: withOverloads(lead, declarations),
     decorators,
     derivedBy,
     mergedDeclarations: merged,
     ...(interfaces.length === 0 ? {} : { interfaces }),
   }
+}
+
+const SIGNATURES: ReadonlySet<string> = new Set([
+  "abstract_method_signature",
+  "function_signature",
+  "method_signature",
+])
+
+function withOverloads(
+  lead: SymbolCandidate<Node>,
+  declarations: readonly SymbolCandidate<Node>[],
+): Signature | null {
+  if (lead.signature === null) return null
+  const overloads = declarations.flatMap(({ fullNode, signature }) => {
+    if (fullNode === lead.fullNode || signature === null) return []
+    return SIGNATURES.has(fullNode.type) && !isAccessor(fullNode) ? [signature] : []
+  })
+  return overloads.length === 0 ? lead.signature : { ...lead.signature, overloads }
+}
+
+function isAccessor(signature: Node): boolean {
+  return hasChildOfType(signature, "get") || hasChildOfType(signature, "set")
 }
 
 interface MemberDeclaration {

@@ -424,6 +424,7 @@ If a symbol's field is empty, the corresponding section is not emitted:
 
 - `decorators[]` empty → omit the **Boundary** / **Decorators** line
 - `signature: null` → omit the **Signature** line
+- `signature.overloads` → a list headed **Overloads** after the **Signature** line, one signature per item, in the order recorded. An Added or Removed entry writes one `overload` line for each after its `signature` line, and the Symbol page lists them under **Overloads:** in its Signature section
 - `rules[]` empty → omit the **Rules** section
 - `effects[]` empty → omit the **Effects** section
 - `calls[]` empty → omit the **Calls** section
@@ -713,7 +714,7 @@ base first; a single value with nothing on one side, such as type parameters gai
 joining a Component, or `async` turned on, is its one line.
 
 The lines follow the fields in this order: name, kind, extKind, the signature (returns, throws,
-param, `async`, `generator`, generics), decorators, export names, members, middleware, rules,
+param, overload, `async`, `generator`, generics), decorators, export names, members, middleware, rules,
 effects, the effects' order, calls, component, visibility, confidence. Within an array, the removed elements
 come first, then each modified one beside its base, then the added ones.
 
@@ -769,6 +770,7 @@ the element's text, then where it sits and what it is worth knowing about it:
 | a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | |
+| an overload | `overload`: its signature, `(input: string): number`; `overloads`: every one of a side in its order, joined with `; `, where the ones both sides declare changed places | `# order` on an `overloads` line |
 | anything else | `name`, `kind`, `extKind`, `decorator`, `export`, `member`, `middleware`, `component`, `visibility`, `confidence`, and `signature`, `boundary` on an Added or Removed entry | |
 
 What the diff did to a callee is the Slice View's member wording (§6.2, Slice View; [`slice-view.md`](./slice-view.md) §12): `new function with db.write`, `logic and syntax changed`, `removed function`, `moved`. That word is why a call line is worth reading: a call to a function this diff added, or to one whose API it changed, is the call a reviewer follows. A call the scan could not resolve says nothing beyond its target, so the unresolved calls of a bucket share one line. A call line gives no line number: the entry already gives the Symbol's `file:line`, and the source diff beside the report shows every call in place. One row per call made the calls the longest part of a large report to scroll past — 118 rows of the 1,262 lines of one pull request's report were the calls of its Added entries — while saying no more than the targets do.
@@ -904,8 +906,8 @@ API changes.
 With the head IR (the `head` option of `projectDiff`), an entry says what reaches the data model
 under its **File** or **Moved** line. The head records no edge from a Symbol to the types it names,
 so the report reads them off the head's signatures: a kept Symbol of the head names the type when
-an input's type, an output, a thrown type or a type parameter holds the last segment of its name
-as a whole identifier, as `CreateInvoiceDto` is in `create(dto: CreateInvoiceDto)` and in
+an input's type, an output, a thrown type or a type parameter, its own or an overload's, holds the
+last segment of its name as a whole identifier, as `CreateInvoiceDto` is in `create(dto: CreateInvoiceDto)` and in
 `Promise<Invoice[]>`. **Named by** counts those Symbols and the files they are in, as **Callers** counts
 the callers (§6.2.2), those in test files apart after the others, and reads
 `none found in signatures` for none: like **Callers**, the count is a lower bound, since a
@@ -1782,6 +1784,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17a | `modified` rule, effect, call, decorator or input whose entry's `before` holds the base element it was paired with, differing in a compared field | The base element is a `-` line above the head's `+` line: `- loop const x of xs (for)  L3` / `+ loop xs.length > 0 (while)  L3`, or `- loop (while)` beside a base loop with no header; an effect's other plugin, origin or confidence on its base line; `- call x  # resolves to <name>` / `+ call x  # unresolved`; `- decorator @nest.Post()`; `- param limit: number`. A base element under another key, in `removed`, or equal to the head element is not taken for the paired one, nor are the base elements equal to an unchanged head element while there are no more of them than of such head elements |
 | MP17b | `modified` element with several candidate bases: several `modified` elements under one key, or base elements equal but for their line; and one whose base reads exactly like it | Candidates that differ on a compared field give no base line, and the head line ends `# changed` (a call's, `# now …`); candidates alike but for their line give the base line without its line; a base that reads like the head gives the head line alone, marked |
 | MP17c | diff entry whose delta flags `asyncChanged`, `generatorChanged`, `typeParametersChanged`, `componentChanged` or `visibilityChanged` | A line for each side that has a value, base first: `+ async`, `+ generics <T>`, `- component billing`, `- visibility internal` / `+ visibility public` |
+| MP17c1 | diff entry whose `delta.signature.overloads` lists a retyped overload, and one whose overloads changed places | `- overload (id: number): void` / `+ overload (id: Date): void` after the `param` lines; `- overloads …  # order` / `+ overloads …  # order` holding each side's in full |
 | MP17d | diff entry whose `delta.exportedAs` holds an added or a removed name | One `- export <name>` or `+ export <name>` line per name, after the decorator lines; either explains the API flag, so no note follows. A renamed pair whose `removed` is exactly the base's name and whose `added` is exactly the head's writes no export line, and keeps the note MP11b gives a new owner alone; one that also gained or lost another name writes every name, the two own names included |
 | MP17e | diff with a `removed` entry whose `duplicateOf` names a head Symbol, and `summary.removedDuplicates` 1 | The entry carries ``**Duplicate of**: `<id>`, which holds the same body`` under its **File** line, and its names-only row ends `` (duplicate of `<id>`) ``; the Summary line reads `-1 removed (1 duplicate)`, `(2 duplicates)` for two, and the glyph line `-1`. A `duplicateOf` of `null`, an absent one, and a `removedDuplicates` of 0 or absent add nothing |
 | MP17f | diff with a `moved` or `moved+changed` entry carrying `throughMembers` | The route ends ``(`name-signature` through <N> members)``, `1 member` for one, on the **Moved** line and in the folded Moved list, where the owner has a row apart from the members that moved along its route; an entry without the field ends ``(`<rationale>`)`` |

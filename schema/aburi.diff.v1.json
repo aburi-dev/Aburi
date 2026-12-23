@@ -433,7 +433,33 @@
         "throws":  { "$ref": "#/$defs/ArrayDelta" },
         "asyncChanged":           { "type": "boolean" },
         "generatorChanged":       { "type": "boolean" },
-        "typeParametersChanged":  { "type": "boolean" }
+        "typeParametersChanged":  { "type": "boolean" },
+        "overloads": {
+          "$ref": "#/$defs/OverloadsDelta",
+          "description": "What changed in the overloads, `signature.overloads`. Absent where neither side is overloaded, and in a diff written before overloads were recorded."
+        }
+      }
+    },
+
+    "OverloadsDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "removed", "reordered"],
+      "properties": {
+        "added": {
+          "description": "Overloads only the head declares, in head order.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Signature" }
+        },
+        "removed": {
+          "description": "Overloads only the base declares, in base order. A retyped overload is one entry here and one in `added`.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Signature" }
+        },
+        "reordered": {
+          "description": "Whether the overloads both sides declare run in a different order, which decides the one a call matches first. The lists themselves are on `before` and `after`.",
+          "type": "boolean"
+        }
       }
     },
 
@@ -583,6 +609,11 @@
       "type": "string",
       "minLength": 1,
       "description": "Reference to a Symbol id from aburi.ir.v1. Structurally validated as a non-empty string only here; consumers should validate against aburi.ir.v1.json#/$defs/SymbolId for stricter checking."
+    },
+
+    "Signature": {
+      "type": "object",
+      "description": "Reference to a Signature from aburi.ir.v1."
     },
 
     "Component": {

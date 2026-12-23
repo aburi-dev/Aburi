@@ -197,12 +197,12 @@ const IDENTIFIER = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/gu
 function signatureIdentifiers(symbol: IRSymbol): string[] {
   const { signature } = symbol
   if (signature === undefined || signature === null) return []
-  const texts = [
-    ...signature.inputs.map((input) => input.type),
-    ...signature.outputs,
-    ...signature.throws,
-    ...signature.typeParameters,
-  ]
+  const texts = [signature, ...(signature.overloads ?? [])].flatMap((written) => [
+    ...written.inputs.map((input) => input.type),
+    ...written.outputs,
+    ...written.throws,
+    ...written.typeParameters,
+  ])
   return [...new Set(texts.flatMap((text) => text.match(IDENTIFIER) ?? []))]
 }
 

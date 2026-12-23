@@ -83,7 +83,8 @@ Represents the symbol's **externally observable contract**. Changes when the "pu
     "throws": [<canonical(throw)>],             // sorted (alpha)
     "async": <bool>,
     "generator": <bool>,
-    "typeParameters": [<canonical(tp)>]         // input order preserved
+    "typeParameters": [<canonical(tp)>],        // input order preserved
+    "overloads": [<signature>]                  // only when non-empty; input order preserved
   }
 }
 ```
@@ -91,6 +92,8 @@ Represents the symbol's **externally observable contract**. Changes when the "pu
 `language` is **not included in the input**. It is already separated by the `<language>:` prefix inside Symbol.id, and by design `language` never changes between Symbols with the same ID. The fingerprint represents only the API surface of a single Symbol.
 
 `optional` and `rest` are what a caller sees of a parameter's form besides its type ([ir-schema.md](./ir-schema.md) §7). Each is written only when `true`, and a `false` written against the Class B rule hashes as absent. `modifiers` and `decorators` are what the parameter is to its class and to a framework: a parameter property's `private` → `public` adds a member callers can read, and `@Inject(A)` → `@Inject(B)` or `@Param("id")` → `@Param("key")` changes what the parameter is handed. Each is written only when it holds an entry, and a `[]` written against the Class B rule hashes as absent. By §2.3 rule 6 an absent key writes nothing, so a parameter with none of the four contributes the same bytes whether or not its Document knows of the fields. A parameter's decorators are sorted, as a Symbol's are: the frameworks that read them keep each decorator's metadata apart, so for either kind a reorder is not a contract change (§3.4), and a parameter's still reaches `syntax` through its parameter list ([lang-plugin.md](./lang-plugin.md) LP8p1). Its modifiers keep source order, which TypeScript fixes (an accessibility modifier, then `override`, then `readonly`), so sorting them would tell nothing apart.
+
+`overloads` are what callers of an overloaded function are checked against ([ir-schema.md](./ir-schema.md) §7), each read as the `signature` above is, so a renamed parameter of an overload is no contract either. They keep source order, because a call takes the first one it matches: moving `parse(input: string | number)` above `parse(input: string)` changes the type a caller gets. The implementation's own signature stays in the input beside them. An empty list hashes as an absent one, so a Symbol that is not overloaded contributes the same bytes whether or not its Document knows of the field.
 
 ### 3.2 Formula
 
@@ -137,6 +140,7 @@ Examples:
 - `visibility` changes → changes
 - A parameter becomes optional or required, gains or loses a default, or becomes or stops being a rest parameter → changes (`signature.inputs[].optional` / `.rest`, [ir-schema.md](./ir-schema.md) §7). A default's value does not (§3.4)
 - Any of `signature.inputs[].type` / `outputs` / `throws` changes → changes, the whitespace inside a literal type included: `"fast  lane"` → `"fast lane"` and `` `/a  ${string}` `` → `` `/a ${string}` `` are other types, and the plugin records each space apart, since §2.2 would merge them ([lang-plugin.md](./lang-plugin.md) §4.4)
+- An overload is added, removed, retyped or moved past another → changes (`signature.overloads`)
 - A parameter property's modifier, or a parameter's decorator, is added, removed or changed → changes (`signature.inputs[].modifiers` / `.decorators`). Reordering a parameter's decorators does not (§3.4)
 - Adding / removing a decorator or changing its arguments → changes (whether boundary or non-boundary)
 - `shortName` change (= renaming the method/function itself) → changes
@@ -462,6 +466,7 @@ The reference implementation and every language plugin must pass the following t
 | A5 | Add a type to `signature.outputs` | api changes |
 | A6 | Add a type to `signature.throws` | api changes |
 | A30 | Change the whitespace inside a string or template literal type, or inside a string a decorator is handed (`mode: "fast  lane"` → `"fast lane"`) | api changes |
+| A31 | Add, remove or retype an overload, or move one past another, beside an unchanged implementation (`parse(input: string): number` → `parse(input: string): string`) | api changes; renaming an overload's parameter leaves it unchanged |
 | A7 | Add a decorator | api changes |
 | A8 | Change decorator arguments (`@Post('/x')` → `@Post('/y')`) | api changes |
 | A9 | `async` true ↔ false | api changes |

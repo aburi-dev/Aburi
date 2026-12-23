@@ -13,6 +13,7 @@ import {
   inlineCode,
   joinCode,
   orderEffects,
+  overloadRows,
   renderDocument,
   requireDropReason,
   ruleRow,
@@ -72,6 +73,8 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
     lines.push("")
     lines.push(sig)
     lines.push("")
+    const overloads = overloadRows(symbol.signature)
+    if (overloads.length > 0) lines.push("Overloads:", "", ...overloads, "")
   }
 
   const middleware = symbol.middleware ?? []

@@ -27,6 +27,9 @@ import {
   signature,
 } from "./fixtures"
 
+const BY_NUMBER = sig({ inputs: [{ name: "id", type: "number" }] })
+const BY_DATE = sig({ inputs: [{ name: "id", type: "Date" }] })
+
 type SymbolArrays = Parameters<typeof namedSymbol>[1]
 
 /** A schema-invalid copy of `value` without `key`. */
@@ -103,6 +106,20 @@ describe("a changed Symbol's signature rows", () => {
       sig({ generator: true }),
       null,
       "- generator\n",
+    ],
+    [
+      "overloads retyped",
+      { overloads: { added: [BY_DATE], removed: [BY_NUMBER], reordered: false } },
+      sig({ overloads: [BY_NUMBER] }),
+      sig({ overloads: [BY_DATE] }),
+      "- overload   (id: number): void\n+ overload   (id: Date): void\n",
+    ],
+    [
+      "overloads in another order",
+      { overloads: { added: [], removed: [], reordered: true } },
+      sig({ overloads: [BY_NUMBER, BY_DATE] }),
+      sig({ overloads: [BY_DATE, BY_NUMBER] }),
+      "- overloads  (id: number): void; (id: Date): void  # order\n+ overloads  (id: Date): void; (id: number): void  # order\n",
     ],
     [
       "type parameters gained",

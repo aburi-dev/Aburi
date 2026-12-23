@@ -69,6 +69,8 @@ The declarations of one name in one scope are one Symbol (lang-plugin.md §4.3.1
 2. otherwise the last declaration that is not an `@overload` stub, which is the one the name ends up bound to;
 3. otherwise the last.
 
+The signatures of the `@overload` stubs beside the lead are its `signature.overloads`, in source order (ir-schema.md §7). A property's setter and a redefinition are no overloads.
+
 ### 3.3 Visibility
 
 | Where | Rule |
@@ -222,7 +224,7 @@ The suites under `packages/lang-python/test` pin each row.
 | ID | Input | Expected |
 |---|---|---|
 | PY1 | each row of §3.1's table | the `kind`, qualified name and `derivedBy` it gives; nested functions and classes are no Symbols |
-| PY2 | an overload set, a property's getter and setter, two plain definitions | one Symbol each, led as §3.2 says, carrying `python:declaration-merged` |
+| PY2 | an overload set, a property's getter and setter, two plain definitions | one Symbol each, led as §3.2 says, carrying `python:declaration-merged`, and the overload set's `signature.overloads` |
 | PY3 | §3.3's visibility cases, `__all__` read through `+=`, `.extend`, `.append` and `.remove`, written as a bare tuple, edited under `try` and `if`, and edited by a call it cannot read | the visibility §3.3 gives, and no `<module>` Symbol for an edit |
 | PY4 | `class A(Base, Mixin, Generic[T])`, one whose base only a function binds, one whose base a class body around it binds, and fields in the body and assigned or annotated on `self` | §3.4's `superclass`, `interfaces`, `instanceMembers` and `fields` |
 | PY5 | §5.1's call shapes, receivers, flags and arguments | the targets and fields §5.1 gives |

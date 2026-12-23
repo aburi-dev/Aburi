@@ -1,4 +1,5 @@
 import { delta, symbolNamed, useScratchWorkspace } from "@aburi/test-support"
+import type { Signature } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { changedSymbols, diffOfEdit, editOf } from "./fixtures/scan"
 
@@ -198,6 +199,63 @@ describe("an edit to what a caller passes or gets is an api change", () => {
       ])
     },
   )
+})
+
+describe("an edit to an overload is an api change on what it overloads", () => {
+  it.each([
+    [
+      "a module-level function's retyped overload",
+      parser("Buffer"),
+      parser("Uint8Array"),
+      "parse",
+      { added: [["Uint8Array"]], removed: [["Buffer"]], reordered: false },
+    ],
+    [
+      "a method's removed overload",
+      repository("string", "number"),
+      repository("string"),
+      "Repository.find",
+      { added: [], removed: [["number"]], reordered: false },
+    ],
+    [
+      "a method's overloads in another order, which decides the one a call matches first",
+      repository("string", "string | number"),
+      repository("string | number", "string"),
+      "Repository.find",
+      { added: [], removed: [], reordered: true },
+    ],
+    [
+      "the last overload dropped",
+      repository("string"),
+      repository(),
+      "Repository.find",
+      { added: [], removed: [["string"]], reordered: false },
+    ],
+  ])("reports %s", async (_label, before, after, name, expected) => {
+    const diff = await diffOfEdit(workspace, FILE, before, after)
+    const changed = changedSymbols(diff).find((change) => change.name === name)
+
+    expect(changed).toMatchObject({ apiChanged: true, logicChanged: false, syntaxChanged: true })
+    const overloads = changed?.signature?.overloads
+    const types = (signatures: readonly Signature[] | undefined) =>
+      signatures?.map((signature) => signature.inputs.map((input) => input.type))
+    expect({
+      added: types(overloads?.added),
+      removed: types(overloads?.removed),
+      reordered: overloads?.reordered,
+    }).toEqual(expected)
+  })
+
+  it("reads a parameter's name on the syntax axis alone, as it does the implementation's", async () => {
+    const diff = await diffOfEdit(
+      workspace,
+      FILE,
+      parser("Buffer"),
+      parser("Buffer").replace("(input: Buffer)", "(bytes: Buffer)"),
+    )
+
+    expect(changedSymbols(diff)).toMatchObject([{ name: "parse", ...SYNTAX_ONLY }])
+  })
 })
 
 describe("an edit to what a function throws is an api and a logic change", () => {
@@ -535,18 +593,6 @@ describe("an edit outside every rule and signature is a syntax-only change", () 
       ledger("+", "&&"),
       ledger("-", "||"),
       ["applyCredit", "canDelete"],
-    ],
-    [
-      "a module-level function's retyped overload",
-      parser("Buffer"),
-      parser("Uint8Array"),
-      ["parse"],
-    ],
-    [
-      "a method's removed overload, on the method as well as its class",
-      repository("string", "number"),
-      repository("string"),
-      ["Repository", "Repository.find"],
     ],
     [
       "a field written beside a class's static block",
