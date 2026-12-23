@@ -1,4 +1,4 @@
-import { errorFrom, makeCall, spend } from "@aburi/test-support"
+import { errorFrom, importEdge, makeCall, spend } from "@aburi/test-support"
 import type {
   CallCandidate,
   ClassifyContext,
@@ -552,6 +552,24 @@ describe("runFilePipeline — effect classification", () => {
     expect(result.receiverCalls).toEqual([
       [makeSymbolCallKey("stub:test.stub#Fn", 3, "s.run"), makeCallSiteKey("test.stub", 2, "make")],
     ])
+  })
+
+  it("hands every call of a file the same imports, which a plugin cannot change", async () => {
+    const seen: ClassifyContext["file"]["imports"][] = []
+    await extractOneSymbol({
+      imports: [importEdge({ source: "./db", symbols: ["db"] })],
+      body: bodyCalling(makeCall({ target: "db.find" }), makeCall({ target: "db.save" })),
+      effects: [
+        stubEffectsPlugin("effects-stub", (_call, ctx) => {
+          seen.push(ctx.file.imports)
+          return null
+        }),
+      ],
+    })
+
+    expect(seen).toHaveLength(2)
+    expect(seen[0]).toBe(seen[1])
+    expect(Object.isFrozen(seen[0])).toBe(true)
   })
 
   it("hands the effect plugin each owner decorator's receiver, and none for a bare one", async () => {

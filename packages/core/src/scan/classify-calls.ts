@@ -123,6 +123,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
   unboundHeads: string[]
   localHeads: string[]
 } {
+  const imports = sharedImports(input.imports)
   const classifiedEffects: Effect[] = []
   const survivingCalls: Call[] = []
   const dynamicCallSites: string[] = []
@@ -204,7 +205,7 @@ export function classifyCalls(input: ClassifyCallsInput): {
 
     const ctx = {
       owner,
-      file: { path: input.file.path, imports: [...input.imports] },
+      file: { path: input.file.path, imports },
       language: input.language,
       registry: input.registry,
       config: input.config,
@@ -325,6 +326,19 @@ export function classifyCalls(input: ClassifyCallsInput): {
     localHeads,
     declinedCalls,
   }
+}
+
+const sharedByImports = new WeakMap<readonly ImportEdge[], readonly ImportEdge[]>()
+
+// A plugin may keep what it reads off a file's imports by the array it is handed them in. Frozen,
+// that array holds for every call what it held for the first.
+function sharedImports(imports: readonly ImportEdge[]): readonly ImportEdge[] {
+  let shared = sharedByImports.get(imports)
+  if (shared === undefined) {
+    shared = Object.freeze([...imports])
+    sharedByImports.set(imports, shared)
+  }
+  return shared
 }
 
 function isAnswer(result: unknown): result is EffectClassification | EffectDecline {

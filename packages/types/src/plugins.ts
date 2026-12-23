@@ -501,7 +501,8 @@ export interface OwnerSummary {
 
 export interface FileSummary {
   path: string
-  imports: ImportEdge[]
+  /** One array for all of a file's calls the same imports are in scope of, frozen. */
+  imports: readonly ImportEdge[]
 }
 
 export interface ClassifyContext {
