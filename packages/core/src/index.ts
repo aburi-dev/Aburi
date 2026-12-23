@@ -52,6 +52,7 @@ export {
   type IntegrityViolation,
 } from "./errors"
 export { type ExportEvidence, exportNames, moduleExportNames } from "./export-names"
+export { type ClassifiedFile, oncePerFile } from "./file-reading"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,

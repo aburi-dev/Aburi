@@ -658,6 +658,10 @@ Contracts:
   `moduleRoot(node)` (the node a node is written in, and the module), `moduleExportNames(program)`
   (the names each top-level binding is exported under, by the `export` keyword or a clause) and
   `propertyKeyName(key)` (the property an object key makes, `"by-id"` and `["by-id"]` alike).
+  What you read of the whole module, read through `oncePerFile(read)`, which remembers `read`'s
+  answer for the rest of the file's Symbols: `classifySymbol` runs for each one, so a module read
+  every time costs the square of its length, and a file that runs past `parseTimeoutMs` leaves the
+  IR.
 - An optional `symbolDropHint(symbol, ctx)` drops a Symbol the way a language
   plugin's does. Every framework plugin is asked, not only the one that
   classified the Symbol, and the Symbol already carries the winning

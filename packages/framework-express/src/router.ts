@@ -6,11 +6,12 @@ import {
   decodeStringLiteral,
   lastQnameSegment,
   moduleRoot,
+  oncePerFile,
   type SyntaxNode,
   splitAliasedImportName,
   unwrapValue,
 } from "@aburi/core"
-import type { ImportEdge } from "@aburi/types"
+import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
 
 export const EXPRESS_ROUTER_FACTORIES: ReadonlySet<string> = new Set(["Router"])
@@ -43,14 +44,20 @@ export interface ModuleBindings {
   readonly strings: ReadonlyMap<string, string | null>
 }
 
-/** Only the module's own top-level declarations; an imported name is in no set. */
-export function moduleBindings(node: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
+/**
+ * What the module `node` is written in binds, by its own top-level declarations; an imported name is
+ * in no set.
+ */
+export const moduleBindings: (ctx: FrameworkClassifyContext, node: SyntaxNode) => ModuleBindings =
+  oncePerFile((ctx, node) => readBindings(moduleRoot(node), ctx.imports))
+
+function readBindings(program: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
   const routers = new Set<string>()
   const functions = new Set<string>()
   const apps = new Set<string>()
   const strings = new Map<string, string | null>()
   const factories = expressAppFactories(imports)
-  for (const statement of moduleRoot(node).namedChildren) {
+  for (const statement of program.namedChildren) {
     const declaration =
       statement?.type === "export_statement"
         ? statement.childForFieldName("declaration")

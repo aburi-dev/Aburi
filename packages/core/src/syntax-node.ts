@@ -19,10 +19,11 @@ interface ChainNode<N> extends ValueNode<N> {
 
 export function asSyntaxNode(value: unknown): SyntaxNode | null {
   if (value === null || typeof value !== "object") return null
+  // Tree-sitter builds a node's text and its lists of children on each read, which for a module is
+  // the whole file, so these are looked for and not read.
+  if (!("text" in value && "children" in value && "namedChildren" in value)) return null
   const candidate = value as Partial<SyntaxNode>
   if (typeof candidate.type !== "string") return null
-  if (typeof candidate.text !== "string") return null
-  if (!Array.isArray(candidate.children) || !Array.isArray(candidate.namedChildren)) return null
   if (typeof candidate.childForFieldName !== "function") return null
   if (typeof candidate.startPosition?.row !== "number") return null
   return candidate as SyntaxNode

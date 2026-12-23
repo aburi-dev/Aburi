@@ -96,13 +96,24 @@ describe("asSyntaxNode", () => {
 
   it.each<[string, unknown]>([
     ["type", 7],
-    ["text", 7],
-    ["namedChildren", null],
-    ["children", "not an array"],
     ["childForFieldName", "not a function"],
     ["startPosition", { row: "1" }],
   ])("returns null when `%s` is not the shape tree-sitter gives it", (field, value) => {
     expect(asSyntaxNode({ ...node(), [field]: value })).toBeNull()
+  })
+
+  it.each(["text", "namedChildren", "children"])("returns null without `%s`", (field) => {
+    const { [field as keyof SyntaxNode]: _, ...rest } = node()
+    expect(asSyntaxNode(rest)).toBeNull()
+  })
+
+  it.each(["text", "namedChildren", "children"])("does not read `%s`", (field) => {
+    const candidate = Object.defineProperty(node(), field, {
+      get: () => {
+        throw new Error(`read ${field}`)
+      },
+    })
+    expect(asSyntaxNode(candidate)).toBe(candidate)
   })
 })
 

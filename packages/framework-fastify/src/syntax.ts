@@ -1,5 +1,4 @@
 import {
-  asSyntaxNode,
   decodeStringLiteral,
   readStaticString,
   type SyntaxNode,
@@ -114,14 +113,4 @@ export function firstParameter(fn: SyntaxNode): FirstParameter | null {
   if (pattern.type !== "identifier") return null
   const [type] = writtenChildren(first.childForFieldName("type"))
   return { name: pattern.text, type: type?.text ?? null }
-}
-
-export function parentOf(node: SyntaxNode): SyntaxNode | null {
-  return "parent" in node ? asSyntaxNode(node.parent) : null
-}
-
-export function programOf(node: SyntaxNode): SyntaxNode | null {
-  let cursor: SyntaxNode | null = node
-  while (cursor !== null && cursor.type !== "program") cursor = parentOf(cursor)
-  return cursor
 }

@@ -1,5 +1,12 @@
-import { declaratorValue, type SyntaxNode, unwrapValue, writtenChildren } from "@aburi/core"
-import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
+import {
+  declaratorValue,
+  moduleRoot,
+  oncePerFile,
+  type SyntaxNode,
+  unwrapValue,
+  writtenChildren,
+} from "@aburi/core"
+import type { FrameworkClassifyContext } from "@aburi/types"
 import {
   type Context,
   declaredNames,
@@ -10,7 +17,7 @@ import {
   type Sink,
   statementRegistrations,
 } from "./context"
-import type { FastifyImports } from "./imports"
+import { type FastifyImports, fastifyImportsOf } from "./imports"
 import { factoryCallOf, providerAliasOf, type Wrapped, wrapperOf } from "./instances"
 import {
   chainRoot,
@@ -34,19 +41,9 @@ export interface ModuleReading {
   pluginSinks(name: string): readonly Sink[]
 }
 
-const read = new WeakMap<readonly ImportEdge[], { content: string; found: ModuleReading }>()
-
-export function moduleOf(
-  program: SyntaxNode,
-  ctx: FrameworkClassifyContext,
-  imports: FastifyImports,
-): ModuleReading {
-  const cached = read.get(ctx.imports)
-  if (cached !== undefined && cached.content === ctx.file.content) return cached.found
-  const found = readModule(program, imports)
-  read.set(ctx.imports, { content: ctx.file.content, found })
-  return found
-}
+/** The reading of the module `node` is written in. */
+export const moduleOf: (ctx: FrameworkClassifyContext, node: SyntaxNode) => ModuleReading =
+  oncePerFile((ctx, node) => readModule(moduleRoot(node), fastifyImportsOf(ctx)))
 
 interface Statement {
   readonly key: string

@@ -20,7 +20,6 @@ import { factoryCallOf } from "./instances"
 import { moduleOf } from "./module"
 import { pluginFunctionOf } from "./plugin-functions"
 import { chainRoot, type Registration, registrationsOn } from "./registrations"
-import { programOf } from "./syntax"
 
 type FastifyRole = FastifyExtKind extends `${typeof FASTIFY_DERIVED_BY_PREFIX}:${infer Role}`
   ? Role
@@ -64,9 +63,8 @@ function classifyPlugin(
   imports: FastifyImports,
 ): SymbolClassification | null {
   const full = asSyntaxNode(symbol.fullNode)
-  const program = full === null ? null : programOf(full)
-  if (program === null) return null
-  const module = moduleOf(program, ctx, imports)
+  if (full === null) return null
+  const module = moduleOf(ctx, full)
   const plugin = pluginFunctionOf(symbol, module)
   if (plugin === null) return null
   const confidence: Confidence = plugin.declared && imports.any ? "high" : "medium"
@@ -82,9 +80,8 @@ function classifyStatement(
 ): SymbolClassification | null {
   const call = asSyntaxNode(symbol.fullNode)
   const root = call === null ? null : chainRoot(call)
-  const program = call === null ? null : programOf(call)
-  if (call === null || root === null || program === null) return null
-  const module = moduleOf(program, ctx, imports)
+  if (call === null || root === null) return null
+  const module = moduleOf(ctx, call)
   // A name the module binds to an instance it makes is Fastify's; any other is the pattern's alone.
   const made = module.instances.has(root)
   if (!made && !imports.any) return null

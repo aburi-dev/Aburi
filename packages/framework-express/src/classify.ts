@@ -118,7 +118,7 @@ function classifyCallSymbol(
 ): ExpressClassification | null {
   const call = asSyntaxNode(symbol.fullNode)
   if (call === null) return null
-  const bindings = moduleBindings(call, ctx.imports)
+  const bindings = moduleBindings(ctx, call)
   const registrations = registrationsOf(call, bindings)
   const registration = classifyRegistration(call, registrations, symbol, ctx, bindings)
   if (registration === null) return null

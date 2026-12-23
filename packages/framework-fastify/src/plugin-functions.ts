@@ -2,6 +2,7 @@ import {
   asSyntaxNode,
   declaratorValue,
   lastQnameSegment,
+  parentNode,
   type SyntaxNode,
   unwrapValue,
 } from "@aburi/core"
@@ -9,7 +10,7 @@ import type { OpaqueAstNode, SymbolCandidate } from "@aburi/types"
 import { statementRegistrations } from "./context"
 import { wrapperOf } from "./instances"
 import type { ModuleReading } from "./module"
-import { bodyStatements, firstParameter, isInlineFunction, parentOf } from "./syntax"
+import { bodyStatements, firstParameter, isInlineFunction } from "./syntax"
 
 /** A function Fastify runs as a plugin, handed the instance its context registers on. */
 export interface PluginFunction {
@@ -107,7 +108,7 @@ const TYPE_WRAPPERS: ReadonlySet<string> = new Set([
 
 /** `const plugin: FastifyPluginAsync = async (fastify) => …`, or the same written with `satisfies`. */
 function declaredPluginType(fn: SyntaxNode): string | null {
-  for (let cursor = parentOf(fn); cursor !== null; cursor = parentOf(cursor)) {
+  for (let cursor = parentNode(fn); cursor !== null; cursor = parentNode(cursor)) {
     const type =
       cursor.type === "variable_declarator"
         ? cursor.childForFieldName("type")?.namedChildren.find((child) => child !== null)
