@@ -5,6 +5,7 @@ import {
   EXPORT_DEFAULT_DERIVED_BY,
   type ExtractionContext,
   type FrameworkClassifyContext,
+  OBJECT_METHOD_DERIVED_BY,
   type OpaqueAstNode,
   type RouteDeclaration,
   type SymbolCandidate,
@@ -200,12 +201,16 @@ function dataFunctionsOf(
   return names.filter(isExportedDataFunction)
 }
 
-/** A class component's `static async getInitialProps()`, or a function component's `Page.getInitialProps = …`. */
-function isInitialProps(symbol: SymbolCandidate<OpaqueAstNode>): boolean {
-  if (symbol.name.endsWith("::getInitialProps")) return true
+/**
+ * A class component's `static async getInitialProps()`, or a function component's
+ * `Page.getInitialProps = …`, which an object literal's member of that name is not.
+ */
+function isInitialProps({ name, derivedBy }: SymbolCandidate<OpaqueAstNode>): boolean {
+  if (name.endsWith("::getInitialProps")) return true
   return (
-    symbol.name.endsWith(".getInitialProps") &&
-    symbol.derivedBy.includes(ASSIGNED_MEMBER_DERIVED_BY)
+    name.endsWith(".getInitialProps") &&
+    derivedBy.includes(ASSIGNED_MEMBER_DERIVED_BY) &&
+    !derivedBy.includes(OBJECT_METHOD_DERIVED_BY)
   )
 }
 

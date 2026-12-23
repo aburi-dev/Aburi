@@ -205,7 +205,7 @@ describe("scan — calls through a default import", () => {
 describe("scan — a call of a member a CommonJS module assigns", () => {
   const PARSER = {
     "src/parser.js": [
-      "module.exports = function parser() { return 1 }",
+      "exports = module.exports = function parser() { return 1 }",
       "module.exports.parse = function () { return exports.trim() }",
       "exports.trim = () => 2",
       "exports.Reader = class { read() { return 3 } static open() { return 4 } }",
@@ -233,6 +233,34 @@ describe("scan — a call of a member a CommonJS module assigns", () => {
     })
   })
 
+  it("reaches a member of a module that exports nothing else", async () => {
+    const result = await callsFromMain(
+      { "src/p.js": "exports.trim = () => 2\n" },
+      ['const p = require("./p")'],
+      ["p.trim()"],
+      "src/use.js",
+    )
+
+    expect(result.resolved).toEqual([["p.trim", "ts:src/p.js#exports.trim"]])
+  })
+
+  it("reaches no member `require()` does not give", async () => {
+    const result = await callsFromMain(
+      { "src/p.js": "module.exports = function p() { return 1 }\nexports.trim = () => 2\n" },
+      ['const p = require("./p")'],
+      ["p()", "p.trim()"],
+      "src/use.js",
+    )
+
+    expect(result).toEqual({
+      resolved: [
+        ["p", "ts:src/p.js#p"],
+        ["p.trim", null],
+      ],
+      unresolved: [["p.trim", "no-match"]],
+    })
+  })
+
   it.each([
     ["through `exports`", "exports.trim = () => 1", "exports.trim", "exports.trim"],
     [
@@ -242,6 +270,30 @@ describe("scan — a call of a member a CommonJS module assigns", () => {
       "exports.Reader::open",
     ],
     ["through a receiver", "window.track = () => 1", "window.track", "window.track"],
+    [
+      "through the export of a chain another target names",
+      "res.send = exports.send = () => 1",
+      "exports.send",
+      "res.send",
+    ],
+    [
+      "through the export of a chain named by its other export",
+      "exports.a = exports.b = () => 1",
+      "module.exports.b",
+      "exports.a",
+    ],
+    [
+      "through the export a binding is assigned to",
+      "const parse = exports.parse = () => 1",
+      "exports.parse",
+      "parse",
+    ],
+    [
+      "through a class's own class",
+      "class Foo {}\nFoo.Inner = class { static open() { return 1 } }",
+      "Foo.Inner.open",
+      "Foo::Inner::open",
+    ],
     [
       "through a class the file declares",
       "class Reader {}\nReader.open = () => 1",
@@ -263,16 +315,28 @@ describe("scan — a call of a member a CommonJS module assigns", () => {
 
   it("reaches no `exports` of another file, which its own path does not name", async () => {
     const result = await callsFromMain(
-      PARSER,
+      { ...PARSER, "src/nested.js": "exports.a = {}\nexports.a.b = () => 1\n" },
       [],
-      ["exports.trim()", "exports.Reader.open()"],
+      ["exports.trim()", "exports.Reader.open()", "exports.a.b()"],
       "src/use.js",
     )
 
     expect(result.resolved).toEqual([
       ["exports.trim", null],
       ["exports.Reader.open", null],
+      ["exports.a.b", null],
     ])
+  })
+
+  it("reaches another file's member of a named receiver that is an export as well", async () => {
+    const result = await callsFromMain(
+      { "src/res.js": "res.send = exports.send = () => 1\n" },
+      [],
+      ["res.send()"],
+      "src/use.js",
+    )
+
+    expect(result.resolved).toEqual([["res.send", "ts:src/res.js#res.send"]])
   })
 })
 

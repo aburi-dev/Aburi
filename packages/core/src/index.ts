@@ -51,7 +51,12 @@ export {
   type CoreErrorDetail,
   type IntegrityViolation,
 } from "./errors"
-export { type ExportEvidence, exportNames, moduleExportNames } from "./export-names"
+export {
+  type ExportEvidence,
+  exportNames,
+  moduleExportNames,
+  pathWithinExports,
+} from "./export-names"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,

@@ -69,6 +69,11 @@ export function heldValueOf(declarator: Node): Node | null {
   return initializer === null ? null : assignedValueOf(initializer).value
 }
 
+export function objectLiteralOf(value: Node): Node | null {
+  const inner = unwrapValue(value)
+  return inner.type === "object" ? inner : null
+}
+
 export function asClassValue(node: Node): Node | null {
   const value = unwrapValue(node)
   return value.type === "class" ? value : null

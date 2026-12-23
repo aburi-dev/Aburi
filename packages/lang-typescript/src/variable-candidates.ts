@@ -1,5 +1,9 @@
 import { unwrapValue } from "@aburi/core"
-import type { ExtractionContext, SymbolCandidate } from "@aburi/types"
+import {
+  type ExtractionContext,
+  OBJECT_METHOD_DERIVED_BY,
+  type SymbolCandidate,
+} from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import {
   asClassValue,
@@ -9,6 +13,7 @@ import {
   hasChildOfType,
   makeSourceRange,
   nameFieldText,
+  objectLiteralOf,
 } from "./ast-helpers"
 import { callBodies, layOutBodies, writtenBody } from "./call-symbols"
 import { callSiteOf } from "./callee"
@@ -19,7 +24,7 @@ import { readDecorators } from "./decorators"
 import { exportEvidence, exportVisibility, topLevelVisibility } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
 import { assignedExportEvidence } from "./member-assignments"
-import { objectEntryOf, objectLiteralOf } from "./object-members"
+import { objectEntryOf } from "./object-members"
 import { collectPatternBindings } from "./pattern-bindings"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { heldCall, heldTypeOf, referenceOf } from "./receiver-type"
@@ -201,7 +206,7 @@ function makeObjectMemberCandidate(
   ownerChain: readonly string[],
 ): SymbolCandidate<Node> {
   const qname = nestedQname([...ownerChain, segment])
-  const derivedBy = ["object-method"]
+  const derivedBy: string[] = [OBJECT_METHOD_DERIVED_BY]
   if (entry.type === "pair") derivedBy.push("property-assigned-function")
   if (hasChildOfType(entry, "get") || hasChildOfType(entry, "set")) {
     derivedBy.push("accessor-declaration")

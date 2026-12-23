@@ -7,7 +7,7 @@ import {
 } from "@aburi/types"
 import { isDirectoryPackage, layoutOf, type ModuleLayouts, packageKey } from "./callgraph-specifier"
 import { groupBy } from "./collections"
-import { exportNames } from "./export-names"
+import { exportNames, pathWithinExports } from "./export-names"
 
 type Language = string
 type FilePath = string
@@ -42,7 +42,10 @@ export interface SymbolTable {
   filesByLanguage: ReadonlyMap<Language, ReadonlySet<FilePath>>
   /** `filesByLanguage` without the files of a package declared apart, which no path imports. */
   importableFilesByLanguage: ReadonlyMap<Language, ReadonlySet<FilePath>>
-  /** Less what a file assigns to a member of its own `exports`, whose path names it there alone. */
+  /**
+   * These two leave out what a file assigns to a member of its own `exports`, and the members under
+   * it: `exports.parse` in another file names what that file exports.
+   */
   byComponent: ReadonlyMap<Language, ReadonlyMap<ComponentKey, ByName>>
   byWorkspace: ReadonlyMap<Language, ByName>
 }
@@ -62,7 +65,7 @@ export function buildSymbolTable(input: SymbolTableInput): SymbolTable {
   const separatePackages = input.separatePackages ?? NO_SEPARATE_PACKAGES
   const resolvable = symbols.filter(isResolvable)
   const byName = (group: readonly IRSymbol[]) => groupBy(group, (symbol) => symbol.name)
-  const namedAcrossFiles = groupBy(withoutExportedMembers(resolvable), (symbol) => symbol.language)
+  const namedAcrossFiles = groupBy(withoutOwnExports(resolvable), (symbol) => symbol.language)
   const filesByLanguage = filesByLanguageOf(symbols, input.moduleFiles ?? new Map())
   const packages = packageKeysOf(filesByLanguage, input.layouts ?? new Map(), separatePackages)
   const moduleOf = (file: FilePath): ModuleKey => packages.get(file) ?? file
@@ -105,9 +108,9 @@ export function buildSymbolTable(input: SymbolTableInput): SymbolTable {
   }
 }
 
-function withoutExportedMembers(symbols: readonly IRSymbol[]): IRSymbol[] {
+function withoutOwnExports(symbols: readonly IRSymbol[]): IRSymbol[] {
   const exported = mapValues(
-    groupBy(symbols.filter(isExportedMember), (symbol) => symbol.source.file),
+    groupBy(symbols.filter(isNamedByExports), (symbol) => symbol.source.file),
     (members) => new Set(members.map((symbol) => symbol.name)),
   )
   return symbols.filter((symbol) => {
@@ -116,8 +119,8 @@ function withoutExportedMembers(symbols: readonly IRSymbol[]): IRSymbol[] {
   })
 }
 
-function isExportedMember(symbol: IRSymbol): boolean {
-  return symbol.name.includes(".") && isAssignedMember(symbol) && exportNames(symbol).length > 0
+function isNamedByExports(symbol: IRSymbol): boolean {
+  return isAssignedMember(symbol) && pathWithinExports(symbol.name.split(".")) !== null
 }
 
 /** `a.B::c` and each name it is a member of: `a.B` and `a`. */

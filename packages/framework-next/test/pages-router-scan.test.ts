@@ -133,6 +133,8 @@ describe("scan — Pages Router pages", () => {
         "export default function News({ items }) { return <List items={items} /> }",
         "News.getInitialProps = async (ctx) => ({ items: await load(ctx.query) })",
         "const stub = { getInitialProps() { return load({}) } }",
+        "const helpers = {}",
+        "helpers.getInitialProps = async (ctx) => load(ctx.query)",
         "",
       ].join("\n"),
     })
@@ -143,15 +145,18 @@ describe("scan — Pages Router pages", () => {
         "framework:next:data framework:next:data:getInitialProps framework:next:pages-router",
       stub: null,
       "stub.getInitialProps": null,
+      helpers: null,
+      "helpers.getInitialProps": null,
     })
   })
 
-  it("classifies a custom App a call is handed by its name", async () => {
+  it("classifies a custom App a call is handed by its name, and its getInitialProps", async () => {
     await writeFiles({
       "package.json": NEXT_PACKAGE,
       "pages/_app.tsx": [
         "import { appWithTranslation } from 'next-i18next'",
         "function MyApp({ Component, pageProps }) { return <Component {...pageProps} /> }",
+        "MyApp.getInitialProps = async (appContext) => App.getInitialProps(appContext)",
         "export default appWithTranslation(MyApp)",
         "",
       ].join("\n"),
@@ -159,6 +164,8 @@ describe("scan — Pages Router pages", () => {
 
     expect(classified(await scanWorkspace(), "pages/_app.tsx")).toEqual({
       MyApp: null,
+      "MyApp.getInitialProps":
+        "framework:next:data framework:next:data:getInitialProps framework:next:pages-router",
       "<default>": "framework:next:app framework:next:app framework:next:pages-router",
     })
   })

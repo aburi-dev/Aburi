@@ -1,13 +1,10 @@
 import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { callsOf, idsOf, normalizedOf, symbolOf, symbolsOf } from "./fixtures/ctx"
+import { callsOf, namesOf, normalizedOf, symbolOf, symbolsOf } from "./fixtures/ctx"
 import { diffOfEdit } from "./fixtures/scan"
 
 const FILE = "src/a.js"
 const id = (name: string) => `ts:${FILE}#${name}`
-
-const namesOf = async (source: string, file: string = FILE): Promise<string[]> =>
-  (await idsOf(source, file)).map((each) => each.slice(each.indexOf("#") + 1))
 
 describe("a function or a class assigned to a member at a file's top level is a Symbol", () => {
   it.each([
@@ -25,6 +22,11 @@ describe("a function or a class assigned to a member at a file's top level is a 
       "a class's static side",
       "class Foo { bar() { q() } }\nFoo.bar = function () { q() }",
       ["Foo", "Foo.bar", "Foo::bar"],
+    ],
+    [
+      "a class on another's static side",
+      "class Foo {}\nFoo.Inner = class { run() { q() } static open() { q() } }",
+      ["Foo", "Foo::Inner", "Foo::Inner.run", "Foo::Inner::open"],
     ],
     [
       "a class a binding holds",
@@ -59,8 +61,13 @@ describe("a function or a class assigned to a member at a file's top level is a 
       "exports.run = module.exports = function run() { q() }",
       ["run"],
     ],
+    [
+      "a value of the module a later statement replaces",
+      "module.exports = function run() { q() }\nmodule.exports = create()",
+      ["<module>", "module.exports"],
+    ],
   ])("%s", async (_label, source, names) => {
-    expect(await namesOf(source)).toEqual(names)
+    expect(await namesOf(source, FILE)).toEqual(names)
   })
 
   it("names a member read through a type assertion", async () => {
@@ -82,13 +89,13 @@ describe("a function or a class assigned to a member at a file's top level is a 
     ["a member in a block", "{ exports.run = function () { q() } }"],
     ["a member in an invoked function", "(function () { exports.run = function () { q() } })()"],
   ])("leaves %s to <module>", async (_label, source) => {
-    expect(await namesOf(source)).toEqual(["<module>"])
+    expect(await namesOf(source, FILE)).toEqual(["<module>"])
   })
 
   it("folds a member assigned twice into one Symbol", async () => {
     const source = "exports.run = () => first()\nexports.run = () => second()"
 
-    expect(await namesOf(source)).toEqual(["exports.run"])
+    expect(await namesOf(source, FILE)).toEqual(["exports.run"])
     expect(await callsOf(source, id("exports.run"), FILE)).toEqual(["first", "second"])
   })
 
@@ -126,6 +133,7 @@ describe("what CommonJS exports a member assignment under", () => {
     ],
     ["exports.default = () => q()", "exports.default", "function", [MEMBER, "export-default"]],
     ["exports.a.b = () => q()", "exports.a.b", "method", [MEMBER]],
+    ["const res = {}\nres.send = () => q()", "res.send", "method", [MEMBER, "object-method"]],
     ["module.exports = () => q()", "<default>", "function", [MEMBER, "export-assignment"]],
     [
       "exports.a = exports.b = () => q()",
@@ -137,15 +145,91 @@ describe("what CommonJS exports a member assignment under", () => {
       "exports.run = module.exports = function run() { q() }",
       "run",
       "function",
-      [MEMBER, "export-clause:run", "export-assignment"],
+      [MEMBER, "export-assignment"],
     ],
-    ["res.send = exports.send = () => q()", "res.send", "method", [MEMBER, "export-clause:send"]],
-    ["const exports = {}\nexports.run = () => q()", "exports.run", "method", [MEMBER]],
+    ["res.send = exports.send = () => q()", "res.send", "function", [MEMBER, "export-clause:send"]],
+    [
+      "const exports = {}\nexports.run = () => q()",
+      "exports.run",
+      "method",
+      [MEMBER, "object-method"],
+    ],
     ["function module() {}\nmodule.exports = () => q()", "module.exports", "method", [MEMBER]],
   ])("%s", async (source, name, kind, derivedBy) => {
     const symbol = await symbolOf(source, id(name), FILE)
 
     expect([symbol.kind, symbol.visibility, symbol.derivedBy]).toEqual([kind, "public", derivedBy])
+  })
+})
+
+describe("which object a file's `exports` writes to", () => {
+  it.each([
+    ["nothing but members", "exports.run = () => q()"],
+    [
+      "a value both names are given",
+      "exports = module.exports = create()\nexports.run = () => q()",
+    ],
+    ["`exports` itself", "exports.run = () => q()\nmodule.exports = exports"],
+    [
+      "the module's value, read back",
+      "module.exports = create()\nexports = module.exports\nexports.run = () => q()",
+    ],
+    [
+      "a value a binding holds as well",
+      "var app = exports = module.exports = {}\nexports.run = () => q()",
+    ],
+    ["another value in a branch", "exports.run = () => q()\nif (dev) module.exports = create()"],
+  ])("exports a member where the module's is given %s", async (_label, source) => {
+    const symbol = await symbolOf(source, id("exports.run"), FILE)
+
+    expect([symbol.visibility, symbol.derivedBy]).toEqual([
+      "public",
+      ["assigned-member", "export-clause:run"],
+    ])
+  })
+
+  it.each([
+    ["exports.run", "module.exports = create\nexports.run = () => q()"],
+    ["exports.run", "exports.run = () => q()\nmodule.exports = { stop }"],
+    ["exports.run", "exports.run = () => q()\nconst app = module.exports = create()"],
+    ["exports.run", "exports = create()\nexports.run = () => q()"],
+    ["exports.a.run", "module.exports = create\nexports.a.run = () => q()"],
+    ["exports.run", "exports.run = () => q()\nexports = module.exports = create()"],
+    ["module.exports.run", "module.exports.run = () => q()\nmodule.exports = create"],
+    ["module.exports", "module.exports = () => q()\nmodule.exports = create"],
+  ])("keeps %s to the module in `%s`", async (name, source) => {
+    const symbol = await symbolOf(source, id(name), FILE)
+
+    expect([symbol.kind, symbol.visibility, symbol.derivedBy]).toEqual([
+      "method",
+      "internal",
+      ["assigned-member"],
+    ])
+  })
+
+  it("keeps public a chain that writes another object as well", async () => {
+    const source = "module.exports = create\nres.send = exports.send = () => q()"
+
+    expect(await symbolOf(source, id("res.send"), FILE)).toMatchObject({
+      visibility: "public",
+      derivedBy: ["assigned-member"],
+    })
+  })
+})
+
+describe("a class assigned to a member", () => {
+  it.each([
+    ["exports.Repo", "exports.Repo =\nclass {\n  find() { q() }\n}", "export-clause:Repo"],
+    ["Repo", "module.exports =\nclass Repo {\n  find() { q() }\n}", "export-assignment"],
+  ])("is %s, over the lines the class is written on", async (name, source, token) => {
+    const symbol = await symbolOf(source, id(name), FILE)
+
+    expect(symbol).toMatchObject({
+      kind: "class",
+      visibility: "public",
+      derivedBy: ["assigned-member", token],
+      source: { startLine: 2, endLine: 4 },
+    })
   })
 })
 

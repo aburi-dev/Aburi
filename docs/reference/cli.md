@@ -619,7 +619,9 @@ aburi diff main..HEAD --fail-on removed --fail-on-scope non-test,exported
 
 In a CommonJS module, `exported` counts a function or a class written where it is exported
 (`exports.refund = function () {…}`, `module.exports = class {…}`), and not a declaration exported
-by its name (`module.exports = { refund }`), whose export Aburi does not read.
+by its name (`module.exports = { refund }`), whose export Aburi does not read. It also counts a
+function assigned to a member of something the file does not declare (`window.track = …`), which
+other code reaches by that name.
 
 ---
 

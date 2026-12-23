@@ -30,6 +30,7 @@ import {
   type SpecifierTarget,
 } from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
+import { pathWithinExports } from "./export-names"
 import {
   DEFAULT_EXPORT_NAME,
   EXPORT_ASSIGNMENT_NAME,
@@ -598,7 +599,8 @@ function resolveInFileScope(
   return owned ? NO_MEMBER : null
 }
 
-// `exports.parse()` calls what the file assigned there, though nothing in it declares `exports`.
+// `exports.parse()` calls what the file assigned there, though nothing in it declares `exports` and
+// the assignment may name the Symbol by another of its targets: `res.parse = exports.parse = …`.
 function assignedMemberId(
   ctx: ResolveTargetContext,
   file: string,
@@ -607,12 +609,22 @@ function assignedMemberId(
   trace: ResolutionTrace,
 ): SymbolId | null {
   const { table } = ctx.run
-  const declared = table.byQualifiedName.get(table.moduleOf(file))
-  const assigned = tail.some((_segment, index) => {
-    const path = [head, ...tail.slice(0, index + 1)].join(".")
-    return declared?.get(path)?.some(isAssignedMember) === true
-  })
-  return assigned ? memberId(ctx, file, head, tail, trace) : null
+  const module = table.moduleOf(file)
+  const declared = table.byQualifiedName.get(module)
+  const isAssigned = (name: string) => declared?.get(name)?.some(isAssignedMember) === true
+  if (tail.some((_segment, index) => isAssigned([head, ...tail.slice(0, index + 1)].join(".")))) {
+    return memberId(ctx, file, head, tail, trace)
+  }
+  const [name, ...rest] = pathWithinExports([head, ...tail]) ?? []
+  if (name === undefined) return null
+  const holders = (table.exportsByModule.get(module)?.get(name) ?? []).filter(isAssigned)
+  const reached = new Set(
+    holders.flatMap((holder) => memberId(ctx, file, holder, rest, trace) ?? []),
+  )
+  const [only, ...others] = reached
+  if (only === undefined || others.length === 0) return only ?? null
+  for (const id of reached) trace.ambiguousCandidates.add(id)
+  return null
 }
 
 function ownsMembers(ctx: ResolveTargetContext, file: string, name: string): boolean {

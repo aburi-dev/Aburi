@@ -156,9 +156,9 @@ export function workspaceNamesOf(
   return { leading, exported, declaredIn }
 }
 
-// A module that marks no export may still publish through `module.exports` or `exports.x`, of which
-// a Symbol records only a function or a class assigned there, so it keeps nothing to itself that the
-// scan can tell.
+// A module that marks no export may still publish through `module.exports` or `exports.x`, of which a
+// Symbol records only a function, a class or what a binding holds, so it keeps nothing to itself that
+// the scan can tell.
 function privateTopLevelNames(
   symbols: readonly IRSymbol[],
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>,

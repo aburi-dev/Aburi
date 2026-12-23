@@ -44,6 +44,20 @@ describe("import scope", () => {
       ["its own file's `exports`", "ts:src/a.ts#exports.run", EXPORTED, "exports.run", "high"],
       ["another file's `exports`", "ts:src/b.ts#exports.run", EXPORTED, "exports.run", null],
       [
+        "its own file's `exports`, where another target names the value",
+        "ts:src/a.ts#res.run",
+        EXPORTED,
+        "exports.run",
+        "high",
+      ],
+      [
+        "another file's member deeper in its `exports`",
+        "ts:src/b.ts#exports.a.run",
+        ["assigned-member"],
+        "exports.a.run",
+        null,
+      ],
+      [
         "another file's member of any other receiver",
         "ts:src/b.ts#window.run",
         ["assigned-member"],
@@ -62,6 +76,24 @@ describe("import scope", () => {
       expect(result.edges.map((e) => [e.to, e.confidence])).toEqual(
         confidence === null ? [] : [[id, confidence]],
       )
+    })
+
+    it("reaches neither of two values the file exports under one name", () => {
+      const exporting = (name: string) => ({
+        ...makeSymbol(`ts:src/a.ts#${name}`),
+        derivedBy: EXPORTED,
+      })
+      const result = resolveCallGraph({
+        symbols: [
+          withCalls("ts:src/a.ts#caller", [{ target: "exports.run", line: 4 }]),
+          exporting("first"),
+          exporting("res.run"),
+        ],
+        importsByFile: new Map(),
+      })
+
+      expect(result.edges).toEqual([])
+      expect(result.diagnostics.map(({ bucket }) => bucket)).toEqual(["ambiguous"])
     })
 
     it.each([

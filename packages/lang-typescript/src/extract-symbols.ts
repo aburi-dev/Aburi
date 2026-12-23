@@ -27,7 +27,12 @@ import {
   visitCallStatement,
 } from "./call-symbols"
 import { callSiteOf } from "./callee"
-import { addClassAndMembers, addNamedClass, makeClassCandidate } from "./class-candidates"
+import {
+  addClassAndMembers,
+  addNamedClass,
+  classMemberCandidates,
+  makeClassCandidate,
+} from "./class-candidates"
 import { type ComponentReading, componentOf, scriptHolding } from "./component-scripts"
 import { type CandidateSink, makeCandidateSink } from "./declaration-merge"
 import { declaredOrDefaultQname } from "./declared-name"
@@ -42,12 +47,7 @@ import {
   topLevelVisibility,
 } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
-import {
-  isExportsMember,
-  type MemberAssignment,
-  memberAssignmentOf,
-  memberTargetQname,
-} from "./member-assignments"
+import { type MemberAssignment, memberAssignmentOf } from "./member-assignments"
 import {
   isControlStatement,
   makeComponentScopeCandidate,
@@ -400,29 +400,26 @@ function addAssignedMember(
   ctx: ExtractionContext,
   out: CandidateSink,
 ): void {
-  const { value, named, path, evidence } = assignment
+  const { value, path, staticSideOf, kind, visibility, derivedBy } = assignment
+  const sink = staticSideOf === null ? out : staticMemberSink(out, staticSideOf, ctx.file.path)
+  const nameOf = (held: Node) =>
+    path === null ? assignedValueName(held, statement) : nestedQname(path)
   const cls = asClassValue(value)
   if (cls !== null) {
-    const owners = path === null ? [] : path.slice(0, -1)
-    const name = path === null ? assignedValueName(cls, statement) : (path.at(-1) ?? null)
-    const qname =
-      path === null
-        ? name === null
-          ? defaultExportQname()
-          : nestedQname([name])
-        : memberTargetQname(named, path)
-    addNamedClass(cls, { name, qname }, evidence, ctx, owners, out)
+    const name = nameOf(cls)
+    const qname = name ?? defaultExportQname()
+    sink.add({ ...makeClassCandidate(cls, qname, derivedBy, ctx), visibility })
+    if (name === null) return
+    for (const member of classMemberCandidates(cls, ctx, path ?? [name])) sink.add(member)
     return
   }
   const fn = asFunctionValue(value)
   if (fn === null) return
-  const qname =
-    path === null
-      ? (assignedValueName(fn, statement) ?? defaultExportQname())
-      : memberTargetQname(named, path)
-  out.add({
-    ...functionCandidate(fn, qname, evidence, readLeadingJsDoc(statement), ctx),
-    kind: isExportsMember(named) ? "function" : "method",
+  const qname = nameOf(fn) ?? defaultExportQname()
+  sink.add({
+    ...functionCandidate(fn, qname, derivedBy, readLeadingJsDoc(statement), ctx),
+    kind,
+    visibility,
     source: makeSourceRange(statement, ctx),
   })
 }
