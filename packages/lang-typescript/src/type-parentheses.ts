@@ -24,9 +24,9 @@ export function isPrimaryType(node: Node): boolean {
 
 /**
  * The operand to write between parentheses whether or not the source does, as formatters do: an
- * intersection inside a union, a `typeof` that is indexed or an array's element, a `keyof` of a
- * `keyof`, a spread of an operator's type, and a function type whose `infer` constraint would run
- * into the conditional it is tested in.
+ * intersection inside a union, an `infer` with a constraint inside either, a `typeof` that is
+ * indexed or an array's element, a `keyof` of a `keyof`, a spread of an operator's type, and a
+ * function type whose `infer` constraint would run into the conditional it is tested in.
  */
 export function clarifiedTypeOperand(parent: Node, child: Node): Node | null {
   if (!CLARIFIED_PARENTS.has(parent.type)) return null
@@ -42,6 +42,7 @@ export function clarifiedTypeOperand(parent: Node, child: Node): Node | null {
 
 const CLARIFIED_PARENTS: ReadonlySet<string> = new Set([
   "union_type",
+  "intersection_type",
   "array_type",
   "lookup_type",
   "index_type_query",
@@ -53,7 +54,14 @@ const CLARIFIED_PARENTS: ReadonlySet<string> = new Set([
 function needsClarifying(parent: Node, slot: Node, operand: Node): boolean {
   switch (parent.type) {
     case "union_type":
-      return asWritten(operand).type === "intersection_type" && !opensMisread(operand)
+      if (isConstrainedInfer(operand)) return true
+      return (
+        asWritten(operand).type === "intersection_type" &&
+        !opensMisread(operand) &&
+        !closesMisread(operand)
+      )
+    case "intersection_type":
+      return isConstrainedInfer(operand)
     case "array_type":
     case "lookup_type":
       return operand.type === "type_query" && isFirst(parent, slot)
@@ -74,8 +82,10 @@ function isGroupedAlike(parent: Node, slot: Node, held: Node): boolean {
   if (level === UNKNOWN) return false
   switch (parent.type) {
     case "union_type":
+      if (isConstrainedInfer(held)) return true
       return level > UNION || (level === UNION && isFirst(parent, slot))
     case "intersection_type":
+      if (isConstrainedInfer(held)) return true
       return level > INTERSECTION || (level === INTERSECTION && isFirst(parent, slot))
     case "index_type_query":
     case "readonly_type":
@@ -85,6 +95,8 @@ function isGroupedAlike(parent: Node, slot: Node, held: Node): boolean {
     case "conditional_type":
       if (parent.childForFieldName("left")?.id === slot.id) return level >= UNION
       return !isTestedAgainst(parent, slot) || closesBeforeQuestion(held)
+    case "infer_type":
+      return !isConditional(held)
     case "type_annotation":
       // `(): () => void => f` reads as one arrow returning another's type, and formatters keep the
       // parentheses.
@@ -106,7 +118,6 @@ const WHOLE_TYPE_PARENTS: ReadonlySet<string> = new Set([
   "constructor_type",
   "constraint",
   "default_type",
-  "infer_type",
   "mapped_type_clause",
   "template_type",
   "type_predicate",
@@ -121,10 +132,9 @@ function isTestedAgainst(conditional: Node, slot: Node): boolean {
 // A conditional there would take the `?`, and a function type is read up to the end of what it
 // returns.
 function closesBeforeQuestion(held: Node): boolean {
-  if (asWritten(held).type === "conditional_type") return false
+  if (isConditional(held)) return false
   const returned = returnedType(held)
-  if (returned === null) return true
-  return asWritten(returned).type !== "conditional_type" && !isConstrainedInfer(returned)
+  return returned === null || (!isConditional(returned) && !isConstrainedInfer(returned))
 }
 
 function returnedType(type: Node): Node | null {
@@ -141,7 +151,20 @@ function returnedType(type: Node): Node | null {
 const FUNCTION_TYPES: ReadonlySet<string> = new Set(["function_type", "constructor_type"])
 
 function isConstrainedInfer(type: Node | null): boolean {
-  return type?.type === "infer_type" && type.namedChildCount > 1
+  const constraint = constraintOf(type)
+  return constraint !== null && constraint.type !== "conditional_type"
+}
+
+// `infer U extends A extends B ? C : D` tests an `infer` constrained by `A`, and the grammar reads
+// the whole conditional as the constraint.
+function isConditional(type: Node): boolean {
+  return [asWritten(type).type, constraintOf(type)?.type].includes("conditional_type")
+}
+
+function constraintOf(type: Node | null): Node | null {
+  if (type?.type !== "infer_type") return null
+  const [, constraint] = type.namedChildren.filter((child) => child?.isExtra === false)
+  return constraint ?? null
 }
 
 // The parentheses around a pair of them, and the `|` or `&` written before a lone operand, stand in
@@ -190,7 +213,8 @@ const PRIMARY = 4
 
 function typeLevelOf(type: Node): number {
   if (isPrimaryType(type) || type.type === "type_query") return PRIMARY
-  if (isConstrainedInfer(type)) return LOOSEST
+  // Whatever operator follows the constraint of an `infer` is read into it.
+  if (constraintOf(lastOperand(type)) !== null) return LOOSEST
   const written = asWritten(type)
   if (firstOperand(written).type === "constructor_type") return LOOSEST
   return TYPE_LEVELS.get(written.type) ?? UNKNOWN
@@ -232,6 +256,24 @@ export function firstOperand(type: Node): Node {
   return operand
 }
 
+// What a union, an intersection or a prefix operator ends with, through those nested in it.
+function lastOperand(type: Node): Node {
+  let operand = type
+  while (ENDS_IN_AN_OPERAND.has(operand.type)) {
+    const last = operand.namedChildren.findLast((child) => child !== null && !child.isExtra)
+    if (last == null) return operand
+    operand = last
+  }
+  return operand
+}
+
+const ENDS_IN_AN_OPERAND: ReadonlySet<string> = new Set([
+  "union_type",
+  "intersection_type",
+  "index_type_query",
+  "readonly_type",
+])
+
 const OPERATOR_TYPES: ReadonlySet<string> = new Set([
   "union_type",
   "intersection_type",
@@ -248,6 +290,18 @@ function opensMisread(operand: Node): boolean {
     outer = outer.parent
   }
   return outer.parent !== null && misreadOperand(outer.parent) !== null
+}
+
+// Whether an operand ends with a `readonly` or the constraint of an `infer` that the grammar reads
+// over what follows the operand.
+function closesMisread(operand: Node): boolean {
+  let last = asWritten(operand)
+  while (OPERATOR_TYPES.has(last.type) && last.type !== "conditional_type") {
+    const next = last.namedChildren.findLast((child) => child !== null && !child.isExtra)
+    if (next == null) return false
+    last = next
+  }
+  return misreadOperand(last) !== null || isConditional(last)
 }
 
 const PRIMARY_TYPE_TYPES: ReadonlySet<string> = new Set([

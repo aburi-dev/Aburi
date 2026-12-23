@@ -61,6 +61,29 @@ describe("an overload signature beside its implementation", () => {
     )
   })
 
+  it("keeps the overloads of a member folded with what else has its id, none nested", async () => {
+    const f = await symbolOf(
+      [
+        "export class C {",
+        "  static f(a: string): void;",
+        "  static f(a: any) { g(a) }",
+        "}",
+        "export namespace C {",
+        "  export function f(a: number): void;",
+        "  export function f(a: any) { h(a) }",
+        "}",
+        "",
+      ].join("\n"),
+      "ts:src/a.ts#C::f",
+    )
+
+    expect(f.signature?.overloads?.map(({ inputs }) => inputs)).toEqual([
+      [{ name: "a", type: "string" }],
+      [{ name: "a", type: "number" }],
+    ])
+    expect(f.signature?.overloads?.filter((overload) => "overloads" in overload)).toEqual([])
+  })
+
   it("does the same for a method's overloads in a class", async () => {
     const find = await symbolOf(FIND.join("\n"), "ts:src/a.ts#R.find")
     expect(find.signature?.inputs).toEqual([{ name: "id", type: "any" }])

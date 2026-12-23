@@ -169,7 +169,7 @@ The calls of a parameter's default are the function's, since they run when it is
 | `match s:` / `case p if g:` | `match` on `s`; `case` on `p if g` |
 | `assert c` | `guard` on `assert c` |
 | a module variable or constant whose value is data: it holds no call, lambda, `await` or `yield` but a call that only holds a literal | `value` on its value |
-| a module variable or constant holding `frozenset`, `set`, `list`, `tuple`, `dict`, `deque`, `OrderedDict` or `MappingProxyType` of a list, tuple, set or dictionary display, of a string, or of another such call, and `dict(a=1)` | `value` on each element, entry or keyword that is data |
+| a module variable or constant holding `frozenset`, `set`, `list`, `tuple`, `dict`, `deque`, `OrderedDict` or `MappingProxyType` of a list, tuple, set or dictionary display, of a string, or of another such call, and `dict(a=1)` or `OrderedDict(a=1)`; the name alone or on the module that holds it (`collections.deque`, `types.MappingProxyType`, `builtins.set`), as another receiver's is a method of its own (`settings.dict(exclude_none=True)`) | `value` on each element, entry or keyword that is data |
 | an enum member | `value` on the member's statement |
 
 A definition inside a block runs nothing, so a `raise` in a nested function does not make its `if` a guard.

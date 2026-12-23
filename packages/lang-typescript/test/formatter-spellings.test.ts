@@ -40,6 +40,12 @@ describe("a spelling a formatter chooses moves no fingerprint", () => {
       "export function shape(a: number, b: number) {\n  return { total: a + b, diff: a - b }\n}\n",
     ],
     [
+      "the parentheses around an `infer` with a constraint in a union",
+      "src/a.ts",
+      "export function head(a: T extends [A | infer U extends B] ? U : C) {\n  return g(a)\n}\n",
+      "export function head(a: T extends [A | (infer U extends B)] ? U : C) {\n  return g(a)\n}\n",
+    ],
+    [
       "the parentheses around an arrow's lone parameter",
       "src/a.ts",
       "export function anyBig(xs: number[]) {\n  if (xs.some(x => x > 1)) return true\n  return false\n}\n",
@@ -266,6 +272,30 @@ describe("an edit to what the code says still moves one", () => {
       { apiChanged: false, logicChanged: true, syntaxChanged: true },
     ],
     [
+      "a statement that keeps a string from being a directive",
+      'export function f() {\n  ; "use strict"\n  return this.a\n}\n',
+      'export function f() {\n  "use strict"\n  return this.a\n}\n',
+      { apiChanged: false, logicChanged: false, syntaxChanged: true },
+    ],
+    [
+      "the parentheses that keep a string from being a directive",
+      'export function f() {\n  ("use strict")\n  return this.a\n}\n',
+      'export function f() {\n  "use strict"\n  return this.a\n}\n',
+      { apiChanged: false, logicChanged: false, syntaxChanged: true },
+    ],
+    [
+      "a directive kept from being one in a function a guard calls",
+      'export function f(a: any) {\n  if (a(function () { /* on */ ; /* off */ "use strict"; return this })) return\n}\n',
+      'export function f(a: any) {\n  if (a(function () { "use strict"; return this })) return\n}\n',
+      { apiChanged: false, logicChanged: true, syntaxChanged: true },
+    ],
+    [
+      "a conditional an `infer` is constrained by",
+      "export function f(a: T extends [infer U extends (A extends B ? C : D)] ? U : E) {\n  return g(a)\n}\n",
+      "export function f(a: T extends [infer U extends A extends B ? C : D] ? U : E) {\n  return g(a)\n}\n",
+      { apiChanged: true, logicChanged: false, syntaxChanged: true },
+    ],
+    [
       "the parentheses a non-null assertion stops an optional chain with",
       "export function f(a: any, x: boolean) {\n  if (x || (a?.b)!.c) throw new E()\n}\n",
       "export function f(a: any, x: boolean) {\n  if (x || a?.b!.c) throw new E()\n}\n",
@@ -294,6 +324,13 @@ describe("an edit to the whitespace a literal holds", () => {
       false,
     ],
     ["a string a guard compares", guard('"x  y"'), guard('"x y"'), false, true],
+    [
+      "spaces after a line break a string escapes",
+      guard(String.raw`"x\n  y"`),
+      guard(String.raw`"x\n y"`),
+      false,
+      true,
+    ],
   ])("moves its axis for %s", async (_label, before, after, apiChanged, logicChanged) => {
     const diff = await diffOfEdit(workspace, "src/a.ts", before, after)
 
@@ -358,6 +395,7 @@ describe("the one spelling the IR records", () => {
     ["(1).toFixed()", "(1).toFixed()"],
     ["g(() => ({}))", "g(() => ({}))"],
     ["(a as B).c", "(a as B).c"],
+    ["g(<T>(a + b), <T>a + b, <T>(a))", "g(<T> (a + b), <T> a + b, <T> a)"],
     ["a && b || c && d", "(a && b) || (c && d)"],
     ["(a && b) || c", "(a && b) || c"],
     ["a + b % c - (d | e & f)", "a + (b % c) - (d | (e & f))"],
@@ -435,7 +473,7 @@ describe("the one spelling the IR records", () => {
     [String.raw`'\1'`, String.raw`'\1'`],
     ["'a   b c'", String.raw`"a \u0020\u0020b c"`],
     ["'  a '", String.raw`" \u0020a "`],
-    [String.raw`'a:\n   b  c'`, String.raw`"a:\n b \u0020c"`],
+    [String.raw`'a:\n   b  c'`, String.raw`"a:\n \u0020\u0020b \u0020c"`],
   ])("writes the string %s as %s", async (written, recorded) => {
     const { rules } = await walkOf(
       `export function f(a: any) {\n  if (eq(a, ${written})) return\n}`,
@@ -531,6 +569,11 @@ describe("the one spelling the IR records", () => {
       "A | B extends infer U ? U[] : A extends B ? C : D",
     ],
     [
+      "a function type a conditional tests",
+      "x: (() => A) extends B ? C : D",
+      "(() => A) extends B ? C : D",
+    ],
+    [
       "a conditional tested, or tested against, in another",
       "x: (A extends B ? C : D) extends (E extends F ? G : H) ? I : J",
       "(A extends B ? C : D) extends (E extends F ? G : H) ? I : J",
@@ -545,6 +588,24 @@ describe("the one spelling the IR records", () => {
       ],
     ],
     [
+      "a conditional an `infer` is constrained by",
+      "x: T extends [infer U extends (A extends B ? C : D)] ? U : E, y: T extends [infer U extends (A | B)] ? U : E",
+      [
+        "T extends [infer U extends (A extends B ? C : D)] ? U : E",
+        "T extends [infer U extends A | B] ? U : E",
+      ],
+    ],
+    [
+      "an operand of `&` and `|` that is an `infer` with a constraint",
+      "x: T extends [(A | infer U extends B) | C] ? U : D, y: T extends [(infer U extends B) & C] ? U : D, z: T extends [A & infer U extends B | C] ? U : D, w: T extends [A | B & infer U extends C extends D ? E : F] ? U : G",
+      [
+        "T extends [(A | (infer U extends B)) | C] ? U : D",
+        "T extends [(infer U extends B) & C] ? U : D",
+        "T extends [A & (infer U extends B | C)] ? U : D",
+        "T extends [A | B & infer U extends C extends D ? E : F] ? U : G",
+      ],
+    ],
+    [
       "an operand of `&` and `|`",
       "x: (() => void) | (A | B) | (keyof T), y: A | (B | C), z: (A | B) & (A & B) & (typeof v)",
       ["(() => void) | (A | B) | keyof T", "A | (B | C)", "(A | B) & (A & B) & typeof v"],
@@ -556,8 +617,13 @@ describe("the one spelling the IR records", () => {
     ],
     [
       "an operand after a `readonly`, which the grammar reads as part of it",
-      "x: (readonly A[]) | B, y: (readonly A[] | B)[], z: C | readonly A[] & B",
-      ["readonly A[] | B", "(readonly A[] | B)[]", "C | (readonly A[] & B)"],
+      "x: (readonly A[]) | B, y: (readonly A[] | B)[], z: C | readonly A[] & B, w: A | B & readonly C[] extends D ? E : F",
+      [
+        "readonly A[] | B",
+        "(readonly A[] | B)[]",
+        "C | (readonly A[] & B)",
+        "A | B & readonly C[] extends D ? E : F",
+      ],
     ],
     [
       "what a constructor type builds, which the grammar ends before an operator",

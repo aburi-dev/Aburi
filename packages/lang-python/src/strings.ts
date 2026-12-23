@@ -1,4 +1,4 @@
-import { quotedText, shortOrLongEscape } from "@aburi/tree-sitter-support"
+import { isOverLines, quotedBytes, quotedText, shortOrLongEscape } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /** A string literal's prefix, quotes and content, as the parser spans them. */
@@ -89,8 +89,15 @@ export function canonicalString(node: Node, respell: (expression: Node) => strin
       return templated ? piece.replace(BRACE, (brace) => brace.repeat(2)) : piece
     })
     .join("")
-  return `${read.kind}${quotedText(text, shortOrLongEscape)}`
+  const laidOut = isOverLines(node) && TRIPLE_QUOTED.test(node.text)
+  const quoted = read.kind.includes("b")
+    ? quotedBytes(text, laidOut)
+    : quotedText(text, shortOrLongEscape, laidOut)
+  return `${read.kind}${quoted}`
 }
+
+// Any other string that ends on a later line continues with a backslash, which is no line of it.
+const TRIPLE_QUOTED = /^\w*(?:"""|''')/
 
 // An f-string or a t-string writes a brace of its text twice, as one alone opens a substitution.
 function substitutes(kind: string): boolean {

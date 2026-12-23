@@ -6,8 +6,8 @@ import {
   asFunctionValue,
   firstNonCommentChild,
   hasLeadingOperator,
+  isIdleStatement,
   leadingOperatorOperand,
-  STATEMENT_LIST_TYPES,
 } from "./ast-helpers"
 import { redundantlyParenthesized } from "./parentheses"
 import { refusedModifierOf } from "./refused-modifiers"
@@ -276,14 +276,13 @@ function serializeAt(cursor: TreeCursor, type: string, reading: Reading): string
   if (hasChildren) {
     let previousType: string | null = null
     const parameterField = type === "arrow_function" ? grammar.parameterField : null
-    const listsStatements = STATEMENT_LIST_TYPES.has(type)
     do {
       if (cursor.nodeIsMissing) continue
       if (omitted.size > 0 && omitted.has(cursor.nodeId)) continue
       const typeId = cursor.nodeTypeId
       const childType = grammar.typeName(typeId)
       if (grammar.mayBeExtra.has(childType) && cursor.currentNode.isExtra) continue
-      if (listsStatements && childType === "empty_statement") continue
+      if (childType === "empty_statement" && isIdleStatement(cursor.currentNode)) continue
       if (jsxText !== null && grammar.isNamed(typeId)) {
         if (jsxText.takes(cursor.currentNode)) continue
         flushText()

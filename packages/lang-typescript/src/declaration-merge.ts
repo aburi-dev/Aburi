@@ -110,9 +110,13 @@ function withOverloads(
   declarations: readonly SymbolCandidate<Node>[],
 ): Signature | null {
   if (lead.signature === null) return null
+  // A class's member folded with its class's others is folded again with what else has its id.
   const overloads = declarations.flatMap(({ fullNode, signature }) => {
-    if (fullNode === lead.fullNode || signature === null) return []
-    return SIGNATURES.has(fullNode.type) && !isAccessor(fullNode) ? [signature] : []
+    if (signature === null) return []
+    const { overloads: folded = [], ...own } = signature
+    const isOverload =
+      fullNode !== lead.fullNode && SIGNATURES.has(fullNode.type) && !isAccessor(fullNode)
+    return isOverload ? [...folded, own] : folded
   })
   return overloads.length === 0 ? lead.signature : { ...lead.signature, overloads }
 }

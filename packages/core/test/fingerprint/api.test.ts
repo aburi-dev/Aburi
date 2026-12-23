@@ -49,6 +49,12 @@ const overloaded = (...overloads: Partial<Signature>[]) =>
 
 const taking = (type: string, name = "x"): Partial<Signature> => ({ inputs: [{ name, type }] })
 
+describe("apiFingerprint", () => {
+  it("is what an IR written before overloads were recorded holds, for a Symbol without them", () => {
+    expect(apiFingerprint(method())).toBe("025723dcd4e4")
+  })
+})
+
 describe("apiFingerprint ignores", () => {
   it.each<[string, IRSymbol, IRSymbol]>([
     [

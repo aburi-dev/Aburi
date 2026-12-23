@@ -1,5 +1,5 @@
 import type { Node } from "web-tree-sitter"
-import { leadingOperatorOperand, STATEMENT_LIST_TYPES } from "./ast-helpers"
+import { isIdleStatement, leadingOperatorOperand, listsStatements } from "./ast-helpers"
 import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
 import {
   canonicalJsxAttributeString,
@@ -154,7 +154,7 @@ function collectChildren(node: Node, range: Range, out: Token[], repaired: boole
   const children = node.children.filter(
     (child) => !child.isMissing && child.type !== "comment" && (range.parked || !child.isExtra),
   )
-  const statements = STATEMENT_LIST_TYPES.has(node.type) ? statementIds(node, children) : null
+  const statements = listsStatements(node) ? statementIds(node, children) : null
   const members = MEMBER_CONTAINERS.has(node.type)
   let previousMember = false
   for (const [index, child] of children.entries()) {
@@ -165,10 +165,10 @@ function collectChildren(node: Node, range: Range, out: Token[], repaired: boole
       repaired,
     }
     if (statements !== null) {
-      if (child.type === "empty_statement") continue
+      if (isIdleStatement(child)) continue
       if (statements.has(child.id)) {
         if (previousMember) out.push(synthetic(";", node.type, child.startIndex))
-        previousMember = true
+        previousMember = child.type !== "empty_statement"
       }
     } else if (members) {
       if (SEPARATORS.has(child.type)) continue
@@ -229,7 +229,7 @@ function statementIds(container: Node, children: readonly Node[]): ReadonlySet<n
   const label = container.childForFieldName("value")
   const ids = new Set<number>()
   for (const child of children) {
-    if (!child.isNamed || child.type === "empty_statement") continue
+    if (!child.isNamed || isIdleStatement(child)) continue
     if (label !== null && child.id === label.id) continue
     ids.add(child.id)
   }

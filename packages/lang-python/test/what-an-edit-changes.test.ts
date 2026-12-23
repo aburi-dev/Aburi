@@ -159,6 +159,27 @@ describe("an edit to what a function promises", () => {
     },
   )
 
+  it.each([
+    ["one added", ["amount: int", "amount: str"], ["amount: int", "amount: str", "amount: Money"]],
+    ["one retyped", ["amount: int", "amount: str"], ["amount: int", "amount: Money"]],
+    ["another order", ["amount: int", "amount: str"], ["amount: str", "amount: int"]],
+  ])("shows an overload set with %s on the api axis", async (_label, before, after) => {
+    const overloaded = (parameters: readonly string[]) =>
+      py(
+        "from typing import overload",
+        ...parameters.flatMap((parameter) => [
+          "@overload",
+          `def charge(${parameter}) -> Receipt: ...`,
+        ]),
+        "def charge(amount):",
+        "    return gateway.charge(amount)",
+      )
+
+    const [changed, ...others] = await changesOf(overloaded(before), overloaded(after))
+    expect(changed).toMatch(/^changed charge: api/)
+    expect(others).toEqual([])
+  })
+
   it("shows a documented exception on the api axis alone", async () => {
     const before = charge('"""Charge a card."""', "return gateway.charge(amount)")
     const after = charge(

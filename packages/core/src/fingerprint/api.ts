@@ -17,12 +17,15 @@ interface ApiInput {
   visibility: string
 }
 
-interface ApiSignature {
+interface ApiSignature extends ApiCall {
+  overloads?: ApiCall[]
+}
+
+interface ApiCall {
   async: boolean
   generator: boolean
   inputs: ApiParameter[]
   outputs: string[]
-  overloads?: ApiSignature[]
   throws: string[]
   typeParameters: string[]
 }
@@ -81,12 +84,18 @@ function canonicalizeDecorators(
 function canonicalizeSignature(signature: Signature): ApiSignature {
   const overloads = signature.overloads ?? []
   return {
+    ...canonicalizeCall(signature),
+    // In source order: a call takes the first overload it matches.
+    ...(overloads.length === 0 ? {} : { overloads: overloads.map(canonicalizeCall) }),
+  }
+}
+
+function canonicalizeCall(signature: Signature): ApiCall {
+  return {
     async: signature.async,
     generator: signature.generator,
     inputs: signature.inputs.map(canonicalizeParameter),
     outputs: signature.outputs.map(normalizeFingerprintString),
-    // In source order: a call takes the first overload it matches.
-    ...(overloads.length === 0 ? {} : { overloads: overloads.map(canonicalizeSignature) }),
     throws: [...signature.throws].map(normalizeFingerprintString).sort(compareCodeUnit),
     typeParameters: signature.typeParameters.map(normalizeFingerprintString),
   }

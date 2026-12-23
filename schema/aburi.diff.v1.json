@@ -452,7 +452,7 @@
           "items": { "$ref": "#/$defs/Signature" }
         },
         "removed": {
-          "description": "Overloads only the base declares, in base order. A retyped overload is one entry here and one in `added`.",
+          "description": "Overloads only the base declares, in base order. A retyped overload is one entry here and one in `added`, and so is one whose parameter was renamed.",
           "type": "array",
           "items": { "$ref": "#/$defs/Signature" }
         },

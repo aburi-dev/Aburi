@@ -697,6 +697,18 @@ describe("signature", () => {
       { added: [], removed: [], reordered: true },
     ],
     [
+      "tells an addition, a removal and another order apart",
+      sig({ overloads: [taking("A"), taking("B"), taking("C")] }),
+      sig({ overloads: [taking("B"), taking("A"), taking("D")] }),
+      { added: [taking("D")], removed: [taking("C")], reordered: true },
+    ],
+    [
+      "counts one written twice as two",
+      sig({ overloads: [taking("A"), taking("A")] }),
+      sig({ overloads: [taking("A")] }),
+      { added: [], removed: [taking("A")], reordered: false },
+    ],
+    [
       "puts every one of a gained signature in added",
       null,
       sig({ overloads: [taking("A")] }),

@@ -1,4 +1,4 @@
-import { quotedText } from "@aburi/tree-sitter-support"
+import { isOverLines, quotedBytes, quotedText } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
@@ -64,15 +64,14 @@ function prefixOf(node: Node): string {
  * A string or a character literal as one spelling of its value, whichever escapes and quotes it
  * was written with; a byte or a C string keeps the prefix that makes it another type.
  */
-export function canonicalString(node: Node): string {
-  if (node.type === "char_literal") {
-    const value = charValueOf(node)
-    return value === null
-      ? node.text
-      : `${prefixOf(node)}'${quotedText(value, bracedEscape).slice(1, -1)}'`
-  }
-  const value = stringValueOf(node)
-  return value === null ? node.text : `${prefixOf(node)}${quotedText(value, bracedEscape)}`
+export function canonicalString(node: Node, laidOut: boolean = isOverLines(node)): string {
+  const isChar = node.type === "char_literal"
+  const value = isChar ? charValueOf(node) : stringValueOf(node)
+  if (value === null) return node.text
+  const prefix = prefixOf(node)
+  const quoted =
+    prefix === "b" ? quotedBytes(value, laidOut) : quotedText(value, bracedEscape, laidOut)
+  return `${prefix}${isChar ? `'${quoted.slice(1, -1)}'` : quoted}`
 }
 
 function bracedEscape(codePoint: number): string {

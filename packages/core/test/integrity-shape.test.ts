@@ -1,4 +1,4 @@
-import { component, makeIR, sig } from "@aburi/test-support"
+import { component, irSchemaViolations, makeIR, sig } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { assertIRIntegrity, CoreError, checkIRIntegrity } from "../src/index"
 import { makeSymbol } from "./fixtures/ir"
@@ -184,6 +184,29 @@ describe("checkIRIntegrity — documents that are not shaped like a Document", (
     expect(violations.map((v) => [v.subject, v.message])).toEqual([
       ["symbols[0].signature.overloads[0]", '"async" is a string, not a boolean'],
     ])
+  })
+
+  it.each([
+    [
+      "an empty list of overloads",
+      [],
+      "symbols[0].signature",
+      '"overloads" is empty, not left out',
+      "/symbols/0/signature/overloads must NOT have fewer than 1 items",
+    ],
+    [
+      "an overload with overloads of its own",
+      [{ ...sig(), overloads: [sig()] }],
+      "symbols[0].signature.overloads[0]",
+      '"overloads" is written where no record holds one',
+      "/symbols/0/signature/overloads/0 must NOT be valid",
+    ],
+  ])("refuses %s", (_label, overloads, subject, message, violation) => {
+    const symbol = { ...makeSymbol("ts:src/a.ts#foo"), signature: { ...sig(), overloads } }
+    const document = withField("symbols", [symbol])
+
+    expect(shapeViolations(document)).toMatchObject([{ subject, message }])
+    expect(irSchemaViolations(document)).toContain(violation)
   })
 
   it("checks a Symbol's middleware when it is present", () => {

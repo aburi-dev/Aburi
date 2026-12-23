@@ -306,6 +306,30 @@ describe("a match whose arms may run in any order", () => {
 })
 
 describe("the rules a declaration without a body states", () => {
+  it.each([
+    ["a run of spaces", '"a   b"', String.raw`"a \u{20}\u{20}b"`],
+    ["a run of spaces in a raw string", 'r#"a  b"#', String.raw`"a \u{20}b"`],
+    [
+      "a run of spaces after a line break it escapes",
+      String.raw`"a\n  b"`,
+      String.raw`"a\n \u{20}b"`,
+    ],
+    ["a run of spaces in bytes", 'b"a  b"', String.raw`b"a \x20b"`],
+    ["bytes no reader can see", String.raw`b"\xA0\0\t"`, String.raw`b"\xa0\x00\t"`],
+    ["a byte", String.raw`b'\x41'`, "b'A'"],
+    ["a character no reader can see", String.raw`'\u{A0}'`, String.raw`'\u{a0}'`],
+    [
+      "characters no reader can see",
+      String.raw`"\u{A0}\u{200b}\u{E0001}\u{8}"`,
+      String.raw`"\u{a0}\u{200b}\u{e0001}\u{8}"`,
+    ],
+    ["the lines it is laid out over", '"a\n    b  c\n"', String.raw`"a\n b \u{20}c\n"`],
+  ])("is a literal in one spelling, for %s", async (_label, literal, spelled) => {
+    const rules = await rulesOf(rust(`const TEXT: Text = ${literal};`), "TEXT")
+
+    expect(rows(rules)).toEqual([["value", spelled]])
+  })
+
   it("is the value a constant or a static holds", async () => {
     const source = rust("const LIMIT: u32 = 10 * 2;", 'static NAME: &str = r"a";')
 

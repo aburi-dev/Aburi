@@ -715,6 +715,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["async", "generator", "inputs", "outputs", "throws", "typeParameters"],
+      "dependentSchemas": {
+        "overloads": {
+          "properties": { "overloads": { "items": { "not": { "required": ["overloads"] } } } }
+        }
+      },
       "properties": {
         "inputs": {
           "type": "array",

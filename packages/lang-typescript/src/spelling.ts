@@ -1,5 +1,5 @@
 import { decodeStringLiteral, isQnameSegment } from "@aburi/core"
-import { quotedText } from "@aburi/tree-sitter-support"
+import { BACKSPACE_AND_FORM_FEED, quotedText } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /**
@@ -70,7 +70,7 @@ export function cleanJsxText(text: string): string {
  */
 export function canonicalString(node: Node): string {
   const value = stringValueOf(node)
-  return value === null ? node.text : quotedText(value, escapeSequence)
+  return value === null ? node.text : quotedText(value, escapeSequence, false)
 }
 
 /** A JSX attribute's string, which holds no escapes: quoted with `"` unless its content has one. */
@@ -105,6 +105,8 @@ export function templateTypeText(written: string): string {
 }
 
 function escapeSequence(codePoint: number): string {
+  const named = BACKSPACE_AND_FORM_FEED.get(codePoint)
+  if (named !== undefined) return named
   const hex = codePoint.toString(16)
   return codePoint > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`
 }

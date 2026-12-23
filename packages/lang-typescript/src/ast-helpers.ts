@@ -114,11 +114,33 @@ export function heldInParentheses(node: Node): Node | null {
   return held !== null && !hasErrorChild(held) ? held : null
 }
 
+// A lone string is a directive (`"use client"`) or evaluates to nothing; either way it runs no code.
+export function isDirective(statement: Node): boolean {
+  if (statement.type !== "expression_statement") return false
+  const parts = statement.namedChildren.filter(
+    (child): child is Node => child !== null && child.type !== "comment",
+  )
+  return parts.length === 1 && parts[0]?.type === "string"
+}
+
 /**
- * What holds statements one after another, where an empty one does nothing: the `;` a formatter
- * leaving semicolons out writes before a line that opens with `(` or `[`.
+ * An empty statement among others does nothing: it is the `;` a formatter leaving semicolons out
+ * writes before a line that would join the one above. Before a lone string it is what keeps that
+ * string from being a directive.
  */
-export const STATEMENT_LIST_TYPES: ReadonlySet<string> = new Set([
+export function isIdleStatement(statement: Node): boolean {
+  if (statement.type !== "empty_statement") return false
+  if (!listsStatements(statement.parent)) return false
+  let next = statement.nextNamedSibling
+  while (next?.type === "comment") next = next.nextNamedSibling
+  return next === null || !isDirective(next)
+}
+
+export function listsStatements(node: Node | null): boolean {
+  return node !== null && STATEMENT_LIST_TYPES.has(node.type)
+}
+
+const STATEMENT_LIST_TYPES: ReadonlySet<string> = new Set([
   "statement_block",
   "program",
   "switch_case",

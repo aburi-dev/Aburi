@@ -363,6 +363,7 @@ const EXPORTED_KEYWORDS: ReadonlySet<string> = new Set(["function", "class", "le
 function opensAmbiguously(node: Node, parent: Node, inner: Node): boolean {
   const keyword = firstToken(inner)
   if (parent.type === "export_statement") return EXPORTED_KEYWORDS.has(keyword)
+  if (parent.type === "expression_statement" && inner.type === "string") return true
   return STATEMENT_KEYWORDS.has(keyword) && opensStatementOrArrowBody(node)
 }
 

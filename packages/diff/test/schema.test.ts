@@ -7,6 +7,7 @@ import {
   guardedBody,
   makeIR,
   makeSymbol,
+  sig,
   soleChange,
   withShape,
   zeroFp,
@@ -100,6 +101,21 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
       added: [],
       removed: ["requireAdmin"],
       reordered: false,
+    })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
+  it("with overloads added, removed and reordered", () => {
+    const taking = (type: string) => sig({ inputs: [{ name: "x", type }] })
+    const overloaded = (...types: string[]) => sig({ overloads: types.map(taking) })
+    const diff = diffSymbols(
+      [{ ...kept, signature: overloaded("A", "B", "C") }],
+      [{ ...kept, signature: overloaded("B", "A", "D"), fingerprint: fp("x") }],
+    )
+    expect(soleChange(diff.symbols, "changed").delta.signature?.overloads).toEqual({
+      added: [taking("D")],
+      removed: [taking("C")],
+      reordered: true,
     })
     expect(diffSchemaViolations(diff)).toEqual([])
   })
