@@ -8,12 +8,17 @@ export const DEFAULT_TEST_FILES: readonly string[] = [
   "**/*.test-d.*",
   "**/*.spec-d.*",
   "**/*_test.go",
+  "**/test_*.py",
+  "**/*_test.py",
+  "**/conftest.py",
+  "**/tests.py",
   "**/__tests__/**",
   "**/__mocks__/**",
   "**/__fixtures__/**",
   "**/test/**",
   "**/tests/**",
   "**/e2e/**",
+  "**/benches/**",
 ]
 
 const DEFAULT_TEST_FILES_ENTRY = "..."

@@ -30,7 +30,7 @@ The plugin parses in process with tree-sitter rather than through `rustc` or `ca
 
 ## 2. Files and parsing
 
-The plugin claims `.rs`. Cargo's build output is dropped whole (`fileDropPatterns`: anything under a `target` directory). An integration test under `tests/` is read, and the default `testFiles` marks its Symbols as test code ([config.md](./config.md) §3); a `#[cfg(test)]` module written in a source file is that file's code (§9).
+The plugin claims `.rs`. Cargo's build output is dropped whole (`fileDropPatterns`: anything under a `target` directory). An integration test under `tests/` and a benchmark under `benches/` are read, and the default `testFiles` marks their Symbols as test code ([config.md](./config.md) §4.1); a `#[cfg(test)]` module written in a source file is that file's code (§9).
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other items are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 

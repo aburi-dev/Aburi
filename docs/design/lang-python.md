@@ -29,7 +29,7 @@ No type beyond annotations and constructor calls is added. The LSP enrichment as
 
 ## 2. Files and parsing
 
-The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file.
+The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file. The default `testFiles` marks the Symbols of a test module as test code ([config.md](./config.md) §4.1), by the names pytest and Django find one: `test_*.py`, `*_test.py`, `conftest.py` and `tests.py`.
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other declarations are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 

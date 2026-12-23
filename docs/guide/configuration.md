@@ -99,8 +99,9 @@ With no `testFiles` in your config, these files are test code:
 
 ```
 **/*.test.*  **/*.spec.*  **/*.test-d.*  **/*.spec-d.*  **/*_test.go
+**/test_*.py  **/*_test.py  **/conftest.py  **/tests.py
 **/__tests__/**  **/__mocks__/**  **/__fixtures__/**
-**/test/**  **/tests/**  **/e2e/**
+**/test/**  **/tests/**  **/e2e/**  **/benches/**
 ```
 
 Set `testFiles` to change the list. Write `"..."` where the default list goes to add patterns to
