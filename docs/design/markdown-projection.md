@@ -555,6 +555,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## ⚠ API changes
 ## 🔧 Logic changes
 ## 🧬 Type changes
+## 🔩 Internal API changes
 ## 🧵 Slice View
 ## ➕ Added
 ## ➖ Removed
@@ -591,7 +592,7 @@ projection is a size cap that drops the wrong thing.
 
 Six sections — **Type changes**, **Moved**, **Dropped changes**, **Rename-only changes**,
 **Syntax-only changes** and **Test files** — are folded in `<details>`. They are not contiguous:
-Type changes follows Logic changes, Component changes and Dependency changes sit between Moved and
+Type changes follows Logic changes, Internal API changes and the Slice View follow it, Component changes and Dependency changes sit between Moved and
 Dropped changes, unfolded, and Confidence changes between Dropped changes and Rename-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
 headings (§6.2). Moved + Changed is not folded either, because it carries semantic
 change worth reading.
@@ -654,8 +655,8 @@ Like the Summary, the note counts against `maxBytes` (§6.4) and is never droppe
 
 A table of the Symbols the diff changed, one row each, ahead of every section: where each one is,
 how much of it moved, and how far it reaches. The rows are those of API changes, Logic changes,
-the Moved + Changed pairs in none of API, Logic, Type or Confidence changes, and Confidence changes, in
-that order and in each section's order:
+Internal API changes, the Moved + Changed pairs in none of API, Logic, Type, Internal API or Confidence
+changes, and Confidence changes, in that order and in each section's order:
 
 ```md
 ## 📋 Overview
@@ -668,7 +669,7 @@ that order and in each section's order:
 ```
 
 The first cell is the heading glyph of the section the row comes from (🔀 for a Moved + Changed
-pair), and with `emoji: false` that section's name: `API changes`, `Logic changes`,
+pair), and with `emoji: false` that section's name: `API changes`, `Logic changes`, `Internal API changes`,
 `Moved + Changed`, `Confidence changes`. Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
 are empty where the array did not move. Callers and Entry points are §6.2.2's, the callers as
 `N (F files)`, `—` for none resolved, and the first entry point with a count of the rest, followed
@@ -683,7 +684,15 @@ size cap changes leaves it out before any other section shrinks, and the note na
 
 #### ⚠ API changes
 
-Entries with `status: "changed"` or `"moved+changed"` and `delta.apiChanged: true`.
+Entries with `status: "changed"` or `"moved+changed"` and `delta.apiChanged: true`, whose Symbol code outside its module may reach. The rest are read by what else changed: Logic changes, Type changes, or Internal API changes below.
+
+The `api` fingerprint reads the signature of any Symbol, private or not ([`fingerprint.md`](./fingerprint.md) §3), so an unexported helper's edited parameter raises the same flag as an exported function's. This section is the one a reviewer checks every caller for, and the callers of the first are all in the module that was edited. With the head's Symbols (the `head` option of `projectDiff`), an entry is **internal** when all of these hold:
+
+- On neither side can code outside its module reach it by name, the rule `--fail-on-scope exported` counts by ([`cli-spec.md`](./cli-spec.md) §6.7): it is `public`, and so is every Symbol it is a member of. Un-exporting a function is an API change like exporting one. The base's classes are read from the head's Symbols and what the diff says the base held in their place.
+- On neither side is it a handler (§6.2.2). A framework calls the route whatever the module exports, and the Symbol of an `app.get("/users", …)` is `internal`.
+- Its head file holds a Symbol other code can reach by that rule. A CommonJS module marks no export the scan reads ([`lang-plugin.md`](./lang-plugin.md) §4.2), so there `internal` says nothing about who can reach a Symbol, and its changes stay here.
+
+Without the head's Symbols no entry is internal. Test files' groups (below) do not tell the two apart.
 
 ````md
 ### `InvoiceService.createInvoice` *(method)*
@@ -735,7 +744,7 @@ A line for one axis does not explain another. A logic line beside an API flag no
 
 #### 🔧 Logic changes
 
-Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`, whose `delta.logicRenames` is empty or absent: a change with both flags is listed under API changes instead, whose block shows its logic lines too, and one whose logic renames alone account for under Rename-only changes. A change with `delta.shapeChanged: true` and `apiChanged: false` is a Type change where its logic did not change or renames alone account for the logic change.
+Entries with `status: "changed"` or `"moved+changed"`, `delta.logicChanged: true` and `apiChanged: false`, or `apiChanged: true` on an internal entry (API changes, above), whose `delta.logicRenames` is empty or absent: any other change with both flags is listed under API changes instead, whose block shows its logic lines too, and one whose logic renames alone account for under Rename-only changes. A change with `delta.shapeChanged: true` and `apiChanged: false`, or an internal entry's `true`, is a Type change where its logic did not change or renames alone account for the logic change.
 
 ````md
 ### `bindingOf` *(function)*
@@ -792,7 +801,7 @@ The head element is written alone, marked `# changed` (a call, `# now unresolved
 ##### 6.2.2 Callers and entry points
 
 With the head revision's call graph (the `head` option of `projectDiff`, which `aburi diff` passes
-from the head IR), an entry of API changes, Logic changes, Moved + Changed or Confidence changes
+from the head IR), an entry of API changes, Logic changes, Internal API changes, Moved + Changed or Confidence changes
 says who calls the Symbol, under its **File** or **Moved** line:
 
 ```md
@@ -939,6 +948,10 @@ names-only rows as an unfolded section does (§6.4). Folded, it keeps a pull req
 request bodies from filling the comment with them ([`diff-algorithm.md`](./diff-algorithm.md)
 §11.6).
 
+#### 🔩 Internal API changes
+
+The internal entries (API changes, above) whose logic did not change, or changed by renames alone, and whose members did not: an unexported function's parameter typed `readonly`, a `#private` method's return type widened. Each is an entry as API changes writes one. What such a change can break is in the module it was made in, so it stands below what other code depends on and what the code does. An entry whose logic changed too is read under Logic changes, its signature lines above its rules.
+
 #### ➕ Added / ➖ Removed
 
 The Symbol's every part on lines of one sign, `+` for an Added entry and `-` for a Removed one, less
@@ -1019,7 +1032,7 @@ The section is omitted when the array is empty, and equally when the key is abse
 #### 🔀 Moved + Changed
 
 Entries with `status: "moved+changed"`. Each pair is written in full once: in API changes, Logic
-changes or Type changes when it lands in one of them, and in this section otherwise, where a pair whose only change is
+changes, Type changes or Internal API changes when it lands in one of them, and in this section otherwise, where a pair whose only change is
 its confidence, its syntax, or nothing the flags name is written. Wherever it is written, its
 entry is a changed one's with a **Moved** line under its **File** line, saying where it came from:
 
@@ -1034,8 +1047,8 @@ entry is a changed one's with a **Moved** line under its **File** line, saying w
 ```
 ````
 
-After its own entries, the section names the pairs API changes, Logic changes and Type changes
-write, one row each, in the section's order, with the section that has the entry:
+After its own entries, the section names the pairs API changes, Logic changes, Type changes and
+Internal API changes write, one row each, in the section's order, with the section that has the entry:
 
 ```md
 _Also moved, with the entry in the section named:_
@@ -1169,7 +1182,7 @@ reaches another, and the Unknown group, which asks for a re-scan, stay open.
 
 A call edge whose caller's entry writes the call is not listed again. That is every call of a
 Symbol under **Added** or **Removed**, which its block writes in full, and every call an entry
-under **API changes**, **Logic changes**, **Moved + Changed** or **Confidence changes** writes as
+under **API changes**, **Logic changes**, **Internal API changes**, **Moved + Changed** or **Confidence changes** writes as
 gained or lost: an added edge whose `to` is what a `+ call` line resolves to, from the head's id,
 and a removed one whose `to` is what a `- call` line resolved to, from the base's. A `modified`
 call counts only where its entry sets its base line above it (§6.2.1). Where the head line stands
@@ -1367,7 +1380,7 @@ an open fence swallowing the rest of the report. Sections give way in ascending 
 importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
-Logic changes, Type changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
+Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
 heading, a line saying the entries are short, and one row per Symbol,
 
 ```md
@@ -1606,7 +1619,7 @@ The other sections stay in the report alone. An added Symbol's code is all on th
 request adds, so what is worth a note beside it is that it is an entry point or has an effect;
 a removal that duplicates a head Symbol (§6.2) moved rather than went. A move, a rename, a syntax
 or confidence change, an unknown Symbol and a dropped one say nothing at a line the reviewer would
-not see there already. Test code and generated files are left out, as the report folds them away
+not see there already, and an internal API change concerns the module it was made in alone. Test code and generated files are left out, as the report folds them away
 (§6.1). `statuses` and `maxBytes` do not apply: like `diff.json`, the list holds every entry, and a
 host that shows a few at a time decides which.
 
@@ -1810,6 +1823,8 @@ All Markdown projection output is **English, with fixed wording**.
 | MP34d | a pair with `delta.shapeChanged` true and every bucket of `delta.shape` empty | its entry's block holds the one note line `members fingerprint changed; no field-level detail was recorded` |
 | MP34e | a pair whose base records no members and whose head records one, and the reverse | the member's `+` line followed by `the base records no members, so each shows as added`; its `-` line followed by `the head records no members, so each shows as removed` |
 | MP34f | a kept namespace whose merged interface's member was edited, with `delta.syntaxChanged` and `delta.shapeChanged` true | a Type changes entry holding the two `member` lines and no note: they explain both flags |
+| MP34g | API changes of a private member, an unexported function and a public member of an unexported class, projected with the head IR; the function's with its logic, its members or its syntax changed too; moved from another file; without the head IR | Under `## 🔩 Internal API changes`, after Type changes; under Logic changes, Type changes and Internal API changes; written there and named in Moved + Changed; under API changes. The Overview marks them 🔩, after the logic changes, and `annotations.json` leaves them out (§6.2) |
+| MP34h | API changes of an exported Symbol, of one exported in the base alone, of a member whose class was, under its name or another, of an unexported Express route, of a method that lost its boundary decorator, and of an unexported class's method in a file that exports nothing, as a CommonJS one | All under `## ⚠ API changes` (§6.2) |
 | MP38 | diff whose `base.config` is `main:aburi.json` and `head.config` `aburi.json`; one with `base.config` alone; one with neither; the first projected with `statuses` that leave a change out | ``> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. …`` directly under the Summary; the same naming the head as having no config file; no note; the configs' note, then the filter's |
 | MP39 | diff with an API change, a logic change and a Type change; an added handler, an added Symbol with an effect and one with neither; a removal duplicating nothing and one duplicating a head Symbol; a syntax-only change, a move alone, a test file's change and a generated file's added Symbol; a moved+changed pair whose logic changed; projected for annotations with the head IR and both commits, and again without the head IR, without emoji and without commits | One annotation each for the changes, the handler, the Symbol with an effect, the first removal and the pair, in the report's order: the removal on the base side at its base lines, the pair at its head id and lines, the rest at the head's; none for the others. Each `summary` and `lines` equal the report entry's, `details` read `Callers: 1 in 1 file`, `Entry points: <name>` or `Named by: …` without Markdown; without the head IR no `details`; without emoji `heading` is the words alone; without commits neither side names one. The document validates against `aburi.annotations.v1.json` |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |

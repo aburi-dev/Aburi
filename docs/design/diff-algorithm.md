@@ -1307,19 +1307,20 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 1. API changes (warning)
 2. Logic changes
 3. Type changes (the members of a data model — collapsed)
-4. Slice View
-5. Added (new)
-6. Removed (deleted)
-7. Unknown
-8. Not compared
-9. Moved+Changed (moved and changed)
-10. Moved (no semantic change — collapsed)
-11. Component changes
-12. Dependency changes
-13. Dropped changes (collapsed)
-14. Confidence changes
-15. Rename-only changes (collapsed)
-16. Syntax-only changes (collapsed)
+4. Internal API changes (no code outside the module reaches the Symbol)
+5. Slice View
+6. Added (new)
+7. Removed (deleted)
+8. Unknown
+9. Not compared
+10. Moved+Changed (moved and changed)
+11. Moved (no semantic change — collapsed)
+12. Component changes
+13. Dependency changes
+14. Dropped changes (collapsed)
+15. Confidence changes
+16. Rename-only changes (collapsed)
+17. Syntax-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 

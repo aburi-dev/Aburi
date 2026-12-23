@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Symbol as IRSymbol } from "../src/index"
-import { constructedClass, lastSegment } from "../src/index"
+import { constructedClass, isReachableByName, lastSegment } from "../src/index"
 
 describe("lastSegment", () => {
   it.each([
@@ -46,5 +46,31 @@ describe("constructedClass", () => {
     ["a constructor no class is named for", member("constructor", "constructor")],
   ])("gives %s none", (_, symbol) => {
     expect(constructedClass(symbol)).toBeNull()
+  })
+})
+
+describe("isReachableByName", () => {
+  const visibilities = new Map<string, IRSymbol["visibility"]>([
+    ["ts:src/a.ts#Shown", "public"],
+    ["ts:src/a.ts#Shown.Inner", "public"],
+    ["ts:src/a.ts#Hidden", "internal"],
+    ["ts:src/a.ts#Hidden::Inner", "public"],
+  ])
+  const reachable = (name: string, visibility: IRSymbol["visibility"]) =>
+    isReachableByName({ id: `ts:src/a.ts#${name}` as IRSymbol["id"], name, visibility }, (id) =>
+      visibilities.get(id),
+    )
+
+  it.each<[string, IRSymbol["visibility"], boolean]>([
+    ["run", "public", true],
+    ["run", "internal", false],
+    ["Shown.run", "public", true],
+    ["Shown.run", "protected", false],
+    ["Shown.Inner.run", "public", true],
+    ["Hidden.run", "public", false],
+    ["Hidden::Inner.run", "public", false],
+    ["Unrecorded.run", "public", true],
+  ])("reads %j, which is %s, as %s", (name, visibility, expected) => {
+    expect(reachable(name, visibility)).toBe(expected)
   })
 })

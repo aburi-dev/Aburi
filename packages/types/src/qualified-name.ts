@@ -1,4 +1,4 @@
-import type { Symbol as IRSymbol, SymbolId } from "./generated/ir"
+import type { Symbol as IRSymbol, SymbolId, Visibility } from "./generated/ir"
 
 /**
  * The api fingerprint, the diff's name matchers and the report's name-row check all read a Symbol's
@@ -30,4 +30,16 @@ function enclosingIds(symbol: Pick<IRSymbol, "id" | "name">): SymbolId[] {
  */
 export function constructedClass(symbol: Pick<IRSymbol, "id" | "kind" | "name">): SymbolId | null {
   return symbol.kind === "constructor" ? (enclosingIds(symbol).at(-1) ?? null) : null
+}
+
+/**
+ * Whether code outside a Symbol's module can reach it by name: it is `public`, and so is every
+ * Symbol it is a member of, the class or object, whose visibility `visibilityOf` answers by id.
+ */
+export function isReachableByName(
+  symbol: Pick<IRSymbol, "id" | "name" | "visibility">,
+  visibilityOf: (id: SymbolId) => Visibility | undefined,
+): boolean {
+  if (symbol.visibility !== "public") return false
+  return enclosingIds(symbol).every((id) => (visibilityOf(id) ?? "public") === "public")
 }

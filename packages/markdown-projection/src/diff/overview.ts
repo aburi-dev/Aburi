@@ -30,11 +30,13 @@ export function renderOverview(
     ...buckets.apiChanged,
     ...buckets.logicOnly,
     ...buckets.shapeOnly,
+    ...buckets.internalApi,
     ...buckets.confidenceOnly,
   ])
   const rows: OverviewRow[] = [
     ...buckets.apiChanged.map((entry) => deltaRow(names.mark("api"), entry)),
     ...buckets.logicOnly.map((entry) => deltaRow(names.mark("logic"), entry)),
+    ...buckets.internalApi.map((entry) => deltaRow(names.mark("internalApi"), entry)),
     ...buckets.movedChanged
       .filter((entry) => !rowed.has(entry))
       .map((entry) => deltaRow(names.mark("movedChanged"), entry)),
