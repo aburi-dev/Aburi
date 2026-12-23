@@ -100,6 +100,14 @@ the extraction cache, and reads the base from the scan before. The base is scann
 commit moves, when `aburi.json` changes, or when the CLI or a plugin is rebuilt or upgraded.
 `--no-cache` keeps neither, so every save scans both sides in full.
 
+With `lsp.enabled` on, the first scan also asks your language server about every file, once for each
+side. After that a save asks only about the files it can affect: the one you saved, and those whose
+types rest on it through their imports. `--no-lsp` leaves the language server out of the editor's
+scans, whatever `aburi.json` says; the calls only it resolves are then missing from the answers.
+
+What git ignores, such as a generated client or a package's build output, is not watched. When you
+regenerate one and a call through it still shows its old target, restart the server.
+
 ## When something is missing
 
 - **No diagnostics, and a message that Aburi compares nothing.** The workspace has no commit to

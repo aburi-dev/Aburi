@@ -5,7 +5,7 @@ import { toNfc } from "../codepoints"
 import { NPM_MANIFEST } from "../component-manifest"
 import { symbolIdSeparatorSite, toDocumentPath, type UnnameableSite, unnameableSite } from "../id"
 import { languageOfExtension } from "../language-extensions"
-import { compareBy } from "../order"
+import { compareBy, compareCodeUnit } from "../order"
 import { describeThrown, isVanishedFile } from "./faults"
 import { openGitignoreTree } from "./gitignore"
 import { type LanguageFileDrops, languageDropMatcher } from "./language-drops"
@@ -99,7 +99,15 @@ export interface DiscoverResult {
   unclaimedFiles: UnclaimedFile[]
   /** Every `package.json` the walk reached and git does not ignore, by directory. */
   packageManifests: PackageManifestFile[]
+  /**
+   * The manifests, TypeScript and JavaScript project configs and lock files the walk reached, which
+   * decide what an import leads to and which version of it, as the filesystem spells their paths.
+   */
+  projectFiles: string[]
 }
+
+const PROJECT_FILE =
+  /(?:^|\/)(?:package\.json|[jt]sconfig[^/]*\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/
 
 export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverResult> {
   const workspaceRoot = resolve(options.workspaceRoot)
@@ -131,6 +139,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
   const unclaimedFiles: UnclaimedFile[] = []
   const claimants = new Map<string, string[]>()
   const packageManifests: PackageManifestFile[] = []
+  const projectFiles = matches.filter((path) => PROJECT_FILE.test(path)).sort(compareCodeUnit)
 
   for (const rawPath of matches) {
     if (isPackageManifest(rawPath) && (gitignore === null || !(await gitignore.ignores(rawPath)))) {
@@ -205,7 +214,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
   unclaimedFiles.sort(compareBy((file) => file.path))
   packageManifests.sort(compareBy((manifest) => manifest.root))
 
-  return { files, skipped, unrepresentableFiles, unclaimedFiles, packageManifests }
+  return { files, skipped, unrepresentableFiles, unclaimedFiles, packageManifests, projectFiles }
 }
 
 function isPackageManifest(path: string): boolean {

@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { LspAnswers } from "@aburi/core"
 import { buildDiff, DiffError } from "@aburi/diff"
 import { extractionCacheDir, resolveOutputDir } from "../artifact-paths"
 import { classifyDiffError } from "../commands/diff"
@@ -37,8 +38,13 @@ export interface WorkspaceScannerOptions {
   readonly base: string
   readonly configPath?: string
   readonly concurrency?: number
-  /** `false` keeps no extraction cache, as `--no-cache` does for a scan, and no base scan either. */
+  /**
+   * `false` keeps no extraction cache, as `--no-cache` does for a scan, and neither a base scan nor
+   * a language server's answers.
+   */
   readonly cache: boolean
+  /** Turns LSP enrichment on or off in every scan, over what the config says. */
+  readonly lsp?: boolean
   readonly logLevel?: LogLevel
   readonly log: LogWrite
   readonly warn: WarnFn
@@ -60,7 +66,8 @@ const HEAD = "HEAD"
  * workspace has both commits to compare, and an `aburi scan` of the working tree where it has not.
  * Both read the config afresh and share the extraction cache under the configured output
  * directory, so only edited files are extracted again; the base's scan is kept while its commit,
- * the config and the code that extracts are unchanged. Every scan runs on worker threads it
+ * the config and the code that extracts are unchanged, and what a language server answered about a
+ * file while all the answers rest on is. Every scan runs on worker threads it
  * starts, so the server's own thread never loads a plugin.
  */
 export async function createWorkspaceScanner(
@@ -69,6 +76,7 @@ export async function createWorkspaceScanner(
   const git = defaultGitRunner
   const scratch = await mkdtemp(join(tmpdir(), "aburi-serve-"))
   let kept: KeptBase | null = null
+  let lspAnswers: LspAnswers = new Map()
   const tuning = {
     ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
@@ -103,10 +111,13 @@ export async function createWorkspaceScanner(
           baseConfig: undefined,
           scansOffThread: true,
           keptBase: kept,
+          ...(options.lsp === undefined ? {} : { lsp: options.lsp }),
+          ...(options.cache ? { lspAnswers } : {}),
           ...(signal === undefined ? {} : { signal }),
         },
       )
       kept = scanned.keptBase
+      lspAnswers = scanned.lspAnswers
       const generator = await readGeneratorInfo()
       try {
         const diff = buildDiff({
@@ -135,6 +146,8 @@ export async function createWorkspaceScanner(
         compact: true,
         cacheDirectory,
         graphViewDir: outputDir,
+        ...(options.lsp === undefined ? {} : { lsp: options.lsp }),
+        ...(options.cache ? { lspAnswers } : {}),
         ...tuning,
       },
       {
@@ -145,6 +158,7 @@ export async function createWorkspaceScanner(
         ...(signal === undefined ? {} : { signal }),
       },
     )
+    lspAnswers = report.lspAnswers
     reportScanIncidents(report, options.warn, null, new Set())
     if (report.irPath === null) {
       throw new CliError("The scan of the working tree produced no IR file.", "runtime-error")

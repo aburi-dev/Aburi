@@ -689,8 +689,16 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .option("--no-cache", "the scans neither read nor write the extraction cache")
     .option("--config <path>", "config file path", parsePath)
+    .option("--lsp", "enable optional LSP enrichment (overrides config lsp.enabled=true)")
+    .option("--no-lsp", "disable LSP enrichment (overrides config lsp.enabled=false)")
     .action(
-      (cmdOptions: { base?: string; concurrency?: number; cache?: boolean; config?: string }) =>
+      (cmdOptions: {
+        base?: string
+        concurrency?: number
+        cache?: boolean
+        config?: string
+        lsp?: boolean
+      }) =>
         runCommand(async () => {
           // Only the process's own stdout is shared with code the server does not control.
           const reserved =
@@ -704,6 +712,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
                 base: cmdOptions.base,
                 concurrency: cmdOptions.concurrency,
                 cache: cmdOptions.cache,
+                lsp: cmdOptions.lsp,
                 logLevel: logLevel(),
                 configPath: resolveConfigPath(cmdOptions.config, env),
               }),

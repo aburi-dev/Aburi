@@ -12,6 +12,7 @@ export type {
 export { enrichWithLsp } from "./enrich"
 export type { FallbackConfig, FallbackState } from "./fallback"
 export { createFallbackState, DEFAULT_FALLBACK_CONFIG } from "./fallback"
+export type { AnswerKeeping, FileAnswers, LspAnswers } from "./kept-answers"
 export type { LspServerProbe } from "./probe"
 export { probeLspServer } from "./probe"
 export {

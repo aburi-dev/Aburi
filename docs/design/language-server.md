@@ -25,7 +25,8 @@ file and offers no code action: the facts are Aburi's, and what to do with them 
 ## 2. Running it
 
 ```
-aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--lsp|--no-lsp]
+            [--config <path>]
 ```
 
 | Option | Meaning |
@@ -33,7 +34,8 @@ aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config 
 | `--stdio` | Speak the protocol on stdin and stdout. The server always does; the flag is accepted because clients pass it |
 | `--base <ref>` | The revision the working tree is compared with. Default `HEAD`: what the uncommitted edits did. `main` or `origin/main` shows what the branch does, as its pull request's report will |
 | `--concurrency <n>` | Parser workers each scan extracts on, as for `aburi diff` (cli-spec §14.2) |
-| `--no-cache` | The scans neither read nor write the extraction cache (cli-spec §14.3), and no base scan is kept (§3.2) |
+| `--no-cache` | The scans neither read nor write the extraction cache (cli-spec §14.3), and neither a base scan nor a language server's answers are kept (§3.2) |
+| `--lsp` / `--no-lsp` | Override `lsp.enabled` in every scan, as for `aburi scan` (cli-spec §5.2) |
 | `--config <path>` | The config file every scan reads (cli-spec §13) |
 
 The global `--log-level` sets how much of the scans' log reaches stderr, which an editor shows as
@@ -96,6 +98,12 @@ the kept scan's, the base is checked out and scanned again before the two are co
 where the kept scan lost a language server that now answers the working tree's. A save
 therefore scans the working tree alone, from the extraction cache. With `--no-cache` nothing names
 the code, so nothing is kept and each scan reads both sides.
+
+While `lsp.enabled` is on, what a language server answered about each file is kept for the scans
+after it too ([`lsp-enrichment.md`](./lsp-enrichment.md) §4.5). A scan starts the server only where a
+file is left to ask about, and asks about no other: the file saved, and the files whose types rest
+on it. A commit that moves the base asks nothing, since what the base now holds is what the working
+tree held. The first scan asks about every file of both sides.
 
 Where there is nothing to compare, the scan is an `aburi scan` of the working tree alone, and the
 client is told once, as an Info message, until the reason changes:
@@ -250,6 +258,7 @@ the client can no longer take is dropped, and changes nothing the server does ne
 | SV26 | `aburi.json` listing an effects plugin that does not resolve, both sides reading it | The scan fails with `Failed to import plugin "<name>" …`, no revision named |
 | SV27 | A config with `diff.nameSignatureThreshold: 0.5` | The diff records `matching.nameSignatureThreshold` `0.5`, as `aburi diff`'s does |
 | SV28 | The default `--log-level`, and `--log-level info` | No `serve: scanned` line on stderr; `info: serve: scanned <n> Symbols` |
+| SV29 | With a language server that logs what it is asked: a first scan; a scan with no edit; a save of a file nothing imports; a save of one another file extends a class of; a commit; `--no-cache`; `--no-lsp` | Two servers, each asked about every file; none started; one, asked about the file; one, asked about the two; none, the base checked out and scanned again; every file of both sides on each scan; none on any |
 
 ## 7. Design Decisions
 
@@ -292,7 +301,14 @@ on that can move without its commit moving — the config and the code that extr
 scan is never read where a fresh one would differ. The code is named by the working tree's own
 scan, on its own thread, so the server's thread still loads no plugin to tell.
 
-### 7.6 Why Information diagnostics
+### 7.6 Why keep a language server's answers, not the server
+
+A server left running would save its start, and would still have to be asked about every file: the
+scan after a save builds its Symbols afresh, and only the answers say what the others resolve to.
+With the answers kept, most saves need no server at all, and one that does reads the project as it
+stands on disk, with no state of the session to have gone wrong.
+
+### 7.7 Why Information diagnostics
 
 A change is not a fault. A Warning or an Error would put the editor's problem count, and a
 pre-commit check that reads it, against the very edit being made. An Information marks the line

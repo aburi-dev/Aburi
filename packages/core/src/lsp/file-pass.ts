@@ -8,7 +8,7 @@ import type {
 } from "@aburi/types"
 import type { ThisBindingSites } from "../call-site"
 import { groupBy } from "../collections"
-import { compareCodeUnit } from "../order"
+import { compareBy } from "../order"
 import { fileExtension } from "../scan/route"
 import {
   errorMessage,
@@ -17,7 +17,7 @@ import {
   type LspClient,
   type LspFailure,
 } from "./client"
-import { applyDocumentSymbols } from "./document-symbols"
+import { applyColumns, columnsOf, type SourceColumns } from "./document-symbols"
 import type { ReadFile, ReceiverHint } from "./enrich"
 import type { FallbackState } from "./fallback"
 import {
@@ -25,56 +25,87 @@ import {
   buildHoverJobs,
   type Hover,
   type HoverJob,
+  type HoverReading,
+  readHover,
   requestJobHover,
 } from "./hover-jobs"
 import { askInJobOrder } from "./job-order"
+import type { FileAnswers } from "./kept-answers"
 import { requestDocumentSymbols } from "./requests"
 import type { LspStatsBuilder } from "./stats"
+
+/** A file of the language, with what the pass asks about it. */
+export interface LanguageFile {
+  readonly path: string
+  readonly read: ReadFile
+  readonly symbols: readonly IRSymbol[]
+  readonly jobs: readonly HoverJob[]
+}
+
+/** What the answers are read into. */
+export interface EnrichmentTarget {
+  readonly workingById: Map<SymbolId, IRSymbol>
+  readonly receiverHints: Map<string, ReceiverHint>
+  readonly stats: LspStatsBuilder
+}
 
 export interface LanguageFilesInput {
   language: LanguageId
   serverConfig: LspServerConfig
   client: LspClient
-  symbols: readonly IRSymbol[]
-  workingById: Map<SymbolId, IRSymbol>
-  fileContents: ReadonlyMap<string, ReadFile>
+  files: readonly LanguageFile[]
+  target: EnrichmentTarget
   workspaceRoot: string
-  stats: LspStatsBuilder
+  /** Told once of each file whose every request was answered. */
+  fileAnswered: (file: LanguageFile, answers: Omit<FileAnswers, "key">) => void
   /** Given `language` once its server answers a request. */
   answered: Set<LanguageId>
   fallback: FallbackState
-  receiverHints: Map<string, ReceiverHint>
-  thisBindings: ThisBindingSites
   warnings: string[]
   logger: Logger
   now: () => number
   signal?: AbortSignal
 }
 
+/** The files of `symbols` that were read, in path order. */
+export function languageFiles(
+  symbols: readonly IRSymbol[],
+  fileContents: ReadonlyMap<string, ReadFile>,
+  thisBindings: ThisBindingSites,
+): LanguageFile[] {
+  const files: LanguageFile[] = []
+  for (const [path, own] of groupBy(symbols, (symbol) => symbol.source.file)) {
+    const read = fileContents.get(path)
+    if (read === undefined) continue
+    files.push({ path, read, symbols: own, jobs: buildHoverJobs(own, read.content, thisBindings) })
+  }
+  return files.sort(compareBy((file) => file.path))
+}
+
 export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<void> {
-  const { client, fallback, logger, stats } = input
-  const symbolsByFile = groupBy(input.symbols, (symbol) => symbol.source.file)
+  const { client, fallback, logger, target } = input
+  const { stats } = target
   const requestTimeout = input.serverConfig.requestTimeoutMs ?? 500
   const fileBudget = input.serverConfig.fileBudgetMs ?? 2000
   const concurrency = input.serverConfig.concurrency ?? 8
   const lspLanguageId = lspLanguageIds(input.language, input.warnings)
 
-  for (const file of [...symbolsByFile.keys()].sort(compareCodeUnit)) {
+  for (const file of input.files) {
     input.signal?.throwIfAborted()
-    const read = input.fileContents.get(file)
-    if (read === undefined) continue
-    const fileSymbols = symbolsByFile.get(file) ?? []
+    const { path, read } = file
     const uri = pathToFileURL(joinRoot(input.workspaceRoot, read.fsPath)).toString()
     const fileStart = input.now()
     let failing = false
     let fileFellBack = false
+    let columns: (SourceColumns | null)[] | null = null
+    const hovers: (HoverReading | null)[] = []
     const outOfBudget = (): boolean => input.now() - fileStart > fileBudget
     const settle = <T>(result: T | LspFailure): result is T => {
       const failure = isLspFailure(result) ? result : null
       if (failure?.kind === "timeout") stats.requestsTimedOut += 1
       else if (failure !== null) stats.requestsFailed += 1
       else input.answered.add(input.language)
-      if (fallback.onRequest(file, failure === null).escalate) {
+      if (fallback.onRequest(path, failure === null).escalate) {
         failing = true
         fileFellBack = true
       }
@@ -84,11 +115,11 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
     try {
       const opened = await client.didOpen(uri, lspLanguageId(read.fsPath), read.content, fileBudget)
       if (isLspFailure(opened)) {
-        logger.warn(`[aburi:lsp] didOpen failed for ${file} (${failureReason(opened)})`)
+        logger.warn(`[aburi:lsp] didOpen failed for ${path} (${failureReason(opened)})`)
         fileFellBack = true
       }
     } catch (error) {
-      logger.warn(`[aburi:lsp] didOpen failed for ${file}: ${errorMessage(error)}`)
+      logger.warn(`[aburi:lsp] didOpen failed for ${path}: ${errorMessage(error)}`)
       fileFellBack = true
     }
 
@@ -98,18 +129,18 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
       stats.requestsIssued += 1
       const docSymbols = await requestDocumentSymbols(client, uri, requestTimeout)
       if (settle(docSymbols)) {
-        applyDocumentSymbols(docSymbols, read.content, fileSymbols, input.workingById)
+        columns = columnsOf(docSymbols, read.content, file.symbols)
+        applyColumns(columns, file.symbols, target.workingById)
       }
     }
 
     if (!fileFellBack && outOfBudget()) fileFellBack = true
 
     if (!fileFellBack) {
-      const jobs = buildHoverJobs(fileSymbols, read.content, input.thisBindings)
-      const hovers: [HoverJob, Hover][] = []
+      const answers: [HoverJob, HoverReading | null][] = []
       const thrown: unknown[] = []
       await askInJobOrder<HoverJob, Hover | LspFailure | Thrown>({
-        jobs,
+        jobs: file.jobs,
         concurrency,
         mayAsk: () => {
           if (outOfBudget()) fileFellBack = true
@@ -122,16 +153,17 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
         read: (job, hover) => {
           stats.requestsIssued += 1
           if (hover instanceof Thrown) thrown.push(hover.error)
-          else if (settle(hover)) hovers.push([job, hover])
+          else if (settle(hover)) answers.push([job, readHover(hover)])
           return !failing
         },
       })
-      for (const [job, hover] of hovers) {
+      for (const [job, hover] of answers) {
         try {
-          applyHover(job, hover, input.receiverHints, input.workingById, stats)
+          applyHover(job, hover, target)
+          hovers.push(hover)
         } catch (error) {
           logger.debug(
-            `[aburi:lsp] applying hover for ${file}:${job.callLine} threw: ${errorMessage(error)}`,
+            `[aburi:lsp] applying hover for ${path}:${job.callLine} threw: ${errorMessage(error)}`,
           )
         }
       }
@@ -141,15 +173,18 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
     try {
       const closed = await client.didClose(uri, requestTimeout)
       if (isLspFailure(closed)) {
-        logger.debug(`[aburi:lsp] didClose failed for ${file} (${failureReason(closed)})`)
+        logger.debug(`[aburi:lsp] didClose failed for ${path} (${failureReason(closed)})`)
       }
     } catch (error) {
-      logger.debug(`[aburi:lsp] didClose failed for ${file}: ${errorMessage(error)}`)
+      logger.debug(`[aburi:lsp] didClose failed for ${path}: ${errorMessage(error)}`)
     }
 
     if (fileFellBack) stats.filesFellBack += 1
     else stats.filesEnriched += 1
-    if (fallback.onFileClose(file, input.language, fileFellBack).escalate) {
+    if (columns !== null && hovers.length === file.jobs.length) {
+      input.fileAnswered(file, { columns, hovers })
+    }
+    if (fallback.onFileClose(path, input.language, fileFellBack).escalate) {
       stats.languagesDisabled.add(input.language)
       logger.warn(
         `[aburi:lsp] disabling LSP for ${input.language} after 5 consecutive file fallbacks`,
@@ -157,6 +192,19 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
       return
     }
   }
+}
+
+/** Reads what the server answered about `file` in an earlier scan as if it answered now. */
+export function readAgain(
+  file: LanguageFile,
+  { columns, hovers }: FileAnswers,
+  target: EnrichmentTarget,
+): void {
+  applyColumns(columns, file.symbols, target.workingById)
+  file.jobs.forEach((job, at) => {
+    applyHover(job, hovers[at] ?? null, target)
+  })
+  target.stats.filesEnriched += 1
 }
 
 class Thrown {

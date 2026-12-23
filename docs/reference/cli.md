@@ -767,7 +767,8 @@ fails, which ends `aburi scan` with `2` or `3`, is a line here, not a reason to 
 ## `aburi serve`
 
 ```
-aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache]
+            [--lsp | --no-lsp] [--config <path>]
 ```
 
 A [language server](https://microsoft.github.io/language-server-protocol/) on stdin and stdout, for
@@ -786,7 +787,8 @@ the editor connects and again on each save, and answers from the last scan that 
 |---|---|
 | `--base <ref>` | The revision to compare with. Default `HEAD`, so you see what your uncommitted edits do; `main` shows what the whole branch does. |
 | `--concurrency <n>` | How many worker threads each scan extracts its files on, as for `aburi scan`. |
-| `--no-cache` | The scans neither read nor write the extraction cache. |
+| `--no-cache` | The scans neither read nor write the extraction cache, and keep nothing from one another. |
+| `--lsp` / `--no-lsp` | Override `lsp.enabled` for the session. |
 | `--config <path>` | Use a different config file. |
 | `--stdio` | Accepted, since editors pass it; the server always speaks on stdin and stdout. |
 

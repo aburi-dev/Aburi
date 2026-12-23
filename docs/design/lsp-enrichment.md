@@ -141,6 +141,22 @@ A write addressed to a server already known to have exited fails immediately wit
 
 None of these are counted as requests in §7.2 — `requestsIssued` / `requestsTimedOut` / `requestsFailed` describe requests only. A `didOpen` that fails shows up as `filesFellBack`.
 
+### 4.5 Answers kept for a later scan
+
+A caller that scans one workspace again and again, as `aburi serve` does ([`language-server.md`](./language-server.md) §3.2), hands each scan the answers of the one before (`lspAnswers`). The scan reads a file's kept answers in place of asking while all they rest on reads as it did, starts a language's server only where a file is left to ask about, and returns the answers for the next scan. A scan handed none, such as `aburi scan`, asks about every file and returns none. The answers live as long as the caller does, and are never written to disk.
+
+A file's answers are kept when every request about it was answered. They are what the pass reads of them: each Symbol's columns, and for each hover the owner class and the `@throws` types. Which Symbol those name is looked up again by each scan, since a declaration added elsewhere can change it. They rest on:
+
+- the file's text and path, its Symbols, the calls asked about, and the server's `lsp.servers` entry;
+- for a file with a call to ask about, whatever its types can come from as well:
+  - the workspace's modules its imports lead to, through one another. A relative path and a path alias lead to a file, and a workspace package's name to every file of the package;
+  - the files that declare globals: a `.d.ts`, a file with a `declare global` or `declare module`, and a script, a file with no `import` or `export`;
+  - each `package.json`, `tsconfig*.json`, `jsconfig*.json` and lock file.
+
+A file one of these imports lead to that the scan could not extract has types that may change unseen, so the files that lead to it are asked about each time. What the scan does not read at all is not seen to change: a file git ignores, such as a generated client or a package's build output, one over `maxFileSizeBytes`, and what is installed without the lock file changing.
+
+A file answered from kept answers counts in `filesEnriched`, and its hints are counted as if they had been asked for; `requestsIssued` counts what this scan sent (§7.2).
+
 ## 5. What Gets Enriched
 
 Viewed from the IR side, the pass writes to exactly the following fields. Nothing else is touched.
@@ -196,7 +212,7 @@ Under any fallback:
 2. Per-file fallback MUST record `stats.lspEnrichment.filesFellBack += 1`.
 3. Per-language fallback MUST append the language id to `stats.lspEnrichment.languagesDisabled[]` and MUST emit exactly one CLI warning attributable to the fallback itself. Rationale: the count is over the lines that say a language was given up on, so that a reader can tell one disabled language from two. Rule 7's shutdown warning describes what happened afterwards and is not one of them.
 4. Any fallback MUST NOT alter `Call.resolved` values set by the untyped tier.
-5. Fallback state MUST NOT propagate across `aburi scan` invocations. Every scan starts with a clean per-language enablement.
+5. Fallback state MUST NOT propagate across `aburi scan` invocations. Every scan starts with a clean per-language enablement, and a file with a request that failed is asked about again by the next scan that keeps answers (§4.5).
 6. The pass MUST NOT propagate an exception to its caller. Rationale: a scan that reached this point has a complete untyped-tier Document, and an optional pass is not a reason to lose it.
 7. A language whose server was started MUST be sent `shutdown` exactly once on every exit from that language — a clean pass, a reported failure, and a thrown one alike. Rationale: the server is a child process, so an exit that skips it leaves the process running for the rest of the run and past it.
 8. A `shutdown` that fails or does not answer within its bound MUST be warned about rather than propagated, and that warning is not counted by rule 3. Rationale: it runs where the pass is often already unwinding, so propagating it would replace the diagnostic the reader needs — but a server that may still be running is the one thing nothing else in the run would report.
@@ -340,7 +356,7 @@ The pass is a pure function of `(SymbolCandidate[], lspConfig, serverResponses)`
 
 Concrete rules:
 
-1. Every LSP response for a file is captured **before** any IR field is written — held as issued, against the identity of the job that issued it, `(Symbol id, call-site line, call target)`. This mirrors [`call-resolution.md`](./call-resolution.md) §5.5; there is no cache that outlives the file. A per-call-site *output* of the pass — a receiver hint (§5) — is keyed by `(file, line, target)`, never by `(file, line)`: one line holds as many call sites as it has calls, and a hint filed without the target is spent on whichever of them the resolver reaches. The pass declines to request a hint it could not key honestly: a `this.*` target of more than two segments, where the position searched for is not the position of the callee.
+1. Every LSP response for a file is captured **before** any IR field is written — held as issued, against the identity of the job that issued it, `(Symbol id, call-site line, call target)`. This mirrors [`call-resolution.md`](./call-resolution.md) §5.5; nothing read of an answer outlives the file but what §4.5 keeps, which is read back in the same order and through the same steps. A per-call-site *output* of the pass — a receiver hint (§5) — is keyed by `(file, line, target)`, never by `(file, line)`: one line holds as many call sites as it has calls, and a hint filed without the target is spent on whichever of them the resolver reaches. The pass declines to request a hint it could not key honestly: a `this.*` target of more than two segments, where the position searched for is not the position of the callee.
 2. Once the planned interface dispatch issues them (§4.2), ambiguity (multi-result `textDocument/implementation`, multi-result `textDocument/typeDefinition`) is resolved by lexicographic tiebreak on destination Symbol id. In the multi-implementer case for `textDocument/implementation`, the pass **does not** apply the tiebreak — it leaves `Call.resolved` at `null` (matches [`call-resolution.md`](./call-resolution.md) §5.3 semantics: pick a single implementer only when there is exactly one; what a framework's container constructs narrows the set before the pass is asked, `call-resolution.md` §4.7.3).
 3. Parallel LSP workers (from §4.3 concurrency) answer in nondeterministic wall-clock order but their held responses are consumed in a fixed order — Symbol id ascending, then call-site line ascending, then call target ascending — when writing to `SymbolCandidate` records. Consumption starts only once every worker for the file has stopped: a write issued from inside a worker takes its order from the server's pace, which is what this rule denies it. Where two entries would write the same call site, the first in that order wins. This rule governs *what* is written and in *which order*; which jobs get far enough to be written at all is the per-file budget's question, and §6.1 owns it.
 4. Cold-cache warm-up differences between runs are irrelevant because the pass does not use per-response timing as a signal.
@@ -387,13 +403,14 @@ Concrete rules:
 - LE11: same LSP-off vs LSP-on comparison as LE9, but the fixture contains at least one call where the untyped tier leaves `Call.resolved: null` and whose actual callee has a `db.write` in its transitive downstream. The transitive callers of that callee MUST have a different `logic` fingerprint between the two runs (matching [`effect-propagation.md`](./effect-propagation.md) §11.1 "propagation is monotone in resolved edges"). Symbols outside that transitive closure MUST have byte-identical `logic` fingerprints.
 - LE12: LSP-off vs LSP-on comparison of `signature.throws` — MUST be byte-identical for every Symbol (LSP-inferred throws land in `signature.inferredThrows`, never in `signature.throws`; guards §14.2).
 
-### 11.5 Determinism — LE13..LE15, LE24
+### 11.5 Determinism — LE13..LE15, LE24, LE32
 
 - LE13: reorder file processing (single-threaded vs concurrent workers) → byte-identical IR.
 - LE13a (a file falls back by job order, not arrival order): a server that fails some of a file's hovers at once and answers the rest after a delay, at `concurrency` 1 and 8 → the same `filesFellBack`, the same request counters, the same hints. Failures that a success parts in job order do not add up; three in a row in job order fall the file back whatever arrived between them, and the answers past the third are dropped.
 - LE14: language server returns implementers in reverse order between two runs → byte-identical `Call.resolved` values (tiebreak in §10.2).
 - LE15: identical scan run twice back-to-back on the same fixture → byte-identical IR including `stats.lspEnrichment` counts.
 - LE24 (§10.1's key shape): two `this.*` calls on one line (`this.foo(this.baz())`), with the server answering one of the two hovers slowly → each call resolves to its own callee, and inverting which hover is the slow one between runs changes nothing in the IR. A hint keyed without the target collapses the two into one and fails this. It does **not** exercise §10.3's consumption order: once the key carries the target, distinct call sites write distinct entries and `inferredThrows` merges through a sorted set, so applying responses from inside their workers produces the same IR. §10.3 is a structural guarantee here, not a behaviour any input distinguishes.
+- LE32 (kept answers read as asked): two scans of one workspace, the second handed the first's answers → no server started, and the same Symbols, hints and counters but for `requestsIssued: 0`. An edit to a file asks about that file; to a module, about each file with a call whose imports lead there, through a cycle, a path alias or a workspace package; to a file that declares globals, a `tsconfig.json` or a lock file, about every file with a call; to `lsp.servers.<lang>`, about every file. A file with a request that timed out is asked about again. Answers kept from before an edit made while the server was lost hold again once the edit is taken back.
 
 ### 11.6 Behavioral guards — LE16..LE18
 
@@ -456,7 +473,7 @@ The warnings of LE29 and LE30 are returned with the scan rather than logged, so 
 
 ### 12.3 CLI override
 
-`--lsp` / `--no-lsp` on `aburi scan` map to `lsp.enabled = true / false`, following [`config.md`](./config.md) §11 boolean-flag convention. All other knobs are config-file only.
+`--lsp` / `--no-lsp` on `aburi scan`, `aburi watch` and `aburi serve` map to `lsp.enabled = true / false`, following [`config.md`](./config.md) §11 boolean-flag convention. All other knobs are config-file only.
 
 ### 12.4 Autodetect
 

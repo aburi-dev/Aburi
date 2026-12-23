@@ -1,6 +1,7 @@
 import type {
   ClassifyFailure,
   IgnoredPublicApi,
+  LspAnswers,
   SkippedFile,
   TreeReleaseFailure,
   UnnameableRoot,
@@ -79,6 +80,8 @@ export interface ScanReport {
   lspWarnings: readonly string[]
   /** The languages a language server answered for, whether or not it was then lost. */
   lspAnsweredLanguages: readonly LanguageId[]
+  /** For a later scan's option of the name; empty where this one was given none. */
+  lspAnswers: LspAnswers
   unreadLanguages: readonly UnreadLanguage[]
   callResolutionLine: string
   unresolvedCalls: readonly UnresolvedCallDiagnostic[]

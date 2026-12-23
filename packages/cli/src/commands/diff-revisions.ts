@@ -5,7 +5,7 @@ import { availableParallelism, tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { parseConfig } from "@aburi/config"
-import { compareCodeUnit, type ScanProgress } from "@aburi/core"
+import { compareCodeUnit, type LspAnswers, type ScanProgress } from "@aburi/core"
 import type { GitRenameMap } from "@aburi/diff"
 import type { IR, LanguageId } from "@aburi/types"
 import { classifyConfigError, loadPinnedConfig, type PinnedConfig } from "../config-load"
@@ -66,6 +66,8 @@ export interface ScannedRevisions {
   configs: Partial<Record<DiffSide, string>> | null
   /** The base's scan, for a later run to read in place of scanning it again; null where none can. */
   keptBase: KeptBase | null
+  /** What language servers answered about the head's files; empty where the run was given none. */
+  lspAnswers: LspAnswers
 }
 
 /** A base scan a later run reads in place of its own while nothing the scan read has changed. */
@@ -110,6 +112,10 @@ export interface RevisionScanContext {
    * is read from it while its key and the head's code identity still match.
    */
   keptBase?: KeptBase | null
+  /** Turns LSP enrichment on or off in both scans, over what the config says. */
+  lsp?: boolean
+  /** Set, even to an empty map, to have both scans take an earlier run's answers and keep the head's. */
+  lspAnswers?: LspAnswers
 }
 
 /** The `--base-config` value that names the base revision's copy of the head's config. */
@@ -218,7 +224,7 @@ export async function scanRevisions(
     await git.run(["worktree", "add", "--detach", dir, ref], { cwd })
     added.push(dir)
     listings[side] = await listIndex(git, dir)
-    if (!(await enrichesWithLsp(pinnedFor(side)))) return
+    if (!(context.lsp ?? (await enrichesWithLsp(pinnedFor(side))))) return
     try {
       await linkInstalledDependencies(dir, headWorkspaceRoot, listings[side], (directory) => {
         linked.push(directory)
@@ -338,6 +344,8 @@ export async function scanRevisions(
           compact: true,
           ...(context.logLevel === undefined ? {} : { logLevel: context.logLevel }),
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),
+          ...(context.lsp === undefined ? {} : { lsp: context.lsp }),
+          ...(context.lspAnswers === undefined ? {} : { lspAnswers: context.lspAnswers }),
           cacheDirectory: context.cacheDirectory,
           graphViewDir:
             checkout === null
@@ -392,6 +400,7 @@ export async function scanRevisions(
             ir: scanned.baseIR,
             report: scanned.scans.base,
           }
+    const { lspAnswers } = scanned.scans.head
     const withoutLspFor = new Set<LanguageId>()
     for (
       let uneven = unevenlyEnriched(scanned.scans);
@@ -422,7 +431,7 @@ export async function scanRevisions(
       const [headScan, headIR] = (await again("head")) ?? [scans.head, scanned.headIR]
       scanned = { baseIR, headIR, scans: { base: baseScan, head: headScan } }
     }
-    return { ...scanned, gitRenames, commits, configs: baseConfig.shown, keptBase }
+    return { ...scanned, gitRenames, commits, configs: baseConfig.shown, keptBase, lspAnswers }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
     unlinkDependencies(linked, warn)
@@ -627,7 +636,7 @@ function unevenlyEnriched(scans: ScanPair): LanguageId[] {
     .sort(compareCodeUnit)
 }
 
-type ScannedSides = Omit<ScannedRevisions, "gitRenames" | "commits" | "configs" | "keptBase">
+type ScannedSides = Pick<ScannedRevisions, "baseIR" | "headIR" | "scans">
 
 function reportOf(
   side: DiffSide,

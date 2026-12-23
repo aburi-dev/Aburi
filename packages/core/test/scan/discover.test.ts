@@ -204,6 +204,23 @@ describe("discoverFiles", () => {
     expect(result.files.map((f) => f.path)).toEqual(["tools/_scripts/run.ts"])
   })
 
+  it("lists the files that decide what an import leads to, whatever their extension", async () => {
+    const project = [
+      "apps/web/jsconfig.json",
+      "apps/web/package.json",
+      "apps/web/tsconfig.build.json",
+      "package.json",
+      "pnpm-lock.yaml",
+      "tsconfig.json",
+    ]
+    const result = await discover(
+      [...project, "node_modules/x/package.json", "notes/tsconfig.md", "src/a.ts", "turbo.json"],
+      { languageExtensions: [".ts"] },
+    )
+
+    expect(result.projectFiles).toEqual(project)
+  })
+
   it("takes every extension when no language narrows them", async () => {
     const result = await discover(["src/a.ts", "src/b.md"], { languageExtensions: [] })
     expect(result.files.map((f) => f.path)).toEqual(["src/a.ts", "src/b.md"])

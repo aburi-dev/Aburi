@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rm } from "node:fs/promises"
+import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
   commitAll,
@@ -11,7 +11,7 @@ import {
 import type { DiffResult, LspServerConfig } from "@aburi/types"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { defaultGitRunner } from "../../src/git/runner"
-import { createWorkspaceScanner } from "../../src/serve/scanner"
+import { createWorkspaceScanner, type WorkspaceScanner } from "../../src/serve/scanner"
 import { defaultOutput, writeConfig } from "../workspace"
 import { removeWorktreeTempDirs, runBin, useBuiltBin } from "./bin"
 
@@ -150,18 +150,23 @@ describe("aburi diff <base>..<head> with LSP enrichment on", () => {
   })
 })
 
-describe("the base a served workspace keeps, with LSP enrichment on", () => {
-  it("is scanned again once a server it had to do without answers, and kept from then on", async () => {
-    await commitWithServer(installedServer())
-    const git = vi.spyOn(defaultGitRunner, "run")
-    const scanner = await createWorkspaceScanner({
+const twice = (files: readonly string[]): string[] => [...files, ...files].sort()
+
+describe("a served workspace with LSP enrichment on", () => {
+  const scannerOver = (options: { cache: boolean; lsp?: boolean }): Promise<WorkspaceScanner> =>
+    createWorkspaceScanner({
       cwd: workspace.root,
       base: "HEAD",
-      cache: true,
       concurrency: 1,
       log: () => {},
       warn: () => {},
+      ...options,
     })
+
+  it("scans the base again once a server it had to do without answers, and keeps it from then on", async () => {
+    await commitWithServer(installedServer())
+    const git = vi.spyOn(defaultGitRunner, "run")
+    const scanner = await scannerOver({ cache: true })
     const seen: { reaches: string[]; changes: number; checkouts: number }[] = []
     const scan = async (): Promise<void> => {
       const { document } = await scanner.scan()
@@ -179,6 +184,7 @@ describe("the base a served workspace keeps, with LSP enrichment on", () => {
       await scan()
       await scan()
       await rm(join(workspace.root, installedFile()))
+      await appendFile(join(workspace.root, "src/mixin.ts"), "// Asked about again.\n")
       await scan()
       await installServer()
       await scan()
@@ -194,5 +200,76 @@ describe("the base a served workspace keeps, with LSP enrichment on", () => {
       { reaches: untyped, changes: 0, checkouts: 3 },
       { reaches: typed, changes: 0, checkouts: 3 },
     ])
+  })
+
+  describe("asks the server", () => {
+    const log = (): string => join(workspace.root, "node_modules/requests.log")
+    const FILES = ["apart.ts", "base.ts", "child.ts"]
+
+    /** Runs `edit`, scans, and lists what the scan started and which files it asked about, sorted. */
+    async function askedAfter(
+      scanner: WorkspaceScanner,
+      edit: () => Promise<unknown> = async () => {},
+    ): Promise<{ servers: number; files: string[] }> {
+      await edit()
+      await writeFile(log(), "")
+      await scanner.scan()
+      const lines = (await readFile(log(), "utf8")).split("\n")
+      return {
+        servers: lines.filter((line) => line === "initialize").length,
+        files: lines.flatMap((line) => /^textDocument\/didOpen (.*)$/.exec(line)?.[1] ?? []).sort(),
+      }
+    }
+
+    const save = (file: string) => () =>
+      appendFile(join(workspace.root, "src", file), "// Saved.\n")
+
+    beforeEach(async () => {
+      await rm(join(workspace.root, "src"), { recursive: true })
+      await mkdir(join(workspace.root, "node_modules"))
+      await workspace.writeSources({
+        "src/base.ts": BASE,
+        "src/child.ts": ['import { Base, mix } from "./base"', "", ...CHILD],
+        "src/apart.ts": ["export class Apart {", "  go() {", "    this.go()", "  }", "}"],
+      })
+      await commitWithServer(fakeLanguageServer("answers", { log: log() }))
+    })
+
+    it("about the files a save can reach, and starts none where there are none", async () => {
+      const scanner = await scannerOver({ cache: true })
+      try {
+        expect(await askedAfter(scanner)).toEqual({ servers: 2, files: twice(FILES) })
+        expect(await askedAfter(scanner)).toEqual({ servers: 0, files: [] })
+        expect(await askedAfter(scanner, save("apart.ts"))).toEqual({
+          servers: 1,
+          files: ["apart.ts"],
+        })
+        expect(await askedAfter(scanner, save("base.ts"))).toEqual({
+          servers: 1,
+          files: ["base.ts", "child.ts"],
+        })
+        // The base is checked out and scanned again, and holds what the working tree held.
+        expect(await askedAfter(scanner, () => commitAll(workspace.root, "c2"))).toEqual({
+          servers: 0,
+          files: [],
+        })
+      } finally {
+        await scanner.close()
+      }
+    })
+
+    it.each([
+      ["about every file with no extraction cache", { cache: false }, 2, twice(FILES)],
+      ["nothing with enrichment turned off", { cache: true, lsp: false }, 0, []],
+    ])("%s", async (_, options, servers, files) => {
+      const scanner = await scannerOver(options)
+      try {
+        for (const edit of [async () => {}, save("apart.ts")]) {
+          expect(await askedAfter(scanner, edit)).toEqual({ servers, files })
+        }
+      } finally {
+        await scanner.close()
+      }
+    })
   })
 })

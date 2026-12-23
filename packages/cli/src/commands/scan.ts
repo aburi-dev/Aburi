@@ -6,6 +6,7 @@ import {
   isComponentId,
   isPluginSetFault,
   isStrict,
+  type LspAnswers,
   pruneExtractionCache,
   type ScanProgress,
   type ScanResult,
@@ -101,6 +102,11 @@ export interface ScanOptions {
   lsp?: boolean
   /** Languages the scan leaves out of LSP enrichment, handed to it as they are. */
   withoutLspFor?: readonly LanguageId[]
+  /**
+   * Set, even to an empty map, to have language servers asked only about files whose answers an
+   * earlier scan's report does not hold, or no longer holds for; the report holds the answers.
+   */
+  lspAnswers?: LspAnswers
   /** How many parser workers extract the files; undefined sizes the pool to the machine. */
   concurrency?: number
   /**
@@ -228,6 +234,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
       }),
       ...(cache === null ? {} : { cache }),
       ...(options.withoutLspFor === undefined ? {} : { withoutLspFor: options.withoutLspFor }),
+      ...(options.lspAnswers === undefined ? {} : { lspAnswers: options.lspAnswers }),
       ...(options.progress === undefined ? {} : { onProgress: options.progress }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
@@ -283,6 +290,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     lspEnrichment: scanResult.ir.stats.lspEnrichment,
     lspWarnings: [...scanResult.lspWarnings],
     lspAnsweredLanguages: [...scanResult.lspAnsweredLanguages],
+    lspAnswers: scanResult.lspAnswers,
     unreadLanguages: scanResult.unreadLanguages,
     callResolutionLine: formatCallResolutionLine(requireCallResolution(scanResult.ir)),
     unresolvedCalls: scanResult.unresolvedCalls,

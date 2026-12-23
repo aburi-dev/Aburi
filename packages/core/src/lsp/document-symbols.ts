@@ -14,15 +14,18 @@ interface NamedRange {
 const TRAILING_MODIFIER =
   /(?:(?<![\p{ID_Continue}$@.#])(?:export|default|declare|abstract|class|static|public|private|protected|readonly|override|accessor|async|get|set)|\*)[ \t]*$/u
 
-export function applyDocumentSymbols(
+/** Where a Symbol's declaration starts and ends, as `SourceRange` counts columns. */
+export type SourceColumns = Readonly<{ startColumn: number; endColumn: number }>
+
+/** By Symbol, in the order given; null for one the answer places nowhere. */
+export function columnsOf(
   entries: readonly unknown[],
   content: string,
   fileSymbols: readonly IRSymbol[],
-  workingById: Map<SymbolId, IRSymbol>,
-): void {
+): (SourceColumns | null)[] {
   const named = namedRangesInPreOrder(entries)
   let lines: string[] | null = null
-  for (const symbol of fileSymbols) {
+  return fileSymbols.map((symbol) => {
     const line = symbol.source.startLine
     // tsserver starts a decorated declaration's range at its first decorator; the IR starts there
     // too, or below them where the decorators sit outside the node, never below the name's line.
@@ -37,17 +40,23 @@ export function applyDocumentSymbols(
           line <= entry.nameStart.line + 1 &&
           entry.name === lastQnameSegment(symbol.name),
       )
-    const working = workingById.get(symbol.id)
-    if (match === undefined || working === undefined) continue
+    if (match === undefined) return null
     lines ??= content.split(/\r\n|\r|\n/)
     const startColumn = declarationStartColumn(match, line, lines)
-    if (startColumn === null) continue
-    working.source = {
-      ...working.source,
-      startColumn,
-      endColumn: match.range.end.character + 1,
-    }
-  }
+    return startColumn === null ? null : { startColumn, endColumn: match.range.end.character + 1 }
+  })
+}
+
+export function applyColumns(
+  columns: readonly (SourceColumns | null)[],
+  fileSymbols: readonly IRSymbol[],
+  workingById: ReadonlyMap<SymbolId, IRSymbol>,
+): void {
+  fileSymbols.forEach((symbol, at) => {
+    const found = columns[at] ?? null
+    const working = workingById.get(symbol.id)
+    if (found !== null && working !== undefined) working.source = { ...working.source, ...found }
+  })
 }
 
 // The server gives no column for where a declaration starts after its decorators. Where the IR's

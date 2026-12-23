@@ -581,7 +581,7 @@ invocation, and a flag would need the key in the config anyway for the CI run to
 - Each server entry takes `command` (required), `args`, `initializeTimeoutMs`,
   `requestTimeoutMs`, `fileBudgetMs`, `concurrency` and `initializationOptions`, the last
   forwarded to the server verbatim
-- `aburi scan --lsp` / `--no-lsp` override `lsp.enabled` (§11)
+- `--lsp` / `--no-lsp` on `aburi scan`, `aburi watch` and `aburi serve` override `lsp.enabled` (§11)
 
 [`lsp-enrichment.md`](./lsp-enrichment.md) §12 is the full reference: the defaults, what each
 budget bounds and how a missing or failing server falls back.

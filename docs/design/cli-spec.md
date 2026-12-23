@@ -1909,11 +1909,13 @@ completed. Its contract is [`language-server.md`](./language-server.md).
 ### 8b.1 Signature
 
 ```
-aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--lsp|--no-lsp]
+            [--config <path>]
 ```
 
 `--base` names the revision the working tree is compared with, `HEAD` unless given. The other
-options mean what they mean for `aburi diff` (§6.2); `--stdio` is accepted and changes nothing.
+options mean what they mean for `aburi diff` (§6.2), and `--lsp` / `--no-lsp` what they mean for
+`aburi scan` (§5.2), in every scan of the session; `--stdio` is accepted and changes nothing.
 
 ### 8b.2 Exit Codes
 

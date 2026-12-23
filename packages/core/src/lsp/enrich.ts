@@ -18,7 +18,14 @@ import {
   type LspClient,
 } from "./client"
 import { createFallbackState } from "./fallback"
-import { enrichLanguageFiles } from "./file-pass"
+import {
+  type EnrichmentTarget,
+  enrichLanguageFiles,
+  type LanguageFile,
+  languageFiles,
+  readAgain,
+} from "./file-pass"
+import { type AnswerKeeping, answersKey, type FileAnswers, type LspAnswers } from "./kept-answers"
 import { initializeInputOf, shutDown, startServer } from "./startup"
 import { createStatsBuilder, finalizeStats, type LspProducerStats } from "./stats"
 
@@ -40,6 +47,8 @@ export interface EnrichmentInput {
   lspConfig: Config["lsp"] | undefined
   /** Languages to start no server for, reported as disabled as one whose server is lost is. */
   withoutLanguages?: ReadonlySet<LanguageId>
+  /** Left out, the servers are asked about every file and the result keeps no answers. */
+  keeping?: AnswerKeeping
   /**
    * The loaded language plugins' ids. Without them an unknown `lsp.servers` key cannot be told
    * from a plugin that was not loaded, so `null` checks no key.
@@ -61,6 +70,8 @@ export interface EnrichmentResult {
   stats: LspProducerStats | undefined
   /** The languages a server answered for, whether or not it was then lost. */
   answeredLanguages: readonly LanguageId[]
+  /** For a later scan's `keeping`: the last of each file whose every request was answered. */
+  answers: LspAnswers
   /** Returned rather than logged, so a caller that scans twice can say which scan each came from. */
   warnings: readonly string[]
 }
@@ -86,9 +97,13 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
   const stats = createStatsBuilder(false)
   const fallback = createFallbackState()
   const workingSymbols = input.symbols.map(cloneSymbol)
-  const workingById = new Map(workingSymbols.map((symbol) => [symbol.id, symbol]))
-  const receiverHints = new Map<string, ReceiverHint>()
+  const target: EnrichmentTarget = {
+    workingById: new Map(workingSymbols.map((symbol) => [symbol.id, symbol])),
+    receiverHints: new Map(),
+    stats,
+  }
   const answered = new Set<LanguageId>()
+  const answers = new Map<string, FileAnswers>()
   const factory = input.serverFactory ?? defaultServerFactory
   const disableLanguage = (language: LanguageId, warning: string): void => {
     logger.warn(warning)
@@ -104,6 +119,29 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
     if (input.withoutLanguages?.has(language) === true) {
       stats.languagesDisabled.add(language)
       continue
+    }
+
+    const files = languageFiles(
+      langSymbols,
+      input.fileContents,
+      input.thisBindings ?? NO_THIS_BINDINGS,
+    )
+    const keys = new Map<LanguageFile, string>()
+    let toAsk = files
+    if (input.keeping !== undefined) {
+      const { keeping } = input
+      toAsk = files.filter((file) => {
+        const kept = keeping.answers.get(file.path)
+        // Handed on even where they are not read, as an edit is often taken back.
+        if (kept !== undefined) answers.set(file.path, kept)
+        const key = answersKey(file, serverConfig, keeping)
+        if (key !== null) keys.set(file, key)
+        if (key === null || kept?.key !== key) return true
+        readAgain(file, kept, target)
+        answered.add(language)
+        return false
+      })
+      if (toAsk.length === 0) continue
     }
 
     let client: LspClient | null
@@ -136,15 +174,15 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
         language,
         serverConfig,
         client,
-        symbols: langSymbols,
-        workingById,
-        fileContents: input.fileContents,
+        files: toAsk,
+        target,
         workspaceRoot: input.workspaceRoot,
-        stats,
+        fileAnswered: (file, given) => {
+          const key = keys.get(file)
+          if (key !== undefined) answers.set(file.path, { key, ...given })
+        },
         answered,
         fallback,
-        receiverHints,
-        thisBindings: input.thisBindings ?? NO_THIS_BINDINGS,
         warnings,
         logger,
         now: input.now ?? (() => performance.now()),
@@ -169,10 +207,11 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
 
   return {
     symbols: workingSymbols,
-    receiverHints,
+    receiverHints: target.receiverHints,
     implementerHints: new Map(),
     stats: finalizeStats(stats),
     answeredLanguages: [...answered],
+    answers,
     warnings,
   }
 }
@@ -184,6 +223,7 @@ function untouched(symbols: readonly IRSymbol[], warnings: readonly string[]): E
     implementerHints: new Map(),
     stats: undefined,
     answeredLanguages: [],
+    answers: new Map(),
     warnings,
   }
 }
