@@ -5,6 +5,8 @@ import type {
   Dependency,
   DependencyEndpoint,
   Effect,
+  EndpointProtocol,
+  EndpointRequest,
   Fingerprint,
   Symbol as IRSymbol,
   Rule,
@@ -20,6 +22,26 @@ export type Revision = "base" | "head"
 /** `L<n>`, or `base L<n>`: a base line written bare reads as the head's, which a diff's lines are. */
 export function lineNumber(line: number, revision: Revision = "head"): string {
   return revision === "base" ? `base L${line}` : `L${line}`
+}
+
+/** The endpoint a request asks for or a route serves. */
+export type EndpointParts = Readonly<Pick<EndpointRequest, "protocol" | "method" | "path">>
+
+const PROTOCOL_LABELS: ReadonlyMap<EndpointProtocol, string> = new Map<EndpointProtocol, string>([
+  ["http", "HTTP"],
+  ["trpc", "tRPC"],
+])
+
+/**
+ * `HTTP POST /x`, its method and path passed through `code`. A protocol a later producer adds is
+ * written as the IR holds it.
+ */
+export function endpointWords(
+  endpoint: EndpointParts,
+  code: (text: string) => string = (text) => text,
+): string {
+  const protocol = PROTOCOL_LABELS.get(endpoint.protocol) ?? endpoint.protocol
+  return `${protocol} ${code(`${endpoint.method} ${endpoint.path}`)}`
 }
 
 export function confidenceBadge(value: Confidence): string {

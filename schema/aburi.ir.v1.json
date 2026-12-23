@@ -1074,7 +1074,7 @@
     },
 
     "EndpointRequest": {
-      "description": "What a request a locally-detected effect's call sends asks for, where its effect plugin says. protocol and method read as a Route's do. An http path opens with / or, for a base the source does not spell, */, holds * for each run of substitutions within a segment, no empty, . or .. segment, and no query and no fragment. Class B: absent where the plugin says nothing, the URL names a host outside the workspace or no path can be read from it, and on every propagated entry. No fingerprint reads it, and the diff compares an effect without it.",
+      "description": "What a request a locally-detected effect's call sends asks for, where its effect plugin says. protocol and method read as a Route's do. An http path opens with / or, for a base the source does not spell, */, holds * for each run of substitutions within a segment, no empty, . or .. segment, and no query and no fragment. Class B: absent where the plugin says nothing, the URL names a host outside the workspace or no path can be read from it, and on every propagated entry. The logic fingerprint reads its protocol, method and path, and the diff compares an effect with them; neither reads servedBy, which the routes of other Symbols decide.",
       "type": "object",
       "additionalProperties": false,
       "required": [

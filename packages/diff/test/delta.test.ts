@@ -5,6 +5,7 @@ import {
   effect,
   errorFrom,
   fp,
+  httpRequestEffect,
   makeSymbol,
   sig,
   symbolId,
@@ -237,20 +238,32 @@ describe("effects", () => {
     ).toEqual(NOTHING)
   })
 
-  it("compares an effect without the request it sends or the Symbols serving it", () => {
+  const fetchEffect = effect({
+    id: "network.http",
+    target: "fetch",
+    plugin: "effects-fetch",
+    line: 6,
+  })
+
+  it.each<[string, Effect, Effect]>([
+    ["whose method changed", httpRequestEffect(6), httpRequestEffect(6, { method: "DELETE" })],
+    ["whose path changed", httpRequestEffect(6), httpRequestEffect(6, { path: "/api/archive/*" })],
+    ["whose protocol changed", httpRequestEffect(6), httpRequestEffect(6, { protocol: "trpc" })],
+    ["read where none was", fetchEffect, httpRequestEffect(6)],
+    ["no longer read", httpRequestEffect(6), fetchEffect],
+  ])("reports a request %s as modified", (_label, before, after) => {
+    expect(effectDelta([before], [after])).toEqual({
+      added: [],
+      removed: [],
+      modified: [after],
+    })
+  })
+
+  it("compares a request without the Symbols serving it", () => {
     expect(
       effectDelta(
-        [
-          local({
-            request: {
-              protocol: "http",
-              method: "GET",
-              path: "/users",
-              servedBy: [symbolId("ts:src/server.ts#users")],
-            },
-          }),
-        ],
-        [local({ request: { protocol: "http", method: "POST", path: "/accounts" } })],
+        [httpRequestEffect(6, { servedBy: [symbolId("ts:src/server.ts#invoices")] })],
+        [httpRequestEffect(6)],
       ),
     ).toEqual(NOTHING)
   })
@@ -288,6 +301,7 @@ describe("effects that appear in another order", () => {
       propagated: true,
       derivedFrom: ["ts:src/b.ts#b"],
     })
+  const post = (path: string, line: number) => httpRequestEffect(line, { path })
   const effectsOf = (base: Effect[], head: Effect[]) => {
     const delta = computeSymbolDelta(
       symbolWith({ effects: base }, "a"),
@@ -316,6 +330,20 @@ describe("effects that appear in another order", () => {
     expect(effectsOf(base, head).reordered).toBe(true)
   })
 
+  it("flags two requests on one target that traded places, pairing every entry", () => {
+    expect(effectsOf([post("/a", 2), post("/b", 3)], [post("/b", 2), post("/a", 3)])).toEqual({
+      reordered: true,
+      effects: NOTHING,
+    })
+  })
+
+  it("does not flag two requests on one target that kept their places, one of them sent elsewhere", () => {
+    expect(effectsOf([post("/a", 2), post("/b", 3)], [post("/a", 2), post("/c", 3)])).toEqual({
+      reordered: false,
+      effects: { added: [], removed: [], modified: [post("/c", 3)] },
+    })
+  })
+
   it.each([
     ["the same order", [save, emit], [save, emit]],
     ["an effect added between them", [save, emit], [save, audit, emit]],
@@ -331,6 +359,11 @@ describe("effects that appear in another order", () => {
       [viaCallee("y"), viaCallee("x")],
     ],
     ["a local effect moved past a propagated one", [save, viaCallee("x")], [viaCallee("x"), save]],
+    [
+      "a request sent with another method as it moved past another effect, which reads as the edit",
+      [httpRequestEffect(2), save],
+      [save, httpRequestEffect(3, { method: "DELETE" })],
+    ],
   ])("does not flag %s", (_label, base, head) => {
     expect(effectsOf(base, head).reordered).toBe(false)
   })

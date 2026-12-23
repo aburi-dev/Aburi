@@ -1,4 +1,4 @@
-import { makeIR, seeded, symbolById } from "@aburi/test-support"
+import { httpRequestEffect, makeIR, seeded, symbolById } from "@aburi/test-support"
 import type { Confidence, Effect, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import type { CallEdge } from "../src/callgraph"
@@ -41,6 +41,17 @@ describe("what reaches a caller", () => {
         derivedFrom: [B],
       },
     ])
+  })
+
+  it("carries a callee's request to its caller as the effect alone, without the request", () => {
+    const symbols = [makeSymbol(A), makeSymbol(B, { effects: [httpRequestEffect(8)] })]
+
+    const { symbols: out } = propagateEffects({ symbols, edges: [edge(A, B)] })
+
+    expect(propagatedOf(out, A)).toEqual([
+      expect.objectContaining({ id: "network.http", target: "fetch", derivedFrom: [B] }),
+    ])
+    expect(propagatedOf(out, A)[0]).not.toHaveProperty("request")
   })
 
   it("names the direct callee at every hop of a chain, never the far end", () => {

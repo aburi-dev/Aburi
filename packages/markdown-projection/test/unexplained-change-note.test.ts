@@ -4,6 +4,7 @@ import {
   componentId,
   decorator,
   effect,
+  httpRequestEffect,
   makeSymbol,
   movedChanged,
   rule,
@@ -235,6 +236,15 @@ const ROWS: readonly RowCase[] = [
     },
     "+ effect     db.write prisma.payment.create  L2 [effects-prisma] ⚠ medium",
     [],
+  ],
+  [
+    "the endpoint an effect's request asks for",
+    (flags) => {
+      const [was, now] = [httpRequestEffect(2), httpRequestEffect(2, { method: "DELETE" })]
+      return effectsChange([was], [now], { modified: [now] }, flags)
+    },
+    "+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L2 [effects-fetch]",
+    ["logic", "syntax"],
   ],
   [
     "an effect's id",

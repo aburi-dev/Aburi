@@ -1,6 +1,8 @@
 import type { Effect, Symbol as IRSymbol, Signature, SymbolChange } from "@aburi/types"
 import {
   confidenceBadge,
+  type EndpointParts,
+  endpointWords,
   fencedBlock,
   formatInput,
   LINE_ENDING,
@@ -121,6 +123,7 @@ export function ruleLine(sign: Side, rule: RuleParts): ElementLine {
 export interface EffectParts {
   readonly id: string
   readonly target: string
+  readonly request?: EndpointParts | undefined
   readonly line?: number | undefined
   readonly propagated?: boolean | undefined
   readonly derivedFrom?: readonly string[] | undefined
@@ -136,7 +139,12 @@ export function effectLine(sign: Side, effect: EffectParts): ElementLine {
   const plugin = effect.plugin === undefined ? "" : `[${effect.plugin}]`
   const badge = effect.confidence === undefined ? "" : confidenceBadge(effect.confidence).trim()
   const marks = [plugin, badge].filter((mark) => mark !== "").join(" ")
-  return line(sign, "effect", `${effect.id} ${effect.target}`, { ...origin, marks })
+  return line(sign, "effect", effectText(effect), { ...origin, marks })
+}
+
+export function effectText(effect: EffectParts): string {
+  const sent = effect.request === undefined ? "" : ` → ${endpointWords(effect.request)}`
+  return `${effect.id} ${effect.target}${sent}`
 }
 
 export function symbolName(id: string): string {

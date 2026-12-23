@@ -8,13 +8,20 @@ import {
   type Signature,
   type SignatureDelta,
 } from "@aburi/types"
-import { compareStrings, formatInput, typeParametersText } from "../format"
+import {
+  compareStrings,
+  type EndpointParts,
+  endpointWords,
+  formatInput,
+  typeParametersText,
+} from "../format"
 import {
   type CalleeNotes,
   callLines,
   type DiffLine,
   type ElementLine,
   effectLine,
+  effectText,
   line,
   markedChanged,
   note,
@@ -243,7 +250,7 @@ function appendMiddlewareDelta(
 function localEffectOrder(effects: readonly Effect[]): string {
   return effects
     .filter((effect) => effect.propagated !== true)
-    .map((effect) => `${effect.id} ${effect.target}`)
+    .map(effectText)
     .join(", ")
 }
 
@@ -321,27 +328,30 @@ function baseOf<T>(
 
 /**
  * The effects rows explain what the logic fingerprint reads of the effects where it differs: the
- * targets of those detected in the body, in call order, which the syntax string writes too, then
- * the other propagated targets, each once. An id, a plugin, a confidence or a source is read by
- * neither.
+ * targets of those detected in the body and the requests they send, in call order, which the
+ * syntax string writes too, then the other propagated targets, each once. An id, a plugin, a
+ * confidence, a source or the Symbols serving a request are read by neither.
  */
 function effectAxes(
   before: readonly Effect[],
   after: readonly Effect[],
 ): readonly FingerprintAxis[] {
-  const [was, now] = [localTargets(before), localTargets(after)]
-  if (!sameStrings(was, now)) return LOGIC_AND_SYNTAX
-  return sameStrings(propagatedTargets(before, was), propagatedTargets(after, now))
-    ? NO_AXIS
-    : ["logic"]
+  if (!sameStrings(localEffects(before), localEffects(after))) return LOGIC_AND_SYNTAX
+  return sameStrings(propagatedTargets(before), propagatedTargets(after)) ? NO_AXIS : ["logic"]
 }
 
-function localTargets(effects: readonly Effect[]): string[] {
-  return effects.filter((effect) => effect.propagated !== true).map((effect) => effect.target)
+function localEffects(effects: readonly Effect[]): string[] {
+  return effects
+    .filter((effect) => effect.propagated !== true)
+    .map(({ target, request }) =>
+      JSON.stringify([target, request?.protocol, request?.method, request?.path]),
+    )
 }
 
-function propagatedTargets(effects: readonly Effect[], local: readonly string[]): string[] {
-  const own = new Set(local)
+function propagatedTargets(effects: readonly Effect[]): string[] {
+  const own = new Set(
+    effects.flatMap((effect) => (effect.propagated === true ? [] : [effect.target])),
+  )
   const propagated = effects.flatMap((effect) =>
     effect.propagated === true && !own.has(effect.target) ? [effect.target] : [],
   )
@@ -491,6 +501,7 @@ const RULES: DeltaElements<RuleLike> = {
 interface EffectLike {
   id: string
   target: string
+  request: EndpointParts | undefined
   line: number | undefined
   propagated: boolean | undefined
   derivedFrom: readonly string[] | undefined
@@ -510,6 +521,7 @@ const EFFECTS: DeltaElements<EffectLike> = {
     },
     { text: (e) => e.plugin ?? "", same: (a, b) => a.plugin === b.plugin },
     { text: (e) => e.confidence ?? "", same: (a, b) => a.confidence === b.confidence },
+    { text: (e) => (e.request === undefined ? "" : endpointWords(e.request)) },
   ],
   line: effectLine,
 }
@@ -621,22 +633,34 @@ function asRuleLike(value: unknown): RuleLike | null {
 
 function asEffectLike(value: unknown): EffectLike | null {
   if (!isRecord(value)) return null
-  const { id, target, line, propagated, derivedFrom, plugin, confidence } = value
+  const { id, target, request, line, propagated, derivedFrom, plugin, confidence } = value
   if (typeof id !== "string" || typeof target !== "string") return null
   if (line !== undefined && typeof line !== "number") return null
   if (propagated !== undefined && typeof propagated !== "boolean") return null
   if (derivedFrom !== undefined && stringsOf(derivedFrom) === undefined) return null
   if (propagated !== true && line === undefined) return null
   if (propagated === true && (stringsOf(derivedFrom) ?? []).length === 0) return null
+  const endpoint = request === undefined ? undefined : asEndpointParts(request)
+  if (endpoint === null) return null
   return {
     id,
     target,
+    request: endpoint,
     line,
     propagated,
     derivedFrom: stringsOf(derivedFrom),
     plugin: typeof plugin === "string" ? plugin : undefined,
     confidence: isConfidence(confidence) ? confidence : undefined,
   }
+}
+
+function asEndpointParts(value: unknown): EndpointParts | null {
+  if (!isRecord(value)) return null
+  const { protocol, method, path } = value
+  if (typeof protocol !== "string" || typeof method !== "string" || typeof path !== "string") {
+    return null
+  }
+  return { protocol, method, path }
 }
 
 function asCallLike(value: unknown): CallLike | null {

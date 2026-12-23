@@ -1,4 +1,4 @@
-import { decorator, effect, rule, sig } from "@aburi/test-support"
+import { decorator, effect, httpRequestEffect, rule, sig, symbolId } from "@aburi/test-support"
 import type { Effect, Symbol as IRSymbol, Rule } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { logicFingerprint, logicNamesNothing, logicShapeFingerprint } from "../../src/index"
@@ -134,6 +134,11 @@ describe("logicFingerprint ignores", () => {
       caller(WRITE, propagatedEffect("x-acme:create", "prisma.invoice.create")),
       caller(WRITE),
     ],
+    [
+      "the Symbols serving a request",
+      caller(httpRequestEffect(6, { servedBy: [symbolId("ts:src/server.ts#POST")] })),
+      caller(httpRequestEffect(6)),
+    ],
   ])("%s", (_what, a, b) => {
     expect(logicFingerprint(a)).toBe(logicFingerprint(b))
   })
@@ -170,6 +175,26 @@ describe("logicFingerprint moves with", () => {
       "a propagated effect, even when it is the caller's only one",
       caller(propagatedEffect("db.write", "prisma.invoice.create")),
       caller(),
+    ],
+    [
+      "a request's method",
+      caller(httpRequestEffect(6, { method: "DELETE" })),
+      caller(httpRequestEffect(6)),
+    ],
+    [
+      "a request's path",
+      caller(httpRequestEffect(6, { path: "/api/archive/*" })),
+      caller(httpRequestEffect(6)),
+    ],
+    [
+      "a request's protocol",
+      caller(httpRequestEffect(6, { protocol: "trpc" })),
+      caller(httpRequestEffect(6)),
+    ],
+    [
+      "a request read where none was",
+      caller(httpRequestEffect(6)),
+      caller(localEffect("network.http", "fetch", 6)),
     ],
     ["an added middleware", body({ middleware: ["requireAdmin"] }), body()],
     [

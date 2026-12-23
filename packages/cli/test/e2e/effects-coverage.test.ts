@@ -236,8 +236,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ db.write prisma.order.update  L47 [effects-prisma]",
       ],
       "PaymentsClient.status": [
-        "- network.rpc client.payments.status.query  base L20 [effects-trpc]",
-        "+ network.rpc client.payments.lookup.query  L20 [effects-trpc]",
+        "- network.rpc client.payments.status.query → tRPC query payments.status  base L20 [effects-trpc]",
+        "+ network.rpc client.payments.lookup.query → tRPC query payments.lookup  L20 [effects-trpc]",
       ],
       "ReceiptMailer.send": [
         "- queue.publish this.receipts.add  base L10 [effects-bullmq]",
@@ -248,8 +248,8 @@ describe("aburi diff — one edited call per effects plugin", () => {
         "+ db.write this.reviews.updateMany  L24 [effects-mongoose]",
       ],
       "ShippingClient.track": [
-        "- network.http carrier.get  base L15 [effects-axios]",
-        "+ network.http carrier.delete  L15 [effects-axios]",
+        "- network.http carrier.get → HTTP GET /shipments/*  base L15 [effects-axios]",
+        "+ network.http carrier.delete → HTTP DELETE /shipments/*  L15 [effects-axios]",
       ],
       expiredEntries: [
         "- db.read gateway.select  base L6 [effects-drizzle] ⚠ medium",

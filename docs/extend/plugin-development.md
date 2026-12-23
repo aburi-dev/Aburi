@@ -739,8 +739,10 @@ Contracts:
   `*` for each run of substitutions in a template and for a method the source
   leaves open, or the procedure family and path of an RPC
   (`{ protocol: "trpc", method, path }`). The core reads the path from the URL,
-  records it on the effect and joins the request to the Symbols whose routes
-  serve it. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
+  records it on the effect, which the logic fingerprint reads, and joins the
+  request to the Symbols whose routes serve it. A release that starts returning
+  one, or returns another, moves `logic` once for every Symbol that sends such a
+  request. [`endpoint-matching.md`](../design/endpoint-matching.md) §3.
 - The classifier is timed against a per-call budget (`classifyTimeoutMs`). A
   call over it keeps its answer and is listed in `stats.effectClassifyTimeouts`.
   Keep the classifier pure and synchronous so a slow classification is a bug,

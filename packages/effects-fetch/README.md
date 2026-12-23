@@ -65,15 +65,19 @@ carries `network.http` `[propagated from post]`, with the wrapper's own
 
 ### Known limitations
 
-- **The method and the URL are evidence, not identity.** `Effect.target` is the
-  callee (`fetch`, `request`), the string the call would have in `calls[]`, so
-  the method and the URL ride in each Effect's `derivedBy` in the IR. Neither
-  the `logic` fingerprint nor the diff's effect delta reads `derivedBy`: an edit
-  to the URL or the method alone moves `syntax` alone where the call sits
-  outside every rule, as an edit to a Prisma call's `where` does; inside one,
-  such as `return await fetch(…)`, the rule's text carries it and `logic` moves.
-  A request added, removed or sent through another client is an effect added or
-  removed.
+- **A request is read unless its URL names another host.** `Effect.target` is
+  the callee (`fetch`, `request`), the string the call would have in `calls[]`,
+  so the method and the URL ride in each Effect's `derivedBy` and `request`. The
+  `logic` fingerprint and the diff's effect delta read the request's method and
+  path, so an edit to either is a logic change with the effect modified, whether
+  or not a route in the workspace serves it; the query is not part of the path.
+  A URL naming a host outside the workspace records no request, and neither does
+  one the source does not spell, such as a variable: an edit to its URL, or to
+  the method of `fetch(url, { method })`, moves `syntax` alone where the call
+  sits outside every rule, as an edit to a Prisma call's `where` does; inside
+  one, such as `return await fetch(…)`, the rule's text carries it and `logic`
+  moves. A request added, removed or sent through another client is an effect
+  added or removed.
 - **A caller sees one request per callee.** Propagation merges a caller's
   effects by effect and target, keeping one `derivedBy`, so a route that reaches
   `GET /users` and `DELETE /users/*` through two wrappers carries one
