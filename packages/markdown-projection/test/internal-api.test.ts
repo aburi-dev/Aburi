@@ -1,11 +1,11 @@
 import {
-  added,
   changed,
   decorator,
+  languageId,
   makeDiff,
   makeSymbol,
   movedChanged,
-  removed,
+  sectionOf,
   symbolAt,
 } from "@aburi/test-support"
 import type { Symbol as IRSymbol, SymbolChange, SymbolDelta } from "@aburi/types"
@@ -41,11 +41,14 @@ function sectionsOf(md: string, name: string): string[] {
 
 const API: Partial<SymbolDelta> = { apiChanged: true }
 
-describe("an API change no code outside its module can reach", () => {
+const unexported = (language: string, name: string, visibility: IRSymbol["visibility"]) =>
+  symbolAt("src/cache.ts", name, 40, { language: languageId(language), visibility })
+
+describe("an API change no code outside its module can name", () => {
   it.each([
     ["a private member", lookup],
     ["an unexported function", joinParts],
-    ["a public member of an unexported class", put],
+    ["an unexported class", store],
   ])("is an internal one, for %s", (_, symbol) => {
     expect(sectionsOf(project([changed(symbol, API)]), symbol.name)).toEqual([
       "🔩 Internal API changes",
@@ -70,7 +73,32 @@ describe("an API change no code outside its module can reach", () => {
         API,
       ),
     ])
+    expect(md.match(/^### `joinParts`/gm)).toHaveLength(1)
     expect(sectionsOf(md, "joinParts")).toEqual(["🔩 Internal API changes", "🔀 Moved + Changed"])
+    expect(sectionOf(md, "## 🔀 Moved + Changed").filter((line) => line.startsWith("- "))).toEqual([
+      expect.stringMatching(/ · 🔩 Internal API changes$/),
+    ])
+  })
+
+  it("has one row in the overview for a pair that moved", () => {
+    const md = project([
+      movedChanged(
+        symbolAt("src/old.ts", "joinParts", 1, { visibility: "internal" }),
+        joinParts,
+        API,
+      ),
+      changed(cache, API),
+      changed(lookup, { logicChanged: true }),
+    ])
+    expect(sectionOf(md, "## 📋 Overview").filter((line) => line.includes("`joinParts`"))).toEqual([
+      expect.stringMatching(/^\| 🔩 \|/),
+    ])
+  })
+
+  it("is one for a private member of a module that marks no export", () => {
+    expect(sectionsOf(project([changed(lookup, API)], [store, lookup]), lookup.name)).toEqual([
+      "🔩 Internal API changes",
+    ])
   })
 
   it("follows the logic changes in the overview", () => {
@@ -101,27 +129,31 @@ describe("an API change that may reach other code", () => {
       "joinParts",
     ],
     [
-      "a member whose class is exported no more",
-      [
-        changed(symbolAt("src/cache.ts", "Store", 30, { kind: "class" }), API, {
-          visibility: "internal",
-        }),
-        changed(put, API),
-      ],
+      "a public member of an unexported class",
+      [changed(put, API)],
       [cache, store, put],
       "Store.put",
     ],
     [
-      "a member of a class of another name before",
-      [
-        movedChanged(symbolAt("src/cache.ts", "Shelf", 30, { kind: "class" }), store, {
-          logicChanged: true,
-        }),
-        movedChanged(symbolAt("src/cache.ts", "Shelf.put", 31, { kind: "method" }), put, API),
-      ],
-      [cache, store, put],
-      "Store.put",
+      "a protected member",
+      [changed(unexported("ts", "Cache.find", "protected"), API)],
+      [cache],
+      "Cache.find",
     ],
+    ...(
+      [
+        ["go", "package"],
+        ["rs", "internal"],
+        ["rs", "private"],
+        ["py", "internal"],
+        ["py", "private"],
+      ] as const
+    ).map(([language, visibility]): [string, SymbolChange[], IRSymbol[], string] => [
+      `a ${visibility} Symbol of ${language}`,
+      [changed(unexported(language, "join", visibility), API)],
+      [cache],
+      "join",
+    ]),
     [
       "a handler its module keeps to itself",
       [
@@ -155,9 +187,9 @@ describe("an API change that may reach other code", () => {
     ],
     [
       "one in a module that marks no export",
-      [changed(put, API)],
+      [changed(joinParts, API)],
       [joinParts, store, put],
-      "Store.put",
+      "joinParts",
     ],
   ])("stays among the API changes, for %s", (_, symbols, head, name) => {
     expect(sectionsOf(project(symbols, head), name)[0]).toBe("⚠ API changes")
@@ -166,18 +198,5 @@ describe("an API change that may reach other code", () => {
   it("does so without the head's Symbols, which say what a module exports", () => {
     const md = projectDiff(makeDiff({ symbols: [changed(joinParts, API)] }))
     expect(sectionsOf(md, "joinParts")).toEqual(["⚠ API changes"])
-  })
-
-  it("reads the base's classes from the diff: one the head added stands for none of them", () => {
-    const base = symbolAt("src/cache.ts", "Shelf.put", 31, { kind: "method" })
-    const md = project(
-      [
-        removed(symbolAt("src/cache.ts", "Shelf", 30, { visibility: "internal" })),
-        added(store),
-        movedChanged(base, put, API),
-      ],
-      [cache, store, put],
-    )
-    expect(sectionsOf(md, "Store.put")[0]).toBe("🔩 Internal API changes")
   })
 })

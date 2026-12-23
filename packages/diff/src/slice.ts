@@ -1,6 +1,6 @@
 import { type CallEdge, computeWeaklyConnectedComponents, type RequestEdge } from "@aburi/core"
 import {
-  constructedClass,
+  constructorsOf,
   type Symbol as IRSymbol,
   RESERVED_LANGUAGE_IDS,
   representativeSymbol,
@@ -30,7 +30,7 @@ export function computeSlices(input: SliceInput): SliceRecord[] {
     [...input.headCallEdges, ...(input.headRequestEdges ?? [])],
     new Set(nodeIds),
     headIdsByBaseId(input.changes),
-    constructorsByClass(nodes),
+    constructorsOf(nodes),
   )
 
   const components = computeWeaklyConnectedComponents<SymbolId>(nodeIds, edges, (id) => id)
@@ -188,15 +188,6 @@ function collectNodes(changes: readonly SymbolChange[]): IRSymbol[] {
     }
   }
   return nodes
-}
-
-function constructorsByClass(nodes: readonly IRSymbol[]): ReadonlyMap<SymbolId, SymbolId> {
-  return new Map(
-    nodes.flatMap((node) => {
-      const built = constructedClass(node)
-      return built === null ? [] : [[built, node.id] as const]
-    }),
-  )
 }
 
 function assertNeverChange(change: never): never {

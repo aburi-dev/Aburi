@@ -287,7 +287,7 @@
         },
         "rules":      { "$ref": "#/$defs/ArrayDelta" },
         "rulesMoved": {
-          "description": "The rules both sides hold that stand in another order, in the head's order, each read as the `logic` fingerprint reads it: the fewest whose move accounts for the change. The fingerprint hashes a Symbol's rules in source order, so a reorder moves it, and a pure reorder pairs every rule and leaves `rules` empty. A rule that `rules` already holds in both `removed` and `added`, as one that passed another of its type by more than the line window is, is not repeated here. Optional only so a diff written before it existed stays valid: a current writer always emits it, empty included, so absence means the writer did not look.",
+          "description": "The rules both sides hold that stand in another order, in the head's order, compared as the `logic` fingerprint reads them: the fewest whose move accounts for the change. The fingerprint hashes a Symbol's rules in source order, so a reorder moves it, and a pure reorder pairs every rule and leaves `rules` empty. A rule that `rules` already holds is not repeated here: one edited as it moved is in `modified`, and one that passed another of its type by more than the line window in both `removed` and `added`. Optional only so a diff written before it existed stays valid: a current writer always emits it, empty included, so absence means the writer did not look.",
           "type": "array",
           "items": { "$ref": "#/$defs/RuleMove" }
         },
@@ -419,7 +419,7 @@
         "removed":  { "type": "array" },
         "modified": { "type": "array" },
         "modifiedFrom": {
-          "description": "The base element each entry of `modified` was paired with, in that array's order. Written wherever `modified` is not empty, so where both are, an absent key means the writer predates the field.",
+          "description": "The base element each entry of `modified` was paired with, in that array's order. Written wherever `modified` is not empty, so beside a `modified` that holds something, an absent key means the writer predates the field.",
           "type": "array"
         }
       }

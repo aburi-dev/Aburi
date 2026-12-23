@@ -136,7 +136,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       generated: fromGenerated.leftOut,
     }),
   ]
-  const buckets = partition(shown.authored, internalEntries(options.head, diff.symbols))
+  const buckets = partition(shown.authored, internalEntries(options.head))
   const calls = splitListedCalls(fromTests.kept, buckets)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
@@ -319,7 +319,7 @@ export function projectSliceTitles(
     drawnSlices(
       diff,
       shown.authored,
-      partition(shown.authored, internalEntries(options.head, diff.symbols)).shapeOnly,
+      partition(shown.authored, internalEntries(options.head)).shapeOnly,
     ),
     diff.symbols,
     sliceNamer(diff.symbols, options.head, impactOf),

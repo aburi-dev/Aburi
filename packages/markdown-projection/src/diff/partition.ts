@@ -16,12 +16,17 @@ export type ChangedEntry = SymbolChanged | SymbolMovedChanged
 
 export type RenamedOnlyEntry = ChangedEntry & { readonly delta: RenamedLogicDelta }
 
+export type IsInternal = (entry: ChangedEntry) => boolean
+
+/** For a report that lists every API change in one place. */
+export const NO_INTERNAL_ENTRIES: IsInternal = () => false
+
 export interface Buckets {
   apiChanged: ChangedEntry[]
-  /** A change to the logic, and to no API code outside its module can reach. */
+  /** A change to the logic, and to no API other code may reach. */
   logicOnly: ChangedEntry[]
   shapeOnly: ChangedEntry[]
-  /** A change to an API only its own module can reach, and to neither the logic nor the members. */
+  /** A change to an API only its own module can name, and to neither the members nor the logic beyond renames. */
   internalApi: ChangedEntry[]
   added: IRSymbol[]
   removed: SymbolRemoved[]
@@ -35,10 +40,7 @@ export interface Buckets {
 }
 
 /** Every bucket comes back in Symbol id order, so a section's names-only rows match its entries. */
-export function partition(
-  changes: readonly SymbolChange[],
-  isInternal: (entry: ChangedEntry) => boolean = () => false,
-): Buckets {
+export function partition(changes: readonly SymbolChange[], isInternal: IsInternal): Buckets {
   const out: Buckets = {
     apiChanged: [],
     logicOnly: [],
@@ -102,11 +104,7 @@ export function assertNeverChange(change: never): never {
   throw new Error(`Unhandled SymbolChange status: ${JSON.stringify(change)}`)
 }
 
-function routeChanged(
-  change: ChangedEntry,
-  out: Buckets,
-  isInternal: (entry: ChangedEntry) => boolean,
-): void {
+function routeChanged(change: ChangedEntry, out: Buckets, isInternal: IsInternal): void {
   const { delta } = change
   if (delta.apiChanged && !isInternal(change)) out.apiChanged.push(change)
   else if (delta.logicChanged && !isRenamedOnly(change)) out.logicOnly.push(change)

@@ -179,7 +179,12 @@ export type {
   WrittenImportEdge,
   WrittenSourceRange,
 } from "./plugins"
-export { constructedClass, isReachableByName, lastSegment } from "./qualified-name"
+export {
+  constructedClass,
+  constructorsOf,
+  isReachableByName,
+  lastSegment,
+} from "./qualified-name"
 export {
   ANNOTATIONS_SCHEMA_URL,
   CONFIG_SCHEMA_URL,

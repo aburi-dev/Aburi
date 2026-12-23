@@ -417,10 +417,54 @@ describe("the rules that moved", () => {
     ])
   })
 
-  it("are told apart by what each says, as the keys of an object constant are", () => {
-    expect(
-      moves([value(1, "free"), value(2, "pro")], [value(1, "pro"), value(2, "free")]),
-    ).toHaveLength(1)
+  it.each<[string, Rule[], Rule[], [before: Rule, after: Rule][]]>([
+    [
+      "are told apart by what each says, as the keys of an object constant are",
+      [value(1, "free"), value(2, "pro")],
+      [value(1, "pro"), value(2, "free")],
+      [[value(1, "free"), value(2, "free")]],
+    ],
+    [
+      "take the lines of the one that moved, of two that read alike",
+      [guard(1, "a"), throws(2), throws(3), guard(4, "b")],
+      [throws(1), guard(2, "b"), guard(3, "a"), throws(4)],
+      [
+        [guard(1, "a"), guard(3, "a")],
+        [throws(3), throws(4)],
+      ],
+    ],
+    [
+      "keep the order of two that read alike and moved together",
+      [throws(1), throws(2), guard(3, "a"), returns(4, "b"), value(5, "c")],
+      [guard(1, "a"), returns(2, "b"), value(3, "c"), throws(4), throws(5)],
+      [
+        [throws(1), throws(4)],
+        [throws(2), throws(5)],
+      ],
+    ],
+  ])("%s", (_, base, head, moved) => {
+    expect(moves(base, head)).toEqual(moved.map(([before, after]) => ({ before, after })))
+  })
+
+  it.each<[string, Rule[], Rule[], modified: Rule, moved: [before: Rule, after: Rule]]>([
+    [
+      "where it stood, beside two that swapped",
+      [guard(1, "a"), guard(2, "b"), throws(3), guard(4, "c")],
+      [guard(1, "b"), guard(2, "a"), throws(3), guard(4, "c && d")],
+      guard(4, "c && d"),
+      [guard(1, "a"), guard(2, "a")],
+    ],
+    [
+      "as it passed others, beside one that only moved",
+      [guard(1, "a"), throws(1), value(2, "v"), returns(3, "x")],
+      [returns(1, "x"), throws(1), value(2, "v"), guard(3, "b")],
+      guard(3, "b"),
+      [returns(3, "x"), returns(1, "x")],
+    ],
+  ])("leave out a rule edited %s", (_, base, head, modified, [before, after]) => {
+    const { rules, rulesMoved } = deltaOf({ rules: base }, { rules: head })
+    expect(rules).toMatchObject({ added: [], removed: [], modified: [modified] })
+    expect(rulesMoved).toEqual([{ before, after }])
   })
 
   it("leave out a rule already named as removed and added, having passed another of its type", () => {

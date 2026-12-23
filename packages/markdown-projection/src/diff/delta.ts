@@ -108,7 +108,7 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
       after.middleware ?? [],
     ])
     appendElements(lines, delta.rules, RULES)
-    for (const { before: was, after: now } of delta.rulesMoved ?? []) {
+    for (const { was, now } of readMoves(delta.rulesMoved ?? [])) {
       lines.push(
         { ...ruleLine("-", was), comment: "order" },
         { ...ruleLine("+", now), comment: "order" },
@@ -341,8 +341,20 @@ function propagatedTargets(effects: readonly Effect[]): string[] {
 interface DeltaElements<T> {
   read(value: unknown): T | null
   line(sign: Side, item: T): ElementLine
-  /** A modified element's line where its base is not told; by default, marked changed. */
+  /**
+   * A modified element's line where no base line is written above it (none recorded, unreadable, or
+   * reading like the head); by default, marked changed.
+   */
   changedLine?(item: T): ElementLine
+}
+
+function readMoves(moves: readonly unknown[]): { was: RuleLike; now: RuleLike }[] {
+  return moves.flatMap((move) => {
+    if (!isRecord(move)) return []
+    const was = asRuleLike(move.before)
+    const now = asRuleLike(move.after)
+    return was === null || now === null ? [] : [{ was, now }]
+  })
 }
 
 function readAll<T>(values: readonly unknown[], elements: DeltaElements<T>): T[] {

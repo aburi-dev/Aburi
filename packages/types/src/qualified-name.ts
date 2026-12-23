@@ -16,11 +16,12 @@ export function lastSegment(name: string): string {
 const SEPARATOR = /\.|::/g
 
 /** The ids of the Symbols a member's qualified name nests it in, the outermost first. */
-function enclosingIds(symbol: Pick<IRSymbol, "id" | "name">): SymbolId[] {
+function enclosingIds(id: SymbolId): SymbolId[] {
   // A file path holds no `#`, so the first one ends it.
-  const file = symbol.id.slice(0, symbol.id.indexOf("#") + 1)
-  return [...symbol.name.matchAll(SEPARATOR)].map(
-    (separator) => `${file}${symbol.name.slice(0, separator.index)}` as SymbolId,
+  const file = id.slice(0, id.indexOf("#") + 1)
+  const qualifiedName = id.slice(file.length)
+  return [...qualifiedName.matchAll(SEPARATOR)].map(
+    (separator) => `${file}${qualifiedName.slice(0, separator.index)}` as SymbolId,
   )
 }
 
@@ -28,8 +29,20 @@ function enclosingIds(symbol: Pick<IRSymbol, "id" | "name">): SymbolId[] {
  * The class a constructor builds: `new Invoice()` resolves to the class, so who calls a constructor
  * is read off its class. Null for any other Symbol.
  */
-export function constructedClass(symbol: Pick<IRSymbol, "id" | "kind" | "name">): SymbolId | null {
-  return symbol.kind === "constructor" ? (enclosingIds(symbol).at(-1) ?? null) : null
+export function constructedClass(symbol: Pick<IRSymbol, "id" | "kind">): SymbolId | null {
+  return symbol.kind === "constructor" ? (enclosingIds(symbol.id).at(-1) ?? null) : null
+}
+
+/** The constructors among `symbols`, by the class each builds. */
+export function constructorsOf(
+  symbols: readonly Pick<IRSymbol, "id" | "kind">[],
+): ReadonlyMap<SymbolId, SymbolId> {
+  return new Map(
+    symbols.flatMap((symbol) => {
+      const built = constructedClass(symbol)
+      return built === null ? [] : [[built, symbol.id] as const]
+    }),
+  )
 }
 
 /**
@@ -37,9 +50,9 @@ export function constructedClass(symbol: Pick<IRSymbol, "id" | "kind" | "name">)
  * Symbol it is a member of, the class or object, whose visibility `visibilityOf` answers by id.
  */
 export function isReachableByName(
-  symbol: Pick<IRSymbol, "id" | "name" | "visibility">,
+  symbol: Pick<IRSymbol, "id" | "visibility">,
   visibilityOf: (id: SymbolId) => Visibility | undefined,
 ): boolean {
   if (symbol.visibility !== "public") return false
-  return enclosingIds(symbol).every((id) => (visibilityOf(id) ?? "public") === "public")
+  return enclosingIds(symbol.id).every((id) => (visibilityOf(id) ?? "public") === "public")
 }

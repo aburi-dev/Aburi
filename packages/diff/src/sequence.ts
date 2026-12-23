@@ -1,6 +1,6 @@
 export function appearInAnotherOrder(base: readonly string[], head: readonly string[]): boolean {
   const shared = base.length - beyondCounts(base, head).length
-  return longestCommonSubsequence(base, head).length < shared
+  return commonLength(base, head) < shared
 }
 
 /** The occurrences in `side` that `other` holds no counterpart for, the earlier ones paired first. */
@@ -21,11 +21,41 @@ export function beyondCounts<T>(
   return extra
 }
 
+/**
+ * How many positions `longestCommonSubsequence` finds, in memory for one row of the shorter side:
+ * every changed Symbol asks for it, and a constant of thousands of members would fill the table.
+ */
+function commonLength(a: readonly string[], b: readonly string[]): number {
+  const { start, end } = commonEnds(a, b)
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+  const columns = short.length - end - start
+  const row = new Uint32Array(columns + 1)
+  for (let i = start; i < long.length - end; i++) {
+    let diagonal = 0
+    for (let j = 1; j <= columns; j++) {
+      const above = row[j] ?? 0
+      row[j] = long[i] === short[start + j - 1] ? diagonal + 1 : Math.max(above, row[j - 1] ?? 0)
+      diagonal = above
+    }
+  }
+  return start + end + (row[columns] ?? 0)
+}
+
 /** The positions, in `a` and in `b`, of the longest run of elements both hold in one order. */
 export function longestCommonSubsequence(
   a: readonly string[],
   b: readonly string[],
 ): (readonly [inA: number, inB: number])[] {
+  const { start, end } = commonEnds(a, b)
+  return [
+    ...Array.from({ length: start }, (_, i) => [i, i] as const),
+    ...commonBetween(a, b, start, end),
+    ...Array.from({ length: end }, (_, i) => [a.length - end + i, b.length - end + i] as const),
+  ]
+}
+
+/** How many elements the two open with, and how many more they close with, alike. */
+function commonEnds(a: readonly string[], b: readonly string[]): { start: number; end: number } {
   let start = 0
   while (start < a.length && start < b.length && a[start] === b[start]) start++
   let end = 0
@@ -36,11 +66,7 @@ export function longestCommonSubsequence(
   ) {
     end++
   }
-  return [
-    ...Array.from({ length: start }, (_, i) => [i, i] as const),
-    ...commonBetween(a, b, start, end),
-    ...Array.from({ length: end }, (_, i) => [a.length - end + i, b.length - end + i] as const),
-  ]
+  return { start, end }
 }
 
 function commonBetween(

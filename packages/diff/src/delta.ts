@@ -278,7 +278,7 @@ function diffRules(
   head: readonly Rule[],
   origins: Origins,
   lineFuzz: number,
-): { rules: ArrayDelta; rulesMoved: RuleMove[] } {
+): Required<Pick<SymbolDelta, "rules" | "rulesMoved">> {
   const [b, h] = identifyEach(base, head, origins, (rule, origin) => ({
     item: rule,
     key: rule.type,

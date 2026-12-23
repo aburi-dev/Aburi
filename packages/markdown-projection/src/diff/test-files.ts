@@ -12,14 +12,14 @@ import {
   indexSymbols,
   indexUnknown,
 } from "./names-only"
-import { type ChangedEntry, partition } from "./partition"
+import { type ChangedEntry, NO_INTERNAL_ENTRIES, partition } from "./partition"
 
 export function renderTestFiles(
   changes: readonly SymbolChange[],
   dependencies: FoldedDependencies,
   locate: Locator,
 ): string[] {
-  const buckets = partition(changes)
+  const buckets = partition(changes, NO_INTERNAL_ENTRIES)
   // Moved + Changed lists a moved pair whole, so the delta groups take only what stayed put.
   const stayed = (items: readonly ChangedEntry[]) =>
     items.filter((item) => item.status === "changed")

@@ -48,10 +48,7 @@ export function projectDiffAnnotations(
   diff: DiffResult,
   options: ProjectDiffAnnotationsOptions = {},
 ): DiffAnnotations {
-  const buckets = partition(
-    byOrigin(diff.symbols).authored,
-    internalEntries(options.head, diff.symbols),
-  )
+  const buckets = partition(byOrigin(diff.symbols).authored, internalEntries(options.head))
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const typeImpactOf = options.head === undefined ? null : typeImpactIndex(options.head)

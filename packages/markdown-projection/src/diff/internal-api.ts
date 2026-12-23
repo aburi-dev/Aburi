@@ -1,48 +1,34 @@
-import { isReachableByName, type SymbolChange, type SymbolId, type Visibility } from "@aburi/types"
+import { type Symbol as IRSymbol, isReachableByName, type SymbolId } from "@aburi/types"
 import { type CallGraph, isHandler } from "./impact"
-import type { ChangedEntry } from "./partition"
-
-export type IsInternal = (entry: ChangedEntry) => boolean
+import type { IsInternal } from "./partition"
 
 /**
- * Whether neither revision's Symbol can be reached from outside its module, so that a change to its
- * API is one its own module alone has to follow. A framework calls a handler whatever its module
- * exports, and a module the scan reads no export of, as a CommonJS one is, says nothing about what
- * it keeps to itself.
+ * The one language whose visibilities say that a file keeps a Symbol to itself. In the others an
+ * `internal`, `package` or `private` Symbol can still be named from another file, of its package,
+ * its crate or its child modules.
  */
-export function internalEntries(
-  head: CallGraph | undefined,
-  changes: readonly SymbolChange[],
-): IsInternal {
+const TYPESCRIPT = "ts"
+
+/**
+ * Whether only a Symbol's own module can name it, on both sides, so that a change to its API is one
+ * that module has to follow. A framework calls a handler whatever its module exports.
+ */
+export function internalEntries(head: CallGraph | undefined): IsInternal {
   if (head === undefined) return () => false
-  const inHead = new Map(head.symbols.map((symbol) => [symbol.id, symbol.visibility]))
-  const inBase = baseVisibilities(inHead, changes)
+  const visibilities = new Map(head.symbols.map((symbol) => [symbol.id, symbol.visibility]))
+  const visibilityOf = (id: SymbolId) => visibilities.get(id)
   const exporting = new Set(
     head.symbols
-      .filter((symbol) => isReachableByName(symbol, (id) => inHead.get(id)))
+      .filter((symbol) => isReachableByName(symbol, visibilityOf))
       .map((symbol) => symbol.source.file),
   )
-  return ({ before, after }) =>
-    exporting.has(after.source.file) &&
-    !isHandler(before) &&
-    !isHandler(after) &&
-    !isReachableByName(before, (id) => inBase.get(id)) &&
-    !isReachableByName(after, (id) => inHead.get(id))
-}
-
-/** The base's visibilities: the head's, but for the Symbols the diff says the base held otherwise. */
-function baseVisibilities(
-  inHead: ReadonlyMap<SymbolId, Visibility>,
-  changes: readonly SymbolChange[],
-): ReadonlyMap<SymbolId, Visibility> {
-  const inBase = new Map(inHead)
-  for (const change of changes) {
-    if ("after" in change) inBase.delete(change.after.id)
-    else if (change.status === "added") inBase.delete(change.symbol.id)
+  return ({ before, after }) => {
+    // A module the scan reads no export of says nothing about what it leaves unexported.
+    const marksExports = exporting.has(after.source.file)
+    const isKept = (symbol: IRSymbol): boolean =>
+      symbol.language === TYPESCRIPT &&
+      (symbol.visibility === "private" || (symbol.visibility === "internal" && marksExports)) &&
+      !isHandler(symbol)
+    return isKept(before) && isKept(after)
   }
-  for (const change of changes) {
-    if ("before" in change) inBase.set(change.before.id, change.before.visibility)
-    else if (change.status === "removed") inBase.set(change.symbol.id, change.symbol.visibility)
-  }
-  return inBase
 }

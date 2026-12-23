@@ -9,7 +9,7 @@ import {
   sectionOf,
   sig,
 } from "@aburi/test-support"
-import type { ArrayDelta, Signature, SignatureDelta, SymbolDelta } from "@aburi/types"
+import type { ArrayDelta, RuleMove, Signature, SignatureDelta, SymbolDelta } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   LONG_CONDITION,
@@ -648,6 +648,17 @@ describe("a changed Symbol's delta entries that cannot be read", () => {
       "+ effect",
     ],
     ["a call with no target", { calls: { ...none(), added: [{ line: 3 }] } }, "+ call"],
+    [
+      "a moved rule with no line on one side",
+      {
+        rulesMoved: [
+          { before: { type: "guard" }, after: { type: "guard", line: 3 } },
+          { before: { type: "guard", line: 3 }, after: {} },
+        ] as unknown as RuleMove[],
+      },
+      "guard",
+    ],
+    ["a move that is no object", { rulesMoved: [null] as unknown as RuleMove[] }, "# order"],
     [
       "a throw that is not a string",
       { signature: signature({ throws: { ...none(), added: [42] } }) },

@@ -56,7 +56,7 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | ⚠ API changes | A surface other code can reach moved: the signature, throws or decorators of an exported symbol or a route handler, or the names a declaration is exported under, such as a new `DELETE` route handler. | Check every caller. |
 | 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
 | 🧬 Type changes | An interface, a type alias or a class of fields gained, lost or rewrote a member: a request body's field made optional, a union that took one more value. | Check what each signature that names the type sends or accepts. |
-| 🔩 Internal API changes | The signature or decorators of a symbol its module keeps to itself, an unexported function or a private method, moved, and its logic did not. One whose logic changed too is under Logic changes. | Skim: what it can break is in the same module. |
+| 🔩 Internal API changes | The signature or decorators of a TypeScript or JavaScript symbol no other module can name, an unexported function or a private method, moved, and its logic did not. One whose logic changed too is under Logic changes. | Skim: every place that names it is in the same module. |
 | 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. | Read a feature end to end. |
 | ➕ Added | New symbols, rendered in full. | Read the effects and rules. |
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
@@ -138,7 +138,9 @@ The body is a diff of what Aburi extracted, not of the source: `-` is what
 the base revision had, `+` what the head has, red and green on GitHub. A rule,
 effect or decorator that was edited shows its old line above its new one. A
 rule that only moved, such as one guard put above another, is shown at both
-places and marked `# order`.
+places and marked `# order`. A line marked `# changed` stands alone, without the
+old one: the two would read the same, or the `diff.json` was written by a
+version that did not record which old element became which new one.
 
 Line numbers are the head's, unless they say otherwise. A `-` line's is the base
 revision's, so it reads `base L21`, and a removed symbol's file reads

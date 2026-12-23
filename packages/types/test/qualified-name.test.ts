@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Symbol as IRSymbol } from "../src/index"
-import { constructedClass, isReachableByName, lastSegment } from "../src/index"
+import { constructedClass, constructorsOf, isReachableByName, lastSegment } from "../src/index"
 
 describe("lastSegment", () => {
   it.each([
@@ -30,7 +30,7 @@ describe("lastSegment", () => {
 
 describe("constructedClass", () => {
   const member = (name: string, kind: IRSymbol["kind"]) =>
-    ({ id: `ts:src/a.ts#${name}` as IRSymbol["id"], name, kind }) as const
+    ({ id: `ts:src/a.ts#${name}` as IRSymbol["id"], kind }) as const
 
   it.each([
     ["Invoice.constructor", "ts:src/a.ts#Invoice"],
@@ -49,6 +49,19 @@ describe("constructedClass", () => {
   })
 })
 
+describe("constructorsOf", () => {
+  it("finds each constructor by the class it builds", () => {
+    const symbols = [
+      { id: "ts:src/a.ts#Invoice" as IRSymbol["id"], kind: "class" },
+      { id: "ts:src/a.ts#Invoice.constructor" as IRSymbol["id"], kind: "constructor" },
+      { id: "ts:src/a.ts#Receipt.total" as IRSymbol["id"], kind: "method" },
+    ] as const
+    expect([...constructorsOf(symbols)]).toEqual([
+      ["ts:src/a.ts#Invoice", "ts:src/a.ts#Invoice.constructor"],
+    ])
+  })
+})
+
 describe("isReachableByName", () => {
   const visibilities = new Map<string, IRSymbol["visibility"]>([
     ["ts:src/a.ts#Shown", "public"],
@@ -57,7 +70,7 @@ describe("isReachableByName", () => {
     ["ts:src/a.ts#Hidden::Inner", "public"],
   ])
   const reachable = (name: string, visibility: IRSymbol["visibility"]) =>
-    isReachableByName({ id: `ts:src/a.ts#${name}` as IRSymbol["id"], name, visibility }, (id) =>
+    isReachableByName({ id: `ts:src/a.ts#${name}` as IRSymbol["id"], visibility }, (id) =>
       visibilities.get(id),
     )
 

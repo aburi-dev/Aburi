@@ -1,6 +1,6 @@
 import {
   type Call,
-  constructedClass,
+  constructorsOf,
   type Symbol as IRSymbol,
   lastSegment,
   representativeSymbol,
@@ -390,12 +390,7 @@ function resolvedCallSites(symbols: readonly SymbolChange[]): CallSites {
   for (const change of symbols) {
     if ("before" in change) headIdOf.set(change.before.id, change.after.id)
   }
-  const constructorOf = new Map<SymbolId, SymbolId>()
-  for (const change of symbols) {
-    const symbol = representativeSymbol(change)
-    const built = constructedClass(symbol)
-    if (built !== null) constructorOf.set(built, symbol.id)
-  }
+  const constructorOf = constructorsOf(symbols.map(representativeSymbol))
   const runBy = (callee: SymbolId): SymbolId[] => {
     const run = constructorOf.get(callee)
     return run === undefined ? [callee] : [callee, run]
