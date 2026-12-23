@@ -40,27 +40,18 @@ const BUNDLED = [
 
 describe("a bundled plugin, loaded the way aburi scan loads it", () => {
   it.each(BUNDLED)(
-    "in %s, %s names the plugin schema by the URL Aburi writes",
-    async (field, name) => {
-      const loaded = await loadPlugins({
-        config: { [field]: [name] },
-        workspaceRoot: process.cwd(),
-      })
-      const [plugin] = loaded[field]
-      expect(plugin?.manifest.name).toBe(name)
-      expect(plugin?.manifest.$schema).toBe(PLUGIN_SCHEMA_URL)
-    },
-  )
-
-  it.each(BUNDLED)(
-    "in %s, %s gives the version of the package it ships in",
+    "in %s, %s names the schema URL Aburi writes and the version of the package it ships in",
     async (field, name) => {
       const loaded = await loadPlugins({
         config: { [field]: [name] },
         workspaceRoot: process.cwd(),
       })
       const { version } = require(`@aburi/${name}/package.json`) as { version: string }
-      expect(loaded[field][0]?.manifest.version).toBe(version)
+      expect(loaded[field][0]?.manifest).toMatchObject({
+        $schema: PLUGIN_SCHEMA_URL,
+        name,
+        version,
+      })
     },
   )
 

@@ -573,6 +573,16 @@ describe("aburi scan — a configured plugin that cannot be loaded", () => {
       'Plugin "./framework-shape.mjs" cannot be registered: Plugin "framework-shape" (type framework) declares extKind prefix "effects:acme" outside its allowed roots',
     ],
     [
+      "declares a prefix off the schema's pattern",
+      { frameworks: ["./framework-capital.mjs"] },
+      {
+        "framework-capital.mjs": frameworkModule("framework-capital", {
+          extKindPrefixes: ["framework:Acme"],
+        }),
+      },
+      'Plugin "./framework-capital.mjs" cannot be registered: Plugin "framework-capital" manifest does not conform to aburi.plugin.v1.json: /provides/extKindPrefixes/0 must match pattern',
+    ],
+    [
       "holds a manifest value JSON cannot carry",
       { frameworks: ["./framework-odd.mjs"] },
       {

@@ -405,7 +405,7 @@ The `hint:` prefixing is done transparently by the core, so users keep writing `
 
 Example: `extKind: "framework:acme:controller"` → internally `framework:hint:acme:controller` → `extKindPrefixes: ["framework:hint:acme"]` is inferred automatically.
 
-A value's namespace is the value without its last segment. Where one entry's values differ in depth, a namespace under another of the same list is left out, since the outer one already owns it: `framework:acme:controller` beside `framework:acme:job:cron` infers `["framework:hint:acme"]`.
+A value's namespace is the value without its last segment, or the value itself where it has one segment, as a `derivedBy` of `acme` may. Where one entry's values differ in depth, a namespace under another of the same list is left out, since the outer one already owns it: `framework:acme:controller` beside `framework:acme:job:cron` infers `["framework:hint:acme"]`.
 
 Users never need to think about prefix declarations.
 

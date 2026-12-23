@@ -37,11 +37,12 @@ load time.
 
 ```ts
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 
 export const myFrameworkManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL, // "https://aburi.dev/schema/aburi.plugin.v1.json"
   name: "framework-mytool",
-  version: "0.1.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {
@@ -151,11 +152,12 @@ import {
   type SymbolCandidate,
   type WalkContext,
 } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 
 export const myLangManifest: LangManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "lang-mylang",
-  version: "0.1.0",
+  version: packageManifest.version,
   type: "lang",
   // The LanguageId you stamp on every Symbol id, and what lands in
   // IR.workspace.languages. It must match `^[a-z][a-z0-9]*$`, no other loaded

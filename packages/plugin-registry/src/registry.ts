@@ -124,7 +124,6 @@ function refuseTakenPrefixes(
   }
 }
 
-/** After the rules, whose messages say what to write instead where the schema's name a pattern. */
 function refuseOutsideSchema(m: PluginManifest): void {
   const checked = checkManifestSchema(m)
   if (checked.kind === "valid") return
@@ -175,8 +174,11 @@ export class VocabRegistry implements VocabRegistryContract {
       )
     }
 
+    // Rules first: where both refuse, the rule's message says what to write; the schema's only
+    // quotes a pattern.
     validateManifestRules(manifest, granted)
-    // A hint's `derivedBy` is any text the config gives it, which no plugin's prefix may be.
+    // A hint owns prefixes no plugin may declare: its `derivedBy` is any text the config gives it,
+    // and a segment of its extKind may hold a dot.
     if (granted === null) refuseOutsideSchema(manifest)
     this.#validateConflicts(manifest)
 

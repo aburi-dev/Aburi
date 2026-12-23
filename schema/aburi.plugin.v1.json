@@ -65,7 +65,7 @@
   "allOf": [
     {
       "description": "type=effects: only x-* effects/effectPrefixes allowed; no framework:*/fp:*/oop:*/meta:* extKinds. languageId, grammarRevision and wasmHeapPerWorkerMB are lang-only and must be absent.",
-      "if": { "properties": { "type": { "const": "effects" } } },
+      "if": { "required": ["type"], "properties": { "type": { "const": "effects" } } },
       "then": {
         "properties": {
           "languageId": false,
@@ -91,7 +91,7 @@
     },
     {
       "description": "type=framework: only framework:* extKinds; no x-* effects. languageId, grammarRevision and wasmHeapPerWorkerMB are lang-only and must be absent.",
-      "if": { "properties": { "type": { "const": "framework" } } },
+      "if": { "required": ["type"], "properties": { "type": { "const": "framework" } } },
       "then": {
         "properties": {
           "languageId": false,
@@ -121,7 +121,7 @@
     },
     {
       "description": "type=lang: only fp:*/oop:*/meta:* extKinds; no x-* effects, no frameworks.",
-      "if": { "properties": { "type": { "const": "lang" } } },
+      "if": { "required": ["type"], "properties": { "type": { "const": "lang" } } },
       "then": {
         "properties": {
           "provides": {

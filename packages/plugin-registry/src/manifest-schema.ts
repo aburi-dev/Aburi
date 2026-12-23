@@ -1,6 +1,7 @@
 import pluginSchema from "@aburi/schema/aburi.plugin.v1.json" with { type: "json" }
-import type { PluginManifest } from "@aburi/types"
+import { PLUGIN_SCHEMA_URL, type PluginManifest } from "@aburi/types"
 import Ajv2020, {
+  type DefinedError,
   type ErrorObject,
   type SchemaObject,
   type ValidateFunction,
@@ -16,6 +17,9 @@ const validate: ValidateFunction<PluginManifest> = ajv.compile<PluginManifest>(
   pluginSchema satisfies SchemaObject,
 )
 
+// `DefinedError` leaves out the error of a `false` schema.
+type SchemaError = DefinedError | ErrorObject<"false schema", Record<string, never>, false>
+
 export type ManifestSchemaResult =
   | { readonly kind: "valid"; readonly manifest: PluginManifest }
   | { readonly kind: "invalid"; readonly detail: string; readonly errors: readonly ErrorObject[] }
@@ -23,30 +27,31 @@ export type ManifestSchemaResult =
 /** Holds a value against `aburi.plugin.v1.json`, every violation in one line. */
 export function checkManifestSchema(value: unknown): ManifestSchemaResult {
   if (validate(value)) return { kind: "valid", manifest: value }
-  const errors = validate.errors ?? []
-  return { kind: "invalid", detail: describeErrors(errors), errors }
-}
-
-function describeErrors(errors: readonly ErrorObject[]): string {
-  if (errors.length === 0) {
+  const errors = validate.errors
+  if (!errors?.length) {
     throw new Error("ajv invariant violation: validate returned false with no errors")
   }
-  // The per-type branches report the property at fault and then the branch it is in.
-  const faults = errors.filter((error) => error.keyword !== "if")
-  const described = (faults.length > 0 ? faults : errors).map(describeError)
-  return [...new Set(described)].join("; ")
+  return { kind: "invalid", detail: describeErrors(errors as SchemaError[]), errors }
 }
 
-function describeError(error: ErrorObject): string {
+function describeErrors(errors: readonly SchemaError[]): string {
+  // The per-type branches report the property at fault and then the branch it is in.
+  const faults = errors.filter((error) => error.keyword !== "if")
+  return [...new Set(faults.map(describeError))].join("; ")
+}
+
+function describeError(error: SchemaError): string {
   const at = error.instancePath || "<root>"
   switch (error.keyword) {
     case "additionalProperties":
       return `${at} has the unknown property ${JSON.stringify(error.params.additionalProperty)}`
     case "enum":
-      return `${at} must be one of ${error.params.allowedValues.map((value: unknown) => JSON.stringify(value)).join(", ")}`
+      // The other URL the schema allows is one an older manifest may keep, not one to write.
+      if (at === "/$schema") return `${at} must be ${JSON.stringify(PLUGIN_SCHEMA_URL)}`
+      return `${at} must be one of ${error.params.allowedValues.map((value) => JSON.stringify(value)).join(", ")}`
     case "false schema":
       return `${at} does not belong to a manifest of this type`
     default:
-      return `${at} ${error.message ?? "is invalid"}`
+      return `${at} ${error.message}`
   }
 }

@@ -192,7 +192,7 @@ function injectHintSegment(extKind: string): string {
   return segments.join(":")
 }
 
-/** Values of different depths have parents that nest, and one manifest may not declare both. */
+/** Values of different depths can have parents that nest, which one manifest may not declare. */
 function outermostParentPrefixes(values: ReadonlySet<string>): string[] {
   const parents = [...new Set([...values].map(parentPrefix))]
   return parents.filter((prefix) => !parents.some((other) => prefix.startsWith(`${other}:`))).sort()
