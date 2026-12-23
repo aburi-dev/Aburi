@@ -11,7 +11,7 @@ import {
   detectManagers,
   frameworkDetectionTable,
   isRuledOut,
-  languageFileDropPatterns,
+  languageFileDrops,
   makeComponentId,
   makeLanguageId,
   NPM_MANIFEST,
@@ -102,11 +102,8 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ignore: [
-        ...(config.ignore ?? []),
-        ...passOver,
-        ...languageFileDropPatterns(plugins.languages),
-      ],
+      ignore: [...(config.ignore ?? []), ...passOver],
+      languageDrops: languageFileDrops(plugins.languages),
       respectGitignore: config.respectGitignore,
       frameworkDetection: frameworkDetectionTable(plugins.registry),
       managers,

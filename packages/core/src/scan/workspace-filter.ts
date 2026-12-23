@@ -1,24 +1,26 @@
-import { join, posix } from "node:path"
-import picomatch from "picomatch"
+import { join } from "node:path"
 import { toNfc } from "../codepoints"
 import { isRepository } from "../git-directory"
 import { REPOSITORY_MARKER } from "../workspace-root"
 import { CORE_IGNORE_PATTERNS, type DiscoverOptions } from "./discover"
+import { dropPatternMatcher } from "./drop-patterns"
 import { openGitignoreTree } from "./gitignore"
+import { languageDropMatcher } from "./language-drops"
 
 export type WorkspaceFilterOptions = Pick<
   DiscoverOptions,
-  "workspaceRoot" | "ignore" | "langDropPatterns" | "respectGitignore"
+  "workspaceRoot" | "ignore" | "languageDrops" | "respectGitignore"
 >
 
 /**
- * What the scan's walk passes over, asked one path at a time. A path is POSIX and relative to the
- * workspace root.
+ * Which files the scan's discovery leaves out, asked one path at a time. A path is POSIX and relative
+ * to the workspace root.
  */
 export interface WorkspaceFilter {
   /**
-   * A drop pattern names the path or a directory above it, it lies in a `.git` directory, or it is
-   * or lies in a directory below the root that is a checkout of its own, as a submodule is.
+   * A core or `ignore` pattern names the path or a directory above it, a language's pattern names it
+   * among the files of that language's extensions, it lies in a `.git` directory, or it is or lies in
+   * a directory below the root that is a checkout of its own, as a submodule is.
    */
   passesOver(path: string): boolean
   /** {@link passesOver}, or `.gitignore` excludes the path while the scan respects it. */
@@ -30,23 +32,17 @@ export interface WorkspaceFilter {
  * directory is a checkout is read at each ask, as one may be cloned or removed while a watcher asks.
  */
 export function workspaceFilter(options: WorkspaceFilterOptions): WorkspaceFilter {
-  const dropped = picomatch(
-    [...CORE_IGNORE_PATTERNS, ...(options.ignore ?? []), ...(options.langDropPatterns ?? [])]
-      .filter((pattern) => !isNegated(pattern))
-      .map(asTheWalkReads),
-    { dot: true, posix: true },
-  )
+  const dropped = dropPatternMatcher([...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])])
+  const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
   const gitignore =
     (options.respectGitignore ?? true) ? openGitignoreTree(options.workspaceRoot) : null
-  // The walk prunes a directory a pattern names, so a pattern such as `src/*` drops what lies
-  // below, and lists none of a nested checkout, which git reads as another repository's.
   const passesOver = (path: string): boolean => {
+    if (dropped(path) || droppedByLanguage(path)) return true
+    // The walk lists none of a nested checkout, which git reads as another repository's.
     const segments = toNfc(path).split("/")
     if (segments.includes(REPOSITORY_MARKER)) return true
     for (let end = 1; end <= segments.length; end++) {
-      const prefix = segments.slice(0, end).join("/")
-      if (dropped(prefix)) return true
-      if (isCheckout(join(options.workspaceRoot, prefix))) return true
+      if (isCheckout(join(options.workspaceRoot, segments.slice(0, end).join("/")))) return true
     }
     return false
   }
@@ -64,14 +60,4 @@ function isCheckout(directory: string): boolean {
   } catch {
     return false
   }
-}
-
-/** The walk skips a `!` entry of `ignore`; an extglob's `!(` is a pattern like any other. */
-export function isNegated(pattern: string): boolean {
-  return pattern.startsWith("!") && !pattern.startsWith("!(")
-}
-
-/** The walk reads an `ignore` entry that does not end in `*` as a directory too; the IR spells every path in NFC. */
-export function asTheWalkReads(pattern: string): string {
-  return posix.normalize(toNfc(pattern.endsWith("*") ? pattern : `${pattern}/**`))
 }

@@ -3,14 +3,14 @@ import { join } from "node:path"
 import { linkDirectory, makeGitPointer } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { detectComponents } from "../src/index"
+import { type DetectComponentsOptions, detectComponents } from "../src/index"
 import { useWorkspaceTree } from "./fixtures/workspace"
 
 const tree = useWorkspaceTree("core-component-languages")
 
 /** A single-project workspace: no manager markers, so the root itself is the one component. */
 async function languagesOfRoot(
-  options: { ignore?: readonly string[]; respectGitignore?: boolean } = {},
+  options: Pick<DetectComponentsOptions, "ignore" | "languageDrops" | "respectGitignore"> = {},
 ): Promise<readonly string[]> {
   const { components } = await detectComponents({
     workspaceRoot: tree.root,
@@ -169,6 +169,16 @@ describe("detection drops what discovery drops", () => {
     await tree.writeLanguageFiles("fixtures", ".py")
 
     expect(await languagesOfRoot({ ignore: ["fixtures/**"] })).toEqual(["ts"])
+  })
+
+  it("drops a language's files where its own drop patterns name them, and no other language's", async () => {
+    await tree.writeLanguageFiles("src", ".ts")
+    await tree.writeLanguageFiles("src/_internal", ".py")
+    await tree.writeLanguageFiles("srv/_old", ".go")
+
+    expect(
+      await languagesOfRoot({ languageDrops: [{ extensions: [".go"], patterns: ["**/_*/**"] }] }),
+    ).toEqual(["py", "ts"])
   })
 
   describe("through a symlink", () => {

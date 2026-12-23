@@ -129,7 +129,7 @@ interface LanguagePlugin {
   normalizeAst(symbol: SymbolCandidate): string
 
   // per-file / per-symbol drop hints (optional)
-  fileDropPatterns?: string[]                  // language-specific globs (e.g. ["**/*.d.ts"])
+  fileDropPatterns?: string[]                  // globs dropping the plugin's own files (e.g. ["**/*.d.ts"])
   symbolDropHint?(symbol: SymbolCandidate, ctx: ExtractionContext): DropHint | null
   // the members of the Symbol's data shapes (optional, §4.6a)
   describeShape?(symbol: SymbolCandidate, ctx: ExtractionContext): readonly ShapeMember[] | null
@@ -145,6 +145,8 @@ interface LanguagePlugin {
   detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
 }
 ```
+
+`fileDropPatterns` are workspace-relative globs that drop a file whole before it is parsed ([`drop-list.md`](./drop-list.md) §3.2). They apply only to the files the plugin claims, those of its `fileExtensions`, whatever the pattern names: Go's `**/_*/**` leaves `src/_internal/util.go` out and `src/_internal/util.ts` in. A pattern names a file or a directory above it, as the core's own patterns do, and does not prune the walk, which still lists the directory for the other languages' files. `@aburi/core` exports the reading as `languageFileDrops` and `languageDropMatcher`, which discovery and component detection's language census share.
 
 The `LanguageId` a plugin owns is its manifest's `languageId` ([`extension-vocab.md`](./extension-vocab.md) §3.1). It is the prefix on every Symbol id the plugin produces and what the core projects into `IR.workspace.languages`, and it matches `^[a-z][a-z0-9]*$`, so it is not the manifest name: `lang-typescript` is a plugin ref, `ts` is its language. It is a manifest field and not a field of the plugin object so that the registry checks it with the rest of the manifest, whatever language the plugin is written in. The registry refuses a lang manifest that declares none, one outside that grammar, the reserved `slice`, and a token another loaded plugin declared ([`multi-language-id.md`](./multi-language-id.md) Rules L-1, L-3, L-11). The core then refuses a Symbol id that opens with any other language (`scan-plugin-misconfigured`, §7.2), so the token a plugin declares and the token it writes are the same. `scan` checks the token's type itself as well, before it parses any file: a caller that hands plugins to `scan` without registering their manifests would otherwise get a message about `"undefined"` from the first Symbol id, or, with no file of that language, a Document that lists `undefined` among `workspace.languages`. A manifest with no string `languageId` ends the run with `scan-plugin-misconfigured`, naming the plugin (ML2e).
 

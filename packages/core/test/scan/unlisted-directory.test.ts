@@ -2,7 +2,13 @@ import { join, posix } from "node:path"
 import { clearListingFaults, errorFrom, linkDirectory } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { CoreError, detectComponents, detectManagers, discoverFiles } from "../../src"
+import {
+  CoreError,
+  type DiscoverOptions,
+  detectComponents,
+  detectManagers,
+  discoverFiles,
+} from "../../src"
 import { useWorkspaceTree } from "../fixtures/workspace"
 
 const faults = await vi.hoisted(async () =>
@@ -27,7 +33,7 @@ function unlistable(directory: string, code = "EACCES"): string {
 interface Walk {
   /** Put something the walk looks for in `directory`. */
   plant(directory: string): Promise<void>
-  run(options: { respectGitignore?: boolean }): Promise<unknown>
+  run(options: Pick<DiscoverOptions, "respectGitignore" | "languageDrops">): Promise<unknown>
 }
 
 const discovery: Walk = {
@@ -84,6 +90,28 @@ describe.each(WALKS)("a directory %s cannot list", (_, walk) => {
     },
   )
 })
+
+// The detectors' searches look for manifests, which no language's drop patterns name.
+const LANGUAGE_WALKS = WALKS.filter(([, walk]) => walk === discovery || walk === census)
+
+describe.each(LANGUAGE_WALKS)(
+  "a directory only a language's drop patterns name, which %s cannot list",
+  (_, walk) => {
+    it.each(["**/_*/**", "src/_internal"])(
+      "ends the run under %s, since another language's files in it are read",
+      async (pattern) => {
+        await walk.plant("src/_internal")
+        const internal = unlistable("src/_internal")
+
+        const error = await errorFrom(CoreError, () =>
+          walk.run({ languageDrops: [{ extensions: [".go"], patterns: [pattern] }] }),
+        )
+
+        expect(error).toMatchObject({ code: "scan-directory-unreadable", value: internal })
+      },
+    )
+  },
+)
 
 // Declared patterns never read .gitignore, as pnpm and npm do not.
 const GITIGNORE_WALKS = WALKS.filter(([, walk]) => walk !== declaredPatterns)
@@ -314,14 +342,13 @@ describe("discovery's walk", () => {
 
   it("never lists a directory the drop globs exclude", async () => {
     await discovery.plant("src")
-    for (const directory of ["build", "fixtures", "legacy"]) await discovery.plant(directory)
-    const dropped = ["build", "fixtures", "legacy"].map((directory) => unlistable(directory))
+    for (const directory of ["build", "fixtures"]) await discovery.plant(directory)
+    const dropped = ["build", "fixtures"].map((directory) => unlistable(directory))
 
     const result = await discoverFiles({
       workspaceRoot: tree.root,
       languageExtensions: [".ts"],
       ignore: ["fixtures/**"],
-      langDropPatterns: ["**/legacy/**"],
     })
 
     expect(result.files.map((file) => file.path)).toEqual(["src/b.ts"])
