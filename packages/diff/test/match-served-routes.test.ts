@@ -1,24 +1,34 @@
-import { httpRoute, relativePath } from "@aburi/test-support"
+import { fp, guardedBody, httpRoute } from "@aburi/test-support"
 import type { Symbol as IRSymbol, Route } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { matchStageServedRoutes } from "../src"
 import { diffSchemaViolations } from "./diff-schema"
-import { changesBetween, diffSymbols, fn, stagePairNames } from "./helpers"
+import { bare, changesBetween, diffSymbols, fn, RENDER, stagePairNames } from "./helpers"
 
 /** A registration, whose body no two share. */
 const serving = (name: string, ...routes: Route[]): IRSymbol =>
   registered("src/routes.ts", name, ...routes)
 
 const registered = (file: string, name: string, ...routes: Route[]): IRSymbol =>
-  fn(file, name, name, { kind: "call", signature: null, routes })
+  registeredOn("router", file, name, ...routes)
+
+const registeredOn = (receiver: string, file: string, name: string, ...routes: Route[]): IRSymbol =>
+  fn(file, name, name, {
+    kind: "call",
+    signature: null,
+    derivedBy: [`call-statement:${receiver}.route`],
+    routes,
+  })
+
+const routeMethod = (name: string, ...routes: Route[]): IRSymbol =>
+  fn("src/users.controller.ts", name, name, { kind: "method", signature: null, routes })
 
 const get = (path: string) => httpRoute("GET", path)
 
-const pairs = (
-  base: readonly IRSymbol[],
-  head: readonly IRSymbol[],
-  renames: ReadonlyMap<string, string> | null = null,
-) => stagePairNames(matchStageServedRoutes(base, head, renames).matched)
+const query = (path: string): Route => ({ protocol: "trpc", method: "query", path })
+
+const pairs = (base: readonly IRSymbol[], head: readonly IRSymbol[]) =>
+  stagePairNames(matchStageServedRoutes(base, head, null).matched)
 
 describe("matchStageServedRoutes", () => {
   it.each<[string, Route, Route]>([
@@ -30,11 +40,7 @@ describe("matchStageServedRoutes", () => {
       get("/users/{user}/posts/{post}"),
     ],
     ["one path under another name", get("/users"), get("/users")],
-    [
-      "a tRPC procedure under another name",
-      { protocol: "trpc", method: "query", path: "post.byId" },
-      { protocol: "trpc", method: "query", path: "post.byId" },
-    ],
+    ["a tRPC procedure under another name", query("post.byId"), query("post.byId")],
   ])("pairs two Symbols of one file that serve %s", (_, was, now) => {
     expect(pairs([serving("before", was)], [serving("after", now)])).toEqual(["before -> after"])
   })
@@ -45,16 +51,52 @@ describe("matchStageServedRoutes", () => {
     ["a version prefix added", get("*/users/{id}"), get("*/v2/users/{id}")],
     ["a parameter where a literal was", get("/users/me"), get("/users/{id}")],
     ["a rest parameter where one segment was", get("/files/{name}"), get("/files/{name...}")],
+    ["another tRPC key, spelled as a parameter is", query("user.{id}"), query("user.{userId}")],
     [
-      "another protocol",
-      { protocol: "trpc", method: "query", path: "users" },
+      "one path of a protocol not known here",
+      { protocol: "rpc", method: "query", path: "users" },
       { protocol: "rpc", method: "query", path: "users" },
     ],
   ])("does not pair two that serve %s", (_, was, now) => {
     expect(pairs([serving("before", was)], [serving("after", now)])).toEqual([])
   })
 
+  it.each<[string, IRSymbol, IRSymbol]>([
+    [
+      "of one class, under a prefix no file says",
+      routeMethod("Users.remove", get("*/users/{id}")),
+      routeMethod("Users.destroy", get("*/users/{userId}")),
+    ],
+    [
+      "of two classes, where the whole path is said",
+      routeMethod("Users.remove", get("/users/{id}")),
+      routeMethod("Accounts.remove", get("/users/{userId}")),
+    ],
+    [
+      "registered on two routers, where the whole path is said",
+      registeredOn("admin", "src/routes.ts", "before", get("/users/{id}")),
+      registeredOn("members", "src/routes.ts", "after", get("/users/{userId}")),
+    ],
+  ])("pairs two that serve one endpoint %s", (_, base, head) => {
+    expect(pairs([base], [head])).toEqual([`${base.name} -> ${head.name}`])
+  })
+
   it.each<[string, readonly IRSymbol[], readonly IRSymbol[]]>([
+    [
+      "two routers register one path under a prefix no file says",
+      [registeredOn("admin", "src/routes.ts", "before", get("*/users/{id}"))],
+      [registeredOn("members", "src/routes.ts", "after", get("*/users/{id}"))],
+    ],
+    [
+      "two classes serve one path under a prefix no file says",
+      [routeMethod("Admin.remove", get("*/users/{id}"))],
+      [routeMethod("Members.remove", get("*/users/{id}"))],
+    ],
+    [
+      "two apps chain one path under a prefix no file says",
+      [fn("src/routes.ts", "admin", "admin", { routes: [get("*/users/{id}")] })],
+      [fn("src/routes.ts", "members", "members", { routes: [get("*/users/{id}")] })],
+    ],
     [
       "two bases serve the route",
       [serving("a", get("/users/{id}")), serving("b", get("/users/{user}"))],
@@ -89,19 +131,33 @@ describe("matchStageServedRoutes", () => {
   ])("pairs nothing where %s", (_, base, head) => {
     expect(pairs(base, head)).toEqual([])
   })
-
-  it("follows the file where git renamed it", () => {
-    const base = registered("src/users.ts", "before", get("/users/{id}"))
-    const head = {
-      ...registered("src/routes/users.ts", "after", get("/users/{userId}")),
-      source: { ...base.source, file: relativePath("src/routes/users.ts") },
-    }
-    const renames = new Map([["src/users.ts", "src/routes/users.ts"]])
-    expect(pairs([base], [head], renames)).toEqual(["before -> after"])
-  })
 })
 
 describe("a pair made on its routes, in the diff", () => {
+  it("follows the file where git renamed it", () => {
+    expect(
+      changesBetween(
+        [registered("src/users.ts", "before", get("/users/{id}"))],
+        [registered("src/routes/users.ts", "after", get("/users/{userId}"))],
+        { gitRenames: new Map([["src/users.ts", "src/routes/users.ts"]]) },
+      ),
+    ).toEqual(["moved+changed ts:src/users.ts#before -> ts:src/routes/users.ts#after"])
+  })
+
+  it("is evidence for the class holding it", () => {
+    const controller = (name: string) => bare("src/users.controller.ts", name)
+    const diff = diffSymbols(
+      [controller("UsersController"), routeMethod("UsersController.remove", get("/users/{id}"))],
+      [controller("UserController"), routeMethod("UserController.destroy", get("/users/{userId}"))],
+    )
+    expect(diff.symbols).toContainEqual(
+      expect.objectContaining({
+        after: expect.objectContaining({ name: "UserController" }),
+        throughMembers: 1,
+      }),
+    )
+  })
+
   it("leaves the Symbol an id already pairs out of the count", () => {
     const kept = serving("kept", get("/users/{id}"))
     expect(
@@ -125,7 +181,10 @@ describe("a pair made on its routes, in the diff", () => {
   })
 
   it("is made before a body another registration shares is read", () => {
-    const shared = { fingerprint: fn("src/a.ts", "x", "shared").fingerprint }
+    const shared = {
+      rules: guardedBody(RENDER),
+      fingerprint: { ...fp(RENDER), logic: RENDER },
+    }
     expect(
       changesBetween(
         [{ ...serving("users", get("/users/{id}")), ...shared }],

@@ -24,13 +24,13 @@ export function routeLines(symbol: IRSymbol): string[] {
 }
 
 /**
- * The routes one side of a pair serves and the other does not. A side that serves none may be one
- * whose IR records none, so the pair then says nothing here.
+ * The routes one side of a pair serves and the other does not. A base that serves none may be one
+ * whose IR is older than routes, which the diff cannot tell, and the entry names the head's anyway.
  */
 export function routeDeltaLines(before: IRSymbol, after: IRSymbol): ElementLine[] {
   const was = (before.routes ?? []).map((route) => endpointWords(route))
   const now = (after.routes ?? []).map((route) => endpointWords(route))
-  if (was.length === 0 || now.length === 0) return []
+  if (was.length === 0) return []
   return [
     ...was.filter((route) => !now.includes(route)).map((route) => line("-", "route", route)),
     ...now.filter((route) => !was.includes(route)).map((route) => line("+", "route", route)),

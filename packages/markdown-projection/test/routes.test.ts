@@ -83,11 +83,14 @@ describe("a pair whose routes changed", () => {
     ])
   })
 
-  it.each([
-    ["the base", symbolAt("src/routes.ts", "handler", 6), after],
-    ["the head", before, symbolAt("src/routes.ts", "handler", 6)],
-  ])("gets none where %s serves none, as an IR older than routes does", (_, was, now) => {
-    expect(linesOf(was, now)).toEqual([])
+  it("gets one for each route the head no longer serves, when it serves none", () => {
+    expect(linesOf(before, symbolAt("src/routes.ts", "handler", 6))).toEqual([
+      "- route      HTTP DELETE */users/{id}",
+    ])
+  })
+
+  it("gets none where the base serves none, as an IR older than routes does", () => {
+    expect(linesOf(symbolAt("src/routes.ts", "handler", 6), after)).toEqual([])
   })
 
   it.each([

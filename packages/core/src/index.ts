@@ -37,6 +37,7 @@ export {
   type WorkspacePackage,
 } from "./component-manifest"
 export { CORE_EFFECTS, type CoreEffect, type CoreEffectId, isCoreEffectId } from "./core-effects"
+export { UNKNOWN_HTTP_PREFIX } from "./endpoints/endpoint-path"
 export {
   type MatchEndpointsInput,
   type MatchEndpointsResult,

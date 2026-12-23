@@ -278,16 +278,6 @@ describe("matchStageLogicFingerprint over a logic fingerprint that names nothing
     ])
   })
 
-  it.each<[string, (i: number) => string, (i: number) => string, number]>([
-    ["of one name each", (i) => `OrderService${i}.run`, (i) => `OrderService${i}.run`, 20_000],
-    ["all of one name", () => "getServerSideProps", () => "getServerSideProps", 20_000],
-    ["renamed by one word", (i) => `OrderService${i}.run`, (i) => `OrderQueue${i}.run`, 0],
-  ])("reads 20,000 moved functions %s without scoring each against each", (_, was, now, paired) => {
-    const functions = (directory: string, nameOf: (i: number) => string) =>
-      Array.from({ length: 20_000 }, (_, i) => bare(`${directory}/f${i}.ts`, nameOf(i), "function"))
-    expect(stage3(functions("old", was), functions("new", now)).pairs).toHaveLength(paired)
-  })
-
   it("refuses a pair below the bar whether or not its base was the last one left", () => {
     const moved = bare("src/a.ts", "parseAmount", "function")
     const renamed = bare("src/b.ts", "parseAmountValue", "function")

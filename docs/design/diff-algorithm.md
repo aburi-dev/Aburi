@@ -60,7 +60,7 @@ only beside a `diff.md` whose size cap changed it, and every other run removes i
 
 A one-line summary goes to `stdout`; details are referred to the Markdown file.
 
-## 3. Matching algorithm (5 stages)
+## 3. Matching algorithm
 
 Pairs up base/head Symbols.
 
@@ -164,9 +164,13 @@ A registration is named by the method and the path it writes (`router__delete__$
 
 ```
 file(b) = renameMap[b.source.file] ?? b.source.file      # §3.2's map
-key(s, r) = (language, kind, file, r.protocol, r.method, r.path with each {name} read as {}
-                                                         and a last {name...} as {...})
-                                                         # ir-schema.md §5.12
+key(s, r) for http = (language, kind, file, http, r.method, r.path with each {name} read as {}
+                                                            and a last {name...} as {...},
+                      registrar(s) where r.path opens with */)      # ir-schema.md §5.12
+key(s, r) for trpc = (language, kind, file, trpc, r.method, r.path)
+                                                         # another protocol's routes have none
+registrar(s) = the receiver of s's call-statement: entry (lang-plugin.md LP20i1),
+               else the owner part of s's name, else its name
 b ~ h  when some route of b and some route of h have one key
 
 for b in the unpaired bases:
@@ -176,7 +180,9 @@ for b in the unpaired bases:
 
 **One to one, or nothing.** Two registrations of one endpoint in a file, a chain split into two statements, and two statements joined into one each leave a Symbol with two counterparts, and which of them it became is not written anywhere. Those go on to stage 3 as they were.
 
-**Which routes.** Any kept Symbol's, whichever plugin declared them: an Express, Fastify or Hono registration, a `.route(path)` chain that gained or lost its last method and with it its name, a NestJS method renamed under its `@Delete(":id")`, a tRPC procedure under another key of one path. A path in which anything but a parameter's name changed, `/users/:id` that became `/v2/users/:id`, is another endpoint to whoever calls it, and stays `removed` + `added` unless a later stage pairs it on its logic. So does a registration whose path the plugin could not translate, which declares no route ([`endpoint-matching.md`](./endpoint-matching.md) §2).
+**Under a prefix no file says.** A path that opens with `*/` names an endpoint only up to that prefix ([`endpoint-matching.md`](./endpoint-matching.md) §4). `adminRouter.delete("/users/:id", requireAdmin, h)` and `publicRouter.delete("/users/:id", h)` in one file are both `DELETE */users/{id}`, and one deleted while the other is added is an endpoint gone and another opened, not a route that lost a check. So such a key also holds what the route is registered on: the router a statement calls, the class a method is written in, or, for an app whose own declaration chains its routes, that app. Where the whole path is said, two routers that serve it serve one endpoint, and the key holds neither.
+
+**Which routes.** Any kept Symbol's, whichever plugin declared them: an Express or Hono registration, a `.route(path)` chain that gained or lost its last method and with it its name, a NestJS method renamed under its `@Delete(":id")`, a tRPC procedure renamed at one path. A tRPC path is compared as it is written, since a key spelled `{id}` is no parameter there, and the routes of a protocol this version does not know are passed over ([`ir-schema.md`](./ir-schema.md) §5.12). A path in which anything but a parameter's name changed, `/users/:id` that became `/v2/users/:id`, is another endpoint to whoever calls it, and stays `removed` + `added` unless a later stage pairs it on its logic. So does a registration whose path the plugin could not translate, which declares no route ([`endpoint-matching.md`](./endpoint-matching.md) §2).
 
 **Before stage 3.** A logic fingerprint is shared by any two bodies that do the same, and two handlers of one file often do. The endpoint is a stronger claim to identity than that, and a weaker one than an id or a path git followed.
 
@@ -213,7 +219,7 @@ One round of names is enough: §3.8 passes over a candidate only when one of its
 **The index.** A group whose logic names nothing holds every class, every constant or every call-only method of what moved, so scoring each base against each head took 8 of the 9.6 seconds of a diff over 10,000 Symbols a side whose directory was renamed with no git rename information. Two readings settle the names without it, and neither loses a pair:
 
 - **Names of the same words** score 1, the highest there is, so §3.8 takes them first, lower ids first. Grouping both sides by their set of tokens and pairing each group off in id order gives the same pairs with nothing scored.
-- **Any other pair at 0.85** shares at least ⌈0.85 × n⌉ of the tokens of each of its names, *n* being how many that name has. With both names' tokens in one order, two that agree on that many agree on one of the first n − ⌈0.85 × n⌉ + 1 of each: one token for a name of up to six, two up to thirteen. The order is the rarest among the group's bases first, ties by code unit, so a base is found by the words that tell it apart (`42` of `OrderService42.handle`) and not by the ones the whole group shares, which an index on every token (§3.4.0) would walk. Only the bases a head reaches this way are scored.
+- **Any other pair at 0.85** shares at least ⌈0.85 × n⌉ of the tokens of each of its names, *n* being how many that name has. With both names' tokens in one order, two that agree on that many agree on one of the first n − ⌈0.85 × n⌉ + 1 of each: one token for a name of up to six, two up to thirteen. The order is the rarest first among the bases the pass above left, ties by code unit, so a base is found by the words that tell it apart (`42` of `OrderService42.handle`) and not by the ones the whole group shares, which an index on every token (§3.4.0) would walk. Only the bases a head reaches this way are scored.
 
 Matching logic fingerprint = same meaning. This catches a good share of "file move without rename" and "file move with a minor refactor".
 
@@ -638,7 +644,7 @@ A leftover Symbol whose `source.file` appears in the other document's `stats.ski
 
 Four properties this rests on:
 
-- **Read after all five stages, never before.** A Symbol that moved *out of* a lost file into a file the other document has is matched by stage 3 or 4, and that document holds real evidence for it — it is `moved`. Filtering the base list up front would throw that answer away.
+- **Read after every stage, never before.** A Symbol that moved *out of* a lost file into a file the other document has is matched by stage 3 or 4, and that document holds real evidence for it — it is `moved`. Filtering the base list up front would throw that answer away.
 - **Both directions.** A file fine at head and withdrawn at base makes phantom `added` entries exactly as a file withdrawn at head makes phantom `removed` ones.
 - **Across a git rename.** A leftover names its file the way its own document does, and when git renamed that file between the revisions the other document recorded it under the other name. So the lookup is the leftover's own path first, then the path the rename map gives it on the other side: `src/big.ts → src/billing.ts` with `src/billing.ts` skipped at head leaves the base Symbols of `src/big.ts` `unknown`, not `removed`, and the mirror case is `unknown` with `absentFrom: "base"`, not `added`. Such an entry carries `lostPath`, the name the absent document skipped the file under: that is where its skip record is, and `symbol.source.file` is a path that document does not have, so naming it would send the reader to raise a size cap or fix a parse for the wrong file. `lostPath` is left out whenever the two names agree, on the terms §10.1 gives an optional scalar. Without the map (`--base`/`--head` IR files) only the first lookup is possible. A map that renames two base paths onto one head path — git writes none, but `buildDiff` accepts any — is read in path order, so which record answers does not depend on the order the map lists them in.
 - **`dropped` leftovers keep their counters.** They produce no `symbols[]` entry on either side today and nothing gates on them, so they stay in `droppedAdded` / `droppedRemoved` rather than becoming `unknown` entries where there were none.
@@ -1466,7 +1472,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18e | `router.get("/users", requireAdmin, h)` → `router.get("/users", h)` | changed: 1, delta.logicChanged true, delta.middleware `{ added: [], removed: ["requireAdmin"], reordered: false }` → in Markdown: a Logic changes entry with `- middleware requireAdmin`; swapping two middleware gives `reordered: true`, and a route that names none on either side has no delta.middleware (§5.6) |
 | DF18f | `router.get("/a", requireAdmin, listA)` → `router.post("/b", requireAdmin, createB)`, in one file or with the two routes in different files, with or without a third route behind `requireAdmin` left as it was | added: 1, removed: 1 — middleware alone names nothing (§3.3), and neither route name passes the 0.85 bar |
 | DF18f1 | `router.delete("/users/:id", requireAdmin, h)` → `router.delete("/users/:userId", h)`; the same in a file git renamed; a chain `.route("/users/:id").get(…).put(…)` gaining `.delete(…)`; a rest parameter renamed | moved+changed: 1, rationale: "name-signature", with `throughRoutes` 1, 1, 2 and 1 (§3.2.1); the first with `delta.middleware.removed: ["requireAdmin"]` |
-| DF18f2 | DF18f1's first edit with the path becoming `/v2/users/:id`, a literal becoming a parameter, a `{name}` becoming a `{name...}`, or the method changing; two bases or two heads of one file serving the route; a chain split into a statement per method, or the reverse; the two in different files git did not rename; the two of different kinds | no pair on the routes: `removed` + `added`, unless stage 3 pairs them on their logic |
+| DF18f2 | DF18f1's first edit with the path becoming `/v2/users/:id`, a literal becoming a parameter, a `{name}` becoming a `{name...}`, or the method changing; the same path under `*/` moved from one router, class or app of the file to another; two bases or two heads of one file serving the route; a chain split into a statement per method, or the reverse; the two in different files git did not rename; the two of different kinds | no pair on the routes: `removed` + `added`, unless stage 3 pairs them on their logic |
 | DF18h | A class field renamed (`private storedCats` → `private cats`), every member reading `this.storedCats` now reading `this.cats` | each such member changed, delta.logicChanged true, `delta.logicRenames: [{ kind: "field", from: "Shelter.storedCats", to: "Shelter.cats" }]` (§5.8) → in Markdown: the Rename-only changes section. A member whose guard was also edited, or a class where another member still reads `this.storedCats`, already read `this.cats`, declares a member Symbol named either, declares both fields on both sides or changed the declaration beyond its name, has `logicRenames: []` and stays a logic change |
 | DF18i | A method renamed and paired (`release` → `free`), a function renamed and paired (`countAll` → `countCats`), and a parameter renamed in place (`adopt(name)` → `adopt(cat)`), each read in a rule | the readers' `logicRenames` name `Shelter.release` → `Shelter.free`, `countAll` → `countCats` (wherever its calls resolve to it on both sides), and the parameter `name` → `cat`. A parameter retyped too, one a shorthand property names (`{ list }` → `{ cats }`), a function read with no call resolved to it, and one whose new name a parameter of the reader binds account for nothing |
 | DF18g | `await prisma.account.update(…)` above `await prisma.audit.create(…)` → the two swapped, on two lines or on one | changed: 1, delta.logicChanged true, delta.effects empty, delta.effectsReordered true (§5.2.4) → in Markdown: `- effects    db.write prisma.account.update, db.write prisma.audit.create  # order` and the head's `+` line, the base's order before the head's, and no "no field-level detail" note. Two propagated effects in another order set nothing |
@@ -1486,7 +1492,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF19p | A class pluralised in place (`UserRepo` → `UsersRepo`) with three methods; namespace `Billing` holding class `Billing.Invoice` → `Billing.Invoices` and its method; `const api = { v1: { get } }` moved file | the class moved, `throughMembers: 3`; both owners paired, the namespace through the class's pair, `throughMembers: 1` each, in either order of `symbols[]`; `api` paired through `api.v1.get`, the object between having no Symbol (§3.4.8) |
 | DF19q | A class that moved file losing one method and gaining another; a static nested `Billing::Invoice` whose method came from a top-level `BillingInvoices` beside `Billing`, whose method moved with it, in whichever file `BillingInvoices` sits | the class paired on the one method that came along, `throughMembers: 1`; `Billing` paired, `BillingInvoices` removed and `Billing::Invoice` added in every layout: two owners a scope apart never pair, so no owner this pass pairs gains a member from outside its partner (§3.4.8) |
 | DF19h | A function whose body only calls something, or is one `for` loop over calls, is deleted, and an unrelated function of the same shape is added elsewhere; both names say two words or more | removed: 1, added: 1 — §3.3 has no lone-candidate branch where the logic names nothing |
-| DF19h1 | DF19h's bodies, 20,000 a side: each under its own name in both directories, all under one name, and each renamed by one word (`OrderService42.run` → `OrderQueue42.run`); a name of twenty words beside others of the same words, keeping 17 of them, and keeping 16 | paired one to one in id order, the same, and none; paired, at exactly 0.85, and not — whatever the size of the group, no base is scored against every head (§3.3) |
+| DF19h1 | DF19h's bodies, 2,000 a side: each under its own name in both directories, all under one name, each name gaining a seventh word, and each renamed by one of three (`OrderService42.run` → `OrderQueue42.run`); a name of twenty words beside others of the same words, keeping 17 of them, and keeping 16 | paired one to one in id order with no pair scored, the same, paired, and none, at most one score for each head in the last two; paired, at exactly 0.85, and not (§3.3) |
 | DF19i | A function whose body returns a non-trivial expression moved file and was renamed, without git rename information — written as a concise arrow (`export const isAdminUser = (u) => u.role === "admin"`) or with a block body | moved+changed: 1, rationale: "logic-fingerprint", for both spellings — the arrow's expression is its `return` rule ([`lang-plugin.md`](./lang-plugin.md) LP19a), so its logic names something and §3.3's lone-candidate branch applies |
 | DF19j | git renames `src/big.ts` → `src/billing.ts`; the head skips `src/billing.ts` (or the base skips `src/big.ts`, or both do) | the base Symbols are `unknown` with `absentFrom: "head"` and `lostPath: "src/billing.ts"` (or the head Symbols `unknown` with `absentFrom: "base"` and `lostPath: "src/big.ts"`), never `removed` / `added`; skipped on both sides, one `notCompared[]` entry with `path: "src/billing.ts"` and `basePath: "src/big.ts"` (§3.5.1, §6.3) |
 | DF19k | DF19j with the head skipping `src/billing.ts`, and the base holding an edge `ts:src/big.ts#Billing` → `ts:src/kept.ts#kept` | the edge is in `dependencies.unknown` with `absentFrom: "head"` and `lostFiles: [{ path: "src/billing.ts", … }]` — the head's name for the file, not the holder's `src/big.ts` — never in `removed` (§6.2.1) |
@@ -1519,13 +1525,13 @@ In particular, because the CI gate (`aburi diff --fail-on`) depends on it:
 
 ## 11. Design decisions
 
-### 11.1 Why a 5-stage matching pipeline
+### 11.1 Why a staged matching pipeline
 
 A single mechanism (ID match only) produces massive false add/remove on file renames, method renames, and refactors.
 Applying multiple mechanisms sequentially, settling from the most trustworthy stage down, raises precision:
 
 1. ID match (definitive information)
-2. git rename (physically definitive)
+2. git rename (physically definitive), then the endpoint both serve (what its callers know it by, §3.2.1)
 3. logic fingerprint match (semantic identity)
 4. name + signature similarity (heuristic)
 

@@ -1,4 +1,4 @@
-import { call, fp, languageId, relativePath, symbolId } from "@aburi/test-support"
+import { call, fp, httpRoute, languageId, relativePath, symbolId } from "@aburi/test-support"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
@@ -23,23 +23,37 @@ const inPython = (symbol: IRSymbol): IRSymbol => ({
   },
 })
 
+const PORT_IS_A_RENAME = new Map([["src/invoice.ts", "src/invoice.py"]])
+
 describe("a Symbol ported to another language", () => {
-  it.each<[string, readonly IRSymbol[]]>([
-    ["a lone body of one logic", [guarded("src/invoice.ts", "Invoice.render", RENDER)]],
-    ["a class whose name says two words", [bare("src/invoice.ts", "InvoiceRenderer")]],
-    ["a function of one name and signature", [fn("src/invoice.ts", "computeLineTotal", "total")]],
-    [
-      "a class and the method it holds",
-      [bare("src/invoice.ts", "Invoice"), method("src/invoice.ts", "Invoice.renderLines", "lines")],
-    ],
-  ])("is one removed and one added: %s", (_, symbols) => {
-    const { summary } = diffSymbols(symbols, symbols.map(inPython))
-    expect(summary).toMatchObject({
-      removed: symbols.length,
-      added: symbols.length,
-      moved: 0,
-      movedChanged: 0,
-      changed: 0,
+  describe.each<[string, ReadonlyMap<string, string> | null]>([
+    ["", null],
+    [", its file one git calls renamed", PORT_IS_A_RENAME],
+  ])("is one removed and one added%s", (_, gitRenames) => {
+    it.each<[string, readonly IRSymbol[]]>([
+      ["a lone body of one logic", [guarded("src/invoice.ts", "Invoice.render", RENDER)]],
+      ["a class whose name says two words", [bare("src/invoice.ts", "InvoiceRenderer")]],
+      ["a function of one name and signature", [fn("src/invoice.ts", "computeLineTotal", "total")]],
+      [
+        "a class and the method it holds",
+        [
+          bare("src/invoice.ts", "Invoice"),
+          method("src/invoice.ts", "Invoice.renderLines", "lines"),
+        ],
+      ],
+      [
+        "a handler and the route it serves",
+        [fn("src/invoice.ts", "read", "read", { routes: [httpRoute("GET", "/invoices/{id}")] })],
+      ],
+    ])("%s", (_, symbols) => {
+      const { summary } = diffSymbols(symbols, symbols.map(inPython), { gitRenames })
+      expect(summary).toMatchObject({
+        removed: symbols.length,
+        added: symbols.length,
+        moved: 0,
+        movedChanged: 0,
+        changed: 0,
+      })
     })
   })
 
@@ -65,7 +79,7 @@ describe("a Symbol ported to another language", () => {
     ])
   })
 
-  it("is not followed through a caller, which calls only its own language", () => {
+  it("is not followed through a caller into another language", () => {
     const callee = fn("src/old.ts", "fail", "old")
     const port = inPython(fn("src/new.ts", "fail", "new"))
     const caller = failCaller("src/caller.ts", "caller", callee.id)

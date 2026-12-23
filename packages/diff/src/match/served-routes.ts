@@ -1,7 +1,11 @@
+import { UNKNOWN_HTTP_PREFIX } from "@aburi/core"
 import type { Symbol as IRSymbol, Route } from "@aburi/types"
 import { appendTo } from "../collections"
+import { ownerPart } from "../similarity"
 import type { GitRenameMap } from "./git-rename"
 import { languageAndKind, type StageResult, type SymbolPair, stageResult } from "./pairing"
+
+const CALL_STATEMENT = "call-statement:"
 
 /**
  * A registration is named by the path it writes, so renaming a path parameter gives it another id,
@@ -39,18 +43,34 @@ function keysOf(
 ): Map<IRSymbol, ReadonlySet<string>> {
   const keys = new Map<IRSymbol, ReadonlySet<string>>()
   for (const symbol of symbols) {
-    if (symbol.routes === undefined) continue
     const declared = [languageAndKind(symbol), headFileOf(symbol.source.file)]
+    const endpoints = (symbol.routes ?? [])
+      .map((route) => endpointOf(route, symbol))
+      .filter((endpoint) => endpoint !== null)
+    if (endpoints.length === 0) continue
     keys.set(
       symbol,
-      new Set(symbol.routes.map((route) => JSON.stringify([...declared, ...endpointOf(route)]))),
+      new Set(endpoints.map((endpoint) => JSON.stringify([...declared, ...endpoint]))),
     )
   }
   return keys
 }
 
-function endpointOf({ protocol, method, path }: Route): readonly string[] {
-  return [protocol, method, path.split("/").map(withoutParameterName).join("/")]
+/** Null for a protocol whose paths have no grammar here. */
+function endpointOf({ protocol, method, path }: Route, symbol: IRSymbol): readonly string[] | null {
+  if (protocol === "trpc") return [protocol, method, path]
+  if (protocol !== "http") return null
+  const pattern = path.split("/").map(withoutParameterName).join("/")
+  // Two routers of one file both mounted out of sight write one path and serve two endpoints.
+  const registrar = path.startsWith(UNKNOWN_HTTP_PREFIX) ? [registrarOf(symbol)] : []
+  return [protocol, method, pattern, ...registrar]
+}
+
+/** What a route is registered on: a statement's receiver, a method's class, else the Symbol itself. */
+function registrarOf({ derivedBy, name }: IRSymbol): string {
+  const statement = derivedBy.find((entry) => entry.startsWith(CALL_STATEMENT))
+  if (statement === undefined) return ownerPart(name) || name
+  return statement.slice(CALL_STATEMENT.length, statement.lastIndexOf("."))
 }
 
 function withoutParameterName(segment: string): string {

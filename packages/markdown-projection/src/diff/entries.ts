@@ -185,8 +185,8 @@ export function moveRoute(before: IRSymbol, after: IRSymbol, locate: Locator): s
 }
 
 /**
- * The rationale of a pair made on its members or its routes is stage 4's, but no name or signature
- * was scored for it; the count says how many it rests on.
+ * The rationale value of a pair made on its members or its routes is stage 4's, but no name or
+ * signature was scored for it; the count says how many it rests on.
  */
 function pairedBy(entry: SymbolMoved | SymbolMovedChanged): string {
   const rationale = inlineCode(entry.rationale)
