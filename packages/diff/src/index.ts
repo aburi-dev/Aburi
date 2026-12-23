@@ -30,6 +30,7 @@ export {
   matchStageId,
   matchStageLogicFingerprint,
   matchStageNameSignature,
+  matchStageServedRoutes,
   NAME_SIGNATURE_CANDIDATE_LIMIT,
   type NameSignatureOptions,
   nameSignatureThreshold,

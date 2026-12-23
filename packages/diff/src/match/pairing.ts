@@ -7,6 +7,7 @@ export interface SymbolPair {
   head: IRSymbol
   rationale: MatchRationale
   throughMembers?: number
+  throughRoutes?: number
 }
 
 export interface StageResult {

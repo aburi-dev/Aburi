@@ -158,6 +158,30 @@ reaches the caller.
 
 Two base files renamed onto one target predict the same head id, so the claimants are collected before one is chosen and the lowest `base.id` is the move source. §3.8 does not apply — there is no score to order by — but the reason for fixing the choice is the one it gives.
 
+#### 3.2.1 Stage 2.5: the same endpoint
+
+A registration is named by the method and the path it writes (`router__delete__$users$Zid__d0`, [`lang-plugin.md`](./lang-plugin.md) LP20i1), so renaming `:id` to `:userId` gives the route another id. Stage 3 paired it only while its logic stayed as it was, and stage 4 reads no registration, which has no signature (§3.4.3). So a route whose parameter was renamed and whose `requireAdmin` was dropped in one edit was a removal the author did not make and a new route that looked harmless, with the lost check listed on the removed side alone. What the two serve says they are one route:
+
+```
+file(b) = renameMap[b.source.file] ?? b.source.file      # §3.2's map
+key(s, r) = (language, kind, file, r.protocol, r.method, r.path with each {name} read as {}
+                                                         and a last {name...} as {...})
+                                                         # ir-schema.md §5.12
+b ~ h  when some route of b and some route of h have one key
+
+for b in the unpaired bases:
+  if b ~ h for exactly one unpaired head h, and h ~ no other unpaired base:
+    pair (b, h), rationale: 'name-signature', throughRoutes: the number of keys they share
+```
+
+**One to one, or nothing.** Two registrations of one endpoint in a file, a chain split into two statements, and two statements joined into one each leave a Symbol with two counterparts, and which of them it became is not written anywhere. Those go on to stage 3 as they were.
+
+**Which routes.** Any kept Symbol's, whichever plugin declared them: an Express, Fastify or Hono registration, a `.route(path)` chain that gained or lost its last method and with it its name, a NestJS method renamed under its `@Delete(":id")`, a tRPC procedure under another key of one path. A path in which anything but a parameter's name changed, `/users/:id` that became `/v2/users/:id`, is another endpoint to whoever calls it, and stays `removed` + `added` unless a later stage pairs it on its logic. So does a registration whose path the plugin could not translate, which declares no route ([`endpoint-matching.md`](./endpoint-matching.md) §2).
+
+**Before stage 3.** A logic fingerprint is shared by any two bodies that do the same, and two handlers of one file often do. The endpoint is a stronger claim to identity than that, and a weaker one than an id or a path git followed.
+
+**What the entry says.** The rationale is `name-signature`, for the reason §3.4.8 gives: the method and the path are what the registration's name spells, and a value of its own would be breaking (§10.1). `throughRoutes` tells the pair from one scored on a name and a signature.
+
 ### 3.3 Stage 3: logic fingerprint match
 
 For cases git rename could not catch, or when git is unavailable.
@@ -1254,6 +1278,7 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
     { "status": "changed", "before": {...}, "after": {...}, "delta": { /* see §5 */ } },
     { "status": "moved+changed", "before": {...}, "after": {...}, "rationale": "...", "delta": {...} },
     { "status": "moved", "before": {...}, "after": {...}, "rationale": "name-signature", "throughMembers": 2 /* only on an owner paired through its members — see §3.4.8 */ },
+    { "status": "moved+changed", "before": {...}, "after": {...}, "rationale": "name-signature", "throughRoutes": 1 /* only on a pair made on the endpoints both serve — see §3.2.1 */, "delta": {...} },
     { "status": "dropped-toggled", "before": {...}, "after": {...}, "direction": "to-dropped" | "to-kept" },
     { "status": "unknown", "symbol": {...}, "absentFrom": "head", "reason": "over-size", "lostPath": "..." /* only after a git rename — see §3.5.1 */ }
   ],
@@ -1315,6 +1340,7 @@ Collapsed sections are visible at **zero review cost**.
 |---|---|
 | Stage 1 (ID match) | O(N) hash map lookup |
 | Stage 2 (git rename) | O(R) where R = renamed files |
+| Stage 2.5 (served routes) | O(E) hash map lookup where E = routes the unpaired Symbols serve (§3.2.1) |
 | Stage 3 (logic fingerprint) | O(N) grouping, then per group of B bases and H heads O(H) for the lone branch, a sort of both for the names of the same words, and O(H x C) for the rest, where C = bases sharing one of a name's rarest tokens (§3.3); O(B x H) when many names of seven words or more differ from each other in one |
 | Stage 4 (name+signature) | O(K x C) where K = remaining unmatched and C = bases sharing a member token (§3.4.0); O(K^2) when one token is shared by everything. Pairing owners through their members (§3.4.8) adds O(P x D) for P pairs and a qualified-name depth D, and a sort of the unpaired owners |
 
@@ -1439,6 +1465,8 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18d | Only the names a declaration is exported under changed: `export { handler as GET }` → `export { handler as GET, handler as DELETE }` | changed: 1, delta.apiChanged true, `delta.exportedAs.added: ["DELETE"]` (§5.5). Writing `export function f` as `function f` with `export { f }` is unchanged ([`fingerprint.md`](./fingerprint.md) A25) |
 | DF18e | `router.get("/users", requireAdmin, h)` → `router.get("/users", h)` | changed: 1, delta.logicChanged true, delta.middleware `{ added: [], removed: ["requireAdmin"], reordered: false }` → in Markdown: a Logic changes entry with `- middleware requireAdmin`; swapping two middleware gives `reordered: true`, and a route that names none on either side has no delta.middleware (§5.6) |
 | DF18f | `router.get("/a", requireAdmin, listA)` → `router.post("/b", requireAdmin, createB)`, in one file or with the two routes in different files, with or without a third route behind `requireAdmin` left as it was | added: 1, removed: 1 — middleware alone names nothing (§3.3), and neither route name passes the 0.85 bar |
+| DF18f1 | `router.delete("/users/:id", requireAdmin, h)` → `router.delete("/users/:userId", h)`; the same in a file git renamed; a chain `.route("/users/:id").get(…).put(…)` gaining `.delete(…)`; a rest parameter renamed | moved+changed: 1, rationale: "name-signature", with `throughRoutes` 1, 1, 2 and 1 (§3.2.1); the first with `delta.middleware.removed: ["requireAdmin"]` |
+| DF18f2 | DF18f1's first edit with the path becoming `/v2/users/:id`, a literal becoming a parameter, a `{name}` becoming a `{name...}`, or the method changing; two bases or two heads of one file serving the route; a chain split into a statement per method, or the reverse; the two in different files git did not rename; the two of different kinds | no pair on the routes: `removed` + `added`, unless stage 3 pairs them on their logic |
 | DF18h | A class field renamed (`private storedCats` → `private cats`), every member reading `this.storedCats` now reading `this.cats` | each such member changed, delta.logicChanged true, `delta.logicRenames: [{ kind: "field", from: "Shelter.storedCats", to: "Shelter.cats" }]` (§5.8) → in Markdown: the Rename-only changes section. A member whose guard was also edited, or a class where another member still reads `this.storedCats`, already read `this.cats`, declares a member Symbol named either, declares both fields on both sides or changed the declaration beyond its name, has `logicRenames: []` and stays a logic change |
 | DF18i | A method renamed and paired (`release` → `free`), a function renamed and paired (`countAll` → `countCats`), and a parameter renamed in place (`adopt(name)` → `adopt(cat)`), each read in a rule | the readers' `logicRenames` name `Shelter.release` → `Shelter.free`, `countAll` → `countCats` (wherever its calls resolve to it on both sides), and the parameter `name` → `cat`. A parameter retyped too, one a shorthand property names (`{ list }` → `{ cats }`), a function read with no call resolved to it, and one whose new name a parameter of the reader binds account for nothing |
 | DF18g | `await prisma.account.update(…)` above `await prisma.audit.create(…)` → the two swapped, on two lines or on one | changed: 1, delta.logicChanged true, delta.effects empty, delta.effectsReordered true (§5.2.4) → in Markdown: `- effects    db.write prisma.account.update, db.write prisma.audit.create  # order` and the head's `+` line, the base's order before the head's, and no "no field-level detail" note. Two propagated effects in another order set nothing |
@@ -1487,7 +1515,7 @@ In particular, because the CI gate (`aburi diff --fail-on`) depends on it:
 - Adding an optional `SymbolDelta` boolean is non-breaking, and the producer emits it unconditionally, `false` included, for the reason the next row gives
 - Adding an optional array is non-breaking on the same terms — to `componentDiff` / `dependencyDiff` or to the document itself — and carries one extra obligation: a reader must be able to tell "the writer had nothing to report" from "the writer predates the field". Where no arithmetic elsewhere in the document supplies that — which is everywhere in a diff — the producer emits the key unconditionally, empty included, and optionality in the schema covers only documents written before it existed. This is where the diff parts company with the IR, whose Class B fields (ir-schema.md §1.1) are omitted when empty: an IR reader can fall back on `totalFiles - parsedFiles`, and a diff reader has nothing to fall back on.
 - Adding an optional object to the document is non-breaking when its absence is unambiguous by construction. `matching` is written only when a caller replaced a default the matcher would otherwise apply (§3.4.4), and a writer that predates it had no way to replace one, so in a document of either age, absence means every default held
-- Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.8).
+- Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. `throughRoutes` is a third, on the same terms (§3.2.1). A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.8).
 
 ## 11. Design decisions
 

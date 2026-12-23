@@ -50,6 +50,7 @@ the effects they perform.
 
 ### `POST` *(function)*
 **File**: `src/app/api/orders/route.ts:9`
+**Route**: HTTP `POST /api/orders`
 **Callers**: none resolved
 **Entry points**: itself
 
