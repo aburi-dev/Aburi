@@ -16,7 +16,7 @@ import type {
   ValueTypes,
 } from "./call-site"
 import { IMPLEMENTED_KINDS, Implementers, soleImplementation } from "./callgraph-dispatch"
-import { componentKeyOf, type SymbolTable } from "./callgraph-index"
+import { componentKeyOf, isAssignedMember, type SymbolTable } from "./callgraph-index"
 import { ContainerRegistrations } from "./callgraph-injection"
 import {
   dirname,
@@ -568,11 +568,29 @@ function resolveInFileScope(
     if (anchor === null) return null
     if (tail.length === 0) return { hit: { id: anchor.id, confidence: "high" } }
   } else if (!owned) {
-    return null
+    const id = assignedMemberId(ctx, file, head, tail, trace)
+    return id === null ? null : { hit: { id, confidence: "high" } }
   }
   const id = memberId(ctx, file, head, tail, trace)
   if (id !== null) return { hit: { id, confidence: "high" } }
   return owned ? NO_MEMBER : null
+}
+
+// `exports.parse()` calls what the file assigned there, though nothing in it declares `exports`.
+function assignedMemberId(
+  ctx: ResolveTargetContext,
+  file: string,
+  head: string,
+  tail: readonly string[],
+  trace: ResolutionTrace,
+): SymbolId | null {
+  const { table } = ctx.run
+  const declared = table.byQualifiedName.get(table.moduleOf(file))
+  const assigned = tail.some((_segment, index) => {
+    const path = [head, ...tail.slice(0, index + 1)].join(".")
+    return declared?.get(path)?.some(isAssignedMember) === true
+  })
+  return assigned ? memberId(ctx, file, head, tail, trace) : null
 }
 
 function ownsMembers(ctx: ResolveTargetContext, file: string, name: string): boolean {
@@ -688,9 +706,7 @@ function importedNamesOf(
       const target = importTargetOf(ctx, edge)
       if (target === null) continue
       const { file, guessed } = target
-      // A whole-module binding of a module that writes `export =` is that value: such a module
-      // exports nothing else.
-      if (writesExportAssignment(ctx.run, file)) {
+      if (bindsExportAssignment(ctx.run, file, past)) {
         names.push({ file, name: EXPORT_ASSIGNMENT_NAME, rest: past, guessed })
         continue
       }
@@ -749,12 +765,17 @@ function submoduleStands(
   return exportAnswerOf(ctx.run, ctx.caller.language, module.file, named.imported).kind === "none"
 }
 
-// Whether or not the value can be followed, the module exports nothing else.
-function writesExportAssignment(run: ResolutionRun, file: string): boolean {
+/**
+ * Whether a whole-module binding, called through `path`, is the value the module exports with
+ * `export =`, whether or not that value can be followed. CommonJS may export names beside it, and
+ * `path` may start with one of them.
+ */
+function bindsExportAssignment(run: ResolutionRun, file: string, path: readonly string[]): boolean {
   const { table } = run
-  if (table.exportsByModule.get(table.moduleOf(file))?.has(EXPORT_ASSIGNMENT_NAME) === true) {
-    return true
-  }
+  const exported = table.exportsByModule.get(table.moduleOf(file))
+  const [member] = path
+  if (member !== undefined && exported?.has(member) === true) return false
+  if (exported?.has(EXPORT_ASSIGNMENT_NAME) === true) return true
   return (run.importsByFile.get(file) ?? []).some(
     (edge) =>
       !edge.dynamic && edge.reexports?.some((entry) => entry.exported === EXPORT_ASSIGNMENT_NAME),
@@ -881,7 +902,7 @@ function declarationsOf(
           ? []
           : [{ file, name, rest, guessed }]
       case "namespace": {
-        if (writesExportAssignment(ctx.run, answer.file)) {
+        if (bindsExportAssignment(ctx.run, answer.file, rest)) {
           // Two modules that each `export =` the other bind nothing either could call.
           if (assigned.has(answer.file)) return []
           assigned.add(answer.file)

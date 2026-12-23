@@ -43,6 +43,12 @@ import {
 } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
 import {
+  isExportsMember,
+  type MemberAssignment,
+  memberAssignmentOf,
+  memberTargetQname,
+} from "./member-assignments"
+import {
   isControlStatement,
   makeComponentScopeCandidate,
   makeEmptyComponentCandidate,
@@ -239,6 +245,11 @@ function visitStatement(
         if (runsCode(node)) state.moduleScope.push(node)
         return
       }
+      const assignment = memberAssignmentOf(node)
+      if (assignment !== null) {
+        addAssignedMember(assignment, node, ctx, out)
+        return
+      }
       if (visitTestStatement(node, ctx, state.tests, out)) return
       const candidate = visitCallStatement(node, ctx, state.calls)
       if (candidate !== null) out.add(candidate)
@@ -381,6 +392,39 @@ function addAssignedValue(
   out.add(
     makeDefaultCallCandidate(value, ctx) ?? defaultConstCandidate(value, [statement], [], ctx),
   )
+}
+
+function addAssignedMember(
+  assignment: MemberAssignment,
+  statement: Node,
+  ctx: ExtractionContext,
+  out: CandidateSink,
+): void {
+  const { value, named, path, evidence } = assignment
+  const cls = asClassValue(value)
+  if (cls !== null) {
+    const owners = path === null ? [] : path.slice(0, -1)
+    const name = path === null ? assignedValueName(cls, statement) : (path.at(-1) ?? null)
+    const qname =
+      path === null
+        ? name === null
+          ? defaultExportQname()
+          : nestedQname([name])
+        : memberTargetQname(named, path)
+    addNamedClass(cls, { name, qname }, evidence, ctx, owners, out)
+    return
+  }
+  const fn = asFunctionValue(value)
+  if (fn === null) return
+  const qname =
+    path === null
+      ? (assignedValueName(fn, statement) ?? defaultExportQname())
+      : memberTargetQname(named, path)
+  out.add({
+    ...functionCandidate(fn, qname, evidence, readLeadingJsDoc(statement), ctx),
+    kind: isExportsMember(named) ? "function" : "method",
+    source: makeSourceRange(statement, ctx),
+  })
 }
 
 function makeDefaultCallCandidate(

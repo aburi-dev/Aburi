@@ -617,8 +617,9 @@ aburi diff main..HEAD --fail-on removed --fail-on-scope non-test,exported
   ts:src/billing/index.ts#refundInvoice
 ```
 
-A module that exports through `module.exports` marks nothing exported that Aburi reads, so
-`exported` counts none of its Symbols.
+In a CommonJS module, `exported` counts a function or a class written where it is exported
+(`exports.refund = function () {…}`, `module.exports = class {…}`), and not a declaration exported
+by its name (`module.exports = { refund }`), whose export Aburi does not read.
 
 ---
 

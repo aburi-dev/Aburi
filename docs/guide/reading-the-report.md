@@ -121,10 +121,13 @@ a pull request comment leaves the table out.
 An entry is named after the symbol it is about. Two names are not written in
 the source: `<default>` is a file's anonymous default export, and `<module>` is
 what a file does when it is imported, the statements at its top level that
-declare nothing (`await seed()`, `process.on("SIGTERM", …)`). In a CommonJS
-file that includes the functions assigned to `module.exports` or
-`exports.handler`: an assignment declares nothing, so their calls are
-reported under `<module>` rather than under a name of their own.
+declare nothing (`await seed()`, `process.on("SIGTERM", …)`). A function or a
+class such a statement assigns to a member is an entry of its own, named as the
+assignment spells it: `res.json = function () {…}` is `res.json`, and
+`exports.handler = async () => {…}` is `exports.handler`. A value of any other
+shape is not, so in a CommonJS file `<module>` includes the functions of an
+object assigned to `module.exports` and those handed to a call there
+(`exports.handler = withAuth(() => {…})`).
 
 A test, a suite or a benchmark is named by its title and the suites around it.
 Each run of characters a name cannot hold becomes one `_`, and a run at either

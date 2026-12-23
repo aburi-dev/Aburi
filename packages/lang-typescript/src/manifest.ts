@@ -1,6 +1,7 @@
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
+  ASSIGNED_MEMBER_DERIVED_BY,
   EXPORT_ASSIGNMENT_DERIVED_BY,
   FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
   type LangManifest,
@@ -33,6 +34,7 @@ export const langTypescriptManifest: LangManifest = {
       "export-clause",
       "variable-assigned-function",
       "variable-assigned-class",
+      ASSIGNED_MEMBER_DERIVED_BY,
       "class-method",
       FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
       "call-statement",

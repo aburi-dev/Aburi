@@ -126,6 +126,26 @@ describe("scan — Pages Router pages", () => {
     })
   })
 
+  it("classifies the getInitialProps a function component is assigned, and no object's own", async () => {
+    await writeFiles({
+      "package.json": NEXT_PACKAGE,
+      "pages/news.tsx": [
+        "export default function News({ items }) { return <List items={items} /> }",
+        "News.getInitialProps = async (ctx) => ({ items: await load(ctx.query) })",
+        "const stub = { getInitialProps() { return load({}) } }",
+        "",
+      ].join("\n"),
+    })
+
+    expect(classified(await scanWorkspace(), "pages/news.tsx")).toEqual({
+      News: "framework:next:page framework:next:page framework:next:pages-router",
+      "News.getInitialProps":
+        "framework:next:data framework:next:data:getInitialProps framework:next:pages-router",
+      stub: null,
+      "stub.getInitialProps": null,
+    })
+  })
+
   it("classifies a custom App a call is handed by its name", async () => {
     await writeFiles({
       "package.json": NEXT_PACKAGE,
