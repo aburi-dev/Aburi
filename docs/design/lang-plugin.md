@@ -426,10 +426,10 @@ stay apart:
   `,` of an array hole (`[a, ,]` keeps one, `[a,]` none). The `;` that ends a statement is left
   out wherever the statement is written, since automatic semicolon insertion lets a formatter
   leave it out (`if (x) g(); else h();` reads `if (x) g() else h()`), except an empty statement's
-  and the one that ends the declaration a `for` starts with. A block's statements are joined by
-  `; `, as a class's members and an object type's are, whatever the source separates them with.
-  An arrow's lone parameter is written in parentheses, `new A` is written `new A()`, and a
-  union's or an intersection's leading operator is left out.
+  that is a loop's or a branch's whole body and the one that ends the declaration a `for` starts
+  with. A block's statements are joined by `; `, as a class's members and an object type's are,
+  whatever the source separates them with. An arrow's lone parameter is written in parentheses,
+  `new A` is written `new A()`, and a union's or an intersection's leading operator is left out.
 - **Parentheses.** Those the grouping does not need are left out: around an operand precedence
   already groups (`(a - b) + c`, `!(!a)`, `-(-a)`, `(a)++`, `(a) as T`), the head of an access, a
   call or a non-null assertion (`(a.b).c`, `(new A()).b`), a name `new` constructs

@@ -1,5 +1,5 @@
 import type { Node } from "web-tree-sitter"
-import { leadingOperatorOperand } from "./ast-helpers"
+import { leadingOperatorOperand, STATEMENT_LIST_TYPES } from "./ast-helpers"
 import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
 import {
   canonicalJsxAttributeString,
@@ -153,7 +153,7 @@ function collectChildren(node: Node, range: Range, out: Token[], repaired: boole
   const children = node.children.filter(
     (child) => !child.isMissing && child.type !== "comment" && (range.parked || !child.isExtra),
   )
-  const statements = STATEMENT_CONTAINERS.has(node.type) ? statementIds(node, children) : null
+  const statements = STATEMENT_LIST_TYPES.has(node.type) ? statementIds(node, children) : null
   const members = MEMBER_CONTAINERS.has(node.type)
   let previousMember = false
   for (const [index, child] of children.entries()) {
@@ -220,15 +220,8 @@ function synthetic(text: string, parent: string, at: number): Token {
 }
 
 // Automatic semicolon insertion makes the `;` that ends a statement a formatter's choice, so the
-// statements of a block, a program or a `case` are joined by one whatever the source writes, and
-// the members of a class or an object type the same way.
-const STATEMENT_CONTAINERS: ReadonlySet<string> = new Set([
-  "statement_block",
-  "program",
-  "switch_case",
-  "switch_default",
-])
-
+// statements of a list are joined by one whatever the source writes, and the members of a class or
+// an object type the same way.
 const MEMBER_CONTAINERS: ReadonlySet<string> = new Set(["class_body", "object_type"])
 
 function statementIds(container: Node, children: readonly Node[]): ReadonlySet<number> {

@@ -99,6 +99,17 @@ const LEADING_OPERATORS: ReadonlyMap<string, string> = new Map([
   ["intersection_type", "&"],
 ])
 
+/**
+ * What holds statements one after another, where an empty one does nothing: the `;` a formatter
+ * leaving semicolons out writes before a line that opens with `(` or `[`.
+ */
+export const STATEMENT_LIST_TYPES: ReadonlySet<string> = new Set([
+  "statement_block",
+  "program",
+  "switch_case",
+  "switch_default",
+])
+
 export function firstNonCommentChild(node: Node): Node | null {
   for (const child of node.namedChildren) {
     if (child === null || child.type === "comment") continue
