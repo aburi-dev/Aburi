@@ -12,6 +12,7 @@ import {
   findCommand,
   serverCommandSearch,
 } from "./command-search"
+import { messageDecoder } from "./message-decoder"
 
 export interface SpawnedServer {
   process: ChildProcess
@@ -52,7 +53,7 @@ export function spawnStdioServer(
     throw new Error(`Spawned LSP server "${command}" is missing stdin/stdout pipes.`)
   }
 
-  const reader = new StreamMessageReader(child.stdout)
+  const reader = new StreamMessageReader(child.stdout, { contentTypeDecoder: messageDecoder })
   const writer = new StreamMessageWriter(child.stdin)
   const connection = createMessageConnection(reader, writer)
 

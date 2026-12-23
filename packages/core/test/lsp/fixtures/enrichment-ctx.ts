@@ -52,13 +52,15 @@ export interface EnrichmentCase {
   logger?: Logger
   thisBindings?: ThisBindingSites
   signal?: AbortSignal
+  /** A directory that exists, for a run that starts a server in it. */
+  workspaceRoot?: string
 }
 
 export function makeEnrichmentInput(input: EnrichmentCase): EnrichmentInput {
   const { fileContents, fsPaths, lspConfig, languageIds, ...rest } = input
   return {
-    ...rest,
     workspaceRoot: WORKSPACE_ROOT,
+    ...rest,
     languageIds: languageIds ?? null,
     fileContents: new Map(
       Object.entries(fileContents).map(([path, content]) => [

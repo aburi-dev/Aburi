@@ -167,7 +167,11 @@ The pass degrades gracefully at three progressively larger granularities.
 
 ### 6.1 Fallback tiers
 
-- **Per-request fallback**: a single LSP request errors or exceeds `requestTimeoutMs`. The specific enrichment for that request is skipped; the affected IR field retains its untyped-tier value. Sibling requests for the same file are unaffected.
+- **Per-request fallback**: a single LSP request errors, exceeds `requestTimeoutMs`, or is given an answer the pass cannot read. The specific enrichment for that request is skipped; the affected IR field retains its untyped-tier value. Sibling requests for the same file are unaffected.
+  An answer that cannot be read is a `parse-error`, and fails its request when it arrives rather than at the timeout. It is one of two things:
+
+  - **No JSON.** An answer that opens as one (`{"jsonrpc":"2.0","id":7,"result":[`, cut short) names its request, and that request alone fails. Any other text that does not parse, or a message with no usable header, says nothing of which request it was for, so every request in flight fails with it. `initialize` fails the same way, which is a per-language fallback.
+  - **JSON of another shape.** A `documentSymbol` answer that is neither a list nor `null` fails that request. In a list, an entry with no name or no usable range is passed over, and its children are read. A `hover` with no text is no failure (§7.2, `unparseableHover`).
 - **Per-file fallback**: `didOpen` fails — including a write that exceeds its §4.4 bound or is addressed to a server already known to have exited — or `fileBudgetMs` is exceeded for the file, or three requests in a row hit per-request fallback, the `documentSymbol` request first and then the hovers in job order (§10 rule 3), whatever order their answers arrived in. The pass sends `didClose`, counts the file in `stats.lspEnrichment.filesFellBack` (§7.2), keeps every untyped-tier value in that file, and moves to the next file.
 - **Per-language fallback**: `initialize` fails, or five consecutive files hit per-file fallback for the same language, or anything thrown while enriching that language reaches the language boundary. The pass sends `shutdown` / `exit` to that language's server, disables LSP for that language for the remainder of the run, and emits one CLI warning.
 
@@ -324,7 +328,7 @@ Failure buckets (mirroring [`call-resolution.md`](./call-resolution.md) §8.1 st
 | `lsp-initialize-timeout` | handshake exceeded `initializeTimeoutMs` |
 | `lsp-file-budget-exceeded` | `fileBudgetMs` consumed before enrichment finished |
 | `lsp-request-timeout` | a specific request exceeded `requestTimeoutMs` (per-request fallback fired) |
-| `lsp-response-parse-error` | server returned malformed JSON-RPC; treated as per-file fallback |
+| `lsp-response-parse-error` | server returned malformed JSON-RPC, or a `documentSymbol` answer that is no list; per-request fallback fired, at once (§6.1) |
 
 Buckets are counted in `stats.lspEnrichment` (§7.2) and do not appear in the IR itself.
 
@@ -368,6 +372,9 @@ Concrete rules:
 - LE21 (a stalled `didClose` is not): the `didClose` write for an otherwise healthy file fails → the file still counts in `filesEnriched`, `filesFellBack` does not increase, and the enrichment it earned is kept.
 - LE22 (a dead server is never written to): once the server process has exited, `didOpen` / `didClose` / any request report `server-disconnected` without touching the transport. Five consecutive files failing that way disable the language, so a crash mid-scan is reported rather than absorbed as five silently "enriched" files.
 - LE23 (notifications do not move request counters): a `didOpen` or `didClose` that fails leaves `requestsIssued` / `requestsTimedOut` / `requestsFailed` unchanged.
+
+- LE23a (an answer that is no JSON fails its request at once): every `documentSymbol` answered with a body cut short → `requestsFailed` counts each, `requestsTimedOut` stays `0`, no timeout is waited out, and the files are enriched by their hovers. `initialize` answered with `{this is not json` → the language is disabled at once, with a warning that says `parse-error` and what did not parse. Text that names no request fails every request in flight; a write of the client's own that fails does not.
+- LE23b (an answer of another shape is that request's): `documentSymbol` answered with `{"weird": true}` → `requestsFailed` is `1`, the file is counted in `filesEnriched`, and the language stays enabled. An entry that is no object, or has no name or a `null` range → passed over, and the entries after it and under it still give their columns.
 
 ### 11.4 Partial fingerprint invariance (load-bearing) — LE9..LE12
 

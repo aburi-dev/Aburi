@@ -118,6 +118,28 @@ describe("LSP client write bounds", () => {
     expect(connection.notifications.map((n) => n.method)).toEqual(["initialized"])
   })
 
+  it("fails every request still waiting, and no later one, on a message it cannot read", async () => {
+    const { client, connection } = makeClient({ request: "pending" })
+    const waiting = [1, 2].map(() => client.request("textDocument/hover", {}, 1000))
+
+    connection.fail("Unexpected end of JSON input")
+    const later = track(client.request("textDocument/hover", {}, 1000))
+
+    const unread = { kind: "error", reason: "parse-error", message: "Unexpected end of JSON input" }
+    expect(await Promise.all(waiting)).toEqual([unread, unread])
+    expect(later.settled).toBe(false)
+  })
+
+  it("leaves requests waiting when it is a message of its own that could not be written", async () => {
+    const { client, connection } = makeClient({ request: "pending" })
+    const waiting = track(client.request("textDocument/hover", {}, 1000))
+
+    connection.fail("EPIPE", { jsonrpc: "2.0" })
+    await vi.advanceTimersByTimeAsync(999)
+
+    expect(waiting.settled).toBe(false)
+  })
+
   it("completes shutdown within its grace period when the exit notification never settles", async () => {
     const { client, connection, killAfterCalls } = makeClient({
       notification: "pending",

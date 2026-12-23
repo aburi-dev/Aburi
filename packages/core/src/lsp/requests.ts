@@ -1,5 +1,4 @@
 import {
-  type DocumentSymbol,
   DocumentSymbolRequest,
   HoverRequest,
   ImplementationRequest,
@@ -7,23 +6,23 @@ import {
   type LocationLink,
   type MarkupContent,
   type Position,
-  type SymbolInformation,
   TypeDefinitionRequest,
 } from "vscode-languageserver-protocol"
-import { isLspFailure, type LspClient, type LspFailure } from "./client"
+import { isLspFailure, type LspClient, type LspFailure, parseError } from "./client"
 
 export async function requestDocumentSymbols(
   client: LspClient,
   uri: string,
   timeoutMs: number,
-): Promise<DocumentSymbol[] | SymbolInformation[] | LspFailure> {
-  return await client
-    .request<DocumentSymbol[] | SymbolInformation[] | null>(
-      DocumentSymbolRequest.method,
-      { textDocument: { uri } },
-      timeoutMs,
-    )
-    .then((res) => (res === null ? [] : res))
+): Promise<readonly unknown[] | LspFailure> {
+  const res = await client.request<unknown>(
+    DocumentSymbolRequest.method,
+    { textDocument: { uri } },
+    timeoutMs,
+  )
+  if (res === null) return []
+  if (isLspFailure(res)) return res
+  return Array.isArray(res) ? res : parseError("documentSymbol answered no list")
 }
 
 export async function requestHover(

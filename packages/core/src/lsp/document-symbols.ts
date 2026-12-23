@@ -1,10 +1,5 @@
 import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
-import type {
-  DocumentSymbol,
-  Position,
-  Range,
-  SymbolInformation,
-} from "vscode-languageserver-protocol"
+import type { Position, Range } from "vscode-languageserver-protocol"
 import { lastQnameSegment } from "../fingerprint/short-name"
 import { DEFAULT_EXPORT_QNAME } from "../id"
 import { DEFAULT_EXPORT_NAME } from "../import-edge"
@@ -20,7 +15,7 @@ const TRAILING_MODIFIER =
   /(?:(?<![\p{ID_Continue}$@.#])(?:export|default|declare|abstract|class|static|public|private|protected|readonly|override|accessor|async|get|set)|\*)[ \t]*$/u
 
 export function applyDocumentSymbols(
-  entries: DocumentSymbol[] | SymbolInformation[],
+  entries: readonly unknown[],
   content: string,
   fileSymbols: readonly IRSymbol[],
   workingById: Map<SymbolId, IRSymbol>,
@@ -92,35 +87,49 @@ function walkBackOverModifiers(
   }
 }
 
-/** A stack rather than recursion: the server chooses the tree's depth. */
-function namedRangesInPreOrder(entries: DocumentSymbol[] | SymbolInformation[]): NamedRange[] {
+/**
+ * Reads `DocumentSymbol`s and `SymbolInformation`s alike, passing over an entry with no name or no
+ * range it can use. A stack rather than recursion: the server chooses the tree's depth.
+ */
+function namedRangesInPreOrder(entries: readonly unknown[]): NamedRange[] {
   const named: NamedRange[] = []
   const stack = [...entries].reverse().map((entry) => ({ entry, topLevel: true }))
   for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
     const { entry, topLevel } = item
-    if (!("range" in entry)) {
-      if (entry.location?.range !== undefined) {
-        const atTop = (entry.containerName ?? "") === ""
-        named.push(namedRange(entry.name, atTop, entry.location.range))
-      }
-      continue
+    if (!isRecord(entry)) continue
+    const { name, children, location } = entry
+    const flat = "range" in entry || !isRecord(location) ? null : location
+    const range = flat === null ? entry.range : flat.range
+    if (typeof name === "string" && isRange(range)) {
+      const atTop = flat === null ? topLevel : (entry.containerName ?? "") === ""
+      const nameRange = isRange(entry.selectionRange) ? entry.selectionRange : range
+      named.push(namedRange(name, atTop, range, nameRange))
     }
-    named.push(namedRange(entry.name, topLevel, entry.range, entry.selectionRange))
-    const children = entry.children
     if (!Array.isArray(children)) continue
     for (let i = children.length - 1; i >= 0; i--) {
-      const child = children[i]
-      if (child !== undefined) stack.push({ entry: child, topLevel: false })
+      stack.push({ entry: children[i], topLevel: false })
     }
   }
   return named
 }
 
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null
+}
+
+function isRange(value: unknown): value is Range {
+  return isRecord(value) && isPosition(value.start) && isPosition(value.end)
+}
+
+function isPosition(value: unknown): value is Position {
+  return isRecord(value) && Number.isInteger(value.line) && Number.isInteger(value.character)
+}
+
 // Only at the top is `default` the anonymous default export; a class member may be named `default`.
-function namedRange(name: string, topLevel: boolean, range: Range, nameRange?: Range): NamedRange {
+function namedRange(name: string, topLevel: boolean, range: Range, nameRange: Range): NamedRange {
   return {
     name: topLevel && name === DEFAULT_EXPORT_NAME ? DEFAULT_EXPORT_QNAME : name,
     range,
-    nameStart: (nameRange ?? range).start,
+    nameStart: nameRange.start,
   }
 }
