@@ -10,10 +10,12 @@ import {
   calleeText,
   chainCalls,
   declaratorValue,
+  declaredFunction,
   findFirstDescendantOfType,
   findNamedChildOfType,
   receiverChain,
   type SyntaxNode,
+  statementCall,
   syntaxTreeRoot,
   unwrapValue,
   walkReceiverChain,
@@ -677,6 +679,67 @@ describe("middlewareNames", () => {
       "isAuthed",
     ])
   })
+})
+
+describe("statementCall", () => {
+  const made = call(identifier("register"))
+  const voided = (operator: string) =>
+    withFields("unary_expression", { operator: node({ type: operator }), argument: made })
+
+  it.each([
+    ["an expression statement", wrapped("expression_statement", made)],
+    ["a return", wrapped("return_statement", made)],
+    ["a concise arrow's body", made],
+    ["an awaited call", wrapped("expression_statement", wrapped("await_expression", made))],
+    ["a voided call", wrapped("expression_statement", voided("void"))],
+    [
+      "a call behind `as` and parentheses",
+      wrapped("expression_statement", wrapped("parenthesized_expression", made)),
+    ],
+  ])("is the call of %s", (_label, statement) => {
+    expect(statementCall(statement)).toBe(made)
+  })
+
+  it.each([
+    ["a bare return", node({ type: "return_statement" })],
+    ["a negated call", wrapped("expression_statement", voided("!"))],
+    ["a declaration", wrapped("lexical_declaration", made)],
+  ])("is none for %s", (_label, statement) => {
+    expect(statementCall(statement)).toBeNull()
+  })
+})
+
+describe("declaredFunction", () => {
+  const fn = node({ type: "arrow_function" })
+  const declarator = withFields("variable_declarator", { name: identifier("run"), value: fn })
+  const binding = wrapped("lexical_declaration", declarator)
+  const written = node({ type: "function_declaration" })
+
+  it.each([
+    ["a function declaration", written, "run", written],
+    ["the function itself", fn, "run", fn],
+    ["a const holding one", binding, "run", fn],
+    [
+      "an exported declaration",
+      withFields("export_statement", { declaration: written }),
+      "run",
+      written,
+    ],
+    ["a default export", withFields("export_statement", { value: fn }), "<default>", fn],
+  ])("is the function of %s", (_label, declaration, name, expected) => {
+    expect(declaredFunction(declaration, name)).toBe(expected)
+  })
+
+  it.each([
+    ["another name of the statement", binding, "other"],
+    ["a const holding a call", withFields("export_statement", { value: made() }), "<default>"],
+  ])("is none for %s", (_label, declaration, name) => {
+    expect(declaredFunction(declaration, name)).toBeNull()
+  })
+
+  function made(): SyntaxNode {
+    return call(identifier("create"))
+  }
 })
 
 describe("referenceCalls", () => {

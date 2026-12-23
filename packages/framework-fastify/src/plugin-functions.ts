@@ -1,6 +1,7 @@
 import {
   asSyntaxNode,
   declaratorValue,
+  declaredFunction,
   lastQnameSegment,
   parentNode,
   type SyntaxNode,
@@ -49,7 +50,7 @@ export function pluginFunctionOf(
       : null
   }
   if (symbol.kind !== "function") return null
-  const fn = functionOf(full, name)
+  const fn = declaredFunction(full, name)
   const wrapped = module.wrapped.has(name) ? FASTIFY_PLUGIN_EVIDENCE : null
   return fn === null ? null : read(name, fn, module, wrapped)
 }
@@ -82,21 +83,6 @@ function read(
 /** What `export default` hands on, where the language plugin's Symbol is the export itself. */
 function defaultExportValue(statement: SyntaxNode): SyntaxNode | null {
   return statement.type === "export_statement" ? statement.childForFieldName("value") : null
-}
-
-const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  "function_declaration",
-  "function_expression",
-  "arrow_function",
-])
-
-function functionOf(full: SyntaxNode, name: string): SyntaxNode | null {
-  if (FUNCTION_TYPES.has(full.type)) return full
-  const declaration =
-    full.type === "export_statement" ? (full.childForFieldName("declaration") ?? full) : full
-  if (FUNCTION_TYPES.has(declaration.type)) return declaration
-  const value = declaratorValue(declaration, name)
-  return value !== null && FUNCTION_TYPES.has(value.type) ? value : null
 }
 
 const TYPE_WRAPPERS: ReadonlySet<string> = new Set([

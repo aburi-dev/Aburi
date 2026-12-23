@@ -68,6 +68,21 @@ export function declaratorValue(statement: SyntaxNode, name: string): SyntaxNode
   return null
 }
 
+const FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  "function_declaration",
+  "function_expression",
+  "arrow_function",
+])
+
+/** The function a Symbol named `name` declares, given the node the language plugin hands over for it. */
+export function declaredFunction(node: SyntaxNode, name: string): SyntaxNode | null {
+  const declaration =
+    node.type === "export_statement" ? (node.childForFieldName("declaration") ?? node) : node
+  if (FUNCTION_TYPES.has(declaration.type)) return declaration
+  const value = declaratorValue(declaration, name)
+  return value !== null && FUNCTION_TYPES.has(value.type) ? value : null
+}
+
 /** The node types {@link unwrapValue} reads a value through to the expression each wraps. */
 // lang-typescript names Symbols through this reader too, so a framework's role and the Symbol's name
 // read the same initializer. `<T>x` is left out because Symbol naming does not read through it.
@@ -211,6 +226,29 @@ export function walkReceiverChain<N extends ChainNode<N>>(node: N): ReceiverChai
     cursor = unwrapValue(next)
   }
   return { steps, root: cursor }
+}
+
+const STATEMENT_TYPES: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
+
+/**
+ * The call a statement makes, or a concise arrow's body in place of one, read through `await`,
+ * `void`, a `return` and `unwrapValue`'s wrappers; null where it makes none of its own.
+ */
+export function statementCall(statement: SyntaxNode): SyntaxNode | null {
+  const expression = STATEMENT_TYPES.has(statement.type) ? writtenChildren(statement)[0] : statement
+  if (expression === undefined) return null
+  const value = unwrapValue(expression)
+  const operand = awaitedOrVoided(value)
+  const made = operand === null ? value : unwrapValue(operand)
+  return made.type === "call_expression" ? made : null
+}
+
+function awaitedOrVoided(value: SyntaxNode): SyntaxNode | null {
+  if (value.type === "await_expression") return writtenChildren(value)[0] ?? null
+  if (value.type !== "unary_expression") return null
+  return value.childForFieldName("operator")?.type === "void"
+    ? value.childForFieldName("argument")
+    : null
 }
 
 /** The calls a chain passes, outermost first, starting with the call itself. */

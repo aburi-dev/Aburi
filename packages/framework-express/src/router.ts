@@ -1,18 +1,25 @@
 import {
   asSyntaxNode,
   type CalleeName,
+  calledNode,
+  calleeLeaf,
   calleeName,
   declaratorValue,
   decodeStringLiteral,
   lastQnameSegment,
   moduleRoot,
   oncePerFile,
+  referenceCalls,
   type SyntaxNode,
   splitAliasedImportName,
   unwrapValue,
+  writtenChildren,
 } from "@aburi/core"
 import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
+import { callsRunBy } from "./function-scope"
+import { EXPRESS_MIDDLEWARE_METHOD } from "./middleware"
+import { isRouteMethod } from "./routes"
 
 export const EXPRESS_ROUTER_FACTORIES: ReadonlySet<string> = new Set(["Router"])
 
@@ -40,6 +47,8 @@ export interface ModuleBindings {
   readonly functions: ReadonlySet<string>
   /** Bound to an app the `express` import makes, as `const app = express()` is. */
   readonly apps: ReadonlySet<string>
+  /** The functions the module calls with each name, as it names them. */
+  readonly handedOn: ReadonlyMap<string, readonly string[]>
   /** Bound by `const` to a string: its text where the literal writes it whole, else `null`. */
   readonly strings: ReadonlyMap<string, string | null>
 }
@@ -49,15 +58,16 @@ export interface ModuleBindings {
  * in no set.
  */
 export const moduleBindings: (ctx: FrameworkClassifyContext, node: SyntaxNode) => ModuleBindings =
-  oncePerFile((ctx, node) => readBindings(moduleRoot(node), ctx.imports))
+  oncePerFile((ctx, node) => bindingsOf(moduleRoot(node), ctx.imports))
 
-function readBindings(program: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
+/** What the statements of a module or a function body bind. */
+export function bindingsOf(block: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
   const routers = new Set<string>()
   const functions = new Set<string>()
   const apps = new Set<string>()
   const strings = new Map<string, string | null>()
   const factories = expressAppFactories(imports)
-  for (const statement of program.namedChildren) {
+  for (const statement of block.namedChildren) {
     const declaration =
       statement?.type === "export_statement"
         ? statement.childForFieldName("declaration")
@@ -84,7 +94,27 @@ function readBindings(program: SyntaxNode, imports: readonly ImportEdge[]): Modu
       else if (constant && isStringValue(value)) strings.set(name.text, wholeString(value))
     }
   }
-  return { routers, functions, apps, strings }
+  return { routers, functions, apps, strings, handedOn: handedOn(callsRunBy(block)) }
+}
+
+/** The function each of `calls` calls, as it names it, by each name it is handed. */
+function handedOn(calls: readonly SyntaxNode[]): ReadonlyMap<string, readonly string[]> {
+  const functions = new Map<string, string[]>()
+  for (const call of calls) {
+    const callee = calledNode(call)
+    const [called] = callee === null ? [] : referenceCalls([callee])
+    if (called === undefined || isRegistration(calleeLeaf(called.target))) continue
+    for (const argument of writtenChildren(call.childForFieldName("arguments"))) {
+      const { type, text } = unwrapValue(argument)
+      if (type === "identifier")
+        functions.set(text, [...(functions.get(text) ?? []), called.target])
+    }
+  }
+  return functions
+}
+
+function isRegistration(method: string): boolean {
+  return method === EXPRESS_MIDDLEWARE_METHOD || isRouteMethod(method)
 }
 
 /** The local names an import of `express` binds its default export, the app factory, under. */

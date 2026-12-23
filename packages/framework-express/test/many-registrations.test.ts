@@ -16,6 +16,7 @@ describe("a module of many registrations", () => {
   it.each([
     ["routes", (i: number) => `app.get("/r${i}/:id", (req, res) => res.json({ i: ${i} }))`],
     ["middleware", (i: number) => `app.use("/r${i}", guard${i})`],
+    ["registrars", (i: number) => `function f${i}(app) { app.get("/r${i}", list${i}) }`],
   ])("reads nodes in proportion to its %s", async (_, line) => {
     const reads = (count: number) =>
       classificationReads(

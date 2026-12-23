@@ -282,6 +282,11 @@ describe("the walk up to the entry points", () => {
       true,
     ],
     [
+      "a function registering on an Express app, which holds the routes it registers",
+      at("registerRoutes", { kind: "function", extKind: "framework:express:registrar" }),
+      true,
+    ],
+    [
       "a Fastify route",
       at("app__get__$users__d0", { kind: "call", extKind: "framework:fastify:route" }),
       true,

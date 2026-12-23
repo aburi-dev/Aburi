@@ -658,6 +658,8 @@ Contracts:
   `moduleRoot(node)` (the node a node is written in, and the module), `moduleExportNames(program)`
   (the names each top-level binding is exported under, by the `export` keyword or a clause) and
   `propertyKeyName(key)` (the property an object key makes, `"by-id"` and `["by-id"]` alike).
+  `declaredFunction(node, name)` is the function a Symbol declares, however it is declared, and
+  `statementCall(statement)` the call a statement of its body makes, through `await` and `void`.
   What you read of the whole module, read through `oncePerFile(read)`, which remembers `read`'s
   answer for the rest of the file's Symbols: `classifySymbol` runs for each one, so a module read
   every time costs the square of its length, and a file that runs past `parseTimeoutMs` leaves the

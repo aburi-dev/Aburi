@@ -112,6 +112,7 @@ export {
   decoratorReference,
   EXPORT_ASSIGNMENT_NAME,
   type ImportBinding,
+  importBindsLocal,
   splitAliasedImportName,
 } from "./import-edge"
 export { assertIRIntegrity, checkIRIntegrity } from "./integrity"
@@ -269,6 +270,7 @@ export {
   calleeText,
   chainCalls,
   declaratorValue,
+  declaredFunction,
   findFirstDescendantOfType,
   findNamedChildOfType,
   moduleRoot,
@@ -279,6 +281,7 @@ export {
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
+  statementCall,
   syntaxTreeRoot,
   TYPED_CALLEE_PREFIX_TYPES,
   topLevelValue,

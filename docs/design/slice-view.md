@@ -481,6 +481,7 @@ Some entry points get no label, and name nothing:
 
 - middleware, Express's, Hono's and Next.js's, Next.js's custom App and Document (`pages/_app`, `pages/_document`), and a NestJS method whose role is only `handler` (`@UseGuards` and its kin): each runs for many features, not one;
 - an Express statement that chains calls, `app.route("/a").get(h)` as much as `app.get("/a", h).get("/b", h2)` or `app.use("/api", mw).get("/x", h)`: the IR records one path for the whole chain, the earliest any of its calls writes, `use` included, so it may be another route's or no route's, and the three record the same entries;
+- a function that registers on an Express app, as a Fastify plugin function does on its instance: it holds the routes of every statement in it;
 - a Hono registration or app served at no one path known from the root, whose chain registers more than one route, or one route at several paths or at a path the module computes: no one path stands for it; and a Hono app whose own chain registers no route, which has none to name;
 - a Next.js file whose path holds no directory named `app`, or more than one. The routed path is the directories after `app`, less route groups `(name)` and parallel-route slots `@name`; with two `app` directories, which one routes is the project's to say, and the Diff does not record the project;
 - a Next.js file below a directory that intercepts another route, `(.)name`, `(..)name` or `(...)name`: it serves the intercepted route's path, which another page owns;

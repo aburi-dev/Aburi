@@ -68,29 +68,6 @@ export function flattened(node: SyntaxNode): SyntaxNode[] {
   return value.type === "array" ? writtenChildren(value).flatMap(flattened) : [value]
 }
 
-const STATEMENT_TYPES: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
-
-/**
- * The call a statement makes, read through `await`, `void`, a `return` and the wrappers a value is
- * read through: Fastify registers what each of them calls.
- */
-export function statementCall(statement: SyntaxNode): SyntaxNode | null {
-  const expression = STATEMENT_TYPES.has(statement.type) ? writtenChildren(statement)[0] : statement
-  if (expression === undefined) return null
-  let value = unwrapValue(expression)
-  const operand = operandOf(value)
-  if (operand !== null) value = unwrapValue(operand)
-  return value.type === "call_expression" ? value : null
-}
-
-function operandOf(value: SyntaxNode): SyntaxNode | null {
-  if (value.type === "await_expression") return writtenChildren(value)[0] ?? null
-  if (value.type !== "unary_expression") return null
-  return value.childForFieldName("operator")?.type === "void"
-    ? value.childForFieldName("argument")
-    : null
-}
-
 /** The statements a function runs, a concise arrow's expression being its one. */
 export function bodyStatements(fn: SyntaxNode): SyntaxNode[] {
   const body = fn.childForFieldName("body")

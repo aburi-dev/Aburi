@@ -17,6 +17,10 @@ Recognised shapes:
 | `app.use((err, req, res, next) => …)` | `framework:express:error-middleware` | `.use(…)` with an arity-4 handler |
 | `app.use('/api', router)` / `app.use('/api', express.Router())` / `app.use('/users', require('./users'))` | `framework:express:mount` | `.use(pathLiteral, x)` two-arg shape, `x` a name the module does not declare as a function, a Router factory's call, or a `require(…)` |
 
+| `function registerRoutes(app: Express) { app.get(…) }` | `framework:express:registrar` | a function that registers on a parameter typed `Express`, `Application`, `Router` or `IRouter`; `high` where Express's own import binds the type, `medium` where the name alone says so. A `Router` or `Application` another package exports is none |
+| `export default (app) => { app.get("/users", h) }` | `framework:express:registrar` | a function that registers on an untyped first parameter, a route at a path beginning with `/`, where the parameter is named `app` or `router`, or the file imports Express, which makes a `use` count too; confidence `medium` |
+| `function createApp() { const app = express(); app.use(…) }` | `framework:express:registrar` | a function that registers on an app or a Router it makes itself |
+
 Inside `.use(...)` an arity-4 handler wins over any other shape; then the
 two-arg `(path, x)` mount, unless `x` is a name the module declares as a
 function or a call to anything but a Router factory or `require`; then
@@ -150,7 +154,36 @@ member and a member of `this` name no Symbol, so none of them adds one. What a
 factory is handed gets no call of its own: `asyncHandler(listUsers)` links
 `asyncHandler`, not `listUsers`.
 
-Not classified today (documented for completeness):
+## Registrations in a function
+
+`@aburi/lang-typescript` reads only a module's top-level statements as registrations, so the routes
+a function registers are no Symbols of their own. The function holds them instead: each entry of its
+`middleware` follows the method and the path it was written for, as one string, a registration that
+takes none being the string alone.
+
+```ts
+export function registerRoutes(app: Express) {
+  app.use(audit)                                     // "use /" audit
+  app.get("/users", listUsers)                       // "get /users"
+  app.delete("/users/:id", requireAdmin, dropUser)   // "delete /users/:id" requireAdmin
+}
+```
+
+So a route that loses its authorization check in a function is a logic change that names the route
+and the check, and the function calls each handler it names, whose effects reach it. The method and
+path are quoted so that a diff, reading the entry as code, takes no path segment for a name. The
+entries keep the order the statements are written in, the one Express matches requests in, and a path
+the source does not spell is `<computed>`.
+
+- The statements read are the function's own, those under an `if`, a loop, a `try` or a `switch`
+  included, on the app it is handed and on any app or Router a `const` of its body makes.
+- A name the function binds itself, a parameter or a `const`, is no handler the module declares, so
+  it is named and not called.
+- A function that only hands the app on (`registerUsers(app)`) has no extKind, but the routes it
+  leads to are served through it (see [Routes](#routes)).
+
+## Not classified today
+
 
 - A method added after a `.route(path)` chain's last, or its last dropped:
   `@aburi/lang-typescript` names the chain's Symbol after its outermost call,
@@ -184,6 +217,12 @@ Not classified today (documented for completeness):
   (`app.route(USERS_PATH).get(h)`) — `route` is shared vocabulary too, and a
   builder's `db.route("users").delete(id)` has the same shape.
 
+- A registration in a class's method (`class Server { routes() { this.app.get(…) } }`) or in a
+  function handed to another (`versions.forEach((v) => app.get(…))`).
+- A registration under an `if` or another block at the module's top level
+  (`if (process.env.DEBUG) app.get("/debug", h)`): `@aburi/lang-typescript` reads only the
+  module's own statements as registrations.
+
 ## Routes
 
 A registration declares the endpoints it serves on the app or router its chain starts from,
@@ -197,11 +236,20 @@ serves nothing, and neither does an app a function of the workspace makes.
 `app.use("/api", users)` serves what `users` serves under `/api`, the name resolved where the call
 is written, an import included: a router mounted twice is served at both prefixes. A path in a
 `const` the module declares is read as that path, and `app.use(auth, users)` mounts both at the
-root where the module declares `auth` as a function. A router whose mount the scan cannot read —
-inside a function, through `require`, at a path an import holds, a template with substitutions, a
+root where the module declares `auth` as a function.
+
+A function that registers on the app or router it is handed serves its routes where that app is
+served: `registerRoutes(app)` at a module's top level, beside `const app = express()`, serves
+`GET /users` for the function's `app.get("/users", h)`, and one handed a router mounted at `/api`
+serves `GET /api/users`. It mounts what its own `use` mounts, and what a function it hands the app
+on to registers.
+
+A router or a function whose mount the scan cannot read — inside a function that makes the app
+itself, through `require`, at a path an import holds, a template with substitutions, a
 concatenation or a regular expression — is served under a prefix no file says (`*/{id}`), which a
 request matches only through the segments the route writes. A route path written as a regular
-expression or with an optional parameter declares no route.
+expression or with an optional parameter declares no route, and neither does what a function
+registers on an app or a Router it makes itself.
 [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Install

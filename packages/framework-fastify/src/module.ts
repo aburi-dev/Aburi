@@ -3,6 +3,7 @@ import {
   moduleRoot,
   oncePerFile,
   type SyntaxNode,
+  statementCall,
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
@@ -26,7 +27,7 @@ import {
   type Registration,
   registrationsOn,
 } from "./registrations"
-import { bodyStatements, firstParameter, isInlineFunction, statementCall } from "./syntax"
+import { bodyStatements, firstParameter, isInlineFunction } from "./syntax"
 
 /** What a module makes, declares and registers, read once all of it has loaded. */
 export interface ModuleReading {

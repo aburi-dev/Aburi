@@ -38,6 +38,12 @@ const EXT_KIND_ENTRIES: ExpressExtKindEntry[] = [
     description:
       "Sub-router mount point — a module-level `receiver.use(pathLiteral, x)` call where `x` is a name the module does not declare as a function, a Router factory's call, or a `require(…)`; `high` only for a Router the module binds or makes.",
   },
+  {
+    id: "framework:express:registrar",
+    baseKind: "function",
+    description:
+      "Function that registers routes or middleware on the app or router it is handed: a parameter typed `Express`, `Application` or `Router`, or an untyped first parameter it registers on as Express is.",
+  },
 ]
 
 export const frameworkExpressManifest: FrameworkManifest = {
