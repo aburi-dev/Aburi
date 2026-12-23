@@ -134,10 +134,9 @@ suite ends in `__2`.
 
 The body is a diff of what Aburi extracted, not of the source: `-` is what
 the base revision had, `+` what the head has, red and green on GitHub. A rule,
-effect or decorator that was edited shows its old line above its new one. When
-several elements of one kind were edited at once, such as two guards, and
-Aburi cannot tell which old one became which new one, the new one is shown
-alone and marked `# changed`.
+effect or decorator that was edited shows its old line above its new one. A
+rule that only moved, such as one guard put above another, is shown at both
+places and marked `# order`.
 
 Line numbers are the head's, unless they say otherwise. A `-` line's is the base
 revision's, so it reads `base L21`, and a removed symbol's file reads

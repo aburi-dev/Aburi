@@ -286,6 +286,11 @@
           "description": "Whether the pair's `shape` fingerprint differs: a member of a data shape was added, removed or written otherwise, and the pair is a type change. A side without the fingerprint compares as null. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
         },
         "rules":      { "$ref": "#/$defs/ArrayDelta" },
+        "rulesMoved": {
+          "description": "The rules both sides hold that stand in another order, in the head's order, each read as the `logic` fingerprint reads it: the fewest whose move accounts for the change. The fingerprint hashes a Symbol's rules in source order, so a reorder moves it, and a pure reorder pairs every rule and leaves `rules` empty. A rule that `rules` already holds in both `removed` and `added`, as one that passed another of its type by more than the line window is, is not repeated here. Optional only so a diff written before it existed stays valid: a current writer always emits it, empty included, so absence means the writer did not look.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RuleMove" }
+        },
         "effects":    { "$ref": "#/$defs/ArrayDelta" },
         "effectsReordered": {
           "type": "boolean",
@@ -412,7 +417,21 @@
       "properties": {
         "added":    { "type": "array" },
         "removed":  { "type": "array" },
-        "modified": { "type": "array" }
+        "modified": { "type": "array" },
+        "modifiedFrom": {
+          "description": "The base element each entry of `modified` was paired with, in that array's order. Written wherever `modified` is not empty, so where both are, an absent key means the writer predates the field.",
+          "type": "array"
+        }
+      }
+    },
+
+    "RuleMove": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after"],
+      "properties": {
+        "before": { "$ref": "#/$defs/Rule" },
+        "after":  { "$ref": "#/$defs/Rule" }
       }
     },
 
@@ -583,6 +602,11 @@
       "type": "string",
       "minLength": 1,
       "description": "Reference to a Symbol id from aburi.ir.v1. Structurally validated as a non-empty string only here; consumers should validate against aburi.ir.v1.json#/$defs/SymbolId for stricter checking."
+    },
+
+    "Rule": {
+      "type": "object",
+      "description": "Reference to a Rule from aburi.ir.v1. Structurally validated as object only here; consumers should validate against aburi.ir.v1.json#/$defs/Rule for stricter checking."
     },
 
     "Component": {

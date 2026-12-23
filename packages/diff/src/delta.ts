@@ -1,8 +1,10 @@
 import {
   canonicalLocalEffect,
+  canonicalLogicRule,
   compareCodeUnit,
   compareShapeMembers,
   exportNames,
+  groupBy,
   stringArraysEqual,
 } from "@aburi/core"
 import type {
@@ -14,6 +16,7 @@ import type {
   Symbol as IRSymbol,
   MiddlewareDelta,
   Rule,
+  RuleMove,
   ShapeDelta,
   ShapeMember,
   ShapeMemberChange,
@@ -22,6 +25,7 @@ import type {
   SymbolDelta,
 } from "@aburi/types"
 import { DiffError } from "./errors"
+import { appearInAnotherOrder, beyondCounts, longestCommonSubsequence } from "./sequence"
 import { shapeChanged } from "./status"
 
 export const DEFAULT_LINE_FUZZ = 2
@@ -60,7 +64,7 @@ export function computeSymbolDelta(
     visibilityChanged: base.visibility !== head.visibility,
     confidenceChanged: base.confidence !== head.confidence,
     shapeChanged: shapeChanged(base, head),
-    rules: diffRules(base.rules, head.rules, origins, fuzz),
+    ...diffRules(base.rules, head.rules, origins, fuzz),
     effects: diffEffects(base.effects, head.effects, origins),
     effectsReordered: appearInAnotherOrder(localEffects(base.effects), localEffects(head.effects)),
     calls: diffCalls(base.calls, head.calls, origins, fuzz),
@@ -118,9 +122,21 @@ function classifyArrayDelta<T>(
   isEqual: (a: T, b: T) => boolean,
   lineFuzz: number,
 ): ArrayDelta {
+  return arrayDeltaOf(base, head, pairElements(base, head, isEqual, lineFuzz), isEqual)
+}
+
+/** The position of the base element each paired head element is, by the head element's own. */
+type Pairing = ReadonlyMap<number, number>
+
+function pairElements<T>(
+  base: readonly Identified<T>[],
+  head: readonly Identified<T>[],
+  isEqual: (a: T, b: T) => boolean,
+  lineFuzz: number,
+): Pairing {
   const freeBase = new Set(base.map((_, index) => index))
   const freeHead = new Set(head.map((_, index) => index))
-  const partnerOf = new Map<number, Identified<T>>()
+  const pairing = new Map<number, number>()
   const passes: Array<(b: Identified<T>, h: Identified<T>) => boolean> = [
     (b, h) => b.key === h.key && isEqual(b.item, h.item),
     (b, h) => b.key === h.key && Math.abs(b.line - h.line) <= lineFuzz,
@@ -136,20 +152,34 @@ function classifyArrayDelta<T>(
       for (const [b, h] of pairs) {
         freeBase.delete(b.index)
         freeHead.delete(h.index)
-        partnerOf.set(h.index, b.element)
+        pairing.set(h.index, b.index)
       }
     }
   }
+  return pairing
+}
 
+function arrayDeltaOf<T>(
+  base: readonly Identified<T>[],
+  head: readonly Identified<T>[],
+  pairing: Pairing,
+  isEqual: (a: T, b: T) => boolean,
+): ArrayDelta {
   const added: T[] = []
   const modified: T[] = []
-  for (const [index, h] of head.entries()) {
-    const counterpart = partnerOf.get(index)
-    if (counterpart === undefined) added.push(h.item)
-    else if (!isEqual(counterpart.item, h.item)) modified.push(h.item)
+  const modifiedFrom: T[] = []
+  for (const [index, { item }] of head.entries()) {
+    const partner = pairing.get(index)
+    const counterpart = partner === undefined ? undefined : base[partner]
+    if (counterpart === undefined) added.push(item)
+    else if (!isEqual(counterpart.item, item)) {
+      modified.push(item)
+      modifiedFrom.push(counterpart.item)
+    }
   }
-  const removed = base.filter((_, index) => freeBase.has(index)).map((b) => b.item)
-  return { added, removed, modified }
+  const paired = new Set(pairing.values())
+  const removed = base.filter((_, index) => !paired.has(index)).map((b) => b.item)
+  return { added, removed, modified, ...(modified.length === 0 ? {} : { modifiedFrom }) }
 }
 
 /** One element with its position in the whole array, so a pairing needs no index remap. */
@@ -248,13 +278,45 @@ function diffRules(
   head: readonly Rule[],
   origins: Origins,
   lineFuzz: number,
-): ArrayDelta {
+): { rules: ArrayDelta; rulesMoved: RuleMove[] } {
   const [b, h] = identifyEach(base, head, origins, (rule, origin) => ({
     item: rule,
     key: rule.type,
     line: rule.line - origin,
   }))
-  return classifyArrayDelta(b, h, rulesEqual, lineFuzz)
+  const pairing = pairElements(b, h, rulesEqual, lineFuzz)
+  return {
+    rules: arrayDeltaOf(b, h, pairing, rulesEqual),
+    rulesMoved: movedRules(base, head, pairing),
+  }
+}
+
+/**
+ * The fewest rules whose move accounts for the order `logic` reads having changed. A rule that
+ * passed another of its type may be left unpaired, and is then in `removed` and `added` already.
+ */
+function movedRules(base: readonly Rule[], head: readonly Rule[], pairing: Pairing): RuleMove[] {
+  if (!appearInAnotherOrder(base.map(asLogicReads), head.map(asLogicReads))) return []
+  const paired = new Set(pairing.values())
+  const was = base.filter((_, index) => paired.has(index))
+  const now = head.filter((_, index) => pairing.has(index))
+  const inPlace = longestCommonSubsequence(was.map(asLogicReads), now.map(asLogicReads))
+  const stayedInBase = new Set(inPlace.map(([index]) => index))
+  const stayedInHead = new Set(inPlace.map(([, index]) => index))
+  const left = groupBy(
+    was.filter((_, index) => !stayedInBase.has(index)),
+    asLogicReads,
+  )
+  return now
+    .filter((_, index) => !stayedInHead.has(index))
+    .flatMap((after) => {
+      const before = left.get(asLogicReads(after))?.shift()
+      return before === undefined ? [] : [{ before, after }]
+    })
+}
+
+function asLogicReads(rule: Rule): string {
+  return JSON.stringify(canonicalLogicRule(rule))
 }
 
 function rulesEqual(a: Rule, b: Rule): boolean {
@@ -442,43 +504,6 @@ function diffShape(base: readonly ShapeMember[], head: readonly ShapeMember[]): 
 
 function memberKey(member: ShapeMember): string {
   return JSON.stringify([member.name, member.text])
-}
-
-function appearInAnotherOrder(base: readonly string[], head: readonly string[]): boolean {
-  const shared = base.length - beyondCounts(base, head).length
-  return longestCommonSubsequence(base, head) < shared
-}
-
-/** The occurrences in `side` that `other` holds no counterpart for, the earlier ones paired first. */
-function beyondCounts<T>(
-  side: readonly T[],
-  other: readonly T[],
-  keyOf: (item: T) => string = String,
-): T[] {
-  const budget = new Map<string, number>()
-  for (const item of other) budget.set(keyOf(item), (budget.get(keyOf(item)) ?? 0) + 1)
-  const extra: T[] = []
-  for (const item of side) {
-    const key = keyOf(item)
-    const left = budget.get(key) ?? 0
-    if (left > 0) budget.set(key, left - 1)
-    else extra.push(item)
-  }
-  return extra
-}
-
-function longestCommonSubsequence(a: readonly string[], b: readonly string[]): number {
-  let previous = new Array<number>(b.length + 1).fill(0)
-  for (const x of a) {
-    const current = [0]
-    for (const [j, y] of b.entries()) {
-      current.push(
-        x === y ? (previous[j] ?? 0) + 1 : Math.max(previous[j + 1] ?? 0, current[j] ?? 0),
-      )
-    }
-    previous = current
-  }
-  return previous[b.length] ?? 0
 }
 
 function diffStringList(base: readonly string[], head: readonly string[]): ArrayDelta {

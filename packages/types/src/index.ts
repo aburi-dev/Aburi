@@ -31,6 +31,7 @@ export type {
   MatchRationale,
   MiddlewareDelta,
   NotComparedFile,
+  RuleMove,
   ShapeDelta,
   ShapeMemberChange,
   SignatureDelta,
