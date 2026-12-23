@@ -145,7 +145,7 @@ A call is recorded under its callee's dotted target, as lang-plugin.md §4.4 nor
 | `(lambda: 1)()` | `<computed>` | |
 | `super().save()` | `super.save` | `receiverType` = the first base of the method's class |
 
-`receiverType` is also set for `self.m()` and `cls.m()` (the method's class), `self.repo.m()` (the type a method of the class assigns or annotates `self.repo` with), and `name.m()` where every binding of `name` in scope agrees on one type: an annotation, or a CapWords constructor call.
+`receiverType` is also set for `self.m()` and `cls.m()` (the method's class), `self.repo.m()` (the type a method of the class assigns or annotates `self.repo` with), and `name.m()` where every binding of `name` in scope agrees on one type: an annotation, or a CapWords constructor call. A type's name is read where it is written, a parameter's annotation and a base outside the body, and is given only where the module reads it alike: `codec = Codec()` in a function that imports `Codec` for itself gives none where the module declares a `Codec` of its own, while `codec: Codec` among that function's parameters gives the module's. A return type (§5.3) is read the same way.
 
 `importedReceiver` marks a member call on a name an import binds; `localHead` a call whose head a binding of the function, its parameters, loops, `with … as`, `except … as`, comprehensions, walrus and `match` captures included, shadows; `unboundHead` one whose head nothing in the module binds, a builtin such as `print` among them. `global` and `nonlocal` move a name's bindings to the scope they name, and a class body's names are not visible from its methods, as Python has it.
 

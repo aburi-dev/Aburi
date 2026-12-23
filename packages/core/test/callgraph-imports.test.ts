@@ -3,7 +3,7 @@ import type { ImportEdge, Symbol as IRSymbol, Reexport } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { resolveCallGraph } from "../src/callgraph"
 import { makeLanguageId } from "../src/id"
-import { type ImportClause, importsOf, withCalls } from "./fixtures/callgraph"
+import { edgesOf, type ImportClause, importsOf, withCalls } from "./fixtures/callgraph"
 import { makeSymbol } from "./fixtures/ir"
 
 const PYTHON_LAYOUTS = new Map([["py", { extensions: ["py"], directoryModule: "__init__" }]])
@@ -824,41 +824,73 @@ describe("a name two edges bind", () => {
   })
 })
 
-describe("an import the caller makes in its own scope hides the module's declaration of the name", () => {
-  const module = [
-    makeSymbol("ts:src/main.ts#load"),
-    makeSymbol("ts:src/main.ts#Codec", { kind: "class" }),
-    makeSymbol("ts:src/main.ts#Codec.load", { kind: "method" }),
-    makeSymbol("ts:src/local.ts#load"),
+describe("an import the caller makes in its own scope", () => {
+  const component = "app"
+  const declared = [
+    makeSymbol("ts:src/main.ts#load", { component }),
+    makeSymbol("ts:src/main.ts#Codec", { component, kind: "class" }),
+    makeSymbol("ts:src/main.ts#Codec.load", { component, kind: "method" }),
+    makeSymbol("ts:src/main.ts#Gone", { component, kind: "class", dropped: true, dropReason: "x" }),
+    makeSymbol("ts:src/local.ts#load", { component }),
+    makeSymbol("ts:src/far.ts#Gone.load", { component, kind: "method" }),
+    makeSymbol("ts:src/far.ts#Remote.load", { component, kind: "method" }),
   ]
+  const ownCallTo = (target: string, clause: ImportClause, caller = "own") =>
+    resolveCallGraph({
+      symbols: [
+        withCalls(`ts:src/main.ts#${caller}`, [{ target, line: 4 }], { component }),
+        withCalls("ts:src/main.ts#other", [{ target: "load", line: 9 }], { component }),
+        ...declared,
+      ],
+      importsByFile: importsOf("src/main.ts", { ...clause, bindsIn: caller }),
+    })
+  const fromOther = ["ts:src/main.ts#other", "ts:src/main.ts#load", "high"]
 
-  it.each<[string, string, ImportClause, string | null, string[]]>([
-    ["a package's export", "load", { source: "json", symbols: ["load"] }, null, ["external"]],
+  it.each<[string, string, ImportClause, string, string]>([
     [
-      "another module's declaration",
+      "another module's declaration, not its own module's",
       "load",
       { source: "./local", symbols: ["load"] },
       "ts:src/local.ts#load",
-      [],
+      "high",
     ],
     [
-      "a name its module holds no declaration of",
+      "a namesake elsewhere, where neither module declares the name",
+      "Remote.load",
+      { source: "./local", symbols: ["Remote"] },
+      "ts:src/far.ts#Remote.load",
+      "medium",
+    ],
+  ])("leads a call to %s", (_label, target, clause, reached, confidence) => {
+    const result = ownCallTo(target, clause)
+    expect(edgesOf(result)).toEqual([fromOther, ["ts:src/main.ts#own", reached, confidence]])
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it.each<[string, string, ImportClause, string, string?]>([
+    ["for a package's export", "load", { source: "json", symbols: ["load"] }, "external"],
+    [
+      "for a package's export the caller is named after",
+      "dumps",
+      { source: "json", symbols: ["dumps"] },
+      "external",
+      "dumps",
+    ],
+    [
+      "for a name its module holds no declaration of",
       "Codec.load",
       { source: "./local", symbols: ["Codec"] },
-      null,
-      ["no-match"],
+      "no-match",
     ],
-  ])("for %s", (_label, target, clause, reached, buckets) => {
-    const callers = ["own", "other"].map((name) =>
-      withCalls(`ts:src/main.ts#${name}`, [{ target, line: 4 }]),
-    )
-    const result = resolveCallGraph({
-      symbols: [...callers, ...module],
-      importsByFile: importsOf("src/main.ts", { ...clause, bindsIn: "own" }),
-    })
-    const reachedBy = (id: string) => result.edges.find((edge) => edge.from === id)?.to ?? null
-    expect(reachedBy("ts:src/main.ts#own")).toBe(reached)
-    expect(reachedBy("ts:src/main.ts#other")).toBe(`ts:src/main.ts#${target}`)
-    expect(result.diagnostics.map((diagnostic) => diagnostic.bucket)).toEqual(buckets)
+    [
+      "though a drop rule removed the declaration, for such a name",
+      "Gone.load",
+      { source: "./local", symbols: ["Gone"] },
+      "no-match",
+    ],
+  ])("hides the module's declaration %s", (_label, target, clause, bucket, caller) => {
+    const result = ownCallTo(target, clause, caller)
+    expect(edgesOf(result)).toEqual([fromOther])
+    expect(result.diagnostics.map((diagnostic) => diagnostic.bucket)).toEqual([bucket])
   })
 })

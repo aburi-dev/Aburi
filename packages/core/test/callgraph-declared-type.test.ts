@@ -78,6 +78,12 @@ describe("a call through a receiver of a declared type", () => {
       "UserRepository",
     ],
     [
+      "a class the file declares, whose name the caller imports for itself",
+      [...repository("src/service.ts"), ...repository()],
+      [{ ...FROM_REPO, bindsIn: "UserService.byId" }],
+      "UserRepository",
+    ],
+    [
       "an enum the file imports",
       repository("src/repo.ts", { kind: "enum" }),
       [FROM_REPO],

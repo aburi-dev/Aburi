@@ -501,8 +501,12 @@ export type NameLookup =
   | { readonly where: "unbound" }
 
 export function lookupName(scopes: Scopes, at: Node, name: string): NameLookup {
+  return lookupFrom(scopes, scopes.scopeOf(at), name)
+}
+
+function lookupFrom(scopes: Scopes, from: Scope, name: string): NameLookup {
   let first = true
-  for (let scope: Scope | null = scopes.scopeOf(at); scope !== null; scope = scope.parent) {
+  for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
     if (scope.kind === "module") break
     // A class body's names are seen by the code written in the body itself, and by nothing it nests.
     if (scope.kind === "class" && !first) continue
@@ -517,12 +521,23 @@ export function lookupName(scopes: Scopes, at: Node, name: string): NameLookup {
   return bound === undefined ? { where: "unbound" } : { where: "module", bindings: bound }
 }
 
-/** The one type every binding gives a name, or null where one gives none or two disagree. */
-export function agreedType(bindings: readonly Binding[]): string | null {
-  const [first, ...rest] = bindings
-  const type = first?.type
-  if (type === undefined) return null
-  return rest.every((binding) => binding.type === type) ? type : null
+/**
+ * The one type every binding gives a name, as the module reads it, or null where one gives none or
+ * two disagree.
+ */
+export function agreedType(scopes: Scopes, found: NameLookup): string | null {
+  if (found.where === "unbound") return null
+  const scope = found.where === "local" ? found.scope : scopes.module
+  const [first, ...rest] = found.bindings.map((binding) => typeGivenBy(scopes, scope, binding))
+  if (first === undefined) return null
+  return rest.every((type) => type === first) ? first : null
+}
+
+/** The type a binding of `scope` gives its name, as the module reads it. */
+export function typeGivenBy(scopes: Scopes, scope: Scope, binding: Binding): string | null {
+  // A parameter's annotation runs where its function is defined.
+  const written = binding.by === "parameter" ? (scope.parent ?? scope) : scope
+  return readAsAtModule(scopes, written, binding.type ?? null)
 }
 
 /** The one call a name's only binding holds the result of. */
@@ -544,13 +559,19 @@ export function importOf(bindings: readonly Binding[]): ImportedName | null {
 }
 
 /**
- * `name` as `at` reads it, where the module reads it alike: what a scope between them declares,
- * an import aside, means something else there. Null where it does not.
+ * `name` as `at` reads it, where the module reads it alike: what a scope between them declares, or
+ * imports over a declaration of the module, means something else there. Null where it does not.
  */
 export function boundAsAtModule(scopes: Scopes, at: Node, name: string | null): string | null {
+  return readAsAtModule(scopes, scopes.scopeOf(at), name)
+}
+
+function readAsAtModule(scopes: Scopes, from: Scope, name: string | null): string | null {
   if (name === null) return null
   const head = name.split(".")[0] ?? name
-  const found = lookupName(scopes, at, head)
+  const found = lookupFrom(scopes, from, head)
   if (found.where !== "local") return name
-  return importOf(found.bindings) === null ? null : name
+  if (importOf(found.bindings) === null) return null
+  const atModule = scopes.module.bindings.get(head) ?? []
+  return atModule.every((binding) => binding.by === "import") ? name : null
 }

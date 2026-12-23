@@ -279,6 +279,17 @@ describe("a call through a barrel", () => {
       ["ts:src/x.ts#X", "ts:src/y.ts#X"],
     ],
     [
+      "a module's own export against what its star re-export leads to",
+      "X",
+      {
+        "src/a.ts": [importing("./barrel", "X")],
+        "src/barrel.ts": [starReexportEdge("./one"), starReexportEdge("./x")],
+        "src/one.ts": [starReexportEdge("./x")],
+      },
+      classes("ts:src/one.ts#X", "ts:src/x.ts#X"),
+      ["ts:src/one.ts#X", "ts:src/x.ts#X"],
+    ],
+    [
       "a namespace against a declaration",
       "X.f",
       {
@@ -323,7 +334,7 @@ describe("a call through a barrel", () => {
     expect(bucketsOf(result)).toEqual([["no-match", []]])
   })
 
-  it.each<[string, Modules, readonly string[], readonly (readonly string[])[]]>([
+  it.each<[string, Modules, readonly string[], string]>([
     [
       "takes a module's own export over what its star re-exports lead to",
       {
@@ -332,17 +343,7 @@ describe("a call through a barrel", () => {
         "src/one.ts": [starReexportEdge("./x")],
       },
       ["ts:src/one.ts#X", "ts:src/x.ts#X"],
-      [["ts:src/a.ts#caller", "ts:src/one.ts#X", "high"]],
-    ],
-    [
-      "finds the disagreement where another star re-export reaches what that module hides",
-      {
-        "src/a.ts": [importing("./barrel", "X")],
-        "src/barrel.ts": [starReexportEdge("./one"), starReexportEdge("./x")],
-        "src/one.ts": [starReexportEdge("./x")],
-      },
-      ["ts:src/one.ts#X", "ts:src/x.ts#X"],
-      [],
+      "ts:src/one.ts#X",
     ],
     [
       "finds one answer in two re-exports of one declaration",
@@ -353,11 +354,68 @@ describe("a call through a barrel", () => {
         "src/two.ts": [reexportEdge("./x", "X")],
       },
       ["ts:src/x.ts#X"],
-      [["ts:src/a.ts#caller", "ts:src/x.ts#X", "high"]],
+      "ts:src/x.ts#X",
     ],
-  ])("%s", (_label, modules, callees, edges) => {
+  ])("%s", (_label, modules, callees, to) => {
     const result = resolveThrough({ "src/a.ts": "X" }, modules, classes(...callees))
-    expect(edgesOf(result)).toEqual(edges)
+    expect(edgesOf(result)).toEqual([["ts:src/a.ts#caller", to, "high"]])
+  })
+
+  it("asks a barrel only of the modules its own star re-exports lead to", () => {
+    const result = resolveThrough(
+      { "src/a.ts": "X", "src/b.ts": "X" },
+      {
+        "src/a.ts": [importing("./one", "X")],
+        "src/b.ts": [importing("./two", "X")],
+        "src/one.ts": [starReexportEdge("./x")],
+        "src/two.ts": [starReexportEdge("./y")],
+      },
+      classes("ts:src/x.ts#X", "ts:src/y.ts#Y"),
+    )
+    expect(edgesOf(result)).toEqual([["ts:src/a.ts#caller", "ts:src/x.ts#X", "high"]])
+    expect(bucketsOf(result)).toEqual([["no-match", []]])
+  })
+
+  it.each<[string, Modules]>([
+    [
+      "name each other's export first and a declaration after it",
+      {
+        "src/one.ts": [reexportEdge("./two", "X"), reexportEdge("./x", "X")],
+        "src/two.ts": [reexportEdge("./one", "X"), reexportEdge("./y", "X")],
+      },
+    ],
+    [
+      "reach one declaration, one of them through a guess",
+      {
+        "src/one.ts": [reexportEdge("./two", "X"), reexportEdge("./x", "X")],
+        "src/two.ts": [reexportEdge("./one", "X"), reexportEdge("@app/x", "X")],
+      },
+    ],
+    [
+      "re-export the name one way and every name the other",
+      {
+        "src/one.ts": [reexportEdge("./two", "X"), reexportEdge("./x", "X")],
+        "src/two.ts": [starReexportEdge("./one"), starReexportEdge("./y")],
+      },
+    ],
+  ])("answers alike in any order of the calls where two barrels %s", (_label, barrels) => {
+    const modules = {
+      ...barrels,
+      "src/a.ts": [importing("./one", "X")],
+      "src/b.ts": [importing("./two", "X")],
+    }
+    const [forward, backward] = [
+      { "src/a.ts": "X", "src/b.ts": "X" },
+      { "src/b.ts": "X", "src/a.ts": "X" },
+    ].map((calls) =>
+      resolveThrough(calls, modules, classes("ts:src/x.ts#X", "ts:src/y.ts#X"), {
+        specifierPaths: new Map([
+          ["src/two.ts", new Map([["@app/x", { paths: [], guessed: ["src/x"] }]])],
+        ]),
+      }),
+    )
+    expect(backward?.edges).toEqual(forward?.edges)
+    expect(backward?.diagnostics).toEqual(forward?.diagnostics)
   })
 
   it.each<[string, Modules]>([
@@ -523,14 +581,14 @@ describe("a call through a barrel", () => {
 })
 
 describe("a barrel that re-exports from a guess at a workspace package's sources", () => {
-  const run = makeSymbol("ts:packages/x/src/index.ts#run")
+  const INDEX_RUN = "ts:packages/x/src/index.ts#run"
   const guessing = {
     specifierPaths: new Map([
       ["src/barrel.ts", new Map([["@app/x", { paths: [], guessed: ["packages/x/src/index"] }]])],
     ]),
   }
 
-  it.each<[string, Modules, string]>([
+  it.each<[string, Modules, string, string?]>([
     [
       "only the guess reaches the declaration",
       {
@@ -547,8 +605,34 @@ describe("a barrel that re-exports from a guess at a workspace package's sources
       },
       "high",
     ],
-  ])("resolves where %s, at %s confidence", (_case, modules, confidence) => {
-    const result = resolveThrough({ "src/a.ts": "run" }, modules, [run], guessing)
-    expect(edgesOf(result)).toEqual([["ts:src/a.ts#caller", run.id, confidence]])
+    [
+      "that star export is written first",
+      {
+        "src/a.ts": [importing("./barrel", "run")],
+        "src/barrel.ts": [starReexportEdge("../packages/x/src/index"), starReexportEdge("@app/x")],
+      },
+      "high",
+    ],
+    [
+      "a star export of the guess alone reaches the declaration",
+      {
+        "src/a.ts": [importing("./barrel", "run")],
+        "src/barrel.ts": [starReexportEdge("@app/x")],
+      },
+      "medium",
+    ],
+    [
+      "the guessed module star-exports the one that declares it",
+      {
+        "src/a.ts": [importing("./barrel", "run")],
+        "src/barrel.ts": [starReexportEdge("@app/x")],
+        "packages/x/src/index.ts": [starReexportEdge("./run")],
+      },
+      "medium",
+      "ts:packages/x/src/run.ts#run",
+    ],
+  ])("resolves where %s, at %s confidence", (_case, modules, confidence, declared = INDEX_RUN) => {
+    const result = resolveThrough({ "src/a.ts": "run" }, modules, [makeSymbol(declared)], guessing)
+    expect(edgesOf(result)).toEqual([["ts:src/a.ts#caller", declared, confidence]])
   })
 })

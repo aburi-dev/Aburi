@@ -278,7 +278,7 @@ function resolveReferences(
     const ctx = {
       run,
       caller,
-      imports: run.importsByFile.get(caller.source.file) ?? [],
+      imports: importsReadBy(run, caller),
       parameterNames: collectParameterNames(caller),
     }
     const bound = new Map<string, SymbolId>()

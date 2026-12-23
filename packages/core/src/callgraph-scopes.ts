@@ -97,7 +97,7 @@ export interface ResolutionRun {
   mappedTargets: Map<string, SpecifierTarget | null>
   /** Every file's import edges, which say what a module re-exports. */
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>
-  /** Built the first time a call goes through an import of a module the scan read. */
+  /** Built the first time an import is followed into a module the scan read. */
   moduleExports: ModuleExports | null
   classHeritages: ClassHeritages
   declaredInterfaces: DeclaredInterfaces
@@ -517,16 +517,19 @@ interface BoundHead {
 
 const NO_MEMBER: BoundHead = { hit: null }
 
-// `const { x } = require("./m")` declares `x` only as the import's alias, so the import answers
-// first. An import on another line, like `import type { X }` beside `const X`, binds the type
-// alone, so file scope stays first.
+// An import the caller makes in its own scope hides what the module declares, but not from a type:
+// plugins name one as the module reads it. Among the module's own names, `const { x } =
+// require("./m")` declares `x` only as the import's alias, so the import answers first, while an
+// import on another line, like `import type { X }` beside `const X`, binds the type alone.
 function resolveBoundHead(
   ctx: ResolveTargetContext,
   head: string,
   tail: readonly string[],
   trace: ResolutionTrace,
 ): BoundHead | null {
-  if (ctx.imports.some((edge) => edge.bindsIn !== undefined && importBindsLocal(edge, head))) {
+  const bindsItself = (edge: ImportEdge) =>
+    edge.bindsIn !== undefined && importBindsLocal(edge, head)
+  if (ctx.readsType !== true && ctx.imports.some(bindsItself)) {
     return resolveInOwnImports(ctx, head, tail, trace)
   }
   if (!declaredByItsImport(ctx, head)) {
@@ -543,8 +546,8 @@ function resolveBoundHead(
   return imported?.foreign === undefined ? declared : (declared ?? imported)
 }
 
-// An import in the caller's own scope hides what the module declares under the name, which
-// component and workspace scope would find again.
+// An import in the caller's own scope hides what the module declares under the name, kept or
+// dropped, which component and workspace scope would find again.
 function resolveInOwnImports(
   ctx: ResolveTargetContext,
   head: string,

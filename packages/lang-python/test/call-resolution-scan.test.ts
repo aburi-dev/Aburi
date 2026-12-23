@@ -195,10 +195,81 @@ describe("a call through an import a function makes", () => {
         ].join("\n"),
       })
 
-      expect(edges.filter((edge) => !edge.startsWith("py:pkg/app.py#one "))).toEqual(reached)
-      expect(edges.filter((edge) => edge.startsWith("py:pkg/app.py#one "))).toHaveLength(2)
+      expect(edges.toSorted()).toEqual(
+        [
+          "py:pkg/app.py#one -> py:pkg/app.py#Codec.load",
+          "py:pkg/app.py#one -> py:pkg/app.py#load",
+          ...reached,
+        ].toSorted(),
+      )
     },
   )
+
+  it("counts the call of a package's export external, the function named after it included", async () => {
+    await workspace.writeSource(
+      "app.py",
+      py("def dumps(x):", "    from json import dumps", "    return dumps(x)"),
+    )
+
+    const ir = await scanWithoutWarnings(workspace.root)
+
+    expect(ir.stats.callResolution?.unresolved).toMatchObject({ external: 1, noMatch: 0 })
+  })
+
+  it.each([
+    [
+      "a parameter's annotation, read where the function is defined",
+      py(
+        "def two(codec: Codec, x):",
+        "    from pkg.local import Codec",
+        "    return codec.load(Codec.dump(x))",
+      ),
+      ["py:pkg/app.py#two -> py:pkg/app.py#Codec.load"],
+    ],
+    [
+      "the class a method is called on",
+      py(
+        "class Sub(Codec):",
+        "    def two(self, x):",
+        "        from pkg.local import Codec, Sub",
+        "        return self.dump(super().load(x))",
+        "    def dump(self, x): return x",
+      ),
+      [
+        "py:pkg/app.py#Sub.two -> py:pkg/app.py#Codec.load",
+        "py:pkg/app.py#Sub.two -> py:pkg/app.py#Sub.dump",
+      ],
+    ],
+    [
+      "a member's annotation in the class body",
+      py(
+        "class Reader:",
+        "    codec: Codec",
+        "    def two(self, x):",
+        "        from pkg.local import Codec",
+        "        return self.codec.load(x)",
+      ),
+      ["py:pkg/app.py#Reader.two -> py:pkg/app.py#Codec.load"],
+    ],
+    [
+      "none for a value the function constructs from its import",
+      py(
+        "def two(x):",
+        "    from pkg.local import Codec",
+        "    codec = Codec()",
+        "    return codec.load(x)",
+      ),
+      [],
+    ],
+  ])("reads a type as its writer does beside such an import: %s", async (_label, text, reached) => {
+    const edges = await edgesFrom({
+      "pkg/__init__.py": "",
+      "pkg/local.py": py("class Other: pass"),
+      "pkg/app.py": [py("class Codec:", "    def load(self, x): return x"), text].join("\n"),
+    })
+
+    expect(edges.toSorted()).toEqual(reached)
+  })
 })
 
 describe("a call through a conditional import", () => {

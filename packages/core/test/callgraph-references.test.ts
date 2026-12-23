@@ -38,6 +38,11 @@ describe("resolveCallGraph — references", () => {
     ).toEqual({ users: "ts:src/users.ts#router" })
   })
 
+  it("binds a name the module declares though another function imports one of that name", () => {
+    const imports = { source: "./users", symbols: ["router as app"], bindsIn: "other" }
+    expect(referenced(["app"], { imports })).toEqual({ app: "ts:src/app.ts#app" })
+  })
+
   it.each([
     ["a name nothing binds", ["missing"], {}],
     ["a parameter of the referring Symbol", ["app"], { caller: { signature: params("app") } }],

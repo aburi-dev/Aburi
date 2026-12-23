@@ -67,7 +67,11 @@ interface Answered {
 /** Answers what each module exports a name as, through its re-exports. */
 export class ModuleExports {
   readonly #sources: ModuleExportSources
+  // What a pair answers in every search, no cycle having cut it short.
   readonly #answers = new Map<string, ExportAnswer>()
+  // What a search answers that began at the pair, a cycle through it cut where it comes back.
+  // Another search cuts that cycle elsewhere, so it is never handed one of these.
+  readonly #begunAt = new Map<string, ExportAnswer>()
   readonly #reexports = new Map<string, Reexports>()
   readonly #starReaches = new Map<string, StarReach>()
   // By name, the files a star export leads to that export it themselves: asking each of a barrel's
@@ -80,9 +84,11 @@ export class ModuleExports {
   }
 
   answerFor(language: string, file: string, name: string): ExportAnswer {
+    const key = answerKey(language, file, name)
+    const known = this.#begunAt.get(key)
+    if (known !== undefined) return known
     const { answer } = this.#ask(language, file, name, new Set())
-    // No cycle cuts a search short of what its first module exports.
-    this.#answers.set(answerKey(language, file, name), answer)
+    this.#begunAt.set(key, answer)
     return answer
   }
 
@@ -112,13 +118,16 @@ export class ModuleExports {
     if (declared !== null) return { answer: declared, whole: true }
     // A language may re-export one name through two edges, as Python reads `from a import b` both
     // as a name `a` declares and as the submodule `a.b`: the first that leads to an answer gives it.
-    let unanswered: Answered | null = null
+    let unanswered: ExportAnswer | null = null
+    let whole = true
     for (const reexport of this.#reexportsOf(language, file).named.get(name) ?? []) {
       const answered = this.#followNamed(language, file, reexport, visited)
-      if (answered.answer.kind !== "none" && answered.answer.kind !== "outside") return answered
-      unanswered ??= answered
+      whole &&= answered.whole
+      const { answer } = answered
+      if (answer.kind !== "none" && answer.kind !== "outside") return { answer, whole }
+      unanswered ??= answer
     }
-    if (unanswered !== null) return unanswered
+    if (unanswered !== null) return { answer: unanswered, whole }
     // The default export of a module that writes `export =` is that value, as `esModuleInterop` has it.
     if (name === DEFAULT_EXPORT_NAME) {
       return this.#ask(language, file, EXPORT_ASSIGNMENT_NAME, visited)
@@ -160,6 +169,8 @@ export class ModuleExports {
         return { answer: withGuess(answered.answer, guessed), whole: answered.whole }
       }
     }
+    // What leaves the workspace may lie behind the one exporter, whose own export hides it: only a
+    // walk that stops there tells.
     return this.#chooseAmongStars(language, file, name, new Set(exporters), visited)
   }
 
@@ -283,8 +294,8 @@ function filesInBoth(
     : [...others.keys()].filter((file) => files.has(file))
 }
 
-// Two star exports of one module, or of two barrels over it, agree. Where only one of them passes
-// a guess, the other vouches for the answer.
+// Two modules that re-export one declaration agree. Where only one of them is reached through a
+// guess, the other vouches for the answer.
 function distinctAnswers(answers: readonly ExportAnswer[]): ExportAnswer[] {
   const byKey = new Map<string, ExportAnswer>()
   for (const answer of answers) {
