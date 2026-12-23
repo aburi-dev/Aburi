@@ -16,6 +16,7 @@ import { CoreError, type CoreErrorCode } from "./errors"
 import { makeLanguageId, toDocumentPath } from "./id"
 import { compareBy, compareCodeUnit } from "./order"
 import type { LanguageFileDrops } from "./scan/language-drops"
+import type { PassesOverDirectory } from "./scan/walk"
 import {
   type DetectManagersOptions,
   type DetectManagersResult,
@@ -31,6 +32,7 @@ export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
   workspaceRoot: string
   ignore?: readonly string[]
+  passesOverDirectory?: PassesOverDirectory
   /** Each language's drop patterns, which leave out only the files of the extensions it claims. */
   languageDrops?: readonly LanguageFileDrops[]
   /**

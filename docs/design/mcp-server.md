@@ -31,7 +31,9 @@ aburi-mcp [--cwd <path>] [--config <path>]
 
 The server speaks MCP over stdio: requests on stdin, answers on stdout, one JSON-RPC message per
 line. It serves the workspace of the directory it is started in, or of `--cwd`; `--config` is
-passed to every run it makes, as `--config` is to the CLI ([`cli-spec.md`](./cli-spec.md) §13).
+passed to every run it makes, as `--config` is to the CLI ([`cli-spec.md`](./cli-spec.md) §13), and
+a relative one resolves against `--cwd` as the CLI's does: the MCP client, not the user, chooses the
+directory the server is started in.
 `--help` and `--version` print and exit `0`; any other argument exits `2` with the reason on
 stderr. A `--cwd` that is missing, not a directory, or cannot be read or entered makes `aburi-mcp`
 exit `2` at startup too, since no run could start there, and one the filesystem fails to answer
@@ -195,6 +197,7 @@ naming that Symbol alone.
 | MC17 | `explain` naming a scan after the tree was edited | That scan's answer, from one run |
 | MC18 | A scan that exits `1` after writing its IR, one that writes an IR cut short, and one that writes no `workspace.md` | Each call fails saying what the run lacks; the first two are given no id |
 | MC19 | `--config` given to the server, `maxBytes` or `failOnScope` given to `diff` | The run is given `--config`, `--max-bytes` or `--fail-on-scope` with the value |
+| MC19a | `aburi-mcp --cwd <dir> --config cfg/alt.json` started in another directory | Every run reads `<dir>/cfg/alt.json` |
 | MC20 | A `diff` of `HEAD..HEAD` the client cancels while a plugin that takes away the CLI's `SIGTERM` handling is loading | The base worktree is unregistered and removed once the run is killed, and the server's directory holds no run's temp dir |
 | MC21 | A diff, or the server closing, where the directory cannot be removed | The report answered, or the server closed, and the directory named on stderr |
 | MC22 | The server closing, or `aburi-mcp`'s stdin closing, while a run is going | The run's process ends, and the server's directory is removed |

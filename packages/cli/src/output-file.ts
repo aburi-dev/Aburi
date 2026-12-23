@@ -198,14 +198,16 @@ export async function outputDirectoryOwner(
   const entries = await unlessAbsent("list", output, [], () => readdir(output.path))
   if (entries.length === 0) return "none"
   const marker = { ...output, path: join(output.path, markerFile) }
-  const markerStats = await unlessAbsent("read", marker, null, () => lstat(marker.path))
-  if (markerStats === null || !markerStats.isFile()) return "other"
-  const opening = await readOutputFileOpening(marker, MARKER_OPENING_BYTES)
+  const opening = await unlessAbsent("read", marker, null, () => readMarkerOpening(marker.path))
   return opening !== null && isOurs(opening) ? "ours" : "other"
 }
 
-/** How much of a marker file {@link outputDirectoryOwner} reads. */
 const MARKER_OPENING_BYTES = 4096
+
+/** As much of the marker file at `path` as tells who wrote it; null where no regular file stands. */
+export async function readMarkerOpening(path: string): Promise<string | null> {
+  return (await lstat(path)).isFile() ? readOpening(path, MARKER_OPENING_BYTES) : null
+}
 
 /** A refusal to write `output`, for `reason`: the caller has something to move first. */
 export function refusedOutput(output: OutputArtefact, reason: string): CliError {
@@ -253,9 +255,12 @@ async function readOutputFileOpening(
   output: OutputArtefact,
   bytes: number,
 ): Promise<string | null> {
+  return unlessAbsent("read", output, null, () => readOpening(output.path, bytes))
+}
+
+async function readOpening(path: string, bytes: number): Promise<string> {
   const opening = Buffer.alloc(bytes)
-  const length = await unlessAbsent("read", output, null, () => readInto(output.path, opening))
-  return length === null ? null : opening.toString("utf8", 0, length)
+  return opening.toString("utf8", 0, await readInto(path, opening))
 }
 
 async function readInto(path: string, buffer: Buffer): Promise<number> {

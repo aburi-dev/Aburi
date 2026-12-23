@@ -13,7 +13,7 @@ References:
 
 ## 1. File Format and Placement
 
-- File name: `aburi.json` or `aburi.jsonc`
+- File name: `aburi.json` or `aburi.jsonc`. In a directory that holds both, discovery reads `aburi.jsonc` and never the other
 - Placement: workspace root (same level as `pnpm-workspace.yaml` / `package.json`, etc.).
   A config in a subdirectory is also honoured — discovery walks up from `cwd` ([CLI reference](../reference/cli.md#config-discovery)) — but every relative path *inside* it (`ignore`,
   `components[].roots`, relative plugin refs) still resolves against the workspace root,

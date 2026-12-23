@@ -1,6 +1,7 @@
 import { statSync } from "node:fs"
 import { open } from "node:fs/promises"
-import { extname, join, resolve } from "node:path"
+import { basename, dirname, extname, join, resolve } from "node:path"
+import { CONFIG_FILENAMES, configsIn } from "@aburi/config"
 import {
   CORE_IMPLIED_FRAMEWORKS,
   type CommandSearch,
@@ -21,9 +22,9 @@ import {
   type LanguagePlugin,
 } from "@aburi/types"
 import type { LogLevel } from "../env"
-import { CliError } from "../errors"
+import { CliError, errorMessage } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
-import { pathKind } from "../fs-probe"
+import { pathKind, samePlace } from "../fs-probe"
 import { createLogger, type LogWrite } from "../logger"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
 import {
@@ -35,6 +36,7 @@ import {
 } from "../plugin-catalog"
 import { installedPackage, loadPlugins } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
+import { graphViewsPassedOver } from "./graph"
 import { componentSearchFailure } from "./scan-components"
 
 const CONFIG_ARTEFACT = "the config"
@@ -42,6 +44,7 @@ const CONFIG_ARTEFACT = "the config"
 export interface InitOptions {
   respectGitignore?: boolean
   cwd?: string
+  /** Default: the config that stands in the working directory, or `aburi.json` where none does. */
   output?: string
   force?: boolean
   withSuggestions?: boolean
@@ -94,13 +97,15 @@ export interface InitReport {
   fellBackToSingleComponent: boolean
   unmappedFrameworks: readonly string[]
   overwrote: boolean
+  /** The config beside `outputPath` discovery read until now and no longer does; `null` for none. */
+  hidden: string | null
   exitCode: ExitCode
 }
 
 export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   const cwd = options.cwd ?? process.cwd()
   const workspaceRoot = await resolveWorkspaceRoot(cwd)
-  const outputPath = resolve(cwd, options.output ?? "aburi.json")
+  const { outputPath, hidden } = await configToWrite(cwd, options)
 
   const existing = await pathKind(outputPath)
   if (existing === "directory") {
@@ -127,8 +132,11 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     throw detectionFailure(error)
   })
   // No framework plugin is loaded here, so Aburi's own table is all detection reads.
+  const { passOver, passesOverDirectory } = graphViewsPassedOver(logger.warn)
   const { components, dependencyNames } = await detectComponents({
     workspaceRoot,
+    ignore: passOver,
+    passesOverDirectory,
     respectGitignore,
     managers,
     frameworkDetection: CORE_FRAMEWORK_DETECTION,
@@ -208,8 +216,52 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     languagePluginFailure: languagePlugins.failure,
     fellBackToSingleComponent: managers.workspaces.length === 0,
     overwrote: existing === "file",
+    hidden,
     exitCode: EXIT.SUCCESS,
   }
+}
+
+async function configToWrite(
+  cwd: string,
+  { output, force }: Pick<InitOptions, "output" | "force">,
+): Promise<Pick<InitReport, "outputPath" | "hidden">> {
+  const outputPath = resolve(cwd, output ?? "aburi.json")
+  const directory = dirname(outputPath)
+  const name = basename(outputPath)
+  const place = CONFIG_FILENAMES.indexOf(name.toLowerCase())
+  if (place === -1) return { outputPath, hidden: null }
+  const [read] = await configsIn(directory).catch((error: unknown) => {
+    throw new CliError(
+      `aburi init could not tell whether a config already stands in ${directory}: ${errorMessage(error)}`,
+      "runtime-error",
+      { cause: error },
+    )
+  })
+  if (read === undefined) return { outputPath, hidden: null }
+  if (output === undefined) return { outputPath: read, hidden: null }
+  if (!CONFIG_FILENAMES.includes(name) && !(await ignoresCase(read))) {
+    return { outputPath, hidden: null }
+  }
+  const readPlace = CONFIG_FILENAMES.indexOf(basename(read))
+  if (readPlace < place) {
+    throw new CliError(
+      `Discovery reads ${read} first, so it would never read ${outputPath} beside it. Pass --output ${read} --force to overwrite the one it reads, or remove that one.`,
+      "input-error",
+    )
+  }
+  if (readPlace === place) return { outputPath, hidden: null }
+  if (!force) {
+    throw new CliError(
+      `Discovery would read ${outputPath} first, and never ${read}, the config beside it. Use --force to write it all the same, or pass --output ${read} --force to overwrite the one it reads.`,
+      "input-error",
+    )
+  }
+  return { outputPath, hidden: read }
+}
+
+/** Whether the directory of `path`, a config that stands there, answers to its name in any case. */
+function ignoresCase(path: string): Promise<boolean> {
+  return samePlace(path, join(dirname(path), basename(path).toUpperCase()))
 }
 
 /**
