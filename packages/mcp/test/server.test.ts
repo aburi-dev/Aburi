@@ -70,7 +70,8 @@ describe("the aburi MCP server", () => {
   it.each([
     [ID, 0],
     ["pkgs/api/src/invoice.service.ts", 0],
-    ["InvoiceService.create", 2],
+    ["InvoiceService.create", 0],
+    ["InvoiceService.cre", 2],
     ["InvoiceService.create*", 0],
   ])("answers explain %s with what aburi explain prints", async (target, exitCode) => {
     await writeRepository(workspace)

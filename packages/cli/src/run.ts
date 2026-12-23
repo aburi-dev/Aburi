@@ -32,6 +32,7 @@ import { assertNever, CliError, errorCode } from "./errors"
 import { EXIT, type ExitCode } from "./exit-codes"
 import { FailOnParseError, type FailOnScope, formatTriggered } from "./fail-on"
 import { readGeneratorInfo } from "./generator-info"
+import { candidateListing } from "./listing"
 import type { LogWrite } from "./logger"
 import { showDiffProgress, showScanProgress, showWatchProgress } from "./progress"
 import { reserveStdout } from "./serve/stdout-guard"
@@ -641,9 +642,12 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
               }
               break
             case "ambiguous":
-              out(`Multiple matches for "${argument}":\n`)
-              for (const candidate of outcome.candidates) out(`  ${candidate.id}\n`)
-              out("\nSpecify the full id to disambiguate.\n")
+              out(
+                candidateListing(
+                  argument,
+                  outcome.candidates.map((candidate) => candidate.id),
+                ),
+              )
               break
             case "not-found":
               terminal.say(`No matches for "${argument}".`, "error")

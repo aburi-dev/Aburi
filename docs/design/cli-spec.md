@@ -1401,8 +1401,10 @@ than a name, and is looked up as any other path.
 #### 7.2.1 Exact Definition of Partial Matching
 
 - **case-sensitive** (`getUser` and `getuser` are distinct)
-- **substring match** on `Symbol.name` only (= a partial match against the whole qualified name; `Service.create` hits `InvoiceService.createInvoice`)
-- If multiple candidates match, exit 2 + candidate list on stdout
+- matched on `Symbol.name`, the qualified name, only
+- **the whole name first**: a Symbol whose qualified name equals the argument is the match, whatever other names hold it, since `create` beside `createOrder` could otherwise be reached by its full id alone. Several with that name (one per file, say) are the candidates, and they alone
+- **substring match** when no Symbol has that name (`Service.create` hits `InvoiceService.createInvoice`)
+- If multiple candidates match, exit 2 + candidate list on stdout (§7.5)
 
 #### 7.2.2 Globs
 
@@ -1442,7 +1444,7 @@ than a name, and is looked up as any other path.
    - Full id → direct lookup
    - File → all Symbols in that file
    - Glob → every Symbol whose qualified name it spells (§7.2.2)
-   - Pattern → collect candidates by partial name match
+   - Pattern → the Symbols of exactly that name, or, when there are none, those whose name holds it (§7.2.1)
 3. Generate the Markdown projection ([`markdown-projection.md`](./markdown-projection.md) §7)
 4. Emit to stdout (or `--output`)
 
@@ -1457,10 +1459,13 @@ incidents is a different matter, and step 2 reads it — see §7.6.
 Multiple matches for "createInvoice":
   ts:apps/billing/src/InvoiceService.ts#InvoiceService.createInvoice
   ts:apps/billing/src/legacy/OldService.ts#OldService.createInvoice
-  ts:packages/test/src/factories.ts#createInvoice
 
 Specify the full id to disambiguate.
 ```
+
+A function `createInvoice` beside those two methods would be the answer rather than a third candidate (§7.2.1).
+
+The first 50 candidates are listed, in the document's order. Past that, an `…and 53 more` line counts the rest, and the closing line reads `Specify the full id to disambiguate, or a longer part of the name to shorten the list.`: `--max-bytes` caps pages, and this list is not one.
 
 exit code: 2 (ambiguous).
 
@@ -2336,6 +2341,7 @@ a command's option, not a global one (§3).
 | CL9 | `aburi diff main..HEAD --fail-on changed` with changes | exit 3 |
 | CL10 | `aburi diff` with missing arguments | exit 2 |
 | CL11 | `aburi explain <ambiguous>` | exit 2, candidate list on stdout |
+| CL11a | `aburi explain kept` over a document holding `kept`, `keptTwice` and `Store.kept`; the same with a second `kept` in another file; `aburi explain kept` over 53 Symbols `kept0` … `kept52` | The page of `kept`, exit 0; exit 2, listing the two `kept` alone; exit 2, 50 ids and `…and 3 more` |
 | CL12 | `aburi vocab who-owns <unknown>`, with and without `--json` | exit 1, the `No owner` line on stderr in both; under `--json`, `{ "value": "<unknown>", "owners": [] }` on stdout |
 | CL13 | `aburi vocab list --json` | One JSON object on stdout holding the seven lists of §8.6, the core effect ids first with `owner: null`, exit 0 |
 | CL14 | `aburi scan --quiet \| wc -l` | `2`: the census lines alone, whatever the format, with no escape sequences |

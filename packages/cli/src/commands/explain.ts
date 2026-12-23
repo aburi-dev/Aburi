@@ -180,13 +180,13 @@ async function locate(
     }
   }
 
-  const matches = ir.symbols.filter((s) => s.name.includes(arg))
-  if (matches.length === 0) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
-  if (matches.length > 1) {
+  const named = ir.symbols.filter((s) => s.name === arg)
+  const matches = named.length > 0 ? named : ir.symbols.filter((s) => s.name.includes(arg))
+  const [only, second] = matches
+  if (only === undefined) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
+  if (second !== undefined) {
     return { kind: "ambiguous", candidates: matches, exitCode: EXIT.INPUT_ERROR }
   }
-  const only = matches[0]
-  if (only === undefined) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
   const markdown = projectSymbolExplain(only, explainContext)
   return {
     kind: "single",
