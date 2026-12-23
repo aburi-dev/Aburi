@@ -526,6 +526,9 @@ function resolveBoundHead(
   tail: readonly string[],
   trace: ResolutionTrace,
 ): BoundHead | null {
+  if (ctx.imports.some((edge) => edge.bindsIn !== undefined && importBindsLocal(edge, head))) {
+    return resolveInOwnImports(ctx, head, tail, trace)
+  }
   if (!declaredByItsImport(ctx, head)) {
     return (
       resolveInFileScope(ctx, head, tail, trace) ?? resolveInImportScope(ctx, head, tail, trace)
@@ -538,6 +541,21 @@ function resolveBoundHead(
   // later scopes. A package's export has no namesake there to find.
   const declared = resolveInFileScope(ctx, head, tail, trace)
   return imported?.foreign === undefined ? declared : (declared ?? imported)
+}
+
+// An import in the caller's own scope hides what the module declares under the name, which
+// component and workspace scope would find again.
+function resolveInOwnImports(
+  ctx: ResolveTargetContext,
+  head: string,
+  tail: readonly string[],
+  trace: ResolutionTrace,
+): BoundHead | null {
+  const imported = resolveInImportScope(ctx, head, tail, trace)
+  if (imported !== null) return imported
+  const { table } = ctx.run
+  const module = table.moduleOf(ctx.caller.source.file)
+  return table.declaredByModule.get(module)?.has(head) === true ? NO_MEMBER : null
 }
 
 function declaredByItsImport(ctx: ResolveTargetContext, head: string): boolean {

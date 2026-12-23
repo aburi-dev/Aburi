@@ -823,3 +823,42 @@ describe("a name two edges bind", () => {
     expect(result.edges.map((edge) => edge.to)).toEqual(["ts:src/b.ts#f"])
   })
 })
+
+describe("an import the caller makes in its own scope hides the module's declaration of the name", () => {
+  const module = [
+    makeSymbol("ts:src/main.ts#load"),
+    makeSymbol("ts:src/main.ts#Codec", { kind: "class" }),
+    makeSymbol("ts:src/main.ts#Codec.load", { kind: "method" }),
+    makeSymbol("ts:src/local.ts#load"),
+  ]
+
+  it.each<[string, string, ImportClause, string | null, string[]]>([
+    ["a package's export", "load", { source: "json", symbols: ["load"] }, null, ["external"]],
+    [
+      "another module's declaration",
+      "load",
+      { source: "./local", symbols: ["load"] },
+      "ts:src/local.ts#load",
+      [],
+    ],
+    [
+      "a name its module holds no declaration of",
+      "Codec.load",
+      { source: "./local", symbols: ["Codec"] },
+      null,
+      ["no-match"],
+    ],
+  ])("for %s", (_label, target, clause, reached, buckets) => {
+    const callers = ["own", "other"].map((name) =>
+      withCalls(`ts:src/main.ts#${name}`, [{ target, line: 4 }]),
+    )
+    const result = resolveCallGraph({
+      symbols: [...callers, ...module],
+      importsByFile: importsOf("src/main.ts", { ...clause, bindsIn: "own" }),
+    })
+    const reachedBy = (id: string) => result.edges.find((edge) => edge.from === id)?.to ?? null
+    expect(reachedBy("ts:src/main.ts#own")).toBe(reached)
+    expect(reachedBy("ts:src/main.ts#other")).toBe(`ts:src/main.ts#${target}`)
+    expect(result.diagnostics.map((diagnostic) => diagnostic.bucket)).toEqual(buckets)
+  })
+})

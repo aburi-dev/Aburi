@@ -154,6 +154,51 @@ describe("a call through an import a function makes", () => {
 
     expect(edges).toEqual(["py:pkg/app.py#one -> py:pkg/local.py#load"])
   })
+
+  it.each([
+    [
+      "a package's export",
+      py("def two(x):", "    from json import load", "    return load(x)"),
+      [],
+    ],
+    [
+      "another module's function",
+      py("def two(x):", "    from pkg.local import load", "    return load(x)"),
+      ["py:pkg/app.py#two -> py:pkg/local.py#load"],
+    ],
+    [
+      "a name its module holds no Symbol of",
+      py("def two(x):", "    from pkg.local import Codec", "    return Codec.load(x)"),
+      [],
+    ],
+    [
+      "a package's export the function is named after",
+      py("def dumps(x):", "    from json import dumps", "    return dumps(x)"),
+      [],
+    ],
+  ])(
+    "hides what the module declares under the name from the function alone, for %s",
+    async (_label, importing, reached) => {
+      const edges = await edgesFrom({
+        "pkg/__init__.py": "",
+        "pkg/local.py": py("def load(x): return x"),
+        "pkg/app.py": [
+          py(
+            "def load(x): return x",
+            "class Codec:",
+            "    @staticmethod",
+            "    def load(x): return x",
+            "def one(x):",
+            "    return Codec.load(load(x))",
+          ),
+          importing,
+        ].join("\n"),
+      })
+
+      expect(edges.filter((edge) => !edge.startsWith("py:pkg/app.py#one "))).toEqual(reached)
+      expect(edges.filter((edge) => edge.startsWith("py:pkg/app.py#one "))).toHaveLength(2)
+    },
+  )
 })
 
 describe("a call through a conditional import", () => {
