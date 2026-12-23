@@ -58,8 +58,8 @@ pnpm add -D @aburi/lang-rust
 
 `aburi init` proposes it for a workspace with Rust sources. From code, pass
 `langRustPlugin` to `@aburi/core`'s scan beside any other language plugin.
-Type information beyond what a file declares comes from the LSP enrichment
-with `rust-analyzer`.
+With `rust-analyzer` under `lsp.servers.rs`, the LSP enrichment adds the columns
+each declaration starts and ends at. It resolves no Rust call.
 
 ## See also
 
