@@ -10,6 +10,7 @@ import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
 import { bindingOf, isModuleDeclaration } from "./name-binding"
+import { outermostParameterOf } from "./parameter-read"
 import {
   heldCallOf,
   initializingCall,
@@ -255,12 +256,18 @@ function outermostOf(node: Node): Node {
 // module's exports, any of which may be the workspace's.
 const MODULE_WRAPPER_NAMES: ReadonlySet<string> = new Set(["module", "exports"])
 
-function headBindingFlags(callee: Node): { unboundHead?: true; localHead?: true } {
+function headBindingFlags(
+  callee: Node,
+): Pick<CallCandidate, "unboundHead" | "localHead" | "headParameter"> {
   const head = leadingName(callee)
   if (head === null) return {}
   const name = head.text
   const binding = bindingOf(head, name)
-  if (binding !== null) return isModuleDeclaration(binding, name) ? {} : { localHead: true }
+  if (binding !== null) {
+    if (isModuleDeclaration(binding, name)) return {}
+    const headParameter = outermostParameterOf(binding, name)
+    return { localHead: true, ...(headParameter === null ? {} : { headParameter }) }
+  }
   if (MODULE_WRAPPER_NAMES.has(name)) return {}
   return name !== "require" || head.id === callee.id ? { unboundHead: true } : {}
 }

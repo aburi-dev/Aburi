@@ -361,6 +361,12 @@ export interface CallCandidate {
    * declaration of the module or of its imports is then what the name holds.
    */
   localHead?: boolean
+  /**
+   * What the callee's leading name reads of a parameter, where a function no other function
+   * encloses declares it: `{ index: 0 }` for `event.fetch()` in `load(event)`, and
+   * `{ index: 0, key: "fetch" }` for `fetch()` in `load({ fetch })`.
+   */
+  headParameter?: ParameterRead
   /** For a call through `this` or `super`, what `this` is where the call is written. */
   thisBinding?: ThisBinding
   /**
@@ -378,6 +384,12 @@ export interface CallCandidate {
    * `const Cat = mongoose.model("Cat", schema)` is handed the `mongoose.model` call.
    */
   receiverTypeValue?: ImportedValue
+}
+
+/** A parameter by its position, or with `key`, the property a pattern reads off it. */
+export interface ParameterRead {
+  index: number
+  key?: string
 }
 
 /** `class` in a static block or a static member, `instance` in an instance member. */

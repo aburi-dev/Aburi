@@ -11,11 +11,15 @@ Recognised shapes, each at `high`:
 |---|---|---|
 | `fetch(url, init)`, `globalThis.fetch(…)`, `window.fetch(…)`, `self.fetch(…)`, `global.fetch(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | `fetch(…)` / `request(…)` imported from `undici` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+| the `fetch` SvelteKit hands a `load`, an endpoint, an action or a hook: `load({ fetch })`, `event.fetch(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | the default export of `node-fetch`, the default export or `fetch` of `cross-fetch` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 
 The global forms count only where nothing around the call declares the leading
 name: a `fetch` parameter, a local `const window` or an import named `fetch`
-from another module is not the runtime's. A client import is followed under any
+from another module is not the runtime's. The one parameter that is known is
+SvelteKit's: in a function `@aburi/framework-sveltekit` gives an `extKind`, a
+`fetch` read off the first parameter is the runtime's, whether a pattern or
+`event.fetch` reads it. A function such a handler passes it on to is not. A client import is followed under any
 local name, through a namespace import (`undici.request(…)`), through what
 `require` binds (`const fetch = require("node-fetch")`, whose module is the
 function), and through a workspace module that re-exports it, renamed or whole

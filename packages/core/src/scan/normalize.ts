@@ -329,6 +329,8 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     typeof writtenRootType === "string" ? toNfc(writtenRootType) : writtenRootType
   const writtenRootCall = call.receiverRootCall
   const receiverRootCall = normalizeCallSiteRef(writtenRootCall)
+  const writtenParameter = call.headParameter
+  const headParameter = normalizeParameterRead(writtenParameter)
   const writtenChain = call.chainedCalls
   const chainedCalls = normalizeNames(writtenChain)
   if (
@@ -337,6 +339,7 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
     receiverCall === writtenCall &&
     receiverRootType === writtenRootType &&
     receiverRootCall === writtenRootCall &&
+    headParameter === writtenParameter &&
     chainedCalls === writtenChain
   ) {
     return call
@@ -346,6 +349,7 @@ export function normalizeCallStrings(call: CallCandidate): CallCandidate {
   if (receiverCall !== undefined) next.receiverCall = receiverCall
   if (receiverRootType !== undefined) next.receiverRootType = receiverRootType
   if (receiverRootCall !== undefined) next.receiverRootCall = receiverRootCall
+  if (headParameter !== undefined) next.headParameter = headParameter
   if (chainedCalls !== undefined) next.chainedCalls = chainedCalls
   return next
 }
@@ -355,6 +359,13 @@ function normalizeNames(written: string[] | undefined): string[] | undefined {
   if (!Array.isArray(written)) return written
   const names = written.map((name) => (typeof name === "string" ? toNfc(name) : name))
   return names.every((name, index) => name === written[index]) ? written : names
+}
+
+function normalizeParameterRead<T>(written: T): T {
+  if (typeof written !== "object" || written === null || !("key" in written)) return written
+  const { key } = written
+  if (typeof key !== "string" || toNfc(key) === key) return written
+  return { ...written, key: toNfc(key) }
 }
 
 function normalizeCallSiteRef<T>(written: T): T {

@@ -300,11 +300,13 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
         target: "x.a.run",
         receiverRootType: decomposed,
         receiverRootCall: { target: decomposed, line: 2 },
+        headParameter: { index: 0, key: decomposed },
       },
       {
         target: "x.a.run",
         receiverRootType: composed,
         receiverRootCall: { target: composed, line: 2 },
+        headParameter: { index: 0, key: composed },
       },
     ],
     [

@@ -114,3 +114,67 @@ describe("a call on a member names what the member is read off", () => {
     expect(call).not.toHaveProperty("receiverRootCall")
   })
 })
+
+describe("a call through a parameter says which one", () => {
+  it.each([
+    ["the parameter itself", "function f(event) { event.fetch() }", "event.fetch", { index: 0 }],
+    ["a later one", "function f(a, event = {}) { event.fetch() }", "event.fetch", { index: 1 }],
+    [
+      "one written after `this`",
+      "function f(this: Ctx, event) { event.fetch() }",
+      "event.fetch",
+      { index: 0 },
+    ],
+    [
+      "an arrow's without parentheses",
+      "const f = event => event.fetch()",
+      "event.fetch",
+      { index: 0 },
+    ],
+    [
+      "a property a pattern reads",
+      "const f = async ({ id, fetch }) => { await fetch(id) }",
+      "fetch",
+      { index: 0, key: "fetch" },
+    ],
+    [
+      "a property under another name, with a default",
+      'function f({ "fetch": send = other }: Event) { send() }',
+      "send",
+      { index: 0, key: "fetch" },
+    ],
+    [
+      "a property a const of the body reads",
+      "function f(event) { const { fetch } = event; fetch() }",
+      "fetch",
+      { index: 0, key: "fetch" },
+    ],
+    [
+      "one a callback inside the function calls",
+      "function f({ fetch }) { ids.map((id) => fetch(id)) }",
+      "fetch",
+      { index: 0, key: "fetch" },
+    ],
+  ])("for %s", async (_label, source, target, read) => {
+    const call = await callOf(`export ${source}`, target, "f")
+    expect(call.headParameter).toEqual(read)
+  })
+
+  it.each([
+    ["a nested function's parameter", "function f() { ids.map((id) => id.run()) }", "id.run"],
+    ["a property of a property", "function f({ event: { fetch } }) { fetch() }", "fetch"],
+    ["what a pattern leaves over", "function f({ id, ...event }) { event.fetch() }", "event.fetch"],
+    ["an element of an array", "function f([fetch]) { fetch() }", "fetch"],
+    ["a computed key", "function f({ [key]: fetch }) { fetch() }", "fetch"],
+    ["a local", "function f(event) { const fetch = event.fetch; fetch() }", "fetch"],
+    [
+      "a property a let of the body reads",
+      "function f(event) { let { fetch } = event; fetch() }",
+      "fetch",
+    ],
+    ["a global", "function f(event) { fetch() }", "fetch"],
+  ])("and none for %s", async (_label, source, target) => {
+    const call = await callOf(`export ${source}`, target, "f")
+    expect(call).not.toHaveProperty("headParameter")
+  })
+})

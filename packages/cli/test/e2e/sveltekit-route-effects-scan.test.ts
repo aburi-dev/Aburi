@@ -1,3 +1,4 @@
+import { fetchEffectsPlugin } from "@aburi/effects-fetch"
 import { prismaEffectsPlugin } from "@aburi/effects-prisma"
 import { svelteKitFrameworkPlugin } from "@aburi/framework-sveltekit"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
@@ -11,7 +12,7 @@ const workspace = useScratchWorkspace("sveltekit-route")
 const lineup = {
   languages: [langTypescriptPlugin],
   frameworks: [svelteKitFrameworkPlugin],
-  effects: [prismaEffectsPlugin],
+  effects: [prismaEffectsPlugin, fetchEffectsPlugin],
 }
 
 // `svelte-kit sync` writes `$lib` into `.svelte-kit/tsconfig.json`, which the app's own extends.
@@ -120,6 +121,45 @@ describe("scan — a SvelteKit app whose routes and hooks reach a database", () 
     expect(effectsOf(at("actions.cancel"))).toEqual(["db.write"])
     expect(at("actions").extKind).toBe("framework:sveltekit:actions")
     expect(effectsOf(at("actions"))).toEqual(["db.write (propagated)"])
+  })
+
+  it("records the requests made with the fetch SvelteKit hands a load and an endpoint", async () => {
+    await workspace.writeSources({
+      "src/routes/items/[id]/+page.ts": [
+        'import type { PageLoad } from "./$types"',
+        "",
+        "export const load: PageLoad = async ({ fetch, params }) => {",
+        `  const res = await fetch(\`/api/items/\${params.id}\`)`,
+        "  return { item: await res.json() }",
+        "}",
+      ],
+      "src/routes/items/[id]/+page.server.ts": [
+        "export async function load(event) {",
+        '  const res = await event.fetch("/api/other")',
+        "  return { other: await res.json() }",
+        "}",
+      ],
+      "src/routes/api/items/[id]/+server.ts": [
+        "export async function GET({ fetch, params }) {",
+        "  return read(fetch, params.id)",
+        "}",
+        "",
+        "function read(fetch, id) {",
+        `  return fetch(\`https://example.com/\${id}\`)`,
+        "}",
+      ],
+    })
+    const result = await scanWith(workspace.root, lineup)
+    const requestsOf = (id: string) =>
+      symbolById(result, id).effects.map(({ target, derivedBy }) => [target, derivedBy])
+
+    expect(requestsOf("ts:src/routes/items/[id]/+page.ts#load")).toEqual([
+      ["fetch", "effects-plugin:fetch:GET:/api/items/*"],
+    ])
+    expect(requestsOf("ts:src/routes/items/[id]/+page.server.ts#load")).toEqual([
+      ["event.fetch", "effects-plugin:fetch:GET:/api/other"],
+    ])
+    expect(requestsOf("ts:src/routes/api/items/[id]/+server.ts#read")).toEqual([])
   })
 
   it("carries what a handle sequence() composes reads to the handle", async () => {
