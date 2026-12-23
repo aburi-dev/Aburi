@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 import { TRPC_DERIVED_BY_PREFIX, type TrpcExtKind } from "./ext-kinds"
 
 /** `id` is typed as `TrpcExtKind`, so an entry names only an extKind the classifier assigns. */
@@ -44,7 +45,7 @@ const EXT_KIND_ENTRIES: TrpcExtKindEntry[] = [
 export const frameworkTrpcManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-trpc",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {

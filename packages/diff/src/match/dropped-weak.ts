@@ -1,6 +1,12 @@
 import { type Symbol as IRSymbol, lastSegment, type SymbolId } from "@aburi/types"
 import { appendTo } from "../collections"
-import { compareByEndpoints, type Endpoints, type StageResult, stageResult } from "./pairing"
+import {
+  compareByEndpoints,
+  type Endpoints,
+  languageAndKind,
+  type StageResult,
+  stageResult,
+} from "./pairing"
 
 export function matchStageDroppedWeak(
   remainingBase: readonly IRSymbol[],
@@ -94,11 +100,11 @@ function soleCarriers(
 }
 
 function nameKey(symbol: IRSymbol): string {
-  return `${symbol.kind}/${lastSegment(symbol.name)}`
+  return `${languageAndKind(symbol)}/${lastSegment(symbol.name)}`
 }
 
 function fileKey(symbol: IRSymbol): string {
-  return `${symbol.kind}/${basename(symbol.source.file)}`
+  return `${languageAndKind(symbol)}/${basename(symbol.source.file)}`
 }
 
 function basename(path: string): string {

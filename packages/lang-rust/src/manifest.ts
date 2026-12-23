@@ -1,5 +1,6 @@
 import { type LangManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
 import grammars from "@vscode/tree-sitter-wasm/package.json" with { type: "json" }
+import packageManifest from "../package.json" with { type: "json" }
 import { RUST_LANGUAGE_ID } from "./extract-symbols"
 import { FP_EFFECT_PREFIX, FP_EXT_KINDS } from "./fp"
 import { RUST_WORKSPACE_DETECTORS } from "./workspaces"
@@ -7,7 +8,7 @@ import { RUST_WORKSPACE_DETECTORS } from "./workspaces"
 export const langRustManifest: LangManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "lang-rust",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "lang",
   languageId: RUST_LANGUAGE_ID,
   // The build copies the .wasm grammar from this package, so the package's version names it

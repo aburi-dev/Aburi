@@ -2,7 +2,7 @@ import { compareCodeUnit } from "@aburi/core"
 import type { Symbol as IRSymbol } from "@aburi/types"
 import { appendTo } from "../collections"
 import { ownerPart, ownersCorrespond } from "../similarity"
-import type { SymbolPair } from "./pairing"
+import { languageAndKind, type SymbolPair } from "./pairing"
 
 export type OwnerRefusal =
   | { readonly rule: "split"; readonly base: IRSymbol }
@@ -52,7 +52,7 @@ export function pairOwnersThroughMembers(
       continue
     }
     const head = freeHeads.get(target)
-    if (head === undefined || head.kind !== base.kind) continue
+    if (head === undefined || languageAndKind(head) !== languageAndKind(base)) continue
     // A changed depth is two scopes, and the gate counts the segments `.` separates, not `::`.
     const sameDepth = depthOf(qualifiedNameOf(base)) === depthOf(qualifiedNameOf(head))
     if (!sameDepth || !ownersCorrespond(base.name, head.name)) {

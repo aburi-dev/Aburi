@@ -25,7 +25,10 @@ export interface LanguageCensus {
 export async function countLanguagesPerRoot(
   workspaceRoot: string,
   roots: readonly string[],
-  options: Pick<DetectComponentsOptions, "ignore" | "languageDrops" | "respectGitignore">,
+  options: Pick<
+    DetectComponentsOptions,
+    "ignore" | "passesOverDirectory" | "languageDrops" | "respectGitignore"
+  >,
 ): Promise<Map<string, LanguageCensus>> {
   const gitignore = (options.respectGitignore ?? true) ? openGitignoreTree(workspaceRoot) : null
   const files = await walk(["**/*"], {
@@ -37,6 +40,7 @@ export async function countLanguagesPerRoot(
     dot: true,
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
+    passesOverDirectory: options.passesOverDirectory,
     deep: Math.max(...roots.map((root) => rootDepth(root) + LANGUAGE_SCAN_DEPTH)),
     gitignore,
   })

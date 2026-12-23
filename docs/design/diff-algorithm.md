@@ -60,7 +60,7 @@ only beside a `diff.md` whose size cap changed it, and every other run removes i
 
 A one-line summary goes to `stdout`; details are referred to the Markdown file.
 
-## 3. Matching algorithm (5 stages)
+## 3. Matching algorithm
 
 Pairs up base/head Symbols.
 
@@ -158,33 +158,68 @@ reaches the caller.
 
 Two base files renamed onto one target predict the same head id, so the claimants are collected before one is chosen and the lowest `base.id` is the move source. §3.8 does not apply — there is no score to order by — but the reason for fixing the choice is the one it gives.
 
+#### 3.2.1 Stage 2.5: the same endpoint
+
+A registration is named by the method and the path it writes (`router__delete__$users$Zid__d0`, [`lang-plugin.md`](./lang-plugin.md) LP20i1), so renaming `:id` to `:userId` gives the route another id. Stage 3 paired it only while its logic stayed as it was, and stage 4 reads no registration, which has no signature (§3.4.3). So a route whose parameter was renamed and whose `requireAdmin` was dropped in one edit was a removal the author did not make and a new route that looked harmless, with the lost check listed on the removed side alone. What the two serve says they are one route:
+
+```
+file(b) = renameMap[b.source.file] ?? b.source.file      # §3.2's map
+key(s, r) for http = (language, kind, file, http, r.method, r.path with each {name} read as {}
+                                                            and a last {name...} as {...},
+                      registrar(s) where r.path opens with */)      # ir-schema.md §5.12
+key(s, r) for trpc = (language, kind, file, trpc, r.method, r.path)
+                                                         # another protocol's routes have none
+registrar(s) = the receiver of s's call-statement: entry (lang-plugin.md LP20i1),
+               else the owner part of s's name, else its name
+b ~ h  when some route of b and some route of h have one key
+
+for b in the unpaired bases:
+  if b ~ h for exactly one unpaired head h, and h ~ no other unpaired base:
+    pair (b, h), rationale: 'name-signature', throughRoutes: the number of keys they share
+```
+
+**One to one, or nothing.** Two registrations of one endpoint in a file, a chain split into two statements, and two statements joined into one each leave a Symbol with two counterparts, and which of them it became is not written anywhere. Those go on to stage 3 as they were.
+
+**Under a prefix no file says.** A path that opens with `*/` names an endpoint only up to that prefix ([`endpoint-matching.md`](./endpoint-matching.md) §4). `adminRouter.delete("/users/:id", requireAdmin, h)` and `publicRouter.delete("/users/:id", h)` in one file are both `DELETE */users/{id}`, and one deleted while the other is added is an endpoint gone and another opened, not a route that lost a check. So such a key also holds what the route is registered on: the router a statement calls, the class a method is written in, or, for an app whose own declaration chains its routes, that app. Where the whole path is said, two routers that serve it serve one endpoint, and the key holds neither.
+
+**Which routes.** Any kept Symbol's, whichever plugin declared them: an Express or Hono registration, a `.route(path)` chain that gained or lost its last method and with it its name, a NestJS method renamed under its `@Delete(":id")`, a tRPC procedure renamed at one path. A tRPC path is compared as it is written, since a key spelled `{id}` is no parameter there, and the routes of a protocol this version does not know are passed over ([`ir-schema.md`](./ir-schema.md) §5.12). A path in which anything but a parameter's name changed, `/users/:id` that became `/v2/users/:id`, is another endpoint to whoever calls it, and stays `removed` + `added` unless a later stage pairs it on its logic. So does a registration whose path the plugin could not translate, which declares no route ([`endpoint-matching.md`](./endpoint-matching.md) §2).
+
+**Before stage 3.** A logic fingerprint is shared by any two bodies that do the same, and two handlers of one file often do. The endpoint is a stronger claim to identity than that, and a weaker one than an id or a path git followed.
+
+**What the entry says.** The rationale is `name-signature`, for the reason §3.4.8 gives: the method and the path are what the registration's name spells, and a value of its own would be breaking (§10.1). `throughRoutes` tells the pair from one scored on a name and a signature.
+
 ### 3.3 Stage 3: logic fingerprint match
 
 For cases git rename could not catch, or when git is unavailable.
 
 ```
-group both sides by (sym.kind, sym.fingerprint.logic) (excluding dropped)
+group both sides by (sym.language, sym.kind, sym.fingerprint.logic) (excluding dropped)
   → a group is {bases, heads} that can only pair with each other
 
 for each group:
   if the group's logic names nothing:
     # a value unrelated bodies share (fingerprint.md §4.8): no evidence of identity
     drop every base and head with nameEvidence(name) <= 1      # §3.4.3, inadmissible
-  while bases and heads remain:
-    if len(bases) == 1 and the group's logic names something:
-      # identical logic is proof enough on its own; no similarity test
-      pair with the head of highest nameSimilarity, ties to the lower head id
-      rationale: 'logic-fingerprint'
-      break
+  if len(bases) > 1 or the group's logic names nothing:
     candidates = [(b, h, nameSimilarity(b.name, h.name))
-                  for b in bases for h in heads
+                  for b in bases for h in heads       # read through an index, below
                   if nameSimilarity >= 0.85]
     accepted = acceptInScoreOrder(candidates)     # §3.8
-    if accepted is empty:
-      break   # fall through to stage 4 with the group intact
     pair each, rationale: 'logic-fingerprint+name-disambiguation'
-    remove them and repeat — a round that leaves one base makes it the lone candidate above
+    remove them from bases and heads
+  if len(bases) == 1 and heads remain and the group's logic names something:
+    # identical logic is proof enough on its own; no similarity test
+    pair with the head of highest nameSimilarity, ties to the lower head id
+    rationale: 'logic-fingerprint'
+  # what is left falls through to stage 4
 ```
+
+One round of names is enough: §3.8 passes over a candidate only when one of its two Symbols is paired, so no two Symbols it leaves are near.
+
+**The index.** A group whose logic names nothing holds every class, every constant or every call-only method of what moved, so scoring each base against each head took 8 of the 9.6 seconds of a diff over 10,000 Symbols a side whose directory was renamed with no git rename information. Two readings settle the names without it, and neither loses a pair:
+
+- **Names of the same words** score 1, the highest there is, so §3.8 takes them first, lower ids first. Grouping both sides by their set of tokens and pairing each group off in id order gives the same pairs with nothing scored.
+- **Any other pair at 0.85** shares at least ⌈0.85 × n⌉ of the tokens of each of its names, *n* being how many that name has. With both names' tokens in one order, two that agree on that many agree on one of the first n − ⌈0.85 × n⌉ + 1 of each: one token for a name of up to six, two up to thirteen. The order is the rarest first among the bases the pass above left, ties by code unit, so a base is found by the words that tell it apart (`42` of `OrderService42.handle`) and not by the ones the whole group shares, which an index on every token (§3.4.0) would walk. Only the bases a head reaches this way are scored.
 
 Matching logic fingerprint = same meaning. This catches a good share of "file move without rename" and "file move with a minor refactor".
 
@@ -198,6 +233,8 @@ This stage pairs an owner and its members independently. `class Invoice { render
 
 The kind is part of the group key for the reason it is part of stage 4's bucket key (§3.4.0): a function and a class are never one Symbol, whatever their bodies hash to. It also stops a Symbol whose kind changes while it moves file, on any logic fingerprint, non-empty included: a method extracted into a top-level function, or an `enum` rewritten as an `as const` object in another file, is added + removed, because stage 4's bucket carries the kind as well. Within one file the id survives the kind change and stage 1 pairs the two.
 
+The language is part of the key too, here, in stage 4's bucket and in stage 4.5's keys (§3.4.5). A class ported from TypeScript to Python is a removal and an addition however alike the two are ([`multi-language-id.md`](./multi-language-id.md) §7.1): paired on its name and shape it read as one `moved+changed`, and `--fail-on removed` passed the old API's removal.
+
 Every Symbol stage 3 does not pair is handed to stage 4, a group that missed the bar included. What stage 4 can do with it is stage 4's rule: it skips a Symbol on either side whose name says one word or that has a null signature (§3.4.3), so for those Symbols stage 3 was the last stage to read them by name. An owner among them can still be paired on its members (§3.4.8).
 
 Dropped symbols all share the fingerprint `"000000000000"`, so they would collide massively under the same hash. Dropped-to-dropped matching is excluded from stages 3/4 and handled by a dedicated weak matcher (§3.4.5).
@@ -206,8 +243,8 @@ Dropped symbols all share the fingerprint `"000000000000"`, so they would collid
 
 ```
 # Bucket pre-filter (O(N) hash bucketing) suppresses K^2
-buckets = group remainingBase by kind
-        → { kind: [base symbols] }
+buckets = group remainingBase by (language, kind)
+        → { (language, kind): [base symbols] }
         skipping any base with nameEvidence(b.name) <= 1        # §3.4.3, inadmissible
         and then any base with b.signature === null             # §3.4.3, inadmissible
 
@@ -215,7 +252,7 @@ candidates = []
 for h in remainingHead:
   if nameEvidence(h.name) <= 1: continue                  # §3.4.3, inadmissible
   if h.signature === null: continue                       # §3.4.3, inadmissible
-  bucket = buckets.get(h.kind)
+  bucket = buckets.get((h.language, h.kind))
   if !bucket: continue
   threshold = config.diff.nameSignatureThreshold          # §3.4.4
               ?? thresholdFor(h.name)                     # §3.4.3
@@ -240,7 +277,7 @@ pairOwnersThroughMembers(every pair so far)               # §3.4.8, rationale: 
 #### 3.4.0 Bucket pre-filter (mandatory)
 
 Stage 4 implemented as O(K^2) drops below practical speed at K=500 (heavy use of the Repository pattern / Zod schemas).
-As a bucket pre-filter, hash-partition by `kind` and evaluate each head only within its kind's bucket. A Symbol with no signature never reaches a bucket (§3.4.3).
+As a bucket pre-filter, hash-partition by `language` and `kind` and evaluate each head only within its own bucket. A Symbol with no signature never reaches a bucket (§3.4.3).
 
 **That key alone is not a partition of anything.** A directory rename with no git rename information — the §9.4 plugin-difference and §11.5 shallow-clone situations — leaves every method of the codebase in one bucket, so "a few dozen per bucket" describes the easy case rather than the hard one. Measured at 4000 symbols in one bucket, stage 4 took 64 s against §8.3's 2 s target when that was reported. Two later changes to the per-comparison cost — a per-pass token memo, and settling candidates in one sweep rather than per head — brought it to 14 s, which is what the table below measures against.
 
@@ -329,9 +366,9 @@ It once read the head alone, on an arithmetic licence: a one-token name on eithe
 **Unless its callers followed it.** The name is not the only thing the IR knows about a Symbol: both sides record which Symbol each call resolves to (`calls[].resolved`), and the callers are usually Symbols the earlier stages already paired. So a base Symbol refused for its name pairs with a head Symbol refused for the same name where:
 
 - the base Symbol has callers among the pairs of stages 1 to 3, and every one of those callers' head counterparts calls the head Symbol;
-- the head Symbol has the base Symbol's exact qualified name and kind, and a signature that scores 1.0 against the base's (§3.4.2). That reads the input, output and throws types alone, so a parameter renamed or made optional, `async` or a type parameter does not stop it. Neither Symbol may lack a signature: two absent ones score 1.0 and say nothing;
-- the head Symbol is the only remaining head Symbol of that name, kind and signature the callers all call;
-- no paired caller of another base Symbol of that name and kind calls it.
+- the head Symbol has the base Symbol's language, kind and exact qualified name, and a signature that scores 1.0 against the base's (§3.4.2). That reads the input, output and throws types alone, so a parameter renamed or made optional, `async` or a type parameter does not stop it. Neither Symbol may lack a signature: two absent ones score 1.0 and say nothing;
+- the head Symbol is the only remaining head Symbol of that language, kind, name and signature the callers all call;
+- no paired caller of another base Symbol of that language, kind and name calls it.
 
 Such a pair scores 1.0, the score the first row asks, and is accepted as any other candidate (§3.8), with rationale `name-signature`. `fail(message)` moved from `route.ts` into `shared.ts` with one guard edited, its caller `resolve` now importing it from there, is one `moved+changed`; two unrelated `main`s have no caller that followed one to the other and stay `added` + `removed`. It is a question asked of the IR rather than a looser string rule, which §3.4.6 prefers. What it still refuses: a name no paired caller calls; a caller that calls the head Symbol under no resolved id; a signature that changed, which the first row would refuse anyway; a head Symbol of another kind; and two Symbols merged into one, which the callers of both reach even where only one's callers all do, or two head Symbols of its name, kind and signature the callers all call, where the callers do not say which pairing is meant.
 
@@ -356,10 +393,10 @@ Stage 3 asks the same of a name only where the logic names nothing (§3.3). An i
 
 Dropped symbols have zero fingerprints and cannot use stages 3/4. To catch dropped symbols that moved in environments without git rename, a lightweight dropped-only matcher runs after stage 4. Two signals remain: the trailing segment of the qualified name, and the file basename. Either one alone is enough to pair.
 
-A signal counts only when it **identifies** a Symbol — when exactly one dropped base and one dropped head of that kind carry the key:
+A signal counts only when it **identifies** a Symbol — when exactly one dropped base and one dropped head of that language and kind carry the key:
 
 ```
-for keyOf in [ (kind, lastSegment(name)), (kind, basename(source.file)) ]:
+for keyOf in [ (language, kind, lastSegment(name)), (language, kind, basename(source.file)) ]:
   for key carried by exactly one dropped base AND exactly one dropped head:
     candidates.append((that base, that head))  # both keys may name the same pairing
 
@@ -546,7 +583,7 @@ diff/stage4: ts:src/a.ts#Invoice and ts:src/c.ts#Invoice are not paired through 
 - **A gate line** is written after the pairings are chosen (§3.8), for a pair whose base and head both reach stage 5 unpaired and which cleared its row's threshold. So each line names two Symbols the report lists separately, which only the gate kept from being a candidate. A pair either of whose Symbols paired elsewhere is not traced, nor one that scored below its row, which is a judgement on the evidence rather than a rule. The line is per pair, so N such bases and M such heads write up to N × M lines.
 - **An owner line** is written for a base owner whose members paired and which §3.4.8 refused, for one of three of its rules: the members did not all pair into one head owner; the two owners' names do not correspond, because the gate refuses them or one sits a scope deeper than the other; or the head owner also holds members paired from another owner, or from none. Every Symbol such a line names reaches stage 5 unpaired, and each keeps its Symbol line too, since stage 4 did not read its name either. The other refusals are not traced: a head owner that paired elsewhere, as for the gate line, or that §3.4.8 does not read; and one of another kind, as for the bucket key below.
 
-The kind in §3.4.0's bucket key is a rule too and is not traced: a function and a class are never one Symbol (§3.3), so there is no near miss for a line to explain.
+The language and the kind in §3.4.0's bucket key are rules too and are not traced: a function and a class are never one Symbol, nor a class and its port to another language (§3.3), so there is no near miss for a line to explain.
 
 The channel is a diagnostic one: nothing it writes reaches the diff result or `aburi.diff.v1.json`, and `buildDiff`'s answer is the same with and without a logger. Tracing the gate walks the buckets again for the Symbols left unpaired, so it runs only when a logger is given, and `aburi diff` gives the matcher one only at `--log-level debug` or `ABURI_LOG_LEVEL=debug`, where the lines show on stderr.
 
@@ -568,7 +605,7 @@ after stage 4's pairs are accepted (§3.8):
     if some ownerOf(p.head) differs, or is none: refuse # its members went more than one way
     h = that head owner
     if h is paired, dropped or has a signature: refuse
-    if h.kind != b.kind: refuse                         # §3.3: a class is never a namespace
+    if (h.language, h.kind) != (b.language, b.kind): refuse  # §3.3: a class is never a namespace
     if depth(h) != depth(b): refuse                     # §3.4.6: a scope deeper is another scope
     if not ownersCorrespond(b.name, h.name): refuse     # §3.4.6's gate, on the owners' own names
     if some pair p with ownerOf(p.head) == h has ownerOf(p.base) != b: refuse
@@ -607,7 +644,7 @@ A leftover Symbol whose `source.file` appears in the other document's `stats.ski
 
 Four properties this rests on:
 
-- **Read after all five stages, never before.** A Symbol that moved *out of* a lost file into a file the other document has is matched by stage 3 or 4, and that document holds real evidence for it — it is `moved`. Filtering the base list up front would throw that answer away.
+- **Read after every stage, never before.** A Symbol that moved *out of* a lost file into a file the other document has is matched by stage 3 or 4, and that document holds real evidence for it — it is `moved`. Filtering the base list up front would throw that answer away.
 - **Both directions.** A file fine at head and withdrawn at base makes phantom `added` entries exactly as a file withdrawn at head makes phantom `removed` ones.
 - **Across a git rename.** A leftover names its file the way its own document does, and when git renamed that file between the revisions the other document recorded it under the other name. So the lookup is the leftover's own path first, then the path the rename map gives it on the other side: `src/big.ts → src/billing.ts` with `src/billing.ts` skipped at head leaves the base Symbols of `src/big.ts` `unknown`, not `removed`, and the mirror case is `unknown` with `absentFrom: "base"`, not `added`. Such an entry carries `lostPath`, the name the absent document skipped the file under: that is where its skip record is, and `symbol.source.file` is a path that document does not have, so naming it would send the reader to raise a size cap or fix a parse for the wrong file. `lostPath` is left out whenever the two names agree, on the terms §10.1 gives an optional scalar. Without the map (`--base`/`--head` IR files) only the first lookup is possible. A map that renames two base paths onto one head path — git writes none, but `buildDiff` accepts any — is read in path order, so which record answers does not depend on the order the map lists them in.
 - **`dropped` leftovers keep their counters.** They produce no `symbols[]` entry on either side today and nothing gates on them, so they stay in `droppedAdded` / `droppedRemoved` rather than becoming `unknown` entries where there were none.
@@ -624,15 +661,15 @@ It is still a removal, so `removed` stays its status and `duplicateOf` names the
 
 ```
 for each removed Symbol r with no extKind whose logic names something (fingerprint.md §4.8):
-  candidates = head Symbols, paired or not, not dropped, with r's kind, r's logic fingerprint
-               and r's syntax fingerprint, outside test and generated files or in a file of
+  candidates = head Symbols, paired or not, not dropped, with r's language, r's kind, r's logic
+               fingerprint and r's syntax fingerprint, outside test and generated files or in a file of
                r's origin (both marks alike)
   r.duplicateOf = the candidate of highest nameSimilarity to r, ties to the lower id   # as §3.3's lone branch
                 | null when there is none
 every other removed Symbol: r.duplicateOf = null
 ```
 
-The kind and the refusal of logic that names nothing are stage 3's, read from the removed side. A function is never the duplicate of a class, and a body whose logic names nothing — one that only calls something, one that returns a literal — is never a duplicate, even of a head Symbol that holds it byte for byte, because its logic fingerprint is one every body of that shape shares.
+The language, the kind and the refusal of logic that names nothing are stage 3's, read from the removed side. A function is never the duplicate of a class, nor of its port to another language, and a body whose logic names nothing — one that only calls something, one that returns a literal — is never a duplicate, even of a head Symbol that holds it byte for byte, because its logic fingerprint is one every body of that shape shares.
 
 The syntax fingerprint is what stage 3 does not ask for. A shared logic fingerprint is enough for stage 3 to pair a lone base, because a wrong pairing there is still reported, as a change. Here it would take a deletion out of the gate, and unrelated bodies share a logic fingerprint often: one `if (tree === null) throw new Error(…)` guard is the whole logic of many helpers. On a change of this repository that moved its test helpers into a shared package, logic alone named a survivor for 22 removals, seven of them a function that only shares its guard with the removed one; with the syntax as well it names nine, each a helper that moved unchanged. The other six were deduplicated into a survivor generalized on the way, whose body differs, and those removals stay bare: a gate that passes on less evidence than an unchanged body would pass on a coincidence.
 
@@ -1250,6 +1287,7 @@ state per side (cli-spec.md §6.6) and the artifact does not invent it.
     { "status": "changed", "before": {...}, "after": {...}, "delta": { /* see §5 */ } },
     { "status": "moved+changed", "before": {...}, "after": {...}, "rationale": "...", "delta": {...} },
     { "status": "moved", "before": {...}, "after": {...}, "rationale": "name-signature", "throughMembers": 2 /* only on an owner paired through its members — see §3.4.8 */ },
+    { "status": "moved+changed", "before": {...}, "after": {...}, "rationale": "name-signature", "throughRoutes": 1 /* only on a pair made on the endpoints both serve — see §3.2.1 */, "delta": {...} },
     { "status": "dropped-toggled", "before": {...}, "after": {...}, "direction": "to-dropped" | "to-kept" },
     { "status": "unknown", "symbol": {...}, "absentFrom": "head", "reason": "over-size", "lostPath": "..." /* only after a git rename — see §3.5.1 */ }
   ],
@@ -1311,7 +1349,8 @@ Collapsed sections are visible at **zero review cost**.
 |---|---|
 | Stage 1 (ID match) | O(N) hash map lookup |
 | Stage 2 (git rename) | O(R) where R = renamed files |
-| Stage 3 (logic fingerprint) | O(N) grouping, then per group of B bases and H heads O(H) for the lone branch and O(B x H) per scored round; a group whose logic names nothing always scores (§3.3) |
+| Stage 2.5 (served routes) | O(E) hash map lookup where E = routes the unpaired Symbols serve (§3.2.1) |
+| Stage 3 (logic fingerprint) | O(N) grouping, then per group of B bases and H heads O(H) for the lone branch, a sort of both for the names of the same words, and O(H x C) for the rest, where C = bases sharing one of a name's rarest tokens (§3.3); O(B x H) when many names of seven words or more differ from each other in one |
 | Stage 4 (name+signature) | O(K x C) where K = remaining unmatched and C = bases sharing a member token (§3.4.0); O(K^2) when one token is shared by everything. Pairing owners through their members (§3.4.8) adds O(P x D) for P pairs and a qualified-name depth D, and a sort of the unpaired owners |
 
 K is usually < 100 (most symbols are settled in stage 1). Effectively O(N), i.e. linear.
@@ -1436,6 +1475,8 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18d | Only the names a declaration is exported under changed: `export { handler as GET }` → `export { handler as GET, handler as DELETE }` | changed: 1, delta.apiChanged true, `delta.exportedAs.added: ["DELETE"]` (§5.5). Writing `export function f` as `function f` with `export { f }` is unchanged ([`fingerprint.md`](./fingerprint.md) A25) |
 | DF18e | `router.get("/users", requireAdmin, h)` → `router.get("/users", h)` | changed: 1, delta.logicChanged true, delta.middleware `{ added: [], removed: ["requireAdmin"], reordered: false }` → in Markdown: a Logic changes entry with `- middleware requireAdmin`; swapping two middleware gives `reordered: true`, and a route that names none on either side has no delta.middleware (§5.6) |
 | DF18f | `router.get("/a", requireAdmin, listA)` → `router.post("/b", requireAdmin, createB)`, in one file or with the two routes in different files, with or without a third route behind `requireAdmin` left as it was | added: 1, removed: 1 — middleware alone names nothing (§3.3), and neither route name passes the 0.85 bar |
+| DF18f1 | `router.delete("/users/:id", requireAdmin, h)` → `router.delete("/users/:userId", h)`; the same in a file git renamed; a chain `.route("/users/:id").get(…).put(…)` gaining `.delete(…)`; a rest parameter renamed | moved+changed: 1, rationale: "name-signature", with `throughRoutes` 1, 1, 2 and 1 (§3.2.1); the first with `delta.middleware.removed: ["requireAdmin"]` |
+| DF18f2 | DF18f1's first edit with the path becoming `/v2/users/:id`, a literal becoming a parameter, a `{name}` becoming a `{name...}`, or the method changing; the same path under `*/` moved from one router, class or app of the file to another; two bases or two heads of one file serving the route; a chain split into a statement per method, or the reverse; the two in different files git did not rename; the two of different kinds | no pair on the routes: `removed` + `added`, unless stage 3 pairs them on their logic |
 | DF18h | A class field renamed (`private storedCats` → `private cats`), every member reading `this.storedCats` now reading `this.cats` | each such member changed, delta.logicChanged true, `delta.logicRenames: [{ kind: "field", from: "Shelter.storedCats", to: "Shelter.cats" }]` (§5.8) → in Markdown: the Rename-only changes section. A member whose guard was also edited, or a class where another member still reads `this.storedCats`, already read `this.cats`, declares a member Symbol named either, declares both fields on both sides or changed the declaration beyond its name, has `logicRenames: []` and stays a logic change |
 | DF18i | A method renamed and paired (`release` → `free`), a function renamed and paired (`countAll` → `countCats`), and a parameter renamed in place (`adopt(name)` → `adopt(cat)`), each read in a rule | the readers' `logicRenames` name `Shelter.release` → `Shelter.free`, `countAll` → `countCats` (wherever its calls resolve to it on both sides), and the parameter `name` → `cat`. A parameter retyped too, one a shorthand property names (`{ list }` → `{ cats }`), a function read with no call resolved to it, and one whose new name a parameter of the reader binds account for nothing |
 | DF18g | `await prisma.account.update(…)` above `await prisma.audit.create(…)` → the two swapped, on two lines or on one | changed: 1, delta.logicChanged true, delta.effects empty, delta.effectsReordered true (§5.2.4) → in Markdown: `- effects    db.write prisma.account.update, db.write prisma.audit.create  # order` and the head's `+` line, the base's order before the head's, and no "no field-level detail" note. Two propagated effects in another order set nothing |
@@ -1449,11 +1490,13 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF19r | `fail(message: string)` moved from `route.ts` to `shared.ts` with its guard edited, its caller `resolve` (stage 1) now calling the new one; the same with callers in two files; the same beside an unrelated `fail` of that signature the caller does not call; then with no caller, with a caller that calls nothing it resolves, with a caller the diff left unpaired, with one of two callers no longer calling it, with the signature changed, with the head `fail` now a `const`, with two base `fail`s whose callers lead to the one head, with `cli.ts`'s `fail` merged into it too while one of its callers dropped the call, and with two head `fail`s of one signature the caller calls | moved+changed: 1, rationale: "name-signature", for the first three (§3.4.3), and with a logger no `is not compared by name` line for either `fail` (§3.4.7); removed for the base `fail` and added for the head one in each of the rest |
 | DF19s | `routeStart(segments: string[], base: number)` moved file as `routeStart(segments, base, dir: string)`, with its body edited; then with a parameter added and another retyped, and `UserRepo.getUser(id: string)` with one added ahead of its lone one | moved+changed: 1, rationale: "name-signature", the input axis `2/3` and the composite `29/30` (§3.4.2); then added + removed, at about 0.93 and at 0.9 |
 | DF19f | A function whose body only calls something is deleted, and an unrelated class with one method is added elsewhere | removed: 1, added: 2 (the class and its method) — §3.3 never pairs across kinds |
+| DF19f1 | `src/invoice.ts` deleted and its port `src/invoice.py` added, each class, method, function and dropped DTO of one name, shape and logic fingerprint in both | each kept Symbol removed: 1 and added: 1, with `duplicateOf: null`; each dropped one droppedRemoved: 1 and droppedAdded: 1 — no stage pairs across languages (§3.3) |
 | DF19g | A class with one method moved file, without git rename information, and neither body names anything on the logic axis | moved: 2 whatever the class name says. When it says two words or more, §3.3 pairs the class; when it says one, §3.4.8 pairs it through its method, rationale: "name-signature", `throughMembers: 1` |
 | DF19o | A class whose members paired into two classes; a namespace whose function moved to the top level; a class whose method moved into a class of a name §3.4.6's gate refuses (`Invoice` → `Receipt`), or into one a scope deeper (`BillingInvoices` → `Billing::Invoice`); two classes merged into one; a namespace that took in a top-level function beside its own; an owner whose kind changed (`let api = { get }` → `const api = { get }` in another file); one whose counterpart stage 1 already paired | every owner added or removed, or removed: 1 beside the paired counterpart, and no `throughMembers` anywhere (§3.4.8); with a logger, one owner line per base owner refused for a split, for its name, or for a head that also holds members from elsewhere (§3.4.7) |
 | DF19p | A class pluralised in place (`UserRepo` → `UsersRepo`) with three methods; namespace `Billing` holding class `Billing.Invoice` → `Billing.Invoices` and its method; `const api = { v1: { get } }` moved file | the class moved, `throughMembers: 3`; both owners paired, the namespace through the class's pair, `throughMembers: 1` each, in either order of `symbols[]`; `api` paired through `api.v1.get`, the object between having no Symbol (§3.4.8) |
 | DF19q | A class that moved file losing one method and gaining another; a static nested `Billing::Invoice` whose method came from a top-level `BillingInvoices` beside `Billing`, whose method moved with it, in whichever file `BillingInvoices` sits | the class paired on the one method that came along, `throughMembers: 1`; `Billing` paired, `BillingInvoices` removed and `Billing::Invoice` added in every layout: two owners a scope apart never pair, so no owner this pass pairs gains a member from outside its partner (§3.4.8) |
 | DF19h | A function whose body only calls something, or is one `for` loop over calls, is deleted, and an unrelated function of the same shape is added elsewhere; both names say two words or more | removed: 1, added: 1 — §3.3 has no lone-candidate branch where the logic names nothing |
+| DF19h1 | DF19h's bodies, 2,000 a side: each under its own name in both directories, all under one name, each name gaining a seventh word, and each renamed by one of three (`OrderService42.run` → `OrderQueue42.run`); a name of twenty words beside others of the same words, keeping 17 of them, and keeping 16 | paired one to one in id order with no pair scored, the same, paired, and none, at most one score for each head in the last two; paired, at exactly 0.85, and not (§3.3) |
 | DF19i | A function whose body returns a non-trivial expression moved file and was renamed, without git rename information — written as a concise arrow (`export const isAdminUser = (u) => u.role === "admin"`) or with a block body | moved+changed: 1, rationale: "logic-fingerprint", for both spellings — the arrow's expression is its `return` rule ([`lang-plugin.md`](./lang-plugin.md) LP19a), so its logic names something and §3.3's lone-candidate branch applies |
 | DF19j | git renames `src/big.ts` → `src/billing.ts`; the head skips `src/billing.ts` (or the base skips `src/big.ts`, or both do) | the base Symbols are `unknown` with `absentFrom: "head"` and `lostPath: "src/billing.ts"` (or the head Symbols `unknown` with `absentFrom: "base"` and `lostPath: "src/big.ts"`), never `removed` / `added`; skipped on both sides, one `notCompared[]` entry with `path: "src/billing.ts"` and `basePath: "src/big.ts"` (§3.5.1, §6.3) |
 | DF19k | DF19j with the head skipping `src/billing.ts`, and the base holding an edge `ts:src/big.ts#Billing` → `ts:src/kept.ts#kept` | the edge is in `dependencies.unknown` with `absentFrom: "head"` and `lostFiles: [{ path: "src/billing.ts", … }]` — the head's name for the file, not the holder's `src/big.ts` — never in `removed` (§6.2.1) |
@@ -1482,17 +1525,17 @@ In particular, because the CI gate (`aburi diff --fail-on`) depends on it:
 - Adding an optional `SymbolDelta` boolean is non-breaking, and the producer emits it unconditionally, `false` included, for the reason the next row gives
 - Adding an optional array is non-breaking on the same terms — to `componentDiff` / `dependencyDiff` or to the document itself — and carries one extra obligation: a reader must be able to tell "the writer had nothing to report" from "the writer predates the field". Where no arithmetic elsewhere in the document supplies that — which is everywhere in a diff — the producer emits the key unconditionally, empty included, and optionality in the schema covers only documents written before it existed. This is where the diff parts company with the IR, whose Class B fields (ir-schema.md §1.1) are omitted when empty: an IR reader can fall back on `totalFiles - parsedFiles`, and a diff reader has nothing to fall back on.
 - Adding an optional object to the document is non-breaking when its absence is unambiguous by construction. `matching` is written only when a caller replaced a default the matcher would otherwise apply (§3.4.4), and a writer that predates it had no way to replace one, so in a document of either age, absence means every default held
-- Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.8).
+- Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. `throughRoutes` is a third, on the same terms (§3.2.1). A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.8).
 
 ## 11. Design decisions
 
-### 11.1 Why a 5-stage matching pipeline
+### 11.1 Why a staged matching pipeline
 
 A single mechanism (ID match only) produces massive false add/remove on file renames, method renames, and refactors.
 Applying multiple mechanisms sequentially, settling from the most trustworthy stage down, raises precision:
 
 1. ID match (definitive information)
-2. git rename (physically definitive)
+2. git rename (physically definitive), then the endpoint both serve (what its callers know it by, §3.2.1)
 3. logic fingerprint match (semantic identity)
 4. name + signature similarity (heuristic)
 

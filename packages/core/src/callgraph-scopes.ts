@@ -16,6 +16,7 @@ import type {
   ValueTypes,
 } from "./call-site"
 import { IMPLEMENTED_KINDS, Implementers, soleImplementation } from "./callgraph-dispatch"
+import { ModuleExports } from "./callgraph-exports"
 import { componentKeyOf, type SymbolTable } from "./callgraph-index"
 import { ContainerRegistrations } from "./callgraph-injection"
 import {
@@ -26,9 +27,9 @@ import {
   type ModuleLayouts,
   namesWorkspacePackages,
   resolveRelativeSpecifier,
+  type SpecifierTarget,
 } from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
-import { DEFAULT_EXPORT_QNAME } from "./id"
 import {
   DEFAULT_EXPORT_NAME,
   EXPORT_ASSIGNMENT_NAME,
@@ -96,8 +97,8 @@ export interface ResolutionRun {
   mappedTargets: Map<string, SpecifierTarget | null>
   /** Every file's import edges, which say what a module re-exports. */
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>
-  /** By language, file and name: where a module's export of the name is declared. */
-  exportAnswers: Map<string, ExportAnswer>
+  /** Built the first time an import is followed into a module the scan read. */
+  moduleExports: ModuleExports | null
   classHeritages: ClassHeritages
   declaredInterfaces: DeclaredInterfaces
   valueTypes: ValueTypes
@@ -516,15 +517,21 @@ interface BoundHead {
 
 const NO_MEMBER: BoundHead = { hit: null }
 
-// `const { x } = require("./m")` declares `x` only as the import's alias, so the import answers
-// first. An import on another line, like `import type { X }` beside `const X`, binds the type
-// alone, so file scope stays first.
+// An import the caller makes in its own scope hides what the module declares, but not from a type:
+// plugins name one as the module reads it. Among the module's own names, `const { x } =
+// require("./m")` declares `x` only as the import's alias, so the import answers first, while an
+// import on another line, like `import type { X }` beside `const X`, binds the type alone.
 function resolveBoundHead(
   ctx: ResolveTargetContext,
   head: string,
   tail: readonly string[],
   trace: ResolutionTrace,
 ): BoundHead | null {
+  const bindsItself = (edge: ImportEdge) =>
+    edge.bindsIn !== undefined && importBindsLocal(edge, head)
+  if (ctx.readsType !== true && ctx.imports.some(bindsItself)) {
+    return resolveInOwnImports(ctx, head, tail, trace)
+  }
   if (!declaredByItsImport(ctx, head)) {
     return (
       resolveInFileScope(ctx, head, tail, trace) ?? resolveInImportScope(ctx, head, tail, trace)
@@ -537,6 +544,21 @@ function resolveBoundHead(
   // later scopes. A package's export has no namesake there to find.
   const declared = resolveInFileScope(ctx, head, tail, trace)
   return imported?.foreign === undefined ? declared : (declared ?? imported)
+}
+
+// An import in the caller's own scope hides what the module declares under the name, kept or
+// dropped, which component and workspace scope would find again.
+function resolveInOwnImports(
+  ctx: ResolveTargetContext,
+  head: string,
+  tail: readonly string[],
+  trace: ResolutionTrace,
+): BoundHead | null {
+  const imported = resolveInImportScope(ctx, head, tail, trace)
+  if (imported !== null) return imported
+  const { table } = ctx.run
+  const module = table.moduleOf(ctx.caller.source.file)
+  return table.declaredByModule.get(module)?.has(head) === true ? NO_MEMBER : null
 }
 
 function declaredByItsImport(ctx: ResolveTargetContext, head: string): boolean {
@@ -690,7 +712,7 @@ function importedNamesOf(
       const { file, guessed } = target
       // A whole-module binding of a module that writes `export =` is that value: such a module
       // exports nothing else.
-      if (writesExportAssignment(ctx.run, file)) {
+      if (exportsOf(ctx.run).writesAssignment(ctx.caller.language, file)) {
         names.push({ file, name: EXPORT_ASSIGNMENT_NAME, rest: past, guessed })
         continue
       }
@@ -746,18 +768,8 @@ function submoduleStands(
   if (importTargetOf(ctx, whole) === null) return false
   const module = importTargetOf(ctx, named.edge)
   if (module === null) return true
-  return exportAnswerOf(ctx.run, ctx.caller.language, module.file, named.imported).kind === "none"
-}
-
-// Whether or not the value can be followed, the module exports nothing else.
-function writesExportAssignment(run: ResolutionRun, file: string): boolean {
-  const { table } = run
-  if (table.exportsByModule.get(table.moduleOf(file))?.has(EXPORT_ASSIGNMENT_NAME) === true) {
-    return true
-  }
-  return (run.importsByFile.get(file) ?? []).some(
-    (edge) =>
-      !edge.dynamic && edge.reexports?.some((entry) => entry.exported === EXPORT_ASSIGNMENT_NAME),
+  return (
+    exportsOf(ctx.run).answerFor(ctx.caller.language, module.file, named.imported).kind === "none"
   )
 }
 
@@ -784,12 +796,6 @@ export function isWorkspaceSpecifier(
 
 function importTargetOf(ctx: ResolveTargetContext, edge: ImportEdge): SpecifierTarget | null {
   return specifierTargetOf(ctx.run, ctx.caller.language, ctx.caller.source.file, edge.source)
-}
-
-/** The file a specifier leads to, and whether it was reached by a guess (`MappedSpecifier`). */
-export interface SpecifierTarget {
-  readonly file: string
-  readonly guessed: boolean
 }
 
 function specifierTargetOf(
@@ -824,32 +830,6 @@ export function filesReachedFrom(run: ResolutionRun, language: string, file: str
 }
 
 /**
- * Where a module's export of a name is declared: in the module, or where its re-exports lead.
- * `declared` holds one site, or each default export of a module declaring several; `conflict`
- * holds the declarations star exports disagree on; `namespace` is a module exported whole under
- * the name; `outside` is a chain that left the workspace. `guessed` marks one whose re-exports
- * reached it through a guess at the sources of a package's built output.
- */
-export type ExportAnswer =
-  | {
-      readonly kind: "declared"
-      readonly sites: readonly ExportSite[]
-      readonly guessed?: true
-    }
-  | { readonly kind: "conflict"; readonly sites: readonly ExportSite[] }
-  | { readonly kind: "namespace"; readonly file: string; readonly guessed?: true }
-  | { readonly kind: "outside" }
-  | { readonly kind: "none" }
-
-interface ExportSite {
-  readonly file: string
-  readonly name: string
-}
-
-const NO_ANSWER: ExportAnswer = { kind: "none" }
-const OUTSIDE: ExportAnswer = { kind: "outside" }
-
-/**
  * The declarations an imported name reaches through its module's re-exports, or null where star
  * exports disagree on it, whose declarations go to the trace.
  */
@@ -861,7 +841,7 @@ function declarationsOf(
   let { file, name, rest, guessed } = entry
   const assigned = new Set<string>()
   for (;;) {
-    const answer = exportAnswerOf(ctx.run, ctx.caller.language, file, name)
+    const answer = exportsOf(ctx.run).answerFor(ctx.caller.language, file, name)
     if ("guessed" in answer) guessed = true
     switch (answer.kind) {
       case "declared":
@@ -881,7 +861,7 @@ function declarationsOf(
           ? []
           : [{ file, name, rest, guessed }]
       case "namespace": {
-        if (writesExportAssignment(ctx.run, answer.file)) {
+        if (exportsOf(ctx.run).writesAssignment(ctx.caller.language, answer.file)) {
           // Two modules that each `export =` the other bind nothing either could call.
           if (assigned.has(answer.file)) return []
           assigned.add(answer.file)
@@ -899,174 +879,13 @@ function declarationsOf(
   }
 }
 
-function exportAnswerOf(
-  run: ResolutionRun,
-  language: string,
-  file: string,
-  name: string,
-): ExportAnswer {
-  return answerExport(run, language, file, name, new Set()).answer
-}
-
-interface Answered {
-  readonly answer: ExportAnswer
-  /** False when a cycle cut the search short, so the answer holds for this search alone. */
-  readonly whole: boolean
-}
-
-function answerExport(
-  run: ResolutionRun,
-  language: string,
-  file: string,
-  name: string,
-  visited: Set<string>,
-): Answered {
-  // Neither a language id nor a path holds NUL, and the name comes last: the key splits one way.
-  const key = `${language}\0${file}\0${name}`
-  const cached = run.exportAnswers.get(key)
-  if (cached !== undefined) return { answer: cached, whole: true }
-  // What a revisit could find, the first visit found and handed up to the search's answer, so
-  // each module and name is asked once per search however many paths lead to it.
-  if (visited.has(key)) return { answer: NO_ANSWER, whole: false }
-  visited.add(key)
-  const answered = searchExport(run, language, file, name, visited)
-  if (answered.whole) run.exportAnswers.set(key, answered.answer)
-  return answered
-}
-
-function searchExport(
-  run: ResolutionRun,
-  language: string,
-  file: string,
-  name: string,
-  visited: Set<string>,
-): Answered {
-  const declared = declaredExport(run.table, file, name)
-  if (declared !== null) return { answer: declared, whole: true }
-  const edges = (run.importsByFile.get(file) ?? []).filter((edge) => !edge.dynamic)
-  // A language may re-export one name through two edges, as Python reads `from a import b` both
-  // as a name `a` declares and as the submodule `a.b`: the first that leads to an answer gives it.
-  let unanswered: Answered | null = null
-  for (const edge of edges) {
-    const reexport = edge.reexports?.find((entry) => entry.exported === name)
-    if (reexport === undefined) continue
-    const answered = reexportAnswer(run, language, file, edge.source, reexport.imported, visited)
-    if (answered.answer.kind !== "none" && answered.answer.kind !== "outside") return answered
-    unanswered ??= answered
-  }
-  if (unanswered !== null) return unanswered
-  // The default export of a module that writes `export =` is that value, as `esModuleInterop` has it.
-  if (name === DEFAULT_EXPORT_NAME) {
-    return answerExport(run, language, file, EXPORT_ASSIGNMENT_NAME, visited)
-  }
-  // `export *` passes on neither.
-  if (name === EXPORT_ASSIGNMENT_NAME) return { answer: NO_ANSWER, whole: true }
-  return starExport(run, language, file, name, edges, visited)
-}
-
-function reexportAnswer(
-  run: ResolutionRun,
-  language: string,
-  file: string,
-  source: string,
-  imported: string,
-  visited: Set<string>,
-): Answered {
-  const target = specifierTargetOf(run, language, file, source)
-  if (target === null) {
-    return { answer: isRelativeSpecifier(source) ? NO_ANSWER : OUTSIDE, whole: true }
-  }
-  if (imported === NAMESPACE_EXPORT) {
-    return {
-      answer: withGuess({ kind: "namespace", file: target.file }, target.guessed),
-      whole: true,
-    }
-  }
-  const answered = answerExport(run, language, target.file, imported, visited)
-  return { answer: withGuess(answered.answer, target.guessed), whole: answered.whole }
-}
-
-function starExport(
-  run: ResolutionRun,
-  language: string,
-  file: string,
-  name: string,
-  edges: readonly ImportEdge[],
-  visited: Set<string>,
-): Answered {
-  const found: ExportAnswer[] = []
-  let outside = false
-  let whole = true
-  for (const edge of edges) {
-    if (edge.reexportsAll !== true) continue
-    const target = specifierTargetOf(run, language, file, edge.source)
-    if (target === null) {
-      outside ||= !isRelativeSpecifier(edge.source)
-      continue
-    }
-    const answered = answerExport(run, language, target.file, name, visited)
-    whole &&= answered.whole
-    if (answered.answer.kind === "outside") outside = true
-    else if (answered.answer.kind !== "none") found.push(withGuess(answered.answer, target.guessed))
-  }
-  const [only, ...others] = distinctAnswers(found)
-  if (only === undefined) return { answer: outside ? OUTSIDE : NO_ANSWER, whole }
-  if (others.length === 0) return { answer: only, whole }
-  const sites = [only, ...others].flatMap((answer) => ("sites" in answer ? answer.sites : []))
-  return { answer: { kind: "conflict", sites }, whole }
-}
-
-// Two star exports of one module, or of two barrels over it, agree. Where only one of them passes
-// a guess, the other vouches for the answer.
-function distinctAnswers(answers: readonly ExportAnswer[]): ExportAnswer[] {
-  const byKey = new Map<string, ExportAnswer>()
-  for (const answer of answers) {
-    const key =
-      "sites" in answer
-        ? `${answer.kind}\0${answer.sites.map((site) => `${site.file}\0${site.name}`).join("\n")}`
-        : answer.kind === "namespace"
-          ? `*\0${answer.file}`
-          : answer.kind
-    const kept = byKey.get(key)
-    if (kept === undefined || ("guessed" in kept && !("guessed" in answer))) byKey.set(key, answer)
-  }
-  return [...byKey.values()]
-}
-
-function withGuess(answer: ExportAnswer, guessed: boolean): ExportAnswer {
-  if (!guessed || "guessed" in answer) return answer
-  return answer.kind === "declared" || answer.kind === "namespace"
-    ? { ...answer, guessed: true }
-    : answer
-}
-
-const NAMESPACE_EXPORT = "*"
-
-function declaredExport(table: SymbolTable, file: string, name: string): ExportAnswer | null {
-  // `export { stringType as string }` exports the declaration under the clause's name, which a
-  // declaration of that name, if the module has one, does not then hold.
-  const exported =
-    name === DEFAULT_EXPORT_NAME
-      ? defaultExportsOf(table, file)
-      : (table.exportsByModule.get(table.moduleOf(file))?.get(name) ?? [])
-  if (exported.length > 0) {
-    return { kind: "declared", sites: exported.map((declared) => ({ file, name: declared })) }
-  }
-  if (name === DEFAULT_EXPORT_NAME || name === EXPORT_ASSIGNMENT_NAME) return null
-  const module = table.moduleOf(file)
-  const declares =
-    table.topLevelByModule.get(module)?.has(name) === true ||
-    table.memberOwnersByModule.get(module)?.has(name) === true
-  return declares ? { kind: "declared", sites: [{ file, name }] } : null
-}
-
-// The file's `<default>` is its default export whatever export token it carries, or none.
-function defaultExportsOf(table: SymbolTable, file: string): readonly string[] {
-  const module = table.moduleOf(file)
-  const exported = table.exportsByModule.get(module)?.get(DEFAULT_EXPORT_NAME) ?? []
-  if (exported.includes(DEFAULT_EXPORT_QNAME)) return exported
-  if (table.topLevelByModule.get(module)?.has(DEFAULT_EXPORT_QNAME) !== true) return exported
-  return [...exported, DEFAULT_EXPORT_QNAME]
+function exportsOf(run: ResolutionRun): ModuleExports {
+  run.moduleExports ??= new ModuleExports({
+    table: run.table,
+    importsByFile: run.importsByFile,
+    targetOf: (language, file, specifier) => specifierTargetOf(run, language, file, specifier),
+  })
+  return run.moduleExports
 }
 
 const NO_FILES: ReadonlySet<string> = new Set()

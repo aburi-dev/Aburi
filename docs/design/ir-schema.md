@@ -504,7 +504,9 @@ under two prefixes lists both. The strings are in NFC; the entries are sorted by
 The scan matches the requests effects carry (§9.5) to these routes and draws a `via: "http"`
 Dependency between them (§11). No fingerprint reads `routes`: each is derived from what the
 fingerprints already read — a decorator's arguments, a registration's path in its id, a route file's
-path and its exports — so a Symbol hashes the same with the key as without it.
+path and its exports — so a Symbol hashes the same with the key as without it. The diff reads them
+to tell that two Symbols whose ids differ are one endpoint
+([`diff-algorithm.md`](./diff-algorithm.md) §3.2.1).
 
 It is **Class B** per §1.1: present on a kept Symbol that serves an endpoint, and omitted, never
 `[]`, otherwise. A dropped Symbol serves none. A Document written before the field existed carries

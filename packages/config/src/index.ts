@@ -1,4 +1,4 @@
-export { type FindConfigOptions, findConfig } from "./discovery"
+export { CONFIG_FILENAMES, configsIn, type FindConfigOptions, findConfig } from "./discovery"
 export {
   ConfigError,
   type ConfigErrorCode,

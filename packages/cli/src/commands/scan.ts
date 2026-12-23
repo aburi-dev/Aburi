@@ -1,4 +1,4 @@
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
 import {
   describeThrown,
@@ -64,7 +64,7 @@ import {
 } from "../vocab-discovered"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
-import { claimGraphView, graphViewPassedOver, writeGraphView } from "./graph"
+import { claimGraphView, graphViewsPassedOver, writeGraphView } from "./graph"
 import {
   declaredComponents,
   packagesInNoComponent,
@@ -105,11 +105,6 @@ export interface ScanOptions {
    * `cache/extraction` under the output directory.
    */
   cacheDirectory?: string | null
-  /**
-   * The workspace's own output directory, where the scan writes elsewhere: the graph view there is
-   * passed over, as one under `outputDir` is.
-   */
-  graphViewDir?: string
   /** The scans running at once, which share the machine's memory, and its processors by default. */
   scansAtOnce?: number
   logLevel?: LogLevel
@@ -170,19 +165,19 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const command = options.command ?? "scan"
   const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
   if (options.graph === true) await claimGraphView(command, outputDir)
-  const passOver = await graphViewPassedOver(workspaceRoot, options.graphViewDir ?? outputDir)
 
   const logger = createLogger({
     ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
     ...(options.log === undefined ? {} : { write: options.log }),
   })
   const managers = await resolveManagers(config, workspaceRoot, plugins.languages, logger)
+  const graphViews = graphViewsPassedOver(logger.warn)
   const { components, ignoredPublicApi } = await resolveComponents(
     config,
     workspaceRoot,
     plugins,
     managers,
-    passOver,
+    graphViews,
   )
   const {
     packages: workspacePackages,
@@ -203,7 +198,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
       workspaceRoot,
       ...(options.installedRoot === undefined ? {} : { installedRoot: options.installedRoot }),
       config,
-      passOver,
+      ...graphViews,
       languages: plugins.languages,
       frameworks: plugins.frameworks,
       effects: plugins.effects,
@@ -482,10 +477,15 @@ export async function loadScanSetup(
 
 export function requireLanguagePlugin(count: number, configSource: string | null): void {
   if (count > 0) return
-  const where = configSource === null ? "no aburi.json was found" : `config: ${configSource}`
+  const [where, remedy] =
+    configSource === null
+      ? ["no config was found", "Run `aburi init` to write a config that names one."]
+      : [
+          `config: ${configSource}`,
+          `Add one to "languages" in ${basename(configSource)}, e.g. "lang-typescript".`,
+        ]
   throw new CliError(
-    `No language plugin is configured (${where}), so no source file can be parsed. Add one ` +
-      `to "languages" in aburi.json — e.g. "lang-typescript" — or run \`aburi init\`.`,
+    `No language plugin is configured (${where}), so no source file can be parsed. ${remedy}`,
     "config-error",
   )
 }

@@ -2,7 +2,7 @@ import { chmod, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { ConfigError, findConfig } from "../src/index"
+import { ConfigError, configsIn, findConfig } from "../src/index"
 
 describe("findConfig", () => {
   const scratch = useScratchWorkspace("discovery")
@@ -14,6 +14,16 @@ describe("findConfig", () => {
   ])("finds %s in the starting directory when it holds %j", async (found, names) => {
     for (const name of names) await scratch.writeSource(name, "{}")
     expect(await findConfig({ cwd: scratch.root })).toBe(join(scratch.root, found))
+  })
+
+  it("lists the configs of one directory in the order it takes them, and none of an ancestor's", async () => {
+    await scratch.writeSource("aburi.json", "{}")
+    await scratch.writeSource("aburi.jsonc", "{}")
+    await scratch.writeSource("apps/billing/aburi.json", "{}")
+    expect(await configsIn(scratch.root)).toEqual(
+      ["aburi.jsonc", "aburi.json"].map((name) => join(scratch.root, name)),
+    )
+    expect(await configsIn(join(scratch.root, "apps"))).toEqual([])
   })
 
   it("walks up past a package root to an ancestor's config", async () => {

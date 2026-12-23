@@ -203,7 +203,7 @@
             { "$ref": "#/$defs/SymbolId" },
             { "type": "null" }
           ],
-          "description": "The id of the head Symbol, paired or not, with this one's kind, logic fingerprint and syntax fingerprint, when that logic names something and this Symbol has no `extKind`, and that Symbol is in authored code (neither `inTestFile` nor `inGeneratedFile`) or carries the same two marks as this one, so a removal from authored code never names a copy only a test or generated file keeps; the closest name when several qualify, ties to the lower id. Null otherwise. Optional only so a diff written before the field existed stays valid; a current writer always emits it, null included, because a writer that predates it reported every removal bare, duplicate or not, so absence cannot mean \"not a duplicate\"."
+          "description": "The id of the head Symbol, paired or not, with this one's language, kind, logic fingerprint and syntax fingerprint, when that logic names something and this Symbol has no `extKind`, and that Symbol is in authored code (neither `inTestFile` nor `inGeneratedFile`) or carries the same two marks as this one, so a removal from authored code never names a copy only a test or generated file keeps; the closest name when several qualify, ties to the lower id. Null otherwise. Optional only so a diff written before the field existed stays valid; a current writer always emits it, null included, because a writer that predates it reported every removal bare, duplicate or not, so absence cannot mean \"not a duplicate\"."
         }
       }
     },
@@ -217,7 +217,8 @@
         "before":         { "$ref": "#/$defs/Symbol" },
         "after":          { "$ref": "#/$defs/Symbol" },
         "rationale":      { "$ref": "#/$defs/MatchRationale" },
-        "throughMembers": { "$ref": "#/$defs/ThroughMembers" }
+        "throughMembers": { "$ref": "#/$defs/ThroughMembers" },
+        "throughRoutes":  { "$ref": "#/$defs/ThroughRoutes" }
       }
     },
 
@@ -243,6 +244,7 @@
         "after":          { "$ref": "#/$defs/Symbol" },
         "rationale":      { "$ref": "#/$defs/MatchRationale" },
         "throughMembers": { "$ref": "#/$defs/ThroughMembers" },
+        "throughRoutes":  { "$ref": "#/$defs/ThroughRoutes" },
         "delta":          { "$ref": "#/$defs/SymbolDelta" }
       }
     },
@@ -262,6 +264,12 @@
       "type": "integer",
       "minimum": 1,
       "description": "Present only on an owner no stage could pair by name or signature (a class, a namespace, an object a binding holds), paired with rationale `name-signature` on its members instead: every member pair of the base owner points into the head owner, every member pair of the head owner comes back from it, the two owners are of one kind and at one nesting depth, and their names correspond segment by segment, each word to itself or its inflection, as the owners of a method paired by name must. An owner nested in it and paired this way counts as one of its member pairs. The number of those member pairs. A writer that predates the field never paired an owner this way, so its absence says the pairing rests on the rationale alone."
+    },
+
+    "ThroughRoutes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Present only on a pair no stage before it made by id or by a renamed file, paired with rationale `name-signature` on the endpoints both Symbols serve instead: of one file (or of one git renamed), one language and one kind, they share a route, of one protocol, method and path once the names of its parameters are set aside, and neither shares one with a third Symbol. The number of routes they share. A writer that predates the field never paired Symbols this way, so its absence says the pairing rests on the rationale alone."
     },
 
     "SymbolDelta": {
