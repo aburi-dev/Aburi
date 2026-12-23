@@ -10,6 +10,7 @@ import {
   RULE_TEXT_LIMIT,
 } from "@aburi/core"
 import type { Call, Symbol as IRSymbol, LogicRename, Rule } from "@aburi/types"
+import { appendTo } from "../collections"
 import type { SymbolPair } from "../match"
 import { ownerPart } from "../similarity"
 import { isIdentifierName, type ReadingKind, substitute, type Token, tokenize } from "./readings"
@@ -626,12 +627,6 @@ function memoize(read: (text: string) => Token[]): (text: string) => readonly To
     known.set(text, tokens)
     return tokens
   }
-}
-
-function appendTo<K, V>(table: Map<K, V[]>, key: K, value: V): void {
-  const values = table.get(key)
-  if (values === undefined) table.set(key, [value])
-  else values.push(value)
 }
 
 function addTo<K, V>(table: Map<K, Set<V>>, key: K, value: V): void {

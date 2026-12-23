@@ -26,12 +26,14 @@ export function signatureSimilarityRatio(
   return mean([inputsScore, outputsScore, throwsScore])
 }
 
+// Positions are read over the longer list, so a parameter added after existing ones costs one
+// position rather than the whole axis; the first one added to an empty list still costs it all.
 function compareOrderedTypes(a: readonly string[], b: readonly string[]): Ratio {
-  if (a.length === 0 && b.length === 0) return WHOLE
-  if (a.length !== b.length) return NONE
+  const longer = Math.max(a.length, b.length)
+  if (longer === 0) return WHOLE
   let matches = 0
-  for (let i = 0; i < a.length; i++) {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
     if (a[i] === b[i]) matches++
   }
-  return { numerator: matches, denominator: a.length }
+  return { numerator: matches, denominator: longer }
 }

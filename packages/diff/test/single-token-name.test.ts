@@ -1,7 +1,8 @@
 import { guardedBody, sig } from "@aburi/test-support"
+import type { Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { matchStageNameSignature } from "../src"
-import { diffSymbols, fn, method, pairedNames } from "./helpers"
+import { changesBetween, diffSymbols, failCaller, fn, method, pairedNames } from "./helpers"
 
 /** The same name on both sides, in two files, with edited bodies: only stage 4 could pair it. */
 function movedAndEdited(name: string, build = fn): string[] {
@@ -133,6 +134,115 @@ describe("a name that says more than one thing is paired", () => {
     expect(pairedNames(original("getUserInformation"), widened("getUserInformation"))).toEqual([
       "getUserInformation -> getUserInformation",
     ])
+  })
+})
+
+describe("a name of one word its callers followed", () => {
+  const FROM = "ts:src/route.ts#fail"
+  const TO = "ts:src/shared.ts#fail"
+  const CLI = "ts:src/cli.ts#fail"
+  const moved = (file: string, seed: string, overrides: Partial<IRSymbol> = {}) =>
+    fn(file, "fail", seed, overrides)
+
+  it.each([
+    [
+      "its one caller now calls it",
+      [failCaller("src/main.ts", "m1", FROM)],
+      [failCaller("src/main.ts", "m2", TO)],
+    ],
+    [
+      "its callers in two files now call it",
+      [failCaller("src/main.ts", "m1", FROM), failCaller("src/cli.ts", "c1", FROM)],
+      [failCaller("src/main.ts", "m2", TO), failCaller("src/cli.ts", "c2", TO)],
+    ],
+    [
+      "an unrelated `fail` of the same signature sits in another file",
+      [failCaller("src/main.ts", "m1", FROM)],
+      [failCaller("src/main.ts", "m2", TO), moved("src/other.ts", "ooo")],
+    ],
+  ])("pairs it moved with an edited body where %s", (_label, base, head) => {
+    expect(
+      changesBetween(
+        [...base, moved("src/route.ts", "aaa")],
+        [...head, moved("src/shared.ts", "bbb")],
+      ),
+    ).toContain(`moved+changed ${FROM} -> ${TO}`)
+  })
+
+  it.each([
+    ["no caller", [], [], [moved("src/route.ts", "aaa")], [moved("src/shared.ts", "bbb")]],
+    [
+      "a caller that calls nothing it resolves any more",
+      [failCaller("src/main.ts", "m1", FROM)],
+      [failCaller("src/main.ts", "m2", null)],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "a caller the diff paired nowhere",
+      [failCaller("src/main.ts", "m1", FROM)],
+      [],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "one of two callers that no longer calls it",
+      [failCaller("src/main.ts", "m1", FROM), failCaller("src/cli.ts", "c1", FROM)],
+      [failCaller("src/main.ts", "m2", TO), failCaller("src/cli.ts", "c2", null)],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "a signature that changed",
+      [failCaller("src/main.ts", "m1", FROM)],
+      [failCaller("src/main.ts", "m2", TO)],
+      [moved("src/route.ts", "aaa")],
+      [
+        moved("src/shared.ts", "bbb", {
+          signature: sig({ inputs: [{ name: "code", type: "number" }] }),
+        }),
+      ],
+    ],
+    [
+      "a head of another kind",
+      [failCaller("src/main.ts", "m1", FROM)],
+      [failCaller("src/main.ts", "m2", TO)],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb", { kind: "const" })],
+    ],
+    [
+      "two moved Symbols of the name whose callers both lead to it",
+      [failCaller("src/main.ts", "m1", FROM, "ts:src/other.ts#fail")],
+      [failCaller("src/main.ts", "m2", TO, TO)],
+      [moved("src/route.ts", "aaa"), moved("src/other.ts", "ooo")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "another `fail` merged into it, one of whose callers no longer calls it",
+      [
+        failCaller("src/main.ts", "m1", FROM),
+        failCaller("src/cli.ts", "c1", CLI),
+        failCaller("src/parse.ts", "p1", CLI),
+      ],
+      [
+        failCaller("src/main.ts", "m2", TO),
+        failCaller("src/cli.ts", "c2", TO),
+        failCaller("src/parse.ts", "p2", null),
+      ],
+      [moved("src/route.ts", "aaa"), moved("src/cli.ts", "ccc")],
+      [moved("src/shared.ts", "bbb")],
+    ],
+    [
+      "two Symbols of the name and signature the callers both call",
+      [failCaller("src/main.ts", "m1", FROM)],
+      [failCaller("src/main.ts", "m2", TO, "ts:src/extra.ts#fail")],
+      [moved("src/route.ts", "aaa")],
+      [moved("src/shared.ts", "bbb"), moved("src/extra.ts", "eee")],
+    ],
+  ])("leaves it removed and added with %s", (_label, baseCallers, headCallers, base, head) => {
+    const changes = changesBetween([...baseCallers, ...base], [...headCallers, ...head])
+    expect(changes).toContain(`removed ${FROM}`)
+    expect(changes).toContain(`added ${TO}`)
   })
 })
 

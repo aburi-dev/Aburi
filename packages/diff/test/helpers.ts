@@ -1,5 +1,6 @@
 import { logicFingerprint } from "@aburi/core"
 import {
+  call,
   changeLines,
   dependency,
   errorFrom,
@@ -88,6 +89,13 @@ export function method(
   overrides: Partial<IRSymbol> = {},
 ): IRSymbol {
   return fn(file, name, seed, { kind: "method", ...overrides })
+}
+
+/** A `resolve` in `file` that calls `fail` once for each of `resolved`, resolved to that id. */
+export function failCaller(file: string, seed: string, ...resolved: (string | null)[]): IRSymbol {
+  return fn(file, "resolve", seed, {
+    calls: resolved.map((id, line) => call({ target: "fail", line: line + 2, resolved: id })),
+  })
 }
 
 /**

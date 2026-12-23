@@ -58,3 +58,56 @@ describe("diff — pairing a method renamed and moved file on its name and signa
     },
   )
 })
+
+describe("diff — pairing functions moved into a shared module and adjusted on the way", () => {
+  const route = (guard: string, dir: string) => (name: string) =>
+    [
+      `export function ${name}(segments: string[], base: number${dir}): number | null {`,
+      `  if (segments[base] === ${guard}) return base + 1`,
+      "  return null",
+      "}",
+    ].join("\n")
+  const fail = (guard: string) =>
+    [
+      "export function fail(message: string): void {",
+      `  if (${guard}) return`,
+      "  process.exitCode = 1",
+      "}",
+    ].join("\n")
+  const module = (guard: string, routeGuard: string, dir: string) =>
+    [fail(guard), route(routeGuard, dir)("routeStart"), route(routeGuard, dir)("routeStartIndex")]
+      .join("\n\n")
+      .concat("\n")
+  const main = (from: string, dir: string) =>
+    [
+      `import { fail, routeStart, routeStartIndex } from "./${from}"`,
+      "",
+      "export function resolve(segments: string[]): number {",
+      `  const start = routeStart(segments, 0${dir}) ?? routeStartIndex(segments, 0${dir})`,
+      '  if (start === null) fail("no app directory")',
+      "  return start",
+      "}",
+      "",
+    ].join("\n")
+
+  it("pairs each, a one-word name through the callers that followed it", async () => {
+    const diff = await diffOfMove(
+      workspace,
+      {
+        "src/route.ts": module("message.length === 0", '"app"', ""),
+        "src/main.ts": main("route", ""),
+      },
+      {
+        "src/shared.ts": module('message.trim() === ""', "dir", ", dir: string"),
+        "src/main.ts": main("shared", ', "app"'),
+      },
+    )
+
+    expect(pairingOutcome(diff)).toEqual([
+      "changed resolve -> resolve",
+      "moved+changed fail -> fail (name-signature)",
+      "moved+changed routeStart -> routeStart (name-signature)",
+      "moved+changed routeStartIndex -> routeStartIndex (name-signature)",
+    ])
+  })
+})

@@ -8,6 +8,7 @@ import { DiffError } from "../errors"
 import { atLeast, quotient, type Ratio, WHOLE, weightedMean } from "../ratio"
 import { signatureSimilarityRatio } from "../signature"
 import { createNameScorer, type NameScorer, tokenizeName } from "../similarity"
+import { pairsFollowedByCallers } from "./followed-by-callers"
 import { type OwnerRefusal, pairOwnersThroughMembers } from "./owners"
 import {
   type Assignment,
@@ -21,7 +22,10 @@ import {
 } from "./pairing"
 
 export interface NameSignatureOptions {
-  /** What the earlier stages paired, which says where an owner's members went. */
+  /**
+   * What the earlier stages paired, which says where an owner's members went and where the callers
+   * of a name of one word now lead.
+   */
   paired: readonly SymbolPair[]
   /**
    * The score every pair must reach in place of the threshold the head's member name chooses, as
@@ -42,16 +46,18 @@ export function matchStageNameSignature(
   const configured = threshold === undefined || threshold === null ? null : rowAt(threshold)
   const rowOf = (qname: string): Row => configured ?? rowFor(qname)
   const unread: { symbol: IRSymbol; why: string }[] = []
-  const compared = (symbol: IRSymbol): boolean => {
+  const shortNamed: Record<"base" | "head", IRSymbol[]> = { base: [], head: [] }
+  const compared = (symbol: IRSymbol, side: "base" | "head"): boolean => {
     if (symbol.dropped) return false
     const why = ruleRefusing(symbol)
     if (why === undefined) return true
+    if (why === SAYS_TOO_LITTLE) shortNamed[side].push(symbol)
     if (logger !== undefined) unread.push({ symbol, why })
     return false
   }
   const buckets = new Map<string, Bucket>()
   for (const baseSymbol of remainingBase) {
-    if (!compared(baseSymbol)) continue
+    if (!compared(baseSymbol, "base")) continue
     const bucket: Bucket = buckets.get(baseSymbol.kind) ?? {
       members: [],
       byToken: new Map(),
@@ -71,7 +77,7 @@ export function matchStageNameSignature(
   const scorer = createNameScorer()
   const candidates: ScoredPair[] = []
   for (const headSymbol of remainingHead) {
-    if (!compared(headSymbol)) continue
+    if (!compared(headSymbol, "head")) continue
     const bucket = buckets.get(headSymbol.kind)
     if (bucket === undefined) continue
     const row = rowOf(headSymbol.name)
@@ -82,6 +88,7 @@ export function matchStageNameSignature(
       }
     }
   }
+  candidates.push(...pairsFollowedByCallers(shortNamed.base, shortNamed.head, paired))
   const assignment = acceptInScoreOrder(candidates)
   const scored: SymbolPair[] = assignment.pairs.map(({ base, head }) => ({
     base,
@@ -95,9 +102,11 @@ export function matchStageNameSignature(
   )
   if (logger !== undefined) {
     // Written once the owners are settled, so a line still stands for an entry left unpaired.
-    const pairedOwners = new Set(owners.matched.flatMap((pair) => [pair.base.id, pair.head.id]))
+    const pairedAnyway = new Set(
+      [...scored, ...owners.matched].flatMap((pair) => [pair.base.id, pair.head.id]),
+    )
     for (const { symbol, why } of unread) {
-      if (pairedOwners.has(symbol.id)) continue
+      if (pairedAnyway.has(symbol.id)) continue
       logger.debug(`diff/stage4: ${symbol.id} is not compared by name: ${why}`)
     }
     traceGateRefusals(buckets, remainingHead, assignment, { scorer, rowOf }, logger)

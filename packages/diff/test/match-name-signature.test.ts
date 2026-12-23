@@ -167,6 +167,20 @@ describe("the score a pair must reach rises as the head's member name gets short
       method("src/b.ts", "Repo.fetchUserAccountProfileFromRemoteCacheWithRetryPolicy", "b"),
     ],
     [
+      "a two-token member that gained an input at the end, scoring 29/30",
+      method("src/a.ts", "Routes.routeStart", "a", {
+        signature: withInputs(["string[]", "number"]),
+      }),
+      method("src/b.ts", "Routes.routeStart", "b", {
+        signature: withInputs(["string[]", "number", "string"]),
+      }),
+    ],
+    [
+      "a two-token member that gained a second input, scoring exactly 0.95",
+      method("src/a.ts", "UserRepo.getUser", "a"),
+      method("src/b.ts", "UserRepo.getUser", "b", { signature: withInputs(["string", "Options"]) }),
+    ],
+    [
       "a three-token member that gained its first throws",
       method("src/a.ts", "Service.loadConfigFile", "a"),
       method("src/b.ts", "Service.loadConfigFile", "b", {
@@ -192,6 +206,20 @@ describe("the score a pair must reach rises as the head's member name gets short
       "a two-token member that turned plural",
       method("src/a.ts", "UserRepo.getUser", "a"),
       method("src/b.ts", "UserRepo.getUsers", "b"),
+    ],
+    [
+      "a two-token member that gained an input and retyped another",
+      method("src/a.ts", "Routes.routeStart", "a", {
+        signature: withInputs(["string[]", "number"]),
+      }),
+      method("src/b.ts", "Routes.routeStart", "b", {
+        signature: withInputs(["string[]", "string", "string"]),
+      }),
+    ],
+    [
+      "a two-token member that gained an input ahead of its lone one",
+      method("src/a.ts", "UserRepo.getUser", "a"),
+      method("src/b.ts", "UserRepo.getUser", "b", { signature: withInputs(["Options", "string"]) }),
     ],
     [
       "a three-token member that gained a fourth, with two of four inputs retyped",
