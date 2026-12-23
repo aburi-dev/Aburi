@@ -1,4 +1,10 @@
-import { asSyntaxNode, type SyntaxNode, unwrapValue, walkReceiverChain } from "@aburi/core"
+import {
+  asSyntaxNode,
+  type SyntaxNode,
+  unwrapValue,
+  walkNodes,
+  walkReceiverChain,
+} from "@aburi/core"
 import {
   FUNCTION_SCOPE_TYPES,
   findReturnedJsxElementNames,
@@ -61,25 +67,26 @@ function valueOfName(value: SyntaxNode, declared: ReadonlyMap<string, SyntaxNode
 }
 
 // By name, what the body's own declarations bind, a nested function's aside.
-function declarationsIn(
-  node: SyntaxNode,
-  into: Map<string, SyntaxNode> = new Map(),
-): Map<string, SyntaxNode> {
-  for (const child of node.namedChildren) {
-    if (child === null) continue
-    if (COMPONENT_DECLARATION_TYPES.has(child.type)) {
-      const name = child.childForFieldName("name")
-      if (name !== null) into.set(name.text, child)
-    } else if (child.type === "variable_declarator") {
-      const name = child.childForFieldName("name")
-      const value = child.childForFieldName("value")
-      if (name?.type === "identifier" && value !== null) into.set(name.text, unwrapValue(value))
-    } else if (!FUNCTION_SCOPE_TYPES.has(child.type)) {
-      declarationsIn(child, into)
+function declarationsIn(body: SyntaxNode): Map<string, SyntaxNode> {
+  const declared = new Map<string, SyntaxNode>()
+  for (const node of walkNodes(body, (at) => at === body || !DECLARES_OWN_NAMES.has(at.type))) {
+    if (node === body) continue
+    const name = node.childForFieldName("name")
+    if (COMPONENT_DECLARATION_TYPES.has(node.type)) {
+      if (name !== null) declared.set(name.text, node)
+    } else if (node.type === "variable_declarator") {
+      const value = node.childForFieldName("value")
+      if (name?.type === "identifier" && value !== null) declared.set(name.text, unwrapValue(value))
     }
   }
-  return into
+  return declared
 }
+
+const DECLARES_OWN_NAMES: ReadonlySet<string> = new Set([
+  ...COMPONENT_DECLARATION_TYPES,
+  ...FUNCTION_SCOPE_TYPES,
+  "variable_declarator",
+])
 
 export function returnsContextProvider(body: unknown): boolean {
   return findReturnedJsxElementNames(body).some(isProviderElementName)

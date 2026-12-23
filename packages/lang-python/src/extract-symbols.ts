@@ -5,7 +5,13 @@ import {
   makeLanguageId,
   makeSymbolId,
 } from "@aburi/core"
-import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Descent,
+  descend,
+  sourceRange,
+  throughParentheses,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   type Decorator,
@@ -80,7 +86,7 @@ export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandid
     sink: new DeclarationSink(),
     moduleStatements: [],
   }
-  visitModuleBlock(root, false, file)
+  descend(visitModuleBlock(root, false, file))
   const moduleScope = moduleScopeCandidate(file.moduleStatements, ctx)
   if (moduleScope !== null) file.sink.add(moduleScope, null)
   return file.sink.list()
@@ -97,7 +103,7 @@ interface Owner {
   readonly qname: string
 }
 
-function visitModuleBlock(block: Node, nested: boolean, file: FileState): void {
+function* visitModuleBlock(block: Node, nested: boolean, file: FileState): Descent {
   for (const statement of writtenChildren(block)) {
     if (isPlaceholder(statement) || statement.type === "ERROR") continue
     const definition = definitionOf(statement)
@@ -106,7 +112,7 @@ function visitModuleBlock(block: Node, nested: boolean, file: FileState): void {
         addFunction(statement, definition, null, file)
         continue
       case "class_definition":
-        addClass(statement, definition, null, file)
+        yield addClass(statement, definition, null, file)
         continue
       case "type_alias_statement":
         addTypeAlias(statement, file)
@@ -129,11 +135,11 @@ function visitModuleBlock(block: Node, nested: boolean, file: FileState): void {
     if (exportListEdit(statement) !== null) continue
     for (const name of unpackedNames(statement)) addUnpacked(statement, name, file)
     if (!nested) file.moduleStatements.push(statement)
-    for (const inner of blocksOf(statement)) visitModuleBlock(inner, true, file)
+    for (const inner of blocksOf(statement)) yield visitModuleBlock(inner, true, file)
   }
 }
 
-function visitClassBlock(block: Node, owner: Owner, file: FileState): void {
+function* visitClassBlock(block: Node, owner: Owner, file: FileState): Descent {
   for (const statement of statementsOf(block)) {
     const definition = definitionOf(statement)
     if (definition.type === "function_definition") {
@@ -141,7 +147,7 @@ function visitClassBlock(block: Node, owner: Owner, file: FileState): void {
       continue
     }
     if (definition.type === "class_definition") {
-      addClass(statement, definition, owner, file)
+      yield addClass(statement, definition, owner, file)
       continue
     }
     const names = assignedNames(statement)
@@ -150,7 +156,7 @@ function visitClassBlock(block: Node, owner: Owner, file: FileState): void {
       for (const name of names) addLambda(statement, value, name, owner, file)
       continue
     }
-    for (const inner of blocksOf(statement)) visitClassBlock(inner, owner, file)
+    for (const inner of blocksOf(statement)) yield visitClassBlock(inner, owner, file)
   }
 }
 
@@ -271,7 +277,12 @@ function classKindOf(definition: Node): { kind: SymbolKind; derivedBy: string | 
   return { kind: "class", derivedBy: null }
 }
 
-function addClass(statement: Node, definition: Node, owner: Owner | null, file: FileState): void {
+function* addClass(
+  statement: Node,
+  definition: Node,
+  owner: Owner | null,
+  file: FileState,
+): Descent {
   const nameNode = definition.childForFieldName("name")
   if (nameNode === null) return
   const name = nameNode.text
@@ -313,7 +324,7 @@ function addClass(statement: Node, definition: Node, owner: Owner | null, file: 
     null,
   )
   const body = definition.childForFieldName("body")
-  if (body !== null) visitClassBlock(body, { qname }, file)
+  if (body !== null) yield visitClassBlock(body, { qname }, file)
 }
 
 function addLambda(

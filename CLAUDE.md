@@ -45,7 +45,7 @@ Private packages:
 - `@aburi/test-support` — helpers every suite may use: IR and diff builders (`makeIR`, `makeSymbol`,
   `makeDiff`, `changed`, …), plugin contexts and candidates (`makeCtx`, `makeCandidate`, `importEdge`),
   `noopRegistry`, `recordingLogger`, `useScratchWorkspace`, `linkDirectory`, `errorFrom`,
-  `symbolById`, `irSchemaViolations`, `fakeLanguageServer`, and scratch git repositories (`git`, `gitTestEnv`,
+  `symbolById`, `irSchemaViolations`, `generatedRun`, `fakeLanguageServer`, and scratch git repositories (`git`, `gitTestEnv`,
   `initRepository`, `commitAll`). `initRepository` creates `main` (`-b main`), and its callers depend
   on that name. Depends on nothing above `@aburi/types`.
 - `@aburi/test-harness` — the real pipeline for suites: `scanWith` (scan over a plugin lineup), `diffIRs`,
@@ -56,8 +56,9 @@ Private packages:
   lang-typescript, plugin-process and the CLI may devDepend on it; core, diff, plugin-registry and test-support may not.
 - `@aburi/tree-sitter-support` — what the tree-sitter language plugins share: `VendoredGrammar` (load a
   grammar's wasm, parse with its syntax errors), node helpers (`writtenChildren`, `walkDescendants`,
-  `sourceRange`, …), the `TokenWriter` canonical text is spelled with, `unlexedPieces`, and `readText` for
-  a workspace file that may be missing. A plugin takes it as a devDependency so tsdown bundles it into the
+  `sourceRange`, …), the walks no depth of nesting overflows (`Unread`, a list of what is left to read, and
+  `Descent`, a generator that yields the walk below it), `parentOf`, the `TokenWriter` canonical text is
+  spelled with, `unlexedPieces`, and `readText` for a workspace file that may be missing. A plugin takes it as a devDependency so tsdown bundles it into the
   build: as a dependency it would be an import of a package npm does not have.
 - `@aburi/examples` (`examples/`) — the docs Showcase; its build runs `aburi diff` over each example.
 - `@aburi/docs` (`docs/`) — the VitePress site. Its `build` builds the packages it renders first. A

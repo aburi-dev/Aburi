@@ -1,12 +1,14 @@
 import {
   calleeName,
   declaratorValue,
+  isStringValue,
   type SyntaxNode,
   unwrapValue,
+  walkNodes,
   writtenChildren,
 } from "@aburi/core"
 import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
-import { type ChainScope, isFactory, isStringValue, pathOf, readChain } from "./chain"
+import { type ChainScope, isFactory, pathOf, readChain } from "./chain"
 import type { HonoImports } from "./imports"
 import type { WrittenPath } from "./paths"
 
@@ -239,14 +241,10 @@ function appOfFetch(value: SyntaxNode): string | null {
 }
 
 /** The app a function written as the default export's `fetch` hands the request to. */
-function appFetchedIn(node: SyntaxNode): string | null {
-  if (node.type === "call_expression") {
-    const callee = node.childForFieldName("function")
+function appFetchedIn(root: SyntaxNode): string | null {
+  for (const node of walkNodes(root)) {
+    const callee = node.type === "call_expression" ? node.childForFieldName("function") : null
     const app = callee === null ? null : appOfFetch(unwrapValue(callee))
-    if (app !== null) return app
-  }
-  for (const child of writtenChildren(node)) {
-    const app = appFetchedIn(child)
     if (app !== null) return app
   }
   return null

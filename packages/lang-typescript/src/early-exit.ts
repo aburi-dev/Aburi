@@ -1,3 +1,4 @@
+import { childrenBelow, Unread } from "@aburi/tree-sitter-support"
 import type { VocabRegistry } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { describeCallee } from "./callee"
@@ -20,7 +21,22 @@ export function assertAnswersExitCalls(registry: VocabRegistry): void {
 }
 
 export function containsEarlyExit(node: Node, exitCalls: ExitCalls): boolean {
-  return exitsFrom(node, { ...NO_INNER_TARGETS, exitCalls })
+  const unread = new Unread<ScopedNode>([{ node, scope: { ...NO_INNER_TARGETS, exitCalls } }])
+  for (const at of unread) {
+    // Read first, for a call's callee is climbed from and this notes the callee's parent.
+    const children = childrenBelow(at.node)
+    const exits = exitsAt(at)
+    if (exits === true) return true
+    if (exits === false) continue
+    const scope = scopeInside(at.node, at.scope)
+    unread.add(children.map((child) => ({ node: child, scope })))
+  }
+  return false
+}
+
+interface ScopedNode {
+  readonly node: Node
+  readonly scope: ExitScope
 }
 
 interface ExitScope {
@@ -48,13 +64,13 @@ const EXIT_BOUNDARIES: ReadonlySet<string> = new Set([
   "class_static_block",
 ])
 
-function exitsFrom(node: Node, scope: ExitScope): boolean {
+/** Whether the node leaves what is read, or null where only what it holds can tell. */
+function exitsAt({ node, scope }: ScopedNode): boolean | null {
   switch (node.type) {
     case "throw_statement":
       return true
     case "return_statement":
-      if (!scope.inFunction) return true
-      break
+      return scope.inFunction ? null : true
     case "break_statement":
     case "continue_statement": {
       if (scope.inFunction) return false
@@ -64,15 +80,11 @@ function exitsFrom(node: Node, scope: ExitScope): boolean {
     }
     case "call_expression": {
       const callee = writtenCallee(node)
-      if (callee !== null && callsExit(callee, scope.exitCalls)) return true
-      break
+      return callee !== null && callsExit(callee, scope.exitCalls) ? true : null
     }
+    default:
+      return null
   }
-  const inner = scopeInside(node, scope)
-  for (const child of node.namedChildren) {
-    if (child !== null && exitsFrom(child, inner)) return true
-  }
-  return false
 }
 
 function callsExit(callee: Node, exitCalls: ExitCalls): boolean {

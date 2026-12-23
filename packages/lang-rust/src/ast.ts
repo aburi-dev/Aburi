@@ -1,4 +1,4 @@
-import { isComment, writtenChildren } from "@aburi/tree-sitter-support"
+import { isComment, parentOf, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 const RAW_PREFIX = "r#"
@@ -16,8 +16,8 @@ export function nameIn(node: Node, field = "name"): string | undefined {
 }
 
 export function parentThroughParentheses(node: Node): Node | null {
-  let parent = node.parent
-  while (parent?.type === "parenthesized_expression") parent = parent.parent
+  let parent = parentOf(node)
+  while (parent?.type === "parenthesized_expression") parent = parentOf(parent)
   return parent
 }
 

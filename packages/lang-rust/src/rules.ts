@@ -1,5 +1,5 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { identifierName } from "./ast"
 import { canonicalText } from "./canonical-text"
@@ -29,7 +29,17 @@ const WRAPPING_VARIANTS: ReadonlySet<string> = new Set(["Some", "Ok", "Err"])
  * prelude's `Some`, `Ok` or `Err`, as `Ok(user)` is.
  */
 export function isTrivialExpr(written: Node): boolean {
-  const node = throughParentheses(written)
+  const unread = new Unread([written])
+  for (const at of unread) {
+    const parts = partsOfTrivial(throughParentheses(at))
+    if (parts === null) return false
+    unread.add(parts)
+  }
+  return true
+}
+
+// What must be trivial for the node to be; null for a node that is not whatever it holds.
+function partsOfTrivial(node: Node): readonly Node[] | null {
   switch (node.type) {
     case "identifier":
     case "self":
@@ -41,30 +51,25 @@ export function isTrivialExpr(written: Node): boolean {
     case "char_literal":
     case "boolean_literal":
     case "unit_expression":
-      return true
+      return []
     case "tuple_expression":
-      return writtenChildren(node).every(isTrivialExpr)
+      return writtenChildren(node)
     case "call_expression": {
       const callee = node.childForFieldName("function")
       const args = node.childForFieldName("arguments")
-      return (
-        callee?.type === "identifier" &&
-        WRAPPING_VARIANTS.has(identifierName(callee)) &&
-        args !== null &&
-        writtenChildren(args).every(isTrivialExpr)
-      )
+      const wraps = callee?.type === "identifier" && WRAPPING_VARIANTS.has(identifierName(callee))
+      return wraps && args !== null ? writtenChildren(args) : null
     }
     case "field_expression": {
       const value = node.childForFieldName("value")
-      return value !== null && isTrivialExpr(value)
+      return value === null ? null : [value]
     }
     case "reference_expression":
     case "unary_expression": {
       const operand = writtenChildren(node).filter((child) => child.type !== "mutable_specifier")
-      const [only] = operand
-      return operand.length === 1 && only !== undefined && isTrivialExpr(only)
+      return operand.length === 1 ? operand : null
     }
     default:
-      return false
+      return null
   }
 }

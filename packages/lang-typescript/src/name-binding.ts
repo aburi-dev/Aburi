@@ -1,4 +1,5 @@
 import { DEFAULT_EXPORT_NAME, readStaticString } from "@aburi/core"
+import { parentOf } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, nameFieldText, walkDescendants } from "./ast-helpers"
 import { collectPatternBindings } from "./pattern-bindings"
@@ -52,7 +53,7 @@ function lookupsAbove(use: Node): Lookup | null {
   let step: WalkStep = { child: use, inParameterDecorator: false }
   let above = byStep(step).get(use.id)
   while (above === undefined) {
-    const node = step.child.parent
+    const node = parentOf(step.child)
     if (node === null) {
       climbed.push({ from: step, local: [] })
       above = null
@@ -127,14 +128,14 @@ export function isModuleBinding(binding: NameBinding): boolean {
  * it binds the same name to it.
  */
 export function isModuleDeclaration(binding: NameBinding, name: string): boolean {
-  if (isModuleBinding(binding) || isNamespaceBody(binding.scope)) return true
-  const declaration = declarationNaming(binding, name)
-  if (declaration === null) return false
-  const outer = bindingOf(declaration, name)
-  return (
-    outer?.declarations.some((d) => d.id === declaration.id) === true &&
-    isModuleDeclaration(outer, name)
-  )
+  let at = binding
+  while (!isModuleBinding(at) && !isNamespaceBody(at.scope)) {
+    const declaration = declarationNaming(at, name)
+    const outer = declaration === null ? null : bindingOf(declaration, name)
+    if (outer?.declarations.some((d) => d.id === declaration?.id) !== true) return false
+    at = outer
+  }
+  return true
 }
 
 // A namespace is declared only in a module or another namespace, so what it declares is the

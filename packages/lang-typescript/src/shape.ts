@@ -1,3 +1,4 @@
+import { Unread } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { canonicalPlacedText } from "./canonical-text"
@@ -150,10 +151,14 @@ function aliasValueMembers(written: Node | null): ShapeMember[] {
  * around a constituent group it apart only where they hold a looser operator.
  */
 function constituents(composite: Node): Node[] {
-  return namedChildren(composite).flatMap((written) => {
+  const members: Node[] = []
+  const unread = new Unread(namedChildren(composite))
+  for (const written of unread) {
     const child = ungrouped(written, composite.type)
-    return child.type === composite.type ? constituents(child) : [child]
-  })
+    if (child.type === composite.type) unread.add(namedChildren(child))
+    else members.push(child)
+  }
+  return members
 }
 
 // `("a" | "b")` as the whole value, `A | (B | C)`, `A | (B & C)` and `Base & ({ y: U })` read as the

@@ -1,3 +1,4 @@
+import { parentOf } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { hasErrorChild } from "./ast-helpers"
 import {
@@ -18,8 +19,8 @@ export function redundantlyParenthesized(node: Node): Node | null {
   if (node.type === "parenthesized_type") return redundantTypeParentheses(node)
   if (node.type !== "parenthesized_expression") return null
   const held = soleExpression(node)
-  const parent = node.parent
-  if (held === null || parent === null || STATEMENT_PARENTHESES.has(parent.type)) return null
+  const parent = parentOf(node)
+  if (held === null || parent === null || isWrittenWithParentheses(parent.type)) return null
   if (precedesNonNull(node)) return null
   if (parent.type === "parenthesized_expression") {
     return soleExpression(parent) === null ? null : held
@@ -37,7 +38,7 @@ function readAs(node: Node): Node {
 // The grammar reads `x || (a?.b)!.c` as `(x || (a?.b))!.c`, where TypeScript asserts `(a?.b)` alone,
 // and without the parentheses `a?.b!.c` goes on with the chain, so those a `!` follows are kept.
 function precedesNonNull(node: Node): boolean {
-  for (let cursor = node.parent; cursor !== null; cursor = cursor.parent) {
+  for (let cursor = parentOf(node); cursor !== null; cursor = parentOf(cursor)) {
     if (cursor.type === "non_null_expression") {
       return cursor.firstNamedChild?.endIndex === node.endIndex
     }
@@ -140,7 +141,11 @@ const SHIFTS: ReadonlySet<string> = new Set(["<<", ">>", ">>>"])
 const MULTIPLICATIVE: ReadonlySet<string> = new Set(["*", "/", "%"])
 const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/"])
 
-// The parentheses `if`, `while`, `do`, `switch` and `with` are written with belong to the statement.
+/** Whether the parentheses directly in a node of this type belong to it: an `if`'s, a `while`'s. */
+export function isWrittenWithParentheses(type: string): boolean {
+  return STATEMENT_PARENTHESES.has(type)
+}
+
 const STATEMENT_PARENTHESES: ReadonlySet<string> = new Set([
   "if_statement",
   "while_statement",
@@ -325,11 +330,14 @@ const PRIMARY_TYPES: ReadonlySet<string> = new Set([
   "meta_property",
 ])
 
-function levelOf(node: Node): number {
+function levelOf(written: Node): number {
+  let node = written
   // The grammar binds what is written before a typed tag or a typed callee inside the chain it
   // applies to.
-  const before = boundBeforeTypedChain(node)
-  if (before !== null) return levelOf(before)
+  for (let before = boundBeforeTypedChain(node); before !== null; ) {
+    node = before
+    before = boundBeforeTypedChain(node)
+  }
   if (isAwaitedTypedChain(node)) return UNARY
   if (node.type === "sequence_expression") return SEQUENCE
   if (node.type === "binary_expression") {
@@ -380,10 +388,9 @@ function isChainHead(node: Node): boolean {
 
 // `new (a())()` constructs what `a()` returns, `new a()()` calls what `new a()` builds.
 function isPlainName(node: Node): boolean {
-  if (node.type === "identifier") return true
-  if (node.type !== "member_expression") return false
-  const object = node.childForFieldName("object")
-  return object !== null && isPlainName(object)
+  let at: Node | null = node
+  while (at?.type === "member_expression") at = at.childForFieldName("object")
+  return at?.type === "identifier"
 }
 
 // Bare at the start of a statement, a leading `{` opens a block, a leading `function`, `class` or
@@ -409,7 +416,7 @@ function firstToken(node: Node): string {
 function opensStatementOrArrowBody(node: Node): boolean {
   let cursor: Node = node
   for (;;) {
-    const parent: Node | null = cursor.parent
+    const parent: Node | null = parentOf(cursor)
     if (parent === null || parent.startIndex !== node.startIndex) {
       return parent?.type === "arrow_function" && holds(parent, "body", cursor)
     }

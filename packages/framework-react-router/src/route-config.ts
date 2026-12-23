@@ -1,4 +1,9 @@
-import { readStaticString, type SyntaxNode, writtenChildren } from "@aburi/core"
+import {
+  findFirstDescendantOfType,
+  readStaticString,
+  type SyntaxNode,
+  writtenChildren,
+} from "@aburi/core"
 import { normalizeAppPath, withoutExtension } from "./app-directory"
 import { FILE_ROUTE_EXTENSIONS, type FileRouteDirectory, ignoredPatterns } from "./flat-routes"
 import {
@@ -93,7 +98,7 @@ export function readRouteTable(program: SyntaxNode): RouteTable {
 
 /** Whether the parser skipped text of `node` it could not read, which may name more routes. */
 function holdsSkippedText(node: SyntaxNode): boolean {
-  return node.type === "ERROR" || writtenChildren(node).some(holdsSkippedText)
+  return findFirstDescendantOfType(node, "ERROR") !== null
 }
 
 function helpersOf(program: SyntaxNode): Helpers {

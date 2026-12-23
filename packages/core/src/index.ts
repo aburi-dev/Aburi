@@ -255,6 +255,7 @@ export {
   decodeEscapeSequence,
   decodeStringLiteral,
   decodeStringLiteralOrRaw,
+  isStringValue,
   readStaticString,
   readTemplatePieces,
 } from "./string-literal"
@@ -283,6 +284,7 @@ export {
   topLevelValue,
   unwrapValue,
   VALUE_WRAPPER_TYPES,
+  walkNodes,
   walkReceiverChain,
   writtenChildren,
 } from "./syntax-node"

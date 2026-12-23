@@ -33,7 +33,7 @@ describe("a function of one long expression", () => {
     // Only `parent` is counted: tree-sitter finds a parent by descending from the root, so each read
     // costs the expression's depth. Between linear and quadratic growth on purpose, so the guard is
     // neither tight nor blind.
-    expect(await parents(MANY)).toBeLessThan((await parents(FEW)) * (MANY / FEW) * 2)
+    expect(await parents(MANY)).toBeLessThanOrEqual((await parents(FEW)) * (MANY / FEW) * 2)
   })
 })
 

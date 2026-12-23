@@ -1,3 +1,4 @@
+import { parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, ThisBinding } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { firstNonCommentChild, hasChildOfType, nameFieldText } from "./ast-helpers"
@@ -196,7 +197,7 @@ export function thisBindingAt(node: Node): ThisBinding | null {
 function thisScope(from: Node): ThisScope | null {
   let child = from
   let inParameterDecorator = false
-  for (let node = from.parent; node !== null; child = node, node = node.parent) {
+  for (let node = parentOf(from); node !== null; child = node, node = parentOf(node)) {
     if (THIS_REBINDING_FUNCTIONS.has(node.type)) return null
     if (node.type === "decorator" && PARAMETER_TYPES.has(node.parent?.type ?? "")) {
       inParameterDecorator = true
@@ -367,10 +368,13 @@ function withoutNullish(type: Node): Node {
 }
 
 function unionMembers(type: Node): Node[] {
-  return type.namedChildren.flatMap((member) => {
-    if (member === null || member.type === "comment") return []
-    return member.type === "union_type" ? unionMembers(member) : [member]
-  })
+  const members: Node[] = []
+  const unread = new Unread(type.namedChildren)
+  for (const member of unread) {
+    if (member.type === "union_type") unread.add(member.namedChildren)
+    else if (member.type !== "comment") members.push(member)
+  }
+  return members
 }
 
 function isNullish(type: Node): boolean {
@@ -379,9 +383,9 @@ function isNullish(type: Node): boolean {
 }
 
 function typeName(type: Node): string | null {
-  if (type.type !== "generic_type") return dottedName(type)
-  const name = type.childForFieldName("name")
-  return name === null ? null : typeName(name)
+  let at: Node | null = type
+  while (at?.type === "generic_type") at = at.childForFieldName("name")
+  return dottedName(at)
 }
 
 const NAME_TYPES: ReadonlySet<string> = new Set([
@@ -390,18 +394,23 @@ const NAME_TYPES: ReadonlySet<string> = new Set([
   "property_identifier",
 ])
 
-const DOTTED_NAME_FIELDS: ReadonlyMap<string, readonly [string, string]> = new Map([
-  ["nested_identifier", ["object", "property"]],
-  ["nested_type_identifier", ["module", "name"]],
-  ["member_expression", ["object", "property"]],
+const DOTTED_NAME_FIELDS: ReadonlyMap<string, { qualifier: string; name: string }> = new Map([
+  ["nested_identifier", { qualifier: "object", name: "property" }],
+  ["nested_type_identifier", { qualifier: "module", name: "name" }],
+  ["member_expression", { qualifier: "object", name: "property" }],
 ])
 
 // Read off the name's parts rather than its text, which keeps the spaces and comments around a `.`.
 function dottedName(node: Node | null): string | null {
-  if (node === null) return null
-  if (NAME_TYPES.has(node.type)) return node.text
-  const fields = DOTTED_NAME_FIELDS.get(node.type)
-  if (fields === undefined) return null
-  const [qualifier, name] = fields.map((field) => dottedName(node.childForFieldName(field)))
-  return qualifier == null || name == null ? null : `${qualifier}.${name}`
+  const names: string[] = []
+  let at = node
+  while (at !== null && !NAME_TYPES.has(at.type)) {
+    const fields = DOTTED_NAME_FIELDS.get(at.type)
+    if (fields === undefined) return null
+    const name = at.childForFieldName(fields.name)
+    if (name === null || !NAME_TYPES.has(name.type)) return null
+    names.push(name.text)
+    at = at.childForFieldName(fields.qualifier)
+  }
+  return at === null ? null : [at.text, ...names.reverse()].join(".")
 }

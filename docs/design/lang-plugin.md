@@ -1309,6 +1309,14 @@ Reading the container is right when the container is what the question is about:
 
 A walk that visits every node of a subtree, as `normalizeAst` does, pays for a wrapper per node it is handed, anonymous tokens included, and most of what it reads of most nodes is their type. It goes through a `TreeCursor` instead: the cursor reads the current node's type id, field id and missing flag without building a node, and the grammar names the type and says whether it is named, once per type id. Only what the cursor cannot say is asked of a node: whether it is an extra, asked only of the types that can be one (the grammar's extras, which its parse table names), and the operand of a union or intersection written with a leading operator, with whether recovery parked anything beside it. A leaf's text is read through the cursor too.
 
+### 8.3 Depth convention for walks of a tree
+
+A grammar reads a run of one operator as a left-deep tree: `a | b | c`, `"x" + "y" + "z"` and `p && q && r` nest one level per term, and an `else if` chain nests one per branch. Generated code writes thousands of them — a union of icon names or route ids, a schema concatenated line by line — and a walk that calls itself once per level overflows the stack a few thousand levels in. That is a throw like any other (§7.2), so the file is withdrawn with every Symbol in it and the scan exits `3`.
+
+So no hook calls itself per level of a tree. A walk keeps what it has yet to read in a list of its own, and what a level needs of the one around it — a scope, a label, the type it is written in — goes on that list with the node; the heap then bounds how deep it reads. The rule covers whatever reads a tree: the repairs of `parseFile`, `extractSymbols`, `describeShape`, `symbolDropHint`, `normalizeAst`, `walkBody`, and a framework plugin's `classifySymbol`, for which `@aburi/core` exports `walkNodes`. Each of Aburi's language plugins is held to it at 10,000 levels (LP28d).
+
+Climbing has the matching trap. `node.parent` is not a field either: tree-sitter answers it by descending from the root, so asking it of every node of a deep tree costs the square of the depth. A walk that goes down notes each child's parent as it passes, or hands the parent down, and a climb reads what was noted.
+
 ## 9. Verifiable Properties (Test Criteria)
 
 Every language plugin must pass the following tests.
@@ -1550,6 +1558,7 @@ parameter (`x => …` → `() => …`) reads as no change at all, and adding the
 | LP28a | a file the plugin parsed but refuses — a usable tree paired with a `recoverable: false` error | the core withdraws it on the same terms as LP28. The tree is never handed to `extractSymbols`, `walkBody` or `normalizeAst`, and the refusal is quoted in `ScanResult.skipped` |
 | LP28b | a plugin emitting two Symbols under one id for one file | that file is withdrawn with `reason: "extraction-failed"` and `code: "duplicate-symbol-id"`, naming the id and both declarations' lines; every other file still reaches the Document, and the run exits `3` like any other extraction failure. The file keeps its recoverable parse errors, unlike one a plugin threw on (§7.2) |
 | LP28c | a plugin emitting a Symbol whose id names a file other than the one being extracted (§4.3) | the file that *wrote* the id is withdrawn on LP28b's terms, whichever of the two discovery reached first, and the message names the path the id claims against the file it came from. Withdrawing the file the id names would take a healthy file for another's fault |
+| LP28d | a file nested 10,000 levels deep (§8.3) — a union or an intersection, a concatenation at the top level, a returned sum of calls, a condition of joined comparisons, an `else if` chain, nested blocks and nested JSX elements, each beside a second declaration; the forms each language has, for every language plugin of this repository, a React component and hook whose bodies nest so, and an Express and a Hono app beside such a string | no warning, and both declarations are Symbols. Every call and every branch of the deep one is recorded: 10,000 calls for the sum, 10,000 `branch` rules for the chain. The component, the hook and each app's route keep their `extKind` |
 
 ### 9.8 Symbol id construction
 

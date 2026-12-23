@@ -1,4 +1,4 @@
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { parentOf, throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
 import { definitionOf, dottedName } from "./ast"
@@ -76,12 +76,11 @@ function buildScopes(root: Node): Scopes {
   const module = newScope(root, "module", null, null)
   regions.set(root.id, module)
   const builder = new ScopeBuilder(module, regions)
-  builder.visitChildren(root, module)
+  builder.build(root)
   return {
     module,
     scopeOf(node: Node): Scope {
-      // Each read of a parent descends from the root, so the walk down noted where most nodes run.
-      for (let at: Node | null = node; at !== null; at = at.parent) {
+      for (let at: Node | null = node; at !== null; at = parentOf(at)) {
         const scope = regions.get(at.id)
         if (scope !== undefined) return scope
       }
@@ -107,27 +106,47 @@ function newScope(
   }
 }
 
+interface Reached {
+  readonly node: Node
+  readonly scope: MutableScope
+}
+
 class ScopeBuilder {
   readonly #module: MutableScope
   readonly #regions: Map<number, Scope>
+  /** What the node being visited leads to, in the order its code runs. */
+  #next: Reached[] = []
 
   constructor(module: MutableScope, regions: Map<number, Scope>) {
     this.#module = module
     this.#regions = regions
   }
 
-  visitChildren(node: Node, scope: MutableScope): void {
-    for (const child of writtenChildren(node)) this.visit(child, scope)
+  build(root: Node): void {
+    const unread = new Unread<Reached>([{ node: root, scope: this.#module }])
+    for (const { node, scope } of unread) {
+      this.#next = []
+      this.#visit(node, scope)
+      unread.add(this.#next)
+    }
   }
 
-  visit(node: Node, scope: MutableScope): void {
+  #enter(node: Node, scope: MutableScope): void {
+    this.#next.push({ node, scope })
+  }
+
+  #enterChildren(node: Node, scope: MutableScope): void {
+    for (const child of writtenChildren(node)) this.#enter(child, scope)
+  }
+
+  #visit(node: Node, scope: MutableScope): void {
     if (!this.#regions.has(node.id)) this.#regions.set(node.id, scope)
     switch (node.type) {
       case "decorated_definition":
         for (const child of writtenChildren(node)) {
-          if (child.type === "decorator") this.visitChildren(child, scope)
+          if (child.type === "decorator") this.#enterChildren(child, scope)
         }
-        this.visit(definitionOf(node), scope)
+        this.#enter(definitionOf(node), scope)
         return
       case "function_definition":
         this.#function(node, scope)
@@ -145,7 +164,7 @@ class ScopeBuilder {
         const left = node.childForFieldName("left")
         if (left !== null) this.#bindTarget(left, scope, { by: "other", at: node })
         const right = node.childForFieldName("right")
-        if (right !== null) this.visit(right, scope)
+        if (right !== null) this.#enter(right, scope)
         return
       }
       case "for_statement":
@@ -153,14 +172,14 @@ class ScopeBuilder {
         const left = node.childForFieldName("left")
         if (left !== null) this.#bindTarget(left, scope, { by: "other", at: node })
         for (const child of writtenChildren(node))
-          if (child.id !== left?.id) this.visit(child, scope)
+          if (child.id !== left?.id) this.#enter(child, scope)
         return
       }
       case "as_pattern": {
         const alias = node.childForFieldName("alias")
         for (const child of writtenChildren(node)) {
           if (child.id === alias?.id) this.#bindTarget(child, scope, { by: "other", at: node })
-          else this.visit(child, scope)
+          else this.#enter(child, scope)
         }
         return
       }
@@ -168,7 +187,7 @@ class ScopeBuilder {
         const name = node.childForFieldName("name")
         if (name !== null) this.#bind(name.text, walrusScope(scope), { by: "other", at: node })
         const value = node.childForFieldName("value")
-        if (value !== null) this.visit(value, scope)
+        if (value !== null) this.#enter(value, scope)
         return
       }
       case "import_statement":
@@ -191,17 +210,17 @@ class ScopeBuilder {
       case "case_clause":
         for (const child of writtenChildren(node)) {
           if (child.type === "case_pattern") this.#bindCapturesIn(child, scope, node)
-          else this.visit(child, scope)
+          else this.#enter(child, scope)
         }
         return
       default:
         if (COMPREHENSION_TYPES.has(node.type)) {
           const inner = newScope(node, "comprehension", scope, null)
           this.#regions.set(node.id, inner)
-          this.visitChildren(node, inner)
+          this.#enterChildren(node, inner)
           return
         }
-        this.visitChildren(node, scope)
+        this.#enterChildren(node, scope)
     }
   }
 
@@ -210,7 +229,7 @@ class ScopeBuilder {
     if (name !== null) this.#bind(name.text, scope, { by: "definition", at: node })
     const parameters = node.childForFieldName("parameters")
     const returnType = node.childForFieldName("return_type")
-    if (returnType !== null) this.visit(returnType, scope)
+    if (returnType !== null) this.#enter(returnType, scope)
     const body = node.childForFieldName("body")
     if (body === null) {
       if (parameters !== null) this.#parameterDefaults(parameters, scope)
@@ -222,7 +241,7 @@ class ScopeBuilder {
       this.#parameterDefaults(parameters, scope)
       this.#bindParameters(parameters, inner)
     }
-    this.visitChildren(body, inner)
+    this.#enterChildren(body, inner)
   }
 
   #lambda(node: Node, scope: MutableScope): void {
@@ -233,19 +252,19 @@ class ScopeBuilder {
     const inner = newScope(node, "function", scope, null)
     this.#regions.set(body.id, inner)
     if (parameters !== null) this.#bindParameters(parameters, inner)
-    this.visit(body, inner)
+    this.#enter(body, inner)
   }
 
   #class(node: Node, scope: MutableScope): void {
     const name = node.childForFieldName("name")
     if (name !== null) this.#bind(name.text, scope, { by: "definition", at: node })
     const superclasses = node.childForFieldName("superclasses")
-    if (superclasses !== null) this.visit(superclasses, scope)
+    if (superclasses !== null) this.#enter(superclasses, scope)
     const body = node.childForFieldName("body")
     if (body === null) return
     const inner = newScope(node, "class", scope, null)
     this.#regions.set(body.id, inner)
-    this.visitChildren(body, inner)
+    this.#enterChildren(body, inner)
   }
 
   #assignment(node: Node, scope: MutableScope): void {
@@ -264,8 +283,8 @@ class ScopeBuilder {
         ...(call !== null && type === null ? { call } : {}),
       })
     }
-    if (annotation !== null) this.visit(annotation, scope)
-    if (right !== null) this.visit(right, scope)
+    if (annotation !== null) this.#enter(annotation, scope)
+    if (right !== null) this.#enter(right, scope)
   }
 
   // Defaults and annotations run where the function is defined, not in its body.
@@ -275,7 +294,7 @@ class ScopeBuilder {
         parameter.childForFieldName("value"),
         parameter.childForFieldName("type"),
       ]) {
-        if (part !== null) this.visit(part, scope)
+        if (part !== null) this.#enter(part, scope)
       }
     }
   }
@@ -318,7 +337,7 @@ class ScopeBuilder {
       }
       default:
         // An attribute or a subscript assigns into a value, which the code reading it runs.
-        this.visit(written, scope)
+        this.#enter(written, scope)
     }
   }
 
@@ -446,7 +465,10 @@ function aliasName(statement: Node): string | null {
 // A name alone in a pattern captures; a dotted one reads a value.
 function capturedNames(pattern: Node): Node[] {
   const out: Node[] = []
-  const visit = (node: Node, parent: Node | null): void => {
+  const unread = new Unread<{ readonly node: Node; readonly parent: Node | null }>([
+    { node: pattern, parent: null },
+  ])
+  for (const { node, parent } of unread) {
     if (node.type === "dotted_name") {
       const parts = writtenChildren(node)
       const [only] = parts
@@ -455,17 +477,16 @@ function capturedNames(pattern: Node): Node[] {
       if (parts.length === 1 && only !== undefined && only.text !== "_" && !classOfPattern) {
         out.push(only)
       }
-      return
+      continue
     }
     if (node.type === "identifier") {
       // The name after `as`, after `*` or `**`, and a keyword pattern's own name, which it does not bind.
-      if (parent?.type === "keyword_pattern" && parent.namedChild(0)?.id === node.id) return
+      if (parent?.type === "keyword_pattern" && parent.namedChild(0)?.id === node.id) continue
       if (node.text !== "_") out.push(node)
-      return
+      continue
     }
-    for (const child of writtenChildren(node)) visit(child, node)
+    unread.add(writtenChildren(node).map((child) => ({ node: child, parent: node })))
   }
-  visit(pattern, null)
   return out
 }
 

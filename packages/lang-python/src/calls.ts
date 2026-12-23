@@ -1,4 +1,12 @@
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Descent,
+  descend,
+  line,
+  parentOf,
+  resultOf,
+  throughParentheses,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
@@ -41,7 +49,7 @@ export function isRecordedCall(node: Node): boolean {
 
 export function readCallee(call: Node): CalleeReading | null {
   const callee = call.childForFieldName("function")
-  return callee === null ? null : readExpression(callee, false)
+  return callee === null ? null : descend(readExpression(callee, false))
 }
 
 export function callSiteOf(call: Node): CallSiteRef | null {
@@ -49,7 +57,7 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   return reading === null ? null : { target: reading.segments.join("."), line: line(call) }
 }
 
-function readExpression(written: Node, asReceiver: boolean): CalleeReading {
+function* readExpression(written: Node, asReceiver: boolean): Descent<CalleeReading> {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
@@ -64,7 +72,7 @@ function readExpression(written: Node, asReceiver: boolean): CalleeReading {
       const object = node.childForFieldName("object")
       const attribute = node.childForFieldName("attribute")
       if (object === null || attribute === null) return computed()
-      const inner = readExpression(object, true)
+      const inner = yield* resultOf(readExpression(object, true))
       const receiver = throughParentheses(object)
       return {
         ...inner,
@@ -83,12 +91,12 @@ function readExpression(written: Node, asReceiver: boolean): CalleeReading {
         }
       }
       const callee = node.childForFieldName("function")
-      const inner = callee === null ? computed() : readExpression(callee, false)
+      const inner = callee === null ? computed() : yield* resultOf(readExpression(callee, false))
       return { ...inner, dynamic: true, receiverCall: null }
     }
     case "subscript": {
       const value = node.childForFieldName("value")
-      const inner = value === null ? computed() : readExpression(value, true)
+      const inner = value === null ? computed() : yield* resultOf(readExpression(value, true))
       return {
         ...inner,
         segments: [...inner.segments, COMPUTED_TARGET_SEGMENT],
@@ -123,8 +131,8 @@ function isSuperReceiver(call: Node): boolean {
 }
 
 function parentThroughParentheses(node: Node): Node | null {
-  let parent = node.parent
-  while (parent?.type === "parenthesized_expression") parent = parent.parent
+  let parent = parentOf(node)
+  while (parent?.type === "parenthesized_expression") parent = parentOf(parent)
   return parent
 }
 
@@ -239,8 +247,7 @@ interface ChainLink {
   readonly next: Node
 }
 
-// Every call of a chain reads the links above it, and each read of a parent descends from the root,
-// so a link is read once per tree.
+// Every call of a chain reads the links above it, so a link is read once per tree.
 const linksByTree = new WeakMap<Tree, Map<number, ChainLink | null>>()
 
 function chainLinkOf(call: Node): ChainLink | null {

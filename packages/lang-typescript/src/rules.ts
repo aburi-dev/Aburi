@@ -1,4 +1,5 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
+import { Unread } from "@aburi/tree-sitter-support"
 import type { Rule } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { throughParentheses } from "./ast-helpers"
@@ -39,6 +40,17 @@ export function conditionText(condition: Node): string {
 }
 
 export function isTrivialExpr(node: Node): boolean {
+  const unread = new Unread([node])
+  for (const part of unread) {
+    const read = partsOfTrivial(part)
+    if (read === null) return false
+    unread.add(read)
+  }
+  return true
+}
+
+/** What must be trivial for `node` to be, or null where nothing makes it so. */
+function partsOfTrivial(node: Node): Node[] | null {
   switch (node.type) {
     case "number":
     case "string":
@@ -49,28 +61,27 @@ export function isTrivialExpr(node: Node): boolean {
     case "identifier":
     case "this":
     case "super":
-      return true
+      return []
     case "member_expression": {
       const object = node.childForFieldName("object")
-      return object !== null && isTrivialExpr(object)
+      return object === null ? null : [object]
     }
     case "subscript_expression": {
       const object = node.childForFieldName("object")
       const index = node.childForFieldName("index")
-      if (object === null || index === null) return false
-      return isTrivialExpr(object) && isTrivialExpr(withoutTypeWrappers(index))
+      return object === null || index === null ? null : [object, withoutTypeWrappers(index)]
     }
     case "unary_expression":
     case "update_expression": {
       const argument = node.childForFieldName("argument") ?? node.namedChild(0)
-      return argument !== null && isTrivialExpr(argument)
+      return argument === null ? null : [argument]
     }
     case "parenthesized_expression": {
       const inner = throughParentheses(node)
-      return inner !== node && isTrivialExpr(inner)
+      return inner === node ? null : [inner]
     }
     default:
-      return false
+      return null
   }
 }
 

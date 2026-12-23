@@ -6,6 +6,7 @@ import {
   walkReceiverChain,
   writtenChildren,
 } from "@aburi/core"
+import { Unread } from "@aburi/tree-sitter-support"
 import {
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   type ExtractionContext,
@@ -333,14 +334,24 @@ function isRegistration(method: string, call: Node): boolean {
 
 function routesOn(call: Node): boolean {
   const [, path, ...handlers] = writtenChildren(argumentsOf(call))
-  return path !== undefined && handlers.length > 0 && writesRoutePaths(unwrapValue(path))
+  return path !== undefined && handlers.length > 0 && writesRoutePaths(path)
 }
 
 function writesRoutePaths(value: Node): boolean {
-  if (value.type === "identifier") return isRoutePath(moduleConstString(value))
-  if (value.type !== "array") return isRoutePath(readStaticString(value))
-  const entries = writtenChildren(value)
-  return entries.length > 0 && entries.every((entry) => writesRoutePaths(unwrapValue(entry)))
+  const unread = new Unread([value])
+  for (const written of unread) {
+    const path = unwrapValue(written)
+    if (path.type === "array") {
+      const entries = writtenChildren(path)
+      if (entries.length === 0) return false
+      unread.add(entries)
+    } else if (
+      !isRoutePath(path.type === "identifier" ? moduleConstString(path) : readStaticString(path))
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 // `*` alone is Hono's path for every request; an event name never opens with `/`.
@@ -419,33 +430,41 @@ function argumentNames(argsNode: Node): string {
   const names: string[] = []
   for (const argument of argsNode.namedChildren) {
     if (argument === null) continue
-    const name = referenceName(unwrapValue(argument))
+    const name = referenceName(argument)
     if (name !== null) names.push(name)
   }
   return names.join("$")
 }
 
 function referenceName(node: Node): string | null {
-  if (node.type === "call_expression") return fieldReferenceName(node, "function")
-  if (node.type === "new_expression") return fieldReferenceName(node, "constructor")
-  if (node.type === "spread_element") {
-    const spread = firstNonCommentChild(node)
-    return spread === null ? null : referenceName(unwrapValue(spread))
-  }
-  if (node.type === "identifier") return node.text.length === 0 ? null : slugifyName(node.text)
-  if (node.type === "member_expression") {
-    const object = node.childForFieldName("object")
-    const property = node.childForFieldName("property")
-    if (object === null || property === null || property.text.length === 0) return null
-    const head = referenceName(unwrapValue(object))
-    return head === null ? null : `${head}_${slugifyName(property.text)}`
+  const members: string[] = []
+  for (let at: Node | null = node; at !== null; ) {
+    const value: Node = unwrapValue(at)
+    switch (value.type) {
+      case "identifier":
+        if (value.text.length === 0) return null
+        return [slugifyName(value.text), ...members.reverse()].join("_")
+      case "call_expression":
+        at = value.childForFieldName("function")
+        break
+      case "new_expression":
+        at = value.childForFieldName("constructor")
+        break
+      case "spread_element":
+        at = firstNonCommentChild(value)
+        break
+      case "member_expression": {
+        const property = value.childForFieldName("property")
+        if (property === null || property.text.length === 0) return null
+        members.push(slugifyName(property.text))
+        at = value.childForFieldName("object")
+        break
+      }
+      default:
+        return null
+    }
   }
   return null
-}
-
-function fieldReferenceName(node: Node, field: string): string | null {
-  const child = node.childForFieldName(field)
-  return child === null ? null : referenceName(unwrapValue(child))
 }
 
 function slugifyName(name: string): string {

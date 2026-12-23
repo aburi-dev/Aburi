@@ -1,4 +1,9 @@
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Descent,
+  descend,
+  throughParentheses,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { assignmentOf, blocksOf, EXPORT_LIST, exportListEdit } from "./declarations"
 import { stringValueOf } from "./strings"
@@ -12,7 +17,7 @@ import { stringValueOf } from "./strings"
  */
 export function readExportList(root: Node): ReadonlySet<string> | null {
   const reading: ExportListReading = { names: null, unread: false }
-  readStatements(writtenChildren(root), reading)
+  descend(readStatements(writtenChildren(root), reading))
   return reading.unread ? null : reading.names
 }
 
@@ -21,7 +26,7 @@ interface ExportListReading {
   unread: boolean
 }
 
-function readStatements(statements: readonly Node[], reading: ExportListReading): void {
+function* readStatements(statements: readonly Node[], reading: ExportListReading): Descent {
   for (const statement of statements) {
     if (reading.unread) return
     const assignment = assignmentOf(statement)
@@ -33,7 +38,7 @@ function readStatements(statements: readonly Node[], reading: ExportListReading)
     }
     const edit = exportListEdit(statement)
     if (edit === null) {
-      readStatements(blocksOf(statement).flatMap(writtenChildren), reading)
+      yield readStatements(blocksOf(statement).flatMap(writtenChildren), reading)
       continue
     }
     const read = editOf(edit)

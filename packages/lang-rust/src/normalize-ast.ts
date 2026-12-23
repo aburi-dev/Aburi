@@ -1,4 +1,11 @@
-import { isComment, unlexedPieces } from "@aburi/tree-sitter-support"
+import {
+  isComment,
+  levelOf,
+  type SyntaxReading,
+  sExpression,
+  throughRedundantParentheses,
+  unlexedPieces,
+} from "@aburi/tree-sitter-support"
 import type { SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { redundantlyParenthesized } from "./canonical-text"
@@ -27,32 +34,20 @@ function describedNodes(fullNode: Node, bodyNode: Node | null): Node[] {
 
 /** The node as an S-expression: node kinds, the tokens that are not layout, and leaf text. */
 export function serialize(node: Node): string {
+  return sExpression(node, readSyntax)
+}
+
+function readSyntax(written: Node): SyntaxReading {
+  const node = throughRedundantParentheses(written, redundantlyParenthesized)
   if (isComment(node) || node.isMissing) return ""
-  if (node.type === "parenthesized_expression") {
-    const held = redundantlyParenthesized(node)
-    if (held !== null) return serialize(held)
-  }
   // A string written with escapes and one written raw are one string, as a rule reads them.
   if (isStringLiteral(node)) return `(string ${JSON.stringify(canonicalString(node))})`
   if (NUMBER_TYPES.has(node.type)) {
     return `(${node.type} ${JSON.stringify(canonicalNumber(node.text))})`
   }
   if (node.type === "ERROR" && node.childCount === 0) return unlexedPieces(node.text)
-  const children: string[] = []
-  for (const child of node.children) {
-    if (child === null) continue
-    if (child.isNamed) {
-      const rendered = serialize(child)
-      if (rendered.length > 0) children.push(rendered)
-    } else if (!FORMATTING_TOKENS.has(child.type)) {
-      children.push(JSON.stringify(child.type))
-    }
-  }
-  // An ERROR whose children are all left out would leave a bare level: a stray `)` read as an edit.
-  if (node.type === "ERROR" && children.length === 0) return ""
-  const leaf = node.childCount === 0 ? node.text : null
-  if (leaf !== null && node.isNamed) return `(${node.type} ${JSON.stringify(leaf)})`
-  return children.length === 0 ? `(${node.type})` : `(${node.type} ${children.join(" ")})`
+  if (node.childCount === 0 && node.isNamed) return `(${node.type} ${JSON.stringify(node.text)})`
+  return levelOf(node, (token) => !FORMATTING_TOKENS.has(token.type))
 }
 
 // Brackets and commas are written where the structure already says what they do. A `;` is not:

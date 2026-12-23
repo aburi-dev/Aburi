@@ -1,4 +1,11 @@
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Descent,
+  descend,
+  line,
+  resultOf,
+  throughParentheses,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
@@ -69,7 +76,11 @@ function namesType(callee: Node, call: Node): boolean {
  * element of such a value, or a call's result.
  */
 function namesValue(written: Node | null): boolean {
-  const node = written === null ? null : throughParentheses(written)
+  let node = written === null ? null : throughParentheses(written)
+  while (node?.type === "index_expression") {
+    const operand = node.childForFieldName("operand")
+    node = operand === null ? null : throughParentheses(operand)
+  }
   switch (node?.type) {
     case "identifier":
     case "type_identifier":
@@ -78,8 +89,6 @@ function namesValue(written: Node | null): boolean {
       return !bindsImport(node.childForFieldName("package"))
     case "selector_expression":
       return !bindsImport(node.childForFieldName("operand"))
-    case "index_expression":
-      return namesValue(node.childForFieldName("operand"))
     case "call_expression":
       return true
     default:
@@ -161,9 +170,13 @@ function calleeOf(call: Node): Node | null {
 }
 
 export function readCallee(call: Node): CalleeReading | null {
+  return descend(calleeReading(call))
+}
+
+function* calleeReading(call: Node): Descent<CalleeReading | null> {
   const callee = calleeOf(call)
   if (callee === null) return null
-  const reading = readExpression(callee)
+  const reading = yield* resultOf(readExpression(callee))
   return indexesValue(call, callee) ? indexed(reading) : reading
 }
 
@@ -172,24 +185,20 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   return reading === null ? null : { target: reading.segments.join("."), line: line(call) }
 }
 
-function readExpression(written: Node): CalleeReading {
+function* readExpression(written: Node): Descent<CalleeReading> {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
     case "type_identifier":
     case "field_identifier":
       return named(node)
-    case "qualified_type": {
-      const pkg = node.childForFieldName("package")
-      const name = node.childForFieldName("name")
-      if (pkg === null || name === null) return computed()
-      return { ...named(pkg), segments: [pkg.text, name.text] }
-    }
+    case "qualified_type":
+      return qualified(node)
     case "selector_expression": {
       const operand = node.childForFieldName("operand")
       const field = node.childForFieldName("field")
       if (operand === null || field === null) return computed()
-      const inner = readExpression(operand)
+      const inner = yield* resultOf(readExpression(operand))
       const receiver = throughParentheses(operand)
       const call = isRecordedCall(receiver) && allocatedType(receiver) === null ? receiver : null
       return {
@@ -205,12 +214,12 @@ function readExpression(written: Node): CalleeReading {
       if (!isRecordedCall(node)) return computed()
       const allocated = allocatedType(node)
       if (allocated !== null) return constructed(allocated)
-      const inner = readCallee(node) ?? computed()
+      const inner = (yield* resultOf(calleeReading(node))) ?? computed()
       return { ...inner, dynamic: true, receiverCall: null, assertedType: null }
     }
     case "type_assertion_expression": {
       const operand = node.childForFieldName("operand")
-      return operand === null ? computed() : readExpression(operand)
+      return operand === null ? computed() : yield* resultOf(readExpression(operand))
     }
     case "composite_literal":
       return constructed(node.childForFieldName("type"))
@@ -223,7 +232,7 @@ function readExpression(written: Node): CalleeReading {
     }
     case "index_expression": {
       const operand = node.childForFieldName("operand")
-      return indexed(operand === null ? computed() : readExpression(operand))
+      return indexed(operand === null ? computed() : yield* resultOf(readExpression(operand)))
     }
     default:
       return computed()
@@ -244,9 +253,21 @@ function indexed(inner: CalleeReading): CalleeReading {
 function constructed(type: Node | null): CalleeReading {
   let written = type
   while (written?.type === "generic_type") written = written.childForFieldName("type")
-  return written?.type === "type_identifier" || written?.type === "qualified_type"
-    ? readExpression(written)
-    : computed()
+  switch (written?.type) {
+    case "type_identifier":
+      return named(written)
+    case "qualified_type":
+      return qualified(written)
+    default:
+      return computed()
+  }
+}
+
+function qualified(type: Node): CalleeReading {
+  const pkg = type.childForFieldName("package")
+  const name = type.childForFieldName("name")
+  if (pkg === null || name === null) return computed()
+  return { ...named(pkg), segments: [pkg.text, name.text] }
 }
 
 function named(node: Node): CalleeReading {

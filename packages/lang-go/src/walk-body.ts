@@ -1,5 +1,11 @@
 import { makeRule } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Descent,
+  descend,
+  throughParentheses,
+  Unread,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -21,7 +27,7 @@ export type ExitCalls = Pick<VocabRegistry, "isExitCall">
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
   const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry }
   for (const declaration of [symbol, ...(symbol.mergedDeclarations ?? [])]) {
-    if (declaration.bodyNode !== null) visitNode(declaration.bodyNode, walk)
+    if (declaration.bodyNode !== null) descend(visitNode(declaration.bodyNode, walk))
   }
   walk.rules.push(...declaredValueRules(symbol))
   walk.rules.sort((a, b) => a.line - b.line)
@@ -35,39 +41,36 @@ interface Walk {
   readonly exitCalls: ExitCalls
 }
 
-function visitNode(node: Node, walk: Walk): void {
+function* visitNode(node: Node, walk: Walk): Descent {
+  recordNode(node, walk)
+  for (const child of writtenChildren(node)) yield visitNode(child, walk)
+}
+
+function recordNode(node: Node, walk: Walk): void {
   switch (node.type) {
     case "if_statement":
-      visitIf(node, walk)
+      recordIf(node, walk)
       return
     case "return_statement":
-      visitReturn(node, walk)
+      recordReturn(node, walk)
       return
     case "for_statement":
       walk.rules.push(makeRule("loop", node, { loopKind: "for", condition: forHeader(node) }))
-      visitChildren(node, walk)
       return
     case "expression_switch_statement":
     case "type_switch_statement":
     case "select_statement":
       walk.rules.push(makeRule("switch", node, { condition: switchCondition(node) }))
-      visitChildren(node, walk)
       return
     case "expression_case":
     case "type_case":
     case "communication_case":
     case "default_case":
       walk.rules.push(makeRule("case", node, { condition: caseLabel(node) }))
-      visitChildren(node, walk)
       return
     default:
       if (isRecordedCall(node)) recordCall(node, walk)
-      visitChildren(node, walk)
   }
-}
-
-function visitChildren(node: Node, walk: Walk): void {
-  for (const child of writtenChildren(node)) visitNode(child, walk)
 }
 
 function recordCall(node: Node, walk: Walk): void {
@@ -91,18 +94,16 @@ function panickedValue(call: Node): Node | null | undefined {
   return (args === null ? undefined : writtenChildren(args)[0]) ?? null
 }
 
-function visitIf(node: Node, walk: Walk): void {
+function recordIf(node: Node, walk: Walk): void {
   const condition = node.childForFieldName("condition")
   const consequence = node.childForFieldName("consequence")
-  if (condition !== null) {
-    const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
-    walk.rules.push(
-      makeRule(exits ? "guard" : "branch", node, {
-        condition: withInitializer(node, conditionText(condition)),
-      }),
-    )
-  }
-  visitChildren(node, walk)
+  if (condition === null) return
+  const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
+  walk.rules.push(
+    makeRule(exits ? "guard" : "branch", node, {
+      condition: withInitializer(node, conditionText(condition)),
+    }),
+  )
 }
 
 // `if v, ok := m[k]; ok` decides on what its initializer assigns, so the rule reads both.
@@ -163,7 +164,7 @@ function forClauseText(clause: Node): string {
   return `${part("initializer")}; ${part("condition")}; ${part("update")}`.trim()
 }
 
-function visitReturn(node: Node, walk: Walk): void {
+function recordReturn(node: Node, walk: Walk): void {
   const [written] = writtenChildren(node)
   if (written === undefined) return
   const values = written.type === "expression_list" ? writtenChildren(written) : [written]
@@ -172,7 +173,6 @@ function visitReturn(node: Node, walk: Walk): void {
   if ((lone === null || !isRecordedCall(lone)) && !isTrivialExpr(written)) {
     walk.rules.push(makeRule("return", node, { expr: ruleText(written) }))
   }
-  visitNode(written, walk)
 }
 
 /**
@@ -181,36 +181,40 @@ function visitReturn(node: Node, walk: Walk): void {
  * outside the block. A function literal in it runs none of its body there.
  */
 export function containsEarlyExit(block: Node, exitCalls: ExitCalls): boolean {
-  return exitsFrom(block, { inLoop: false, inBreakable: false }, exitCalls)
+  const unread = new Unread<Reached>([{ node: block, inLoop: false, inBreakable: false }])
+  for (const at of unread) {
+    if (leaves(at, exitCalls)) return true
+    const { node } = at
+    if (node.type === "func_literal") continue
+    const loops = node.type === "for_statement"
+    const inLoop = at.inLoop || loops
+    const inBreakable = at.inBreakable || loops || BREAKABLE.has(node.type)
+    unread.add(writtenChildren(node).map((child) => ({ node: child, inLoop, inBreakable })))
+  }
+  return false
 }
 
-interface Enclosing {
+/** A node of the block, and what a bare `break` or `continue` written there would stay inside. */
+interface Reached {
+  readonly node: Node
   readonly inLoop: boolean
   readonly inBreakable: boolean
 }
 
-function exitsFrom(node: Node, enclosing: Enclosing, exitCalls: ExitCalls): boolean {
+function leaves({ node, inLoop, inBreakable }: Reached, exitCalls: ExitCalls): boolean {
   switch (node.type) {
     case "return_statement":
     case "goto_statement":
       return true
     case "break_statement":
-      return isLabelled(node) || !enclosing.inBreakable
+      return isLabelled(node) || !inBreakable
     case "continue_statement":
-      return isLabelled(node) || !enclosing.inLoop
-    case "func_literal":
-      return false
+      return isLabelled(node) || !inLoop
     case "call_expression":
-      if (callsExit(node, exitCalls)) return true
-      break
+      return callsExit(node, exitCalls)
+    default:
+      return false
   }
-  const inner: Enclosing =
-    node.type === "for_statement"
-      ? { inLoop: true, inBreakable: true }
-      : BREAKABLE.has(node.type)
-        ? { ...enclosing, inBreakable: true }
-        : enclosing
-  return writtenChildren(node).some((child) => exitsFrom(child, inner, exitCalls))
 }
 
 const BREAKABLE: ReadonlySet<string> = new Set([

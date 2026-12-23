@@ -1,4 +1,4 @@
-import { asSyntaxNode, calleeName, receiverChain, type SyntaxNode } from "@aburi/core"
+import { asSyntaxNode, calleeName, receiverChain, type SyntaxNode, walkNodes } from "@aburi/core"
 import { isPascalCase } from "./components"
 
 /** The rule `eslint-plugin-react-hooks` enforces. */
@@ -11,9 +11,11 @@ export function bodyCallsAnotherHook(body: unknown): boolean {
   return node !== null && callsHook(node)
 }
 
-function callsHook(node: SyntaxNode): boolean {
-  if (node.type === "call_expression" && isHookCall(node)) return true
-  return node.namedChildren.some((child) => child !== null && callsHook(child))
+function callsHook(body: SyntaxNode): boolean {
+  for (const node of walkNodes(body)) {
+    if (node.type === "call_expression" && isHookCall(node)) return true
+  }
+  return false
 }
 
 // `eslint-plugin-react-hooks` takes a hook called by its name or on a PascalCase namespace

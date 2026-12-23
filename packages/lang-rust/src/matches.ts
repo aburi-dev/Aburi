@@ -1,5 +1,5 @@
 import { compareCodeUnit } from "@aburi/core"
-import { writtenChildren } from "@aburi/tree-sitter-support"
+import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { identifierName } from "./ast"
 import { pathSegments } from "./types"
@@ -42,40 +42,43 @@ function readArm(arm: Node): ArmReading {
 
 // `x` and `x @ _` match whatever they are given; `None` names a variant, by the naming every crate follows.
 function isBinding(pattern: Node): boolean {
-  if (pattern.type === "identifier") return !/^\p{Lu}/u.test(identifierName(pattern))
-  if (pattern.type === "captured_pattern") {
-    const [, inner] = writtenChildren(pattern)
-    return inner === undefined || isBinding(inner)
+  let at = pattern
+  while (at.type === "captured_pattern") {
+    const [, inner] = writtenChildren(at)
+    if (inner === undefined) return true
+    at = inner
   }
-  return false
+  return at.type === "identifier" && !/^\p{Lu}/u.test(identifierName(at))
 }
 
 /** The variants a pattern names: a path, a tuple variant's or a struct variant's, or each alternative's. */
 function variantsOf(pattern: Node): string[][] | null {
+  const variants: string[][] = []
+  const unread = new Unread([pattern])
+  for (const at of unread) {
+    if (at.type === "or_pattern") {
+      unread.add(writtenChildren(at))
+      continue
+    }
+    const variant = variantOf(at)
+    if (variant === null) return null
+    variants.push(variant)
+  }
+  return variants
+}
+
+function variantOf(pattern: Node): string[] | null {
   switch (pattern.type) {
     case "scoped_identifier":
-      return single(pathSegments(pattern))
+      return pathSegments(pattern)
     case "identifier":
-      return /^\p{Lu}/u.test(identifierName(pattern)) ? [[identifierName(pattern)]] : null
+      return /^\p{Lu}/u.test(identifierName(pattern)) ? [identifierName(pattern)] : null
     case "tuple_struct_pattern":
     case "struct_pattern":
-      return single(pathSegments(pattern.childForFieldName("type")))
-    case "or_pattern": {
-      const variants: string[][] = []
-      for (const alternative of writtenChildren(pattern)) {
-        const named = variantsOf(alternative)
-        if (named === null) return null
-        variants.push(...named)
-      }
-      return variants
-    }
+      return pathSegments(pattern.childForFieldName("type"))
     default:
       return null
   }
-}
-
-function single(variant: string[] | null): string[][] | null {
-  return variant === null ? null : [variant]
 }
 
 /**

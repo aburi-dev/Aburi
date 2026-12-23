@@ -1,4 +1,4 @@
-import type { SyntaxNode } from "./syntax-node"
+import { type SyntaxNode, unwrapValue, writtenChildren } from "./syntax-node"
 
 export interface DecodedLiteral {
   value: string
@@ -72,6 +72,18 @@ export function readStaticString(node: SyntaxNode): string | null {
     return null
   }
   return decodeStringLiteralOrRaw(node)
+}
+
+/** Whether an expression is a string however it is put together: a literal, or a `+` that joins one. */
+export function isStringValue(value: SyntaxNode): boolean {
+  const unread = [value]
+  for (let written = unread.pop(); written !== undefined; written = unread.pop()) {
+    const part = unwrapValue(written)
+    if (part.type === "string" || part.type === "template_string") return true
+    if (part.type !== "binary_expression") continue
+    if (part.childForFieldName("operator")?.type === "+") unread.push(...writtenChildren(part))
+  }
+  return false
 }
 
 /**

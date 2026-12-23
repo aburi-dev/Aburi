@@ -1,4 +1,10 @@
-import { writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  type Descent,
+  descend,
+  parentOf,
+  resultOf,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { identifierName, nameIn } from "./ast"
 
@@ -57,7 +63,7 @@ export function namedTypeOf(
   written: Node | null,
   context: TypeReading = NO_TYPE_CONTEXT,
 ): string | null {
-  const name = typeNameOf(written, context, HOLDERS)
+  const name = descend(typeNameOf(written, context, HOLDERS))
   return name === null || PRELUDE_TYPES.has(name) ? null : name
 }
 
@@ -66,17 +72,17 @@ export function fallibleTypeOf(
   written: Node | null,
   context: TypeReading = NO_TYPE_CONTEXT,
 ): string | null {
-  const name = typeNameOf(written, context, HOLDERS_AND_FALLIBLE)
+  const name = descend(typeNameOf(written, context, HOLDERS_AND_FALLIBLE))
   return name === null || PRELUDE_TYPES.has(name) ? null : name
 }
 
 const HOLDERS_AND_FALLIBLE: ReadonlySet<string> = new Set([...HOLDERS, ...FALLIBLE])
 
-function typeNameOf(
+function* typeNameOf(
   written: Node | null,
   context: TypeReading,
   through: ReadonlySet<string>,
-): string | null {
+): Descent<string | null> {
   let node = written
   while (node !== null) {
     switch (node.type) {
@@ -93,7 +99,7 @@ function typeNameOf(
         continue
       case "generic_type": {
         const base = node.childForFieldName("type")
-        const name = base === null ? null : typeNameOf(base, context, through)
+        const name = base === null ? null : yield* resultOf(typeNameOf(base, context, through))
         if (name !== null && through.has(name)) {
           node = firstTypeArgument(node)
           continue
@@ -173,31 +179,29 @@ export function withoutCratesRoot(segment: string): string {
  * is `Vec` and `new`.
  */
 export function pathSegments(node: Node | null): string[] | null {
-  if (node === null) return null
-  switch (node.type) {
-    case "identifier":
-    case "type_identifier":
-    case "field_identifier":
-    case "crate":
-    case "self":
-    case "super":
-    case "primitive_type":
-      return [identifierName(node)]
-    case "scoped_identifier":
-    case "scoped_type_identifier": {
-      const path = node.childForFieldName("path")
-      const name = node.childForFieldName("name")
-      if (name === null) return null
-      // Only a path written from the crates' root leaves out what comes before its `::`.
-      if (path === null) return [`${CRATES_ROOT}${identifierName(name)}`]
-      const head = path.type === "generic_type" ? path.childForFieldName("type") : path
-      const before = pathSegments(head)
-      return before === null ? null : [...before, identifierName(name)]
-    }
-    default:
-      return null
+  const after: string[] = []
+  let at = node
+  while (at?.type === "scoped_identifier" || at?.type === "scoped_type_identifier") {
+    const path: Node | null = at.childForFieldName("path")
+    const name = at.childForFieldName("name")
+    if (name === null) return null
+    // Only a path written from the crates' root leaves out what comes before its `::`.
+    if (path === null) return [`${CRATES_ROOT}${identifierName(name)}`, ...after.reverse()]
+    after.push(identifierName(name))
+    at = path.type === "generic_type" ? path.childForFieldName("type") : path
   }
+  return at !== null && NAME_TYPES.has(at.type) ? [identifierName(at), ...after.reverse()] : null
 }
+
+const NAME_TYPES: ReadonlySet<string> = new Set([
+  "identifier",
+  "type_identifier",
+  "field_identifier",
+  "crate",
+  "self",
+  "super",
+  "primitive_type",
+])
 
 /** The names a type parameter list declares, lifetimes and constants aside: `<'a, T: Clone, U>` declares `T` and `U`. */
 export function typeParameterNames(list: Node | null): string[] {
@@ -222,7 +226,7 @@ export function implTypeName(impl: Node): string | null {
   const rooted = rootedPathOf(type)
   if (rooted !== null) return rooted.at(-1) ?? null
   const typeParameters = new Set(typeParameterNames(impl.childForFieldName("type_parameters")))
-  return typeNameOf(type, { typeParameters, self: null }, NO_HOLDERS)
+  return descend(typeNameOf(type, { typeParameters, self: null }, NO_HOLDERS))
 }
 
 /**
@@ -246,7 +250,7 @@ export function implTraitName(impl: Node, modules: readonly string[]): string | 
   if (trait === null) return null
   const rooted = rootedPathOf(trait)
   return rooted === null
-    ? typeNameOf(trait, NO_TYPE_CONTEXT, NO_HOLDERS)
+    ? descend(typeNameOf(trait, NO_TYPE_CONTEXT, NO_HOLDERS))
     : nameFromFile(rooted, modules)
 }
 
@@ -255,7 +259,7 @@ export function implTraitOwnerName(impl: Node, modules: readonly string[]): stri
   const trait = impl.childForFieldName("trait")
   if (trait === null) return null
   if (rootedPathOf(trait) !== null) return implTraitName(impl, modules)
-  const name = typeNameOf(trait, NO_TYPE_CONTEXT, NO_HOLDERS)
+  const name = descend(typeNameOf(trait, NO_TYPE_CONTEXT, NO_HOLDERS))
   return name === null ? null : [...modules, name].join(".")
 }
 
@@ -287,7 +291,7 @@ const NO_HOLDERS: ReadonlySet<string> = new Set()
 export function boundTraitNames(bounds: Node | null, context: TypeReading): string[] {
   if (bounds === null) return []
   const names = writtenChildren(bounds).flatMap((bound) => {
-    const name = typeNameOf(bound, context, NO_HOLDERS)
+    const name = descend(typeNameOf(bound, context, NO_HOLDERS))
     return name === null ? [] : [name]
   })
   return [...new Set(names)]
@@ -296,7 +300,7 @@ export function boundTraitNames(bounds: Node | null, context: TypeReading): stri
 /** The type parameters an item declares, with those of the `impl` or the trait it is written in. */
 export function typeParametersAround(item: Node): Set<string> {
   const names = new Set<string>()
-  for (let at: Node | null = item; at !== null; at = at.parent) {
+  for (let at: Node | null = item; at !== null; at = parentOf(at)) {
     for (const name of typeParameterNames(at.childForFieldName("type_parameters"))) names.add(name)
     if (at.type === "source_file") break
   }
@@ -313,7 +317,7 @@ export function ownerOf(item: Node): Node | null {
 
 /** The type `Self` names in an item: its `impl`'s type, or its trait. */
 export function selfTypeOf(item: Node): string | null {
-  for (let at: Node | null = item; at !== null; at = at.parent) {
+  for (let at: Node | null = item; at !== null; at = parentOf(at)) {
     if (at.type === "impl_item") return implTypeName(at)
     if (at.type === "trait_item") return nameIn(at) ?? null
   }
