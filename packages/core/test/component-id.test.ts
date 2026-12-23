@@ -1,7 +1,10 @@
+import { join, parse } from "node:path"
 import { errorFrom, relativePath } from "@aburi/test-support"
 import { CORE_FRAMEWORK_DETECTION, type Component } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
+  decideId,
+  decideName,
   resolveIdCollisions,
   toIdFromGoModulePath,
   toIdFromNpmName,
@@ -57,7 +60,10 @@ describe("the id a package name yields", () => {
     ["BillingApi", "billing-api"],
     ["billing_api v2", "billing-api-v2"],
     ["--billing--", "billing"],
-    ["Ünïcode", "n-code"],
+    ["Ünïcode", "unicode"],
+    ["Cafe\u0301App", "cafe-app"],
+    ["ＡＰＩ", "api"],
+    ["日本語", ""],
   ])("kebab-cases %j as %j", (input, kebab) => {
     expect(toKebabCase(input)).toBe(kebab)
   })
@@ -93,6 +99,30 @@ describe("the id a package name yields", () => {
       expect(error.message).toContain("packages/widgets")
     },
   )
+
+  it.each<[string, Record<string, unknown> | null]>([
+    ["no package.json", null],
+    ["a package.json with no name", { version: "1.0.0" }],
+    ["a package name that yields none either", { name: "日本語" }],
+  ])("is root for a workspace root whose directory name yields none, with %s", async (_, npm) => {
+    const directory = "日本語プロジェクト"
+    await tree.writeSource(`${directory}/src/index.ts`, "")
+    if (npm !== null) await tree.writePackage(directory, npm)
+
+    const { components } = await detectComponents({
+      workspaceRoot: join(tree.root, directory),
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
+
+    expect(components).toMatchObject([
+      { id: "root", name: npm?.name ?? directory, roots: ["."], languages: ["ts"] },
+    ])
+  })
+
+  it("and the name are root for a workspace at the root of a filesystem", () => {
+    const entry = { relativeRoot: ".", absoluteRoot: parse(tree.root).root }
+    expect([decideId(entry, []), decideName(entry, [])]).toEqual(["root", "root"])
+  })
 })
 
 describe("colliding ids", () => {

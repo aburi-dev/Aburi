@@ -174,7 +174,9 @@ Two things this does and does not promise, because the difference is the whole p
 
 Hash suffixes separate a group by digest rather than by construction, so uniqueness is checked once on exit. A duplicate that survives — no run has produced one — aborts with `component-id-collision-unresolved` rather than being handed back: `aburi init` writes `components[]` without building an IR, so the §14 #2 uniqueness invariant would not be the one to catch it.
 
-The result must satisfy `aburi.ir.v1.json#/$defs/ComponentId`. Names that kebab-case to the empty string — a directory whose name is entirely non-ASCII, say — cannot yield an id, and detection aborts with `invalid-component-id` naming the manifest or directory it came from. Declare the component explicitly in `aburi.json` `components[]` to override the derivation.
+Kebab-casing decomposes the name first (Unicode NFKD) and drops the combining marks, so an accented letter gives its base letter and a full-width one its ASCII form: `café-app` → `cafe-app`, `Ünïcode` → `unicode`. A letter that has no decomposition into ASCII (`ø`, `日`) is a separator, as punctuation is.
+
+The result must satisfy `aburi.ir.v1.json#/$defs/ComponentId`. A name with no ASCII letter or digit left, such as a directory named `日本語プロジェクト`, yields no id. At the workspace root the id is then `root`: that directory is named by whoever checked it out, and a repository described as one Component has nothing else to be told from. `name` keeps the directory's own, and is `root` too where the workspace is the root of a filesystem, which has none. Anywhere else detection aborts with `invalid-component-id` naming the manifest or directory it came from, since the directory is the repository's to rename and `root` would be the wrong word for it. Declare the component explicitly in `aburi.json` `components[]` to override the derivation.
 
 ### 4.2 `name`
 
@@ -314,7 +316,7 @@ If no detector hits, the workspace root is treated as **a single Component**:
 
 ```jsonc
 {
-  "id": "<inferred from package.json name>",   // or the workspace root's directory name
+  "id": "<inferred from package.json name>",   // or the workspace root's directory name, or "root" (§4.1)
   "name": "<same as above>",
   "roots": ["."]
 }
@@ -556,6 +558,7 @@ Implementation guidance:
 | CD71 | `@aburi/lang-rust` over a `[workspace]` whose `members` are `crates/*` and `tools/gen`, less `exclude` `crates/old`, beside a `scratch/Cargo.toml` it does not name; one that also declares `[package]`; then, without a workspace, a root package, `tools/Cargo.toml`, one under `target/`, one that does not parse, one whose `workspace.members` is not a list and one declaring no `[package]` | the `cargo` members the patterns match less `crates/old`, each named by its `package.name`; the root as well; then `.` and `tools` alone, with a warning naming each of the two Cargo would refuse |
 | CD72 | `@aburi/lang-rust` over a root `Cargo.toml` that does not parse, one whose `workspace.members` or `workspace.exclude` is not a list of strings, and one that cannot be read | detection ends with `workspace-detector-failed`, naming the file and the line and column, the key, or the reason |
 | CD73 | `@aburi/lang-rust` over packages depending on `axum`; on `actix-web` renamed `server` and on `warp` as a dev-dependency; and on neither | `frameworks` `["axum"]`, `["actix", "warp"]` and `[]` |
+| CD74 | A workspace root named `日本語プロジェクト` with no `package.json`, one without a `name`, or one whose `name` is `日本語`; directories named `café-app` (precomposed or not) and `Ünïcode`; a workspace member named `---` | One Component `root`, named after the directory, or `日本語` where the manifest says so; ids `cafe-app` and `unicode`; `invalid-component-id` naming the member's directory (§4.1) |
 
 ## 11. Design decisions
 

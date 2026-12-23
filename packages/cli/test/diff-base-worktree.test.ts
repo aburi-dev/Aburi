@@ -172,6 +172,7 @@ describe("aburi diff — the base checkout describes the same Components as the 
       "",
       headIsTheWorkingTree,
     ],
+    ["the workspace is named `@`, which git gives no worktree", "@", "", headIsTheWorkingTree],
     ["the command ran in a subdirectory of the workspace", "demo", "src", headIsTheWorkingTree],
     ["the head is checked out apart", "demo", "", checkOutBefore],
     ["the head is checked out apart, from a subdirectory", "demo", "src", checkOutBefore],
@@ -185,15 +186,6 @@ describe("aburi diff — the base checkout describes the same Components as the 
     expect(diff.summary).toMatchObject({ componentsAdded: 0, componentsRemoved: 0 })
     expect(warnings).toEqual([])
     expect(report.exitCode).toBe(EXIT.SUCCESS)
-  })
-
-  it("checks a workspace named `@` out under a name git can spell, so the scan's own error surfaces", async () => {
-    const root = resolve(workspace.root, "@")
-    await repository(root, false)
-
-    const error = await errorFrom(CliError, () => diffIn(root, "HEAD..HEAD"))
-
-    expect(error.message).toMatch(/Cannot derive a Component id from directory name/)
   })
 })
 
