@@ -217,7 +217,7 @@ describe("the score a pair must reach rises as the head's member name gets short
       }),
     ],
     [
-      "a two-token member that gained an input ahead of the others",
+      "a two-token member that gained an input ahead of its lone one",
       method("src/a.ts", "UserRepo.getUser", "a"),
       method("src/b.ts", "UserRepo.getUser", "b", { signature: withInputs(["Options", "string"]) }),
     ],

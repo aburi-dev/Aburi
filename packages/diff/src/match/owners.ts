@@ -1,5 +1,6 @@
 import { compareCodeUnit } from "@aburi/core"
 import type { Symbol as IRSymbol } from "@aburi/types"
+import { appendTo } from "../collections"
 import { ownerPart, ownersCorrespond } from "../similarity"
 import type { SymbolPair } from "./pairing"
 
@@ -117,10 +118,4 @@ function depthOf(qualifiedName: string): number {
   let depth = 0
   for (let name = qualifiedName; name !== ""; name = ownerPart(name)) depth++
   return depth
-}
-
-function appendTo(table: Map<string, string[]>, key: string, value: string): void {
-  const values = table.get(key)
-  if (values === undefined) table.set(key, [value])
-  else values.push(value)
 }

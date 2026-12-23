@@ -2,7 +2,16 @@ import { guardedBody, recordingLogger, sig } from "@aburi/test-support"
 import type { Symbol as IRSymbol, Summary } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import type { DiffInput } from "../src"
-import { bare, diffSymbols, dropped, fn, method, type Revision, UNSETTLED_OWNERS } from "./helpers"
+import {
+  bare,
+  diffSymbols,
+  dropped,
+  failCaller,
+  fn,
+  method,
+  type Revision,
+  UNSETTLED_OWNERS,
+} from "./helpers"
 
 function tracedBy(
   base: readonly IRSymbol[],
@@ -221,6 +230,12 @@ describe("stage 4 traces nothing it decided on a score, or that a pairing settle
         }),
       ],
       { added: 1, removed: 1 },
+    ],
+    [
+      "a name of one word its caller followed",
+      [failCaller("src/main.ts", "m1", "ts:src/route.ts#fail"), fn("src/route.ts", "fail", "a")],
+      [failCaller("src/main.ts", "m2", "ts:src/shared.ts#fail"), fn("src/shared.ts", "fail", "b")],
+      { movedChanged: 1, added: 0, removed: 0 },
     ],
     [
       "a dropped Symbol, whose name says too little",

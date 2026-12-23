@@ -1,4 +1,5 @@
 import { type Symbol as IRSymbol, lastSegment, type SymbolId } from "@aburi/types"
+import { appendTo } from "../collections"
 import { compareByEndpoints, type Endpoints, type StageResult, stageResult } from "./pairing"
 
 export function matchStageDroppedWeak(
@@ -56,12 +57,6 @@ function maximumMatching(edges: readonly Endpoints[]): Endpoints[] {
     if (!walked[index]) takeAlternateEdgesFrom(index)
   }
   return matching
-}
-
-function appendTo(table: Map<SymbolId, number[]>, key: SymbolId, index: number): void {
-  const bucket = table.get(key)
-  if (bucket === undefined) table.set(key, [index])
-  else bucket.push(index)
 }
 
 function pairsIdentifiedBy(

@@ -36,9 +36,21 @@ describe("signatureSimilarity", () => {
       (2 / 3 + 1 + 1) / 3,
     ],
     [
-      "an input added ahead of the others as moving every position",
+      "an input removed from the end by the positions that agree over the longer list",
+      sig({ inputs: [input("string[]"), input("number"), input("string")] }),
+      sig({ inputs: [input("string[]"), input("number")] }),
+      (2 / 3 + 1 + 1) / 3,
+    ],
+    [
+      "an input added ahead of a lone one as moving it",
       sig({ inputs: [input("string")] }),
       sig({ inputs: [input("number"), input("string")] }),
+      (0 + 1 + 1) / 3,
+    ],
+    [
+      "the first input added to an empty list as taking the whole axis",
+      sig({ inputs: [] }),
+      sig({ inputs: [input("string")] }),
       (0 + 1 + 1) / 3,
     ],
     [

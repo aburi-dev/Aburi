@@ -22,7 +22,10 @@ import {
 } from "./pairing"
 
 export interface NameSignatureOptions {
-  /** What the earlier stages paired, which says where an owner's members went. */
+  /**
+   * What the earlier stages paired, which says where an owner's members went and where the callers
+   * of a name of one word now lead.
+   */
   paired: readonly SymbolPair[]
   /**
    * The score every pair must reach in place of the threshold the head's member name chooses, as

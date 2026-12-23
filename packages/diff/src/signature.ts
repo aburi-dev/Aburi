@@ -26,8 +26,8 @@ export function signatureSimilarityRatio(
   return mean([inputsScore, outputsScore, throwsScore])
 }
 
-// Positions are read over the longer list, so a parameter added at the end costs one position
-// rather than the whole axis.
+// Positions are read over the longer list, so a parameter added after existing ones costs one
+// position rather than the whole axis; the first one added to an empty list still costs it all.
 function compareOrderedTypes(a: readonly string[], b: readonly string[]): Ratio {
   const longer = Math.max(a.length, b.length)
   if (longer === 0) return WHOLE

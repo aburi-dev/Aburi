@@ -1,4 +1,6 @@
+import { groupBy } from "@aburi/core"
 import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
+import { appendTo } from "../collections"
 import { atLeast, WHOLE } from "../ratio"
 import { signatureSimilarityRatio } from "../signature"
 import type { ScoredPair, SymbolPair } from "./pairing"
@@ -6,8 +8,8 @@ import type { ScoredPair, SymbolPair } from "./pairing"
 /**
  * The pairs among Symbols whose names say too little to pair on that their callers pair instead:
  * every caller of the base Symbol that an earlier stage paired calls, on the head side, the one
- * remaining head Symbol of the same name, kind and signature, and no other base Symbol's callers
- * lead to it.
+ * remaining head Symbol of the same name, kind and signature, and no paired caller of another base
+ * Symbol of that name and kind calls it.
  */
 export function pairsFollowedByCallers(
   base: readonly IRSymbol[],
@@ -16,22 +18,20 @@ export function pairsFollowedByCallers(
 ): ScoredPair[] {
   if (base.length === 0 || head.length === 0) return []
   const callers = callersByCallee(paired)
-  const heads = new Map<string, IRSymbol[]>()
-  for (const symbol of head) appendTo(heads, nameAndKind(symbol), symbol)
-  const followed = new Map<SymbolId, IRSymbol[]>()
-  const targets = new Map<SymbolId, IRSymbol>()
+  const heads = groupBy(head, nameAndKind)
+  // A head two bases' callers reach is a merge, whichever of them the callers all reach.
+  const reachedFrom = new Map<SymbolId, SymbolId[]>()
   for (const symbol of base) {
-    const target = followedHead(symbol, callers.get(symbol.id) ?? [], heads)
-    if (target === null) continue
-    targets.set(target.id, target)
-    appendTo(followed, target.id, symbol)
+    const called = new Set((callers.get(symbol.id) ?? []).flatMap(({ head }) => callees(head)))
+    for (const candidate of heads.get(nameAndKind(symbol)) ?? []) {
+      if (called.has(candidate.id)) appendTo(reachedFrom, candidate.id, symbol.id)
+    }
   }
   const pairs: ScoredPair[] = []
-  for (const [targetId, sources] of followed) {
-    const [only, ...others] = sources
-    const target = targets.get(targetId)
-    if (only === undefined || others.length > 0 || target === undefined) continue
-    pairs.push({ base: only, head: target, score: 1 })
+  for (const symbol of base) {
+    const target = followedHead(symbol, callers.get(symbol.id) ?? [], heads)
+    if (target === null || (reachedFrom.get(target.id) ?? []).length > 1) continue
+    pairs.push({ base: symbol, head: target, score: 1 })
   }
   return pairs
 }
@@ -52,23 +52,18 @@ function followedHead(
   return only === undefined || others.length > 0 ? null : only
 }
 
-/** Each pair whose base calls a Symbol, under that Symbol's id, once per callee. */
 function callersByCallee(paired: readonly SymbolPair[]): Map<SymbolId, SymbolPair[]> {
   const callers = new Map<SymbolId, SymbolPair[]>()
   for (const pair of paired) {
-    const callees = new Set<SymbolId>()
-    for (const call of pair.base.calls) {
-      if (call.resolved !== null && call.resolved !== undefined) callees.add(call.resolved)
-    }
-    for (const callee of callees) appendTo(callers, callee, pair)
+    for (const callee of new Set(callees(pair.base))) appendTo(callers, callee, pair)
   }
   return callers
 }
 
-function appendTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const values = map.get(key)
-  if (values === undefined) map.set(key, [value])
-  else values.push(value)
+function callees(symbol: IRSymbol): SymbolId[] {
+  return symbol.calls.flatMap((call) =>
+    call.resolved === null || call.resolved === undefined ? [] : [call.resolved],
+  )
 }
 
 // A Symbol with no signature is refused by name and signature alike, so its callers cannot speak for it.
