@@ -257,7 +257,7 @@ describe("aburi doctor on the plugins", () => {
       stubPluginSource({
         ...LANG_MANIFEST,
         name: "lang-dated",
-        version: "1.0",
+        version: "1.0.0-rc 1",
         languageId: makeLanguageId("dated"),
       }),
     )
@@ -293,7 +293,7 @@ describe("aburi doctor on the plugins", () => {
 
     expect(of(results, "plugin")).toEqual([
       expect.stringMatching(/^pass: languages "lang-typescript": /),
-      'fail: languages "./plugins/dated.mjs": Language plugin "lang-dated" declares no grammarRevision, so its revision would be "lang-dated@1.0", but a grammar revision is "<grammar-package>@<MAJOR.MINOR.PATCH>", e.g. "tree-sitter-typescript@0.23.2". Declare the plugin\'s grammarRevision in its manifest.',
+      'fail: languages "./plugins/dated.mjs": Language plugin "lang-dated" declares no grammarRevision, so its revision would be "lang-dated@1.0.0-rc 1", but a grammar revision is "<grammar-package>@<MAJOR.MINOR.PATCH>", e.g. "tree-sitter-typescript@0.23.2". Declare the plugin\'s grammarRevision in its manifest.',
       expect.stringMatching(/^fail: languages "\.\/plugins\/bare\.mjs": unexpected error: /),
       expect.stringMatching(/^pass: languages "\.\/plugins\/one\.mjs": lang-one /),
       expect.stringMatching(/^pass: languages "\.\/plugins\/two\.mjs": lang-two /),

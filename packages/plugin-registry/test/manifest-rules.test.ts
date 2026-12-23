@@ -51,6 +51,32 @@ describe("the namespaces a plugin type may own", () => {
     expect(err).toMatchObject({ code: "namespace-type-mismatch", plugins: [manifest.name] })
     expect(err.message).toBe(message)
   })
+
+  it.each<[string, PluginManifest, string, string]>([
+    [
+      "a framework plugin's prefix",
+      frameworkManifest({ provides: { extKindPrefixes: ["framework"] } }),
+      "framework",
+      'Plugin "framework-foo" declares extKind prefix "framework", the root every framework plugin ' +
+        'shares: write a name below it, as in "framework:<name>".',
+    ],
+    [
+      "a lang plugin's id",
+      langManifest({
+        provides: { extKinds: [{ id: "fp", baseKind: "function", description: "x" }] },
+      }),
+      "fp",
+      'Plugin "lang-foo" declares extKind id "fp", the root every lang plugin shares: write a name ' +
+        'below it, as in "fp:<name>".',
+    ],
+  ])(
+    "refuses a whole root as %s, naming the form to write",
+    async (_, manifest, value, message) => {
+      const err = await errorFrom(RegistryError, () => new VocabRegistry().register(manifest))
+      expect(err).toMatchObject({ code: "manifest-invalid", plugins: [manifest.name], value })
+      expect(err.message).toBe(message)
+    },
+  )
 })
 
 describe("an effects plugin's xPrefix", () => {
@@ -564,13 +590,13 @@ describe("one manifest declaring prefixes that nest", () => {
     expect(reg.findExtKind("framework:acme:other")?.baseKind).toBeNull()
   })
 
-  it("accepts prefixes that only share a leading string, or are written twice", () => {
+  it("accepts prefixes that only share a leading string", () => {
     const reg = new VocabRegistry()
     reg.register(
       langManifest({
         name: "lang-demo",
         provides: {
-          extKindPrefixes: ["fp:pipe", "fp:pipeline", "fp:pipe"],
+          extKindPrefixes: ["fp:pipe", "fp:pipeline"],
           derivedByPrefixes: ["acme", "acmegrid"],
         },
       }),

@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 
 export const NITRO_DERIVED_BY_PREFIX = "framework:nitro"
 
@@ -9,7 +10,7 @@ export type NitroExtKind = `${typeof NITRO_DERIVED_BY_PREFIX}:${NitroRole}`
 export const frameworkNitroManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-nitro",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {
