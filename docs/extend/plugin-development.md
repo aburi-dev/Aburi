@@ -27,8 +27,10 @@ it from config.
 
 ## Manifest
 
-Every plugin exports a `PluginManifest` and Aburi validates it against
-`schema/aburi.plugin.v1.json`. The manifest is the *only* place a plugin
+Every plugin exports a `PluginManifest`, and Aburi validates it against
+`schema/aburi.plugin.v1.json` when it loads the plugin: a field off its pattern, a
+key the schema does not know or a missing `$schema` or `engines` stops the scan at
+exit `3`, naming the path. The manifest is the *only* place a plugin
 declares what vocabulary it owns. The runtime `VocabRegistry` reads that
 declaration to enforce namespace ownership and reject cross-plugin collisions at
 load time.
@@ -61,6 +63,9 @@ export const myFrameworkManifest: FrameworkManifest = {
 
 Key rules:
 
+- `version` is your package's release. The IR records it, and `aburi diff` of two
+  IR files warns where the two sides loaded different versions, so take it from your
+  `package.json` rather than writing it by hand.
 - `extKinds[].id` must be namespaced under one of `extKindPrefixes`.
 - `derivedByPrefixes` claims the tag prefixes your plugin will emit in
   `derivedBy`. At least one entry the plugin returns for a Symbol must fall
@@ -679,6 +684,7 @@ Classifies a `CallCandidate` into a core effect vocabulary
 
 ```ts
 import { defineEffectsManifest } from "@aburi/plugin-registry/plugin-input"
+import packageManifest from "../package.json" with { type: "json" }
 import type {
   CallCandidate,
   ClassifyContext,
@@ -687,10 +693,13 @@ import type {
   EffectPlugin,
 } from "@aburi/types"
 
-// An effects manifest that declares no effect ids of its own and one derivedBy prefix, at
-// version "0.0.0". Write the manifest out in full, as for the other plugin types, to declare
-// `x-` effects or a version of your own.
-export const myEffectsManifest = defineEffectsManifest("effects-mytool", "effects-plugin:mytool")
+// An effects manifest that declares no effect ids of its own and one derivedBy prefix. Write the
+// manifest out in full, as for the other plugin types, to declare `x-` effects.
+export const myEffectsManifest = defineEffectsManifest(
+  "effects-mytool",
+  "effects-plugin:mytool",
+  packageManifest.version,
+)
 
 class MyEffectsPlugin implements EffectPlugin {
   readonly manifest = myEffectsManifest

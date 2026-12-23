@@ -10,8 +10,9 @@ import {
   type VocabRegistry as VocabRegistryContract,
 } from "@aburi/types"
 import { HINT_NAMESPACE, isUnderPrefix } from "./constants"
-import { type RegistryErrorCode, raise } from "./errors"
+import { RegistryError, type RegistryErrorCode, raise } from "./errors"
 import { validateManifestRules } from "./manifest-rules"
+import { checkManifestSchema } from "./manifest-schema"
 import {
   assertProvidesShape,
   ownExitCalls,
@@ -123,6 +124,17 @@ function refuseTakenPrefixes(
   }
 }
 
+/** After the rules, whose messages say what to write instead where the schema's name a pattern. */
+function refuseOutsideSchema(m: PluginManifest): void {
+  const checked = checkManifestSchema(m)
+  if (checked.kind === "valid") return
+  throw new RegistryError(
+    `Plugin "${m.name}" manifest does not conform to aburi.plugin.v1.json: ${checked.detail}.`,
+    { code: "manifest-invalid", plugins: [m.name] },
+    { cause: checked.errors },
+  )
+}
+
 export class VocabRegistry implements VocabRegistryContract {
   readonly #pluginsByName = new Map<string, PluginManifest>()
   readonly #pluginsStable = new Map<string, string>()
@@ -164,6 +176,8 @@ export class VocabRegistry implements VocabRegistryContract {
     }
 
     validateManifestRules(manifest, granted)
+    // A hint's `derivedBy` is any text the config gives it, which no plugin's prefix may be.
+    if (granted === null) refuseOutsideSchema(manifest)
     this.#validateConflicts(manifest)
 
     this.#pluginsByName.set(manifest.name, manifest)

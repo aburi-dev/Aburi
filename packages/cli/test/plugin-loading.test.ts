@@ -453,6 +453,23 @@ describe("loadPlugins — a manifest the registry refuses", () => {
       "lang-fake",
       "manifest-invalid",
     ],
+    [
+      "a worker heap that is not a number",
+      { languages: ["lang-fake"] },
+      {
+        "@aburi/lang-fake": {
+          plugin: {
+            ...FAKE_LANGUAGE_PLUGIN,
+            manifest: {
+              ...FAKE_LANGUAGE_PLUGIN.manifest,
+              capabilities: { wasmHeapPerWorkerMB: "big" },
+            },
+          },
+        },
+      },
+      "lang-fake",
+      "manifest-invalid",
+    ],
   ])(
     "reports %s as a fault of the plugin's config entry, keeping the registry's error as the cause",
     async (_, config, modules, ref, code) => {

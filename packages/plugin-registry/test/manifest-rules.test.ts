@@ -564,13 +564,13 @@ describe("one manifest declaring prefixes that nest", () => {
     expect(reg.findExtKind("framework:acme:other")?.baseKind).toBeNull()
   })
 
-  it("accepts prefixes that only share a leading string, or are written twice", () => {
+  it("accepts prefixes that only share a leading string", () => {
     const reg = new VocabRegistry()
     reg.register(
       langManifest({
         name: "lang-demo",
         provides: {
-          extKindPrefixes: ["fp:pipe", "fp:pipeline", "fp:pipe"],
+          extKindPrefixes: ["fp:pipe", "fp:pipeline"],
           derivedByPrefixes: ["acme", "acmegrid"],
         },
       }),
