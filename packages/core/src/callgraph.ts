@@ -162,7 +162,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     workspacePackageNames: input.workspacePackageNames ?? EMPTY_NAMES,
     mappedTargets: new Map(),
     importsByFile: input.importsByFile,
-    exportAnswers: new Map(),
+    moduleExports: null,
   }
 
   let names: WorkspaceNames | null = null
@@ -278,7 +278,7 @@ function resolveReferences(
     const ctx = {
       run,
       caller,
-      imports: run.importsByFile.get(caller.source.file) ?? [],
+      imports: importsReadBy(run, caller),
       parameterNames: collectParameterNames(caller),
     }
     const bound = new Map<string, SymbolId>()

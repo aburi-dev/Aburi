@@ -131,8 +131,12 @@ describe("what a function returns", () => {
     ["def f():\n    return make()", { call: { target: "make", line: 2 } }],
     ["class A:\n    def f(self) -> Self:\n        return self", { self: true }],
     ["class A:\n    def f(self):\n        return self", { self: true }],
+    [
+      "class User: pass\ndef f() -> User:\n    from b import User\n    return make(User)",
+      { type: "User" },
+    ],
   ])("reads %j as %j", async (source, returns) => {
-    const qname = source.startsWith("class") ? "A.f" : "f"
+    const qname = source.startsWith("class A") ? "A.f" : "f"
 
     expect((await symbolNamed(source, qname)).returns).toEqual(returns)
   })
@@ -141,6 +145,8 @@ describe("what a function returns", () => {
     ["async def f() -> User:\n    return User()", "f"],
     ["def f():\n    yield User()", "f"],
     ["def f(flag):\n    if flag:\n        return A()\n    return B()", "f"],
+    ["class User: pass\ndef f():\n    from b import User\n    return User()", "f"],
+    ["def f():\n    class User: pass\n    return User()", "f"],
   ])("reads nothing for %j", async (source, qname) => {
     expect((await symbolNamed(source, qname)).returns).toBeUndefined()
   })
