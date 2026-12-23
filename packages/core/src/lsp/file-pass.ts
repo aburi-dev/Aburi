@@ -20,7 +20,14 @@ import {
 import { applyDocumentSymbols } from "./document-symbols"
 import type { ReadFile, ReceiverHint } from "./enrich"
 import type { FallbackState } from "./fallback"
-import { applyHover, buildHoverJobs, type Hover, requestJobHover } from "./hover-jobs"
+import {
+  applyHover,
+  buildHoverJobs,
+  type Hover,
+  type HoverJob,
+  requestJobHover,
+} from "./hover-jobs"
+import { askInJobOrder } from "./job-order"
 import { requestDocumentSymbols } from "./requests"
 import type { LspStatsBuilder } from "./stats"
 
@@ -57,13 +64,17 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
     const fileSymbols = symbolsByFile.get(file) ?? []
     const uri = pathToFileURL(joinRoot(input.workspaceRoot, read.fsPath)).toString()
     const fileStart = input.now()
+    let failing = false
     let fileFellBack = false
     const outOfBudget = (): boolean => input.now() - fileStart > fileBudget
     const settle = <T>(result: T | LspFailure): result is T => {
       const failure = isLspFailure(result) ? result : null
       if (failure?.kind === "timeout") stats.requestsTimedOut += 1
       else if (failure !== null) stats.requestsFailed += 1
-      if (fallback.onRequest(file, failure === null).escalate) fileFellBack = true
+      if (fallback.onRequest(file, failure === null).escalate) {
+        failing = true
+        fileFellBack = true
+      }
       return failure === null
     }
 
@@ -92,32 +103,36 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
 
     if (!fileFellBack) {
       const jobs = buildHoverJobs(fileSymbols, read.content, input.thisBindings)
-      const hovers = new Map<number, Hover>()
-      try {
-        await runJobsWithConcurrency(jobs, concurrency, async (job, index) => {
-          if (fileFellBack) return
-          if (outOfBudget()) {
-            fileFellBack = true
-            return
-          }
+      const hovers: [HoverJob, Hover][] = []
+      const thrown: unknown[] = []
+      await askInJobOrder<HoverJob, Hover | LspFailure | Thrown>({
+        jobs,
+        concurrency,
+        mayAsk: () => {
+          if (outOfBudget()) fileFellBack = true
+          return !fileFellBack
+        },
+        ask: (job) =>
+          requestJobHover(job, client, uri, requestTimeout).catch((error) => new Thrown(error)),
+        // Counted here and not where it is asked, as how many requests are already out when a file
+        // is given up on depends on the concurrency.
+        read: (job, hover) => {
           stats.requestsIssued += 1
-          const hover = await requestJobHover(job, client, uri, requestTimeout)
-          if (settle(hover)) hovers.set(index, hover)
-        })
-      } finally {
-        // Applied in job order after every worker has stopped, so the server's pace cannot reorder writes.
-        for (const [index, job] of jobs.entries()) {
-          const hover = hovers.get(index)
-          if (hover === undefined) continue
-          try {
-            applyHover(job, hover, input.receiverHints, input.workingById, stats)
-          } catch (error) {
-            logger.debug(
-              `[aburi:lsp] applying hover for ${file}:${job.callLine} threw: ${errorMessage(error)}`,
-            )
-          }
+          if (hover instanceof Thrown) thrown.push(hover.error)
+          else if (settle(hover)) hovers.push([job, hover])
+          return !failing
+        },
+      })
+      for (const [job, hover] of hovers) {
+        try {
+          applyHover(job, hover, input.receiverHints, input.workingById, stats)
+        } catch (error) {
+          logger.debug(
+            `[aburi:lsp] applying hover for ${file}:${job.callLine} threw: ${errorMessage(error)}`,
+          )
         }
       }
+      if (thrown.length > 0) throw thrown[0]
     }
 
     try {
@@ -141,26 +156,8 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
   }
 }
 
-async function runJobsWithConcurrency<T>(
-  jobs: readonly T[],
-  concurrency: number,
-  run: (job: T, index: number) => Promise<void>,
-): Promise<void> {
-  const queue = [...jobs.entries()]
-  const failures = new Map<number, unknown>()
-  const worker = async (): Promise<void> => {
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      const [index, job] = next
-      try {
-        await run(job, index)
-      } catch (error) {
-        failures.set(index, error)
-      }
-    }
-  }
-  const workerCount = Math.min(Math.max(1, concurrency), jobs.length)
-  await Promise.all(Array.from({ length: workerCount }, worker))
-  if (failures.size > 0) throw failures.get(Math.min(...failures.keys()))
+class Thrown {
+  constructor(readonly error: unknown) {}
 }
 
 function joinRoot(workspaceRoot: string, fsPath: string): string {

@@ -45,6 +45,49 @@ describe("LSP determinism", () => {
     expect(one.stats).toEqual(eight.stats)
   })
 
+  it.each<[string, readonly string[], number]>([
+    // Asked in this order, no three failures are in a row; the failures alone arrive first.
+    ["enriches a file whose failures its successes part", ["b", "c", "d", "b", "c", "d", "b"], 0],
+    ["falls back a file at its third failure in a row", ["b", "c", "d", "c", "b", "d", "b"], 1],
+    ["falls back a file whose first requests fail", ["c", "d", "c", "b", "b", "b", "b"], 1],
+  ])("%s, whatever the concurrency", async (_, called, filesFellBack) => {
+    const calls = called.map((method, index) => ({ target: `this.${method}`, line: 6 + index }))
+    const run = (concurrency: number) =>
+      enrich({
+        symbols: [
+          makeClassSymbol("src/a.ts", "C", 1),
+          ...["b", "c", "d"].map((name, i) => makeMethodSymbol("src/a.ts", "C", name, 2 + i)),
+          makeMethodSymbol("src/a.ts", "C", "a", 5, calls),
+        ],
+        fileContents: {
+          "src/a.ts": [
+            "class C {",
+            "  b() {}",
+            "  c() {}",
+            "  d() {}",
+            "  a() {",
+            ...calls.map((call) => `    ${call.target}()`),
+            "  }",
+            "}",
+          ].join("\n"),
+        },
+        serverFactory: hoverServer(async (params) => {
+          const method = called[hoverPosition(params).line - 5]
+          if (method !== "b") return { kind: "error", reason: "server-error", message: "no" }
+          await new Promise((r) => setTimeout(r, 20))
+          return { contents: "(method) C.b(): void" }
+        }),
+        lspConfig: tsServer({ concurrency }),
+      })
+
+    const [one, eight] = [await run(1), await run(8)]
+
+    expect(one.stats?.filesFellBack).toBe(filesFellBack)
+    expect(eight.stats).toEqual(one.stats)
+    expect(sortedEntries(eight.receiverHints)).toBe(sortedEntries(one.receiverHints))
+    expect(JSON.stringify(eight.symbols)).toBe(JSON.stringify(one.symbols))
+  })
+
   it("opens files in path order and hovers in (Symbol id, line, target) order, whatever order the Symbols arrive in", async () => {
     const factory = hoverServer(() => null)
 
