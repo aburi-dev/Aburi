@@ -100,6 +100,21 @@ const LEADING_OPERATORS: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
+ * The one expression or type a pair of parentheses holds. Null for a pair the grammar repaired, or
+ * one around what it repaired, which are kept as written.
+ */
+export function heldInParentheses(node: Node): Node | null {
+  if (hasErrorChild(node)) return null
+  let held: Node | null = null
+  for (const child of node.children) {
+    if (child === null || child.type === "comment" || !child.isNamed) continue
+    if (child.isExtra || held !== null) return null
+    held = child
+  }
+  return held !== null && !hasErrorChild(held) ? held : null
+}
+
+/**
  * What holds statements one after another, where an empty one does nothing: the `;` a formatter
  * leaving semicolons out writes before a line that opens with `(` or `[`.
  */
