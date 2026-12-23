@@ -46,7 +46,7 @@ export async function countLanguagesPerRoot(
   for (const file of files) {
     const language = languageOfExtension(file)
     if (language === null || droppedByLanguage(file)) continue
-    if (gitignore !== null && (await gitignore.ignores(file))) continue
+    if (gitignore?.ignores(file) === true) continue
     const normalized = toNfc(file)
     for (const root of roots) {
       if (!withinRoot(root, normalized)) continue

@@ -116,7 +116,7 @@ describe("the language census", () => {
 describe("detection drops what discovery drops", () => {
   it("does not count a directory only the shared core list names", async () => {
     await tree.writeLanguageFiles("src", ".ts")
-    await tree.writeLanguageFiles("out", ".py")
+    await tree.writeLanguageFiles("site-packages", ".py")
 
     expect(await languagesOfRoot()).toEqual(["ts"])
   })

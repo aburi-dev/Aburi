@@ -528,11 +528,7 @@ export async function findWorkspaceManifests(
   })
   const members: WorkspaceMember[] = []
   for (const manifestPath of manifests.sort(compareCodeUnit)) {
-    if (
-      gitignore !== null &&
-      (await gitignore.ignores(toRelativePosix(workspaceRoot, manifestPath)))
-    )
-      continue
+    if (gitignore?.ignores(toRelativePosix(workspaceRoot, manifestPath)) === true) continue
     members.push(memberAt(workspaceRoot, manifestPath))
   }
   return members

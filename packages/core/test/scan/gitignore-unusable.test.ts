@@ -9,18 +9,18 @@ const stubbed = vi.hoisted(() => ({
   undecodable: new Set<string>(),
 }))
 
-vi.mock("node:fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>()
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>()
   return {
     ...actual,
-    lstat: async (...args: Parameters<typeof actual.lstat>) => {
-      const stats = await actual.lstat(...args)
-      const size = stubbed.sizes.get(String(args[0]))
+    lstatSync: (path: string) => {
+      const stats = actual.lstatSync(path)
+      const size = stubbed.sizes.get(path)
       return size === undefined ? stats : Object.assign(stats, { size })
     },
-    readFile: async (...args: Parameters<typeof actual.readFile>) => {
-      const content = await actual.readFile(...args)
-      if (!stubbed.undecodable.has(String(args[0])) || !Buffer.isBuffer(content)) return content
+    readFileSync: (path: string) => {
+      const content = actual.readFileSync(path)
+      if (!stubbed.undecodable.has(path)) return content
       return Object.assign(Buffer.from(content), {
         toString: () => {
           throw new RangeError("Cannot create a string longer than 0x1fffffe8 characters")
@@ -109,6 +109,13 @@ describe("a .gitignore holding a rule that cannot be used ends the walk", () => 
     const { message } = await refusal()
     expect(message).toContain(`"${"a".repeat(59)}é…"`)
     expect(message).not.toContain("�")
+  })
+
+  it("but not where no file it governs is scanned", async () => {
+    await workspace.writeSource("src/a.ts", "1")
+    await workspace.writeSource("docs/images/logo.svg", "1")
+    await gitignoreIn("docs", UNUSABLE)
+    expect((await discover()).files.map((f) => f.path)).toEqual(["src/a.ts"])
   })
 
   it("but not over a real comment or a blank line", async () => {

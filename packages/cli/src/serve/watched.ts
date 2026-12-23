@@ -52,7 +52,7 @@ export async function watchedWorkspace(
       }
       if (read.length === 0) return false
       shape = await readShape(cwd, root, options.shape, shape)
-      return (await relevantChanges(read, shape)).length > 0
+      return relevantChanges(read, shape).length > 0
     },
   }
 }

@@ -1,4 +1,4 @@
-import { lstat, readFile } from "node:fs/promises"
+import { lstatSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { CoreError } from "../errors"
 import { describeThrown, isVanishedFile } from "./faults"
@@ -17,23 +17,28 @@ const MAX_GITIGNORE_BYTES = 100 * 1024 * 1024
 
 const QUOTED_RULE_LENGTH = 60
 
+/** Read synchronously, for a file watcher whose filter cannot wait. */
 export interface GitignoreTree {
-  ignores(path: string): Promise<boolean>
-  ignoresDirectory(path: string): Promise<boolean>
+  ignores(path: string): boolean
+  /**
+   * Whether git would not list the directory, so that nothing below it is kept. An unusable rule
+   * file excludes none: it is refused where a file it governs is asked about, and there may be none.
+   */
+  ignoresDirectory(path: string): boolean
 }
 
 export function openGitignoreTree(workspaceRoot: string): GitignoreTree {
   return new GitignoreDescent(resolve(workspaceRoot))
 }
 
-async function readMatcher(path: string): Promise<GitignoreRules | null> {
+function readMatcher(path: string): GitignoreRules | null {
   let size: number
   let parsed: GitignoreRules | RuleTooLong | undefined
   try {
-    const entry = await lstat(path)
+    const entry = lstatSync(path)
     if (!entry.isFile()) return null
     size = entry.size
-    if (size < MAX_GITIGNORE_BYTES) parsed = parseGitignore(await readFile(path))
+    if (size < MAX_GITIGNORE_BYTES) parsed = parseGitignore(readFileSync(path))
   } catch (error) {
     if (isVanishedFile(error)) return null
     throw new CoreError(
@@ -86,36 +91,40 @@ class GitignoreDescent implements GitignoreTree {
     this.#workspaceRoot = workspaceRoot
   }
 
-  async ignores(path: string): Promise<boolean> {
+  ignores(path: string): boolean {
     const lastSlash = path.lastIndexOf("/")
-    if (lastSlash >= 0 && (await this.#directoryExcluded(path.slice(0, lastSlash)))) return true
-    return (await this.#decide(path, "file")) === "ignored"
+    if (lastSlash >= 0 && this.#directoryExcluded(path.slice(0, lastSlash))) return true
+    return this.#decide(path, "file") === "ignored"
   }
 
-  ignoresDirectory(path: string): Promise<boolean> {
-    return this.#directoryExcluded(path)
+  ignoresDirectory(path: string): boolean {
+    try {
+      return this.#directoryExcluded(path)
+    } catch (error) {
+      if (error instanceof CoreError) return false
+      throw error
+    }
   }
 
-  async #directoryExcluded(directory: string): Promise<boolean> {
+  #directoryExcluded(directory: string): boolean {
     const cached = this.#excluded.get(directory)
     if (cached !== undefined) return cached
     const lastSlash = directory.lastIndexOf("/")
-    const inherited =
-      lastSlash >= 0 && (await this.#directoryExcluded(directory.slice(0, lastSlash)))
-    const excluded = inherited || (await this.#decide(directory, "directory")) === "ignored"
+    const inherited = lastSlash >= 0 && this.#directoryExcluded(directory.slice(0, lastSlash))
+    const excluded = inherited || this.#decide(directory, "directory") === "ignored"
     this.#excluded.set(directory, excluded)
     return excluded
   }
 
   // Each file judges the candidate alone: an ancestor's exclusion is settled above, across every
   // file, so a deeper file that re-includes a directory is not overruled by a shallower one.
-  async #decide(candidate: string, kind: "file" | "directory"): Promise<Verdict> {
+  #decide(candidate: string, kind: "file" | "directory"): Verdict {
     const subject = kind === "directory" ? `${candidate}/` : candidate
     let verdict: Verdict = "none"
     let boundary = -1
     for (;;) {
       const directory = boundary < 0 ? "" : subject.slice(0, boundary)
-      const matcher = await this.#matcherFor(directory)
+      const matcher = this.#matcherFor(directory)
       if (matcher !== null) {
         const relative = boundary < 0 ? candidate : candidate.slice(boundary + 1)
         const answer = matcher.decide(relative, kind === "directory")
@@ -127,10 +136,10 @@ class GitignoreDescent implements GitignoreTree {
     }
   }
 
-  async #matcherFor(directory: string): Promise<GitignoreRules | null> {
+  #matcherFor(directory: string): GitignoreRules | null {
     const cached = this.#matchers.get(directory)
     if (cached !== undefined) return cached
-    const matcher = await readMatcher(resolve(this.#workspaceRoot, directory, GITIGNORE_FILENAME))
+    const matcher = readMatcher(resolve(this.#workspaceRoot, directory, GITIGNORE_FILENAME))
     this.#matchers.set(directory, matcher)
     return matcher
   }

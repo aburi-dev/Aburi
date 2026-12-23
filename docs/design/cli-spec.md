@@ -755,8 +755,9 @@ starts a scan as editing a `package.json` or a `tsconfig.json`, which the scan d
 The files the scans themselves write never start one: the IR, the pages, the discovered-vocabulary
 record, the extraction cache, wherever it is kept, the `--diff` report, each file staged to replace
 one of them, and the `.gitignore` of the default directory. Directories are not watched below a
-path a drop pattern, `.git` or a nested checkout excludes, so `node_modules` costs no watch; a
-directory only `.gitignore` excludes is watched, and its changes are passed over as they arrive.
+path a drop pattern, `.git`, a nested checkout or, while `respectGitignore` holds, a `.gitignore`
+excludes, so neither `node_modules` nor a build's `target/` costs a watch. A change to a `.gitignore`
+starts the watch over what the rules now leave, as a change to `ignore` does.
 Creating or removing a directory is no change in itself: the files in it are. Removing a file
 always is one, while an event that leaves a file's size, modification time and inode as the watch
 last saw them is none: one that changes its access time or its mode alone, or one macOS reports for

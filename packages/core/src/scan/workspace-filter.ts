@@ -23,8 +23,14 @@ export interface WorkspaceFilter {
    * a directory below the root that is a checkout of its own, as a submodule is.
    */
   passesOver(path: string): boolean
+  /**
+   * {@link passesOver}, or the path lies in a directory `.gitignore` excludes while the scan respects
+   * it: the walk never comes to it. The excluded directory itself is not such a path, since the walk
+   * reads its name.
+   */
+  neverReaches(path: string): boolean
   /** {@link passesOver}, or `.gitignore` excludes the path while the scan respects it. */
-  excludes(path: string): Promise<boolean>
+  excludes(path: string): boolean
 }
 
 /**
@@ -48,8 +54,12 @@ export function workspaceFilter(options: WorkspaceFilterOptions): WorkspaceFilte
   }
   return {
     passesOver,
-    excludes: async (path) =>
-      passesOver(path) || (gitignore !== null && (await gitignore.ignores(toNfc(path)))),
+    neverReaches: (path) => {
+      if (passesOver(path)) return true
+      const lastSlash = path.lastIndexOf("/")
+      return lastSlash > 0 && gitignore?.ignoresDirectory(toNfc(path.slice(0, lastSlash))) === true
+    },
+    excludes: (path) => passesOver(path) || gitignore?.ignores(toNfc(path)) === true,
   }
 }
 

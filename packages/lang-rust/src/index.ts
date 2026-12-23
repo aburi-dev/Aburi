@@ -1,5 +1,5 @@
 export { CARGO_MANIFEST, crateNameOf, parseCargoManifest } from "./cargo"
-export { classifySymbolDropHint, RUST_FILE_DROP_PATTERNS } from "./drop-hints"
+export { classifySymbolDropHint } from "./drop-hints"
 export { extractSymbols, RUST_DERIVED_BY, RUST_LANGUAGE_ID } from "./extract-symbols"
 export { FP_EFFECT_PREFIX, FP_EXT_KINDS } from "./fp"
 export { extractImports } from "./imports"

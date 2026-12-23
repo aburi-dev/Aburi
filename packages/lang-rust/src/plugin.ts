@@ -17,7 +17,7 @@ import type {
   WorkspaceDetectionContext,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { classifySymbolDropHint, RUST_FILE_DROP_PATTERNS } from "./drop-hints"
+import { classifySymbolDropHint } from "./drop-hints"
 import { extractSymbols } from "./extract-symbols"
 import { langRustManifest } from "./manifest"
 import { normalizeAst } from "./normalize-ast"
@@ -43,7 +43,6 @@ class LangRustPlugin implements LanguagePlugin<Tree, Node> {
     hasExplicitVisibility: true,
     hasJsDoc: true,
   }
-  readonly fileDropPatterns: string[] = [...RUST_FILE_DROP_PATTERNS]
   // A module path `p` is the file `p.rs` or `p/mod.rs`.
   readonly moduleLayout: FileModuleLayout = { extensions: ["rs"], directoryModule: "mod" }
 

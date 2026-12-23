@@ -79,8 +79,7 @@ describe("workspaceFilter", () => {
 
     const read = new Set<string>(discovered.files.map((file) => file.path))
     const asked = [...TREE, "modules/checkout/e.ts"]
-    const kept: string[] = []
-    for (const file of asked) if (!(await filter.excludes(file))) kept.push(file)
+    const kept = asked.filter((file) => !filter.excludes(file))
     expect(kept.sort()).toEqual(asked.filter((file) => read.has(file)).sort())
   })
 
@@ -122,6 +121,18 @@ describe("workspaceFilter", () => {
     await workspace.writeSource(".gitignore", "src/\n")
 
     expect(filter.passesOver("src/a.ts")).toBe(false)
-    expect(await filter.excludes("src/a.ts")).toBe(true)
+    expect(filter.excludes("src/a.ts")).toBe(true)
+  })
+
+  it("never reaches what lies in a directory .gitignore excludes, and reads the names beside it", async () => {
+    await workspace.writeSource(".gitignore", "target/\n*.log\n")
+    const paths = ["target", "target/debug", "target/debug/out.rs", "src/a.log", "dist/a.ts"]
+    const reached = (respectGitignore: boolean) => {
+      const filter = workspaceFilter({ workspaceRoot: workspace.root, respectGitignore })
+      return paths.filter((path) => !filter.neverReaches(path))
+    }
+
+    expect(reached(true)).toEqual(["target", "src/a.log"])
+    expect(reached(false)).toEqual(["target", "target/debug", "target/debug/out.rs", "src/a.log"])
   })
 })

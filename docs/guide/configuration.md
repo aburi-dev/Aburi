@@ -62,9 +62,13 @@ built-in exclusions keep out Yarn's `.yarn`, `.pnp.cjs` and `.pnp.loader.mjs`
 and VitePress's `.vitepress/cache`, beside dependency, build and cache
 directories such as `node_modules`, `dist` and `.next`.
 
+`build`, `out`, `target`, `coverage` and `vendor` are not among them, because source
+lives in directories of those names too. Your `.gitignore` keeps out the ones a tool
+writes. Add third-party code you commit, such as `vendor/**`, to `ignore`.
+
 A language plugin may leave out files of its own language: `lang-go` skips the
 Go files the go tool skips, those whose name starts with `_` or `.` and those
-under `testdata` or under a directory whose name starts with `_` or `.`, and
+under `testdata`, `vendor` or a directory whose name starts with `_` or `.`, and
 `lang-python` the modules protoc generates. Each leaves out only its own
 language's files, so with `lang-go` loaded a TypeScript file under `__tests__`
 or `.storybook` is still scanned.
@@ -75,7 +79,7 @@ repository as part of it: a linked worktree under `.worktrees` or
 counts none of their files as the repository's.
 
 Aburi honours `.gitignore` by default, every one in the tree, the way git reads
-them. Turn that off when you want to analyse build output on purpose:
+them. Turn that off when you want to analyse files git ignores, such as generated code:
 
 ```jsonc
 { "respectGitignore": false }
@@ -83,7 +87,7 @@ them. Turn that off when you want to analyse build output on purpose:
 
 A directory Aburi may not list ends the run with exit 1 and names it, because every file
 under it would otherwise be missing from the analysis without a word. One that `.gitignore`
-excludes is passed over while `.gitignore` is honoured, as git passes over it, so a data
+excludes is not listed while `.gitignore` is honoured, as git does not list it, so a data
 directory a container owns does not stop a scan. The rule has to exclude the directory
 itself: `data/pg/*` leaves `data/pg` to be listed. A directory a `pnpm-workspace.yaml` or
 `workspaces` pattern names is the exception, because pnpm and npm never read `.gitignore`.
