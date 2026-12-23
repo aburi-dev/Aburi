@@ -13,7 +13,7 @@ const GO_WORK = "go.work"
 const GO_MOD = "go.mod"
 
 export const GO_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
-  { tool: "go", markers: [GO_WORK, GO_MOD] },
+  { tool: "go", markers: [GO_WORK, GO_MOD], search: true },
 ]
 
 /** What the go tool passes over when it lists a module's packages, and where no module of the tree is. */
@@ -25,8 +25,8 @@ const GO_SEARCH_IGNORES: readonly string[] = [
 ]
 
 /**
- * A `go.work`'s `use` directories, each a module; without one, every module the tree holds, the
- * root's among them: a `go.mod` below the root starts a module the root's does not hold.
+ * A `go.work`'s `use` directories, each a module; without one, every module the tree holds,
+ * whether or not the root is one: a `go.mod` below it starts a module the root's does not hold.
  */
 export async function detectGoWorkspaces(
   ctx: WorkspaceDetectionContext,
@@ -51,7 +51,7 @@ export async function detectGoWorkspaces(
     ignore: GO_SEARCH_IGNORES,
   })
   if (found.length === 0) return []
-  return [{ tool: "go", manifest: GO_MOD, members: await described(workspaceRoot, found) }]
+  return [{ tool: "go", members: await described(workspaceRoot, found) }]
 }
 
 // A `use` directive names a directory, not a pattern, and the go tool refuses a workspace that

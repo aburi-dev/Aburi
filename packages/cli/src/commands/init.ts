@@ -10,6 +10,8 @@ import {
   detectJsPackageManagerTool,
   detectManagers,
   findCommand,
+  type LanguageFileCount,
+  languagesInNoComponent,
   serverCommandSearch,
   type UnnameableRoot,
   type UnresolvedDeclaration,
@@ -73,6 +75,8 @@ export interface InitReport {
   /** The effects plugins written to `effects`, for the dependencies the workspace's manifests name. */
   effectsPlugins: string[]
   componentCount: number
+  /** The languages of the files no Component written holds. */
+  outsideLanguages: readonly LanguageFileCount[]
   suggestedPlugins: readonly string[]
   /** The command that installs `suggestedPlugins` at the workspace root, or `null` when it names none. */
   installCommand: string | null
@@ -136,7 +140,13 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     throw detectionFailure(error)
   })
 
-  const languageSet = new Set<string>()
+  const outsideLanguages = await languagesInNoComponent(workspaceRoot, components, {
+    respectGitignore,
+  }).catch((error: unknown) => {
+    throw detectionFailure(error)
+  })
+
+  const languageSet = new Set<string>(outsideLanguages.map(({ language }) => language))
   const frameworkSet = new Set<string>()
   for (const component of components) {
     for (const language of component.languages) languageSet.add(language)
@@ -193,6 +203,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     detectedFrameworks: [...frameworkSet].sort(),
     effectsPlugins: effects,
     componentCount: components.length,
+    outsideLanguages,
     suggestedPlugins: suggestions,
     installCommand: command,
     languageServers: detectedServers.map(({ language, command, found }) => ({

@@ -211,6 +211,16 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
             out(`  lsp install: ${report.languageServerInstallCommand}\n`)
           }
           for (const line of describeWorkspaceDetection(report)) warn(`⚠ ${line}`)
+          if (report.outsideLanguages.length > 0) {
+            const counted = report.outsideLanguages.map(
+              ({ language, files }) => `${files} ${language}`,
+            )
+            warn(
+              `⚠ No component written holds these files: ${counted.join(", ")}. Add their directories ` +
+                "to components, or, once the plugins for their languages are installed, run " +
+                "`aburi init --force` to have the projects those plugins detect written too.",
+            )
+          }
           if (report.languagePluginFailure !== null) {
             warn(
               "⚠ No language plugin's workspace detector was asked, so a workspace only one " +
@@ -220,7 +230,9 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           if (report.unmappedLanguages.length > 0) {
             warn(
               `⚠ No language plugin ships for: ${report.unmappedLanguages.join(", ")}. ` +
-                `"languages" is empty, so \`aburi scan\` has nothing to parse with — add a plugin ref to aburi.json.`,
+                (report.unmappedLanguages.length < report.detectedLanguages.length
+                  ? "No scan reads those files until a plugin that does is added to languages."
+                  : `"languages" is empty, so \`aburi scan\` has nothing to parse with — add a plugin ref to aburi.json.`),
             )
           }
           if (report.unmappedFrameworks.length > 0) {

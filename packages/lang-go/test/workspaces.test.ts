@@ -112,6 +112,18 @@ describe("modules without a go.work", () => {
     expect(members).toEqual(["go . example.com/app", "go tools example.com/app/tools"])
   })
 
+  it("are each a member where the root is no module", async () => {
+    const members = await detected({
+      "services/api/go.mod": goMod("example.com/api"),
+      "services/worker/go.mod": goMod("example.com/worker"),
+    })
+
+    expect(members).toEqual([
+      "go services/api example.com/api",
+      "go services/worker example.com/worker",
+    ])
+  })
+
   it("name their components by each module path's last element", async () => {
     await workspace.writeSource("go.mod", goMod("example.com/app"))
     await workspace.writeSource("billing/go.mod", goMod("github.com/acme/billing/v2"))

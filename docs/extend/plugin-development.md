@@ -334,7 +334,7 @@ workspaceDetectors: [{ tool: "cargo", markers: ["Cargo.toml"] }],
 
 // in the plugin object
 async detectWorkspaces(ctx) {
-  // ctx.tools lists the declared tools whose markers the workspace root holds.
+  // ctx.tools lists the declared tools whose markers the workspace root holds, or that search.
   const root = await readCargoToml(join(ctx.workspaceRoot, "Cargo.toml"))
   if (root.workspace === undefined) return []
   const members = await expandMembers(ctx.workspaceRoot, root.workspace.members)
@@ -353,6 +353,13 @@ async detectWorkspaces(ctx) {
   ]
 },
 ```
+
+A project of your language may also sit below a root that holds none of its
+files, such as a Go service beside an npm workspace. Add `search: true` to the
+detector to be asked whatever the root holds, find the projects with
+`findWorkspaceManifests` from `@aburi/core`, and leave `manifest` and `patterns`
+out of the answer: no file declares the members, so the files at the root may
+still be a project of their own.
 
 `detectWorkspaces` is asked before `init`, and `aburi init` asks it without
 calling `init` at all, so read the files you need there and release what you open

@@ -243,6 +243,10 @@
           "minItems": 1,
           "uniqueItems": true,
           "description": "File names, not paths or globs, any of which at the workspace root means the tool may be in use, e.g. Cargo.toml. None holds a slash, a backslash or a glob metacharacter, and none is . or .."
+        },
+        "search": {
+          "type": "boolean",
+          "description": "Whether the detector looks for the tool's projects below the workspace root, and so is asked about the tool even where the root holds none of the markers. Defaults to false."
         }
       }
     },

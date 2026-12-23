@@ -22,9 +22,10 @@ Responsibilities:
   `src` roots an absolute import resolves against; relative imports resolve
   from the file.
 - **`detectWorkspaces`** — uv (`[tool.uv.workspace]`) and Hatch
-  (`[tool.hatch.envs.<env>.workspace]`) workspaces, and a repository holding
-  two or more Poetry projects; each member becomes a Component, recording the
-  Django, FastAPI or Flask framework its dependencies name.
+  (`[tool.hatch.envs.<env>.workspace]`) workspaces, a repository holding two or
+  more Poetry projects, and the projects of one whose root is none; each member
+  becomes a Component, recording the Django, FastAPI or Flask framework its
+  dependencies name.
 
 Symbol ids use the `py:` language prefix: `py:app/models.py#User.save`.
 

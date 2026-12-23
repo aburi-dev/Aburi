@@ -170,6 +170,27 @@ describe("aburi init — the config it writes", () => {
     expect(report.installCommand).toBe(`${command} @aburi/lang-typescript`)
   })
 
+  it("lists the plugins of the languages no component holds, and says whose files they are", async () => {
+    await pnpmWorkspace()
+    for (let index = 0; index < 10; index += 1) {
+      await workspace.writeSource(`services/api/internal/store/f${index}.go`, "package store\n")
+      await workspace.writeSource(`scripts/task${index}.rb`, "")
+    }
+    await workspace.writeSource("scripts/one.py", "")
+
+    const { code, stdout, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(stdout).toContain("  languages: go, rb, ts\n")
+    expect(stderr).toBe(
+      "⚠ No component written holds these files: 10 go, 10 rb. Add their directories to components, or, once the plugins for their languages are installed, run `aburi init --force` to have the projects those plugins detect written too.\n" +
+        "⚠ No language plugin ships for: rb. No scan reads those files until a plugin that does is added to languages.\n",
+    )
+    const written = await writtenConfig(resolve(workspace.root, "aburi.json"))
+    expect(written.languages).toEqual(["lang-go", "lang-typescript"])
+    expect(written.components).toMatchObject([{ id: "api" }])
+  })
+
   it("writes no banner without --with-suggestions", async () => {
     await pnpmWorkspace()
 

@@ -25,6 +25,11 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  type LanguageCensusOptions,
+  type LanguageFileCount,
+  languagesInNoComponent,
+} from "./component-languages"
+export {
   CORE_IMPLIED_FRAMEWORKS,
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,

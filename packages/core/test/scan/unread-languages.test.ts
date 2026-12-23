@@ -89,11 +89,13 @@ describe("scan — files of a language no loaded plugin reads", () => {
     ])
   })
 
-  it("names no Component for files none of them holds", async () => {
+  it("counts the files no Component holds apart, after every Component's", async () => {
     await tree.writePnpmWorkspace("packages/*")
     await tree.writePackage("packages/web", { name: "web" })
     await tree.writeLanguageFiles("packages/web/src", ".stub", 1)
+    await tree.writeLanguageFiles("packages/web/scripts", ".rb", 10)
     await tree.writeLanguageFiles("scripts", ".py", 10)
+    await tree.writeLanguageFiles("tools", ".go", 9)
 
     const { components } = await detectComponents({
       workspaceRoot: tree.root,
@@ -102,7 +104,10 @@ describe("scan — files of a language no loaded plugin reads", () => {
     const result = await scanStubs(tree.root, { components })
 
     expect(components.map((component) => component.roots)).toEqual([["packages/web"]])
-    expect(result.unreadLanguages).toEqual([])
+    expect(result.unreadLanguages).toEqual([
+      { component: "web", language: "rb", files: 10 },
+      { component: null, language: "py", files: 10 },
+    ])
   })
 
   it("passes over files .gitignore leaves out", async () => {

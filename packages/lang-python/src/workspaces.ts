@@ -18,7 +18,8 @@ const POETRY_LOCK = "poetry.lock"
 export const PYTHON_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
   { tool: "uv", markers: [PYPROJECT] },
   { tool: "hatch", markers: [PYPROJECT, HATCH_CONFIG] },
-  { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK] },
+  { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK], search: true },
+  { tool: "python", markers: [PYPROJECT], search: true },
 ]
 
 type Table = Readonly<Record<string, unknown>>
@@ -26,13 +27,21 @@ type Table = Readonly<Record<string, unknown>>
 export async function detectPythonWorkspaces(
   ctx: WorkspaceDetectionContext,
 ): Promise<DetectedWorkspace[]> {
-  const found: DetectedWorkspace[] = []
-  for (const tool of ctx.tools) {
-    if (tool === "uv") found.push(...(await detectUv(ctx.workspaceRoot)))
-    else if (tool === "hatch") found.push(...(await detectHatch(ctx.workspaceRoot)))
-    else if (tool === "poetry") found.push(...(await detectPoetry(ctx)))
-  }
-  return found
+  const { tools, workspaceRoot } = ctx
+  const declared = [
+    ...(tools.includes("uv") ? await detectUv(workspaceRoot) : []),
+    ...(tools.includes("hatch") ? await detectHatch(workspaceRoot) : []),
+  ]
+  if (!tools.includes("poetry") && !tools.includes("python")) return declared
+  const projects = await findProjects(ctx)
+  const poetry = tools.includes("poetry") ? poetryProjects(projects) : []
+  const others =
+    tools.includes("python") && declared.length === 0 ? projectsBelowRoot(projects, poetry) : []
+  return [...declared, ...searched("poetry", poetry), ...searched("python", others)]
+}
+
+function searched(tool: string, projects: readonly PythonProject[]): DetectedWorkspace[] {
+  return projects.length === 0 ? [] : [{ tool, members: projects.map(({ member }) => member) }]
 }
 
 // uv's root is a member of its own workspace when it declares a project, and a virtual root when not.
@@ -101,7 +110,7 @@ function hatchMembers(value: unknown, at: string, file: string): string[] {
   })
 }
 
-const POETRY_SEARCH_IGNORES: readonly string[] = [
+const PROJECT_SEARCH_IGNORES: readonly string[] = [
   "**/.venv/**",
   "**/venv/**",
   "**/.tox/**",
@@ -109,35 +118,56 @@ const POETRY_SEARCH_IGNORES: readonly string[] = [
   "**/site-packages/**",
 ]
 
-/**
- * Poetry has no workspace of its own: a repository holding several Poetry projects is one, each
- * project a member, found by the `pyproject.toml` that configures Poetry. One project is none.
- */
-async function detectPoetry(ctx: WorkspaceDetectionContext): Promise<DetectedWorkspace[]> {
+interface PythonProject {
+  readonly member: WorkspaceMember
+  readonly poetry: boolean
+}
+
+/** Every directory whose `pyproject.toml` declares a project, rather than a tool's settings alone. */
+async function findProjects(ctx: WorkspaceDetectionContext): Promise<PythonProject[]> {
   const { workspaceRoot } = ctx
   const found = await findWorkspaceManifests(workspaceRoot, PYPROJECT, {
     respectGitignore: ctx.respectGitignore,
-    ignore: POETRY_SEARCH_IGNORES,
+    ignore: PROJECT_SEARCH_IGNORES,
   })
-  const members: WorkspaceMember[] = []
+  const projects: PythonProject[] = []
   for (const member of found) {
     let config: Table | null
     try {
       config = await readToml(workspaceRoot, member.manifest)
     } catch (error) {
-      // A file elsewhere in the tree that does not parse is no project Poetry would build, as a
+      // A file elsewhere in the tree that does not parse is no project a tool would build, as a
       // fixture of a test may be.
       if (!(error instanceof UnparsedToml)) throw error
-      ctx.log.warn(`${error.message}, so the search for Poetry projects passes over it.`)
+      ctx.log.warn(`${error.message}, so the search for Python projects passes over it.`)
       continue
     }
-    const tool = config?.tool
-    if (!isTable(tool) || !isTable(tool.poetry)) continue
-    members.push(describedBy(config, member))
+    const poetry = tableIn(tableIn(config, "tool"), "poetry") !== null
+    if (!poetry && tableIn(config, "project") === null) continue
+    projects.push({ member: describedBy(config, member), poetry })
   }
-  if (members.length < 2) return []
-  const rootHolds = found.some((member) => member.root === ".")
-  return [{ tool: "poetry", manifest: rootHolds ? PYPROJECT : POETRY_LOCK, members }]
+  return projects
+}
+
+/**
+ * Poetry has no workspace of its own: a repository holding several Poetry projects is one, each
+ * project a member. One project is none.
+ */
+function poetryProjects(projects: readonly PythonProject[]): readonly PythonProject[] {
+  const poetry = projects.filter((project) => project.poetry)
+  return poetry.length < 2 ? [] : poetry
+}
+
+/**
+ * The projects no tool's workspace claims, where the root is not a project itself: one that is
+ * holds the rest, as a library holds its examples.
+ */
+function projectsBelowRoot(
+  projects: readonly PythonProject[],
+  claimed: readonly PythonProject[],
+): readonly PythonProject[] {
+  if (projects.some(({ member }) => member.root === ".")) return []
+  return projects.filter((project) => !claimed.includes(project))
 }
 
 async function described(
@@ -300,7 +330,10 @@ function malformed(file: string, at: string, fault: string): Error {
   return new Error(`${file}: \`${at}\` ${fault}, so the members it declares cannot be read.`)
 }
 
-/** The directories a workspace's members are, from the workspace root: what imports are resolved from. */
+/**
+ * The directories a workspace's members are, from the workspace root: what imports are resolved
+ * from. Projects that share no workspace are not installed together, so none is imported from.
+ */
 export async function pythonMemberRoots(
   workspaceRoot: string,
   respectGitignore: boolean,
@@ -308,7 +341,7 @@ export async function pythonMemberRoots(
 ): Promise<string[]> {
   const detected = await detectPythonWorkspaces({
     workspaceRoot,
-    tools: PYTHON_WORKSPACE_DETECTORS.map((detector) => detector.tool),
+    tools: ["uv", "hatch", "poetry"],
     respectGitignore,
     log,
   })

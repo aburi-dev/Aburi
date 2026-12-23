@@ -288,8 +288,10 @@ function reportUnreadLanguages(
 ): void {
   for (const [component, entries] of groupBy(unread, (entry) => entry.component)) {
     const counted = entries.map(({ files, language }) => `${files} ${language}`).join(", ")
+    const holding = component === null ? "The workspace" : `Component "${component}"`
+    const which = component === null ? "files in no Component that" : "files"
     sayIncident(
-      `Component "${component}" has files no loaded language plugin reads (${counted}): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
+      `${holding} has ${which} no loaded language plugin reads (${counted}): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.`,
     )
   }
 }

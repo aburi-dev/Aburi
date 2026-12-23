@@ -126,7 +126,8 @@ answers something other than a list of workspaces fails the detection with
 `workspace-detector-invalid`, and a request that fails (PP-1) fails it with
 `workspace-detector-failed`, naming the plugin, rather than withdrawing a file. Only a plugin whose
 manifest declares a detector, and whose markers the workspace root holds, is asked, so a scan of a
-repository with none of its markers starts no process for it.
+repository with none of its markers starts no process for it. A detector declared with `search` is
+asked in every repository, and starts its process in each.
 
 ## 3. Protocol
 

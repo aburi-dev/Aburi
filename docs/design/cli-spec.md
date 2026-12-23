@@ -112,7 +112,11 @@ aburi init [--output <path>] [--force] [--with-suggestions]
    the failure: `⚠ No language plugin's workspace detector was asked, so a workspace only one
    detects is not among the components written: <reason>`
 3. Run each detector, Aburi's own and those plugins' ([`component-detect.md`](./component-detect.md) §3, §6)
-4. Convert results into Component candidates
+4. Convert results into Component candidates, and take the languages of the files none of them holds
+   ([`component-detect.md`](./component-detect.md) §6.5): `languages` lists the plugins for those
+   too, and a warning names the files: ``⚠ No component written holds these files: 15 go. Add their
+   directories to components, or, once the plugins for their languages are installed, run
+   `aburi init --force` to have the projects those plugins detect written too.``
 5. Generate JSON and write it to `--output`, creating the directories that path names
 6. Print a summary to stdout
 
@@ -411,7 +415,8 @@ recoverable error with its position.
 
 The unread-language line comes ahead of the census, one per Component that holds files in a
 language no loaded plugin reads, as many as the census names a language for, naming each such
-language with the number of its files there ([component-detect.md](./component-detect.md) §6.5). Discovery lists none of those files, so they
+language with the number of its files there, and one for the files no Component holds
+([component-detect.md](./component-detect.md) §6.5). Discovery lists none of those files, so they
 are in no count below and in nothing the IR holds; the line is their only account. It keeps its
 scan's label.
 
@@ -1795,7 +1800,9 @@ The checks run in this order. Each writes one line per finding, or, having found
    ones the config declares, or the ones the language census names
    ([`component-detect.md`](./component-detect.md) §4.4). A component too small for any language to
    reach the census's threshold, given every language it holds or `ts` where it holds none, is not
-   checked: its few files say nothing a scan's own unread-language line would not. No line
+   checked: its few files say nothing a scan's own unread-language line would not. A language of
+   the files no component holds, in the numbers the census names one for, is `warn` alike, with how
+   many there are. No line
    says a language plugin goes unused: below the census's threshold a component's few files of a
    language are still read.
 5. **`frameworks`**:

@@ -107,7 +107,7 @@ Aburi's own detectors are these. Those of §3.2–§3.5 are a language plugin's 
 | Detector | Marker | Workspace extraction method |
 |---|---|---|
 | go | `go.work` | The directories its `use` directives name, in a line or a block, each holding a `go.mod` |
-| go | `go.mod`, where no `go.work` is at the root | Every `go.mod` the search of §3.1's nx detector finds, honouring `.gitignore` as it does and passing over `vendor`, `testdata`, `node_modules` and directories whose name starts with `_`; the root's among them |
+| go | `go.mod` at any depth, where no `go.work` is at the root | Every `go.mod` the search of §3.1's nx detector finds, honouring `.gitignore` as it does and passing over `vendor`, `testdata`, `node_modules` and directories whose name starts with `_`; the root's among them where it is a module (§3.6) |
 
 `@aburi/lang-go` answers both ([`lang-go.md`](./lang-go.md) §6), naming each member by its `go.mod`'s `module` path. Without a `go.work`, a `go.mod` below another module's root starts a module the root's does not hold, so each is a Component; a standalone `go.mod` at the root is a single module = a single Component.
 
@@ -116,7 +116,7 @@ Aburi's own detectors are these. Those of §3.2–§3.5 are a language plugin's 
 | Detector | Marker | Workspace extraction method |
 |---|---|---|
 | cargo | `Cargo.toml` with `[workspace]` | The directories holding a `Cargo.toml` that `members` matches, less those `exclude` matches, resolved as §3.1.1 resolves pnpm's patterns; the root too when it declares `[package]`, and not when it only declares the workspace |
-| cargo | `Cargo.toml` without `[workspace]` | Every `Cargo.toml` that declares a `[package]`, found by the search of §3.1's nx detector, honouring `.gitignore` as it does and passing over `target` and `node_modules`; the root's among them. A manifest there that Cargo would refuse is passed over with a warning (§6.2), while one that is there and cannot be read ends detection (§7) |
+| cargo | `Cargo.toml` at any depth, where none at the root declares a `[workspace]` | Every `Cargo.toml` that declares a `[package]`, found by the search of §3.1's nx detector, honouring `.gitignore` as it does and passing over `target` and `node_modules`; the root's among them where it is a package (§3.6). A manifest there that Cargo would refuse is passed over with a warning (§6.2), while one that is there and cannot be read ends detection (§7) |
 
 `@aburi/lang-rust` answers both ([`lang-rust.md`](./lang-rust.md) §6), naming each member by its `package.name`. A root `Cargo.toml` that does not parse, or whose `workspace.members` or `workspace.exclude` is not a list of strings, fails the detection with `workspace-detector-failed`, naming the file and the line and column or the key; one that cannot be read names the file and the reason. A standalone `Cargo.toml` at the root is a single crate = a single Component.
 
@@ -126,9 +126,10 @@ Aburi's own detectors are these. Those of §3.2–§3.5 are a language plugin's 
 |---|---|---|
 | uv | `pyproject.toml` with `[tool.uv.workspace]` | The directories holding a `pyproject.toml` that `members` matches, less those `exclude` matches; the root too when it declares `[project]`, and not when it only declares the workspace |
 | hatch | `pyproject.toml` with `[tool.hatch.envs.<env>.workspace]`, or `hatch.toml` with `[envs.<env>.workspace]` | Every environment's `members` (each a path, or a table naming one with `path`), less its `exclude`, read from both files |
-| poetry (multi-project) | Two or more `pyproject.toml` files with a `[tool.poetry]` table | The search of §3.1's nx detector, honouring `.gitignore` as it does, and passing over virtual environments (`.venv`, `venv`, `.tox`, `.nox`, `site-packages`) and `node_modules`; one such project is no workspace, and a `pyproject.toml` it finds that does not parse is passed over with a warning (§6.2), while one that is there and cannot be read ends detection (§7) |
+| poetry (multi-project) | Two or more `pyproject.toml` files with a `[tool.poetry]` table, at any depth (§3.6) | The search of §3.1's nx detector, honouring `.gitignore` as it does, and passing over virtual environments (`.venv`, `venv`, `.tox`, `.nox`, `site-packages`) and `node_modules`; one such project is no workspace, and a `pyproject.toml` it finds that does not parse is passed over with a warning (§6.2), while one that is there and cannot be read ends detection (§7) |
+| python | A `pyproject.toml` with a `[project]` or `[tool.poetry]` table below a root that has neither (§3.6) | Every such project the same search finds, less the `poetry` detector's members; none where the root declares a uv or Hatch workspace, whose members are the whole set |
 
-Python workspace standards are fragmented, so multiple detectors exist. `@aburi/lang-python` answers all three ([`lang-python.md`](./lang-python.md) §6), naming each member by its `project.name`, or `tool.poetry.name` where a Poetry project declares no `[project]`. A `pyproject.toml` or `hatch.toml` at the root that is not TOML that parses ends detection naming the file, the line and the column; one that cannot be read names the file and the reason; one whose workspace keys are not tables and lists of strings names the file and the key, quoted as TOML quotes it. Its patterns are resolved as the pnpm detector resolves its own (§3.1.1), and its search is the nx detector's: `@aburi/core` exports both, `resolveMemberPatterns` and `findWorkspaceManifests`, for any language plugin's detector. `findWorkspaceManifests` never enters `node_modules`, whatever a detector asks it to ignore, since an installed package is no member.
+Python workspace standards are fragmented, so multiple detectors exist. `@aburi/lang-python` answers all four ([`lang-python.md`](./lang-python.md) §6), naming each member by its `project.name`, or `tool.poetry.name` where a Poetry project declares no `[project]`. A `pyproject.toml` or `hatch.toml` at the root that is not TOML that parses ends detection naming the file, the line and the column; one that cannot be read names the file and the reason; one whose workspace keys are not tables and lists of strings names the file and the key, quoted as TOML quotes it. Its patterns are resolved as the pnpm detector resolves its own (§3.1.1), and its search is the nx detector's: `@aburi/core` exports both, `resolveMemberPatterns` and `findWorkspaceManifests`, for any language plugin's detector. `findWorkspaceManifests` never enters `node_modules`, whatever a detector asks it to ignore, since an installed package is no member.
 
 ### 3.5 Others
 
@@ -142,6 +143,14 @@ Python workspace standards are fragmented, so multiple detectors exist. `@aburi/
 | Composer | `composer.json` (when using composer/installers) | Not generalized; deferred |
 
 Aburi itself implements the JS/TS detectors of §3.1 and no other. A workspace of another manager is detected once a loaded language plugin declares a detector for it (§6); until then its directories are no candidates, and the workspace reaches §5's fallback unless a JS/TS manifest declares packages in it.
+
+### 3.6 Projects no file at the root declares
+
+Go, Cargo, Poetry and Python projects may sit anywhere in a repository with nothing at its root to say so: `services/api/go.mod` beside an npm workspace, or two Poetry projects under `services/` and nothing else. Their detectors therefore search whatever the root holds (`search`, §6.1), so what is a Component does not turn on whether a `go.mod` or a `poetry.lock` happens to sit at the root.
+
+A root that is a project itself is a member like any other under Go and Cargo, which build each module and package on its own. A Python root that declares a project holds the ones below it, as a library holds its examples, and stays the single Component of §5, unless uv, Hatch or Poetry says otherwise.
+
+What such a search finds declares nothing about the rest of the repository, so the rest is not taken for no one's: where every candidate was found by a search and the root is not one of them, the workspace root is a Component too as long as a file in a language of §4.4's table lies below none of them, with the `languages` of those files alone, counted at every depth. Go services under `services/` beside a TypeScript application at the root give a Component each and one for the application; two Poetry projects and a README give two. Beside a workspace a file does declare, such as npm's, the root is what that file makes it, and the files no Component holds are reported instead (§6.5).
 
 ## 4. Inference of Component fields
 
@@ -312,7 +321,7 @@ Every other language's public API is its language plugin's to infer, since only 
 
 ## 5. Single project (non-monorepo)
 
-If no detector hits, the workspace root is treated as **a single Component**:
+If no detector hits, the workspace root is treated as **a single Component** (where only a search does, it may be one beside what was found, §3.6):
 
 ```jsonc
 {
@@ -335,7 +344,7 @@ A third shape does not reach the fallback at all. A `packages:` or `workspaces` 
 
 ## 6. Detector contract
 
-Every detector, Aburi's own (§6.3) and a language plugin's, is declared by the tools it records and the markers that mean one of them is in use, asked only when the workspace root holds a marker, and answers with plain data that Aburi checks and merges. Detection is the same pipeline whoever answers.
+Every detector, Aburi's own (§6.3) and a language plugin's, is declared by the tools it records and the markers that mean one of them is in use, asked only when the workspace root holds a marker or the detector searches below it, and answers with plain data that Aburi checks and merges. Detection is the same pipeline whoever answers.
 
 ### 6.1 Declaring a detector
 
@@ -346,13 +355,14 @@ A language plugin declares its detectors in its manifest ([`extension-vocab.md`]
   // …
   "workspaceDetectors": [
     { "tool": "uv", "markers": ["pyproject.toml"] },
-    { "tool": "poetry", "markers": ["poetry.lock", "pyproject.toml"] }
+    { "tool": "poetry", "markers": ["poetry.lock", "pyproject.toml"], "search": true }
   ]
 }
 ```
 
 - `tool` is what `workspace.managers[].tool` records for the workspaces the detector finds, matching `^[a-z][a-z0-9-]*$` as that field does.
 - `markers` are file names, at least one: the detector is asked about the tool only while the workspace root holds an entry by one of them. A marker is a name in the root directory, not a path or a glob, so it holds no `/`, `\` or glob metacharacter (`*`, `?`, `[`, `]`, `{`, `}`) and is not `.` or `..`. What the file says is the detector's to read: `pyproject.toml` marks a uv workspace only when it holds `[tool.uv.workspace]`, and the detector answers no workspace when it does not.
+- `search`, `true` where the detector looks for the tool's projects below the root (§3.6), has it asked about the tool whatever the root holds. Absent or `false`, the markers decide.
 - Only a `type: lang` manifest declares detectors. A workspace is the unit a language's own toolchain builds, and the plugin that parses the language is the one that can read its manifests.
 - One source records each tool. Aburi's own detectors record `bun`, `npm`, `nx`, `pnpm`, `turbo` and `yarn`, and a plugin declaring one of those is refused at startup, as is a plugin declaring a tool another loaded plugin declares, and a manifest declaring one tool twice. Which plugin's answer a tool's roots come from is then never a question of load order.
 - Markers do not move the workspace root. §2.1's walk runs before the config that loads plugins is read, so it knows only the markers it lists.
@@ -367,14 +377,14 @@ interface LanguagePlugin {
 
 interface WorkspaceDetectionContext {
   workspaceRoot: string            // absolute
-  tools: readonly string[]         // the declared tools whose markers the root holds, in the manifest's order
+  tools: readonly string[]         // the declared tools whose markers the root holds, or that search, in the manifest's order
   respectGitignore: boolean        // config.respectGitignore, true when absent (§8)
   log: Logger                      // where the detector says what it passes over
 }
 
 interface DetectedWorkspace {
   tool: string                     // one of ctx.tools
-  manifest: string                 // the file declaring the members, from the workspace root: "Cargo.toml"
+  manifest?: string                // the file declaring the members, from the workspace root: "Cargo.toml"; absent where a search found them (§3.6)
   patterns?: readonly string[]     // the member patterns that file declares, as written (§5)
   members: readonly WorkspaceMember[]
 }
@@ -388,7 +398,7 @@ interface WorkspaceMember {
 }
 ```
 
-A plugin is asked once per detection, with every tool whose markers the root holds, and answers with each workspace it found: none, for a marker whose contents declare no workspace. Detection runs whenever a command needs `workspace.managers[]`, so `aburi scan` asks whether or not the config declares `components[]`. It runs before any plugin's `init`, and `aburi init` asks with no `init` at all, so a detector depends on nothing `init` sets up and releases whatever it opens before it returns (§6.4). Every detector of a run is asked at once.
+A plugin is asked once per detection, with every tool whose markers the root holds or that searches, and answers with each workspace it found: none, for a marker whose contents declare no workspace or a search that found no project. Detection runs whenever a command needs `workspace.managers[]`, so `aburi scan` asks whether or not the config declares `components[]`. It runs before any plugin's `init`, and `aburi init` asks with no `init` at all, so a detector depends on nothing `init` sets up and releases whatever it opens before it returns (§6.4). Every detector of a run is asked at once.
 
 `aburi init` runs no scan and loads no config, so it asks the language plugins its catalog names that are installed at the workspace root, where a scan would load them from ([`cli-spec.md`](./cli-spec.md) §4.3). The Components it writes into `components[]` are the ones every later scan reads, so a workspace only a plugin's detector knows has to be found there. An install it cannot load is the scan's to refuse: `aburi init` asks no plugin's detector then, and warns that the Components it writes may leave such a workspace out.
 
@@ -399,11 +409,11 @@ A plugin is asked once per detection, with every tool whose markers the root hol
 A member is a candidate on the terms of §3.1.1:
 
 - Its `root` is spelled as the IR spells a root: `.` and empty segments are dropped, so `./crates/core/` is `crates/core` and `./` is `.`, and it is written in NFC.
-- A root outside the workspace, absolute or holding a `..` segment, ends detection with `workspace-root-outside`. One no Document can spell, holding a backslash or opening with a drive-shaped segment, is left out of the candidates and of `managers[].roots` and reported with the workspace's `manifest`, as a package a pattern declares is.
+- A root outside the workspace, absolute or holding a `..` segment, ends detection with `workspace-root-outside`. One no Document can spell, holding a backslash or opening with a drive-shaped segment, is left out of the candidates and of `managers[].roots` and reported with the workspace's `manifest`, or the member's own where the workspace has none, as a package a pattern declares is.
 - A workspace whose `patterns` named no member is reported by its `manifest`, as §5 reports a JS/TS manifest's.
 - Members at one directory are one candidate, whatever order the detectors, or one detector, listed them in (§7).
 
-The answer is JSON data, so a plugin whose parser runs as a process hands on its process's answer as it stands (§6.4). Aburi checks it rather than trusting it, and a fault ends detection with `workspace-detector-invalid`, naming the plugin and the fault: an answer that is no list; a workspace that is no object or whose `tool` is not one of `ctx.tools`; a `manifest` that is no path from the workspace root (empty once spelled, absolute, holding `..` or a backslash); `patterns` that are no list of strings; a member that is no object; a `root` or a `name` that is no string; a `publicApi` entry that is empty or holds a backslash, which the IR could not hold ([`ir-schema.md`](./ir-schema.md) §14 #10); or a framework id outside `^[a-z][a-z0-9-]*$`. A detector that throws or rejects ends detection with `workspace-detector-failed`, reading `Language plugin "<name>" failed to detect workspaces: <reason>`. A plugin that declares detectors and has no `detectWorkspaces` function ends detection with `workspace-detector-invalid` before it would be asked; one with the function and no declared detector is never asked. Each is a fault of the plugin, so `aburi scan` and `aburi init` exit `3` ([`cli-spec.md`](./cli-spec.md) §9): carried on without the detector, the run would describe the workspace's Components without that tool's, and a diff against an earlier run would read every one of them as gone.
+The answer is JSON data, so a plugin whose parser runs as a process hands on its process's answer as it stands (§6.4). Aburi checks it rather than trusting it, and a fault ends detection with `workspace-detector-invalid`, naming the plugin and the fault: an answer that is no list; a workspace that is no object or whose `tool` is not one of `ctx.tools`; a `manifest` that is no path from the workspace root (empty once spelled, absolute, holding `..` or a backslash); `patterns` that are no list of strings, or that no `manifest` declares; a member that is no object; a `root` or a `name` that is no string; a `publicApi` entry that is empty or holds a backslash, which the IR could not hold ([`ir-schema.md`](./ir-schema.md) §14 #10); or a framework id outside `^[a-z][a-z0-9-]*$`. A detector that throws or rejects ends detection with `workspace-detector-failed`, reading `Language plugin "<name>" failed to detect workspaces: <reason>`. A plugin that declares detectors and has no `detectWorkspaces` function ends detection with `workspace-detector-invalid` before it would be asked; one with the function and no declared detector is never asked. Each is a fault of the plugin, so `aburi scan` and `aburi init` exit `3` ([`cli-spec.md`](./cli-spec.md) §9): carried on without the detector, the run would describe the workspace's Components without that tool's, and a diff against an earlier run would read every one of them as gone.
 
 ### 6.3 Aburi's own detectors
 
@@ -433,7 +443,8 @@ A monorepo mixing multiple managers, such as `apps/web` (pnpm) + `apps/api` (car
   - The Component is still created (to preserve the full architectural picture)
   - The language is included in `languages`, but Symbol extraction is skipped
   - Its files are counted nowhere in the Document. Discovery lists no file whose extension no loaded plugin claims, as it lists no `README.md`, so they are in neither `stats.totalFiles` nor `stats.skippedFiles[]` (to be revisited when more languages land — see the [roadmap](../roadmap.md))
-  - So the scan says so, once per Component, naming each such language whose files the Component holds in the number the census names a language for (§4.4: at least 10, and at least 5% of the files discovery found in the Component, read or not), and how many of them discovery passed over: `Component "<id>" has files no loaded language plugin reads (<n> <lang>, …): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.` A file counts towards the Component that owns it, the innermost one whose root holds it, and only while `.gitignore` and `ignore` leave it in; a file no Component owns counts towards none. The files are counted at every depth, where the census reads three levels, so a language whose files sit too deep for the census to give the Component still warns. A handful of files warns of nothing, whatever its language: two `.py` scripts beside a TypeScript package, or the few `.ts` files of a Component the census falls back to `ts` for with no TypeScript plugin loaded
+  - So the scan says so, once per Component, naming each such language whose files the Component holds in the number the census names a language for (§4.4: at least 10, and at least 5% of the files discovery found in the Component, read or not), and how many of them discovery passed over: `Component "<id>" has files no loaded language plugin reads (<n> <lang>, …): none was scanned, and none counts in the IR's stats. Load a plugin for the language, or leave the files out with ignore.` A file counts towards the Component that owns it, the innermost one whose root holds it, and only while `.gitignore` and `ignore` leave it in. The files no Component owns are counted apart, on the same terms, and have a line of their own after the Components': `The workspace has files in no Component that no loaded language plugin reads (<n> <lang>, …): …`, ending as the others do. The files are counted at every depth, where the census reads three levels, so a language whose files sit too deep for the census to give the Component still warns. A handful of files warns of nothing, whatever its language: two `.py` scripts beside a TypeScript package, or the few `.ts` files of a Component the census falls back to `ts` for with no TypeScript plugin loaded
+- `aburi init` proposes a plugin for the languages of the files no Component it writes owns as well, in the numbers the census names a language for, counted at every depth: a Go service beside an npm workspace is in none of its Components while the Go plugin, whose detector would find it, is not installed. It names those files on stderr ([`cli-spec.md`](./cli-spec.md) §4.3)
 
 ## 7. Conflict resolution
 
@@ -537,8 +548,8 @@ Implementation guidance:
 | CD50 | `pnpm-workspace.yaml: packages: ["apps/*"]` and `package.json#workspaces: ["libs/*", "apps/*"]` beside `pnpm-lock.yaml`, with `apps/billing` and `libs/shared` | One `managers[]` entry, `{tool: "pnpm", roots: ["apps/billing", "libs/shared"]}`, and one candidate per directory |
 | CD51 | A value of CD47 and one of CD48 in the `package.json` of two components whose id collision resolution renames (`apps/web`, `libs/web`), beside a component whose root sorts first and whose id sorts last (`aaa/zed`); and a manifest whose ignored values come in another order than `exports` then `main`, `module`, `types`, `typings` | Each value is reported with its component's final id, its manifest's path, its place in the manifest (`main`, `exports["."]`), the value and its case, ordered by component id and, within one manifest, as the manifest holds them. Every value CD47 and CD48 name is reported with its own place and case, `exports["./lib/"]` among them |
 | CD52 | `exports: {"./internal/*": null}`, or `main: 42` | No entry and nothing reported |
-| CD53 | A pnpm workspace whose `packages/web` holds one file a loaded plugin claims, and whose `packages/ml` holds ten `.py` and twelve `.go` files, scanned with no plugin for either; then, beside the claimed file in `packages/web`, three `.ts` files with no TypeScript plugin loaded, or nine `.py` files; then ten `.py` files beside 200 claimed ones; then ten `.py` files four levels into `packages/ml`; then a Component nested in `packages/ml`, each holding `.py` files of its own; then ten `.py` files under `scripts/`, which no Component holds; then `packages/ml` with ten of its twenty `.py` files in a git-ignored directory | `ml` has `languages: ["go", "py"]`, `stats.totalFiles` is 1, `stats.skippedFiles` is empty, and one warning names `ml` with `12 go, 10 py`. The three `.ts`, the nine `.py` and the ten beside 200 warn of nothing. The deep files name `10 py` for `ml`, whose `languages` is `["ts"]`; each nested Component names its own files; `scripts/` names nothing; and the git-ignored case names `10 py` (§6.5) |
-| CD54 | A loaded language plugin declaring `{ tool: "cargo", markers: ["Cargo.toml"] }` and `{ tool: "go", markers: ["go.work", "go.mod"] }`, over a workspace whose root holds `go.mod` alone, then `Cargo.toml` and `go.mod`, then neither | Asked with `tools: ["go"]`, then `["cargo", "go"]`; not asked when neither is there, and the workspace reaches §5's fallback. Aburi's own detectors are asked as their markers say (§6.3) |
+| CD53 | A pnpm workspace whose `packages/web` holds one file a loaded plugin claims, and whose `packages/ml` holds ten `.py` and twelve `.go` files, scanned with no plugin for either; then, beside the claimed file in `packages/web`, three `.ts` files with no TypeScript plugin loaded, or nine `.py` files; then ten `.py` files beside 200 claimed ones; then ten `.py` files four levels into `packages/ml`; then a Component nested in `packages/ml`, each holding `.py` files of its own; then ten `.py` files under `scripts/`, which no Component holds, beside nine `.go` files under `tools/`; then `packages/ml` with ten of its twenty `.py` files in a git-ignored directory | `ml` has `languages: ["go", "py"]`, `stats.totalFiles` is 1, `stats.skippedFiles` is empty, and one warning names `ml` with `12 go, 10 py`. The three `.ts`, the nine `.py` and the ten beside 200 warn of nothing. The deep files name `10 py` for `ml`, whose `languages` is `["ts"]`; each nested Component names its own files; the files no Component holds have a line naming `10 py`, after every Component's; and the git-ignored case names `10 py` (§6.5) |
+| CD54 | A loaded language plugin declaring `{ tool: "cargo", markers: ["Cargo.toml"] }` and `{ tool: "go", markers: ["go.work", "go.mod"] }`, over a workspace whose root holds `go.mod` alone, then `Cargo.toml` and `go.mod`, then neither | Asked with `tools: ["go"]`, then `["cargo", "go"]`; not asked when neither is there, and the workspace reaches §5's fallback. With `search: true` on `go`, asked about it over an empty root as well. Aburi's own detectors are asked as their markers say (§6.3) |
 | CD55 | The plugin answering `cargo` from `Cargo.toml` with members `crates/core` (`name: "core-lib"`, `publicApi: ["crates/core/src/lib.rs"]`, `frameworks: ["axum"]`) and `./crates/cli/` (no name) | `managers[]` holds `{ tool: "cargo", roots: ["crates/cli", "crates/core"] }`; Components `cli`, named after its directory, and `core-lib`, with that `publicApi` and `frameworks` |
 | CD56 | `apps/web` claimed by pnpm (`package.json#name = "@acme/web"`, `exports: {".": "./src/index.ts"}`, depending on `react`) and by the plugin (`apps/web/Cargo.toml`, `name: "web-wasm"`, `publicApi: ["apps/web/src/lib.rs"]`, `frameworks: ["axum"]`) | One Component, id `acme-web`, name `@acme/web`, `publicApi` `["apps/web/src/index.ts", "apps/web/src/lib.rs"]`, `frameworks` `["axum", "react"]`; `managers[]` records `cargo` and `pnpm` with `apps/web` |
 | CD57 | Two plugins whose members share a directory, one from `pyproject.toml` (`name: "ml-py"`), the other from `Cargo.toml` (`name: "ml-rs"`), loaded in either order, each listing its workspaces and members in either order | Id `ml-rs` and name `ml-rs` every time, and the Document byte-identical |
@@ -559,6 +570,10 @@ Implementation guidance:
 | CD72 | `@aburi/lang-rust` over a root `Cargo.toml` that does not parse, one whose `workspace.members` or `workspace.exclude` is not a list of strings, and one that cannot be read | detection ends with `workspace-detector-failed`, naming the file and the line and column, the key, or the reason |
 | CD73 | `@aburi/lang-rust` over packages depending on `axum`; on `actix-web` renamed `server` and on `warp` as a dev-dependency; and on neither | `frameworks` `["axum"]`, `["actix", "warp"]` and `[]` |
 | CD74 | A workspace root named `日本語プロジェクト` with no `package.json`, one without a `name`, or one whose `name` is `日本語`; directories named `café-app` (precomposed or not) and `Ünïcode`; a workspace member named `---` | One Component `root`, named after the directory, or `日本語` where the manifest says so; ids `cafe-app` and `unicode`; `invalid-component-id` naming the member's directory (§4.1) |
+| CD75 | `@aburi/lang-python` over two Poetry projects under `services/` with nothing at the root; over one Poetry project in `worker/`; over a root `pyproject.toml` holding `[tool.ruff]` alone, beside two Poetry projects and `api/pyproject.toml` with `[project]`; over a root project with `examples/basic/pyproject.toml`; over a uv workspace beside `sandbox/pyproject.toml` its `members` do not match | `poetry` members the two; `python` member `worker`; `poetry` members the two and `python` member `api`; no member; the `uv` members alone (§3.4) |
+| CD76 | `services/api/go.mod` and `services/worker/go.mod`, and `crates/core/Cargo.toml` beside `rust/Cargo.toml` declaring a workspace of `rust/cli`, with none of either at the root | `go` members `services/api` and `services/worker`; `cargo` members `crates/core` and `rust/cli` (§3.6) |
+| CD77 | A detector's search finding `services/api` and `services/billing`: beside a root `package.json` naming `@acme/shop`, depending on `react`, and two `.ts` files four directories deep under `src/`; beside a root `package.json` and a README; beside a pnpm workspace of `web` and twelve `.ts` files under `scripts/` | A Component `acme-shop` at `.` with `languages` `["ts"]` and `frameworks` `["react"]`, beside those found; those found alone; those found and `web`, and none at `.` (§3.6) |
+| CD78 | An npm workspace of `web`, with `services/api/go.mod`, `crates/core/Cargo.toml` and `py/worker/pyproject.toml` (`[project]`, depending on `fastapi`) beside it: scanned with the four language plugins; with TypeScript's alone, `services/api` holding eleven `.go` files; `aburi init` with none of them installed and ten `.go` files under `services/api` | Components `web`, `api`, `core` and `worker`, the last recording `fastapi`, each owning its Symbols; the Component `web` alone and a line naming `11 go` in no Component; `languages` written with `lang-go` and `lang-typescript`, and a warning naming the ten files (§6.5) |
 
 ## 11. Design decisions
 

@@ -219,7 +219,8 @@ naming a single file works and claims exactly that file.) A file under no root
 at all — `scripts/` beside your packages, say — belongs to no component: its
 symbols are counted in `workspace.md`'s own kept/dropped totals and appear in the
 diff, but in neither the Components table, nor the effect surface's `components`
-column, nor any `components/*.md`.
+column, nor any `components/*.md`. Where there are ten or more such files in a
+language you have loaded no plugin for, `aburi scan` says how many it left unread.
 
 `frameworks` names the frameworks a component uses (`nextjs`, `react`, `express`,
 …), as detection records them. Where it lists any, a plugin for a framework

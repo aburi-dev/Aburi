@@ -759,7 +759,7 @@ export interface DirectoryPackageLayout {
 export interface WorkspaceDetectionContext {
   /** Absolute. */
   workspaceRoot: string
-  /** The declared tools whose markers the workspace root holds, in the manifest's order. */
+  /** The declared tools whose markers the workspace root holds, or that search, in the manifest's order. */
   tools: readonly string[]
   /** `config.respectGitignore`: whether a search for members passes over what `.gitignore` excludes. */
   respectGitignore: boolean
@@ -771,8 +771,12 @@ export interface WorkspaceDetectionContext {
 export interface DetectedWorkspace {
   /** One of `WorkspaceDetectionContext.tools`, recorded as `workspace.managers[].tool`. */
   tool: string
-  /** Workspace-relative POSIX path of the file declaring the members, e.g. `Cargo.toml`. */
-  manifest: string
+  /**
+   * Workspace-relative POSIX path of the file declaring the members, e.g. `Cargo.toml`. Absent
+   * where no file declares them and a search of the tree found each, so the files at the workspace
+   * root may still be a project of their own.
+   */
+  manifest?: string
   /** The patterns that file declares members with, as written; reported when none names a member. */
   patterns?: readonly string[]
   members: readonly WorkspaceMember[]

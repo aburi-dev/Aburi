@@ -171,7 +171,7 @@ describe("aburi scan and aburi init — a workspace package no Document path can
   )
 })
 
-describe("a pyproject.toml the search for Poetry projects passes over", () => {
+describe("a pyproject.toml the search for Python projects passes over", () => {
   const BROKEN = "tests/fixtures/broken/pyproject.toml"
 
   async function writePoetryProjects(): Promise<void> {
@@ -186,7 +186,7 @@ describe("a pyproject.toml the search for Poetry projects passes over", () => {
   }
 
   const PASSED_OVER = new RegExp(
-    `${BROKEN.replaceAll(".", "\\.")} is not TOML that parses, at line 1, column \\d+: .+, so the search for Poetry projects passes over it\\.`,
+    `${BROKEN.replaceAll(".", "\\.")} is not TOML that parses, at line 1, column \\d+: .+, so the search for Python projects passes over it\\.`,
   )
 
   it("is named on the warnings of scan", async () => {

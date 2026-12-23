@@ -145,10 +145,10 @@ A function literal's body runs where the literal is called, not where it is writ
 
 ## 6. Workspaces
 
-The manifest declares one detector (component-detect.md §3.2), `go`, with the markers `go.work` and `go.mod`:
+The manifest declares one detector (component-detect.md §3.2), `go`, with the markers `go.work` and `go.mod`, which searches the tree and so is asked whatever the root holds (component-detect.md §3.6):
 
 - With a `go.work` at the root, its `use` directives, in a line or a block, quoted or not, name the members: each a directory, not a pattern, holding a `go.mod`, `.` the root's, a `\` read as `/`. A directory outside the workspace (`../shared`) is passed over with a warning, since the scan does not read it. A `go.work` that uses no module, or uses a directory without a `go.mod`, fails detection (`workspace-detector-failed`), as the go tool refuses it.
-- Without one, every `go.mod` of the tree is a member, the root's among them, found by the search the nx detector makes, honouring `.gitignore` and passing over `vendor`, `testdata`, `node_modules` and directories whose name starts with `_`: a `go.mod` below another module's root starts a module the root's does not hold.
+- Without one, every `go.mod` of the tree is a member, the root's among them where it has one, found by the search the nx detector makes, honouring `.gitignore` and passing over `vendor`, `testdata`, `node_modules` and directories whose name starts with `_`: a `go.mod` below another module's root starts a module the root's does not hold.
 
 A `go.mod` or `go.work` with a quote or a parenthesized block left open fails detection the same way, naming the file and the line, rather than read a module path with its last character cut or a block that swallows the rest of the file. A member is named by its `go.mod`'s `module` path, from which component-detect.md §4.1 takes its id: the path's last element, past a major version's `/vN`, kebab-cased (`github.com/acme/billing/v2` is `billing`). It records the frameworks component-detect.md §4.5 maps the modules it requires directly to, a major version's suffix aside: `gin`, `echo` and `fiber`. A requirement marked `// indirect` is one of its dependencies' and names none.
 

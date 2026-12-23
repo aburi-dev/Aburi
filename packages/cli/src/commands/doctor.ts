@@ -11,8 +11,10 @@ import {
   frameworksSignalledBy,
   initializePlugins,
   isRuledOut,
+  type LanguageFileCount,
   languageOfExtension,
   languageRouterFor,
+  languagesInNoComponent,
   type PluginCleanup,
   probeLspServer,
 } from "@aburi/core"
@@ -60,6 +62,7 @@ import { requireLanguagePlugin, strayPluginOptions } from "./scan"
 import {
   componentSearchFailure,
   declaredComponents,
+  languageCensusOptions,
   pluginNamedFrameworks,
   resolveComponents,
   resolveManagers,
@@ -121,6 +124,8 @@ interface Setup {
 
 interface ResolvedComponents {
   components: readonly Component[]
+  /** The languages of the files none of them holds. */
+  outsideLanguages: readonly LanguageFileCount[]
   declared: boolean
   languageFallbacks: ReadonlySet<string>
   dependencyNames: ReadonlySet<string>
@@ -419,6 +424,11 @@ async function checkComponents(
     } catch (error) {
       throw componentSearchFailure("resolve", error)
     }
+    const outsideLanguages = await languagesInNoComponent(
+      workspaceRoot,
+      resolved.components,
+      languageCensusOptions(config, plugins.languages, passOver),
+    )
     const declared = declaredComponents(config) !== undefined
     const manifestFrameworks = declared
       ? await recordedByManifests(workspaceRoot, resolved.components, plugins.registry)
@@ -434,6 +444,7 @@ async function checkComponents(
     )
     return {
       components: resolved.components,
+      outsideLanguages,
       declared,
       languageFallbacks: new Set(resolved.languageFallbacks),
       dependencyNames: new Set(dependencyNames),
@@ -478,6 +489,16 @@ function checkLanguages(setup: Setup, resolved: ResolvedComponents): DoctorResul
         ),
       )
     }
+  }
+  for (const { language, files } of resolved.outsideLanguages) {
+    counted.add(language)
+    if (read.has(language)) continue
+    findings.push(
+      warn(
+        "languages",
+        `${files} ${language} files are in no component, and no loaded language plugin reads ${language}, so a scan reads none of them. ${languageFix(language)}`,
+      ),
+    )
   }
   if (findings.length > 0) return findings
   return [
