@@ -275,6 +275,7 @@ export {
   TYPED_CALLEE_PREFIX_TYPES,
   topLevelValue,
   unwrapValue,
+  VALUE_WRAPPER_TYPES,
   walkReceiverChain,
   writtenChildren,
 } from "./syntax-node"
