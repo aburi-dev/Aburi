@@ -71,6 +71,14 @@ export function stageResult(
   }
 }
 
+/**
+ * What no likeness bridges: a function is never a class, and a port to another language is another
+ * Symbol.
+ */
+export function languageAndKind(symbol: IRSymbol): string {
+  return `${symbol.language}/${symbol.kind}`
+}
+
 export function saysEnoughToPair(qname: string): boolean {
   return nameEvidence(qname) > 1
 }

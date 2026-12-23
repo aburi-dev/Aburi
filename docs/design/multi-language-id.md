@@ -136,7 +136,7 @@ If a future consumer needs the aggregated cross-service effect set, it is derive
 
 ### 7.1 No cross-language rename tracking
 
-A Symbol whose file moves from `foo/bar.ts` to `foo/bar.py` — or whose language changes for any other reason — surfaces as a **remove** of the TS Symbol plus an **add** of the Python Symbol. It is never marked as `renamed`, `movedFile`, or `changed`.
+A Symbol whose file moves from `foo/bar.ts` to `foo/bar.py` — or whose language changes for any other reason — surfaces as a **remove** of the TS Symbol plus an **add** of the Python Symbol. It is never marked as `renamed`, `movedFile`, or `changed`. Every stage of the matcher that reads names, shapes or fingerprints groups Symbols by `language` first ([`diff-algorithm.md`](./diff-algorithm.md) §3.3), and the stages that read ids compare the language token with the rest of the id, so no stage can pair the two. A removed Symbol names no `duplicateOf` in another language either.
 
 ### 7.2 Justification
 

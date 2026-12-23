@@ -3,6 +3,7 @@ import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
 import { createNameScorer, type NameScorer } from "../similarity"
 import {
   acceptInScoreOrder,
+  languageAndKind,
   type ScoredPair,
   type StageResult,
   type SymbolPair,
@@ -81,7 +82,7 @@ function carriesLogic(symbol: IRSymbol): boolean {
 
 function logicKey(symbol: IRSymbol, evidenceless: boolean): string {
   const logic = evidenceless ? logicShapeFingerprint(symbol) : symbol.fingerprint.logic
-  return JSON.stringify([symbol.kind, logic, evidenceless])
+  return JSON.stringify([languageAndKind(symbol), logic, evidenceless])
 }
 
 function groupByLogic(symbols: readonly IRSymbol[]): Map<string, LogicGroup> {
