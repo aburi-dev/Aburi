@@ -153,6 +153,8 @@ A file's answers are kept when every request about it was answered. They are wha
   - the files that declare globals: a `.d.ts`, a file with a `declare global` or `declare module`, and a script, a file with no `import` or `export`;
   - each `package.json`, `tsconfig*.json`, `jsconfig*.json` and lock file.
 
+All of these are read with CRLF and a lone CR as LF, so answers hold between the working tree and a checkout whose line endings git converts, as Git for Windows does by default.
+
 A file one of these imports lead to that the scan could not extract has types that may change unseen, so the files that lead to it are asked about each time. What the scan does not read at all is not seen to change: a file git ignores, such as a generated client or a package's build output, one over `maxFileSizeBytes`, and what is installed without the lock file changing.
 
 A file answered from kept answers counts in `filesEnriched`, and its hints are counted as if they had been asked for; `requestsIssued` counts what this scan sent (§7.2).
@@ -410,7 +412,7 @@ Concrete rules:
 - LE14: language server returns implementers in reverse order between two runs → byte-identical `Call.resolved` values (tiebreak in §10.2).
 - LE15: identical scan run twice back-to-back on the same fixture → byte-identical IR including `stats.lspEnrichment` counts.
 - LE24 (§10.1's key shape): two `this.*` calls on one line (`this.foo(this.baz())`), with the server answering one of the two hovers slowly → each call resolves to its own callee, and inverting which hover is the slow one between runs changes nothing in the IR. A hint keyed without the target collapses the two into one and fails this. It does **not** exercise §10.3's consumption order: once the key carries the target, distinct call sites write distinct entries and `inferredThrows` merges through a sorted set, so applying responses from inside their workers produces the same IR. §10.3 is a structural guarantee here, not a behaviour any input distinguishes.
-- LE32 (kept answers read as asked): two scans of one workspace, the second handed the first's answers → no server started, and the same Symbols, hints and counters but for `requestsIssued: 0`. An edit to a file asks about that file; to a module, about each file with a call whose imports lead there, through a cycle, a path alias or a workspace package; to a file that declares globals, a `tsconfig.json` or a lock file, about every file with a call; to `lsp.servers.<lang>`, about every file. A file with a request that timed out is asked about again. Answers kept from before an edit made while the server was lost hold again once the edit is taken back.
+- LE32 (kept answers read as asked): two scans of one workspace, the second handed the first's answers → no server started, and the same Symbols, hints and counters but for `requestsIssued: 0`. An edit to a file asks about that file; to a module, about each file with a call whose imports lead there, through a cycle, a path alias or a workspace package; to a file that declares globals, a `tsconfig.json` or a lock file, about every file with a call; to `lsp.servers.<lang>`, about every file. A file with a request that timed out is asked about again. Answers kept from before an edit made while the server was lost hold again once the edit is taken back. Answers about files that end their lines with LF hold for a checkout of the same files with CRLF.
 
 ### 11.6 Behavioral guards — LE16..LE18
 

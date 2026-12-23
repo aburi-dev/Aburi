@@ -131,4 +131,13 @@ describe("projectSurroundings", () => {
     expect(new Set(names).size).toBe(3)
     expect(await named()).toBe(names[2])
   })
+
+  it("names them the same in a checkout that ends their lines with CRLF", async () => {
+    const named = () => projectSurroundings(workspace.root, ["tsconfig.json"])
+    await workspace.writeSource("tsconfig.json", '{\n  "files": []\n}\n')
+    const before = await named()
+    await workspace.writeSource("tsconfig.json", '{\r\n  "files": []\r\n}\r\n')
+
+    expect(await named()).toBe(before)
+  })
 })

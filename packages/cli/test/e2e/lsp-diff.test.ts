@@ -3,6 +3,7 @@ import { join } from "node:path"
 import {
   commitAll,
   fakeLanguageServer,
+  git,
   gitTestEnv,
   initRepository,
   linkDirectory,
@@ -236,6 +237,8 @@ describe("a served workspace with LSP enrichment on", () => {
     })
 
     it("about the files a save can reach, and starts none where there are none", async () => {
+      // Git for Windows sets this, and the base's checkout then ends its lines as no save here does.
+      await git(["config", "core.autocrlf", "true"], workspace.root)
       const scanner = await scannerOver({ cache: true })
       try {
         expect(await askedAfter(scanner)).toEqual({ servers: 2, files: twice(FILES) })

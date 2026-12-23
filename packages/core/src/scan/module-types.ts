@@ -14,6 +14,7 @@ import { sha256Hex } from "../fingerprint/hash"
 import { compareCodeUnit } from "../order"
 import { condense, reverseTopoOrder, tarjanSCC } from "../propagate-graph"
 import { withoutQuery } from "./component-edges"
+import { normalizeLineTerminators } from "./extract-file"
 import { isVanishedFile } from "./faults"
 
 export interface ModuleTypesInput {
@@ -30,7 +31,7 @@ export interface ModuleTypesInput {
   surroundings: string
 }
 
-/** Names the workspace's project files as they read now. */
+/** Names the workspace's project files as they read now, however a checkout ends their lines. */
 export async function projectSurroundings(
   workspaceRoot: string,
   projectFiles: readonly string[],
@@ -39,7 +40,7 @@ export async function projectSurroundings(
   for (const path of projectFiles) {
     hash.update(`${path}\0`)
     try {
-      hash.update(await readFile(resolve(workspaceRoot, path)))
+      hash.update(normalizeLineTerminators(await readFile(resolve(workspaceRoot, path), "utf8")))
     } catch (error) {
       if (!isVanishedFile(error)) throw error
     }
