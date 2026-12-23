@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 import type { RouteExportRole } from "./roles"
 
 export const REACT_ROUTER_DERIVED_BY_PREFIX = "framework:react-router"
@@ -61,7 +62,7 @@ const EXT_KINDS: readonly [RouteExportRole, string][] = [
 export const frameworkReactRouterManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-react-router",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {

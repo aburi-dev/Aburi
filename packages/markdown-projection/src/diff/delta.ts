@@ -26,6 +26,7 @@ import {
   symbolName,
 } from "./diff-block"
 import type { ChangedEntry } from "./partition"
+import { routeDeltaLines } from "./routes"
 
 type FingerprintAxis = "api" | "logic" | "syntax" | "shape"
 
@@ -82,6 +83,8 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
   explaining(API, () => {
     if (before.extKind !== after.extKind) pair("extKind", before.extKind, after.extKind)
   })
+  // No fingerprint reads the routes: what they are derived from has lines of its own.
+  lines.push(...routeDeltaLines(before, after))
   appendSignatureDelta(
     lines,
     delta.signature ?? null,

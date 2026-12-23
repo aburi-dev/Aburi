@@ -15,6 +15,7 @@ import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./dif
 import { type ImpactOf, impactLines, type TypeImpactOf, typeImpactLines } from "./impact"
 import type { Locator } from "./locations"
 import type { ChangedEntry, RenamedOnlyEntry } from "./partition"
+import { routeLines } from "./routes"
 
 /**
  * What an entry reads beyond its own Symbols: the callees' changes, the head's callers, and how
@@ -65,6 +66,7 @@ function changedEntry(
     `### ${symbolTitle(item.after)}`,
     `**File**: ${context.locate.place(item.after, "head")}`,
     ...(item.status === "moved+changed" ? [movedLine(item, context.locate)] : []),
+    ...routeLines(item.after),
     ...impact,
     "",
     ...renderDeltaBody(item, context.notes),
@@ -114,6 +116,7 @@ function sidedEntry(
   return [
     `### ${symbolTitle(symbol)}`,
     `**File**: ${context.locate.place(symbol, sign === "-" ? "base" : "head")}`,
+    ...routeLines(symbol),
     ...extraRows,
     ...(block.length === 0 ? [] : ["", ...block]),
     "",
@@ -128,6 +131,7 @@ export function renderUnknown(items: readonly SymbolUnknown[], locate: Locator):
       `### ${symbolTitle(item.symbol)}`,
       `**File**: ${locate.place(item.symbol, revision)}`,
       `**Why**: ${unknownExplanation(item)}`,
+      ...routeLines(item.symbol),
       ...renderSymbolBlock(item.symbol, { fingerprint: false, calls: "inline", revision }).slice(1),
       "",
     ]
@@ -181,13 +185,18 @@ export function moveRoute(before: IRSymbol, after: IRSymbol, locate: Locator): s
 }
 
 /**
- * The rationale is stage 4's, but an owner's pair rests on member pairs rather than a
- * name-and-signature score; the count says how many.
+ * The rationale value of a pair made on its members or its routes is stage 4's, but no name or
+ * signature was scored for it; the count says how many it rests on.
  */
 function pairedBy(entry: SymbolMoved | SymbolMovedChanged): string {
   const rationale = inlineCode(entry.rationale)
-  if (entry.throughMembers === undefined) return `(${rationale})`
-  return `(${rationale} through ${counted(entry.throughMembers, "member", "members")})`
+  if (entry.throughMembers !== undefined) {
+    return `(${rationale} through ${counted(entry.throughMembers, "member", "members")})`
+  }
+  if (entry.throughRoutes !== undefined) {
+    return `(${rationale} through ${counted(entry.throughRoutes, "route", "routes")})`
+  }
+  return `(${rationale})`
 }
 
 /**

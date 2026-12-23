@@ -23,6 +23,7 @@ import {
 import { internalEntries } from "./internal-api"
 import { byOrigin } from "./origin"
 import { partition } from "./partition"
+import { routeRows } from "./routes"
 import { projectSymbolChange } from "./symbol-change"
 
 export interface ProjectDiffAnnotationsOptions {
@@ -118,7 +119,7 @@ function annotationWriter(notes: CalleeNotes, names: SectionNames): AnnotationWr
       file: symbol.source.file,
       startLine: symbol.source.startLine,
       endLine: symbol.source.endLine,
-      details: impact.map(({ label, text }) => ({ label, text })),
+      details: [...routeRows(symbol, PLAIN), ...impact].map(({ label, text }) => ({ label, text })),
       lines: [...lines],
     }
   }

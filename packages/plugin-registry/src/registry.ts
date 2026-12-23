@@ -10,8 +10,9 @@ import {
   type VocabRegistry as VocabRegistryContract,
 } from "@aburi/types"
 import { HINT_NAMESPACE, isUnderPrefix } from "./constants"
-import { type RegistryErrorCode, raise } from "./errors"
+import { RegistryError, type RegistryErrorCode, raise } from "./errors"
 import { validateManifestRules } from "./manifest-rules"
+import { checkManifestSchema } from "./manifest-schema"
 import {
   assertProvidesShape,
   ownExitCalls,
@@ -123,6 +124,16 @@ function refuseTakenPrefixes(
   }
 }
 
+function refuseOutsideSchema(m: PluginManifest): void {
+  const checked = checkManifestSchema(m)
+  if (checked.kind === "valid") return
+  throw new RegistryError(
+    `Plugin "${m.name}" manifest does not conform to aburi.plugin.v1.json: ${checked.detail}.`,
+    { code: "manifest-invalid", plugins: [m.name] },
+    { cause: checked.errors },
+  )
+}
+
 export class VocabRegistry implements VocabRegistryContract {
   readonly #pluginsByName = new Map<string, PluginManifest>()
   readonly #pluginsStable = new Map<string, string>()
@@ -163,7 +174,12 @@ export class VocabRegistry implements VocabRegistryContract {
       )
     }
 
+    // Rules first: where both refuse, the rule's message says what to write; the schema's only
+    // quotes a pattern.
     validateManifestRules(manifest, granted)
+    // A hint owns prefixes no plugin may declare: its `derivedBy` is any text the config gives it,
+    // and a segment of its extKind may hold a dot.
+    if (granted === null) refuseOutsideSchema(manifest)
     this.#validateConflicts(manifest)
 
     this.#pluginsByName.set(manifest.name, manifest)

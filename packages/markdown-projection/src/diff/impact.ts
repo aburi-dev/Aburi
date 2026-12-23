@@ -391,7 +391,7 @@ export function typeImpactLines(impact: TypeImpact): string[] {
   return typeImpactRows(impact).map(boldLabelled)
 }
 
-function boldLabelled({ label, text }: ImpactRow): string {
+export function boldLabelled({ label, text }: ImpactRow): string {
   return `**${label}**: ${text}`
 }
 

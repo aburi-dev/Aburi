@@ -5,13 +5,16 @@ projection: matched Symbol pairs, per-Symbol status + delta, Component / Depende
 diffs, and canonical JSON output. Pure — write-to-disk is delegated to the caller
 so mid-pipeline gate evaluation can happen before serialisation.
 
-## 5-stage matcher
+## Staged matcher
 
 Symbols are paired across base / head via cascading stages:
 
 1. **id-match** — `<language>:<path>#<qname>` equal → same Symbol.
 2. **git-rename** — optional table (from `git diff --find-renames`) rescues moved
-   files whose ids diverged only in the path segment.
+   files whose ids diverged only in the path segment. Then, as stage 2.5,
+   **served-routes**: remaining Symbols of one file and kind that alone serve one
+   endpoint, path parameter names aside, pair up, since a registration is named by
+   its path and renaming `:id` renames the Symbol.
 3. **logic-fingerprint** — remaining Symbols of the same kind with the same
    `fingerprint.logic` hash pair up (rename-invariant, whitespace-invariant). Where
    that logic names nothing (a class, a body that only calls something), unrelated
