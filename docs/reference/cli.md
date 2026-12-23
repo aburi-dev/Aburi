@@ -634,7 +634,7 @@ Prints the full detail for one symbol, or for every symbol in a file or every sy
 | Form | Example |
 |---|---|
 | A full symbol id | `ts:src/app/orders/actions.ts#submitOrder` |
-| A file path | `src/app/orders/actions.ts`, giving you every symbol in that file |
+| A file path | `src/app/orders/actions.ts`, or `root.ts` for a file in the directory you run it from, giving you every symbol in that file |
 | A glob | `*Service.create*`, giving you every symbol whose whole qualified name it spells: `*` is any run of characters, `?` one character, case-sensitive |
 | A name fragment | `submitOrder`, matched as a case-sensitive substring |
 

@@ -122,6 +122,54 @@ describe("runExplain — an argument holding `#` is looked up as a Symbol id", (
   })
 })
 
+describe("runExplain — an argument that names a file of the document is answered with it", () => {
+  const AT_ROOT = symbolFor("ts:root.ts#atRoot")
+  const ROOT_LOST: SkippedFile = { path: "lost.ts", reason: "parse-failed" }
+
+  it.each<[string, Lookup]>([
+    [
+      "answers a file at the workspace root named without a `/`",
+      {
+        document: { symbols: [AT_ROOT, KEPT] },
+        argument: "root.ts",
+        answer: { kind: "file", exitCode: EXIT.SUCCESS, symbols: [AT_ROOT] },
+      },
+    ],
+    [
+      "answers a file beside the working directory named without a `/`",
+      {
+        document: { symbols: [AT_ROOT, KEPT] },
+        argument: "kept.ts",
+        from: "src",
+        answer: { kind: "file", symbols: [KEPT] },
+      },
+    ],
+    [
+      "answers unknown for a skipped file named without a `/`",
+      {
+        document: { symbols: [KEPT], skipped: [ROOT_LOST] },
+        argument: "lost.ts",
+        answer: { kind: "unknown", exitCode: EXIT.GATE, skipped: ROOT_LOST, namedBy: "path" },
+      },
+    ],
+    [
+      "answers a file the working tree no longer holds",
+      { document: { symbols: [KEPT] }, argument: "src/kept.ts", answer: { kind: "file" } },
+    ],
+    [
+      "matches as a name an argument without a `/` that names a file with no Symbol",
+      {
+        document: { symbols: [KEPT] },
+        argument: "kept",
+        onDisk: ["kept"],
+        answer: { kind: "single", symbol: KEPT },
+      },
+    ],
+  ])("%s", async (_, lookup) => {
+    expect(await lookUp(lookup)).toMatchObject(lookup.answer)
+  })
+})
+
 describe("runExplain — an argument holding `/` is looked up as a file", () => {
   it.each<[string, Lookup]>([
     [

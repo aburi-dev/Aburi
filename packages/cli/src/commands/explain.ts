@@ -146,22 +146,23 @@ async function locate(
     }
   }
 
-  if (arg.includes("/")) {
-    const documentPath = spelled.normalize("NFC")
-    const skipped = skippedByPath.get(documentPath)
-    if (skipped !== undefined || (await pathExists(resolve(cwd, arg)))) {
-      const [first, ...rest] = ir.symbols.filter((s) => s.source.file === documentPath)
-      if (first === undefined) return missed(skipped, "path", coverage)
-      return {
-        kind: "file",
-        ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
-          named: `in "${documentPath}"`,
-          remedy: "explain the others by id",
-        }),
-        exitCode: EXIT.SUCCESS,
-        writtenTo: outputPath,
-      }
+  const documentPath = spelled.normalize("NFC")
+  const skipped = skippedByPath.get(documentPath)
+  const [first, ...rest] = ir.symbols.filter((s) => s.source.file === documentPath)
+  if (first !== undefined) {
+    return {
+      kind: "file",
+      ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
+        named: `in "${documentPath}"`,
+        remedy: "explain the others by id",
+      }),
+      exitCode: EXIT.SUCCESS,
+      writtenTo: outputPath,
     }
+  }
+  // Without a `/`, a file the document says nothing of may share its name with a Symbol.
+  if (skipped !== undefined || (arg.includes("/") && (await pathExists(resolve(cwd, arg))))) {
+    return missed(skipped, "path", coverage)
   }
 
   if (isGlob(arg)) {
