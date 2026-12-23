@@ -97,7 +97,7 @@ aburi init [--output <path>] [--force] [--with-suggestions]
 
 | Option | Meaning |
 |---|---|
-| `--output <path>` | Output destination (default: `./aburi.json`) |
+| `--output <path>` | Output destination (default: the config of the working directory, or `./aburi.json` where it holds none, §4.4) |
 | `--force` | Overwrite an existing file |
 | `--with-suggestions` | Name the plugins written for the detected languages, frameworks and effect libraries that the workspace has not installed, with the command that installs them; and the command that installs a language server the `lsp` block names that was not found (§4.6) |
 | `--respect-gitignore` / `--no-respect-gitignore` | Whether the language census and the nx detector's search for `project.json` honour `.gitignore` (default: honour), as `config.respectGitignore` decides for `aburi scan`: whether a git-ignored file counts, a git-ignored `project.json` is a project, and a git-ignored directory either search cannot list may go unread. No config exists yet to override, so this is also the only way past a `.gitignore` that cannot be read |
@@ -132,6 +132,20 @@ move back:
 
 - Without `--force` → exit with an error (exit 2): `<path> already exists. Use --force to overwrite or pass --output <path> to write elsewhere.`
 - With `--force` → overwrite; warning goes to stderr
+- Without `--output`, the path is the config that stands in the working directory, `aburi.jsonc`
+  ahead of `aburi.json` as discovery takes them (§13), so beside an `aburi.jsonc` both rules above
+  are about that file: discovery would never read an `aburi.json` written there
+- An `--output` such a file would hide, `aburi.json` in a directory that holds an `aburi.jsonc`, is
+  refused with `--force` or without (exit 2), naming the file discovery reads
+- An `--output` that would hide the config that stands there, `aburi.jsonc` in a directory that holds
+  only an `aburi.json`, replaces the config every command finds as an overwrite does. So it takes
+  `--force` too (exit 2 without, naming both files), and then a warning on stderr names the
+  `aburi.json` as the one to remove
+- Both rules go by the names discovery looks for, in any case where the directory ignores case. An
+  `--output` of any other name hides nothing and is hidden by nothing, so what stands beside it is
+  not looked at
+- When whether a config stands in the directory cannot be told, nothing is written (exit 1), and the
+  message names the directory and the reason
 - When a **directory** stands at the path, neither applies: nothing overwrites one, so the answer
   names it and asks for a file path instead — the same sentence the write itself gives (§4.5).
   Offering `--force` here would be advice whose only destination is that refusal
@@ -1756,6 +1770,8 @@ The checks run in this order. Each writes one line per finding, or, having found
    `ABURI_CONFIG` points, unparseable, against the schema, a component id or hint name given twice,
    unreadable — with the loader's message, and a workspace root that cannot be determined. A config
    outside the workspace root or below it is `warn`, with the line `aburi scan` writes for it (§5.6).
+   So is an `aburi.json` beside the `aburi.jsonc` it read, which discovery never reads (§13), and so
+   is not being able to tell whether one stands there, with the reason.
 2. **`plugin`** loads the plugins as `aburi scan` does (§5.3 steps 1–2), one config entry at a time,
    so that an entry that fails does not hide the next: each ref of `languages`, `frameworks` and
    `effects` in config order, then each `frameworkHints` entry. Each line names its entry
@@ -2112,8 +2128,15 @@ run outside CI mode, and stack traces follow `--log-level` alone (§10.3).
 5. Repeat 3-4 recursively in parent directories, up to the **filesystem** root — not the
    workspace root, so a config shared across several repositories is still honoured
 6. built-in defaults: an empty config, which loads no plugin, so a command that scans exits 2
-   (CL6) and names the fix, a language plugin in `languages` or `aburi init`
+   (CL6) and names the fix, `aburi init`
 ```
+
+Of two configs in one directory discovery reads the first and never the other, which only `--config`
+or `ABURI_CONFIG` still reaches. `aburi init` leaves two there only under `--force`, saying which one
+to remove (§4.4), and `aburi doctor` warns of the second.
+
+A config that names no language plugin is refused with step 6's exit code, and the message names the
+file to add one to.
 
 `--cwd` (§3) moves the origin: `<cwd>` above is the directory it names, and a relative `--config`
 or `ABURI_CONFIG` resolves against that directory too.
@@ -2331,7 +2354,7 @@ a command's option, not a global one (§3).
 | CL3 | `aburi nope` | Unknown command, exit 2 |
 | CL4 | `aburi init` with existing aburi.json | exit 2, error message on stderr |
 | CL5 | `aburi init --force` | Overwrites existing file, exit 0, warning on stderr |
-| CL6 | `aburi scan` (no config, or `{}`) | exit 2, saying no language plugin is configured and naming `aburi init` |
+| CL6 | `aburi scan` with no config; with an `aburi.json` or an `aburi.jsonc` holding `{}` | exit 2, saying no language plugin is configured, and naming `aburi init`; naming the file to add one to |
 | CL7 | `aburi scan --discover` | Records undeclared vocab, exit 0 |
 | CL8 | `aburi scan` strict + undeclared vocab | exit 3 |
 | CL8a | `aburi scan --strict --discover` | exit 2 |
@@ -2465,6 +2488,9 @@ a command's option, not a global one (§3).
 | CL123 | `aburi diff main...HEAD` on a branch whose `main` gained a file after the branch point, with an uncommitted edit; the same with `--base-config base` where the branch point's `aburi.json` ignores a file that neither tip's does; a file the branch renamed with `git mv` and `main` deleted after the branch point, the head read from the working tree and checked out apart; `aburi diff main...feature` with `main` checked out; a merge base whose scan warns, and one whose scan fails; over two refs with no common ancestor, and over a criss-cross history with two merge bases; a git whose `merge-base --all` prints nothing, exits 1 with and without stderr, prints two commits, or dies; a shallow clone; `main...`, `...HEAD`, `main....HEAD` and `a...b..c`; `v1.2.0...v1.3.0` on a linear history | Only the branch's own commits and the edit, `diff.json`'s `base.ref` the merge base's full id, the file `main` gained reported nowhere; the ignored file added, `base.config` `<short id>:aburi.json`; the file's Symbols moved with rationale `git-rename` both ways; `feature`'s commits read as committed; the warning and the failure each labelled `merge base <short id> of "main" and "HEAD"`, the id said once, the failure's paths `<short id>:<path>`; exit 2 naming the two-dot form, and exit 2 naming both merge bases; exit 2 for each but the last, which exits 1 with git's stderr, none of them after a worktree is made; the shallow refusal, with no merge base asked for; exit 2 for each; `+1 -0`, as with two dots |
 | CL124 | `aburi diff HEAD~1..HEAD --annotations` over a commit that removes `gone` and adds a throw to `kept` below it in one file; `aburi diff --base <ir> --head <ir> --annotations` with the default format and under `--format json`; a run without the flag after one with it; `--annotations` on the command line, and `diff --help` | `annotations.json` valid against its schema, naming `HEAD~1` and `HEAD` with their commits, an `api` entry for `kept (function)` at `src/a.ts:1` on the head and a `removed` one for `gone (function)` at `src/a.ts:1` on the base; for the IR files the changed Symbol's entry with no commit on either side, under both formats; the earlier `annotations.json` removed; a `→` line naming it after `diff.md`'s; the flag in the help |
 | CL119 | `aburi explain 'kept*' --max-bytes <n>` over three Symbols, `n` exactly what the first two and the line above them take, and one byte less; a file's two Symbols at `--max-bytes 10`; a Symbol by its id at `--max-bytes 10`, and the glob at `--max-bytes 1000000`; `--max-bytes 0` and `64kb` | `> ⚠ **The first 2 of 3 Symbols that match "kept*" are shown**, to keep this answer within <n> bytes: …` above the first two pages, and `The first of 3 …` above the first alone; `The first of 2 Symbols in "src/many.ts" is shown**, and it alone is over 10 bytes: explain the others by id, …` above the first; both printed as they are uncapped; exit 2 (§7.3) |
+| CL125 | In a directory holding an `aburi.jsonc`: `aburi init`; `aburi init --force`; `aburi init --output aburi.json`, with `--force` or without; `aburi init --output other.json` | exit 2 naming the `aburi.jsonc`; the `aburi.jsonc` overwritten; exit 2 naming the `aburi.jsonc` as the file discovery reads first; the file written |
+| CL125a | In a directory holding only an `aburi.json`: `aburi init --output aburi.jsonc`; the same with `--force` | exit 2 naming both files, nothing written; the `aburi.jsonc` written, the `aburi.json` left as it was, and a warning that discovery never reads it now |
+| CL125b | `aburi doctor` with an `aburi.json` beside the `aburi.jsonc` it read; with an `aburi.json` there that is a link to itself; with `--config aburi.json` or `--config alt.json` beside an `aburi.jsonc` | `warn` naming the `aburi.json` as one discovery never reads; `warn` with the reason, and the other checks run; no warning |
 
 ## 18. Design Decisions
 

@@ -347,10 +347,6 @@ export async function scanRevisions(
           ...(context.lsp === undefined ? {} : { lsp: context.lsp }),
           ...(context.lspAnswers === undefined ? {} : { lspAnswers: context.lspAnswers }),
           cacheDirectory: context.cacheDirectory,
-          graphViewDir:
-            checkout === null
-              ? context.outputDir
-              : resolve(checkout.dir, relative(headWorkspaceRoot, context.outputDir)),
           scansAtOnce: together ? 2 : 1,
         },
         read: readerOf(side),

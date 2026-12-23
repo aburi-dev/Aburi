@@ -247,6 +247,7 @@ export {
 } from "./scan/timeout"
 export type { UnreadLanguage } from "./scan/unread-languages"
 export { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./scan/vocab"
+export type { PassesOverDirectory } from "./scan/walk"
 export {
   type WorkspaceFilter,
   type WorkspaceFilterOptions,

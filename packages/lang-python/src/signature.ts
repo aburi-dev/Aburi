@@ -7,6 +7,7 @@ import { dottedName, isLoneString, statementsOf } from "./ast"
 import { callSiteOf } from "./calls"
 import { canonicalText } from "./canonical-text"
 import {
+  boundAsAtModule,
   importOf,
   isSplatParameter,
   lookupName,
@@ -167,16 +168,22 @@ function sectionEntries(lines: readonly string[], headingDepth: number, google: 
 /**
  * What a call of a function gives back, where its declaration says: its return annotation, `Self`
  * on a method, or, unannotated, the one value its body returns when that is its receiver, a class
- * constructed, or a call. Absent for what gives back another value than its body returns.
+ * constructed, or a call. Absent for what gives back another value than its body returns, and for a
+ * type whose name the module reads as another.
  */
 export function returnedValueOf(definition: Node, receiver: string | null): ReturnedValue | null {
+  const scopes = scopesOf(definition.tree)
+  const returnedType = (at: Node, name: string): ReturnedValue | null => {
+    const type = boundAsAtModule(scopes, at, name)
+    return type === null ? null : { type }
+  }
   const annotation = definition.childForFieldName("return_type")
   if (annotation !== null) {
     const type = namedTypeOf(annotation)
     if (type === null) return null
     if (type.slice(type.lastIndexOf(".") + 1) === "Self")
       return receiver === null ? null : { self: true }
-    return { type }
+    return returnedType(definition, type)
   }
   const body = definition.childForFieldName("body")
   const returned = body === null ? [] : returnedValues(body)
@@ -186,7 +193,7 @@ export function returnedValueOf(definition: Node, receiver: string | null): Retu
   if (receiver !== null && value.type === "identifier" && value.text === receiver)
     return { self: true }
   const constructed = constructedClassOf(value)
-  if (constructed !== null) return { type: constructed }
+  if (constructed !== null) return returnedType(value, constructed)
   if (value.type !== "call") return null
   const call = callSiteOf(value)
   return call === null ? null : { call }

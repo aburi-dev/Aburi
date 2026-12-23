@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL, type SymbolKind } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 import { FASTIFY_DERIVED_BY_PREFIX, type FastifyExtKind } from "./ext-kinds"
 
 interface FastifyExtKindEntry {
@@ -53,7 +54,7 @@ const EXT_KIND_ENTRIES: FastifyExtKindEntry[] = [
 export const frameworkFastifyManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-fastify",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {

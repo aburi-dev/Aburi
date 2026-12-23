@@ -41,7 +41,8 @@ aburi-mcp [--cwd <path>] [--config <path>]
 `--cwd` names the workspace (default: the current directory): a `--cwd` that is missing, not a
 directory, or cannot be read or entered makes `aburi-mcp` exit 2 at startup, and one the
 filesystem fails to answer for (`EIO`) exits 1. `--config` is passed to every
-run, as `aburi --config` takes it.
+run, as `aburi --config` takes it: a relative one is looked for from `--cwd`, not from the directory
+the MCP client started the server in.
 
 ## Tools
 

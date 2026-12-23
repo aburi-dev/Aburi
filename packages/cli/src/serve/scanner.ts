@@ -145,7 +145,6 @@ export async function createWorkspaceScanner(
         pinnedConfig: pinned,
         compact: true,
         cacheDirectory,
-        graphViewDir: outputDir,
         ...(options.lsp === undefined ? {} : { lsp: options.lsp }),
         ...(options.cache ? { lspAnswers } : {}),
         ...tuning,

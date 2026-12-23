@@ -302,6 +302,19 @@ describe("scan — the Document it assembles", () => {
     expect(ir.stats.totalFiles).toBe(1)
   })
 
+  it("leaves out the files of a directory its caller passes over, uncounted", async () => {
+    await workspace.writeSource("src/a.stub", "a")
+    await workspace.writeSource("site/viewer.stub", "v")
+
+    const { ir } = await scanStubs(workspace.root, {
+      languages: [oneSymbolPerFile()],
+      passesOverDirectory: async (_directory, names) => names.includes("viewer.stub"),
+    })
+
+    expect(ir.symbols.map((symbol) => symbol.source.file)).toEqual(["src/a.stub"])
+    expect(ir.stats.totalFiles).toBe(1)
+  })
+
   it("reads a file whose extension its plugin declared in another Unicode form", async () => {
     await workspace.writeSource("a.t\u015b", "a")
     const parsed: string[] = []
