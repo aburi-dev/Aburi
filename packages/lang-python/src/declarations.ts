@@ -120,10 +120,14 @@ export function blocksOf(statement: Node): Node[] {
 // A value a call, a function or an await computes is what the walk reads as calls, not as a value.
 const NOT_A_VALUE_TYPES: ReadonlySet<string> = new Set(["call", "lambda", "await", "yield"])
 
+export function isCode(node: Node): boolean {
+  return NOT_A_VALUE_TYPES.has(node.type)
+}
+
 /** Whether a value is data alone, which a rule reads, rather than code the walk reads. */
 export function holdsValue(value: Node): boolean {
-  if (NOT_A_VALUE_TYPES.has(value.type)) return false
-  for (const node of walkDescendants(value)) if (NOT_A_VALUE_TYPES.has(node.type)) return false
+  if (isCode(value)) return false
+  for (const node of walkDescendants(value)) if (isCode(node)) return false
   return true
 }
 

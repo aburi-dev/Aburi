@@ -312,4 +312,29 @@ describe("the rules a declaration without a body states", () => {
     expect(rows(await rulesOf(source, "LIMIT"))).toEqual([["value", "10 * 2"]])
     expect(rows(await rulesOf(source, "NAME"))).toEqual([["value", '"a"']])
   })
+
+  it.each([
+    [
+      "a lazily built set's elements, a computed one aside",
+      'LazyLock::new(|| HashSet::from([\n    "owner", // everything\n    "guest",\n    role_of(1),\n]))',
+      ['"owner"', '"guest"'],
+    ],
+    [
+      "a map's entries, built in a block",
+      'Lazy::new(|| { HashMap::<&str, u32>::from([("a", 1), ("b", 2)]) })',
+      ['("a", 1)', '("b", 2)'],
+    ],
+    [
+      "a collection built where it is declared",
+      "std::collections::BTreeSet::from([1, 2])",
+      ["1", "2"],
+    ],
+    ["nothing of a closure that does more", "LazyLock::new(|| { log(); HashSet::from([1]) })", []],
+    ["nothing of a collection built from a name", "LazyLock::new(|| HashSet::from(BASE))", []],
+    ["nothing of another type's array", "Roles::from([1])", []],
+  ])("is %s", async (_label, value, values) => {
+    const rules = await rulesOf(rust(`static HELD: Held = ${value};`), "HELD")
+
+    expect(rows(rules)).toEqual(values.map((held) => ["value", held]))
+  })
 })

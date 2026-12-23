@@ -181,6 +181,37 @@ describe("the rules a declaration without a body states", () => {
     expect(rules.map((rule) => [rule.type, rule.expr])).toEqual([["value", "10 * 2"]])
   })
 
+  it.each([
+    [
+      "a frozen set's elements, a computed one aside",
+      'ROLES = frozenset([\n    "owner",  # everything\n    "guest",\n    role_of(user),\n])',
+      ['"owner"', '"guest"'],
+    ],
+    ["a set's elements", 'ROLES: set[str] = set(("a", "b"))', ['"a"', '"b"']],
+    ["a set's characters", 'VOWELS = frozenset("aeiou")', ['"aeiou"']],
+    [
+      "a read-only mapping's entries",
+      'LIMITS = types.MappingProxyType(dict({"a": 1, **BASE}))',
+      ['"a": 1', "**BASE"],
+    ],
+    ["a mapping's keywords", "LIMITS = dict(editor=10, owner=100)", ["editor=10", "owner=100"]],
+    [
+      "a literal that holds a collection",
+      'ROLES = {"a": frozenset({1}), "b": ()}',
+      ['{"a": frozenset({1}), "b": ()}'],
+    ],
+    ["nothing of a collection built from a name", "ROLES = frozenset(BASE)", []],
+    ["nothing of a comprehension's", "ROLES = frozenset([r.name for r in BASE])", []],
+    ["nothing of an empty collection", "ROLES = set()", []],
+    ["nothing of another class's literal", 'ROLES = Roles(["a"])', []],
+  ])("is %s", async (_label, source, values) => {
+    const rules = await rulesOf(source, source.slice(0, source.search(/[ :]/)))
+
+    expect(rules.map((rule) => [rule.type, rule.expr])).toEqual(
+      values.map((value) => ["value", value]),
+    )
+  })
+
   it("is each value an enum declares", async () => {
     const rules = await rulesOf(
       py("from enum import Enum", "class Color(Enum):", "    RED = 1", "    BLUE = 2"),

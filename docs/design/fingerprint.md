@@ -254,7 +254,7 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 - a `break` removed so that a `case` falls through to the next one. The labels are rules; where control goes after one is not
 - a trivial return (`return true` → `return false`), which is not a rule ([`ir-schema.md`](./ir-schema.md) §8.2)
 - a rule inside a `catch` clause (ir-schema.md §8.2), a class field's value (`static RETRIES = 3`), and a local constant (`const limit = 10` inside a function)
-- a constant whose value holds a call, a `new` or an `await` anywhere (`createClient({ retries: 3 })`, `readPort() ?? 8080`): what a call is handed is not an input, in a constant as in any body
+- a constant whose value holds a call, a `new` or an `await` anywhere (`createClient({ retries: 3 })`, `readPort() ?? 8080`): what a call is handed is not an input, in a constant as in any body. A call that only holds a literal, such as `new Set([…])` or `Object.freeze({…})`, is the exception: the literal is the constant's value (ir-schema.md §8.1)
 
 The report's Syntax-only section therefore says the edit landed outside the API, rules, effects and middleware, not that behaviour is unchanged.
 

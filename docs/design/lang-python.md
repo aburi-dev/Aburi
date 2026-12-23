@@ -88,7 +88,7 @@ The statements are read in order, those under `if`, `try`, `with` and loops at m
 
 ### 3.5 Module-level assignments
 
-A variable's `bodyNode` is its value when the value holds a call, a lambda, an `await` or a `yield`, so the calls it makes at import are the variable's. Otherwise it has no body, and its value is a `value` rule (§5).
+A variable's `bodyNode` is its value when the value holds a call, a lambda, an `await` or a `yield`, so the calls it makes at import are the variable's. Otherwise it has no body. What it holds as data is a `value` rule either way (§5.2).
 
 `valueType` is the annotation's type, read through `Optional[...]`, `Annotated[...]`, `Final[...]`, `ClassVar[...]` and `X | None`, or the class a CapWords call constructs (`repo = Repository()`). An annotation that names no type, a bare `Final` or `typing.ClassVar`, leaves it to the value, so `repo: Final = Repository()` is a `Repository`. `valueCall` is the call a value holds that constructs nothing. `returns` names the value when it is a name.
 
@@ -166,7 +166,8 @@ The calls of a parameter's default are the function's, since they run when it is
 | `try:` | `try`; an `except` block's rules are withheld, its calls kept |
 | `match s:` / `case p if g:` | `match` on `s`; `case` on `p if g` |
 | `assert c` | `guard` on `assert c` |
-| a module variable or constant without a body | `value` on its value |
+| a module variable or constant whose value is data: it holds no call, lambda, `await` or `yield` but a call that only holds a literal | `value` on its value |
+| a module variable or constant holding `frozenset`, `set`, `list`, `tuple`, `dict`, `deque`, `OrderedDict` or `MappingProxyType` of a list, tuple, set or dictionary display, of a string, or of another such call, and `dict(a=1)` | `value` on each element, entry or keyword that is data |
 | an enum member | `value` on the member's statement |
 
 A definition inside a block runs nothing, so a `raise` in a nested function does not make its `if` a guard.

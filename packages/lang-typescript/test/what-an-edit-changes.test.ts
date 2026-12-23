@@ -63,6 +63,8 @@ const route = (label: string) =>
 
 const colors = (...members: string[]) => `export enum Color {\n  ${members.join(",\n  ")},\n}\n`
 
+const paths = (count: number) => Array.from({ length: count }, (_, at) => `"/p${at}"`).join(", ")
+
 const parser = (overload: string) =>
   [
     "export interface Config { name: string }",
@@ -480,6 +482,24 @@ describe("an edit to a condition, a case label or a declared value is a logic ch
       'export const config = { retries: 3, name: "api" }\n',
       'export const config = { retries: 5, name: "api" }\n',
       "config",
+    ],
+    [
+      "an element added at the end of a long set",
+      `export const PATHS = new Set([${paths(40)}])\n`,
+      `export const PATHS = new Set([${paths(41)}])\n`,
+      "PATHS",
+    ],
+    [
+      "an entry of a map",
+      'export const LIMITS = new Map([["editor", 10], ["owner", 100]])\n',
+      'export const LIMITS = new Map([["editor", 10], ["owner", 1000]])\n',
+      "LIMITS",
+    ],
+    [
+      "an entry of a frozen object",
+      "export const RETRY = Object.freeze({ attempts: 3, backoffMs: 500 })\n",
+      "export const RETRY = Object.freeze({ attempts: 0, backoffMs: 500 })\n",
+      "RETRY",
     ],
     [
       "an enum member's value",
