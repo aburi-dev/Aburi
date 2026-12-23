@@ -70,6 +70,48 @@ describe("receiver hints", () => {
   })
 
   it.each([
+    ["a name with a letter outside ASCII", "Größe"],
+    ["a name with a zero-width joiner", "क्\u200dष"],
+    ["a name with no ASCII letter", "注文"],
+    ["a name with a `$`", "$Store"],
+  ])("reads the owner class by %s, whatever class its documentation names", async (_, name) => {
+    const file = "src/a.ts"
+    const save = { target: "this.save", line: 7 }
+    const enrichment = await enrich({
+      symbols: [
+        makeClassSymbol(file, "Other", 1),
+        makeMethodSymbol(file, "Other", "save", 2),
+        makeClassSymbol(file, name, 4),
+        makeMethodSymbol(file, name, "save", 5),
+        makeMethodSymbol(file, name, "run", 6, [save]),
+      ],
+      fileContents: {
+        [file]: `class Other {\n  save() {}\n}\nclass ${name} {\n  save() {}\n  run() {\n    this.save()\n  }\n}`,
+      },
+      serverFactory: hoverServer(() => ({
+        contents: `(method) ${name}.save(): voidUnlike class Other, or (method) Other.save().`,
+      })),
+    })
+
+    expect(resolveWith(enrichment).edges.map((edge) => edge.to)).toEqual([
+      `ts:${file}#${name}.save`,
+    ])
+  })
+
+  it.each([
+    ["plain", "(method) C.foo(): void\nSaves."],
+    ["fenced", "```typescript\n(method) C.foo(): void\n```\nSaves."],
+    ["fenced after a blank line", "\n```typescript\n(method) C.foo(): void\n```"],
+  ])("reads the signature of a hover sent %s", async (_, value) => {
+    const enrichment = await enrich({
+      ...thisFooFile(),
+      serverFactory: hoverServer(() => ({ contents: { kind: "markdown", value } })),
+    })
+
+    expect(resolveWith(enrichment).edges.map((edge) => edge.to)).toEqual(["ts:src/a.ts#C.foo"])
+  })
+
+  it.each([
     ["a non-null `this`", "this!.foo"],
     ["a non-null member", "this.foo!"],
   ])("resolves a call through %s as it does `this.foo()`", async (_label, target) => {
