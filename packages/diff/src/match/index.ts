@@ -9,3 +9,4 @@ export {
   nameSignatureThreshold,
 } from "./name-signature"
 export type { SymbolPair } from "./pairing"
+export { matchStageServedRoutes } from "./served-routes"

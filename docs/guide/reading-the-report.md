@@ -148,6 +148,13 @@ is a link to that line, in the revision it names. The lines inside a diff block
 are not, as a code block holds no links, and a report too large for a comment
 is posted without any, which the note at its top says.
 
+A symbol that serves an endpoint names it: ``**Route**: HTTP `DELETE */users/{id}` ``, with `*/`
+for a mount prefix its file does not say. A route registered with
+`router.delete("/users/:id", …)` is named `router__delete__$users$Zid__d0`, after its call
+and its path, so this line is the one to read. Renaming the parameter keeps it one entry, with
+`- route` and `+ route` lines; another path is another endpoint, removed and added unless the
+handler's logic still pairs the two. A symbol that stopped serving one has the `- route` line alone.
+
 A call line says what this change did to the function it calls: `# new
 function`, `# logic and syntax changed`, `# removed function`. That is the call to
 follow. Calls Aburi could not resolve to a symbol share one line marked

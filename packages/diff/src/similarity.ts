@@ -231,6 +231,7 @@ function dotOrEnd(owner: string): number {
 }
 
 export interface NameScorer {
+  tokens(name: string): ReadonlySet<string>
   name(baseName: string, headName: string): number
   member(baseName: string, headName: string): Ratio
   ownersCompatible(baseName: string, headName: string): boolean
@@ -254,6 +255,7 @@ export function createNameScorer(): NameScorer {
     return built
   }
   return {
+    tokens: tokenSets,
     name: (baseName, headName) => nameJaccard(tokenSets, baseName, headName),
     member: (baseName, headName) => memberJaccardRatio(tokenSets, baseName, headName),
     ownersCompatible: (baseName, headName) =>
