@@ -201,6 +201,21 @@ describe("aburi doctor on the config", () => {
   })
 })
 
+describe("aburi doctor on two configs in one directory", () => {
+  it("warns of the one no command reads", async () => {
+    await repositoryWith({})
+    await workspace.writeSource("aburi.jsonc", JSON.stringify(TYPESCRIPT))
+    const read = join(workspace.root, "aburi.jsonc")
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "config")).toEqual([
+      `pass: ${read}`,
+      `warn: ${join(workspace.root, "aburi.json")} is never read, since aburi.jsonc beside it is read first.`,
+    ])
+  })
+})
+
 describe("aburi doctor on the plugins", () => {
   it("names every entry that does not load or initialize on its own line, and exits 1", async () => {
     await writeFileAt(workspace.root, "plugins/a.mjs", effectsPlugin("effects-a", {}))

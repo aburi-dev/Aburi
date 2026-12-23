@@ -151,7 +151,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
   program
     .command("init")
     .description("Generate aburi.json from autodetect")
-    .option("--output <path>", "output path (default: ./aburi.json)", parsePath)
+    .option(
+      "--output <path>",
+      "output path (default: the config of this directory, or ./aburi.json)",
+      parsePath,
+    )
     .option("--force", "overwrite existing config")
     .option(
       "--with-suggestions",

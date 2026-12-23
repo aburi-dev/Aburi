@@ -1,5 +1,5 @@
-import { resolve } from "node:path"
-import type { LoadedConfig } from "@aburi/config"
+import { basename, dirname, resolve } from "node:path"
+import { configsIn, type LoadedConfig } from "@aburi/config"
 import {
   type CommandSearch,
   CoreError,
@@ -194,6 +194,7 @@ async function checkSetup(
   results.push(pass("config", loaded.source))
   const placement = configPlacementLine(loaded.source, workspaceRoot)
   if (placement !== null) results.push(warn("config", placement))
+  results.push(...(await unreadConfigs(loaded.source)))
   let plugins: LoadedPlugins | null
   try {
     plugins = await checkPlugins(loaded, workspaceRoot, log, results)
@@ -203,6 +204,17 @@ async function checkSetup(
   }
   if (plugins === null) return { stoppedAt: "plugin" }
   return { stoppedAt: null, workspaceRoot, config: loaded.config, plugins }
+}
+
+// A config --config or ABURI_CONFIG names may be one discovery never looks for.
+async function unreadConfigs(source: string): Promise<DoctorResult[]> {
+  const held = await configsIn(dirname(source))
+  if (!held.includes(source)) return []
+  return held
+    .slice(held.indexOf(source) + 1)
+    .map((path) =>
+      warn("config", `${path} is never read, since ${basename(source)} beside it is read first.`),
+    )
 }
 
 type CheckedEntry =

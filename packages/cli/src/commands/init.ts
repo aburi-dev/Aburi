@@ -1,6 +1,7 @@
 import { statSync } from "node:fs"
 import { open } from "node:fs/promises"
-import { extname, join, resolve } from "node:path"
+import { basename, dirname, extname, join, resolve } from "node:path"
+import { CONFIG_FILENAMES, configsIn } from "@aburi/config"
 import {
   CORE_IMPLIED_FRAMEWORKS,
   type CommandSearch,
@@ -20,6 +21,7 @@ import {
   type Config,
   type LanguagePlugin,
 } from "@aburi/types"
+import { classifyConfigError } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
@@ -42,6 +44,7 @@ const CONFIG_ARTEFACT = "the config"
 export interface InitOptions {
   respectGitignore?: boolean
   cwd?: string
+  /** Default: the config that stands in the working directory, or `aburi.json` where none does. */
   output?: string
   force?: boolean
   withSuggestions?: boolean
@@ -100,7 +103,7 @@ export interface InitReport {
 export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   const cwd = options.cwd ?? process.cwd()
   const workspaceRoot = await resolveWorkspaceRoot(cwd)
-  const outputPath = resolve(cwd, options.output ?? "aburi.json")
+  const outputPath = await configToWrite(cwd, options.output)
 
   const existing = await pathKind(outputPath)
   if (existing === "directory") {
@@ -210,6 +213,22 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     overwrote: existing === "file",
     exitCode: EXIT.SUCCESS,
   }
+}
+
+async function configToWrite(cwd: string, output: string | undefined): Promise<string> {
+  const outputPath = resolve(cwd, output ?? "aburi.json")
+  const [read] = await configsIn(dirname(outputPath)).catch((error: unknown) => {
+    throw classifyConfigError(error)
+  })
+  if (read === undefined) return outputPath
+  if (output === undefined) return read
+  const precedes =
+    CONFIG_FILENAMES.indexOf(basename(read)) < CONFIG_FILENAMES.indexOf(basename(outputPath))
+  if (!precedes) return outputPath
+  throw new CliError(
+    `${read} stands beside ${outputPath} and every command reads it first, so the config written would never be read. Pass --output ${read} --force to overwrite the one that is, or remove it.`,
+    "input-error",
+  )
 }
 
 /**

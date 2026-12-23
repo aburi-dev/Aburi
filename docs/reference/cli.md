@@ -89,7 +89,7 @@ CI gates on `3`. A reader that stops early does not change the code:
 
 1. `--config <path>`
 2. `ABURI_CONFIG`
-3. `aburi.jsonc` / `aburi.json`, walking up from the working directory
+3. `aburi.jsonc`, else `aburi.json`, walking up from the working directory
 4. Built-in defaults. They load no plugin, so a command that scans exits `2` and asks for a
    language plugin or `aburi init`.
 
@@ -120,7 +120,7 @@ with `"enabled": true` or `aburi scan --lsp`.
 
 | Flag | Effect |
 |---|---|
-| `--output <path>` | Write somewhere other than `./aburi.json`. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
+| `--output <path>` | Write somewhere other than `./aburi.json`, or than the `./aburi.jsonc` you already have. An `aburi.json` beside an `aburi.jsonc` is refused, since every command would read the `.jsonc` instead. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
 | `--force` | Overwrite an existing file. Without it, an existing file exits `2`. |
 | `--with-suggestions` | Name the plugin packages it wrote that your project has not installed, with the command that installs them for your package manager (`pnpm add -D -w …`, `npm install -D …`, …). An `aburi.jsonc` also gets the command as a comment; an `aburi.json` stays plain JSON. When the language server the config names was not found, `lsp install:` gives the command that installs its package too. |
 | `--no-respect-gitignore` | Include git-ignored files when taking the language census, and git-ignored `project.json` files when finding nx projects. A git-ignored directory Aburi may not list then stops `init`. |

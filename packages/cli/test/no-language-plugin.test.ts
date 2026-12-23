@@ -21,23 +21,27 @@ function scan() {
 
 describe("aburi scan with no language plugin", () => {
   it.each([
-    ["an empty languages list", { languages: [] }],
-    ["a config that omits languages", {}],
-  ])("refuses %s, naming the config to edit", async (_, config) => {
-    await writeConfig(workspace.root, config)
+    ["an empty languages list", "aburi.json", { languages: [] }],
+    ["a config that omits languages", "aburi.json", {}],
+    ["an aburi.jsonc", "aburi.jsonc", {}],
+  ])("refuses %s, naming the config to edit", async (_, name, config) => {
+    await workspace.writeSource(name, JSON.stringify(config))
 
     const error = await errorFrom(CliError, scan)
 
     expect(error.code).toBe("config-error")
     expect(error.message).toContain(
-      `No language plugin is configured (config: ${resolve(workspace.root, "aburi.json")})`,
+      `No language plugin is configured (config: ${resolve(workspace.root, name)})`,
     )
+    expect(error.message).toContain(`Add one to "languages" in ${name},`)
+    expect(error.message).not.toContain("aburi init")
   })
 
   it("says no config was found when discovery came up empty", async () => {
     const error = await errorFrom(CliError, scan)
 
     expect(error.message).toContain("No language plugin is configured (no aburi.json was found)")
+    expect(error.message).toContain("aburi init")
   })
 
   it("proceeds once a language plugin is configured", async () => {

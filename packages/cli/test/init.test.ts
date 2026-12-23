@@ -2,9 +2,10 @@ import { chmod, mkdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { errorFrom, makeGitDirectory, useScratchWorkspace } from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL, type LangManifest } from "@aburi/types"
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { CliError, EXIT, runInit } from "../src"
 import { loadPinnedConfig, pinConfig } from "../src/config-load"
+import { pathExists } from "../src/fs-probe"
 import { LANG_MANIFEST } from "./plugin-fakes"
 import { runCliIn } from "./run-cli"
 import { stubPluginSource } from "./stub-language"
@@ -338,6 +339,51 @@ describe("aburi init — a config already there", () => {
     expect(code).toBe(EXIT.SUCCESS)
     expect(stderr).not.toContain("Overwrote")
   })
+})
+
+describe("aburi init — beside an aburi.jsonc, which every command reads first", () => {
+  const jsonc = () => resolve(workspace.root, "aburi.jsonc")
+  const json = () => resolve(workspace.root, "aburi.json")
+
+  beforeEach(async () => {
+    await pnpmWorkspace()
+    await workspace.writeSource("aburi.jsonc", '// by hand\n{ "languages": [] }\n')
+  })
+
+  it("refuses naming it, and writes no aburi.json", async () => {
+    const { code, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(code).toBe(EXIT.INPUT_ERROR)
+    expect(stderr).toContain(`${jsonc()} already exists. Use --force to overwrite`)
+    expect(await pathExists(json())).toBe(false)
+  })
+
+  it("overwrites it under --force, and writes no aburi.json", async () => {
+    const report = await runInit({ cwd: workspace.root, force: true })
+
+    expect(report).toMatchObject({ outputPath: jsonc(), overwrote: true })
+    expect(await readFile(jsonc(), "utf8")).not.toContain("by hand")
+    expect(await pathExists(json())).toBe(false)
+  })
+
+  it.each([false, true])("refuses an --output it would hide, with --force %s", async (force) => {
+    const error = await errorFrom(CliError, () =>
+      runInit({ cwd: workspace.root, output: "aburi.json", force }),
+    )
+
+    expect(error.code).toBe("input-error")
+    expect(error.message).toContain(`${jsonc()} stands beside ${json()}`)
+    expect(await pathExists(json())).toBe(false)
+  })
+
+  it.each(["other.json", "config/aburi.json"])(
+    "writes an --output discovery reads no other file for: %s",
+    async (output) => {
+      const report = await runInit({ cwd: workspace.root, output })
+
+      expect(report.outputPath).toBe(resolve(workspace.root, output))
+    },
+  )
 })
 
 describe("aburi init — a .gitignore it cannot use", () => {

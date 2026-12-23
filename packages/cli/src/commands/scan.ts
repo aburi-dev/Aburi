@@ -1,4 +1,4 @@
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
 import {
   describeThrown,
@@ -475,10 +475,15 @@ export async function loadScanSetup(
 
 export function requireLanguagePlugin(count: number, configSource: string | null): void {
   if (count > 0) return
-  const where = configSource === null ? "no aburi.json was found" : `config: ${configSource}`
+  const [where, remedy] =
+    configSource === null
+      ? ["no aburi.json was found", "Run `aburi init` to write a config that names one."]
+      : [
+          `config: ${configSource}`,
+          `Add one to "languages" in ${basename(configSource)}, e.g. "lang-typescript".`,
+        ]
   throw new CliError(
-    `No language plugin is configured (${where}), so no source file can be parsed. Add one ` +
-      `to "languages" in aburi.json — e.g. "lang-typescript" — or run \`aburi init\`.`,
+    `No language plugin is configured (${where}), so no source file can be parsed. ${remedy}`,
     "config-error",
   )
 }
