@@ -1,5 +1,7 @@
 import { type CallEdge, computeWeaklyConnectedComponents, type RequestEdge } from "@aburi/core"
 import {
+  constructedClass,
+  type Symbol as IRSymbol,
   RESERVED_LANGUAGE_IDS,
   representativeSymbol,
   type SliceId,
@@ -19,15 +21,16 @@ export interface SliceInput {
 }
 
 export function computeSlices(input: SliceInput): SliceRecord[] {
-  const nodeIds = collectNodeIds(input.changes)
-  if (nodeIds.length === 0) return []
+  const nodes = collectNodes(input.changes)
+  if (nodes.length === 0) return []
 
-  const nodeIdSet = new Set<SymbolId>(nodeIds)
+  const nodeIds = nodes.map((node) => node.id)
   const edges = collectEdges(
     [...input.baseCallEdges, ...(input.baseRequestEdges ?? [])],
     [...input.headCallEdges, ...(input.headRequestEdges ?? [])],
-    nodeIdSet,
+    new Set(nodeIds),
     headIdsByBaseId(input.changes),
+    constructorsByClass(nodes),
   )
 
   const components = computeWeaklyConnectedComponents<SymbolId>(nodeIds, edges, (id) => id)
@@ -166,8 +169,8 @@ export function assertSliceRecordInvariant(record: SliceRecord): void {
   })
 }
 
-function collectNodeIds(changes: readonly SymbolChange[]): SymbolId[] {
-  const ids: SymbolId[] = []
+function collectNodes(changes: readonly SymbolChange[]): IRSymbol[] {
+  const nodes: IRSymbol[] = []
   for (const change of changes) {
     switch (change.status) {
       case "added":
@@ -176,7 +179,7 @@ function collectNodeIds(changes: readonly SymbolChange[]): SymbolId[] {
       case "changed":
       case "moved+changed":
       case "dropped-toggled":
-        ids.push(representativeSymbol(change).id)
+        nodes.push(representativeSymbol(change))
         break
       case "moved":
         break
@@ -184,7 +187,16 @@ function collectNodeIds(changes: readonly SymbolChange[]): SymbolId[] {
         return assertNeverChange(change)
     }
   }
-  return ids
+  return nodes
+}
+
+function constructorsByClass(nodes: readonly IRSymbol[]): ReadonlyMap<SymbolId, SymbolId> {
+  return new Map(
+    nodes.flatMap((node) => {
+      const built = constructedClass(node)
+      return built === null ? [] : [[built, node.id] as const]
+    }),
+  )
 }
 
 function assertNeverChange(change: never): never {
@@ -201,13 +213,17 @@ function collectEdges(
   headEdges: readonly Edge[],
   nodeIds: ReadonlySet<SymbolId>,
   pairedHeadIds: ReadonlyMap<SymbolId, SymbolId>,
+  constructorOf: ReadonlyMap<SymbolId, SymbolId>,
 ): [SymbolId, SymbolId][] {
   const pairs: [SymbolId, SymbolId][] = []
-  const asNodeId = (id: SymbolId) => pairedHeadIds.get(id) ?? id
-  for (const edge of baseEdges) {
-    appendEdgeIfBothNodes(asNodeId(edge.from), asNodeId(edge.to), nodeIds, pairs)
+  const append = (from: SymbolId, to: SymbolId) => {
+    appendEdgeIfBothNodes(from, to, nodeIds, pairs)
+    const run = constructorOf.get(to)
+    if (run !== undefined) appendEdgeIfBothNodes(from, run, nodeIds, pairs)
   }
-  for (const edge of headEdges) appendEdgeIfBothNodes(edge.from, edge.to, nodeIds, pairs)
+  const asNodeId = (id: SymbolId) => pairedHeadIds.get(id) ?? id
+  for (const edge of baseEdges) append(asNodeId(edge.from), asNodeId(edge.to))
+  for (const edge of headEdges) append(edge.from, edge.to)
   return pairs
 }
 

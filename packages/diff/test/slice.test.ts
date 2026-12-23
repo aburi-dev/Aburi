@@ -124,6 +124,24 @@ describe("which edges join Nodes into one Slice", () => {
     ).toEqual([{ id: `slice:${A}`, members: [A] }])
   })
 
+  it("joins a changed constructor to the code that builds its class, changed or not", () => {
+    const Err = "ts:src/errors.ts#GitError"
+    const ctor = `${Err}.constructor`
+    const symbol = makeSymbol({ id: ctor, name: "GitError.constructor", kind: "constructor" })
+    const change: SymbolChange = {
+      status: "changed",
+      before: symbol,
+      after: { ...symbol, fingerprint: fp("x") },
+      delta: LOGIC_ONLY,
+    }
+    expect(slicesOf([change, changed(A)], [], [edge(A, Err)])).toEqual([
+      { id: `slice:${A}`, members: [A, ctor] },
+    ])
+    expect(slicesOf([change, changed(A), changed(Err)], [edge(A, Err)])).toEqual([
+      { id: `slice:${A}`, members: [A, Err, ctor] },
+    ])
+  })
+
   it("collapses repeated edges between one pair into one connection", () => {
     expect(
       slicesOf(
