@@ -1,5 +1,5 @@
 import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import {
   errorFrom,
   linkDirectory,
@@ -234,6 +234,26 @@ describe("discoverFiles", () => {
       }
     },
   )
+})
+
+describe("discoverFiles — a directory the caller passes over for what it holds", () => {
+  it("lists none of its files at any depth, and is not asked of the root", async () => {
+    const asked: string[] = []
+    const result = await discover(
+      ["marker.ts", "src/a.ts", "out-of-the-way/site/marker.ts", "out-of-the-way/site/data/b.ts"],
+      {
+        passesOverDirectory: async (directory, names) => {
+          asked.push(resolve(directory))
+          return names.includes("marker.ts")
+        },
+      },
+    )
+
+    expect(result.files.map((file) => file.path)).toEqual(["marker.ts", "src/a.ts"])
+    expect(asked.toSorted()).toEqual(
+      ["out-of-the-way", "out-of-the-way/site", "src"].map((path) => join(workspace.root, path)),
+    )
+  })
 })
 
 describe("discoverFiles — another checkout below the root", () => {

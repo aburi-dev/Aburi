@@ -64,7 +64,7 @@ import {
 } from "../vocab-discovered"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
-import { claimGraphView, graphViewPassedOver, writeGraphView } from "./graph"
+import { claimGraphView, GRAPH_VIEWS_PASSED_OVER, writeGraphView } from "./graph"
 import {
   declaredComponents,
   packagesInNoComponent,
@@ -105,11 +105,6 @@ export interface ScanOptions {
    * `cache/extraction` under the output directory.
    */
   cacheDirectory?: string | null
-  /**
-   * The workspace's own output directory, where the scan writes elsewhere: the graph view there is
-   * passed over, as one under `outputDir` is.
-   */
-  graphViewDir?: string
   /** The scans running at once, which share the machine's memory, and its processors by default. */
   scansAtOnce?: number
   logLevel?: LogLevel
@@ -170,7 +165,6 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const command = options.command ?? "scan"
   const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
   if (options.graph === true) await claimGraphView(command, outputDir)
-  const passOver = await graphViewPassedOver(workspaceRoot, options.graphViewDir ?? outputDir)
 
   const logger = createLogger({
     ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
@@ -182,7 +176,6 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     workspaceRoot,
     plugins,
     managers,
-    passOver,
   )
   const {
     packages: workspacePackages,
@@ -203,7 +196,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
       workspaceRoot,
       ...(options.installedRoot === undefined ? {} : { installedRoot: options.installedRoot }),
       config,
-      passOver,
+      ...GRAPH_VIEWS_PASSED_OVER,
       languages: plugins.languages,
       frameworks: plugins.frameworks,
       effects: plugins.effects,

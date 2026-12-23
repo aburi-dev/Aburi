@@ -308,10 +308,6 @@ export async function scanRevisions(
           ...(context.logLevel === undefined ? {} : { logLevel: context.logLevel }),
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),
           cacheDirectory: context.cacheDirectory,
-          graphViewDir:
-            checkout === null
-              ? context.outputDir
-              : resolve(checkout.dir, relative(headWorkspaceRoot, context.outputDir)),
           scansAtOnce: together ? 2 : 1,
         },
         read: readerOf(side),

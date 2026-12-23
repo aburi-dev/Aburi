@@ -8,6 +8,12 @@ import { REPOSITORY_MARKER } from "../workspace-root"
 import { describeThrown, isVanishedFile } from "./faults"
 import type { GitignoreTree } from "./gitignore"
 
+/**
+ * Whether a walk passes over a directory, given its path and the names it lists. It does not
+ * reject: what it cannot read it answers `false` for, and the walk meets the same fault itself.
+ */
+export type PassesOverDirectory = (directory: string, names: readonly string[]) => Promise<boolean>
+
 export interface WalkOptions
   extends Pick<
     GlobOptions,
@@ -30,6 +36,8 @@ export interface WalkOptions
    * takes it for another checkout and lists none of its files as this one's.
    */
   skipNestedCheckouts: boolean
+  /** Asked of each directory below `cwd`; none is passed over without one. */
+  passesOverDirectory?: PassesOverDirectory | undefined
 }
 
 interface UnreadPath {
@@ -41,16 +49,24 @@ interface UnreadPath {
 type Callback<T> = (error: NodeJS.ErrnoException | null, value: T) => void
 
 export async function walk(patterns: readonly string[], options: WalkOptions): Promise<string[]> {
-  const { gitignore, skipNestedCheckouts, ...globOptions } = options
+  const { gitignore, skipNestedCheckouts, passesOverDirectory, ...globOptions } = options
   const root = resolve(options.cwd)
   const unread: UnreadPath[] = []
-  const fs = recordingFailures(unread, skipNestedCheckouts ? root : null)
+  const passesOver: PassesOverDirectory = async (directory, names) => {
+    if (resolve(directory) === root) return false
+    if (skipNestedCheckouts && holdsRepository(directory, names)) return true
+    return (await passesOverDirectory?.(directory, names)) === true
+  }
+  const fs = recordingFailures(unread, passesOver)
   const matches = await glob(patterns, { ...globOptions, fs })
   await refuseUnread(root, unread, gitignore)
   return matches
 }
 
-function recordingFailures(unread: UnreadPath[], checkoutRoot: string | null): FileSystemAdapter {
+function recordingFailures(
+  unread: UnreadPath[],
+  passesOver: PassesOverDirectory,
+): FileSystemAdapter {
   const listing = (path: string, options: { withFileTypes: true }, done: Callback<Dirent[]>) => {
     readdir(path, options, (error, entries) => {
       if (error !== null) {
@@ -58,7 +74,7 @@ function recordingFailures(unread: UnreadPath[], checkoutRoot: string | null): F
         done(error, entries)
         return
       }
-      withoutGitStore(path, entries, checkoutRoot).then(
+      entriesWalked(path, entries, passesOver).then(
         (kept) => done(null, kept),
         (cause: NodeJS.ErrnoException) => {
           unread.push({ path, step: "checked", error: cause })
@@ -94,16 +110,20 @@ function recordingFailures(unread: UnreadPath[], checkoutRoot: string | null): F
 
 // The `.git` is dropped in the listing rather than by a glob, which would not reach it under a
 // pattern that spells a dot when `dot` is off.
-async function withoutGitStore(
+async function entriesWalked(
   path: string,
   entries: Dirent[],
-  checkoutRoot: string | null,
+  passesOver: PassesOverDirectory,
 ): Promise<Dirent[]> {
-  const store = entries.find((entry) => entry.name === REPOSITORY_MARKER)
-  if (store === undefined) return entries
-  const below = checkoutRoot !== null && resolve(path) !== checkoutRoot
-  if (below && isRepository(join(path, REPOSITORY_MARKER))) return []
-  return entries.filter((entry) => entry !== store)
+  const names = entries.map((entry) => entry.name)
+  if (await passesOver(path, names)) return []
+  return names.includes(REPOSITORY_MARKER)
+    ? entries.filter((entry) => entry.name !== REPOSITORY_MARKER)
+    : entries
+}
+
+function holdsRepository(directory: string, names: readonly string[]): boolean {
+  return names.includes(REPOSITORY_MARKER) && isRepository(join(directory, REPOSITORY_MARKER))
 }
 
 // A listing also fails when the lookup of an entry whose type the filesystem leaves unreported

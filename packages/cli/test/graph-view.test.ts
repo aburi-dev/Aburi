@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises"
+import { readFile, rename, rm, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import {
   GRAPH_INDEX_DATA,
@@ -341,11 +341,65 @@ describe("a graph view in the workspace", () => {
     expect(await scannedIds(report.irPath ?? "")).toEqual(ALPHA_IDS)
   })
 
+  it.each([
+    ["reports", "another output directory an earlier run wrote to"],
+    ["apps/web/.aburi-old", "a directory at any depth"],
+  ])("is passed over under %s, %s", async (outputDir) => {
+    await writeAlphaWorkspace(workspace.root)
+    await runScan({ cwd: workspace.root, graph: true, outputDir })
+    await writeFileAt(
+      workspace.root,
+      `${outputDir}/.${GRAPH_DIRNAME}.left-by-a-run-that-stopped.partial/viewer.js`,
+      "export function stray() {}\n",
+    )
+
+    const report = await runScan({ cwd: workspace.root })
+
+    expect(await scannedIds(report.irPath ?? "")).toEqual(ALPHA_IDS)
+  })
+
+  it("is passed over where it was published under another name", async () => {
+    await writeAlphaWorkspace(workspace.root)
+    await runScan({ cwd: workspace.root, graph: true, outputDir: "reports" })
+    await rename(resolve(workspace.root, "reports/graph"), resolve(workspace.root, "site"))
+
+    const report = await runScan({ cwd: workspace.root })
+
+    expect(await scannedIds(report.irPath ?? "")).toEqual(ALPHA_IDS)
+  })
+
+  it("leaves in a directory of the workspace's own that holds a page and a viewer.js", async () => {
+    await writeAlphaWorkspace(workspace.root)
+    await writeFileAt(workspace.root, "web/index.html", "<!doctype html><title>Ours</title>\n")
+    await writeFileAt(workspace.root, "web/viewer.js", "export function view() {}\n")
+
+    const report = await runScan({ cwd: workspace.root })
+
+    expect(await scannedIds(report.irPath ?? "")).toEqual([...ALPHA_IDS, "ts:web/viewer.js#view"])
+  })
+
   it("adds nothing to a diff of the working tree against the commit it holds", async () => {
     await initRepository(workspace.root)
     await writeReportsWorkspace(workspace.root)
     await commitAll(workspace.root)
     await runScan({ cwd: workspace.root, graph: true })
+
+    const report = await runDiff({
+      cwd: workspace.root,
+      refSpec: "HEAD..HEAD",
+      failOn: "added",
+      warn: () => {},
+    })
+
+    expect(report.triggered).toBeNull()
+    expect(await changeStatuses(report.diffJsonPath ?? "")).toEqual([])
+  })
+
+  it("adds nothing to a diff while it stands under another output directory", async () => {
+    await initRepository(workspace.root)
+    await writeAlphaWorkspace(workspace.root)
+    await commitAll(workspace.root)
+    await runScan({ cwd: workspace.root, graph: true, outputDir: "reports" })
 
     const report = await runDiff({
       cwd: workspace.root,

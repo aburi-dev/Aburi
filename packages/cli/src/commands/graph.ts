@@ -1,4 +1,5 @@
 import { resolve } from "node:path"
+import type { ScanInput } from "@aburi/core"
 import {
   GRAPH_INDEX_HTML,
   GRAPH_VIEWER_SCRIPT,
@@ -10,8 +11,6 @@ import {
 } from "@aburi/graph-view"
 import { GRAPH_DIRNAME, OUTPUT_DIR_SOURCES } from "../artifact-paths"
 import { errorMessage, internalFault } from "../errors"
-import { canonicalPath, relativeTo } from "../fs-probe"
-import { escapeGlob } from "../glob"
 import {
   type OutputArtefact,
   type OutputCommand,
@@ -27,17 +26,22 @@ function graphOutput(command: OutputCommand, outputDir: string): OutputArtefact 
   return { command, artefact: "the graph view", path: resolve(outputDir, GRAPH_DIRNAME) }
 }
 
-/** Who wrote what stands where the graph view under `outputDir` goes. */
-function graphViewOwner(outputDir: string): Promise<"none" | "ours" | "other"> {
-  return outputDirectoryOwner(graphOutput("scan", outputDir), GRAPH_INDEX_HTML, isGraphPage)
+type GraphViewOwner = Awaited<ReturnType<typeof outputDirectoryOwner>>
+
+/** Who wrote what stands where the graph view `output` goes. */
+function graphViewOwner(output: OutputArtefact): Promise<GraphViewOwner> {
+  return outputDirectoryOwner(output, GRAPH_INDEX_HTML, isGraphPage)
 }
 
-/**
- * {@link graphViewOwner}, for a step that writes nothing there. What cannot be read is no view of
- * Aburi's: the scan reports what it cannot read itself, and writing a view there fails on it.
- */
-export function graphViewOwnerAsRead(outputDir: string): Promise<"none" | "ours" | "other"> {
-  return graphViewOwner(outputDir).catch(() => "other" as const)
+// What cannot be read is no view of Aburi's: the scan reports what it cannot read itself, and
+// writing a view there fails on it.
+function ownerAsRead(output: OutputArtefact): Promise<GraphViewOwner> {
+  return graphViewOwner(output).catch(() => "other" as const)
+}
+
+/** Who wrote what stands where the graph view under `outputDir` goes, for a step that writes none. */
+export function graphViewOwnerAsRead(outputDir: string): Promise<GraphViewOwner> {
+  return ownerAsRead(graphOutput("scan", outputDir))
 }
 
 /**
@@ -45,8 +49,8 @@ export function graphViewOwnerAsRead(outputDir: string): Promise<"none" | "ours"
  * changes anything.
  */
 export async function claimGraphView(command: OutputCommand, outputDir: string): Promise<void> {
-  if ((await graphViewOwner(outputDir)) !== "other") return
   const output = graphOutput(command, outputDir)
+  if ((await graphViewOwner(output)) !== "other") return
   throw refusedOutput(
     output,
     `${output.path} is not a graph view Aburi wrote, and --graph would replace it. Move it, or point ${OUTPUT_DIR_SOURCES} elsewhere.`,
@@ -88,15 +92,17 @@ export async function writeGraphView(
 }
 
 /**
- * The patterns, relative to `root`, of what a scan passes over under `outputDir`: a graph view
- * Aburi wrote, and the directories one is staged in. Their scripts are no source of the workspace.
+ * What a scan passes over wherever it stands, under this run's output directory or not: the graph
+ * views Aburi wrote, and the directories one is staged in. Their scripts are no source of the
+ * workspace.
  */
-export async function graphViewPassedOver(root: string, outputDir: string): Promise<string[]> {
-  const where = relativeTo(await canonicalPath(root), await canonicalPath(outputDir))
-  if (where === null) return []
-  const prefix = where === "" ? "" : `${escapeGlob(where)}/`
-  const patterns = [`${prefix}${stagingGlobOf(GRAPH_DIRNAME)}`]
-  if ((await graphViewOwnerAsRead(outputDir)) === "ours")
-    patterns.push(`${prefix}${escapeGlob(GRAPH_DIRNAME)}`)
-  return patterns
+export const GRAPH_VIEWS_PASSED_OVER: Required<
+  Pick<ScanInput, "passOver" | "passesOverDirectory">
+> = {
+  passOver: [`**/${stagingGlobOf(GRAPH_DIRNAME)}`],
+  passesOverDirectory: async (directory, names) =>
+    names.includes(GRAPH_INDEX_HTML) &&
+    names.includes(GRAPH_VIEWER_SCRIPT) &&
+    (await ownerAsRead({ command: "scan", artefact: "the graph view", path: directory })) ===
+      "ours",
 }
