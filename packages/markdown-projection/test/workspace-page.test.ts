@@ -8,7 +8,7 @@ import {
   relativePath,
   sectionOf,
 } from "@aburi/test-support"
-import type { IR } from "@aburi/types"
+import type { Effect, IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { EFFECT_SURFACE_TOP_N, projectWorkspace } from "../src"
 
@@ -118,7 +118,28 @@ describe("projectWorkspace — Effect surface", () => {
       effects: effectIds.map((effectId) => effect({ id: effectId, target: "t", plugin: "p" })),
     })
 
-  it("ranks effects by how often kept Symbols carry them, then by id, with their components", () => {
+  it("counts the kept Symbols that perform an effect themselves, each once however many calls do", () => {
+    const http = (overrides: Partial<Effect>) =>
+      effect({ id: "network.http", target: "fetch", plugin: "effects-fetch", ...overrides })
+    const save = makeSymbol({
+      id: "ts:src/repo.ts#save",
+      name: "save",
+      component: "db",
+      effects: [http({ line: 2 }), http({ line: 5 })],
+    })
+    const callers = ["serviceA", "serviceB"].map((name) =>
+      makeSymbol({
+        id: `ts:src/svc.ts#${name}`,
+        name,
+        component: "web",
+        effects: [http({ propagated: true, derivedFrom: [save.id] })],
+      }),
+    )
+    const md = projectWorkspace(makeIR({ symbols: [save, ...callers] }))
+    expect(sectionOf(md, heading)).toContain("| network.http | 1 | db |")
+  })
+
+  it("ranks effects by how many kept Symbols perform them, then by id, with their components", () => {
     const md = projectWorkspace(
       makeIR({
         symbols: [

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { compareStrings, projectSymbolChanges } from "@aburi/markdown-projection"
+import { compareStrings, ownEffectIds, projectSymbolChanges } from "@aburi/markdown-projection"
 import {
   type DiffResult,
   headSymbolOf,
@@ -140,10 +140,7 @@ export function* projectGraph({
     const effects = new Map<string, number>()
     for (const symbol of members) {
       if (symbol.dropped) continue
-      const own = new Set(
-        symbol.effects.filter(({ propagated }) => propagated !== true).map(({ id }) => id),
-      )
-      for (const id of own) effects.set(id, (effects.get(id) ?? 0) + 1)
+      for (const id of ownEffectIds(symbol)) effects.set(id, (effects.get(id) ?? 0) + 1)
     }
     return {
       symbols: members.length,

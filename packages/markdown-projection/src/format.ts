@@ -363,6 +363,11 @@ export function orderEffects(effects: readonly Effect[]): Effect[] {
   return [...locals, ...propagated]
 }
 
+/** The effects the Symbol performs itself, each id once, without those its callees perform. */
+export function ownEffectIds(symbol: Pick<IRSymbol, "effects">): Set<string> {
+  return new Set(symbol.effects.flatMap((e) => (e.propagated === true ? [] : [e.id])))
+}
+
 export function compareEffectIdentity(a: Effect, b: Effect): number {
   return compareStrings(a.id, b.id) || compareStrings(a.target, b.target)
 }
