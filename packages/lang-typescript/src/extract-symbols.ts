@@ -247,7 +247,8 @@ function visitStatement(
     }
     default:
       if (isDefaultExport(node)) {
-        const candidate = makeDefaultCallCandidate(node, ctx)
+        const candidate =
+          makeDefaultCallCandidate(node, ctx) ?? makeDefaultObjectCandidate(node, ctx)
         if (candidate !== null) out.add(candidate)
         return
       }
@@ -392,6 +393,16 @@ function makeDefaultCallCandidate(
   const { bodies, evidence } = callBodies(value, statement)
   if (bodies.length === 0) return null
   return defaultConstCandidate(value, bodies, evidence, ctx)
+}
+
+// `<default>.fetch` is no qualified name, so the object's functions are walked with the statement.
+function makeDefaultObjectCandidate(
+  value: Node,
+  ctx: ExtractionContext,
+): SymbolCandidate<Node> | null {
+  const statement = value.parent
+  if (statement === null || unwrapValue(value).type !== "object") return null
+  return defaultConstCandidate(value, [statement], [], ctx)
 }
 
 function defaultConstCandidate(

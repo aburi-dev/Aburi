@@ -341,6 +341,17 @@ describe("a Nitro project", () => {
 
     expect(read("routes/users.ts", "list")).toEqual(role("route", ["route", "route-path:/users"]))
   })
+
+  it("classifies an object written as the default export where the package records nitro", async () => {
+    const read = await scanned({
+      "package.json": manifest({ nitropack: "^2.14.0" }),
+      "routes/health.ts": 'export default { handler() { return "ok" } }',
+    })
+
+    expect(read("routes/health.ts", DEFAULT)).toEqual(
+      role("route", ["route", "route-path:/health"]),
+    )
+  })
 })
 
 describe("a package recording no framework", () => {
