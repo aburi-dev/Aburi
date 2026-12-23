@@ -90,8 +90,8 @@ CI gates on `3`. A reader that stops early does not change the code:
 1. `--config <path>`
 2. `ABURI_CONFIG`
 3. `aburi.jsonc`, else `aburi.json`, walking up from the working directory
-4. Built-in defaults. They load no plugin, so a command that scans exits `2` and asks for a
-   language plugin or `aburi init`.
+4. Built-in defaults. They load no plugin, so a command that scans exits `2` and asks you to run
+   `aburi init`.
 
 Paths you give to `--config` resolve against the working directory. Paths
 *inside* the config resolve against the workspace root, which need not be the
@@ -120,8 +120,8 @@ with `"enabled": true` or `aburi scan --lsp`.
 
 | Flag | Effect |
 |---|---|
-| `--output <path>` | Write somewhere other than `./aburi.json`, or than the `./aburi.jsonc` you already have. An `aburi.json` beside an `aburi.jsonc` is refused, since every command would read the `.jsonc` instead. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
-| `--force` | Overwrite an existing file. Without it, an existing file exits `2`. |
+| `--output <path>` | Write somewhere other than `./aburi.json`, or than the `./aburi.jsonc` you already have. An `aburi.json` beside an `aburi.jsonc` is refused, since discovery reads the `.jsonc` instead. An `aburi.jsonc` beside an `aburi.json` takes `--force`, since discovery would read it in place of the `.json`. Directories in the path are created if they are missing; a path that cannot hold a file — an existing directory, or a file sitting on its parent path — exits 2 and names it. |
+| `--force` | Overwrite an existing file, or write an `aburi.jsonc` that hides an existing `aburi.json`. Without it, either exits `2`. |
 | `--with-suggestions` | Name the plugin packages it wrote that your project has not installed, with the command that installs them for your package manager (`pnpm add -D -w …`, `npm install -D …`, …). An `aburi.jsonc` also gets the command as a comment; an `aburi.json` stays plain JSON. When the language server the config names was not found, `lsp install:` gives the command that installs its package too. |
 | `--no-respect-gitignore` | Include git-ignored files when taking the language census, and git-ignored `project.json` files when finding nx projects. A git-ignored directory Aburi may not list then stops `init`. |
 
@@ -743,7 +743,7 @@ warn  git         Repository is shallow. aburi diff requires base ref history. R
 
 | Check | What it looks at |
 |---|---|
-| `config` | Which config file a scan would read, and that it loads. A config outside the workspace root or below it warns. |
+| `config` | Which config file a scan would read, and that it loads. A config outside the workspace root or below it warns, and so does an `aburi.json` beside the `aburi.jsonc` it read, which discovery never reads. |
 | `plugin` | Every entry of `languages`, `frameworks`, `effects` and `frameworkHints`, loaded and initialized one at a time, so one that fails does not hide the next, and the language plugins held to what a scan asks of them before its first file, two claiming one extension included. Warns of an entry that loads a plugin an earlier one loaded, of an `engines.aburi` that is no semver range or one this CLI's version is outside, and of a `pluginOptions` key no plugin answers to. |
 | `components` | That the components resolve, as declared or as detected, and that the `package.json` of each workspace package a component holds parses. Warns of one no component holds that cannot be read. |
 | `languages` | A language your components hold that no listed language plugin reads. |

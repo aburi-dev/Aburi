@@ -1,5 +1,5 @@
-import { basename, dirname, resolve } from "node:path"
-import { configsIn, type LoadedConfig } from "@aburi/config"
+import { basename, dirname, join, resolve } from "node:path"
+import { CONFIG_FILENAMES, type LoadedConfig } from "@aburi/config"
 import {
   type CommandSearch,
   CoreError,
@@ -29,6 +29,7 @@ import { loadPinnedConfig, pinConfig } from "../config-load"
 import type { LogLevel } from "../env"
 import { CliError, errorCode, errorMessage } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
+import { pathExists } from "../fs-probe"
 import { readGeneratorInfo } from "../generator-info"
 import {
   assertNotShallow,
@@ -54,6 +55,7 @@ import {
   pluginLoader,
 } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
+import { graphViewsPassedOver } from "./graph"
 import { requireLanguagePlugin, strayPluginOptions } from "./scan"
 import {
   componentSearchFailure,
@@ -206,15 +208,28 @@ async function checkSetup(
   return { stoppedAt: null, workspaceRoot, config: loaded.config, plugins }
 }
 
-// A config --config or ABURI_CONFIG names may be one discovery never looks for.
 async function unreadConfigs(source: string): Promise<DoctorResult[]> {
-  const held = await configsIn(dirname(source))
-  if (!held.includes(source)) return []
-  return held
-    .slice(held.indexOf(source) + 1)
-    .map((path) =>
-      warn("config", `${path} is never read, since ${basename(source)} beside it is read first.`),
-    )
+  const name = basename(source)
+  // A config --config or ABURI_CONFIG names may be one discovery never looks for.
+  if (!CONFIG_FILENAMES.includes(name)) return []
+  const results: DoctorResult[] = []
+  for (const later of CONFIG_FILENAMES.slice(CONFIG_FILENAMES.indexOf(name) + 1)) {
+    const path = join(dirname(source), later)
+    try {
+      if (!(await pathExists(path))) continue
+      results.push(
+        warn("config", `Discovery never reads ${path}, since it reads ${name} beside it first.`),
+      )
+    } catch (error) {
+      results.push(
+        warn(
+          "config",
+          `Whether a config discovery never reads stands beside ${source} could not be told: ${failureMessage(error)}`,
+        ),
+      )
+    }
+  }
+  return results
 }
 
 type CheckedEntry =
@@ -398,17 +413,23 @@ async function checkComponents(
   results: DoctorResult[],
 ): Promise<ResolvedComponents | null> {
   const { config, workspaceRoot, plugins } = setup
-  // What a workspace detector passes over is a finding of this check, not a line of the run's log.
-  const passedOver: string[] = []
+  // What detection warns of is a finding of this check, not a line of the run's log.
+  const warned: string[] = []
   const detection: Logger = {
     debug: () => {},
     info: () => {},
-    warn: (message) => passedOver.push(message),
-    error: (message) => passedOver.push(message),
+    warn: (message) => warned.push(message),
+    error: (message) => warned.push(message),
   }
   try {
     const managers = await resolveManagers(config, workspaceRoot, plugins.languages, detection)
-    const resolved = await resolveComponents(config, workspaceRoot, plugins, managers)
+    const resolved = await resolveComponents(
+      config,
+      workspaceRoot,
+      plugins,
+      managers,
+      graphViewsPassedOver(detection.warn),
+    )
     const { unreadManifests } = await resolveWorkspacePackages(
       workspaceRoot,
       managers,
@@ -434,7 +455,7 @@ async function checkComponents(
         "components",
         `${ids.length} component(s), ${declared ? "as the config declares them" : "detected"}: ${joinCapped(ids)}`,
       ),
-      ...passedOver.map((message) => warn("components", message)),
+      ...warned.map((message) => warn("components", message)),
       ...unreadManifests.map((entry) => warn("components", unreadPackageManifestLine(entry))),
     )
     return {

@@ -1,4 +1,4 @@
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 import type { ScanInput } from "@aburi/core"
 import {
   GRAPH_INDEX_HTML,
@@ -10,11 +10,13 @@ import {
   readGraphViewer,
 } from "@aburi/graph-view"
 import { GRAPH_DIRNAME, OUTPUT_DIR_SOURCES } from "../artifact-paths"
-import { errorMessage, internalFault } from "../errors"
+import { CliError, errorCode, errorMessage, internalFault } from "../errors"
+import { ABSENT_ERRNOS } from "../fs-probe"
 import {
   type OutputArtefact,
   type OutputCommand,
   outputDirectoryOwner,
+  readMarkerOpening,
   refusedOutput,
   removeOutputDirectory,
   stagingGlobOf,
@@ -33,15 +35,17 @@ function graphViewOwner(output: OutputArtefact): Promise<GraphViewOwner> {
   return outputDirectoryOwner(output, GRAPH_INDEX_HTML, isGraphPage)
 }
 
-// What cannot be read is no view of Aburi's: the scan reports what it cannot read itself, and
-// writing a view there fails on it.
-function ownerAsRead(output: OutputArtefact): Promise<GraphViewOwner> {
-  return graphViewOwner(output).catch(() => "other" as const)
-}
-
-/** Who wrote what stands where the graph view under `outputDir` goes, for a step that writes none. */
-export function graphViewOwnerAsRead(outputDir: string): Promise<GraphViewOwner> {
-  return ownerAsRead(graphOutput("scan", outputDir))
+/**
+ * Who wrote what stands where the graph view under `outputDir` goes, for a step that writes none.
+ * What cannot be read is no view of Aburi's, so at worst its changes start a scan they need not.
+ */
+export async function graphViewOwnerAsRead(outputDir: string): Promise<GraphViewOwner> {
+  try {
+    return await graphViewOwner(graphOutput("scan", outputDir))
+  } catch (error) {
+    if (error instanceof CliError && errorCode(error.cause) !== null) return "other"
+    throw error
+  }
 }
 
 /**
@@ -94,15 +98,37 @@ export async function writeGraphView(
 /**
  * What a scan passes over wherever it stands, under this run's output directory or not: the graph
  * views Aburi wrote, and the directories one is staged in. Their scripts are no source of the
- * workspace.
+ * workspace. One answer serves every walk of a run, so a view is told, and warned of, once.
  */
-export const GRAPH_VIEWS_PASSED_OVER: Required<
-  Pick<ScanInput, "passOver" | "passesOverDirectory">
-> = {
-  passOver: [`**/${stagingGlobOf(GRAPH_DIRNAME)}`],
-  passesOverDirectory: async (directory, names) =>
-    names.includes(GRAPH_INDEX_HTML) &&
-    names.includes(GRAPH_VIEWER_SCRIPT) &&
-    (await ownerAsRead({ command: "scan", artefact: "the graph view", path: directory })) ===
-      "ours",
+export function graphViewsPassedOver(
+  warn: WarnFn,
+): Required<Pick<ScanInput, "passOver" | "passesOverDirectory">> {
+  const told = new Map<string, Promise<boolean>>()
+  return {
+    passOver: [`**/${stagingGlobOf(GRAPH_DIRNAME)}`],
+    passesOverDirectory: async (directory, names) => {
+      if (!names.includes(GRAPH_INDEX_HTML) || !names.includes(GRAPH_VIEWER_SCRIPT)) return false
+      const answer = told.get(directory) ?? isGraphView(directory, warn)
+      told.set(directory, answer)
+      return answer
+    },
+  }
+}
+
+// No language reads the page, so the scan itself never says it could not be read.
+async function isGraphView(directory: string, warn: WarnFn): Promise<boolean> {
+  const page = join(directory, GRAPH_INDEX_HTML)
+  try {
+    const opening = await readMarkerOpening(page)
+    return opening !== null && isGraphPage(opening)
+  } catch (error) {
+    const code = errorCode(error)
+    if (code === null) throw error
+    if (!ABSENT_ERRNOS.has(code)) {
+      warn(
+        `${page} could not be read to tell whether ${directory} is a graph view Aburi wrote, so its scripts are read as source: ${errorMessage(error)}`,
+      )
+    }
+    return false
+  }
 }

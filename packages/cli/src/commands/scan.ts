@@ -64,7 +64,7 @@ import {
 } from "../vocab-discovered"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
-import { claimGraphView, GRAPH_VIEWS_PASSED_OVER, writeGraphView } from "./graph"
+import { claimGraphView, graphViewsPassedOver, writeGraphView } from "./graph"
 import {
   declaredComponents,
   packagesInNoComponent,
@@ -171,11 +171,13 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     ...(options.log === undefined ? {} : { write: options.log }),
   })
   const managers = await resolveManagers(config, workspaceRoot, plugins.languages, logger)
+  const graphViews = graphViewsPassedOver(logger.warn)
   const { components, ignoredPublicApi } = await resolveComponents(
     config,
     workspaceRoot,
     plugins,
     managers,
+    graphViews,
   )
   const {
     packages: workspacePackages,
@@ -196,7 +198,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
       workspaceRoot,
       ...(options.installedRoot === undefined ? {} : { installedRoot: options.installedRoot }),
       config,
-      ...GRAPH_VIEWS_PASSED_OVER,
+      ...graphViews,
       languages: plugins.languages,
       frameworks: plugins.frameworks,
       effects: plugins.effects,
@@ -477,7 +479,7 @@ export function requireLanguagePlugin(count: number, configSource: string | null
   if (count > 0) return
   const [where, remedy] =
     configSource === null
-      ? ["no aburi.json was found", "Run `aburi init` to write a config that names one."]
+      ? ["no config was found", "Run `aburi init` to write a config that names one."]
       : [
           `config: ${configSource}`,
           `Add one to "languages" in ${basename(configSource)}, e.g. "lang-typescript".`,

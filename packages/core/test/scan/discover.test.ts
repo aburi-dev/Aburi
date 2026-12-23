@@ -1,5 +1,5 @@
 import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import {
   errorFrom,
   linkDirectory,
@@ -237,13 +237,20 @@ describe("discoverFiles", () => {
 })
 
 describe("discoverFiles — a directory the caller passes over for what it holds", () => {
-  it("lists none of its files at any depth, and is not asked of the root", async () => {
+  it("lists none of its files at any depth, and is not asked of the root or another checkout", async () => {
+    await makeGitDirectory(join(workspace.root, "vendored", ".git"))
     const asked: string[] = []
     const result = await discover(
-      ["marker.ts", "src/a.ts", "out-of-the-way/site/marker.ts", "out-of-the-way/site/data/b.ts"],
+      [
+        "marker.ts",
+        "src/a.ts",
+        "out-of-the-way/site/marker.ts",
+        "out-of-the-way/site/data/b.ts",
+        "vendored/c.ts",
+      ],
       {
         passesOverDirectory: async (directory, names) => {
-          asked.push(resolve(directory))
+          asked.push(directory)
           return names.includes("marker.ts")
         },
       },
@@ -252,6 +259,24 @@ describe("discoverFiles — a directory the caller passes over for what it holds
     expect(result.files.map((file) => file.path)).toEqual(["marker.ts", "src/a.ts"])
     expect(asked.toSorted()).toEqual(
       ["out-of-the-way", "out-of-the-way/site", "src"].map((path) => join(workspace.root, path)),
+    )
+  })
+
+  it("ends the run naming the directory it could not be told of, and the reason", async () => {
+    const reason = new TypeError("names.at is not a function")
+
+    const error = await errorFrom(CoreError, () =>
+      discover(["src/a.ts"], { passesOverDirectory: () => Promise.reject(reason) }),
+    )
+
+    const directory = join(workspace.root, "src")
+    expect(error).toMatchObject({
+      code: "scan-directory-unreadable",
+      value: directory,
+      cause: reason,
+    })
+    expect(error.message).toBe(
+      `Whether to pass over directory "${directory}" could not be told: names.at is not a function`,
     )
   })
 })

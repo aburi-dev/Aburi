@@ -74,11 +74,13 @@ whichever form named the two sides: refs, or `--base` and `--head` files.
   `--output-dir`, an `output.dir` the config has moved since, or a step that published the view
   under another name leaves one elsewhere. So every scan passes over each staging directory and
   each view Aburi wrote wherever the walk meets it below the workspace root, as if `ignore` named
-  it: `aburi scan`, each scan of `aburi watch` and `aburi serve`, the components `aburi doctor`
-  resolves, and both scans of a ref diff. Here a view is told by what the directory lists, whatever
-  its name: a `viewer.js` beside an `index.html` that carries the marker above. A directory that is
-  not Aburi's is scanned as the source it is, a `graph/` included, and so is one whose
-  `index.html` cannot be read. `aburi watch` and `aburi serve` count no write to the view and its
+  it: `aburi scan`, each scan of `aburi watch` and `aburi serve`, both scans of a ref diff, the
+  components `aburi doctor` resolves, and the language census `aburi init` takes. Here a view is
+  told by what the directory lists, whatever its name: a `viewer.js` beside an `index.html` that
+  carries the marker above. A directory that is not Aburi's is scanned as the source it is, a
+  `graph/` included. So is one whose `index.html` cannot be read, with one warning for the run that
+  names the page and the reason: no language reads the page, so nothing else would say why a view's
+  scripts were taken for source. `aburi watch` and `aburi serve` count no write to the view and its
   staging directories under the output directory as a change.
 - **A run that asks for a view and stops before writing it** treats the earlier view as it treats
   its other outputs. `aburi scan` leaves it as it was (cli-spec §5.3). `aburi diff --graph` removes
@@ -273,7 +275,8 @@ a CI run or mailed without sending a name anywhere.
 | GV20 | A trace through more than 200 Symbols; a list of 205 callers | The 201st step says it was not followed; the first 200 listed and `Show 5 more` for the rest |
 | GV21 | A scan that gave up on a file | The view counts it, and says `workspace.md` names it |
 | GV22 | The projection throwing, or the viewer's script missing from the installed package | Exit 1, the error a bug in Aburi naming the graph view, and no view |
-| GV23 | A view and a staging directory under an output directory an earlier run was given, at any depth; a view renamed; a directory of the workspace's own holding an `index.html` without the marker and a `viewer.js` | A scan with another output directory reads none of the first two, and `diff HEAD..HEAD` reports nothing; the third is scanned as source |
+| GV23 | A view and a staging directory under an output directory an earlier run was given, at any depth; a view renamed; a directory of the workspace's own holding an `index.html` without the marker and a `viewer.js` | A scan with another output directory reads none of the first two, `diff HEAD..HEAD` reports nothing whether the commit holds the view or the working tree alone does, and neither a detected Component nor the config `aburi init` writes gains a language from it; the third is scanned as source |
+| GV23a | An `index.html` that cannot be read beside a `viewer.js` | The directory is scanned as source, and one warning names the page and the reason |
 
 ## 9. Design Decisions
 

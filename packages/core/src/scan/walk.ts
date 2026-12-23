@@ -9,8 +9,8 @@ import { describeThrown, isVanishedFile } from "./faults"
 import type { GitignoreTree } from "./gitignore"
 
 /**
- * Whether a walk passes over a directory, given its path and the names it lists. It does not
- * reject: what it cannot read it answers `false` for, and the walk meets the same fault itself.
+ * Whether a walk passes over a directory, given its absolute path and the names it lists. A
+ * rejection ends the walk, naming the directory.
  */
 export type PassesOverDirectory = (directory: string, names: readonly string[]) => Promise<boolean>
 
@@ -36,14 +36,19 @@ export interface WalkOptions
    * takes it for another checkout and lists none of its files as this one's.
    */
   skipNestedCheckouts: boolean
-  /** Asked of each directory below `cwd`; none is passed over without one. */
+  /** Asked of each directory the walk lists below `cwd`, save the checkouts it skips. */
   passesOverDirectory?: PassesOverDirectory | undefined
 }
 
 interface UnreadPath {
   path: string
-  step: "listed" | "followed" | "checked"
-  error: NodeJS.ErrnoException
+  step: "listed" | "followed" | "checked" | "asked"
+  error: unknown
+}
+
+interface PassOverCheck {
+  step: "checked" | "asked"
+  passesOver: (directory: string, names: readonly string[]) => boolean | Promise<boolean>
 }
 
 type Callback<T> = (error: NodeJS.ErrnoException | null, value: T) => void
@@ -52,12 +57,12 @@ export async function walk(patterns: readonly string[], options: WalkOptions): P
   const { gitignore, skipNestedCheckouts, passesOverDirectory, ...globOptions } = options
   const root = resolve(options.cwd)
   const unread: UnreadPath[] = []
-  const passesOver: PassesOverDirectory = async (directory, names) => {
-    if (resolve(directory) === root) return false
-    if (skipNestedCheckouts && holdsRepository(directory, names)) return true
-    return (await passesOverDirectory?.(directory, names)) === true
+  const checks: PassOverCheck[] = []
+  if (skipNestedCheckouts) checks.push({ step: "checked", passesOver: holdsRepository })
+  if (passesOverDirectory !== undefined) {
+    checks.push({ step: "asked", passesOver: passesOverDirectory })
   }
-  const fs = recordingFailures(unread, passesOver)
+  const fs = recordingFailures(unread, root, checks)
   const matches = await glob(patterns, { ...globOptions, fs })
   await refuseUnread(root, unread, gitignore)
   return matches
@@ -65,8 +70,23 @@ export async function walk(patterns: readonly string[], options: WalkOptions): P
 
 function recordingFailures(
   unread: UnreadPath[],
-  passesOver: PassesOverDirectory,
+  root: string,
+  checks: readonly PassOverCheck[],
 ): FileSystemAdapter {
+  const passedOver = async (path: string, entries: readonly Dirent[]): Promise<boolean> => {
+    const directory = resolve(path)
+    if (directory === root) return false
+    const names = entries.map((entry) => entry.name)
+    for (const { step, passesOver } of checks) {
+      try {
+        if (await passesOver(directory, names)) return true
+      } catch (error) {
+        unread.push({ path, step, error })
+        return true
+      }
+    }
+    return false
+  }
   const listing = (path: string, options: { withFileTypes: true }, done: Callback<Dirent[]>) => {
     readdir(path, options, (error, entries) => {
       if (error !== null) {
@@ -74,13 +94,7 @@ function recordingFailures(
         done(error, entries)
         return
       }
-      entriesWalked(path, entries, passesOver).then(
-        (kept) => done(null, kept),
-        (cause: NodeJS.ErrnoException) => {
-          unread.push({ path, step: "checked", error: cause })
-          done(cause, [])
-        },
-      )
+      passedOver(path, entries).then((passed) => done(null, passed ? [] : withoutGitStore(entries)))
     })
   }
   // The crawler stats what a link resolves to, and a failure there is named after the link.
@@ -110,16 +124,8 @@ function recordingFailures(
 
 // The `.git` is dropped in the listing rather than by a glob, which would not reach it under a
 // pattern that spells a dot when `dot` is off.
-async function entriesWalked(
-  path: string,
-  entries: Dirent[],
-  passesOver: PassesOverDirectory,
-): Promise<Dirent[]> {
-  const names = entries.map((entry) => entry.name)
-  if (await passesOver(path, names)) return []
-  return names.includes(REPOSITORY_MARKER)
-    ? entries.filter((entry) => entry.name !== REPOSITORY_MARKER)
-    : entries
+function withoutGitStore(entries: Dirent[]): Dirent[] {
+  return entries.filter((entry) => entry.name !== REPOSITORY_MARKER)
 }
 
 function holdsRepository(directory: string, names: readonly string[]): boolean {
@@ -150,7 +156,9 @@ async function refuseUnread(
     if (await ignoredDirectory(directory, gitignore)) continue
     const absolute = resolve(root, directory)
     const remedy =
-      gitignore === null ? "" : ". Exclude it in .gitignore, or let this process read it"
+      gitignore === null || step === "asked"
+        ? ""
+        : ". Exclude it in .gitignore, or let this process read it"
     throw new CoreError(
       `${UNREAD_SUBJECT[step](absolute)}: ${describeThrown(error)}${remedy}`,
       { code: "scan-directory-unreadable", value: absolute },
@@ -164,6 +172,7 @@ const UNREAD_SUBJECT: Record<UnreadPath["step"], (path: string) => string> = {
   followed: (path) => `Link "${path}" could not be followed`,
   checked: (path) =>
     `The .git in "${path}" could not be read to tell whether it is another checkout`,
+  asked: (path) => `Whether to pass over directory "${path}" could not be told`,
 }
 
 async function ignoredDirectory(

@@ -40,7 +40,7 @@ describe("aburi scan with no language plugin", () => {
   it("says no config was found when discovery came up empty", async () => {
     const error = await errorFrom(CliError, scan)
 
-    expect(error.message).toContain("No language plugin is configured (no aburi.json was found)")
+    expect(error.message).toContain("No language plugin is configured (no config was found)")
     expect(error.message).toContain("aburi init")
   })
 

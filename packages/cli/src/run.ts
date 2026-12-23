@@ -193,6 +193,11 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
           if (report.overwrote) {
             warn(`⚠ Overwrote ${report.outputPath}; the config that was there is gone.`)
           }
+          if (report.hidden !== null) {
+            warn(
+              `⚠ Discovery reads ${report.outputPath} first now, and never ${report.hidden} beside it. Remove that one.`,
+            )
+          }
           out(
             `  managers: ${report.detectedManagers.join(", ") || "—"}\n` +
               `  languages: ${report.detectedLanguages.join(", ") || "—"}\n` +
