@@ -158,6 +158,7 @@ export type {
   OwnerDecorator,
   OwnerSummary,
   PackageReference,
+  ParameterRead,
   ParsedTree,
   ParseError,
   ParseResult,

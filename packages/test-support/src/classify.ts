@@ -66,7 +66,7 @@ export function namespaceReexportEdge(source: string, exported: string): ImportE
   return importEdge({ source, symbols: "*", reexports: [{ imported: "*", exported }] })
 }
 
-function makeOwner(overrides: Partial<OwnerSummary> = {}): OwnerSummary {
+export function makeOwner(overrides: Partial<OwnerSummary> = {}): OwnerSummary {
   return {
     id: symbolId("ts:test.ts#Owner"),
     kind: "function",

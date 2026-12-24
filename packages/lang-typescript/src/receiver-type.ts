@@ -23,18 +23,68 @@ export function receiverTypeOf(callee: Node): string | null {
   if (callee.type === "super") return extendedClassOf(callee)
   if (callee.type !== "member_expression") return null
   const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
-  if (receiver?.type === "this") return instanceClassOf(receiver)
-  if (receiver?.type === "super") return extendedClassOf(receiver)
-  if (receiver?.type === "identifier") return nameTypeOf(receiver)
-  if (receiver?.type === "new_expression") return constructedClass(receiver)
-  if (receiver?.type !== "member_expression") return null
-  if (receiver.childForFieldName("object")?.type !== "this") return null
-  const field = receiver.childForFieldName("property")
+  return receiver === null ? null : valueTypeOf(receiver)
+}
+
+/**
+ * What a callee's receiver is read off, where the receiver is a member of it: a name, or a field of
+ * `this`. `null` where the receiver is itself the name or the field.
+ */
+export function receiverRootOf(callee: Node): Node | null {
+  if (callee.type !== "member_expression") return null
+  const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
+  let root = receiver
+  while (root !== null && MEMBER_READS.has(root.type) && !isFieldOfThis(root)) {
+    root = withoutNonNullAssertion(root.childForFieldName("object"))
+  }
+  if (root === null || root.id === receiver?.id) return null
+  return root.type === "identifier" || isFieldOfThis(root) ? root : null
+}
+
+const MEMBER_READS: ReadonlySet<string> = new Set(["member_expression", "subscript_expression"])
+
+function isFieldOfThis(node: Node): boolean {
+  return node.type === "member_expression" && node.childForFieldName("object")?.type === "this"
+}
+
+/**
+ * The call a name or a field of `this` takes its type from: the one it is initialized with where
+ * nothing annotates it. What it is assigned later is of that type too, so it need not be constant.
+ */
+export function typingCallOf(value: Node): Node | null {
+  const declaration = value.type === "identifier" ? declaratorOf(value) : fieldOfThis(value)
+  if (declaration === null || !INITIALIZED_DECLARATIONS.has(declaration.type)) return null
+  if (declaration.childForFieldName("type") !== null) return null
+  const initializer = heldValueOf(declaration)
+  return initializer === null ? null : callOf(initializer)
+}
+
+const INITIALIZED_DECLARATIONS: ReadonlySet<string> = new Set([
+  "variable_declarator",
+  "public_field_definition",
+])
+
+export function valueTypeOf(receiver: Node): string | null {
+  if (receiver.type === "this") return instanceClassOf(receiver)
+  if (receiver.type === "super") return extendedClassOf(receiver)
+  if (receiver.type === "identifier") return nameTypeOf(receiver)
+  if (receiver.type === "new_expression") return constructedClass(receiver)
+  const field = fieldOfThis(receiver)
   if (field === null) return null
-  const scope = thisScope(receiver)
-  if (scope === null || scope.declaresThis) return null
-  const type = declaredType(scope, field.text)
-  return type === null || isShadowed(scope.classBody, headOf(type)) ? null : type
+  const type = PARAMETER_TYPES.has(field.type) ? namedType(field) : fieldType(field)
+  const classBody = thisScope(receiver)?.classBody
+  return type === null || classBody === undefined || isShadowed(classBody, headOf(type))
+    ? null
+    : type
+}
+
+/** The declaration of the field `this.x` reads: the class's own field, or a parameter property. */
+function fieldOfThis(read: Node): Node | null {
+  if (!isFieldOfThis(read)) return null
+  const field = read.childForFieldName("property")
+  const scope = field === null ? null : thisScope(read)
+  if (field === null || scope === null || scope.declaresThis) return null
+  return declaredField(scope, field.text)
 }
 
 // The assertion takes `null` and `undefined` out of the value's type and leaves the rest, which is
@@ -64,9 +114,15 @@ export function heldTypeOf(declarator: Node): string | null {
 
 // A `const` with no type of its own holds what its initializer's call gave back.
 export function initializingCall(name: Node): Node | null {
+  const declarator = declaratorOf(name)
+  return declarator === null ? null : heldCall(declarator)
+}
+
+/** The one declaration of a variable, where it declares the name alone and not by a pattern. */
+function declaratorOf(name: Node): Node | null {
   const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
   if (declaration?.type !== "variable_declarator" || others.length > 0) return null
-  return heldCall(declaration)
+  return declaration.childForFieldName("name")?.type === "identifier" ? declaration : null
 }
 
 export function heldCall(declarator: Node): Node | null {
@@ -261,17 +317,17 @@ function bindsThisFor(member: Node, child: Node): boolean {
   }
 }
 
-function declaredType(scope: ThisScope, name: string): string | null {
+function declaredField(scope: ThisScope, name: string): Node | null {
   for (const member of scope.classBody.namedChildren) {
     if (member === null) continue
     if (member.type === "public_field_definition") {
       if (member.childForFieldName("name")?.text !== name) continue
       if (hasChildOfType(member, "static") !== scope.isStatic) continue
-      return fieldType(member)
+      return member
     }
     if (!scope.isStatic && isConstructor(member)) {
       const property = parameterProperty(member, name)
-      if (property !== null) return namedType(property)
+      if (property !== null) return property
     }
   }
   return null

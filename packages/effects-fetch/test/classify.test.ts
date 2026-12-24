@@ -1,5 +1,11 @@
 import { PluginInputError } from "@aburi/plugin-registry/plugin-input"
-import { httpRequestClassification, importEdge, makeCall, makeCtx } from "@aburi/test-support"
+import {
+  httpRequestClassification,
+  importEdge,
+  makeCall,
+  makeCtx,
+  makeOwner,
+} from "@aburi/test-support"
 import type { CallCandidate, ImportEdge } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { classifyFetchCall } from "../src/index"
@@ -94,6 +100,53 @@ describe("classifyFetchCall — which calls are fetch", () => {
       effectId: "network.http",
       confidence: "high",
     })
+  })
+
+  const handed = (target: string, key?: string, index = 0): CallCandidate =>
+    makeCall({
+      target,
+      localHead: true,
+      headParameter: { index, ...(key === undefined ? {} : { key }) },
+    })
+  const inSvelteKit = (role: string | null) =>
+    makeCtx({ owner: makeOwner({ extKind: role === null ? null : `framework:sveltekit:${role}` }) })
+
+  it.each([
+    "page-load",
+    "layout-load",
+    "page-server-load",
+    "layout-server-load",
+    "endpoint",
+    "action",
+    "handle-fetch",
+  ])("classifies the fetch SvelteKit hands a %s", (role) => {
+    for (const call of [handed("fetch", "fetch"), handed("send", "fetch"), handed("event.fetch")]) {
+      expect(classifyFetchCall(call, inSvelteKit(role))).toMatchObject({
+        effectId: "network.http",
+        confidence: "high",
+      })
+    }
+  })
+
+  it.each(["handle", "handle-fetch", "handle-error"])(
+    "classifies the fetch of the event SvelteKit hands a %s",
+    (role) => {
+      const ctx = inSvelteKit(role)
+      expect(classifyFetchCall(handed("event.fetch", "event"), ctx)).not.toBeNull()
+      expect(classifyFetchCall(handed("input.event.fetch"), ctx)).not.toBeNull()
+    },
+  )
+
+  it.each<[string, string | null, CallCandidate]>([
+    ["a fetch parameter outside SvelteKit", null, handed("fetch", "fetch")],
+    ["a fetch handed to a hook that gets an event", "handle", handed("fetch", "fetch")],
+    ["another member of the event", "endpoint", handed("event.cookies.fetch")],
+    ["a member of the fetch", "page-load", handed("fetch.bind", "fetch")],
+    ["another property of the event", "page-load", handed("fetch", "parent")],
+    ["a second parameter", "endpoint", handed("fetch", "fetch", 1)],
+    ["a local of the function", "page-load", makeCall({ target: "fetch", localHead: true })],
+  ])("returns null for %s", (_, role, call) => {
+    expect(classifyFetchCall(call, inSvelteKit(role))).toBeNull()
   })
 
   it.each<[string, CallCandidate, ImportEdge[]]>([
