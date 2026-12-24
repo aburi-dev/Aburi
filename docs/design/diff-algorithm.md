@@ -1042,13 +1042,16 @@ delta.signature = {
   throws:  { added: [...], removed: [...], modified: [] },
   asyncChanged: bool,
   generatorChanged: bool,
-  typeParametersChanged: bool
+  typeParametersChanged: bool,
+  overloads: { added: [...], removed: [...], reordered: bool }   // only when a side is overloaded
 }
 ```
 
 If both signatures are null → delta.signature = null.
 
 Inputs pair by position and name, with no fuzz. A paired input is `modified` when its `type`, `optional`, `rest`, `modifiers` or `decorators` differs — everything the api fingerprint reads about it ([fingerprint.md](./fingerprint.md) §3.1) — so a parameter that turns optional or rest, or a parameter property whose modifier changes, is named in the delta that explains the `api` change. An absent `optional` or `rest` compares as `false`, and absent `modifiers` or `decorators` as an empty list. `decorators` compare in any order, since the api fingerprint sorts them, so a parameter whose decorators were only reordered is not `modified`.
+
+`overloads` compares the overloads each side declares ([`ir-schema.md`](./ir-schema.md) §7) as whole signatures: `added` holds those only the head declares and `removed` those only the base does, each counted as often as it is written, so a retyped overload is one of each, and so is one whose parameter was renamed, though the rename alone moves no `api`. `reordered` says that the ones both sides declare run in another order. A signature is compared on what an input is compared on, its outputs, its throws in any order, its flags and its type parameters. A signature that appeared or went brings its overloads whole. The key is optional, so a diff written before it existed stays valid.
 
 ### 5.4 component / visibility / confidence delta
 
@@ -1465,6 +1468,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF3 | 1 Symbol deleted from base | removed: 1 |
 | DF4 | Only a rule's condition changed | changed: 1, delta.logicChanged: true, delta.apiChanged: false |
 | DF5 | signature outputs changed | changed: 1, delta.apiChanged: true |
+| DF5a | An overload added, removed, retyped or moved past another, beside an unchanged implementation; and a parameter of one renamed | changed: 1, delta.apiChanged: true, and `delta.signature.overloads` naming the overloads; the renamed parameter leaves delta.apiChanged: false |
 | DF6 | File rename (git rename detectable) | moved: 1, rationale: "git-rename" |
 | DF7 | File rename + rule added | moved+changed: 1, rationale: "git-rename" |
 | DF8 | File rename (no git) with a matching logic fp that names something | moved: 1, rationale: "logic-fingerprint" |

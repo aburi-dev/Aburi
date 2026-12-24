@@ -99,6 +99,54 @@ const LEADING_OPERATORS: ReadonlyMap<string, string> = new Map([
   ["intersection_type", "&"],
 ])
 
+/**
+ * The one expression or type a pair of parentheses holds. Null for a pair the grammar repaired, or
+ * one around what it repaired, which are kept as written.
+ */
+export function heldInParentheses(node: Node): Node | null {
+  if (hasErrorChild(node)) return null
+  let held: Node | null = null
+  for (const child of node.children) {
+    if (child === null || child.type === "comment" || !child.isNamed) continue
+    if (child.isExtra || held !== null) return null
+    held = child
+  }
+  return held !== null && !hasErrorChild(held) ? held : null
+}
+
+// A lone string is a directive (`"use client"`) or evaluates to nothing; either way it runs no code.
+export function isDirective(statement: Node): boolean {
+  if (statement.type !== "expression_statement") return false
+  const parts = statement.namedChildren.filter(
+    (child): child is Node => child !== null && child.type !== "comment",
+  )
+  return parts.length === 1 && parts[0]?.type === "string"
+}
+
+/**
+ * An empty statement among others does nothing: it is the `;` a formatter leaving semicolons out
+ * writes before a line that would join the one above. Before a lone string it is what keeps that
+ * string from being a directive.
+ */
+export function isIdleStatement(statement: Node): boolean {
+  if (statement.type !== "empty_statement") return false
+  if (!listsStatements(statement.parent)) return false
+  let next = statement.nextNamedSibling
+  while (next?.type === "comment") next = next.nextNamedSibling
+  return next === null || !isDirective(next)
+}
+
+export function listsStatements(node: Node | null): boolean {
+  return node !== null && STATEMENT_LIST_TYPES.has(node.type)
+}
+
+const STATEMENT_LIST_TYPES: ReadonlySet<string> = new Set([
+  "statement_block",
+  "program",
+  "switch_case",
+  "switch_default",
+])
+
 export function firstNonCommentChild(node: Node): Node | null {
   for (const child of node.namedChildren) {
     if (child === null || child.type === "comment") continue

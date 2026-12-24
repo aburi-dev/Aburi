@@ -413,15 +413,16 @@ function decoratorsEqual(a: Decorator, b: Decorator): boolean {
 
 type SignatureInput = Signature["inputs"][number]
 
-function inputsEqual(a: SignatureInput, b: SignatureInput): boolean {
-  return (
-    a.name === b.name &&
-    a.type === b.type &&
-    (a.optional === true) === (b.optional === true) &&
-    (a.rest === true) === (b.rest === true) &&
-    stringArraysEqual(a.modifiers ?? [], b.modifiers ?? []) &&
-    stringArraysEqual(sortedStrings(a.decorators), sortedStrings(b.decorators))
-  )
+// Told apart by what an input is, which its bindings only repeat.
+function inputKey(input: SignatureInput): string {
+  return JSON.stringify([
+    input.name,
+    input.type,
+    input.optional === true,
+    input.rest === true,
+    input.modifiers ?? [],
+    sortedStrings(input.decorators),
+  ])
 }
 
 function diffSignature(base: Signature | null, head: Signature | null): SignatureDelta | null {
@@ -435,7 +436,7 @@ function diffSignature(base: Signature | null, head: Signature | null): Signatur
   const inputs = classifyArrayDelta(
     base.inputs.map(inputMapper),
     head.inputs.map(inputMapper),
-    inputsEqual,
+    (a, b) => inputKey(a) === inputKey(b),
     0,
   )
   return {
@@ -445,7 +446,33 @@ function diffSignature(base: Signature | null, head: Signature | null): Signatur
     asyncChanged: base.async !== head.async,
     generatorChanged: base.generator !== head.generator,
     typeParametersChanged: !stringArraysEqual(base.typeParameters, head.typeParameters),
+    ...overloadsDelta(base.overloads ?? [], head.overloads ?? []),
   }
+}
+
+function overloadsDelta(
+  base: readonly Signature[],
+  head: readonly Signature[],
+): Pick<SignatureDelta, "overloads"> {
+  if (base.length === 0 && head.length === 0) return {}
+  return {
+    overloads: {
+      added: beyondCounts(head, base, overloadKey),
+      removed: beyondCounts(base, head, overloadKey),
+      reordered: appearInAnotherOrder(base.map(overloadKey), head.map(overloadKey)),
+    },
+  }
+}
+
+function overloadKey(overload: Signature): string {
+  return JSON.stringify([
+    overload.inputs.map(inputKey),
+    overload.outputs,
+    sortedStrings(overload.throws),
+    overload.async,
+    overload.generator,
+    overload.typeParameters,
+  ])
 }
 
 function oneSidedSignatureDelta(present: Signature, bucket: "added" | "removed"): SignatureDelta {
@@ -461,6 +488,9 @@ function oneSidedSignatureDelta(present: Signature, bucket: "added" | "removed")
     asyncChanged: present.async,
     generatorChanged: present.generator,
     typeParametersChanged: present.typeParameters.length > 0,
+    ...(bucket === "added"
+      ? overloadsDelta([], present.overloads ?? [])
+      : overloadsDelta(present.overloads ?? [], [])),
   }
 }
 

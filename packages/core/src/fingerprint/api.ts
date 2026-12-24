@@ -13,15 +13,21 @@ interface ApiInput {
   extKind: string | null
   kind: string
   shortName: string
-  signature: {
-    async: boolean
-    generator: boolean
-    inputs: ApiParameter[]
-    outputs: string[]
-    throws: string[]
-    typeParameters: string[]
-  } | null
+  signature: ApiSignature | null
   visibility: string
+}
+
+interface ApiSignature extends ApiCall {
+  overloads?: ApiCall[]
+}
+
+interface ApiCall {
+  async: boolean
+  generator: boolean
+  inputs: ApiParameter[]
+  outputs: string[]
+  throws: string[]
+  typeParameters: string[]
 }
 
 /** One parameter as the api axis sees it: everything about it a caller writes against. */
@@ -45,7 +51,7 @@ function buildApiInput(symbol: IRSymbol): ApiInput {
     extKind: symbol.extKind ?? null,
     kind: symbol.kind,
     shortName: lastQnameSegment(symbol.name),
-    signature: canonicalizeSignature(symbol.signature ?? null),
+    signature: symbol.signature ? canonicalizeSignature(symbol.signature) : null,
     visibility: symbol.visibility,
   }
 }
@@ -75,8 +81,16 @@ function canonicalizeDecorators(
     }))
 }
 
-function canonicalizeSignature(signature: Signature | null): ApiInput["signature"] {
-  if (signature === null) return null
+function canonicalizeSignature(signature: Signature): ApiSignature {
+  const overloads = signature.overloads ?? []
+  return {
+    ...canonicalizeCall(signature),
+    // In source order: a call takes the first overload it matches.
+    ...(overloads.length === 0 ? {} : { overloads: overloads.map(canonicalizeCall) }),
+  }
+}
+
+function canonicalizeCall(signature: Signature): ApiCall {
   return {
     async: signature.async,
     generator: signature.generator,

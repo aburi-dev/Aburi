@@ -16,6 +16,7 @@ import type {
   Decorator,
   Effect,
   Symbol as IRSymbol,
+  OverloadsDelta,
   ShapeDelta,
   ShapeMember,
   Signature,
@@ -702,6 +703,50 @@ describe("signature", () => {
     expect(
       signatureDelta(base, sig({ throws: ["RateLimitError", "TimeoutError"] }))?.throws,
     ).toEqual({ added: ["TimeoutError"], removed: ["AuthError"], modified: [] })
+  })
+
+  const taking = (type: string) => sig({ inputs: [{ name: "x", type }] })
+
+  it.each<[string, Signature | null, Signature | null, OverloadsDelta | undefined]>([
+    [
+      "lists the ones each side alone declares",
+      sig({ overloads: [taking("A"), taking("B")] }),
+      sig({ overloads: [taking("A"), taking("C")] }),
+      { added: [taking("C")], removed: [taking("B")], reordered: false },
+    ],
+    [
+      "says when the ones both declare run in another order",
+      sig({ overloads: [taking("A"), taking("B")] }),
+      sig({ overloads: [taking("B"), taking("A")] }),
+      { added: [], removed: [], reordered: true },
+    ],
+    [
+      "tells an addition, a removal and another order apart",
+      sig({ overloads: [taking("A"), taking("B"), taking("C")] }),
+      sig({ overloads: [taking("B"), taking("A"), taking("D")] }),
+      { added: [taking("D")], removed: [taking("C")], reordered: true },
+    ],
+    [
+      "counts one written twice as two",
+      sig({ overloads: [taking("A"), taking("A")] }),
+      sig({ overloads: [taking("A")] }),
+      { added: [], removed: [taking("A")], reordered: false },
+    ],
+    [
+      "puts every one of a gained signature in added",
+      null,
+      sig({ overloads: [taking("A")] }),
+      { added: [taking("A")], removed: [], reordered: false },
+    ],
+    [
+      "puts every one of a lost signature in removed",
+      sig({ overloads: [taking("A")] }),
+      null,
+      { added: [], removed: [taking("A")], reordered: false },
+    ],
+    ["is left out where neither side is overloaded", sig(), taking("A"), undefined],
+  ])("of overloads %s", (_, base, head, expected) => {
+    expect(signatureDelta(base, head)?.overloads).toEqual(expected)
   })
 
   it.each<[string, Partial<Signature>, keyof typeof UNCHANGED_FLAGS]>([

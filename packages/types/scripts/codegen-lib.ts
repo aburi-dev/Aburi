@@ -49,6 +49,7 @@ export const ENTRIES: readonly SchemaEntry[] = [
       Symbol: "./ir",
       SymbolId: "./ir",
       Rule: "./ir",
+      Signature: "./ir",
       Component: "./ir",
       Dependency: "./ir",
     },

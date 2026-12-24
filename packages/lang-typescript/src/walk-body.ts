@@ -25,7 +25,7 @@ import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
 import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
 import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
-import { declaredValueRules, objectEntryValueRule } from "./value-rules"
+import { declaredValueRules, objectEntryValueRules } from "./value-rules"
 
 export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>): BodyExtraction {
   const walk: Walk = { rules: [], calls: [], exitCalls: ctx.registry }
@@ -167,8 +167,7 @@ function visitOwnObjectBody(object: Node, walk: Walk): void {
     if (entry === null) continue
     const read = objectEntryOf(entry)
     if (read === null) {
-      const value = objectEntryValueRule(entry)
-      if (value !== null) walk.rules.push(value)
+      walk.rules.push(...objectEntryValueRules(entry))
       visitNode(entry, walk)
       continue
     }

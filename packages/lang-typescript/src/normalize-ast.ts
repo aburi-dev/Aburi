@@ -6,6 +6,7 @@ import {
   asFunctionValue,
   firstNonCommentChild,
   hasLeadingOperator,
+  isIdleStatement,
   leadingOperatorOperand,
 } from "./ast-helpers"
 import { redundantlyParenthesized } from "./parentheses"
@@ -20,6 +21,7 @@ import {
   unquotedKey,
 } from "./spelling"
 import { testsSplitFrom } from "./test-symbols"
+import { firstOperand, misreadOperand } from "./type-parentheses"
 import { arrowBodyTop } from "./typed-tag"
 
 export function normalizeAst(symbol: SymbolCandidate<Node>): string {
@@ -208,11 +210,22 @@ function describedNode(declaration: Pick<MergedDeclaration<Node>, "bodyNode" | "
   return own ? bodyNode : fullNode
 }
 
-/** `omitted` names, by id, nodes under `node` that the string leaves out, with all they hold. */
-function serialize(node: Node, omitted: ReadonlySet<number> = NOTHING_OMITTED): string {
+/**
+ * `omitted` names, by id, nodes under `node` that the string leaves out, with all they hold, and
+ * `readonly` the one a `readonly` applies to that the grammar places above `node`.
+ */
+function serialize(
+  node: Node,
+  omitted: ReadonlySet<number> = NOTHING_OMITTED,
+  readonly: number | null = null,
+): string {
   const cursor = node.walk()
   try {
-    return serializeAt(cursor, node.type, { grammar: grammarOf(node.tree.language), omitted })
+    return serializeAt(cursor, node.type, {
+      grammar: grammarOf(node.tree.language),
+      omitted,
+      readonly,
+    })
   } finally {
     cursor.delete()
   }
@@ -223,6 +236,7 @@ const NOTHING_OMITTED: ReadonlySet<number> = new Set()
 interface Reading {
   readonly grammar: Grammar
   readonly omitted: ReadonlySet<number>
+  readonly readonly: number | null
 }
 
 // A cursor reads a child's type and flags without allocating a `Node` for it, which `children` does
@@ -231,6 +245,13 @@ interface Reading {
 function serializeAt(cursor: TreeCursor, type: string, reading: Reading): string {
   const { grammar, omitted } = reading
   if (SKIPPED_NODE_TYPES.has(type)) return ""
+  if (cursor.nodeId === reading.readonly) {
+    return `(readonly_type "readonly" ${serializeAt(cursor, type, { ...reading, readonly: null })})`
+  }
+  if (type === "readonly_type") {
+    const composite = misreadOperand(cursor.currentNode)
+    if (composite !== null) return serialize(composite, omitted, firstOperand(composite).id)
+  }
   if (hasLeadingOperator(type)) {
     const operand = reducibleOperand(cursor.currentNode)
     if (operand !== null) return serialize(operand, omitted)
@@ -261,6 +282,7 @@ function serializeAt(cursor: TreeCursor, type: string, reading: Reading): string
       const typeId = cursor.nodeTypeId
       const childType = grammar.typeName(typeId)
       if (grammar.mayBeExtra.has(childType) && cursor.currentNode.isExtra) continue
+      if (childType === "empty_statement" && isIdleStatement(cursor.currentNode)) continue
       if (jsxText !== null && grammar.isNamed(typeId)) {
         if (jsxText.takes(cursor.currentNode)) continue
         flushText()

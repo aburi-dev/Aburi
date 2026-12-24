@@ -127,6 +127,26 @@ describe("the rules a body states", () => {
     expect(await rulesIn(...body)).toEqual(expected)
   })
 
+  it.each([
+    ["a run of spaces", "'a   b'", String.raw`"a \u0020\u0020b"`],
+    [
+      "a run of spaces after a line break it escapes",
+      String.raw`"a\n  b"`,
+      String.raw`"a\n \u0020b"`,
+    ],
+    ["a run of spaces in bytes", "b'a  b'", String.raw`b"a \x20b"`],
+    ["bytes no reader can see", String.raw`b"\xA0\x00\t"`, String.raw`b"\xa0\x00\t"`],
+    [
+      "characters no reader can see",
+      String.raw`"\xa0\u200b\U000e0001\b"`,
+      String.raw`"\u00a0\u200b\U000e0001\b"`,
+    ],
+    ["the lines it is laid out over", '"""a\n    b  c\n"""', String.raw`"a\n b \u0020c\n"`],
+    ["a line it continues", '"a\\\n  b"', String.raw`"a \u0020b"`],
+  ])("writes in one spelling %s of a literal", async (_label, literal, spelled) => {
+    expect(await rulesIn(`return x + ${literal}`)).toEqual([["return", `x + ${spelled}`]])
+  })
+
   it("states nothing for a guard whose raise sits in a function it only defines", async () => {
     const rules = await rulesIn("if x:", "    def later():", "        raise ValueError()", "go()")
 
@@ -179,6 +199,42 @@ describe("the rules a declaration without a body states", () => {
     const rules = await rulesOf(py("LIMIT = 10 * 2"), "LIMIT")
 
     expect(rules.map((rule) => [rule.type, rule.expr])).toEqual([["value", "10 * 2"]])
+  })
+
+  it.each([
+    [
+      "a frozen set's elements, a computed one aside",
+      'ROLES = frozenset([\n    "owner",  # everything\n    "guest",\n    role_of(user),\n])',
+      ['"owner"', '"guest"'],
+    ],
+    ["a set's elements", 'ROLES: set[str] = set(("a", "b"))', ['"a"', '"b"']],
+    ["a set's characters", 'VOWELS = frozenset("aeiou")', ['"aeiou"']],
+    [
+      "a read-only mapping's entries",
+      'LIMITS = types.MappingProxyType(dict({"a": 1, **BASE}))',
+      ['"a": 1', "**BASE"],
+    ],
+    ["a mapping's keywords", "LIMITS = dict(editor=10, owner=100)", ["editor=10", "owner=100"]],
+    ["an ordered mapping's keywords", "LIMITS = OrderedDict(editor=10)", ["editor=10"]],
+    [
+      "a literal that holds a collection",
+      'ROLES = {"a": frozenset({1}), "b": ()}',
+      ['{"a": frozenset({1}), "b": ()}'],
+    ],
+    ["nothing of a collection built from a name", "ROLES = frozenset(BASE)", []],
+    ["nothing of a comprehension's", "ROLES = frozenset([r.name for r in BASE])", []],
+    ["nothing of an empty collection", "ROLES = set()", []],
+    ["nothing of another class's literal", 'ROLES = Roles(["a"])', []],
+    ["a collection named through its module", 'ROLES = collections.deque(["a"])', ['"a"']],
+    ["nothing of a method named as a collection", 'HITS = registry.list(["a", "b"])', []],
+    ["nothing of such a method's keywords", "CONFIG = settings.dict(exclude_none=True)", []],
+    ["nothing of a bound a collection is given", "RECENT = deque(maxlen=5)", []],
+  ])("is %s", async (_label, source, values) => {
+    const rules = await rulesOf(source, source.slice(0, source.search(/[ :]/)))
+
+    expect(rules.map((rule) => [rule.type, rule.expr])).toEqual(
+      values.map((value) => ["value", value]),
+    )
   })
 
   it("is each value an enum declares", async () => {

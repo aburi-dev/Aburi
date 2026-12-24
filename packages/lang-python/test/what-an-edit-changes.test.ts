@@ -98,6 +98,18 @@ describe("an edit to what a function does", () => {
     ],
     ["the exception it raises", ["raise ValueError()"], ["raise KeyError()"], "api logic syntax"],
     [
+      "a space of a string it compares",
+      ["if currency == 'u  s':", "    raise ValueError()"],
+      ["if currency == 'u s':", "    raise ValueError()"],
+      "logic syntax",
+    ],
+    [
+      "the indentation of a query written over lines, which its rule does not hold",
+      ['return db.run("""select 1', '    from t""")'],
+      ['return db.run("""select 1', '      from t""")'],
+      "syntax",
+    ],
+    [
       "what a subscript is read off",
       ["if (amount or limits)[0]:", "    raise ValueError()", "return gateway.charge(amount)"],
       ["if amount or limits[0]:", "    raise ValueError()", "return gateway.charge(amount)"],
@@ -125,6 +137,12 @@ describe("an edit to what a function promises", () => {
       "api syntax",
     ],
     [
+      "a space of a literal type",
+      "def charge(amount: Literal['fast  lane']) -> Receipt:",
+      "def charge(amount: Literal['fast lane']) -> Receipt:",
+      "api syntax",
+    ],
+    [
       "the return type",
       "def charge(amount: int) -> Receipt:",
       "def charge(amount: int) -> None:",
@@ -140,6 +158,27 @@ describe("an edit to what a function promises", () => {
       ])
     },
   )
+
+  it.each([
+    ["one added", ["amount: int", "amount: str"], ["amount: int", "amount: str", "amount: Money"]],
+    ["one retyped", ["amount: int", "amount: str"], ["amount: int", "amount: Money"]],
+    ["another order", ["amount: int", "amount: str"], ["amount: str", "amount: int"]],
+  ])("shows an overload set with %s on the api axis", async (_label, before, after) => {
+    const overloaded = (parameters: readonly string[]) =>
+      py(
+        "from typing import overload",
+        ...parameters.flatMap((parameter) => [
+          "@overload",
+          `def charge(${parameter}) -> Receipt: ...`,
+        ]),
+        "def charge(amount):",
+        "    return gateway.charge(amount)",
+      )
+
+    const [changed, ...others] = await changesOf(overloaded(before), overloaded(after))
+    expect(changed).toMatch(/^changed charge: api/)
+    expect(others).toEqual([])
+  })
 
   it("shows a documented exception on the api axis alone", async () => {
     const before = charge('"""Charge a card."""', "return gateway.charge(amount)")

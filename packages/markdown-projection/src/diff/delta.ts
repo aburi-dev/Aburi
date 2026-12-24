@@ -23,6 +23,7 @@ import {
   renderLine,
   ruleLine,
   type Side,
+  signatureText,
   symbolName,
 } from "./diff-block"
 import type { ChangedEntry } from "./partition"
@@ -190,8 +191,9 @@ type SignatureSides = readonly [
   after: Signature | null | undefined,
 ]
 
-// Of a signature, only the parameter list is in the syntax string; a return type, a type parameter,
-// `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body is a rule.
+// Of a signature, the parameter list and each overload are in the syntax string; a return type, a
+// type parameter, `async`, `*` and a `@throws` tag sit outside it, and a thrown value in the body
+// is a rule.
 function appendSignatureDelta(
   lines: DiffLine[],
   sig: SignatureDelta | null,
@@ -215,6 +217,7 @@ function appendSignatureDelta(
   })
   explaining(API_AND_SYNTAX, () => {
     appendElements(lines, sig.inputs, INPUTS)
+    appendOverloadsDelta(lines, sig.overloads, [before?.overloads ?? [], after?.overloads ?? []])
   })
   explaining(API, () => {
     for (const flag of ["async", "generator"] as const) {
@@ -234,6 +237,24 @@ function appendSignatureDelta(
       }
     }
   })
+}
+
+function appendOverloadsDelta(
+  lines: DiffLine[],
+  delta: SignatureDelta["overloads"],
+  [before, after]: readonly [before: readonly Signature[], after: readonly Signature[]],
+): void {
+  if (delta === undefined) return
+  for (const overload of delta.removed) lines.push(line("-", "overload", signatureText(overload)))
+  for (const overload of delta.added) lines.push(line("+", "overload", signatureText(overload)))
+  if (delta.reordered) {
+    lines.push(line("-", "overloads", overloadOrder(before), { comment: "order" }))
+    lines.push(line("+", "overloads", overloadOrder(after), { comment: "order" }))
+  }
+}
+
+function overloadOrder(overloads: readonly Signature[]): string {
+  return overloads.map(signatureText).join("; ")
 }
 
 function appendMiddlewareDelta(

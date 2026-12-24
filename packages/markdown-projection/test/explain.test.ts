@@ -60,6 +60,32 @@ describe("projectSymbolExplain — a kept Symbol", () => {
     ])
   })
 
+  it("lists the overloads under the signature, in source order", () => {
+    const overloaded = makeSymbol({
+      id: "ts:src/a.ts#find",
+      name: "find",
+      signature: sig({
+        inputs: [{ name: "id", type: "any" }],
+        overloads: [
+          sig({ inputs: [{ name: "id", type: "string" }] }),
+          sig({ inputs: [{ name: "id", type: "number" }], outputs: ["User"] }),
+        ],
+      }),
+    })
+
+    expect(sectionOf(projectSymbolExplain(overloaded), "## Signature")).toEqual([
+      "## Signature",
+      "",
+      "`(id: any): void`",
+      "",
+      "Overloads:",
+      "",
+      "- `(id: string): void`",
+      "- `(id: number): User`",
+      "",
+    ])
+  })
+
   it("lists the middleware in the order it runs", () => {
     expect(sectionOf(md, "## Middleware")).toEqual([
       "## Middleware",
