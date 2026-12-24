@@ -6,14 +6,16 @@ async function receiverTypeOfCall(
   source: string,
   id: string,
   matches: (target: string) => boolean,
+  path = "src/a.ts",
 ): Promise<string | undefined> {
-  const calls = (await walkOf(source, `ts:src/a.ts#${id}`)).calls.filter((c) => matches(c.target))
+  const { calls: made } = await walkOf(source, `ts:${path}#${id}`, path)
+  const calls = made.filter((c) => matches(c.target))
   expect(calls).toHaveLength(1)
   return calls[0]?.receiverType
 }
 
-const emitReceiverType = (source: string, id: string): Promise<string | undefined> =>
-  receiverTypeOfCall(source, id, (target) => /\.emit!*$/u.test(target))
+const emitReceiverType = (source: string, id: string, path?: string): Promise<string | undefined> =>
+  receiverTypeOfCall(source, id, (target) => /\.emit!*$/u.test(target), path)
 
 const thisReceiverType = (source: string, id: string): Promise<string | undefined> =>
   receiverTypeOfCall(source, id, (target) => target.replaceAll("!", "") === "this.n")
@@ -259,6 +261,31 @@ describe("a call through a field of `this` carries the type the class declares t
       "ee.EventEmitter2",
     ],
     [
+      "a field constructed from a class and assigned again",
+      classOf(
+        "  private events = new EventEmitter2()",
+        "  reset() { this.events = make() }",
+        '  m() { this.events.emit("a") }',
+      ),
+      "C.m",
+      "EventEmitter2",
+    ],
+    [
+      "a static field constructed from a class",
+      classOf("  static events = new EventEmitter2()", '  static m() { this.events.emit("a") }'),
+      "C::m",
+      "EventEmitter2",
+    ],
+    [
+      "a parameter property whose default is constructed from a class",
+      classOf(
+        "  constructor(private events = new EventEmitter2()) {}",
+        '  m() { this.events.emit("a") }',
+      ),
+      "C.m",
+      "EventEmitter2",
+    ],
+    [
       "an optional field behind a non-null assertion",
       classOf("  events?: EventEmitter2", '  m() { this.events!!.emit("a") }'),
       "C.m",
@@ -278,21 +305,25 @@ describe("a call through a field of `this` carries the type the class declares t
 describe("a call through `this` carries no type where the class does not declare one", () => {
   it.each([
     [
-      "a field with no annotation and no `readonly`, which can be assigned another value",
-      classOf("  events = new EventEmitter2()", '  m() { this.events.emit("a") }'),
-      "C.m",
-    ],
-    [
-      "a `readonly` field holding a call's result",
+      "a field holding a call's result",
       classOf("  readonly events = make()", '  m() { this.events.emit("a") }'),
       "C.m",
     ],
     [
-      "a `readonly` field constructed from a class a scope around the class binds",
+      "a field only a method gives an instance of a class",
+      classOf(
+        "  events",
+        "  open() { this.events = new EventEmitter2() }",
+        '  m() { this.events.emit("a") }',
+      ),
+      "C.m",
+    ],
+    [
+      "a field constructed from a class a scope around the class binds",
       [
         "export function f(EventEmitter2: any) {",
         "  return class {",
-        "    readonly events = new EventEmitter2()",
+        "    events = new EventEmitter2()",
         '    m() { this.events.emit("a") }',
         "  }",
         "}",
@@ -488,6 +519,16 @@ describe("a call through a name carries the type the name is declared with", () 
       "f",
     ],
     [
+      "a `let` constructed from the class and assigned again",
+      "export function f() { let events = new EventEmitter2(); events = make(); events.emit() }",
+      "f",
+    ],
+    [
+      "a `var` constructed from the class",
+      "export function f() { var events = new EventEmitter2(); events.emit() }",
+      "f",
+    ],
+    [
       "an annotated `let` assigned later",
       "export function f() { let events: EventEmitter2 | null = null; events = make(); events.emit() }",
       "f",
@@ -590,12 +631,12 @@ describe("a call through a name carries the type the name is declared with", () 
     ["a destructured parameter", "export function f({ events }: Deps) { events.emit() }"],
     ["a rest parameter", "export function f(...events: EventEmitter2[]) { events.emit() }"],
     [
-      "a `let` constructed from the class, which can be assigned another value",
-      "export function f() { let events = new EventEmitter2(); events.emit() }",
+      "a parameter with only a default, whose type its function's context can give",
+      "export const f: Listen = (events = new EventEmitter2()) => { events.emit() }",
     ],
     [
-      "a `var` constructed from the class, which can be assigned another value",
-      "export function f() { var events = new EventEmitter2(); events.emit() }",
+      "a `let` only an assignment gives an instance of the class",
+      "export function f() { let events; events = new EventEmitter2(); events.emit() }",
     ],
     [
       "a `const` holding what a call returns",
@@ -693,6 +734,60 @@ describe("a call of a member of `this` in an instance member carries the class's
     ],
   ])("reads nothing from %s", async (_label, source, id) => {
     expect(await thisReceiverType(source, id)).toBeUndefined()
+  })
+})
+
+describe("JavaScript holds what it assigns to no type", () => {
+  const field = (...members: string[]) =>
+    classOf("  events = new EventEmitter2()", ...members, "  m() { this.events.emit() }")
+
+  it.each([
+    ["a field", field(), "C.m"],
+    [
+      "a private field whose members alone are assigned",
+      classOf(
+        "  #events = new EventEmitter2()",
+        "  m() { this.#events.max = 1; this.#events[key] = 2; this.#events.emit() }",
+      ),
+      "C.m",
+    ],
+    ["a `var`", "export function f() { var events = new EventEmitter2(); events.emit() }", "f"],
+    [
+      "a `var` the module exports, whose namesake member alone is assigned",
+      "var events = exports.events = new EventEmitter2()\nexports.bus = { events }\nexport function f() { events.emit() }",
+      "f",
+    ],
+    [
+      "a field whose namesake variable alone is assigned",
+      `${field()}\nlet events\nevents = connect()`,
+      "C.m",
+    ],
+    [
+      "a `const` whose namesake is assigned",
+      "export function f() { const events = new EventEmitter2(); events.emit() }\nlet events\nevents = make()",
+      "f",
+    ],
+  ])("reads the class %s is constructed from", async (_label, source, id) => {
+    expect(await emitReceiverType(source, id, "src/a.js")).toBe("EventEmitter2")
+  })
+
+  const variable = (body: string) =>
+    `export function f() { let events = new EventEmitter2(); ${body}; events.emit() }`
+
+  it.each([
+    ["a field a method assigns", field("  open() { this.events = connect() }"), "C.m"],
+    ["a field assigned where it is unset", field("  open() { this.events ??= connect() }"), "C.m"],
+    [
+      "a field assigned through another name for the instance",
+      `${field()}\nexport function open(c) { c.events = connect() }`,
+      "C.m",
+    ],
+    ["a field a pattern assigns", field("  open() { [this.events] = connect() }"), "C.m"],
+    ["a variable assigned again", variable("events = connect()"), "f"],
+    ["a variable a pattern assigns", variable("({ events } = connect())"), "f"],
+    ["a variable a loop assigns", variable("for (events of all) go()"), "f"],
+  ])("reads nothing from %s", async (_label, source, id) => {
+    expect(await emitReceiverType(source, id, "src/a.js")).toBeUndefined()
   })
 })
 

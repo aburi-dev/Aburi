@@ -1,10 +1,11 @@
 import { nearestAbove, oncePerNode, parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, ThisBinding } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { isAssigned } from "./assigned-names"
 import { firstNonCommentChild, hasChildOfType, heldValueOf, nameFieldText } from "./ast-helpers"
 import { isParameterProperty } from "./class-members"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
-import { callOf } from "./typed-tag"
+import { callOf, isJavaScript } from "./typed-tag"
 
 const THIS_REBINDING_FUNCTIONS: ReadonlySet<string> = new Set([
   "function_expression",
@@ -71,12 +72,7 @@ export function valueTypeOf(receiver: Node): string | null {
   if (receiver.type === "identifier") return nameTypeOf(receiver)
   if (receiver.type === "new_expression") return constructedClass(receiver)
   const field = fieldOfThis(receiver)
-  if (field === null) return null
-  const type = PARAMETER_TYPES.has(field.type) ? namedType(field) : fieldType(field)
-  const classBody = thisScope(receiver)?.classBody
-  return type === null || classBody === undefined || isShadowed(classBody, headOf(type))
-    ? null
-    : type
+  return field === null ? null : declaredTypeOf(field)
 }
 
 /** The declaration of the field `this.x` reads: the class's own field, or a parameter property. */
@@ -96,8 +92,8 @@ export function withoutNonNullAssertion(node: Node | null): Node | null {
   return value
 }
 
-// A name is a value of the type its one declaration gives it: a parameter's or a variable's
-// annotation, or the class a `const` is constructed from, which it holds for as long as it is bound.
+// A name is a value of the type its one declaration gives it. A parameter's default gives it none
+// here: a function written where a type is expected takes its parameters' types from there.
 export function nameTypeOf(name: Node): string | null {
   const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
   if (declaration === undefined || others.length > 0) return null
@@ -109,8 +105,16 @@ export function nameTypeOf(name: Node): string | null {
 
 export function heldTypeOf(declarator: Node): string | null {
   if (declarator.childForFieldName("name")?.type !== "identifier") return null
-  if (declarator.childForFieldName("type") !== null) return annotatedType(declarator)
-  return isConst(declarator) ? constructedClass(heldValueOf(declarator)) : null
+  return declaredTypeOf(declarator)
+}
+
+// TypeScript takes a variable's or a field's type from its initializer where nothing annotates it,
+// so whatever it is assigned later is of that type too. JavaScript holds an assignment to no type.
+function declaredTypeOf(declaration: Node): string | null {
+  if (declaration.childForFieldName("type") !== null) return annotatedType(declaration)
+  const type = constructedClass(heldValueOf(declaration))
+  if (type === null || isConst(declaration) || !isJavaScript(declaration.tree)) return type
+  return isAssigned(declaration) ? null : type
 }
 
 // A `const` with no type of its own holds what its initializer's call gave back.
@@ -334,14 +338,6 @@ function declaredField(scope: ThisScope, name: string): Node | null {
     }
   }
   return null
-}
-
-// A `readonly` field is assigned again only in its constructor, and only with a value of the type
-// its initializer gives it.
-function fieldType(field: Node): string | null {
-  if (field.childForFieldName("type") !== null) return namedType(field)
-  if (!hasChildOfType(field, "readonly")) return null
-  return constructedClass(field.childForFieldName("value"))
 }
 
 // A reader binds the type's name where the module binds it, so a name a scope between the

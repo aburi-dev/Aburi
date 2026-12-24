@@ -147,8 +147,8 @@ export type WrittenImportEdge = Omit<
 
 /**
  * What a workspace module declares a name to hold, read where it declares the name:
- * `type`, the type its declaration names or the class a `const` is constructed from
- * (`valueType`), or else `call`, the call an unannotated `const` holds the result of (`valueCall`).
+ * `type`, the type its declaration names or the class it is constructed from (`valueType`), or
+ * else `call`, the call an unannotated `const` holds the result of (`valueCall`).
  */
 export type ImportedValue =
   | { readonly type: PackageReference; readonly call?: never }
@@ -253,8 +253,8 @@ export interface SymbolCandidate<TNode = OpaqueAstNode> {
    */
   fields?: FieldMember[]
   /**
-   * For a variable: the named type its value is declared with, type arguments aside, or for a
-   * `const` the class it is constructed from, as its module binds that name.
+   * For a variable: the named type its value is declared with, type arguments aside, or the class
+   * it is constructed from, as its module binds that name.
    */
   valueType?: string
   /**

@@ -96,7 +96,7 @@ short of that still records the effect, at `confidence: "medium"`.
 A receiver declared with a class `typeorm` exports (`users: Repository<User>`),
 or with a workspace class that inherits the member called from one, is never
 Prisma's, whatever it is called. Neither is one declared with a collection of
-the platform's (`readonly sessions = new Map()`).
+the platform's (`private sessions = new Map()`).
 
 A type another package exports, which a `package.json` above the file depends
 on, is most often another API's, so the object needs a client's name:

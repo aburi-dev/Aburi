@@ -860,7 +860,7 @@ describe("scan — a call through a field of a declared type", () => {
       ["this.inherited.find", null],
       ["this.store.find", null],
       ["this.made.find", "ts:src/repo.ts#UserRepository.find"],
-      ["this.reassignable.find", null],
+      ["this.reassignable.find", "ts:src/repo.ts#UserRepository.find"],
     ])
   })
 

@@ -34,10 +34,10 @@ its own, `log.warn(…)` beside `import * as log from "./logging"`, and
   a file that reaches no pino module.
 - **A logger a function of your own gives back is not placed:**
   `getLogger().info(…)` stays in `calls[]`.
-- **A class field with neither a type nor `readonly`** is placed by its name:
-  `this.auditLog.info(…)` beside `private auditLog = new AuditTrail()` is
-  dropped, where the same field `readonly`, or with a type, is kept: its class
-  is your own.
+- **A class field that names no type** is placed by its name:
+  `this.auditLog.info(…)` beside `private auditLog = openAuditTrail()` is
+  dropped, where beside `new AuditTrail()`, or with a type, it is kept: its
+  class is your own.
 
 `config.suppress` drops a call these leave in `calls[]` by its spelling, and
 `config.keep` keeps one they drop.
