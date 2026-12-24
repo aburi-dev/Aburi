@@ -119,8 +119,12 @@ describe("the id a package name yields", () => {
     ])
   })
 
-  it("and the name are root for a workspace at the root of a filesystem", () => {
-    const entry = { relativeRoot: ".", absoluteRoot: parse(tree.root).root }
+  it.each([
+    ["at the root of a filesystem", ""],
+    ["in a directory named `@`", "@"],
+    ["in a directory named by punctuation alone", "--"],
+  ])("and the name are root for a workspace %s", (_, directory) => {
+    const entry = { relativeRoot: ".", absoluteRoot: join(parse(tree.root).root, directory) }
     expect([decideId(entry, []), decideName(entry, [])]).toEqual(["root", "root"])
   })
 })

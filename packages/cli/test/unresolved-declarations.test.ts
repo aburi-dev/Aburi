@@ -1,11 +1,10 @@
 import { mkdir, readFile } from "node:fs/promises"
-import { createRequire } from "node:module"
-import { dirname, resolve } from "node:path"
-import { linkDirectory, useScratchWorkspace } from "@aburi/test-support"
+import { resolve } from "node:path"
+import { useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_OUTPUT_DIRNAME, EXIT, type ExitCode, IR_JSON_FILENAME } from "../src"
 import { runCliIn } from "./run-cli"
-import { TYPESCRIPT, writeConfig, writePackageJson } from "./workspace"
+import { installBundled, TYPESCRIPT, writeConfig, writePackageJson } from "./workspace"
 
 const workspace = useScratchWorkspace("unresolved-declarations")
 
@@ -200,11 +199,7 @@ describe("a pyproject.toml the search for Python projects passes over", () => {
 
   it("is named on the warnings of init, where the workspace has lang-python installed", async () => {
     await writePoetryProjects()
-    const installed = dirname(
-      createRequire(import.meta.url).resolve("@aburi/lang-python/package.json"),
-    )
-    await mkdir(resolve(workspace.root, "node_modules/@aburi"), { recursive: true })
-    await linkDirectory(installed, resolve(workspace.root, "node_modules/@aburi/lang-python"))
+    await installBundled(workspace.root, "lang-python")
 
     const { stderr } = await runCliIn(workspace.root, ["init"])
 

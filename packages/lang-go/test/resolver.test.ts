@@ -82,7 +82,20 @@ describe("where an import path is looked for", () => {
     ])
   })
 
-  it("resolves nothing to the workspace where a go.mod cannot be read, saying why", async () => {
+  it("passes over a go.mod below the root that cannot be read, and no other", async () => {
+    const { resolver, log } = await resolverOver({
+      "api/go.mod": "module example.com/api\n",
+      "examples/go.mod": 'module "example.com/examples\n',
+    })
+
+    expect(await resolver.resolve("example.com/api/store", "main.go")).toEqual(["api/store"])
+    expect(await resolver.resolve("example.com/examples/basic", "main.go")).toEqual([])
+    expect(log.warnings).toEqual([
+      "examples/go.mod:1: a quoted argument is not closed, so what it declares cannot be read, and the search for Go modules passes over it.",
+    ])
+  })
+
+  it("resolves nothing to the workspace where the root's go.mod cannot be read, saying why", async () => {
     const { resolver, log } = await resolverOver({ "go.mod": 'module "example.com/app\n' })
 
     expect(await resolver.resolve("example.com/app/store", "main.go")).toEqual([])

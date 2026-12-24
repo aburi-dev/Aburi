@@ -224,10 +224,14 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
             const counted = report.outsideLanguages.map(
               ({ language, files }) => `${files} ${language}`,
             )
+            const detected =
+              report.uninstalledDetectors.length === 0
+                ? ""
+                : `, or install ${report.uninstalledDetectors.join(", ")} and run \`aburi init --force\` ` +
+                  "to have the projects detected there written too"
             warn(
-              `⚠ No component written holds these files: ${counted.join(", ")}. Add their directories ` +
-                "to components, or, once the plugins for their languages are installed, run " +
-                "`aburi init --force` to have the projects those plugins detect written too.",
+              `⚠ No component written holds these files: ${counted.join(", ")}. Add their ` +
+                `directories to components${detected}.`,
             )
           }
           if (report.languagePluginFailure !== null) {

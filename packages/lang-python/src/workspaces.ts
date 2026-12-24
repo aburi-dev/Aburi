@@ -15,11 +15,14 @@ const PYPROJECT = "pyproject.toml"
 const HATCH_CONFIG = "hatch.toml"
 const POETRY_LOCK = "poetry.lock"
 
+/** The tool the projects no workspace holds are recorded under. */
+const PROJECTS_APART = "python"
+
 export const PYTHON_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
   { tool: "uv", markers: [PYPROJECT] },
   { tool: "hatch", markers: [PYPROJECT, HATCH_CONFIG] },
   { tool: "poetry", markers: [PYPROJECT, POETRY_LOCK], search: true },
-  { tool: "python", markers: [PYPROJECT], search: true },
+  { tool: PROJECTS_APART, markers: [PYPROJECT], search: true },
 ]
 
 type Table = Readonly<Record<string, unknown>>
@@ -32,12 +35,14 @@ export async function detectPythonWorkspaces(
     ...(tools.includes("uv") ? await detectUv(workspaceRoot) : []),
     ...(tools.includes("hatch") ? await detectHatch(workspaceRoot) : []),
   ]
-  if (!tools.includes("poetry") && !tools.includes("python")) return declared
+  if (!tools.includes("poetry") && !tools.includes(PROJECTS_APART)) return declared
   const projects = await findProjects(ctx)
   const poetry = tools.includes("poetry") ? poetryProjects(projects) : []
   const others =
-    tools.includes("python") && declared.length === 0 ? projectsBelowRoot(projects, poetry) : []
-  return [...declared, ...searched("poetry", poetry), ...searched("python", others)]
+    tools.includes(PROJECTS_APART) && declared.length === 0
+      ? projectsBelowRoot(projects, poetry)
+      : []
+  return [...declared, ...searched("poetry", poetry), ...searched(PROJECTS_APART, others)]
 }
 
 function searched(tool: string, projects: readonly PythonProject[]): DetectedWorkspace[] {
@@ -332,7 +337,7 @@ function malformed(file: string, at: string, fault: string): Error {
 
 /**
  * The directories a workspace's members are, from the workspace root: what imports are resolved
- * from. Projects that share no workspace are not installed together, so none is imported from.
+ * from. The projects apart from every workspace are left out: nothing installs one for another.
  */
 export async function pythonMemberRoots(
   workspaceRoot: string,
@@ -341,7 +346,9 @@ export async function pythonMemberRoots(
 ): Promise<string[]> {
   const detected = await detectPythonWorkspaces({
     workspaceRoot,
-    tools: ["uv", "hatch", "poetry"],
+    tools: PYTHON_WORKSPACE_DETECTORS.map(({ tool }) => tool).filter(
+      (tool) => tool !== PROJECTS_APART,
+    ),
     respectGitignore,
     log,
   })

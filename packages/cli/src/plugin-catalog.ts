@@ -10,6 +10,13 @@ export const LANGUAGE_TO_PLUGIN: ReadonlyMap<string, string> = new Map([
   ["rs", "lang-rust"],
 ])
 
+/** Those whose workspace detectors find projects Aburi's own do not. */
+export const PROJECT_DETECTING_PLUGINS: ReadonlySet<string> = new Set([
+  "lang-go",
+  "lang-python",
+  "lang-rust",
+])
+
 /** A language server `aburi init` writes under `lsp.servers`, for the language plugin it serves. */
 export interface LanguageServer {
   /** The plugin's language id, which keys `lsp.servers`. */

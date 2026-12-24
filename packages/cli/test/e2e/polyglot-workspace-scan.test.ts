@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { useScratchWorkspace } from "@aburi/test-support"
-import type { Component, IR } from "@aburi/types"
+import { componentLine, irSchemaViolations, useScratchWorkspace } from "@aburi/test-support"
+import type { IR } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { runScan } from "../../src"
 import { writeConfig } from "../workspace"
@@ -29,17 +29,17 @@ async function writePolyglotWorkspace(languages: readonly string[]): Promise<voi
   await writeConfig(workspace.root, { languages })
 }
 
+/** The scan's report, and its IR once the schema takes it. */
 async function scanned(): Promise<{ ir: IR; report: Awaited<ReturnType<typeof runScan>> }> {
   const report = await runScan({
     cwd: workspace.root,
     outputDir: resolve(workspace.root, ".aburi"),
     format: "json",
   })
-  return { ir: JSON.parse(await readFile(report.irPath as string, "utf8")) as IR, report }
+  const ir = JSON.parse(await readFile(report.irPath as string, "utf8")) as IR
+  expect(irSchemaViolations(ir)).toEqual([])
+  return { ir, report }
 }
-
-const described = ({ id, roots, languages, frameworks = [] }: Component): string =>
-  `${id} ${roots.join()} ${languages.join()} ${frameworks.join()}`
 
 describe("e2e: projects of other languages beside an npm workspace", () => {
   it("are each a Component holding its own Symbols", async () => {
@@ -47,10 +47,10 @@ describe("e2e: projects of other languages beside an npm workspace", () => {
 
     const { ir, report } = await scanned()
 
-    expect(ir.components.map(described)).toEqual([
-      "api services/api go ",
-      "core crates/core rs ",
-      "web web ts ",
+    expect(ir.components.map(componentLine)).toEqual([
+      "api services/api go",
+      "core crates/core rs",
+      "web web ts",
       "worker py/worker py fastapi",
     ])
     expect(ir.workspace.managers).toEqual([
@@ -76,5 +76,49 @@ describe("e2e: projects of other languages beside an npm workspace", () => {
 
     expect(ir.components.map(({ id }) => id)).toEqual(["web"])
     expect(report.unreadLanguages).toEqual([{ component: null, language: "go", files: 11 }])
+  })
+})
+
+describe("e2e: a project below an application at the root that declares no workspace", () => {
+  it.each<[string, Record<string, string[]>, string]>([
+    [
+      "Go module",
+      {
+        "services/api/go.mod": ["module example.com/api", "", "go 1.22"],
+        "services/api/serve.go": ["package api", "", "func serve() int {", "\treturn 1", "}"],
+      },
+      "api services/api go",
+    ],
+    [
+      "Cargo package",
+      {
+        "services/api/Cargo.toml": ["[package]", 'name = "api"', 'version = "0.1.0"'],
+        "services/api/src/lib.rs": ["pub fn serve() -> i32 {", "    1", "}"],
+      },
+      "api services/api rs",
+    ],
+    [
+      "Python project",
+      {
+        "services/api/pyproject.toml": ["[project]", 'name = "api"'],
+        "services/api/api/__init__.py": ["def serve():", "    return 1"],
+      },
+      "api services/api py",
+    ],
+  ])("is a Component beside the application's, for a %s", async (_, project, line) => {
+    await workspace.writeSources({
+      "package.json": ['{ "name": "shop" }'],
+      "src/index.ts": ["export function render() {", "  return 1", "}"],
+      ...project,
+    })
+    await writeConfig(workspace.root, { languages: LANGUAGES })
+
+    const { ir } = await scanned()
+
+    expect(ir.components.map(componentLine)).toEqual([line, "shop . ts"])
+    expect(ir.symbols.map(({ name, component }) => `${name} ${component}`).sort()).toEqual([
+      "render shop",
+      "serve api",
+    ])
   })
 })

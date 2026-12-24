@@ -65,8 +65,9 @@ decorators, the rules their bodies state, and the imports a call goes through:
 relative imports, and absolute ones from a package, a `src/` layout or another
 member of a uv, Hatch or Poetry workspace, each member of which becomes a
 Component. So does each project in a directory of its own, such as a service
-beside an npm workspace, where the repository's root is no Python project. FastAPI, Django and SQLAlchemy are not classified yet: their routes
-and queries read as plain calls.
+beside an npm workspace, where the repository's root declares neither a Python
+project nor a uv or Hatch workspace. FastAPI, Django and SQLAlchemy are not
+classified yet: their routes and queries read as plain calls.
 
 The Go plugin reads a package's functions, methods with their receivers,
 types, constants and variables, the rules their bodies state, and the calls

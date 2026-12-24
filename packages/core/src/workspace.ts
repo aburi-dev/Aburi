@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, join, posix, relative, sep } from "node:path"
 import type {
+  DeclaredWorkspace,
   DetectedWorkspace,
   LanguagePlugin,
   Logger,
@@ -286,16 +287,20 @@ function readAnswer(
     if (!Array.isArray(members)) {
       refuse(`${at}.members is ${describeJsonType(members)}, not a list`)
     }
-    const read: DetectedWorkspace = {
+    const found = {
       tool: tool as string,
       members: (members as unknown[]).map((entry, j) => member(entry, `${at}.members[${j}]`)),
     }
-    if (value.manifest !== undefined) read.manifest = path(value.manifest, `${at}.manifest`)
-    if (patterns !== undefined) {
-      if (read.manifest === undefined) refuse(`${at} has patterns and no manifest declaring them`)
-      read.patterns = strings(patterns, `${at}.patterns`)
+    if (value.manifest === undefined) {
+      if (patterns !== undefined) refuse(`${at} has patterns and no manifest declaring them`)
+      return found
     }
-    return read
+    const declared: DeclaredWorkspace = {
+      ...found,
+      manifest: path(value.manifest, `${at}.manifest`),
+    }
+    if (patterns !== undefined) declared.patterns = strings(patterns, `${at}.patterns`)
+    return declared
   })
 }
 
@@ -326,6 +331,8 @@ class MergedDetection {
     const { tool, members, patterns = [] } = workspace
     const declaredBy =
       workspace.manifest === undefined ? null : toNfc(spelledWorkspacePath(workspace.manifest))
+    // A search is made in every repository, so one that met nothing says nothing of this one.
+    if (declaredBy === null && members.length === 0) return
     const roots = this.#managers.get(tool) ?? new Set<RelativePath>()
     this.#managers.set(tool, roots)
     for (const member of members) {
@@ -358,7 +365,9 @@ class MergedDetection {
         member.publicApi,
         member.frameworks,
       ])
-      if (!this.#workspaces.has(key)) this.#workspaces.set(key, candidate)
+      const known = this.#workspaces.get(key)
+      if (known === undefined) this.#workspaces.set(key, candidate)
+      else if (declaredBy !== null) delete known.searched
     }
     if (declaredBy !== null && patterns.length > 0 && members.length === 0) {
       this.#unresolved.push({ tool, manifestPath: declaredBy, patterns })

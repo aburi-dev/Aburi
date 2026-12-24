@@ -124,8 +124,8 @@ interface Setup {
 
 interface ResolvedComponents {
   components: readonly Component[]
-  /** The languages of the files none of them holds. */
-  outsideLanguages: readonly LanguageFileCount[]
+  /** The languages of the files none of them holds, or why those files could not be counted. */
+  outsideLanguages: PromiseSettledResult<readonly LanguageFileCount[]>
   declared: boolean
   languageFallbacks: ReadonlySet<string>
   dependencyNames: ReadonlySet<string>
@@ -445,11 +445,13 @@ async function checkComponents(
     } catch (error) {
       throw componentSearchFailure("resolve", error)
     }
-    const outsideLanguages = await languagesInNoComponent(
-      workspaceRoot,
-      resolved.components,
-      languageCensusOptions(config, plugins.languages, graphViews),
-    )
+    const [outsideLanguages] = await Promise.allSettled([
+      languagesInNoComponent(
+        workspaceRoot,
+        resolved.components,
+        languageCensusOptions(config, plugins.languages, graphViews),
+      ),
+    ])
     const declared = declaredComponents(config) !== undefined
     const manifestFrameworks = declared
       ? await recordedByManifests(workspaceRoot, resolved.components, plugins.registry)
@@ -511,7 +513,9 @@ function checkLanguages(setup: Setup, resolved: ResolvedComponents): DoctorResul
       )
     }
   }
-  for (const { language, files } of resolved.outsideLanguages) {
+  const outside = resolved.outsideLanguages
+  if (outside.status === "rejected") findings.push(failed("languages", outside.reason))
+  for (const { language, files } of outside.status === "fulfilled" ? outside.value : []) {
     counted.add(language)
     if (read.has(language)) continue
     findings.push(

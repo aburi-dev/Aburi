@@ -1,4 +1,4 @@
-import { errorFrom, recordingLogger } from "@aburi/test-support"
+import { componentLine, errorFrom, recordingLogger } from "@aburi/test-support"
 import {
   CORE_FRAMEWORK_DETECTION,
   type DetectedWorkspace,
@@ -426,6 +426,16 @@ describe("a language plugin's workspace detectors", () => {
     expect(members).toEqual([{ root: "apps/web", manifest: "apps/web/pyproject.toml" }])
   })
 
+  it("records no manager for a search that met no project", async () => {
+    const plugin = detectingPlugin("lang-rust", [{ ...CARGO, search: true }], () => [
+      { tool: "cargo", members: [] },
+    ])
+
+    const result = await detectManagers(tree.root, { languages: [plugin] })
+
+    expect(result).toEqual({ managers: [], workspaces: [], unresolved: [], unnameableRoots: [] })
+  })
+
   it("never asks a plugin that declares no detector", async () => {
     await tree.writeSource("Cargo.toml", "")
     const plugin = detectingPlugin("lang-rust", [], () => [cargoWorkspace()])
@@ -438,13 +448,18 @@ describe("a language plugin's workspace detectors", () => {
 })
 
 describe("the workspace root beside the projects a search found", () => {
-  const found = (...roots: string[]) =>
-    detectingPlugin("lang-rust", [{ ...CARGO, search: true }], () => [
-      {
-        tool: "cargo",
-        members: roots.map((root) => ({ root, manifest: `${root}/Cargo.toml` })),
-      },
-    ])
+  const search = (...roots: string[]): DetectedWorkspace => ({
+    tool: "cargo",
+    members: roots.map((root) => ({
+      root,
+      manifest: root === "." ? "Cargo.toml" : `${root}/Cargo.toml`,
+    })),
+  })
+
+  const answering = (...workspaces: DetectedWorkspace[]) =>
+    detectingPlugin("lang-rust", [{ ...CARGO, search: true }], () => workspaces)
+
+  const found = (...roots: string[]) => answering(search(...roots))
 
   async function detected(plugin: WorkspaceDetectingPlugin): Promise<string[]> {
     const { components } = await detectComponents({
@@ -452,10 +467,7 @@ describe("the workspace root beside the projects a search found", () => {
       languages: [plugin],
       frameworkDetection: CORE_FRAMEWORK_DETECTION,
     })
-    return components.map(
-      ({ id, roots, languages, frameworks = [] }) =>
-        `${id} ${roots.join()} ${languages.join()} ${frameworks.join()}`,
-    )
+    return components.map(componentLine)
   }
 
   it("is a Component of the files none of them holds, whatever their depth", async () => {
@@ -465,8 +477,32 @@ describe("the workspace root beside the projects a search found", () => {
 
     expect(await detected(found("services/api"))).toEqual([
       "acme-shop . ts react",
-      "api services/api rs ",
+      "api services/api rs",
     ])
+  })
+
+  it("is the one Component the search made of it, where it is a project itself", async () => {
+    await tree.writePackage(".", { name: "shop" })
+    await tree.writeLanguageFiles("src", ".ts")
+    await tree.writeLanguageFiles("services/api/src", ".rs")
+
+    expect(await detected(found(".", "services/api"))).toEqual([
+      "api services/api rs",
+      "shop . rs,ts",
+    ])
+  })
+
+  it.each<[string, (...workspaces: DetectedWorkspace[]) => DetectedWorkspace[]]>([
+    ["the declared one first", (...workspaces) => workspaces],
+    ["the search's first", (...workspaces) => workspaces.reverse()],
+  ])("is none where a file declares the project the search met, answering %s", async (_, order) => {
+    await tree.writeLanguageFiles("scripts", ".ts")
+    await tree.writeLanguageFiles("services/api/src", ".rs")
+    const member = { root: "services/api", manifest: "services/api/Cargo.toml" }
+
+    expect(
+      await detected(answering(...order(cargoWorkspace(member), search("services/api")))),
+    ).toEqual(["api services/api rs"])
   })
 
   it("is none where it holds no source file of its own", async () => {
@@ -476,8 +512,8 @@ describe("the workspace root beside the projects a search found", () => {
     await tree.writeLanguageFiles("services/billing/src", ".rs")
 
     expect(await detected(found("services/api", "services/billing"))).toEqual([
-      "api services/api rs ",
-      "billing services/billing rs ",
+      "api services/api rs",
+      "billing services/billing rs",
     ])
   })
 
@@ -488,6 +524,6 @@ describe("the workspace root beside the projects a search found", () => {
     await tree.writeLanguageFiles("scripts", ".ts")
     await tree.writeLanguageFiles("services/api/src", ".rs")
 
-    expect(await detected(found("services/api"))).toEqual(["api services/api rs ", "web web ts "])
+    expect(await detected(found("services/api"))).toEqual(["api services/api rs", "web web ts"])
   })
 })

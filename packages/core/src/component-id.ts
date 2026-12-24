@@ -25,7 +25,8 @@ export function decideId(
   declaredNames: readonly DeclaredName[],
 ): ComponentId {
   const { candidate, origin } = namedAfter(entry, declaredNames)
-  // The workspace root is often named by whoever cloned it, so it is no one's to rename.
+  // The workspace root is named by whoever cloned it, and as the one Component there it has none to
+  // be told from, so neither its name nor its manifest's is refused.
   const id = candidate === "" && entry.relativeRoot === "." ? ROOT_COMPONENT_ID : candidate
   return componentIdOrThrow(id, origin, entry.relativeRoot)
 }
@@ -85,8 +86,13 @@ export function toIdFromGoModulePath(modulePath: string): string | null {
 
 function directoryLeaf(entry: CandidateRoot): string {
   const segments = entry.relativeRoot.split("/").filter((s) => s.length > 0 && s !== ".")
-  // The root of a filesystem has no name of its own.
-  return segments[segments.length - 1] ?? (basename(entry.absoluteRoot) || ROOT_COMPONENT_ID)
+  return segments[segments.length - 1] ?? workspaceRootName(entry.absoluteRoot)
+}
+
+// The root of a filesystem has no name, and one of punctuation alone, `@`, tells a reader nothing.
+function workspaceRootName(absoluteRoot: string): string {
+  const name = basename(absoluteRoot)
+  return /[\p{L}\p{N}]/u.test(name) ? name : ROOT_COMPONENT_ID
 }
 
 export function toIdFromNpmName(npmName: string): string | null {

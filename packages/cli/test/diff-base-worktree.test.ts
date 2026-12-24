@@ -183,7 +183,11 @@ describe("aburi diff — the base checkout describes the same Components as the 
 
     const { diff, warnings, report } = await diffIn(resolve(root, below), refSpec)
 
-    expect(diff.summary).toMatchObject({ componentsAdded: 0, componentsRemoved: 0 })
+    expect(diff.summary).toMatchObject({
+      componentsAdded: 0,
+      componentsRemoved: 0,
+      componentsChanged: 0,
+    })
     expect(warnings).toEqual([])
     expect(report.exitCode).toBe(EXIT.SUCCESS)
   })

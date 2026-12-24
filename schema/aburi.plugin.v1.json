@@ -219,7 +219,7 @@
           "items": {
             "$ref": "#/$defs/WorkspaceDetector"
           },
-          "description": "(type=lang only) The workspace managers this plugin's detectWorkspaces detects, each with the files at the workspace root that mean it is in use. Component detection asks the plugin only about the tools whose markers the root holds. Optional; absent declares none."
+          "description": "(type=lang only) The workspace managers this plugin's detectWorkspaces detects, each with the files at the workspace root that mean it is in use. Component detection asks the plugin only about the tools whose markers the root holds, and those whose detector searches. Optional; absent declares none."
         }
       }
     },

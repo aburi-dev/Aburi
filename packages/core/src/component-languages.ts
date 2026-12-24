@@ -1,9 +1,9 @@
 import type { Component, LanguageId } from "@aburi/types"
 import { toNfc } from "./codepoints"
 import type { DetectComponentsOptions } from "./component"
-import { toDocumentPath } from "./id"
 import { languageOfExtension } from "./language-extensions"
 import { compareBy, compareCodeUnit } from "./order"
+import { buildComponentAttribution } from "./scan/attribute"
 import { CORE_IGNORE_PATTERNS } from "./scan/discover"
 import { openGitignoreTree } from "./scan/gitignore"
 import { languageDropMatcher } from "./scan/language-drops"
@@ -47,7 +47,8 @@ export async function countLanguagesOutside(
   roots: readonly string[],
   options: LanguageCensusOptions,
 ): Promise<LanguageCensus> {
-  return censusOf(await countOutside(workspaceRoot, roots, options))
+  const isHeld = (file: string): boolean => roots.some((root) => isBelow(root, file))
+  return censusOf(await countOutside(workspaceRoot, isHeld, options))
 }
 
 /** How many files of a language there are, enough for the census to name it. */
@@ -56,27 +57,31 @@ export interface LanguageFileCount {
   files: number
 }
 
-/** The languages of the files no Component holds, which no `Component.languages` names, by id. */
+/**
+ * The languages of the files no Component holds, in the numbers the census names a language for, by
+ * id: none where a Component is rooted at the workspace root, which holds them all.
+ */
 export async function languagesInNoComponent(
   workspaceRoot: string,
-  components: readonly Pick<Component, "roots">[],
+  components: readonly Component[],
   options: LanguageCensusOptions,
 ): Promise<LanguageFileCount[]> {
-  const roots = components.flatMap((component) => component.roots)
-  if (roots.includes(toDocumentPath("."))) return []
-  return frequentIn(await countOutside(workspaceRoot, roots, options))
+  if (components.some((component) => component.roots.some((root) => root === "."))) return []
+  const attribute = buildComponentAttribution(components)
+  const isHeld = (file: string): boolean => attribute(file) !== null
+  return frequentIn(await countOutside(workspaceRoot, isHeld, options))
 }
 
 type LanguageCounts = Map<LanguageId, number>
 
 async function countOutside(
   workspaceRoot: string,
-  roots: readonly string[],
+  isHeld: (file: string) => boolean,
   options: LanguageCensusOptions,
 ): Promise<LanguageCounts> {
   const counts: LanguageCounts = new Map()
   for (const { file, language } of await sourceFiles(workspaceRoot, options)) {
-    if (!roots.some((root) => isBelow(root, file))) count(counts, language)
+    if (!isHeld(file)) count(counts, language)
   }
   return counts
 }
