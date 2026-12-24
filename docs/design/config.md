@@ -235,7 +235,7 @@ Earlier entries in `effects` have higher priority. Placing a project-specific pl
 
 ### 5.4 `pluginOptions`
 
-Opaque per-plugin configuration. No plugin that ships with Aburi reads options, so the field is for third-party plugins.
+Opaque per-plugin configuration. Of the plugins that ship with Aburi, `effects-prisma` reads one option: `clientModules`, the modules a Prisma client generated to a custom path is imported from, each a module specifier. A value of any other shape refuses the plugin at startup (exit 3). [`effect-plugin.md`](./effect-plugin.md) §9.1 shows it read, and the plugin's README describes it. The other options are third-party plugins'.
 
 ```jsonc
 {
@@ -290,7 +290,8 @@ A non-empty list also decides which framework plugins read the Component's files
 (lang-plugin.md §5.2.1). A plugin is left out when every framework it provides is one the
 detector records (Aburi's own table, or a loaded plugin's `frameworkDetection`, extension-vocab
 §3.6), none of them is in the list or implied by a value that is (`nextjs`, `react-router` and
-`remix` each imply `react`, as does `gatsby` where a loaded plugin's entry for it says so), and
+`remix` each imply `react`, `nuxt` implies `vue` and `nitro`, `sveltekit` implies `svelte`, and a
+loaded plugin's entry can say what its framework implies, as one for `gatsby` would `react`), and
 the list does not name the plugin itself. A plugin providing no framework, or any
 id the detector never records, and every `frameworkHints` entry, still read every file. Leaving
 `frameworks` out, or empty, leaves every configured plugin on. Under a `package.json` nested below
@@ -321,7 +322,7 @@ No ad-hoc merge is provided for "I only want to tweak part of the autodetect res
 ```
 
 - `suppress[]`: identifier prefixes. Excludes all of `myLogger.*` from effects/calls
-- `keep[]`: exceptional retention. The `@<name>` form denotes a decorator; anything else a callee
+- `keep[]`: identifier prefixes kept though the core or a plugin would drop them. A leading `@` is ignored, so `@Transaction` keeps every `Transaction.*` call and `@console` keeps `console.*`
 
 Follows the evaluation order of drop-list §6.1 / §6.2 / §7 (keep > suppress > plugin > core).
 
@@ -426,6 +427,8 @@ A Symbol with a boundary decorator is kept, as it is from every Category-B rule.
 - Multiple entries with the same `name` → config validation error
 - Two entries whose owned prefixes are equal or nested → the registry refuses the later one at startup (extension-vocab §6.1). An entry owns its extKind without the last segment, under `framework:hint:`: `framework:acme:controller` owns `framework:hint:acme`, so two three-segment extKinds of one vendor collide, while `framework:acme:sub:x` (owning `framework:hint:acme:sub`) and `framework:acme:other:y` do not
 - A plugin listed in `frameworks` already owns a namespace an entry derives (a `derivedBy` prefix) → the registry refuses the entry at startup
+- The entry's `name` is registered as a framework id, so one equal to an id a loaded plugin declares in `provides.frameworks` (`nestjs` beside `framework-nestjs`) → the registry refuses the entry at startup. Listing a plugin that declares the id refuses an entry that loaded until then
+- The `name` `core` or `aburi`, both reserved (extension-vocab §5.1) → the registry refuses the entry at startup
 
 A refused entry is a config error (exit 2) naming the entry, since the entry is what the reader has to change.
 

@@ -769,7 +769,7 @@ else:
 
 unchanged is not included in the default output (only counted in the summary).
 
-`pathChanged` covers an in-file rename as well as a relocation: any id mismatch in a matched pair means the identifier moved, which DF9 ("method rename (same file, same logic) → moved") relies on. Stage 1 pairs by exact id, so only a pair a later stage matched can take the id branch; a changed id no stage pairs is a removal and an addition.
+`pathChanged` covers an in-file rename as well as a relocation: any id mismatch in a matched pair means the identifier moved, which DF9 (a method renamed in place) relies on. Stage 1 pairs by exact id, so only a pair a later stage matched can take the id branch; a changed id no stage pairs is a removal and an addition.
 
 `confidence` is compared on its own because no fingerprint reads it. The same code classified less surely — a framework role matched on the identifier alone where an import used to prove it — is something a reviewer has to see, and an `unchanged` pair is never reported, so a confidence change that moved no fingerprint would otherwise vanish. It counts like any other change of its status: toward `summary.changed` and `--fail-on changed` when the Symbol stayed put, toward `summary.movedChanged` and `--fail-on moved+changed` when it also moved. The blast radius can be wide. A plugin may decide confidence from a file-level signal (the Express plugin asks whether the file imports `express`), so deleting one import moves every Symbol that plugin classified in that file at once; and when the two IRs were read off disk rather than scanned in one run, they may come from different plugin versions, whose confidence rules differ for code nobody touched. `--fail-on confidence-changed` gates on this axis alone and takes a threshold (`confidence-changed:>20`); a gate that should ignore it writes the fingerprint axes (`api-changed,logic-changed`) instead of `changed` ([`cli-spec.md`](./cli-spec.md) §6.7). A pair dropped on both sides is exempt (DF18c): of a dropped Symbol, the diff asks a reviewer to read its members alone. `component` is the contrast: it comes from `Component.roots[]` rather than from the code, so a re-rooted package changes it under every Symbol without anyone editing them, and it is recorded on the delta only.
 
@@ -1462,7 +1462,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 
 | ID | Input | Expected |
 |---|---|---|
-| DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | summary all 0, changes/components/dependencies/notCompared all empty |
+| DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | every summary count but `unchanged` is 0, changes/components/dependencies/notCompared all empty |
 | DF1b | Feed the same IR as base/head, with a file in `stats.skippedFiles` | summary still all 0, but 1 entry in notCompared — the comparison covered less than the counts suggest |
 | DF2 | 1 new Symbol in head | added: 1, 1 entry in the Markdown Added section |
 | DF3 | 1 Symbol deleted from base | removed: 1 |
@@ -1472,7 +1472,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF6 | File rename (git rename detectable) | moved: 1, rationale: "git-rename" |
 | DF7 | File rename + rule added | moved+changed: 1, rationale: "git-rename" |
 | DF8 | File rename (no git) with a matching logic fp that names something | moved: 1, rationale: "logic-fingerprint" |
-| DF9 | Method rename (same file, same logic) | moved: 1, rationale: "name-signature" (same logic fp but different ID) |
+| DF9 | Method rename (same file, same logic) | moved+changed: 1, rationale: "logic-fingerprint", `delta.apiChanged: true`: the api fingerprint reads the short name ([fingerprint.md](./fingerprint.md) §3.3). A Symbol whose owner alone was renamed keeps its short name and is `moved` |
 | DF10 | Multiple Symbols in base/head share the same logic fp | Disambiguated by name similarity, paired correctly |
 | DF11 | Component added | 1 entry in components.added |
 | DF12 | Dependency added | 1 entry in dependencies.added |

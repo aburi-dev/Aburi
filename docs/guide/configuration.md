@@ -259,8 +259,8 @@ calls. `keep` carves exceptions back out, and beats everything else:
 }
 ```
 
-An entry starting with `@` in `keep` names a decorator. Anything else names a
-callee.
+Each entry in either list is a prefix of the called name. A leading `@` in `keep`
+is ignored, so `@Transaction` keeps the calls under `Transaction`.
 
 ## Teach it your in-house framework
 

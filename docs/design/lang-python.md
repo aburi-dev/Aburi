@@ -47,11 +47,12 @@ A syntax error is reported where tree-sitter placed it, recoverable, so the file
 | `def __init__(self)` | `constructor` | `A.__init__` | `python:method-definition` |
 | `@staticmethod` / `@classmethod` | `method` | `A.m` | adds `python:static-method` / `python:class-method` |
 | `@property` / `@cached_property` | `method` | `A.p` | adds `python:property` |
+| `@overload` on a function or method | the declaration's | `f`, `A.m` | adds `python:overload` (§3.2) |
 | a class in a class body | `class` | `A.B` | `python:class-definition` |
 | `f = lambda x: …` at module level | `function` | `f` | `python:lambda-assignment` |
 | `X = …` / `X: int = …` at module level | `variable` | `X` | `python:assignment` / `python:annotated-assignment` |
 | `X: Final = …` | `const` | `X` | `python:annotated-assignment` |
-| `Ids: TypeAlias = …` / `type Ids = …` | `type` | `Ids` | `python:annotated-assignment` / `python:type-alias` |
+| `Ids: TypeAlias = …` / `type Ids = …` | `type` | `Ids` | `python:type-alias`, for both spellings |
 | `a, b = …` at module level | `variable` for each name | `a`, `b` | `python:unpacked-assignment` |
 | a module's top-level statements that declare nothing | `module`, `internal` | `<module>` | `python:module-scope` |
 

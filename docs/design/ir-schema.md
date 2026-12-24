@@ -161,7 +161,7 @@ Normalizing at the comparator instead would fix an ordering and leave the two sp
     "managers": [                             // required (empty array allowed)
       { "tool": "pnpm", "roots": ["packages/*", "apps/*"] }
     ],
-    "languages": ["ts"]                       // required (short-form ids declared by lang plugins, e.g. ts/tsx/py/go/rs)
+    "languages": ["ts"]                       // required (the languageId of each language plugin that ran, e.g. ts/py/go/rs)
   },
   "components": [ /* Component[] */ ],        // required
   "symbols": [ /* Symbol[] */ ],              // required
@@ -172,7 +172,7 @@ Normalizing at the comparator instead would fix an ordering and leave the two sp
     "keptSymbols": 27,
     "droppedSymbols": 7,
     "effectPropagation": {                    // required — emitted even when nothing propagated
-      "sccCount": 27, "maxSccSize": 1, "propagatedEffectCount": 4, "symbolsWithPropagatedEffects": 2
+      "sccCount": 34, "maxSccSize": 1, "propagatedEffectCount": 4, "symbolsWithPropagatedEffects": 2
     },
     "callResolution": {                       // Class B (§1.1); always emitted by the current pipeline
       "totalCalls": 131,
@@ -790,6 +790,8 @@ A resolved call between two Components adds no Component edge. A call into anoth
 `startColumn` / `endColumn` are filled in during LSP enrichment ([lsp-enrichment.md](./lsp-enrichment.md) §4.2). Until then — and under any LSP fallback ([lsp-enrichment.md](./lsp-enrichment.md) §6.2) — they are `null`, not absent: "no column recorded" is a value, not a missing field.
 
 The Tree-sitter tier is not *unable* to produce a column — the parse tree carries one — but the in-tree TypeScript plugin deliberately does not publish it, so that every column in an Aburi IR comes from `textDocument/documentSymbol` and one convention about what a column counts. A plugin that has a column and wants to publish it may ([lang-plugin.md](./lang-plugin.md) §4.3); a successful LSP pass overwrites it either way.
+
+A column counts **UTF-16 code units** from 1, whatever writes it: the unit an LSP server counts in unless a client asks for another, and a JavaScript string's index plus one. `startColumn` is the range's first unit and `endColumn` is one past its last, so a range that ends its line has the line's length plus one. A consumer counting code points (Python's `str`) or bytes (Go, Rust) converts on a line holding a character outside ASCII. A plugin publishing columns of its own follows the same rule.
 
 They are **Class A** per §1.1. A writer MUST emit both keys on every `SourceRange`; a reader MUST read an absent key as `null`. They stay out of `required` only because promoting an optional field is breaking under §15.2 — see §15.4.
 

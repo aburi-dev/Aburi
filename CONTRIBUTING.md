@@ -42,21 +42,31 @@ Ubuntu, macOS, and Windows, and the other four once, on Ubuntu.
    only when no stored fingerprint moves.
 4. Open a pull request against `main`.
 
-Two workflows then run on your pull request. CI runs the tests on Ubuntu, macOS and Windows,
-split across three jobs on each, the other four commands once on Ubuntu, and verifies the
-actions lockfile, and Aburi runs on itself: [`.github/workflows/aburi.yml`](.github/workflows/aburi.yml)
-builds your branch, diffs it against the pull request's base with the CLI your branch
+Up to four workflows then run on your pull request:
+
+- [`ci.yml`](.github/workflows/ci.yml) runs the tests on Ubuntu, macOS and Windows, split across
+  three jobs on each, the other four commands once on Ubuntu, and verifies the actions lockfile.
+- [`aburi.yml`](.github/workflows/aburi.yml) runs Aburi on itself, as below.
+- [`benchmark.yml`](.github/workflows/benchmark.yml) runs when the pull request touches `packages/`,
+  `benchmarks/public-repos/`, `benchmarks/perf-1k/`, `pnpm-lock.yaml` or the workflow itself. It
+  scans the 1,200-file reference corpus and is red when the wall time or the peak memory passes its
+  threshold, whatever the tests say.
+- [`docs-preview.yml`](.github/workflows/docs-preview.yml) uploads a preview of the docs site,
+  unless the branch is a fork's or Dependabot's, which get no secrets.
+
+The self-run builds your branch, diffs it against the pull request's base with the CLI your branch
 contains, and posts the report as a comment it rewrites on every push. Its gate
 (`removed,dropped-toggled:to-dropped:>10`) turns the check red when a symbol disappears or
 bodies are emptied in bulk. A helper deleted while one with the same body stays does not count
 when that body holds a guard (an `if` that returns or throws), a `throw`, a `switch`, a computed
 return value or an effect: the report lists it as a removed duplicate of the one that stayed. A
 body that only calls something, or returns a literal, a variable or a property, has nothing to
-compare, so deleting it still counts. With `fail-on-scope: non-test` the gate skips the files the
-`testFiles` in [`aburi.json`](aburi.json) name (the tests, the test helpers and the showcase's
-sample projects) and lists their changes in the report's folded `🧪 Test files` section
-instead. Every other file the scan reads counts, the docs site, `examples/src` and the
-repository's scripts included. That section comes last, so it is the first one the comment's size
+compare, so deleting it still counts. `fail-on-scope: non-test,exported` leaves two things out of
+the gate. A Symbol its module does not export, such as a private helper, is one, so removing it does
+not turn the check red. The files the `testFiles` in [`aburi.json`](aburi.json) name (the tests, the
+test helpers and the showcase's sample projects) are the other, and their changes are in the report's
+folded `🧪 Test files` section instead. An exported Symbol of any other file the scan reads counts,
+the docs site, `examples/src` and the repository's scripts included. That section comes last, so it is the first one the comment's size
 cap drops on a large pull request; `diff.full.md` in the run's `aburi-diff` artifact holds the
 whole report. A second job in the same workflow runs the action your branch contains the way a
 consumer's `cli: dlx` workflow does, with the published CLI and TypeScript plugin, and posts

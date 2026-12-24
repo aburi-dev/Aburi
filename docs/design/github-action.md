@@ -27,6 +27,7 @@ prefixing a marker, and never decides what is worth failing on — `--fail-on` i
 | `fail-on` | *(empty)* | Forwarded to `--fail-on` verbatim. Empty runs report-only. |
 | `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope` verbatim (cli-spec.md §6.7). Empty passes no flag, which counts every change. |
 | `config` | *(empty)* | Forwarded to `--config`. |
+| `base-config` | *(empty)* | Forwarded to `--base-config` (cli-spec.md §6): `base` for the base's own copy of the config the head reads, or the path of a config file. Empty passes no flag, and both sides are scanned with the head's config. |
 | `output-dir` | `.aburi` | Forwarded to `--output-dir`, always, because the action reads `diff.md` back. A workspace that sets `config.output.dir` must set this to match. Relative to `working-directory`, or absolute; how the comment step finds the file either way is §4. Empty is exit 2. |
 | `format` | `both` | Forwarded to `--format`. Must include Markdown when `comment: true`. |
 | `working-directory` | `.` | Where the CLI runs, and — under `cli: workspace` — where it is resolved from. |

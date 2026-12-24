@@ -8,7 +8,7 @@ on:
   # By hand as well, so the action's run off a pull request can be tried on a branch before it merges.
   workflow_dispatch:
 
-# Pushes to main always finish: the release run needs a completed CI run, not a cancelled one.
+# Pushes to main always finish, so every commit there keeps a complete CI result.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
