@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { importEdge, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
@@ -99,6 +99,38 @@ describe("moduleTypes", () => {
     expect(movedBy(edit).sort()).toEqual([...moved].sort())
   })
 
+  it.each([
+    ["maps to nothing the scan knows of", {}, true],
+    ["a path mapping leads to a file", { "#lib/base": { paths: ["src/apart"] } }, false],
+  ])("names nothing for a subpath import only where it %s", (_, mapped, unnamed) => {
+    const typesOf = moduleTypes(
+      workspaceOf(
+        { ...SOURCES, "src/user.ts": 'import "#lib/base"' },
+        { specifierPaths: new Map([["src/user.ts", new Map(Object.entries(mapped))]]) },
+      ),
+    )
+
+    expect(typesOf("src/user.ts") === null).toBe(unnamed)
+    expect(typesOf("src/apart.ts")).not.toBeNull()
+  })
+
+  it("names nothing for a file of a language with modules of another kind", () => {
+    const python = { ...ECMASCRIPT_MODULE_LAYOUT, extensions: [".py"] }
+    const typesOf = moduleTypes(
+      workspaceOf(
+        { ...SOURCES, "app/main.py": "" },
+        { layoutOf: (file) => (file.endsWith(".py") ? python : ECMASCRIPT_MODULE_LAYOUT) },
+      ),
+    )
+
+    expect(typesOf("app/main.py")).toBeNull()
+    expect(typesOf("src/apart.ts")).not.toBeNull()
+  })
+
+  it("names nothing where what surrounds the modules is not known", () => {
+    expect(moduleTypes(workspaceOf(SOURCES, { surroundings: null }))("src/apart.ts")).toBeNull()
+  })
+
   it("names nothing where an import leads to a file that was not extracted", () => {
     const { fileContents, ...rest } = workspaceOf(SOURCES, RESOLUTION)
     const extracted = new Map([...fileContents].filter(([file]) => file !== "src/base.ts"))
@@ -130,6 +162,13 @@ describe("projectSurroundings", () => {
 
     expect(new Set(names).size).toBe(3)
     expect(await named()).toBe(names[2])
+  })
+
+  it("names nothing where one of them cannot be read", async () => {
+    await workspace.writeSource("tsconfig.json", "{}")
+    await mkdir(join(workspace.root, "package.json"))
+
+    expect(await projectSurroundings(workspace.root, ["package.json", "tsconfig.json"])).toBeNull()
   })
 
   it("names them the same in a checkout that ends their lines with CRLF", async () => {

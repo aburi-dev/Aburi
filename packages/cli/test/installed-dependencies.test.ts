@@ -1,12 +1,15 @@
-import { existsSync, readdirSync, realpathSync } from "node:fs"
-import { mkdir } from "node:fs/promises"
+import { existsSync, readdirSync, realpathSync, rmdirSync, symlinkSync, unlinkSync } from "node:fs"
+import { mkdir, symlink } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { linkDirectory, useScratchWorkspace } from "@aburi/test-support"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   linkInstalledDependencies,
   unlinkInstalledDependencies,
 } from "../src/git/installed-dependencies"
+
+vi.mock("node:fs", { spy: true })
+vi.mock("node:fs/promises", { spy: true })
 
 const workspace = useScratchWorkspace("installed-dependencies")
 
@@ -15,6 +18,10 @@ const at = (path: string): string => join(workspace.root, path)
 beforeEach(async () => {
   await mkdir(at("working"))
   await mkdir(at("checkout"))
+})
+
+afterEach(() => {
+  vi.resetAllMocks()
 })
 
 async function installLink(target: string, path: string): Promise<void> {
@@ -26,11 +33,16 @@ async function installLink(target: string, path: string): Promise<void> {
 async function linkCheckout(manifests: readonly string[]): Promise<string[]> {
   const made: string[] = []
   const listing = manifests.map((path) => `100644 aaa 0\t${path}\0`).join("")
-  await linkInstalledDependencies(at("checkout"), at("working"), listing, (directory) => {
-    made.push(directory)
+  await linkInstalledDependencies({
+    checkoutRoot: at("checkout"),
+    checkoutListing: listing,
+    installedRoot: at("working"),
+    made: (directory) => made.push(directory),
   })
   return made
 }
+
+const refused = (code: string): Error => Object.assign(new Error(code), { code })
 
 const leadsTo = (path: string): string => realpathSync(at(path))
 
@@ -123,6 +135,18 @@ describe("linkInstalledDependencies", () => {
 
     expect(readdirSync(at("checkout/node_modules"))).toEqual(["own"])
   })
+
+  it("makes no link after it has failed on another", async () => {
+    await workspace.writeSources({
+      "working/node_modules/first/package.json": ["{}"],
+      "working/node_modules/second/package.json": ["{}"],
+    })
+    vi.mocked(symlink).mockRejectedValueOnce(refused("EPERM"))
+
+    await expect(linkCheckout(["package.json"])).rejects.toThrow("EPERM")
+
+    expect(readdirSync(at("checkout/node_modules"))).toHaveLength(1)
+  })
 })
 
 describe("unlinkInstalledDependencies", () => {
@@ -140,5 +164,58 @@ describe("unlinkInstalledDependencies", () => {
     expect(readdirSync(at("working/node_modules")).sort()).toEqual(["@scope", "left"])
     expect(existsSync(at("working/node_modules/left/package.json"))).toBe(true)
     expect(existsSync(at("working/node_modules/@scope/right/package.json"))).toBe(true)
+  })
+
+  describe("with a link that cannot be removed", () => {
+    const stuck = at.bind(null, "checkout/node_modules/@scope/right")
+
+    /** Has the first `times` attempts to remove the link refused. */
+    async function linkStuck(times: number): Promise<string> {
+      await workspace.writeSources({
+        "working/node_modules/@scope/right/package.json": ["{}"],
+        "working/node_modules/left/package.json": ["{}"],
+      })
+      const [made = ""] = await linkCheckout(["package.json"])
+      const actual = await vi.importActual<typeof import("node:fs")>("node:fs")
+      let refusals = 0
+      vi.mocked(unlinkSync).mockImplementation((path) => {
+        if (path === stuck() && refusals++ < times) throw refused("EBUSY")
+        actual.unlinkSync(path)
+      })
+      return made
+    }
+
+    it("tries again", async () => {
+      const made = await linkStuck(1)
+
+      unlinkInstalledDependencies(made)
+
+      expect(existsSync(made)).toBe(false)
+    })
+
+    it("removes every other one, then throws", async () => {
+      const made = await linkStuck(Number.POSITIVE_INFINITY)
+
+      expect(() => unlinkInstalledDependencies(made)).toThrow("EBUSY")
+
+      expect(readdirSync(made)).toEqual(["@scope"])
+      expect(existsSync(stuck())).toBe(true)
+      expect(existsSync(at("working/node_modules/left/package.json"))).toBe(true)
+    })
+  })
+
+  it("removes a link made while it removes the others", async () => {
+    await workspace.writeSources({ "working/node_modules/left/package.json": ["{}"] })
+    const [made = ""] = await linkCheckout(["package.json"])
+    const actual = await vi.importActual<typeof import("node:fs")>("node:fs")
+    vi.mocked(rmdirSync).mockImplementationOnce((path) => {
+      symlinkSync(at("working/node_modules/left"), join(made, "late"), "junction")
+      actual.rmdirSync(path)
+    })
+
+    unlinkInstalledDependencies(made)
+
+    expect(existsSync(made)).toBe(false)
+    expect(existsSync(at("working/node_modules/left/package.json"))).toBe(true)
   })
 })

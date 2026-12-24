@@ -25,7 +25,15 @@ import {
   languageFiles,
   readAgain,
 } from "./file-pass"
-import { type AnswerKeeping, answersKey, type FileAnswers, type LspAnswers } from "./kept-answers"
+import {
+  type AnswerKeeping,
+  answersByFile,
+  answersKey,
+  type FileAnswers,
+  keptAnswers,
+  type LspAnswers,
+  noLspAnswers,
+} from "./kept-answers"
 import { initializeInputOf, shutDown, startServer } from "./startup"
 import { createStatsBuilder, finalizeStats, type LspProducerStats } from "./stats"
 
@@ -68,10 +76,10 @@ export interface EnrichmentResult {
   receiverHints: ReadonlyMap<string, ReceiverHint>
   implementerHints: ReadonlyMap<SymbolId, readonly SymbolId[]>
   stats: LspProducerStats | undefined
-  /** The languages a server answered for, whether or not it was then lost. */
+  /** The languages an answer was read for, now or from `keeping`, whether or not its server was then lost. */
   answeredLanguages: readonly LanguageId[]
-  /** For a later scan's `keeping`: the last of each file whose every request was answered. */
-  answers: LspAnswers
+  /** For a later scan's `keeping`: the last of each file whose every request was answered. Absent without one. */
+  answers?: LspAnswers
   /** Returned rather than logged, so a caller that scans twice can say which scan each came from. */
   warnings: readonly string[]
 }
@@ -104,6 +112,7 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
   }
   const answered = new Set<LanguageId>()
   const answers = new Map<string, FileAnswers>()
+  const kept = answersByFile(input.keeping?.answers ?? noLspAnswers())
   const factory = input.serverFactory ?? defaultServerFactory
   const disableLanguage = (language: LanguageId, warning: string): void => {
     logger.warn(warning)
@@ -131,13 +140,13 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
     if (input.keeping !== undefined) {
       const { keeping } = input
       toAsk = files.filter((file) => {
-        const kept = keeping.answers.get(file.path)
+        const given = kept.get(file.path)
         // Handed on even where they are not read, as an edit is often taken back.
-        if (kept !== undefined) answers.set(file.path, kept)
+        if (given !== undefined) answers.set(file.path, given)
         const key = answersKey(file, serverConfig, keeping)
         if (key !== null) keys.set(file, key)
-        if (key === null || kept?.key !== key) return true
-        readAgain(file, kept, target)
+        if (key === null || given?.key !== key) return true
+        readAgain(file, given, target)
         answered.add(language)
         return false
       })
@@ -211,7 +220,7 @@ export async function enrichWithLsp(input: EnrichmentInput): Promise<EnrichmentR
     implementerHints: new Map(),
     stats: finalizeStats(stats),
     answeredLanguages: [...answered],
-    answers,
+    ...(input.keeping === undefined ? {} : { answers: keptAnswers(answers) }),
     warnings,
   }
 }
@@ -223,7 +232,6 @@ function untouched(symbols: readonly IRSymbol[], warnings: readonly string[]): E
     implementerHints: new Map(),
     stats: undefined,
     answeredLanguages: [],
-    answers: new Map(),
     warnings,
   }
 }

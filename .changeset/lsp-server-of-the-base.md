@@ -8,6 +8,7 @@
 
 - The server is looked for and started in the working tree, for every revision that is checked out.
 - While `lsp.enabled` is on, a checkout gets links to the working tree's installed packages, so the server resolves imports in it as it does in the working tree. A workspace package leads to the checkout's own copy.
-- Where one side still loses the server, the language is left out of both sides and one warning says so, instead of the difference being reported as changes.
+- Where one side still loses the server, or its checkout cannot be given the links, the language is left out of both sides and one warning says so, instead of the difference being reported as changes.
+- The links are removed before the checkout is. One that cannot be removed leaves its checkout in place, and a warning says how to remove it, since a git that follows the link would delete the installed package.
 
-`scan()` from `@aburi/core` takes `withoutLspFor` and returns `lspAnsweredLanguages`, and a `ServerFactory`'s third argument is the directory to start the server in: `installedRoot` when the scan has one.
+`scan()` from `@aburi/core` and `runScan` from `@aburi/cli` take `withoutLspFor` and return `lspAnsweredLanguages`. `enrichWithLsp` takes the same as `withoutLanguages`, with `installedRoot`, and returns `answeredLanguages`. A `ServerFactory`'s third argument is the directory to start the server in: `installedRoot` when the scan has one.

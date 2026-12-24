@@ -103,7 +103,7 @@ export interface ScanOptions {
   /** Languages the scan leaves out of LSP enrichment, handed to it as they are. */
   withoutLspFor?: readonly LanguageId[]
   /**
-   * Set, even to an empty map, to have language servers asked only about files whose answers an
+   * Set, to core's `noLspAnswers()` at first, to have language servers asked only about files whose answers an
    * earlier scan's report does not hold, or no longer holds for; the report holds the answers.
    */
   lspAnswers?: LspAnswers
@@ -285,7 +285,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     lspEnrichment: scanResult.ir.stats.lspEnrichment,
     lspWarnings: [...scanResult.lspWarnings],
     lspAnsweredLanguages: [...scanResult.lspAnsweredLanguages],
-    lspAnswers: scanResult.lspAnswers,
+    ...(scanResult.lspAnswers === undefined ? {} : { lspAnswers: scanResult.lspAnswers }),
     unreadLanguages: scanResult.unreadLanguages,
     callResolutionLine: formatCallResolutionLine(requireCallResolution(scanResult.ir)),
     unresolvedCalls: scanResult.unresolvedCalls,

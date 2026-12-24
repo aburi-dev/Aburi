@@ -143,19 +143,26 @@ None of these are counted as requests in §7.2 — `requestsIssued` / `requestsT
 
 ### 4.5 Answers kept for a later scan
 
-A caller that scans one workspace again and again, as `aburi serve` does ([`language-server.md`](./language-server.md) §3.2), hands each scan the answers of the one before (`lspAnswers`). The scan reads a file's kept answers in place of asking while all they rest on reads as it did, starts a language's server only where a file is left to ask about, and returns the answers for the next scan. A scan handed none, such as `aburi scan`, asks about every file and returns none. The answers live as long as the caller does, and are never written to disk.
+A caller that scans one workspace again and again, as `aburi serve` does ([`language-server.md`](./language-server.md) §3.2), hands each scan the answers of the one before (`lspAnswers`). The scan reads a file's kept answers in place of asking while all they rest on reads as it did, starts a language's server only where a file is left to ask about, and returns the answers for the next scan. A scan handed none, such as `aburi scan`, asks about every file and returns none. The answers are opaque to the caller, which starts from `noLspAnswers()`. They live as long as the caller does, and are never written to disk.
 
-A file's answers are kept when every request about it was answered. They are what the pass reads of them: each Symbol's columns, and for each hover the owner class and the `@throws` types. Which Symbol those name is looked up again by each scan, since a declaration added elsewhere can change it. They rest on:
+A file's answers are kept when every request about it was answered and it did not fall back (§6.1). They are what the pass reads of them: each Symbol's columns, and for each hover the owner class and the `@throws` types. Which Symbol those name is looked up again by each scan, since a declaration added elsewhere can change it. They rest on:
 
 - the file's text and path, its Symbols, the calls asked about, and the server's `lsp.servers` entry;
 - for a file with a call to ask about, whatever its types can come from as well:
   - the workspace's modules its imports lead to, through one another. A relative path and a path alias lead to a file, and a workspace package's name to every file of the package;
-  - the files that declare globals: a `.d.ts`, a file with a `declare global` or `declare module`, and a script, a file with no `import` or `export`;
+  - the files that declare globals: a `.d.ts`, a file with a `declare global` or `declare module`, and a script: a file with no `import` or `export`, unless it is JavaScript that calls `require` or names `exports`, which TypeScript reads as a module;
   - each `package.json`, `tsconfig*.json`, `jsconfig*.json` and lock file.
 
 All of these are read with CRLF and a lone CR as LF, so answers hold between the working tree and a checkout whose line endings git converts, as Git for Windows does by default.
 
-A file one of these imports lead to that the scan could not extract has types that may change unseen, so the files that lead to it are asked about each time. What the scan does not read at all is not seen to change: a file git ignores, such as a generated client or a package's build output, one over `maxFileSizeBytes`, and what is installed without the lock file changing.
+Where a type may change unseen, the files that can reach it are asked about each time:
+
+- an import leads to a file the scan could not extract;
+- an import by a subpath the package's own `package.json` maps (`#lib/base`) leads to no file the scan knows of;
+- one of the project files cannot be read, which holds for every file with a call to ask about;
+- the file's language does not lay its modules out as ECMAScript does, so its imports are not followed here.
+
+What the scan does not read at all is not seen to change: a file git ignores, such as a generated client or a package's build output, one over `maxFileSizeBytes`, and what is installed without the lock file changing.
 
 A file answered from kept answers counts in `filesEnriched`, and its hints are counted as if they had been asked for; `requestsIssued` counts what this scan sent (§7.2).
 
@@ -190,7 +197,7 @@ The pass degrades gracefully at three progressively larger granularities.
 - **Per-request fallback**: a single LSP request errors, exceeds `requestTimeoutMs`, or is given an answer the pass cannot read. The specific enrichment for that request is skipped; the affected IR field retains its untyped-tier value. Sibling requests for the same file are unaffected.
   An answer that cannot be read is a `parse-error`, and fails its request when it arrives rather than at the timeout. It is one of two things:
 
-  - **No JSON.** An answer that opens as one (`{"jsonrpc":"2.0","id":7,"result":[`, cut short) names its request, and that request alone fails. Any other text that does not parse, or a message with no usable header, says nothing of which request it was for, so every request in flight fails with it. `initialize` fails the same way, which is a per-language fallback.
+  - **No JSON.** An answer that opens as one (`{"jsonrpc":"2.0","id":7,"result":[`, cut short) names its request, and that request alone fails. Text that opens as a notification or a request of the server's own (`{"jsonrpc":"2.0","method":…`) answers nothing, and fails nothing. Any other text that does not parse says nothing of which request it was for, so every request in flight fails with it. A message with no usable header, or a stream that breaks, does the same as a `server-error`: what failed is the connection, not an answer. `initialize` fails the same way, which is a per-language fallback.
   - **JSON of another shape.** A `documentSymbol` answer that is neither a list nor `null` fails that request. In a list, an entry with no name or no usable range is passed over, and its children are read. A `hover` with no text is no failure (§7.2, `unparseableHover`).
 - **Per-file fallback**: `didOpen` fails — including a write that exceeds its §4.4 bound or is addressed to a server already known to have exited — or `fileBudgetMs` is exceeded for the file, or three requests in a row hit per-request fallback, the `documentSymbol` request first and then the hovers in job order (§10 rule 3), whatever order their answers arrived in. The pass sends `didClose`, counts the file in `stats.lspEnrichment.filesFellBack` (§7.2), keeps every untyped-tier value in that file, and moves to the next file.
 - **Per-language fallback**: `initialize` fails, or five consecutive files hit per-file fallback for the same language, or anything thrown while enriching that language reaches the language boundary. The pass sends `shutdown` / `exit` to that language's server, disables LSP for that language for the remainder of the run, and emits one CLI warning.
@@ -210,7 +217,7 @@ Under any fallback:
 
 ### 6.3 Numbered rules (RFC 2119)
 
-1. Per-request fallback MUST NOT emit warnings. Rationale: warning per request would flood logs on large workspaces where transient timeouts are expected.
+1. Per-request fallback MUST NOT emit warnings. Rationale: warning per request would flood logs on large workspaces where transient timeouts are expected. The first request of each file to fail is logged at `debug` with its reason, so an enrichment that comes back empty can be explained.
 2. Per-file fallback MUST record `stats.lspEnrichment.filesFellBack += 1`.
 3. Per-language fallback MUST append the language id to `stats.lspEnrichment.languagesDisabled[]` and MUST emit exactly one CLI warning attributable to the fallback itself. Rationale: the count is over the lines that say a language was given up on, so that a reader can tell one disabled language from two. Rule 7's shutdown warning describes what happened afterwards and is not one of them.
 4. Any fallback MUST NOT alter `Call.resolved` values set by the untyped tier.
@@ -395,8 +402,8 @@ Concrete rules:
 - LE22 (a dead server is never written to): once the server process has exited, `didOpen` / `didClose` / any request report `server-disconnected` without touching the transport. Five consecutive files failing that way disable the language, so a crash mid-scan is reported rather than absorbed as five silently "enriched" files.
 - LE23 (notifications do not move request counters): a `didOpen` or `didClose` that fails leaves `requestsIssued` / `requestsTimedOut` / `requestsFailed` unchanged.
 
-- LE23a (an answer that is no JSON fails its request at once): every `documentSymbol` answered with a body cut short → `requestsFailed` counts each, `requestsTimedOut` stays `0`, no timeout is waited out, and the files are enriched by their hovers. `initialize` answered with `{this is not json` → the language is disabled at once, with a warning that says `parse-error` and what did not parse. Text that names no request fails every request in flight; a write of the client's own that fails does not.
-- LE23b (an answer of another shape is that request's): `documentSymbol` answered with `{"weird": true}` → `requestsFailed` is `1`, the file is counted in `filesEnriched`, and the language stays enabled. An entry that is no object, or has no name or a `null` range → passed over, and the entries after it and under it still give their columns.
+- LE23a (an answer that is no JSON fails its request at once): every `documentSymbol` answered with a body cut short → `requestsFailed` counts each, `requestsTimedOut` stays `0`, no timeout is waited out, and the files are enriched by their hovers. `initialize` answered with `{this is not json` → the language is disabled at once, with a warning that says `parse-error` and what did not parse. Text that names no request fails every request in flight; a notification or a request of the server's own that is cut short does not, nor does a write of the client's own that fails. A stream that breaks fails them as `server-error`.
+- LE23b (an answer of another shape is that request's): `documentSymbol` answered with `{"weird": true}` → `requestsFailed` is `1`, the file is counted in `filesEnriched`, and the language stays enabled. An entry that is no object, or has no name, a `null` range or a negative position → passed over, and the entries after it and under it still give their columns.
 
 ### 11.4 Partial fingerprint invariance (load-bearing) — LE9..LE12
 
@@ -408,11 +415,11 @@ Concrete rules:
 ### 11.5 Determinism — LE13..LE15, LE24, LE32
 
 - LE13: reorder file processing (single-threaded vs concurrent workers) → byte-identical IR.
-- LE13a (a file falls back by job order, not arrival order): a server that fails some of a file's hovers at once and answers the rest after a delay, at `concurrency` 1 and 8 → the same `filesFellBack`, the same request counters, the same hints. Failures that a success parts in job order do not add up; three in a row in job order fall the file back whatever arrived between them, and the answers past the third are dropped.
+- LE13a (a file falls back by job order, not arrival order): a server that fails some of a file's hovers at once and answers the rest after a delay, at `concurrency` 1 and 8 → the same `filesFellBack`, the same request counters, the same hints. Failures that a success parts in job order do not add up; three in a row in job order fall the file back whatever arrived between them, and the answers past the third are dropped. A file whose last hover arrives past `fileBudgetMs` does not fall back, since nothing was left to ask.
 - LE14: language server returns implementers in reverse order between two runs → byte-identical `Call.resolved` values (tiebreak in §10.2).
 - LE15: identical scan run twice back-to-back on the same fixture → byte-identical IR including `stats.lspEnrichment` counts.
 - LE24 (§10.1's key shape): two `this.*` calls on one line (`this.foo(this.baz())`), with the server answering one of the two hovers slowly → each call resolves to its own callee, and inverting which hover is the slow one between runs changes nothing in the IR. A hint keyed without the target collapses the two into one and fails this. It does **not** exercise §10.3's consumption order: once the key carries the target, distinct call sites write distinct entries and `inferredThrows` merges through a sorted set, so applying responses from inside their workers produces the same IR. §10.3 is a structural guarantee here, not a behaviour any input distinguishes.
-- LE32 (kept answers read as asked): two scans of one workspace, the second handed the first's answers → no server started, and the same Symbols, hints and counters but for `requestsIssued: 0`. An edit to a file asks about that file; to a module, about each file with a call whose imports lead there, through a cycle, a path alias or a workspace package; to a file that declares globals, a `tsconfig.json` or a lock file, about every file with a call; to `lsp.servers.<lang>`, about every file. A file with a request that timed out is asked about again. Answers kept from before an edit made while the server was lost hold again once the edit is taken back. Answers about files that end their lines with LF hold for a checkout of the same files with CRLF.
+- LE32 (kept answers read as asked): two scans of one workspace, the second handed the first's answers → no server started, and the same Symbols, hints and counters but for `requestsIssued: 0`. An edit to a file asks about that file; to a module, about each file with a call whose imports lead there, through a cycle, a path alias or a workspace package; to a file that declares globals, a `tsconfig.json` or a lock file, about every file with a call; to `lsp.servers.<lang>`, about every file. A file with a request that timed out, or that fell back, is asked about again, and so is each time a file with a call that imports by a subpath (`#lib/base`). Answers kept from before an edit made while the server was lost hold again once the edit is taken back. Answers about files that end their lines with LF hold for a checkout of the same files with CRLF.
 
 ### 11.6 Behavioral guards — LE16..LE18
 

@@ -27,22 +27,25 @@ export interface ModuleTypesInput {
   specifierPaths: ReadonlyMap<string, ReadonlyMap<string, MappedSpecifier>>
   packages: readonly WorkspacePackage[]
   layoutOf: (file: string) => ModuleLayout
-  /** Names what every type can rest on besides the workspace's modules. */
-  surroundings: string
+  /** Names what every type can rest on besides the workspace's modules; null where it is not known. */
+  surroundings: string | null
 }
 
-/** Names the workspace's project files as they read now, however a checkout ends their lines. */
+/**
+ * Names the workspace's project files as they read now, however a checkout ends their lines; null
+ * where one of them could not be read, as a lock file being written may not be.
+ */
 export async function projectSurroundings(
   workspaceRoot: string,
   projectFiles: readonly string[],
-): Promise<string> {
+): Promise<string | null> {
   const hash = createHash("sha256")
   for (const path of projectFiles) {
     hash.update(`${path}\0`)
     try {
       hash.update(normalizeLineTerminators(await readFile(resolve(workspaceRoot, path), "utf8")))
     } catch (error) {
-      if (!isVanishedFile(error)) throw error
+      if (!isVanishedFile(error)) return null
     }
     hash.update("\0")
   }
@@ -52,7 +55,8 @@ export async function projectSurroundings(
 /**
  * Names, for a module, the text its types can rest on: its own, that of every workspace module its
  * imports lead to, and that of the files that declare globals. Null for a module that leads to one
- * the scan could not read, whose types may have changed unseen.
+ * the scan could not read or place, whose types may have changed unseen, and for one of a language
+ * whose imports lead elsewhere than an ECMAScript module's.
  */
 export function moduleTypes(input: ModuleTypesInput): (file: string) => string | null {
   let named: ((file: string) => string | null) | null = null
@@ -82,7 +86,10 @@ function nameModuleTypes(input: ModuleTypesInput): (file: string) => string | nu
       .sort(compareCodeUnit)
       .map(typesOf),
   )
-  return (file) => digestOf([input.surroundings, globals, typesOf(file)])
+  return (file) =>
+    namesWorkspacePackages(input.layoutOf(file))
+      ? digestOf([input.surroundings, globals, typesOf(file)])
+      : null
 }
 
 function digestOf(parts: readonly (string | null)[]): string | null {
@@ -124,9 +131,11 @@ function importGraph(input: ModuleTypesInput): ImportGraph {
         leadsTo.add(`${PACKAGE}${name}`)
       }
       const mapped = specifierPaths.get(file)?.get(specifier)
-      for (const path of [...(mapped?.paths ?? []), ...(mapped?.guessed ?? [])]) {
-        for (const found of probe("", path)) leadsTo.add(found)
-      }
+      const found = [...(mapped?.paths ?? []), ...(mapped?.guessed ?? [])].flatMap((path) =>
+        probe("", path),
+      )
+      for (const path of found) leadsTo.add(path)
+      if (found.length === 0 && specifier.startsWith(SUBPATH_IMPORT)) leadsTo.add(UNPLACED)
     }
     graph.set(
       file,
@@ -145,8 +154,13 @@ function importGraph(input: ModuleTypesInput): ImportGraph {
   return graph
 }
 
-// A NUL opens no path, so a package is told from a file of its name.
+// What the importing package's own `package.json` maps to a file, which no path mapping names.
+const SUBPATH_IMPORT = "#"
+
+// A NUL opens no path, so neither is taken for a file of its name.
 const PACKAGE = "\0package "
+/** A module no path is known for: it has no text, so what leads to it has types not known. */
+const UNPLACED = "\0unplaced"
 
 const isPackage = (node: string): boolean => node.startsWith(PACKAGE)
 

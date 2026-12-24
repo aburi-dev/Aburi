@@ -23,7 +23,6 @@ import type { FallbackState } from "./fallback"
 import {
   applyHover,
   buildHoverJobs,
-  type Hover,
   type HoverJob,
   type HoverReading,
   readHover,
@@ -97,14 +96,21 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
     const fileStart = input.now()
     let failing = false
     let fileFellBack = false
+    let toldFailure = false
     let columns: (SourceColumns | null)[] | null = null
-    const hovers: (HoverReading | null)[] = []
+    const hovers = new Map<HoverJob, HoverReading | null>()
     const outOfBudget = (): boolean => input.now() - fileStart > fileBudget
     const settle = <T>(result: T | LspFailure): result is T => {
       const failure = isLspFailure(result) ? result : null
       if (failure?.kind === "timeout") stats.requestsTimedOut += 1
       else if (failure !== null) stats.requestsFailed += 1
       else input.answered.add(input.language)
+      if (failure !== null && !toldFailure) {
+        toldFailure = true
+        logger.debug(
+          `[aburi:lsp] a request about ${path} failed (${failureReason(failure)}); later failures in the file are counted and not named`,
+        )
+      }
       if (fallback.onRequest(path, failure === null).escalate) {
         failing = true
         fileFellBack = true
@@ -137,37 +143,31 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
     if (!fileFellBack && outOfBudget()) fileFellBack = true
 
     if (!fileFellBack) {
-      const answers: [HoverJob, HoverReading | null][] = []
-      const thrown: unknown[] = []
-      await askInJobOrder<HoverJob, Hover | LspFailure | Thrown>({
+      await askInJobOrder({
         jobs: file.jobs,
         concurrency,
         mayAsk: () => {
           if (outOfBudget()) fileFellBack = true
           return !fileFellBack
         },
-        ask: (job) =>
-          requestJobHover(job, client, uri, requestTimeout).catch((error) => new Thrown(error)),
+        ask: (job) => requestJobHover(job, client, uri, requestTimeout),
         // Counted here and not where it is asked, as how many requests are already out when a file
         // is given up on depends on the concurrency.
         read: (job, hover) => {
           stats.requestsIssued += 1
-          if (hover instanceof Thrown) thrown.push(hover.error)
-          else if (settle(hover)) answers.push([job, readHover(hover)])
-          return !failing
+          if (!settle(hover)) return !failing
+          try {
+            const reading = readHover(hover)
+            applyHover(job, reading, target)
+            hovers.set(job, reading)
+          } catch (error) {
+            logger.debug(
+              `[aburi:lsp] applying hover for ${path}:${job.callLine} threw: ${errorMessage(error)}`,
+            )
+          }
+          return true
         },
       })
-      for (const [job, hover] of answers) {
-        try {
-          applyHover(job, hover, target)
-          hovers.push(hover)
-        } catch (error) {
-          logger.debug(
-            `[aburi:lsp] applying hover for ${path}:${job.callLine} threw: ${errorMessage(error)}`,
-          )
-        }
-      }
-      if (thrown.length > 0) throw thrown[0]
     }
 
     try {
@@ -181,8 +181,12 @@ export async function enrichLanguageFiles(input: LanguageFilesInput): Promise<vo
 
     if (fileFellBack) stats.filesFellBack += 1
     else stats.filesEnriched += 1
-    if (columns !== null && hovers.length === file.jobs.length) {
-      input.fileAnswered(file, { columns, hovers })
+    // A file that fell back is asked about again, or a later scan would count it as enriched.
+    if (!fileFellBack && columns !== null && file.jobs.every((job) => hovers.has(job))) {
+      input.fileAnswered(file, {
+        columns,
+        hovers: file.jobs.map((job) => hovers.get(job) ?? null),
+      })
     }
     if (fallback.onFileClose(path, input.language, fileFellBack).escalate) {
       stats.languagesDisabled.add(input.language)
@@ -205,10 +209,6 @@ export function readAgain(
     applyHover(job, hovers[at] ?? null, target)
   })
   target.stats.filesEnriched += 1
-}
-
-class Thrown {
-  constructor(readonly error: unknown) {}
 }
 
 function joinRoot(workspaceRoot: string, fsPath: string): string {

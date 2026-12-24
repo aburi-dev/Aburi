@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { AnswerKeeping, LspAnswers } from "../../src/lsp"
+import { type AnswerKeeping, type LspAnswers, noLspAnswers } from "../../src/lsp"
 import {
   type EnrichmentCase,
   enrich,
@@ -36,13 +36,18 @@ function twoFiles(): Pick<EnrichmentCase, "symbols" | "fileContents"> {
 const HOVER = { contents: "(method) C.foo(): void\n\n@throws {RangeError}" }
 
 interface Run extends Partial<EnrichmentCase> {
-  answers?: LspAnswers
+  answers?: LspAnswers | undefined
   typesOf?: AnswerKeeping["typesOf"]
   hover?: MockHandler
 }
 
 /** A scan that keeps the answers, and the files its server was asked about; null for no server. */
-async function scanKeeping({ answers = new Map(), typesOf = () => "", hover, ...rest }: Run = {}) {
+async function scanKeeping({
+  answers = noLspAnswers(),
+  typesOf = () => "",
+  hover,
+  ...rest
+}: Run = {}) {
   const factory = mockServerFactory((client: MockLspClient) =>
     client
       .installHandler(DOC_SYMBOL_METHOD, () => [docSymbol("C", 1, 6), docSymbol("D", 1, 6)])
@@ -77,7 +82,9 @@ describe("a scan that keeps what language servers answer", () => {
   it("carries its answers through a structured clone, as a scan on a worker thread hands them over", async () => {
     const { result } = await scanKeeping()
 
-    expect((await scanKeeping({ answers: structuredClone(result.answers) })).asked).toBeNull()
+    const answers = structuredClone(result.answers)
+
+    expect((await scanKeeping({ answers })).asked).toBeNull()
   })
 
   it.each<[string, Run, string[]]>([
@@ -123,9 +130,37 @@ describe("a scan that keeps what language servers answer", () => {
     expect(again.result.stats?.hintsProduced).toBe(1)
   })
 
+  it("asks again about a file that fell back, though its every request was answered", async () => {
+    let now = 0
+    const clock = {
+      now: () => now,
+      lspConfig: tsServer({ fileBudgetMs: 500, concurrency: 1 }),
+      hover: () => {
+        now += 400
+        return HOVER
+      },
+    }
+    const { symbols, fileContents } = twoFiles()
+    const openedLate = mockServerFactory((client) =>
+      client
+        .installHandler(DOC_SYMBOL_METHOD, () => {
+          now += 600
+          return [docSymbol("D", 1, 6)]
+        })
+        .installHandler(HOVER_METHOD, () => HOVER),
+    )
+
+    const { result } = await scanKeeping({ ...clock, serverFactory: openedLate })
+    expect(result.stats).toMatchObject({ filesFellBack: 2, filesEnriched: 0 })
+
+    const again = await scanKeeping({ symbols, fileContents, answers: result.answers, ...clock })
+    expect(again.asked).toEqual([workspaceUri("src/a.ts"), workspaceUri("src/b.ts")])
+    expect(again.result.stats).toMatchObject({ filesFellBack: 0, filesEnriched: 2 })
+  })
+
   it("keeps nothing unless it is told to", async () => {
     const result = await enrich({ ...twoFiles(), serverFactory: mockServerFactory() })
 
-    expect(result.answers.size).toBe(0)
+    expect(result.answers).toBeUndefined()
   })
 })

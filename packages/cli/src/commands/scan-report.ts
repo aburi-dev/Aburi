@@ -78,10 +78,10 @@ export interface ScanReport {
   classifyFailures: readonly ClassifyFailure[]
   lspEnrichment: LspEnrichmentStats | undefined
   lspWarnings: readonly string[]
-  /** The languages a language server answered for, whether or not it was then lost. */
+  /** The languages a language server answered for, now or in kept answers, whether or not it was then lost. */
   lspAnsweredLanguages: readonly LanguageId[]
-  /** For a later scan's option of the name; empty where this one was given none. */
-  lspAnswers: LspAnswers
+  /** For a later scan's option of the name, where this one was given it. */
+  lspAnswers?: LspAnswers
   unreadLanguages: readonly UnreadLanguage[]
   callResolutionLine: string
   unresolvedCalls: readonly UnresolvedCallDiagnostic[]

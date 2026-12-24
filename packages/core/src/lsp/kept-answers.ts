@@ -14,8 +14,28 @@ export interface FileAnswers {
   readonly hovers: readonly (HoverReading | null)[]
 }
 
-/** By file path. */
-export type LspAnswers = ReadonlyMap<string, FileAnswers>
+export type AnswersByFile = ReadonlyMap<string, FileAnswers>
+
+declare const KEPT: unique symbol
+
+/**
+ * What language servers answered in a scan, for a later one to read in place of asking again. Its
+ * content is this package's own: a caller hands it on as it is, through a structured clone or not.
+ */
+export type LspAnswers = ReadonlyMap<string, unknown> & { readonly [KEPT]: true }
+
+/** What the first scan that is to keep answers is handed. */
+export function noLspAnswers(): LspAnswers {
+  return keptAnswers(new Map())
+}
+
+export function keptAnswers(byFile: AnswersByFile): LspAnswers {
+  return byFile as LspAnswers
+}
+
+export function answersByFile(answers: LspAnswers): AnswersByFile {
+  return answers as AnswersByFile
+}
 
 /** Has the pass read what an earlier scan was answered in place of asking again. */
 export interface AnswerKeeping {

@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs"
 import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import {
   commitAll,
   fakeLanguageServer,
@@ -11,10 +12,13 @@ import {
 } from "@aburi/test-support"
 import type { DiffResult, LspServerConfig } from "@aburi/types"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { linkInstalledDependencies } from "../../src/git/installed-dependencies"
 import { defaultGitRunner } from "../../src/git/runner"
 import { createWorkspaceScanner, type WorkspaceScanner } from "../../src/serve/scanner"
 import { defaultOutput, writeConfig } from "../workspace"
 import { removeWorktreeTempDirs, runBin, useBuiltBin } from "./bin"
+
+vi.mock("../../src/git/installed-dependencies", { spy: true })
 
 const workspace = useScratchWorkspace("lsp-diff")
 
@@ -116,6 +120,7 @@ describe("aburi diff <base>..<head> with LSP enrichment on", () => {
     expect(symbols).toEqual([])
     expect(stderr).toContain(`base ref "HEAD": ${ENRICHED}`)
     expect(stderr).toContain(`head (working tree): ${ENRICHED}`)
+    expect(existsSync(join(workspace.root, installedFile()))).toBe(true)
   })
 
   it("resolves what comes from a workspace package on both sides, by the links the working tree has", async () => {
@@ -136,19 +141,33 @@ describe("aburi diff <base>..<head> with LSP enrichment on", () => {
     expect(symbols).toEqual([])
     expect(stderr).toContain(`base ref "HEAD": ${ENRICHED}`)
     expect(stderr).toContain(`head (working tree): ${ENRICHED}`)
+    expect(
+      existsSync(join(workspace.root, "node_modules/@demo/base/src/index.ts")),
+      "what the base's checkout linked to outlives it",
+    ).toBe(true)
   })
 
-  it("enriches neither side where one loses the server, and says so once", async () => {
-    await commitWithServer(fakeLanguageServer("answers", { refusesRoot: "aburi-worktree-" }))
+  it.each([
+    ["base", 'base ref "HEAD"', () => "aburi-worktree-"],
+    [
+      "head",
+      "head (working tree)",
+      () => `${basename(dirname(workspace.root))}/${basename(workspace.root)}`,
+    ],
+  ])(
+    "enriches neither side where the %s loses the server, and says so once",
+    async (_, side, root) => {
+      await commitWithServer(fakeLanguageServer("answers", { refusesRoot: root() }))
 
-    const { stderr, symbols } = await diffOfUnchangedCode()
+      const { stderr, symbols } = await diffOfUnchangedCode()
 
-    expect(symbols).toEqual([])
-    expect(stderr.split("\n").filter((line) => line.includes("left out of both sides"))).toEqual([
-      '⚠ LSP enrichment is left out of both sides for ts: base ref "HEAD" lost the language server, and what only one side resolves would read as a change.',
-    ])
-    expect(stderr.match(/LSP receiver hints/g)).toHaveLength(1)
-  })
+      expect(symbols).toEqual([])
+      expect(stderr.split("\n").filter((line) => line.includes("left out of both sides"))).toEqual([
+        `⚠ LSP enrichment is left out of both sides for ts: ${side} lost the language server, and what only one side resolves would read as a change.`,
+      ])
+      expect(stderr.match(/LSP receiver hints/g)).toHaveLength(1)
+    },
+  )
 })
 
 const twice = (files: readonly string[]): string[] => [...files, ...files].sort()
@@ -203,6 +222,26 @@ describe("a served workspace with LSP enrichment on", () => {
     ])
   })
 
+  it("scans the base again after a scan whose checkout could not be linked", async () => {
+    await commitWithServer(fakeLanguageServer("answers"))
+    vi.mocked(linkInstalledDependencies).mockRejectedValueOnce(new Error("EPERM"))
+    const scanner = await scannerOver({ cache: true })
+    const reached: string[][] = []
+
+    try {
+      for (let scan = 0; scan < 2; scan++) {
+        const { document } = await scanner.scan()
+        const run = document.ir.symbols.find((symbol) => symbol.id === RUN)
+        reached.push((run?.effects ?? []).map((effect) => effect.id))
+        expect(document.changes()).toEqual([])
+      }
+    } finally {
+      await scanner.close()
+    }
+
+    expect(reached).toEqual([[], ["network.http"]])
+  })
+
   describe("asks the server", () => {
     const log = (): string => join(workspace.root, "node_modules/requests.log")
     const FILES = ["apart.ts", "base.ts", "child.ts"]
@@ -251,6 +290,9 @@ describe("a served workspace with LSP enrichment on", () => {
           servers: 1,
           files: ["base.ts", "child.ts"],
         })
+        expect(
+          await askedAfter(scanner, () => workspace.writeSource("tsconfig.json", "{}\n")),
+        ).toEqual({ servers: 1, files: ["apart.ts", "child.ts"] })
         // The base is checked out and scanned again, and holds what the working tree held.
         expect(await askedAfter(scanner, () => commitAll(workspace.root, "c2"))).toEqual({
           servers: 0,

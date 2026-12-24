@@ -21,9 +21,9 @@ export interface FakeLanguageServerOptions {
  * The `lsp.servers` entry that runs a language server of Node's own over stdio. One that `answers`
  * answers `initialize` with a `serverInfo` of `fake-language-server 1.0.0`, `documentSymbol` with
  * no symbols, a `hover` on a method's name with the first class to declare it, in the open document
- * and then in the modules that imports, by a relative path or from a package, and `shutdown` with
- * `null`, and exits on `exit`; `refuses` answers `initialize` with an error; `silent` reads every message and answers
- * none; `exits` writes `fake-language-server: cannot start` to stderr and exits with code 3 at once;
+ * and then in the modules it imports, by a relative path or from a package, and `shutdown` with
+ * `null`, and exits on `exit`; `refuses` answers `initialize` with an error; `silent` reads every
+ * message and answers none; `exits` writes `fake-language-server: cannot start` to stderr and exits with code 3 at once;
  * `crashes` reads `initialize`, then writes `fake-language-server: crashed` and exits with code 4;
  * `hangs-up` closes its stdin unread, writes `fake-language-server: hung up`, and exits with code 5
  * a moment later, so a message too large for the pipe fails to be written before the exit is seen.

@@ -117,9 +117,9 @@ export interface ScanInput {
    */
   withoutLspFor?: readonly LanguageId[]
   /**
-   * Set, even to an empty map, to have the scan keep what language servers answer: it asks nothing
-   * about a file an earlier scan's `lspAnswers` still hold for, and starts no server where none is
-   * left to ask about.
+   * Set to have the scan keep what language servers answer, to `noLspAnswers()` the first time: it
+   * asks nothing about a file an earlier scan's `lspAnswers` still hold for, and starts no server
+   * where none is left to ask about.
    */
   lspAnswers?: LspAnswers
   /** Without one, or when it answers `null`, the scan extracts one file at a time on its own thread. */
@@ -151,10 +151,13 @@ export interface ScanResult {
   undeclaredVocab: readonly UndeclaredVocabOccurrence[]
   unrepresentableFiles: readonly UnrepresentableFile[]
   lspWarnings: readonly string[]
-  /** The languages a language server answered for, whether or not it was then lost. */
+  /**
+   * The languages an answer of a language server was read for, one an earlier scan kept included,
+   * whether or not the server was then lost.
+   */
   lspAnsweredLanguages: readonly LanguageId[]
-  /** For a later scan's `lspAnswers`; empty where this one was given none. */
-  lspAnswers: LspAnswers
+  /** For a later scan's `lspAnswers`; absent where this one kept none. */
+  lspAnswers?: LspAnswers
   unreadLanguages: readonly UnreadLanguage[]
 }
 
@@ -390,7 +393,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     undeclaredVocab: extracted.undeclaredVocab,
     lspWarnings: enrichment.warnings,
     lspAnsweredLanguages: enrichment.answeredLanguages,
-    lspAnswers: enrichment.answers,
+    ...(enrichment.answers === undefined ? {} : { lspAnswers: enrichment.answers }),
     unreadLanguages: unreadLanguages(ir.components, discovered.files, discovered.unclaimedFiles),
   }
 }

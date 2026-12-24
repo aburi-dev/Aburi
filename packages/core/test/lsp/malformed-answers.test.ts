@@ -1,7 +1,7 @@
 import { fakeLanguageServer, recordingLogger } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { ErrorCodes, type Message } from "vscode-jsonrpc/node"
-import { messageDecoder } from "../../src/lsp/message-decoder"
+import { messageDecoder, UnreadableMessage } from "../../src/lsp/message-decoder"
 import { enrich, makeClassSymbol, thisFooFile, tsServer } from "./fixtures/enrichment-ctx"
 import {
   DOC_SYMBOL_METHOD,
@@ -33,14 +33,20 @@ describe("a message that is no JSON", () => {
   })
 
   it.each([
+    ["a notification of the server's", '{"jsonrpc":"2.0","method":"$/progress","params":{', false],
     [
       "a request of the server's own",
       '{"jsonrpc":"2.0","id":7,"method":"workspace/configuration",',
+      false,
     ],
-    ["an id past the result", '{"jsonrpc":"2.0","result":[{"id":7,"error":1},'],
-    ["text that names no request", "Listening on stdio"],
-  ])("is left to the connection for %s", async (_, text) => {
-    await expect(decode(text)).rejects.toThrow(SyntaxError)
+    ["one named by a string", '{"id":"a","method":"workspace/configuration",', false],
+    ["an id past the result", '{"jsonrpc":"2.0","result":[{"id":7,"error":1},', true],
+    ["text that names no request", "Listening on stdio", true],
+  ])("is left to the connection for %s", async (_, text, mayAnswer) => {
+    const error = await decode(text).catch((thrown: unknown) => thrown)
+
+    expect(error).toBeInstanceOf(UnreadableMessage)
+    expect(error).toMatchObject({ mayAnswer })
   })
 
   it("fails the documentSymbol request it answers at once, and the file goes on", async () => {
@@ -142,6 +148,10 @@ describe("a documentSymbol answer of the wrong shape", () => {
       "has a range whose lines are words",
       { ...usable, range: { start: { line: "0", character: 0 }, end: usable.range.end } },
     ],
+    [
+      "has a range that ends ahead of its line",
+      { ...usable, range: { ...usable.range, end: { line: 0, character: -1 } } },
+    ],
     ["has no name", { ...usable, name: undefined }],
     ["is flat and has no location", { name: "C", kind: 5 }],
     ["is flat and has a null range", { name: "C", kind: 5, location: { uri: "", range: null } }],
@@ -154,6 +164,20 @@ describe("a documentSymbol answer of the wrong shape", () => {
 
     expect(enrichment.symbols[0]?.source).toMatchObject({ startColumn: 7, endColumn: 8 })
     expect(enrichment.stats).toMatchObject({ requestsFailed: 0, filesEnriched: 1 })
+  })
+
+  it("places a declaration nowhere whose name is on a line the file does not have", async () => {
+    const past = { line: 2 ** 31 - 1, character: 0 }
+
+    const enrichment = await enrich({
+      symbols,
+      fileContents: { "src/a.ts": "@sealed class C {}" },
+      serverFactory: documentSymbolServer(() => [
+        { ...usable, selectionRange: { start: past, end: past } },
+      ]),
+    })
+
+    expect(enrichment.symbols[0]?.source).toMatchObject({ startColumn: null, endColumn: null })
   })
 
   it("reads the children of an entry it passes over, and an entry whose name has no range", async () => {

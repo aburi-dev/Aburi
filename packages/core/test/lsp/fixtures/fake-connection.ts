@@ -37,10 +37,10 @@ export class FakeConnection {
     this.errorListeners.push(listener)
   }
 
-  /** Reports a message that could not be read, or with `unwritten`, one that could not be sent. */
-  fail(message: string, unwritten?: object): void {
+  /** Reports a failure of the connection's, or with `unwritten`, of a message it could not send. */
+  fail(error: Error, unwritten?: object): void {
     for (const listener of this.errorListeners) {
-      listener([new Error(message), unwritten, unwritten === undefined ? undefined : 1])
+      listener([error, unwritten, unwritten === undefined ? undefined : 1])
     }
   }
 

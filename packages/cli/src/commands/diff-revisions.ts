@@ -5,7 +5,7 @@ import { availableParallelism, tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { parseConfig } from "@aburi/config"
-import { compareCodeUnit, type LspAnswers, type ScanProgress } from "@aburi/core"
+import { compareCodeUnit, isLanguageId, type LspAnswers, type ScanProgress } from "@aburi/core"
 import type { GitRenameMap } from "@aburi/diff"
 import type { IR, LanguageId } from "@aburi/types"
 import { classifyConfigError, loadPinnedConfig, type PinnedConfig } from "../config-load"
@@ -66,8 +66,8 @@ export interface ScannedRevisions {
   configs: Partial<Record<DiffSide, string>> | null
   /** The base's scan, for a later run to read in place of scanning it again; null where none can. */
   keptBase: KeptBase | null
-  /** What language servers answered about the head's files; empty where the run was given none. */
-  lspAnswers: LspAnswers
+  /** What language servers answered about the head's files, where the run was given `lspAnswers`. */
+  lspAnswers?: LspAnswers
 }
 
 /** A base scan a later run reads in place of its own while nothing the scan read has changed. */
@@ -77,7 +77,7 @@ export interface KeptBase {
   /** The code that extracted it, as the extraction cache names that code. */
   readonly codeIdentity: string
   readonly ir: IR
-  readonly report: ScanReport
+  readonly report: Omit<ScanReport, "lspAnswers">
 }
 
 export interface RevisionScanContext {
@@ -114,7 +114,7 @@ export interface RevisionScanContext {
   keptBase?: KeptBase | null
   /** Turns LSP enrichment on or off in both scans, over what the config says. */
   lsp?: boolean
-  /** Set, even to an empty map, to have both scans take an earlier run's answers and keep the head's. */
+  /** Set, to `noLspAnswers()` at first, to have both scans take an earlier run's answers and keep the head's. */
   lspAnswers?: LspAnswers
 }
 
@@ -218,20 +218,26 @@ export async function scanRevisions(
   const kept = keyOfBase !== null && context.keptBase?.key === keyOfBase ? context.keptBase : null
   const planned = SIDES.flatMap((side) => checkouts[side] ?? [])
   const added: string[] = []
-  const linked: string[] = []
+  const linked: LinkedDirectory[] = []
+  const withoutLspFor = new Set<LanguageId>()
   const checkOut = async (side: DiffSide, { dir, ref }: Checkout): Promise<void> => {
     await mkdir(dirname(dir), { recursive: true })
     await git.run(["worktree", "add", "--detach", dir, ref], { cwd })
     added.push(dir)
     listings[side] = await listIndex(git, dir)
-    if (!(context.lsp ?? (await enrichesWithLsp(pinnedFor(side))))) return
+    const enriched = await languagesWithServer(pinnedFor(side), context.lsp)
+    if (enriched.length === 0) return
     try {
-      await linkInstalledDependencies(dir, headWorkspaceRoot, listings[side], (directory) => {
-        linked.push(directory)
+      await linkInstalledDependencies({
+        checkoutRoot: dir,
+        checkoutListing: listings[side],
+        installedRoot: headWorkspaceRoot,
+        made: (directory) => linked.push({ checkout: dir, directory }),
       })
     } catch (error) {
+      for (const language of enriched) withoutLspFor.add(language)
       warn(
-        `⚠ ${labels[side]}: the installed dependencies could not be linked into its checkout (${errorMessage(error)}), so its language server may miss what comes from a package.`,
+        `⚠ LSP enrichment is left out of both sides for ${enriched.join(", ")}: the installed dependencies could not be linked into the checkout of ${labels[side]} (${errorMessage(error)}), and what only one side resolves would read as a change.`,
       )
     }
   }
@@ -289,9 +295,11 @@ export async function scanRevisions(
     }
 
   const releaseSignals = cleanUpOnFatalSignal(() => {
-    unlinkDependencies(linked, reportFromSignal)
-    for (const { dir } of planned) removeCheckoutSynchronously(cwd, dir)
-    removeTemporaryDirectorySynchronously(tempParent)
+    const stillLinked = unlinkDependencies(linked, reportFromSignal)
+    for (const { dir } of planned) {
+      if (!stillLinked.has(dir)) removeCheckoutSynchronously(cwd, dir)
+    }
+    if (stillLinked.size === 0) removeTemporaryDirectorySynchronously(tempParent)
   })
   try {
     const gitRenames = await collectRenames(
@@ -346,6 +354,7 @@ export async function scanRevisions(
           ...(context.concurrency === undefined ? {} : { concurrency: context.concurrency }),
           ...(context.lsp === undefined ? {} : { lsp: context.lsp }),
           ...(context.lspAnswers === undefined ? {} : { lspAnswers: context.lspAnswers }),
+          ...(withoutLspFor.size === 0 ? {} : { withoutLspFor: [...withoutLspFor] }),
           cacheDirectory: context.cacheDirectory,
           scansAtOnce: together ? 2 : 1,
         },
@@ -354,11 +363,11 @@ export async function scanRevisions(
         ...reportOf(side, context.progress),
       }
     }
-    const base = sideScan("base")
     const head = sideScan("head")
     const { log, signal } = context
     let scanned: ScannedSides
     if (kept === null) {
+      const base = sideScan("base")
       scanned = together
         ? await scanTogether(base, head, log, signal)
         : await scanInTurn(base, head, log, signal)
@@ -377,6 +386,7 @@ export async function scanRevisions(
         // The code that extracts changed since the kept scan, and with it what the base reads as, or
         // the kept scan lost a language server that answers now.
         await checkOutPlanned()
+        const base = sideScan("base")
         const baseReport = await scanSide(base, log, signal)
         const baseIR = await base.read(baseReport)
         scanned = {
@@ -386,52 +396,59 @@ export async function scanRevisions(
         }
       }
     }
-    const baseIdentity = scanned.scans.base.codeIdentity
+    const { lspAnswers: _, ...baseReport } = scanned.scans.base
     const keptBase: KeptBase | null =
-      keyOfBase === null || baseIdentity === null
+      keyOfBase === null || baseReport.codeIdentity === null
         ? null
         : {
             key: keyOfBase,
-            codeIdentity: baseIdentity,
+            codeIdentity: baseReport.codeIdentity,
             ir: scanned.baseIR,
-            report: scanned.scans.base,
+            report: baseReport,
           }
+    // Before a scan without the server, which has none of its answers, takes the place of this one.
     const { lspAnswers } = scanned.scans.head
-    const withoutLspFor = new Set<LanguageId>()
     for (
       let uneven = unevenlyEnriched(scanned.scans);
       uneven.length > 0;
       uneven = unevenlyEnriched(scanned.scans)
     ) {
       const { scans } = scanned
-      const losers = SIDES.filter((side) =>
-        lostLanguages(scans[side]).some((l) => uneven.includes(l)),
-      )
-      warn(
-        `⚠ LSP enrichment is left out of both sides for ${uneven.join(", ")}: ${losers.map((side) => labels[side]).join(" and ")} lost the language server, and what only one side resolves would read as a change.`,
-      )
-      for (const language of uneven) withoutLspFor.add(language)
+      const lost = uneven.filter((language) => !withoutLspFor.has(language))
+      if (lost.length > 0) {
+        const losers = SIDES.filter((side) =>
+          lostLanguages(scans[side]).some((language) => lost.includes(language)),
+        )
+        warn(
+          `⚠ LSP enrichment is left out of both sides for ${lost.join(", ")}: ${losers.map((side) => labels[side]).join(" and ")} lost the language server, and what only one side resolves would read as a change.`,
+        )
+        for (const language of lost) withoutLspFor.add(language)
+      }
       const again = async (side: DiffSide): Promise<[ScanReport, IR] | null> => {
         if (!scans[side].lspAnsweredLanguages.some((l) => uneven.includes(l))) return null
         if (side === "base") await checkOutPlanned()
-        const { options, thread, failed, read } = sideScan(side)
-        const report = await scanSide(
-          { options: { ...options, withoutLspFor: [...withoutLspFor] }, thread, failed, read },
-          // What the scan has to say, its first run said.
-          () => {},
-          signal,
-        )
+        const { report: _, ...unreported } = sideScan(side)
+        // What the scan has to say, its first run said.
+        const report = await scanSide(unreported, () => {}, signal)
         return [report, await writtenBy(side)(report)]
       }
       const [baseScan, baseIR] = (await again("base")) ?? [scans.base, scanned.baseIR]
       const [headScan, headIR] = (await again("head")) ?? [scans.head, scanned.headIR]
       scanned = { baseIR, headIR, scans: { base: baseScan, head: headScan } }
     }
-    return { ...scanned, gitRenames, commits, configs: baseConfig.shown, keptBase, lspAnswers }
+    return {
+      ...scanned,
+      gitRenames,
+      commits,
+      configs: baseConfig.shown,
+      keptBase,
+      ...(lspAnswers === undefined ? {} : { lspAnswers }),
+    }
   } finally {
     // Failures here only warn: a throw from `finally` would replace the error that ended the scan.
-    unlinkDependencies(linked, warn)
+    const stillLinked = unlinkDependencies(linked, warn)
     for (const checkout of added) {
+      if (stillLinked.has(checkout)) continue
       try {
         await git.run(["worktree", "remove", "--force", checkout], { cwd })
       } catch (error) {
@@ -440,12 +457,14 @@ export async function scanRevisions(
         )
       }
     }
-    try {
-      await rm(tempParent, { recursive: true, force: true })
-    } catch (error) {
-      warn(
-        `⚠ Failed to remove the temporary directory "${tempParent}"; ${errorMessage(error)}. It can be deleted by hand.`,
-      )
+    if (stillLinked.size === 0) {
+      try {
+        await rm(tempParent, { recursive: true, force: true })
+      } catch (error) {
+        warn(
+          `⚠ Failed to remove the temporary directory "${tempParent}"; ${errorMessage(error)}. It can be deleted by hand.`,
+        )
+      }
     }
     releaseSignals()
   }
@@ -610,11 +629,13 @@ interface SideReport {
   scanned: () => void
 }
 
-const lostLanguages = (report: ScanReport): readonly LanguageId[] =>
+type LspOutcomes = Record<DiffSide, Pick<ScanReport, "lspEnrichment" | "lspAnsweredLanguages">>
+
+const lostLanguages = (report: LspOutcomes[DiffSide]): readonly LanguageId[] =>
   report.lspEnrichment?.languagesDisabled ?? []
 
 /** Whether a server the base's scan lost answers the head's. */
-function lostOnlyByBase({ base, head }: ScanPair): boolean {
+function lostOnlyByBase({ base, head }: LspOutcomes): boolean {
   return lostLanguages(base).some(
     (language) =>
       head.lspAnsweredLanguages.includes(language) && !lostLanguages(head).includes(language),
@@ -622,10 +643,10 @@ function lostOnlyByBase({ base, head }: ScanPair): boolean {
 }
 
 /**
- * The languages a side lost the server of, where either side's IR holds what a server answered:
- * the other side has more of it, and the comparison would report the difference as changes.
+ * The languages a side lost the server of, where either side's IR holds what a server answered, so
+ * the two sides may differ by it.
  */
-function unevenlyEnriched(scans: ScanPair): LanguageId[] {
+function unevenlyEnriched(scans: LspOutcomes): LanguageId[] {
   const lost = new Set(SIDES.flatMap((side) => lostLanguages(scans[side])))
   return [...lost]
     .filter((language) => SIDES.some((side) => scans[side].lspAnsweredLanguages.includes(language)))
@@ -736,25 +757,49 @@ function heldLog(log: LogWrite): { write: LogWrite; release: () => void } {
   }
 }
 
-/** Whether a side's config turns LSP enrichment on; a config that cannot be read is its scan's to report. */
-async function enrichesWithLsp(pinned: PinnedConfig): Promise<boolean> {
+/**
+ * The languages a side's scan asks a server about, `enabled` standing in for what its config says;
+ * a config that cannot be read is the scan's to report.
+ */
+async function languagesWithServer(
+  pinned: PinnedConfig,
+  enabled: boolean | undefined,
+): Promise<LanguageId[]> {
   try {
-    return (await loadPinnedConfig(pinned)).config.lsp?.enabled === true
+    const { lsp } = (await loadPinnedConfig(pinned)).config
+    return (enabled ?? lsp?.enabled) === true
+      ? Object.keys(lsp?.servers ?? {})
+          .filter(isLanguageId)
+          .sort(compareCodeUnit)
+      : []
   } catch {
-    return false
+    return []
   }
 }
 
-function unlinkDependencies(directories: readonly string[], say: WarnFn): void {
-  for (const directory of directories) {
+/** A directory of links to the installed dependencies, made in the worktree `checkout`. */
+interface LinkedDirectory {
+  readonly checkout: string
+  readonly directory: string
+}
+
+/**
+ * Answers with the checkouts a link is left in, which neither git nor a recursive delete is to
+ * remove: a tool that follows the link deletes the working tree's own installed packages.
+ */
+function unlinkDependencies(linked: readonly LinkedDirectory[], say: WarnFn): Set<string> {
+  const stillLinked = new Set<string>()
+  for (const { checkout, directory } of linked) {
     try {
       unlinkInstalledDependencies(directory)
     } catch (error) {
+      stillLinked.add(checkout)
       say(
-        `⚠ Failed to remove the links to the installed dependencies in "${directory}"; ${errorMessage(error)}.`,
+        `⚠ Links to the installed dependencies are left in "${directory}"; ${errorMessage(error)}. Its checkout is left in place, since removing it could delete what they lead to: remove the links, then run \`git worktree remove --force "${checkout}"\`.`,
       )
     }
   }
+  return stillLinked
 }
 
 function removeCheckoutSynchronously(cwd: string, worktreeDir: string): void {

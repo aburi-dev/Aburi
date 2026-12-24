@@ -47,7 +47,6 @@ describe("a run with no server to talk to", () => {
       implementerHints: new Map(),
       stats: undefined,
       answeredLanguages: [],
-      answers: new Map(),
       warnings: [],
     })
     expect(factory.clients.size).toBe(0)

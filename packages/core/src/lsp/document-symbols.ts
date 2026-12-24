@@ -42,6 +42,7 @@ export function columnsOf(
       )
     if (match === undefined) return null
     lines ??= content.split(/\r\n|\r|\n/)
+    if (match.nameStart.line >= lines.length) return null
     const startColumn = declarationStartColumn(match, line, lines)
     return startColumn === null ? null : { startColumn, endColumn: match.range.end.character + 1 }
   })
@@ -131,7 +132,11 @@ function isRange(value: unknown): value is Range {
 }
 
 function isPosition(value: unknown): value is Position {
-  return isRecord(value) && Number.isInteger(value.line) && Number.isInteger(value.character)
+  return isRecord(value) && isOffset(value.line) && isOffset(value.character)
+}
+
+function isOffset(value: unknown): value is number {
+  return Number.isInteger(value) && Number(value) >= 0
 }
 
 // Only at the top is `default` the anonymous default export; a class member may be named `default`.

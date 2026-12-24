@@ -10,6 +10,7 @@ import {
   ResponseError,
   ShutdownRequest,
 } from "vscode-languageserver-protocol"
+import { UnreadableMessage } from "./message-decoder"
 import type { SpawnedServer } from "./transport"
 
 export interface LspClient {
@@ -90,12 +91,15 @@ export function createLspClient(server: SpawnedServer): LspClient {
   let listening = false
   let disposed = false
 
-  // Which request a message that cannot be read answered is unknown, and vscode-jsonrpc drops it, so
-  // every one still waiting fails with it rather than wait out its timeout.
+  // vscode-jsonrpc drops a message it cannot read, and which request it answered is unknown; a stream
+  // that breaks answers none of them. Every request still waiting fails rather than wait out its timeout.
   const waiting = new Set<(failure: LspError) => void>()
   connection.onError(([error, unwritten]) => {
     if (unwritten !== undefined) return
-    for (const fail of waiting) fail(parseError(error.message))
+    const unreadable = error instanceof UnreadableMessage ? error : null
+    if (unreadable?.mayAnswer === false) return
+    const failure = unreadable === null ? serverError(error) : parseError(error.message)
+    for (const fail of waiting) fail(failure)
   })
   const request = async <T>(send: () => Promise<T>, timeoutMs: number): Promise<T | LspFailure> => {
     let fail: (failure: LspError) => void = () => {}

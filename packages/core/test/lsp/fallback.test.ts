@@ -17,6 +17,7 @@ import {
 import {
   DOC_SYMBOL_METHOD,
   docSymbol,
+  documentSymbolServer,
   HOVER_METHOD,
   hoverPosition,
   hoverServer,
@@ -124,6 +125,40 @@ describe("per-file fallback", () => {
     })
 
     expect(enrichment.stats?.filesFellBack).toBe(1)
+  })
+
+  it("does not fire for a file whose last answer came past its budget", async () => {
+    const clock = makeManualClock()
+    const { symbols, fileContents } = thisFooFile()
+
+    const enrichment = await enrich({
+      symbols,
+      fileContents,
+      serverFactory: hoverServer(() => {
+        clock.advance(600)
+        return { contents: "(method) C.foo(): void" }
+      }),
+      lspConfig: tsServer({ fileBudgetMs: 500, requestTimeoutMs: 60_000 }),
+      now: clock.now,
+    })
+
+    expect(enrichment.stats).toMatchObject({ filesFellBack: 0, filesEnriched: 1, hintsProduced: 1 })
+  })
+
+  it("names the first request of a file that failed, and why", async () => {
+    const logger = recordingLogger()
+
+    await enrich({
+      ...thisFooFile(),
+      serverFactory: documentSymbolServer(() => ({ weird: true })),
+      logger,
+    })
+
+    expect(
+      logger.debugs.map(({ message }) => message).filter((line) => line.includes("failed")),
+    ).toEqual([
+      expect.stringContaining("src/a.ts failed (parse-error: documentSymbol answered no list)"),
+    ])
   })
 
   it("fires for the file whose didOpen timed out, and only that file", async () => {
