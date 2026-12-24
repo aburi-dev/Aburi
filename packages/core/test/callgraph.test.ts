@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { makeCallSiteKey } from "../src/call-site"
 import { resolveCallGraph } from "../src/callgraph"
 import { makeLanguageId } from "../src/id"
-import { importsOf, withCalls } from "./fixtures/callgraph"
+import { edgesOf, importsOf, withCalls } from "./fixtures/callgraph"
 import { makeSymbol } from "./fixtures/ir"
 
 const NO_IMPORTS: ReadonlyMap<string, readonly ImportEdge[]> = new Map()
@@ -538,22 +538,24 @@ describe("resolveCallGraph", () => {
       ]),
     ],
   ])(
-    "keeps a call that arrived resolved, despite %s, and emits no edge for it",
+    "keeps a call that arrived resolved, despite %s, and draws its edge as sure as its caller",
     (_despite, target, receiverHints) => {
       const caller = makeSymbol("ts:src/a.ts#Svc.run", {
         calls: [{ target, line: 4, resolved: "ts:src/x.ts#elsewhere" }],
+        confidence: "medium",
       })
       const result = resolveCallGraph({
         symbols: [
           caller,
           makeSymbol("ts:src/a.ts#helper"),
           makeSymbol("ts:src/a.ts#Svc.other", { kind: "method" }),
+          makeSymbol("ts:src/x.ts#elsewhere"),
         ],
         importsByFile: NO_IMPORTS,
         receiverHints,
       })
       expect(result.symbols[0]?.calls[0]?.resolved).toBe("ts:src/x.ts#elsewhere")
-      expect(result.edges).toEqual([])
+      expect(edgesOf(result)).toEqual([["ts:src/a.ts#Svc.run", "ts:src/x.ts#elsewhere", "medium"]])
       expect(result.diagnostics).toEqual([])
       expect(result.stats.resolvedCalls).toBe(1)
     },

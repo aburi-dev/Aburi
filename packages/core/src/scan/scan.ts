@@ -27,6 +27,7 @@ import { silentLogger } from "../logger"
 import { enrichWithLsp, type LspAnswers, type ServerFactory, withHintUsage } from "../lsp"
 import { compareBy } from "../order"
 import { propagateEffects } from "../propagate"
+import { buildKnownPackageTest } from "./attribute"
 import type { ClassifyFailure } from "./classify-calls"
 import { componentImportEdges } from "./component-edges"
 import { discoverFiles, type SkippedFile, type UnrepresentableFile } from "./discover"
@@ -271,6 +272,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     receiverCalls: extracted.receiverCalls,
     specifierPaths: extracted.specifierPaths,
     workspacePackageNames: new Set((input.workspacePackages ?? []).map((pkg) => pkg.name)),
+    isKnownPackage: buildKnownPackageTest(packages),
     moduleFiles: moduleFilesOf(extracted.importsByFile.keys(), router),
     moduleLayouts: router.moduleLayouts,
     separatePackages: extracted.separatePackages,
