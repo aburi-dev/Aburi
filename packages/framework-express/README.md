@@ -18,7 +18,7 @@ Recognised shapes:
 | `app.use('/api', router)` / `app.use('/api', express.Router())` / `app.use('/users', require('./users'))` | `framework:express:mount` | `.use(pathLiteral, x)` two-arg shape, `x` a name the module does not declare as a function, a Router factory's call, or a `require(…)` |
 
 | `function registerRoutes(app: Express) { app.get(…) }` | `framework:express:registrar` | a function that registers on a parameter typed `Express`, `Application`, `Router` or `IRouter`; `high` where Express's own import binds the type, `medium` where the name alone says so. A `Router` or `Application` another package exports is none |
-| `export default (app) => { app.get("/users", h) }` | `framework:express:registrar` | a function that registers on an untyped first parameter, a route at a path beginning with `/`, where the parameter is named `app` or `router`, or the file imports Express, which makes a `use` count too; confidence `medium` |
+| `export default (app) => { app.get("/users", h) }` / `module.exports = (app) => { … }` | `framework:express:registrar` | a function that registers on an untyped first parameter, a route at a path beginning with `/`, where the parameter is named `app` or `router`, or the file imports Express, which makes a `use` count too; confidence `medium` |
 | `function createApp() { const app = express(); app.use(…) }` | `framework:express:registrar` | a function that registers on an app or a Router it makes itself |
 
 Inside `.use(...)` an arity-4 handler wins over any other shape; then the
@@ -185,10 +185,6 @@ the source does not spell is `<computed>`.
 ## Not classified today
 
 
-- A method added after a `.route(path)` chain's last, or its last dropped:
-  `@aburi/lang-typescript` names the chain's Symbol after its outermost call,
-  so `.get(getUser).put(requireAdmin, updateUser)` gaining `.delete(deleteUser)`
-  is one Symbol removed and one added, which `--fail-on removed` counts.
 - A `.route()` chain whose path is not a literal starting with `/`
   (`app.route(USERS_PATH).get(requireUser, listUsers)`): `route` is shared
   vocabulary (`db.route("users")`), so each method is read as a plain
@@ -245,8 +241,8 @@ serves `GET /api/users`. It mounts what its own `use` mounts, and what a functio
 on to registers.
 
 A router or a function whose mount the scan cannot read — inside a function that makes the app
-itself, through `require`, at a path an import holds, a template with substitutions, a
-concatenation or a regular expression — is served under a prefix no file says (`*/{id}`), which a
+itself, as `app.use("/api", require("./api"))`, at a path an import holds, a template with
+substitutions, a concatenation or a regular expression — is served under a prefix no file says (`*/{id}`), which a
 request matches only through the segments the route writes. A route path written as a regular
 expression or with an optional parameter declares no route, and neither does what a function
 registers on an app or a Router it makes itself.

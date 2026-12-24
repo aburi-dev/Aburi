@@ -14,6 +14,12 @@ export const EXPORT_ASSIGNMENT_DERIVED_BY = "export-assignment"
 
 export const EXPORT_CLAUSE_DERIVED_BY_PREFIX = "export-clause:"
 
+/** A value an assignment gives a member: `res.send = function () {…}`, `exports.f = () => {…}`. */
+export const ASSIGNED_MEMBER_DERIVED_BY = "assigned-member"
+
+/** A function an object literal a binding holds has as a member, written in it or assigned to it. */
+export const OBJECT_METHOD_DERIVED_BY = "object-method"
+
 export const CALL_ARGUMENT_FUNCTION_DERIVED_BY = "call-argument-function"
 
 export const FIELD_ASSIGNED_FUNCTION_DERIVED_BY = "field-assigned-function"

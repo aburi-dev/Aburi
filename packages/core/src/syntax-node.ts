@@ -63,9 +63,20 @@ export function declaratorValue(statement: SyntaxNode, name: string): SyntaxNode
     const declared = child.childForFieldName("name")
     if (declared === null || declared.type !== "identifier" || declared.text !== name) continue
     const value = child.childForFieldName("value")
-    return value === null ? null : unwrapValue(value)
+    return value === null ? null : assignedValue(value)
   }
   return null
+}
+
+/** What `x = y = value` leaves in `x`: the last value, read through the assignments and the wrappers. */
+function assignedValue(initializer: SyntaxNode): SyntaxNode {
+  let value = unwrapValue(initializer)
+  while (value.type === "assignment_expression") {
+    const right = value.childForFieldName("right")
+    if (right === null) break
+    value = unwrapValue(right)
+  }
+  return value
 }
 
 const FUNCTION_TYPES: ReadonlySet<string> = new Set([

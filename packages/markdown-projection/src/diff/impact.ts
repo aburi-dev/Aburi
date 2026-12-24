@@ -1,4 +1,5 @@
 import {
+  constructedClass,
   type Dependency,
   type Symbol as IRSymbol,
   lastSegment,
@@ -124,7 +125,13 @@ export function impactIndex(graph: CallGraph, changedHere: ReadonlySet<string>):
   const walker = callWalker(graph)
   if (walker === null) return null
   return memoized((symbol) => {
-    const all = walker.callersOf(symbol.id)
+    const built = constructedClass(symbol)
+    const all =
+      built === null
+        ? walker.callersOf(symbol.id)
+        : [...new Set([...walker.callersOf(symbol.id), ...walker.callersOf(built)])].filter(
+            (id) => id !== symbol.id,
+          )
     const callers = all.filter((id) => !walker.isTest(id))
     return {
       callers: callers.length,
@@ -198,12 +205,12 @@ const IDENTIFIER = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/gu
 function signatureIdentifiers(symbol: IRSymbol): string[] {
   const { signature } = symbol
   if (signature === undefined || signature === null) return []
-  const texts = [
-    ...signature.inputs.map((input) => input.type),
-    ...signature.outputs,
-    ...signature.throws,
-    ...signature.typeParameters,
-  ]
+  const texts = [signature, ...(signature.overloads ?? [])].flatMap((written) => [
+    ...written.inputs.map((input) => input.type),
+    ...written.outputs,
+    ...written.throws,
+    ...written.typeParameters,
+  ])
   return [...new Set(texts.flatMap((text) => text.match(IDENTIFIER) ?? []))]
 }
 
@@ -385,7 +392,7 @@ export function typeImpactLines(impact: TypeImpact): string[] {
   return typeImpactRows(impact).map(boldLabelled)
 }
 
-function boldLabelled({ label, text }: ImpactRow): string {
+export function boldLabelled({ label, text }: ImpactRow): string {
   return `**${label}**: ${text}`
 }
 

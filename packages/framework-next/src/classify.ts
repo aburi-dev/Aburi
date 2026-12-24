@@ -1,9 +1,11 @@
 import { DEFAULT_EXPORT_NAME, exportNames, recordedFrameworks } from "@aburi/core"
 import {
+  ASSIGNED_MEMBER_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
   EXPORT_DEFAULT_DERIVED_BY,
   type ExtractionContext,
   type FrameworkClassifyContext,
+  OBJECT_METHOD_DERIVED_BY,
   type OpaqueAstNode,
   type RouteDeclaration,
   type SymbolCandidate,
@@ -192,15 +194,24 @@ function dataFunctionsOf(
   names: readonly string[],
   file: PagesRouterFile,
 ): (ExportedDataFunction | "getInitialProps")[] {
-  // A class component's `static async getInitialProps()`, on the static side; a function
-  // component's `Page.getInitialProps = …` declares no Symbol.
-  if (symbol.kind === "method") {
-    return symbol.name.endsWith("::getInitialProps") ? ["getInitialProps"] : []
-  }
+  if (symbol.kind === "method") return isInitialProps(symbol) ? ["getInitialProps"] : []
   // Next.js calls getServerSideProps, getStaticProps and getStaticPaths on a page alone; _app,
   // _document and _error load data only through getInitialProps.
   if (!ROUTE_HANDLER_KINDS.has(symbol.kind) || !file.routed) return []
   return names.filter(isExportedDataFunction)
+}
+
+/**
+ * A class component's `static async getInitialProps()`, or a function component's
+ * `Page.getInitialProps = …`, which an object literal's member of that name is not.
+ */
+function isInitialProps({ name, derivedBy }: SymbolCandidate<OpaqueAstNode>): boolean {
+  if (name.endsWith("::getInitialProps")) return true
+  return (
+    name.endsWith(".getInitialProps") &&
+    derivedBy.includes(ASSIGNED_MEMBER_DERIVED_BY) &&
+    !derivedBy.includes(OBJECT_METHOD_DERIVED_BY)
+  )
 }
 
 function isExportedDataFunction(name: string): name is ExportedDataFunction {

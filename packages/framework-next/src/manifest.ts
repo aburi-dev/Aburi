@@ -1,11 +1,12 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 
 export const NEXT_DERIVED_BY_PREFIX = "framework:next"
 
 export const frameworkNextManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-next",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {
@@ -88,7 +89,7 @@ export const frameworkNextManifest: FrameworkManifest = {
         id: "framework:next:data",
         baseKind: "function",
         description:
-          "Next.js Pages Router data function — getServerSideProps, getStaticProps or getStaticPaths exported by a page, 404 or 500, or the static getInitialProps of a class in any file under pages/ but an API route; derivedBy names which.",
+          "Next.js Pages Router data function — getServerSideProps, getStaticProps or getStaticPaths exported by a page, 404 or 500, or the getInitialProps of a component, static on a class or assigned to a function, in any file under pages/ but an API route; derivedBy names which.",
       },
       {
         id: "framework:next:config",

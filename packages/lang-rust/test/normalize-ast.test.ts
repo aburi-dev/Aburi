@@ -18,6 +18,11 @@ describe("normalizeAst syntax fingerprint contract", () => {
       "fn f(\n  a: u32,\n  b: u32,\n) -> u32 {\n  a +\n    b\n}",
     ],
     ["a string's escapes", 'fn f() {\n  save("\\x41\\u{e9}");\n}', 'fn f() {\n  save("Aé");\n}'],
+    [
+      "the lines a string is laid out over",
+      'fn f() {\n  save("a\\n  b");\n}',
+      'fn f() {\n  save("a\n  b");\n}',
+    ],
     ["a raw string", 'fn f() {\n  save("a\\\\d");\n}', 'fn f() {\n  save(r#"a\\d"#);\n}'],
     [
       "a string continued over a line break",

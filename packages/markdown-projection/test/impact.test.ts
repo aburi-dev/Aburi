@@ -140,6 +140,28 @@ describe("an entry's callers and entry points", () => {
     expect(sectionOf(project([change]), heading).join("\n")).not.toContain("**Callers**")
   })
 
+  it("counts a constructor's callers as those that build its class, and walks up from them", () => {
+    const built = symbolAt("src/errors.ts", "GitError", 1, { kind: "class" })
+    const ctor = symbolAt("src/errors.ts", "GitError.constructor", 2, { kind: "constructor" })
+    const subclass = symbolAt("src/errors.ts", "TagError.constructor", 9, { kind: "constructor" })
+    expect(
+      walked(
+        ctor,
+        [built, subclass, service, handler],
+        [
+          callDependency(service, built),
+          callDependency(subclass, built),
+          callDependency(service, ctor),
+          callDependency(ctor, built),
+          callDependency(handler, service),
+        ],
+      ),
+    ).toEqual([
+      "**Callers**: 2 in 2 files",
+      "**Entry points**: `InvoiceController.create`, `TagError.constructor`",
+    ])
+  })
+
   it("reads a moved and changed pair's callers off its head side", () => {
     const moved = symbolAt("src/cents.ts", "roundCents", 4)
     const md = project([movedChanged(helper, moved, { logicChanged: true })], {

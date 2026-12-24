@@ -134,7 +134,6 @@ export async function createWorkspaceScanner(
         pinnedConfig: pinned,
         compact: true,
         cacheDirectory,
-        graphViewDir: outputDir,
         ...tuning,
       },
       {

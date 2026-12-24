@@ -421,6 +421,19 @@ describe("declaratorValue", () => {
     expect(declaratorValue(statement(declarator(identifier("Row"), asCast)), "Row")).toBe(second)
   })
 
+  it("reads the value through the assignments it passes on the way", () => {
+    const assigning = (right: SyntaxNode) =>
+      node({
+        type: "assignment_expression",
+        childForFieldName: (field) => (field === "right" ? right : null),
+      })
+    const wrapped = node({
+      type: "parenthesized_expression",
+      namedChildren: [assigning(assigning(second))],
+    })
+    expect(declaratorValue(statement(declarator(identifier("Row"), wrapped)), "Row")).toBe(second)
+  })
+
   it("reads a default export's value, through its wrappers, under the default export's name", () => {
     const exported = (value: SyntaxNode | null) =>
       node({

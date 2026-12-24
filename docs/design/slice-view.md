@@ -148,6 +148,10 @@ The drop is silent in the **data** but not in the **output**. A reviewer who exp
 
 A request a member sends, matched to a route another member serves ([`endpoint-matching.md`](./endpoint-matching.md) §6), joins the two as a call would: the reviewer changing a route reads its caller beside it. A request is an edge in either revision, as a call is (§5.3), so where both ends changed, a route renamed out from under its caller still joins them. A caller the PR leaves unchanged is no Node (§4.1), so a request joins it to nothing. Requests are the only edges that cross a language ([`call-resolution.md`](./call-resolution.md) §7.3), so a PR touching TypeScript and Python files clusters into one Slice where a request joins them and into disjoint Slices per language where none does ([`multi-language-id.md`](./multi-language-id.md) Rule L-8). See §14.13.
 
+### 5.6 Building a class reaches its constructor
+
+`new GitError(args)` resolves to the class ([`call-resolution.md`](./call-resolution.md) §10.1), and the Symbol a changed signature moves is its constructor. So an edge into a class is an edge into the class's constructor as well, where that constructor is a Node, whether the class is one or not: a class whose constructor alone changed is no Node, and without the edge the constructor would stand among the standalone changes beside the caller that was edited for it. The reading holds on both sides, a base edge's class translated by `φ` first. It adds edges and no Node, so a caller the PR leaves unchanged still joins nothing (§5.2).
+
 ## 6. Clustering: Weakly-Connected Components
 
 ### 6.1 The algorithm
@@ -378,6 +382,7 @@ Files: `apps/billing/src/RefundController.ts`, `apps/billing/src/RefundRepo.ts`,
 
   The wording is for a reader, so it carries no field name of the diff document: `delta.logicChanged` says the same thing as `logic changed` to someone who has the schema open, and nothing to someone reading a pull request. Nor does the row carry the member's status in italics, which the wording already says.
 - Under each member, one level in, are the members it calls, in the order of the line of its first call to each. The calls are the edges of §5.3: a call only the base revision made is drawn between the members its ends became, and where both revisions make a call, the head's line places it, since the head is the code under review. A member the tree reaches again is written by name with *(see above)* and not expanded twice, so each member's row appears once.
+- A member that builds a class has the class's changed constructor drawn under it (§5.6), after the class where that is a member too.
 - A request a member sends to another (§5.5) is drawn under it as a call is, at the line of the effect that sends it, and marked *(request)*: ``- `InvoicesController.create` *(request)* — API changed · …``, or *(request; see above)*. A request only the base made, from a member the head still holds, reads *(request removed)*, as a call does. Where a member both calls and sends a request to another, the call is drawn. The trees start where nothing calls or requests a member, so a server opens no tree of its own beside the client that reaches it.
 - A reader takes indentation to mean "calls", so a call only the base made, from a member the head still holds, says it is gone: the callee reads ``- `Repo.save` *(call removed)* — …``, or *(call removed; see above)* when it is written out elsewhere. Such calls come after the calls the head still makes, in the order of their lines in the base, since they have no line in the head to sit among the others by. A removed member's calls are drawn as they were, without the suffix: its row already says it is gone.
 - Past five levels of indentation a list stops reading as a tree: a member that deep which calls a member not drawn yet ends its branch there, and its calls carry on under a new top-level row, ``- `name` *(continued)*``, after the tree it was cut from. A carried-on chain that is too deep itself carries on again the same way. A member that deep whose callees are all drawn already lists them as *(see above)* in place, since a row of its own would carry nothing new.
@@ -522,6 +527,7 @@ Every implementation of the Slice View pass MUST pass the following. IDs are pre
 | SV4 | A `moved` Symbol (pure move, no fingerprint delta) with a `CallEdge` to a `changed` Symbol | The `changed` Symbol is a singleton; the `moved` Symbol is not in `slices[]` at all (§4.3) |
 | SV5 | A `changed` Symbol whose only delta is a `propagated: true` `Effect` (own body unchanged) with a `CallEdge` to its downstream callee (also `changed`) | Both cluster into one Slice (§4.4) |
 | SV5a | A `changed` Symbol whose only delta is `confidenceChanged`, with a `CallEdge` to another `changed` Symbol | Both cluster into one Slice (§4.1) |
+| SV5b | A `changed` constructor `GitError.constructor` and a `changed` caller with a `CallEdge` to `GitError`, in either IR; the same with `GitError` `changed` too | One Slice of the two; one of the three (§5.6), the constructor drawn under the caller, after the class |
 
 ### 13.2 Base-vs-head edge union
 

@@ -27,7 +27,12 @@ import {
   visitCallStatement,
 } from "./call-symbols"
 import { callSiteOf } from "./callee"
-import { addClassAndMembers, addNamedClass, makeClassCandidate } from "./class-candidates"
+import {
+  addClassAndMembers,
+  addNamedClass,
+  classMemberCandidates,
+  makeClassCandidate,
+} from "./class-candidates"
 import { type ComponentReading, componentOf, scriptHolding } from "./component-scripts"
 import { type CandidateSink, makeCandidateSink } from "./declaration-merge"
 import { declaredOrDefaultQname } from "./declared-name"
@@ -42,6 +47,7 @@ import {
   topLevelVisibility,
 } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
+import { type MemberAssignment, memberAssignmentOf } from "./member-assignments"
 import {
   isControlStatement,
   makeComponentScopeCandidate,
@@ -239,6 +245,11 @@ function visitStatement(
         if (runsCode(node)) state.moduleScope.push(node)
         return
       }
+      const assignment = memberAssignmentOf(node)
+      if (assignment !== null) {
+        addAssignedMember(assignment, node, ctx, out)
+        return
+      }
       if (visitTestStatement(node, ctx, state.tests, out)) return
       const candidate = visitCallStatement(node, ctx, state.calls)
       if (candidate !== null) out.add(candidate)
@@ -381,6 +392,36 @@ function addAssignedValue(
   out.add(
     makeDefaultCallCandidate(value, ctx) ?? defaultConstCandidate(value, [statement], [], ctx),
   )
+}
+
+function addAssignedMember(
+  assignment: MemberAssignment,
+  statement: Node,
+  ctx: ExtractionContext,
+  out: CandidateSink,
+): void {
+  const { value, path, staticSideOf, kind, visibility, derivedBy } = assignment
+  const sink = staticSideOf === null ? out : staticMemberSink(out, staticSideOf, ctx.file.path)
+  const nameOf = (held: Node) =>
+    path === null ? assignedValueName(held, statement) : nestedQname(path)
+  const cls = asClassValue(value)
+  if (cls !== null) {
+    const name = nameOf(cls)
+    const qname = name ?? defaultExportQname()
+    sink.add({ ...makeClassCandidate(cls, qname, derivedBy, ctx), visibility })
+    if (name === null) return
+    for (const member of classMemberCandidates(cls, ctx, path ?? [name])) sink.add(member)
+    return
+  }
+  const fn = asFunctionValue(value)
+  if (fn === null) return
+  const qname = nameOf(fn) ?? defaultExportQname()
+  sink.add({
+    ...functionCandidate(fn, qname, derivedBy, readLeadingJsDoc(statement), ctx),
+    kind,
+    visibility,
+    source: makeSourceRange(statement, ctx),
+  })
 }
 
 function makeDefaultCallCandidate(

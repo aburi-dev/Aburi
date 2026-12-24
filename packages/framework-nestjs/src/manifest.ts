@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 
 export const FRAMEWORK_NESTJS_PLUGIN_NAME = "framework-nestjs"
 
@@ -7,7 +8,7 @@ export const NESTJS_DERIVED_BY_PREFIX = "framework:nestjs"
 export const frameworkNestjsManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: FRAMEWORK_NESTJS_PLUGIN_NAME,
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {

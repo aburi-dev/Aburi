@@ -109,6 +109,42 @@ describe("a function that registers on an app", () => {
 
   it.each([
     [
+      "module.exports",
+      `module.exports = (app) => ${REGISTERS}`,
+      "<default>",
+      "medium",
+      "registers-on-parameter",
+    ],
+    [
+      "a member of exports",
+      `exports.register = function (app) ${REGISTERS}`,
+      "exports.register",
+      "medium",
+      "registers-on-parameter",
+    ],
+    [
+      "a const and exports at once",
+      `const createApp = exports.createApp = () => { const app = express(); app.get("/users", listUsers); return app }`,
+      "createApp",
+      "high",
+      "registers-on-own",
+    ],
+  ])("is one where CommonJS assigns it to %s", async (_, code, name, confidence, by) => {
+    const ir = await scanned({
+      "src/routes.js": [
+        `const express = require("express")`,
+        `const { listUsers } = require("./handlers")`,
+        code,
+      ],
+    })
+
+    expect(classifiedIn(ir, "src/routes.js", "framework:express:")).toEqual([
+      `${name} framework:express:registrar ${confidence} framework:express:registrar:${by}`,
+    ])
+  })
+
+  it.each([
+    [
       "an app",
       `function createApp() { const app = express(); app.use(requireAdmin); return app }`,
       "createApp",
@@ -268,6 +304,31 @@ describe("the routes a registrar serves", () => {
       `import { registerRoutes } from "./routes"`,
     ]
     expect(await servedBy(...imports, ...app)).toEqual([route("DELETE", path)])
+  })
+
+  it("are read where CommonJS exports the app, the router and the function", async () => {
+    const ir = await scanned({
+      "src/routes.js": [
+        `const { dropUser } = require("./handlers")`,
+        `module.exports = (app) => { app.delete("/users/:id", dropUser) }`,
+      ],
+      "src/api.js": [
+        `const express = require("express")`,
+        `const registerRoutes = require("./routes")`,
+        `const api = module.exports = express.Router()`,
+        `registerRoutes(api)`,
+      ],
+      "src/app.js": [
+        `const express = require("express")`,
+        `const api = require("./api")`,
+        `const app = module.exports = express()`,
+        `app.use("/api", api)`,
+      ],
+    })
+
+    expect(symbolById({ ir }, "ts:src/routes.js#<default>").routes).toEqual([
+      route("DELETE", "/api/users/{id}"),
+    ])
   })
 
   it("include those of a router it mounts, but not of one it makes under the same name", async () => {

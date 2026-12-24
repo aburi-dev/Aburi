@@ -508,6 +508,11 @@ describe("a call through a name carries the type the name is declared with", () 
       "f",
     ],
     [
+      "a module `const` an assignment constructs",
+      "const events = module.exports = new EventEmitter2()\nexport function f() { events.emit() }",
+      "f",
+    ],
+    [
       "an ambient `const` of the module",
       "declare const events: EventEmitter2\nexport function f() { events.emit() }",
       "f",
@@ -843,6 +848,12 @@ describe("a call through what another call gave back names that call", () => {
     [
       "a `const` of the module a call initializes",
       "const s = make()\nexport function f() {\n  s.run()\n}",
+      "s.run",
+      { target: "make", line: 1 },
+    ],
+    [
+      "a `const` an assignment initializes",
+      "const s = module.exports = make()\nexport function f() {\n  s.run()\n}",
       "s.run",
       { target: "make", line: 1 },
     ],

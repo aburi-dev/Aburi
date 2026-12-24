@@ -1,4 +1,5 @@
-import { decodeStringLiteral } from "@aburi/core"
+import { decodeStringLiteral, isQnameSegment } from "@aburi/core"
+import { BACKSPACE_AND_FORM_FEED, quotedText } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /**
@@ -63,13 +64,13 @@ export function cleanJsxText(text: string): string {
 /**
  * A string literal written as its value between `"`, so the quotes a formatter picks and the
  * escapes it adds or takes off to avoid them read alike: `'it\'s'` and `"it's"` are one string.
- * A character a reader cannot see, or that the collapse of whitespace would merge with a space,
- * stays escaped. A literal holding an escape ECMAScript gives no value in a module is kept as
+ * A character a reader cannot see, or that the collapse of whitespace would merge with the space
+ * before it, is escaped. A literal holding an escape ECMAScript gives no value in a module is kept as
  * written, since decoding it would put a value in the IR the source does not have.
  */
 export function canonicalString(node: Node): string {
   const value = stringValueOf(node)
-  return value === null ? node.text : quoted(value)
+  return value === null ? node.text : quotedText(value, escapeSequence, false)
 }
 
 /** A JSX attribute's string, which holds no escapes: quoted with `"` unless its content has one. */
@@ -95,17 +96,20 @@ function hasValue(sequence: string): boolean {
   return braced?.[1] === undefined || Number.parseInt(braced[1], 16) <= 0x10ffff
 }
 
-function quoted(value: string): string {
-  return JSON.stringify(value).replace(UNSEEN, (character) => {
-    const code = character.codePointAt(0) ?? 0
-    const hex = code.toString(16)
-    return code > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`
-  })
+/**
+ * The text of a template literal type between its substitutions, as written but for the whitespace
+ * the collapse of whitespace would merge, which is part of the type.
+ */
+export function templateTypeText(written: string): string {
+  return written.replace(/(?<= ) |[^\S ]/g, (space) => escapeSequence(space.charCodeAt(0)))
 }
 
-// JSON.stringify escapes the C0 controls; the other controls, the format characters and every
-// whitespace character but the space are left to this.
-const UNSEEN = /(?! )[\p{Z}\p{Cc}\p{Cf}]/gu
+function escapeSequence(codePoint: number): string {
+  const named = BACKSPACE_AND_FORM_FEED.get(codePoint)
+  if (named !== undefined) return named
+  const hex = codePoint.toString(16)
+  return codePoint > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`
+}
 
 /** `new A`, which calls `A` with no arguments, as `new A()` does. */
 export function isBareNew(node: Node): boolean {
@@ -140,10 +144,8 @@ export function canonicalNumber(text: string): string {
 export function unquotedKey(node: Node): string | null {
   if (node.type !== "string" || !isKeyPosition(node)) return null
   const name = stringValueOf(node)
-  return name !== null && IDENTIFIER_NAME.test(name) ? name : null
+  return name !== null && isQnameSegment(name) ? name : null
 }
-
-const IDENTIFIER_NAME = /^[A-Za-z_$][\w$]*$/
 
 /** Whether a node of this type names a property, a member or an enum member with a string. */
 export function holdsKeys(type: string): boolean {

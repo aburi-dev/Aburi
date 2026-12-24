@@ -79,6 +79,24 @@ describe("projectDiff — the Slice View", () => {
     ])
   })
 
+  it("draws a changed constructor under the member that builds its class, whether the class changed or not", () => {
+    const err = symbolAt("src/errors.ts", "GitError", 1, { kind: "class" })
+    const ctor = symbolAt("src/errors.ts", "GitError.constructor", 2, { kind: "constructor" })
+    const run = logicChange(withCallsTo(ctl, [err, 3]))
+    const row = "`GitError.constructor` — logic changed · `errors.ts:2`"
+    expect(treeRows(sliceView([run, logicChange(ctor)], [sliceOf(ctl, ctor)]))).toEqual([
+      "- `Ctl.route` — logic changed · `ctl.ts:42`",
+      `  - ${row}`,
+    ])
+    expect(
+      treeRows(sliceView([run, logicChange(err), logicChange(ctor)], [sliceOf(ctl, err, ctor)])),
+    ).toEqual([
+      "- `Ctl.route` — logic changed · `ctl.ts:42`",
+      "  - `GitError` — logic changed · `errors.ts:1`",
+      `  - ${row}`,
+    ])
+  })
+
   it("names a member by its file too where its name does not tell it apart", () => {
     const saveA = symbolAt("src/a/save.ts", "save", 3)
     const saveB = symbolAt("src/b/save.ts", "save", 7)

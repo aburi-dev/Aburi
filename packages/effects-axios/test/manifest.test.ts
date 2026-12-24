@@ -7,7 +7,7 @@ describe("effectsAxiosManifest", () => {
     expect(effectsAxiosManifest).toEqual({
       $schema: PLUGIN_SCHEMA_URL,
       name: "effects-axios",
-      version: "0.0.0",
+      version: expect.any(String),
       type: "effects",
       engines: { aburi: "*" },
       provides: {

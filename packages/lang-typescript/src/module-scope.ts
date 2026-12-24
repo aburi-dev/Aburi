@@ -1,7 +1,7 @@
 import { DEFAULT_EXPORT_QNAME, MODULE_SCOPE_QNAME } from "@aburi/core"
 import type { ExtractionContext, SymbolCandidate, SymbolKind, Visibility } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { hasChildOfType, hasErrorChild, makeSourceRange } from "./ast-helpers"
+import { hasChildOfType, hasErrorChild, isDirective, makeSourceRange } from "./ast-helpers"
 import { writtenEndRow } from "./component-scripts"
 import { makeTsSymbolId } from "./qname"
 
@@ -63,15 +63,6 @@ const EVALUATED_WITH_MEMBER: ReadonlySet<string> = new Set(["decorator", "comput
 
 function isInstanceField(node: Node): boolean {
   return node.type === "public_field_definition" && !hasChildOfType(node, "static")
-}
-
-// A lone string is a directive (`"use client"`) or evaluates to nothing; either way it runs no code.
-function isDirective(statement: Node): boolean {
-  if (statement.type !== "expression_statement") return false
-  const parts = statement.namedChildren.filter(
-    (child): child is Node => child !== null && child.type !== "comment",
-  )
-  return parts.length === 1 && parts[0]?.type === "string"
 }
 
 export function makeModuleScopeCandidate(

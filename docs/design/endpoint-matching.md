@@ -183,7 +183,7 @@ After call resolution, the core builds every scope's prefixes per protocol:
    scope's prefix joined with the mount's path — and only there, as Express serves a mounted
    router only where it is mounted.
 5. A scope no mount reaches is served at the root where it is a root: its prefix is empty.
-   Otherwise a mount the scan could not read — written inside a function, through `require`, at a
+   Otherwise a mount the scan could not read — written inside a function, of a `require(…)` no name holds, at a
    path no file spells — may place it anywhere: over HTTP it is served under `*/`, a prefix no file
    says, and over tRPC, whose paths have no spelling for one, at no path, so its procedures serve
    nothing.
@@ -292,7 +292,7 @@ The other framework plugins declare no routes yet.
   axios instance's `baseURL` or one in a config the call hands as a name. A request through one
   reads its base as unknown only when the source spells it as a substitution.
 - Where a router is mounted, when the scan cannot read the mount: inside a function that makes the
-  app or the router it is mounted on, through `require`, through a member of an object the module builds, or at a path held in an import, a
+  app or the router it is mounted on, of a `require(…)` no name holds, through a member of an object the module builds, or at a path held in an import, a
   template with substitutions, a concatenation, an optional group or a regular expression. Its
   routes are served under `*/`, so a request reaches them only through the segments they write.
 - A Hono `basePath` written in another file than the routes registered on its app: a route

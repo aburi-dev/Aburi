@@ -453,6 +453,23 @@ describe("loadPlugins — a manifest the registry refuses", () => {
       "lang-fake",
       "manifest-invalid",
     ],
+    [
+      "a worker heap that is not a number",
+      { languages: ["lang-fake"] },
+      {
+        "@aburi/lang-fake": {
+          plugin: {
+            ...FAKE_LANGUAGE_PLUGIN,
+            manifest: {
+              ...FAKE_LANGUAGE_PLUGIN.manifest,
+              capabilities: { wasmHeapPerWorkerMB: "big" },
+            },
+          },
+        },
+      },
+      "lang-fake",
+      "manifest-invalid",
+    ],
   ])(
     "reports %s as a fault of the plugin's config entry, keeping the registry's error as the cause",
     async (_, config, modules, ref, code) => {
@@ -554,6 +571,16 @@ describe("aburi scan — a configured plugin that cannot be loaded", () => {
         }),
       },
       'Plugin "./framework-shape.mjs" cannot be registered: Plugin "framework-shape" (type framework) declares extKind prefix "effects:acme" outside its allowed roots',
+    ],
+    [
+      "declares a prefix off the schema's pattern",
+      { frameworks: ["./framework-capital.mjs"] },
+      {
+        "framework-capital.mjs": frameworkModule("framework-capital", {
+          extKindPrefixes: ["framework:Acme"],
+        }),
+      },
+      'Plugin "./framework-capital.mjs" cannot be registered: Plugin "framework-capital" manifest does not conform to aburi.plugin.v1.json: /provides/extKindPrefixes/0 must match pattern',
     ],
     [
       "holds a manifest value JSON cannot carry",
