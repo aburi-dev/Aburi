@@ -70,7 +70,8 @@ Key rules:
 - `extKinds[].id` must be namespaced under one of `extKindPrefixes`.
 - `derivedByPrefixes` claims the tag prefixes your plugin will emit in
   `derivedBy`. At least one entry the plugin returns for a Symbol must fall
-  under one of these prefixes, so the entry says which plugin classified it;
+  under one of these prefixes, so the entry says which plugin classified it: a
+  scan refuses a classification with none as it refuses an undeclared `extKind`;
   shared vocabulary such as `route-path:<path>`, which the route plugins all
   write, may stand beside it.
 - `frameworks` claims the framework ids your plugin provides (`mytool`), the

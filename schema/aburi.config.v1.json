@@ -26,7 +26,12 @@
     },
     "testFiles": {
       "type": "array",
-      "items": { "type": "string", "minLength": 1, "not": { "const": "!..." } },
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "not": { "const": "!..." },
+        "description": "A glob, '!' before one to take the files it names out of the list, or '...' for the default list. '!...' is rejected: a list leaves the default out by not writing '...'."
+      },
       "uniqueItems": true,
       "default": [
         "**/*.test.*",
@@ -222,7 +227,8 @@
         },
         "publicApi": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "minLength": 1 },
+          "description": "What other components may use: globs from the workspace root ('apps/billing/src/routes/**') and Symbol ids ('ts:apps/billing/src/index.ts#Invoice'). An entry holding '#' that is no Symbol id, or a backslash, is rejected."
         },
         "languages": {
           "type": "array",
@@ -276,7 +282,7 @@
         "derivedBy": {
           "type": "string",
           "minLength": 1,
-          "description": "Append to Symbol.derivedBy[]."
+          "description": "Append to Symbol.derivedBy[], as one entry. A value holding ';', which separates the entries of a classification, is rejected at load time."
         },
         "drop": {
           "type": "boolean",
@@ -288,7 +294,8 @@
     "RelativePath": {
       "type": "string",
       "minLength": 1,
-      "not": { "pattern": "\\\\" }
+      "not": { "pattern": "\\\\" },
+      "description": "A path from the workspace root, with '/' between its parts on every platform. One holding a backslash is rejected."
     },
 
     "LspLanguageKey": {

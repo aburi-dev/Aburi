@@ -951,4 +951,9 @@ export interface VocabRegistry {
   assertEffectDeclared(id: string, byPlugin: string): void
   /** Throws if `id` is not owned by `byPlugin` (or its prefixes). */
   assertExtKindDeclared(id: string, byPlugin: string): void
+  /**
+   * Throws where none of the `derivedBy` entries of one classification falls under a prefix
+   * `byPlugin` declares. No entries at all pass.
+   */
+  assertDerivedByDeclared(entries: readonly string[], byPlugin: string): void
 }

@@ -289,23 +289,24 @@ function pickPlugin(module: Record<string, unknown>, ref: string): AnyPlugin {
   )
 }
 
+// The manifest's fields are unread here: the registry names the one it refuses.
 function isPluginLike(value: unknown): value is AnyPlugin {
   if (typeof value !== "object" || value === null) return false
   const manifest = (value as { manifest?: unknown }).manifest
-  if (typeof manifest !== "object" || manifest === null) return false
-  const name = (manifest as { name?: unknown }).name
-  const type = (manifest as { type?: unknown }).type
-  return typeof name === "string" && typeof type === "string"
+  return typeof manifest === "object" && manifest !== null
 }
 
 function assertListedUnderItsType(plugin: AnyPlugin, field: PluginField, ref: string): void {
-  const type = plugin.manifest.type
-  if (type !== PLUGIN_FIELDS[field]) {
-    throw new CliError(
-      `Plugin "${ref}" is listed under ${field} but its manifest declares type "${type}".`,
-      "plugin-error",
-    )
-  }
+  const type: unknown = plugin.manifest.type
+  if (type === PLUGIN_FIELDS[field]) return
+  const declares =
+    type === undefined
+      ? `no type. Declare "type": "${PLUGIN_FIELDS[field]}"`
+      : `type ${JSON.stringify(type)}`
+  throw new CliError(
+    `Plugin "${ref}" is listed under ${field} but its manifest declares ${declares}.`,
+    "plugin-error",
+  )
 }
 
 function routePlugin(plugin: AnyPlugin, field: PluginField, into: LoadedPlugins): void {

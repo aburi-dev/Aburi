@@ -313,7 +313,7 @@ the core lets it end the run instead of withdrawing one file after another
 ([`lang-plugin.md`](./lang-plugin.md) §7.2): `vocab-undeclared`, `scan-plugin-misconfigured`,
 `invalid-language-id` and `plugin-init-failed`. The CLI recognises it by that code, as the core
 does, and never by the class carrying it. A plugin that refuses a value through the registry it is handed
-(`assertEffectDeclared` / `assertExtKindDeclared`, [`extension-vocab.md`](./extension-vocab.md) §7)
+(`assertEffectDeclared` / `assertExtKindDeclared` / `assertDerivedByDeclared`, [`extension-vocab.md`](./extension-vocab.md) §7)
 raises the registry's error, the core's own vocabulary check raises the core's, and both are the same
 refusal.
 
