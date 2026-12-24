@@ -2,6 +2,7 @@ import {
   type DiffResult,
   type IR,
   type Symbol as IRSymbol,
+  isReachableByName,
   logicChangedOnlyByRenames,
   representativeSymbol,
   type SymbolChange,
@@ -338,31 +339,13 @@ function symbolsBySide(change: SymbolChange): readonly [keyof ComparedDocuments,
   }
 }
 
-const MEMBER_SEPARATOR = /\.|::/g
-
-/**
- * The Symbols code outside their module can reach by name: each `public` one whose every enclosing
- * Symbol, the class or object it is a member of, is `public` too.
- */
 function exportedSymbols(ir: IR): ReadonlySet<SymbolId> {
-  const visibility = new Map<string, IRSymbol["visibility"]>(
-    ir.symbols.map((symbol) => [symbol.id, symbol.visibility]),
+  const visibility = new Map(ir.symbols.map((symbol) => [symbol.id, symbol.visibility]))
+  return new Set(
+    ir.symbols
+      .filter((symbol) => isReachableByName(symbol, (id) => visibility.get(id)))
+      .map((symbol) => symbol.id),
   )
-  const exported = new Set<SymbolId>()
-  for (const symbol of ir.symbols) {
-    if (symbol.visibility !== "public") continue
-    // A file path holds no `#`, so the first one ends it.
-    const file = symbol.id.slice(0, symbol.id.indexOf("#") + 1)
-    const enclosing = [...symbol.name.matchAll(MEMBER_SEPARATOR)].map((separator) =>
-      symbol.name.slice(0, separator.index),
-    )
-    const reachable = enclosing.every((owner) => {
-      const owned = visibility.get(`${file}${owner}`)
-      return owned === undefined || owned === "public"
-    })
-    if (reachable) exported.add(symbol.id)
-  }
-  return exported
 }
 
 export function formatClause(clause: FailOnClause): string {

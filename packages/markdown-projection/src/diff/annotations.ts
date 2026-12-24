@@ -20,6 +20,7 @@ import {
   typeImpactIndex,
   typeImpactRows,
 } from "./impact"
+import { internalEntries } from "./internal-api"
 import { byOrigin } from "./origin"
 import { partition } from "./partition"
 import { routeRows } from "./routes"
@@ -48,7 +49,7 @@ export function projectDiffAnnotations(
   diff: DiffResult,
   options: ProjectDiffAnnotationsOptions = {},
 ): DiffAnnotations {
-  const buckets = partition(byOrigin(diff.symbols).authored)
+  const buckets = partition(byOrigin(diff.symbols).authored, internalEntries(options.head))
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const typeImpactOf = options.head === undefined ? null : typeImpactIndex(options.head)

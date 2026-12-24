@@ -827,7 +827,7 @@ For each array, **three kinds of delta** are computed:
 
 - `added[]`: elements in head but not in base
 - `removed[]`: elements in base but not in head
-- `modified[]`: elements present in both but with differing content (e.g., a rule where only `condition` changed)
+- `modified[]`: elements present in both but with differing content (e.g., a rule where only `condition` changed), each as the head holds it. `modifiedFrom[]` holds the base element each was paired with, in the same order
 
 Element identity criteria — the key that makes two elements *candidates*; choosing among
 several candidates is §5.2.0:
@@ -870,7 +870,7 @@ for admissible in [exact, near]:
 
 unpaired head -> added
 unpaired base -> removed
-paired, contents differ -> modified   (the head element is the one emitted)
+paired, contents differ -> modified   (the head element), modifiedFrom (the base element)
 ```
 
 The first pass is what makes the answer readable. An element nothing touched has an exact
@@ -1008,6 +1008,30 @@ The `logic` fingerprint reads locally detected effects in source order ([`finger
 Source order is the order effects run in only for calls written one after another ([`fingerprint.md`](./fingerprint.md) §4.7). So the flag, like `logic`, is set by `x.save(y.publish())` → `const r = y.publish(); x.save(r)`, which keeps the order they run in, and not by `x.save(y.publish())` → `x.save(); y.publish()`, which changes it.
 
 `effectsReordered` is optional in the schema only so a diff written before it existed stays valid. A current writer always emits it, `false` included (§10.1). The orders themselves are on `before` and `after`.
+
+##### 5.2.5 Rules that moved
+
+```
+delta.rulesMoved = [{ before, after }, …]     # [] when the order `logic` reads did not change
+```
+
+The `logic` fingerprint reads rules in order too ([`fingerprint.md`](./fingerprint.md) §4.4): a banned admin gets another answer when the check for admins is put above the check for bans. An unchanged rule is paired with its counterpart, by the exact pass and, for one that passed another of its own type, by the near pass within the line window (§5.2.0), so a pure reorder leaves `delta.rules` empty, as it leaves `delta.effects` (§5.2.4). A Symbol can hold many rules, so rather than a flag and both orders, the diff names the rules that moved:
+
+```
+reads(rule)  = the rule as `logic` hashes it (fingerprint.md §4.1)
+if LCS(reads(base.rules), reads(head.rules)) == shared(reads(base.rules), reads(head.rules)): []
+was, now     = the base and the head rules §5.2.0 paired, in source order
+stayed       = LCS(reads(was), reads(now))
+rulesMoved   = each rule of now outside stayed, in order,
+               with the first rule of was outside stayed, not yet taken, that reads alike;
+               a rule of now with no such rule is left out
+```
+
+The comparison on the second line is the one that leaves `effectsReordered` and `middleware.reordered` false, so a rule added or removed between two others moves none, nor does dropping one of two equal rules around a third. What is left out of the longest common subsequence is the fewest rules whose move accounts for the change: of `[guard banned, throw, guard admin, return]` → `[guard admin, guard banned, throw, return]` it is `guard admin` alone. An edited rule that also moved is `modified` and is not repeated here, since that already explains the change; nor is a rule that passed another of its own type by more than the line window, which §5.2.0 leaves as `removed` and `added`.
+
+An object constant's keys and an enum's members are `value` rules, which `logic` reads in order for the reason [`fingerprint.md`](./fingerprint.md) §4.4 gives, so a key that moved is reported the same way. Its order means less to most readers than the order of two guards, but `--fail-on logic-changed` trips on both, and the report has to say on what.
+
+`rulesMoved` is optional in the schema only so a diff written before it existed stays valid; a current writer always emits it, empty included (§10.1). `modifiedFrom` is written wherever `modified` is not empty, so where `modified` holds something its absence means the writer predates the field (§10.1).
 
 ### 5.3 signature delta
 
@@ -1325,19 +1349,20 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 1. API changes (warning)
 2. Logic changes
 3. Type changes (the members of a data model — collapsed)
-4. Slice View
-5. Added (new)
-6. Removed (deleted)
-7. Unknown
-8. Not compared
-9. Moved+Changed (moved and changed)
-10. Moved (no semantic change — collapsed)
-11. Component changes
-12. Dependency changes
-13. Dropped changes (collapsed)
-14. Confidence changes
-15. Rename-only changes (collapsed)
-16. Syntax-only changes (collapsed)
+4. Internal API changes (no code outside the module can name the Symbol)
+5. Slice View
+6. Added (new)
+7. Removed (deleted)
+8. Unknown
+9. Not compared
+10. Moved+Changed (moved and changed)
+11. Moved (no semantic change — collapsed)
+12. Component changes
+13. Dependency changes
+14. Dropped changes (collapsed)
+15. Confidence changes
+16. Rename-only changes (collapsed)
+17. Syntax-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1480,6 +1505,8 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF18h | A class field renamed (`private storedCats` → `private cats`), every member reading `this.storedCats` now reading `this.cats` | each such member changed, delta.logicChanged true, `delta.logicRenames: [{ kind: "field", from: "Shelter.storedCats", to: "Shelter.cats" }]` (§5.8) → in Markdown: the Rename-only changes section. A member whose guard was also edited, or a class where another member still reads `this.storedCats`, already read `this.cats`, declares a member Symbol named either, declares both fields on both sides or changed the declaration beyond its name, has `logicRenames: []` and stays a logic change |
 | DF18i | A method renamed and paired (`release` → `free`), a function renamed and paired (`countAll` → `countCats`), and a parameter renamed in place (`adopt(name)` → `adopt(cat)`), each read in a rule | the readers' `logicRenames` name `Shelter.release` → `Shelter.free`, `countAll` → `countCats` (wherever its calls resolve to it on both sides), and the parameter `name` → `cat`. A parameter retyped too, one a shorthand property names (`{ list }` → `{ cats }`), a function read with no call resolved to it, and one whose new name a parameter of the reader binds account for nothing |
 | DF18g | `await prisma.account.update(…)` above `await prisma.audit.create(…)` → the two swapped, on two lines or on one | changed: 1, delta.logicChanged true, delta.effects empty, delta.effectsReordered true (§5.2.4) → in Markdown: `- effects    db.write prisma.account.update, db.write prisma.audit.create  # order` and the head's `+` line, the base's order before the head's, and no "no field-level detail" note. Two propagated effects in another order set nothing |
+| DF18k | `if (user.banned) throw …` above `if (user.admin) return "all"` → the two swapped; two keys of an object constant swapped; two guards twenty lines apart swapped | changed: 1, delta.logicChanged true, delta.rules empty, delta.rulesMoved the `user.admin` guard with its base and its head line (§5.2.5) → in Markdown: `- guard      user.admin  base L3  # order` / `+ guard      user.admin  L2  # order`, and no "no field-level detail" note; the same with one `value` rule; delta.rules names one guard removed and added, delta.rulesMoved empty |
+| DF18l | `if (items.length === 0) throw …` and `if (credit < total) throw …`, the conditions of both edited | delta.rules.modified holds the two head guards and delta.rules.modifiedFrom their two base guards, in the same order |
 | DF18j | ``await fetch(`/api/invoices/${id}`, { method: "POST" })`` → `method: "DELETE"`; the same request sent to `` `/api/archive/${id}` ``; two `fetch` requests to `/a` and `/b` that trade places; a request whose `servedBy` alone differs | changed: 1, delta.logicChanged true, delta.effects.modified the head's `fetch` effect with its new `request`, none added or removed → in Markdown under Logic changes, `- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]` and the head's `+` line; the swap delta.effects empty and delta.effectsReordered true → `- effects    network.http fetch → HTTP POST /a, network.http fetch → HTTP POST /b  # order` and the head's `+` line; the last no change |
 | DF19 | Two unrelated top-level `main(x: string)` in different files | added: 1, removed: 1 — §3.4.3 does not read a name of one word, and §3.3 applies the same rule where the logic names nothing |
 | DF19a | A name of one word in any script — `главная`, `مستخدم`, `initialize` | as DF19; the rule is about how much the name says, not which script says it |
@@ -1523,7 +1550,7 @@ In particular, because the CI gate (`aburi diff --fail-on`) depends on it:
 - Adding a status enum value (`added` / `removed` / `changed` / `moved` / `moved+changed` / `dropped-toggled` / `unknown`) is **breaking**
 - Adding a `summary` field is non-breaking
 - Adding an optional `SymbolDelta` boolean is non-breaking, and the producer emits it unconditionally, `false` included, for the reason the next row gives
-- Adding an optional array is non-breaking on the same terms — to `componentDiff` / `dependencyDiff` or to the document itself — and carries one extra obligation: a reader must be able to tell "the writer had nothing to report" from "the writer predates the field". Where no arithmetic elsewhere in the document supplies that — which is everywhere in a diff — the producer emits the key unconditionally, empty included, and optionality in the schema covers only documents written before it existed. This is where the diff parts company with the IR, whose Class B fields (ir-schema.md §1.1) are omitted when empty: an IR reader can fall back on `totalFiles - parsedFiles`, and a diff reader has nothing to fall back on.
+- Adding an optional array is non-breaking on the same terms — to `componentDiff` / `dependencyDiff` or to the document itself — and carries one extra obligation: a reader must be able to tell "the writer had nothing to report" from "the writer predates the field". Where no arithmetic elsewhere in the document supplies that — which is everywhere in a diff but one, below — the producer emits the key unconditionally, empty included, and optionality in the schema covers only documents written before it existed. This is where the diff parts company with the IR, whose Class B fields (ir-schema.md §1.1) are omitted when empty: an IR reader can fall back on `totalFiles - parsedFiles`, and a diff reader has nothing to fall back on. The exception is `ArrayDelta.modifiedFrom`, which is omitted where `modified` is empty: it is as long as `modified`, so there its absence says nothing is missing, and beside a `modified` that holds something it says the writer predates the field (§5.2.5)
 - Adding an optional object to the document is non-breaking when its absence is unambiguous by construction. `matching` is written only when a caller replaced a default the matcher would otherwise apply (§3.4.4), and a writer that predates it had no way to replace one, so in a document of either age, absence means every default held
 - Adding an optional scalar to an entry is non-breaking, and unlike an array it may be left out when it has nothing to say, provided its absence is unambiguous by construction. `NotComparedFile.basePath` and `SymbolUnknown.lostPath` are the cases: each is written only when git renamed the file between the revisions, and a writer that predates them did not look across a rename at all, so it never produced an entry that needed one. In a document of either age, absence means "the other name is the same", and nothing has to be emitted to say so. `throughMembers` on a `moved` or `moved+changed` entry is another: a writer that predates it never paired an owner through its members (§3.4.8), so in a document of either age, absence means the pairing rests on its rationale alone. `throughRoutes` is a third, on the same terms (§3.2.1). A scalar whose absence an older writer could have meant differently is emitted unconditionally, as the `SymbolDelta` booleans are, and as `SymbolRemoved.duplicateOf` is, `null` included: a writer that predates it reported every removal bare, duplicate or not (§3.5.2). `SymbolDelta.logicRenames` is an optional array on the same terms: emitted on every delta, empty included, so an empty list says no rename accounts for the change and a missing key says the writer did not look (§5.8).
 

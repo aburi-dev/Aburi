@@ -20,7 +20,13 @@ export function splitListedCalls(
   dependencies: DiffResult["dependencies"],
   buckets: Pick<
     Buckets,
-    "added" | "removed" | "apiChanged" | "logicOnly" | "confidenceOnly" | "movedChanged"
+    | "added"
+    | "removed"
+    | "apiChanged"
+    | "logicOnly"
+    | "internalApi"
+    | "confidenceOnly"
+    | "movedChanged"
   >,
 ): ListedCalls {
   const gained = new Map<string, Set<string>>()
@@ -36,6 +42,7 @@ export function splitListedCalls(
   const changed = new Set<ChangedEntry>([
     ...buckets.apiChanged,
     ...buckets.logicOnly,
+    ...buckets.internalApi,
     ...buckets.confidenceOnly,
     ...buckets.movedChanged,
   ])

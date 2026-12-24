@@ -48,6 +48,7 @@ export const ENTRIES: readonly SchemaEntry[] = [
     crossRefs: {
       Symbol: "./ir",
       SymbolId: "./ir",
+      Rule: "./ir",
       Signature: "./ir",
       Component: "./ir",
       Dependency: "./ir",

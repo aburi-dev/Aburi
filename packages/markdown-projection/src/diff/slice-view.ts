@@ -1,5 +1,6 @@
 import {
   type Call,
+  constructorsOf,
   type Symbol as IRSymbol,
   lastSegment,
   representativeSymbol,
@@ -379,7 +380,8 @@ function strongComponents(
 
 /**
  * The calls and requests each changed Symbol makes to another, read from both revisions as the
- * Slices were: a base one is named by the head ids of the pairs at its ends. A head one's line wins
+ * Slices were: a base one is named by the head ids of the pairs at its ends, and one that builds a
+ * class is a call to its constructor as well. A head one's line wins
  * over a base one's, since the head is the code under review, and within a revision a call over a
  * request, since the call is what the reader follows in the code.
  */
@@ -387,6 +389,11 @@ function resolvedCallSites(symbols: readonly SymbolChange[]): CallSites {
   const headIdOf = new Map<SymbolId, SymbolId>()
   for (const change of symbols) {
     if ("before" in change) headIdOf.set(change.before.id, change.after.id)
+  }
+  const constructorOf = constructorsOf(symbols.map(representativeSymbol))
+  const runBy = (callee: SymbolId): SymbolId[] => {
+    const run = constructorOf.get(callee)
+    return run === undefined ? [callee] : [callee, run]
   }
   const sites = new Map<SymbolId, Map<SymbolId, CallSite>>()
   for (const change of symbols) {
@@ -401,7 +408,7 @@ function resolvedCallSites(symbols: readonly SymbolChange[]): CallSites {
         symbol.calls.flatMap((call) =>
           call.resolved === null || call.resolved === undefined
             ? []
-            : [[named(call.resolved), call.line] as const],
+            : runBy(named(call.resolved)).map((id) => [id, call.line] as const),
         ),
       )
       const requests = firstLines(

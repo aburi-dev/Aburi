@@ -3,6 +3,7 @@ export type SectionKey =
   | "api"
   | "logic"
   | "types"
+  | "internalApi"
   | "slices"
   | "added"
   | "removed"
@@ -24,6 +25,7 @@ const SECTIONS: Readonly<Record<SectionKey, { readonly emoji: string; readonly n
   api: { emoji: "⚠", name: "API changes" },
   logic: { emoji: "🔧", name: "Logic changes" },
   types: { emoji: "🧬", name: "Type changes" },
+  internalApi: { emoji: "🔩", name: "Internal API changes" },
   slices: { emoji: "🧵", name: "Slice View" },
   added: { emoji: "➕", name: "Added" },
   removed: { emoji: "➖", name: "Removed" },
