@@ -1402,9 +1402,9 @@ aburi explain <id-or-pattern> [--output <path>] [--ir <path>] [--no-rescan] [--d
 
 `<id-or-pattern>` is one of:
 - **Full Symbol id** — the string contains `#` and matches the `<language>:<path>#<qname>` form → direct lookup
-- **File path** — the string contains `/` and either is an existing file or is a path the IR names in `stats.skippedFiles` (§7.6) → show all Symbols in that file. A `#` in it does not disqualify it: the id form above is checked first and only claims the argument when it *is* one, and a file whose name holds an id separator is recorded in `stats.skippedFiles` precisely because no Symbol in it could be named
+- **File path** — the string, resolved against the working directory, is a file the IR has Symbols of or names in `stats.skippedFiles` (§7.6) → show all Symbols in that file. It needs no `/`: at the workspace root, `root.ts` names the file there. A string that contains `/` is a path as well when it exists on disk, so a file with no Symbols is a miss (§7.6) rather than a name to match. Without a `/` such a string is matched as a name, since a file called `create` says nothing of a Symbol of that name. A `#` in it does not disqualify it: the id form above is checked first and only claims the argument when it *is* one, and a file whose name holds an id separator is recorded in `stats.skippedFiles` precisely because no Symbol in it could be named
 - **Glob** — anything not matching the above that holds `*` or `?` → every Symbol whose whole qualified name the glob spells (§7.2.2)
-- **Partial-match pattern** — anything else → collect candidates by **case-sensitive substring match** against each Symbol's qualified name (`Symbol.name`)
+- **Name** — anything else → the Symbols whose qualified name (`Symbol.name`) is exactly that, or, when there are none, those whose name holds it (§7.2.1)
 
 A file path whose workspace-relative path holds a **backslash**, or whose first segment reads as
 a **drive** (`d:data/x.ts`, `./a:notes.ts`), is answered without consulting the document at all,
@@ -1419,14 +1419,16 @@ is `src/a:notes.ts`, which a Document can name and which is looked up as any oth
 `../a:notes.ts` is the drive case. An argument without a `/` gets this answer too when it names a
 file on disk — `aburi explain a:notes.ts` beside that file — and otherwise keeps the rule above:
 `A::create`, a static member's qualified name, opens the way a drive does and names no file, so it
-is matched as a substring. On Windows an argument on another drive is outside the workspace rather
+is matched as a name. On Windows an argument on another drive is outside the workspace rather
 than a name, and is looked up as any other path.
 
-#### 7.2.1 Exact Definition of Partial Matching
+#### 7.2.1 Exact Definition of Name Matching
 
 - **case-sensitive** (`getUser` and `getuser` are distinct)
-- **substring match** on `Symbol.name` only (= a partial match against the whole qualified name; `Service.create` hits `InvoiceService.createInvoice`)
-- If multiple candidates match, exit 2 + candidate list on stdout
+- matched on `Symbol.name`, the qualified name, only
+- **the whole name first**: a Symbol whose qualified name equals the argument is the match, whatever other names hold it, since `create` beside `createOrder` could otherwise be reached by its full id alone. Several with that name (one per file, say) are the candidates, and they alone
+- **substring match** when no Symbol has that name (`Service.create` hits `InvoiceService.createInvoice`)
+- If multiple candidates match, exit 2 + candidate list on stdout (§7.5)
 
 #### 7.2.2 Globs
 
@@ -1466,7 +1468,7 @@ than a name, and is looked up as any other path.
    - Full id → direct lookup
    - File → all Symbols in that file
    - Glob → every Symbol whose qualified name it spells (§7.2.2)
-   - Pattern → collect candidates by partial name match
+   - Pattern → the Symbols of exactly that name, or, when there are none, those whose name holds it (§7.2.1)
 3. Generate the Markdown projection ([`markdown-projection.md`](./markdown-projection.md) §7)
 4. Emit to stdout (or `--output`)
 
@@ -1481,10 +1483,13 @@ incidents is a different matter, and step 2 reads it — see §7.6.
 Multiple matches for "createInvoice":
   ts:apps/billing/src/InvoiceService.ts#InvoiceService.createInvoice
   ts:apps/billing/src/legacy/OldService.ts#OldService.createInvoice
-  ts:packages/test/src/factories.ts#createInvoice
 
 Specify the full id to disambiguate.
 ```
+
+A function `createInvoice` beside those two methods would be the answer rather than a third candidate (§7.2.1).
+
+The first 50 candidates are listed, in the document's order. Past that, an `…and N more` line counts the rest, and the closing line reads `Specify the full id to disambiguate, or a longer part of the name to shorten the list.`: `--max-bytes` caps pages, and this list is not one.
 
 exit code: 2 (ambiguous).
 
@@ -2374,6 +2379,7 @@ a command's option, not a global one (§3).
 | CL9 | `aburi diff main..HEAD --fail-on changed` with changes | exit 3 |
 | CL10 | `aburi diff` with missing arguments | exit 2 |
 | CL11 | `aburi explain <ambiguous>` | exit 2, candidate list on stdout |
+| CL11a | `aburi explain kept` over a document holding `kept`, `keptTwice` and `Store.kept`; the same with a second `kept` in another file; `aburi explain kept` over 53 Symbols `kept0` … `kept52` | The page of `kept`, exit 0; exit 2, listing the two `kept` alone; exit 2, 50 ids and `…and 3 more` |
 | CL12 | `aburi vocab who-owns <unknown>`, with and without `--json` | exit 1, the `No owner` line on stderr in both; under `--json`, `{ "value": "<unknown>", "owners": [] }` on stdout |
 | CL13 | `aburi vocab list --json` | One JSON object on stdout holding the seven lists of §8.6, the core effect ids first with `owner: null`, exit 0 |
 | CL14 | `aburi scan --quiet \| wc -l` | `2`: the census lines alone, whatever the format, with no escape sequences |
@@ -2385,13 +2391,14 @@ a command's option, not a global one (§3).
 | CL20 | `aburi diff main..HEAD` where a plugin threw at the base ref | exit 3 with no `--fail-on` clause, base-labelled lines on stderr |
 | CL20a | `aburi scan` where a plugin emitted two Symbols under one id for one file (`lang-plugin.md` LP28b) | exit 3 and the IR still written, with that file on the `extraction-failed` lines a throw reaches — the wording there names both causes, since nothing threw. `aburi diff` gates the same way, and its fault clause says `extraction withdrew N file(s)` rather than naming an exception |
 | CL21 | `aburi explain src/route.ts --ir <ir>` where that IR names `src/route.ts` in `stats.skippedFiles` | exit 3, the file and its skip reason on stderr, nothing on stdout |
+| CL21a | `aburi explain root.ts` for a file at the workspace root the IR has Symbols of; `aburi explain route.ts` run from `src/`; `aburi explain lost.ts` where the IR names it in `stats.skippedFiles`; `aburi explain kept` beside a file `kept` with no Symbols | The file's Symbols, exit 0; those of `src/route.ts`; exit 3 as CL21; the Symbol `kept` |
 | CL22 | `aburi explain <pattern>` with no match, against an IR that skipped files | exit 1, `No matches` plus a line counting them |
 | CL23 | `aburi scan` in a workspace holding a source file whose name contains a backslash | exit 3, the name to rename on stderr, and the file not counted in `stats.totalFiles` |
 | CL23a | `aburi scan` in a workspace holding `a:notes.ts`, `d:data/x.ts` and `ab:notes.ts` beside `src/ok.ts` | exit 3, the IR written, `a:notes.ts` and `d:data` to rename on stderr and neither counted in `stats.totalFiles`; `ab:notes.ts`, like `src/x:y.ts`, is an `unroutable` skip |
 | CL23b | `aburi scan` in a pnpm or nx workspace one of whose packages sits at `a:pkg/`, holding a source file or only its `package.json` and a README | exit 3, a line naming the tool, `a:pkg`, the manifest and the reason on stderr; the other packages are Components and scanned, and `a:pkg` is none. A package at `odd/` in the same state is a Component that owns no file, and the scan exits 0. `aburi diff` with such a scan on one side exits 3, saying `N workspace package(s) sit in directories no Document path can spell` when nothing else faulted |
 | CL23c | `aburi init` in the workspace of CL23b | exit 0, the same line on stderr, and no `components[]` entry rooted at `a:pkg`. Where `a:pkg` is the only package, `aburi init` and `aburi scan` both follow the line with `No other workspace package was found, so the whole repository is described as one component.` |
 | CL24 | `aburi explain 'src/weird\name.ts'` where that file exists | exit 3, a line saying no IR can name it, nothing on stdout |
-| CL24a | `aburi explain d:data/x.ts`, `aburi explain ./a:notes.ts`, `aburi explain ../a:notes.ts` run from `src/`, or `aburi explain a:notes.ts` where that file exists | exit 3, a line saying no IR can name it because the name reads as a drive, nothing on stdout. `./ab:notes.ts`, and `./a:notes.ts` run from `src/`, are looked up as any other file; `A::create`, and a bare `a:notes.ts` that is not on disk, are matched as substrings |
+| CL24a | `aburi explain d:data/x.ts`, `aburi explain ./a:notes.ts`, `aburi explain ../a:notes.ts` run from `src/`, or `aburi explain a:notes.ts` where that file exists | exit 3, a line saying no IR can name it because the name reads as a drive, nothing on stdout. `./ab:notes.ts`, and `./a:notes.ts` run from `src/`, are looked up as any other file; `A::create`, and a bare `a:notes.ts` that is not on disk, are matched as names |
 | CL25 | `aburi init --output config/aburi.jsonc` where `config/` does not exist | Creates the directory, writes the file, exit 0 |
 | CL26 | `aburi explain <id> --output docs/alpha.md` where `docs/` does not exist | Creates the directory, writes the Markdown, exit 0 |
 | CL27 | `aburi init` or `aburi explain` with an `--output` that names a directory, or whose parent path is an existing file | exit 2, the path and the remedy on stderr |

@@ -275,12 +275,12 @@ export function createAburiServer(options: AburiServerOptions): AburiServer {
       "explain",
       {
         title: "Explain a Symbol, a file, a glob or a name",
-        description: `Runs \`aburi explain\`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, a pattern holding \`*\` or \`?\` (*Service.create*) with every Symbol whose whole qualified name it spells, and any other text with the Symbol whose qualified name holds it, or with the candidates when several do. A file's or a glob's answer keeps its Symbols in order within maxBytes (${EXPLAIN_MAX_BYTES} unless given), under a note saying how many are shown.`,
+        description: `Runs \`aburi explain\`: a full Symbol id (ts:src/a.ts#Service.create) answers with that Symbol, a file path with every Symbol in the file, a pattern holding \`*\` or \`?\` (*Service.create*) with every Symbol whose whole qualified name it spells, and any other text with the Symbol of that qualified name or, when there is none, the one whose name holds it, or with the candidates when several do. A file's or a glob's answer keeps its Symbols in order within maxBytes (${EXPLAIN_MAX_BYTES} unless given), under a note saying how many are shown.`,
         inputSchema: z.object({
           target: z
             .string()
             .describe(
-              "A full Symbol id, a file path, a glob over qualified names (* for any run, ? for one character), or part of a qualified name",
+              "A full Symbol id, a file path, a glob over qualified names (* for any run, ? for one character), or a qualified name or part of one",
             ),
           scan: SCAN_INPUT,
           maxBytes: z

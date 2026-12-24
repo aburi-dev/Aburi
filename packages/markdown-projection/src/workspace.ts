@@ -6,6 +6,7 @@ import {
   isSymbolEdge,
   joinCode,
   LINE_ENDING,
+  ownEffectIds,
   renderDocument,
   sortDependencies,
   tableHeader,
@@ -200,11 +201,11 @@ function renderEffectSurface(ir: IR): string[] {
   const rowsByEffect = new Map<string, Row>()
   for (const s of ir.symbols) {
     if (s.dropped) continue
-    for (const e of s.effects) {
-      const row = rowsByEffect.get(e.id) ?? { effect: e.id, count: 0, components: new Set() }
+    for (const id of ownEffectIds(s)) {
+      const row = rowsByEffect.get(id) ?? { effect: id, count: 0, components: new Set() }
       row.count++
       if (s.component !== null && s.component !== undefined) row.components.add(s.component)
-      rowsByEffect.set(e.id, row)
+      rowsByEffect.set(id, row)
     }
   }
   if (rowsByEffect.size === 0) return []

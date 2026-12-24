@@ -146,22 +146,23 @@ async function locate(
     }
   }
 
-  if (arg.includes("/")) {
-    const documentPath = spelled.normalize("NFC")
-    const skipped = skippedByPath.get(documentPath)
-    if (skipped !== undefined || (await pathExists(resolve(cwd, arg)))) {
-      const [first, ...rest] = ir.symbols.filter((s) => s.source.file === documentPath)
-      if (first === undefined) return missed(skipped, "path", coverage)
-      return {
-        kind: "file",
-        ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
-          named: `in "${documentPath}"`,
-          remedy: "explain the others by id",
-        }),
-        exitCode: EXIT.SUCCESS,
-        writtenTo: outputPath,
-      }
+  const documentPath = spelled.normalize("NFC")
+  const skipped = skippedByPath.get(documentPath)
+  const [first, ...rest] = ir.symbols.filter((s) => s.source.file === documentPath)
+  if (first !== undefined) {
+    return {
+      kind: "file",
+      ...explainedWithin([first, ...rest], explainContext, options.maxBytes, {
+        named: `in "${documentPath}"`,
+        remedy: "explain the others by id",
+      }),
+      exitCode: EXIT.SUCCESS,
+      writtenTo: outputPath,
     }
+  }
+  // Without a `/`, a file the document says nothing of may share its name with a Symbol.
+  if (skipped !== undefined || (arg.includes("/") && (await pathExists(resolve(cwd, arg))))) {
+    return missed(skipped, "path", coverage)
   }
 
   if (isGlob(arg)) {
@@ -179,13 +180,13 @@ async function locate(
     }
   }
 
-  const matches = ir.symbols.filter((s) => s.name.includes(arg))
-  if (matches.length === 0) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
-  if (matches.length > 1) {
+  const named = ir.symbols.filter((s) => s.name === arg)
+  const matches = named.length > 0 ? named : ir.symbols.filter((s) => s.name.includes(arg))
+  const [only, second] = matches
+  if (only === undefined) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
+  if (second !== undefined) {
     return { kind: "ambiguous", candidates: matches, exitCode: EXIT.INPUT_ERROR }
   }
-  const only = matches[0]
-  if (only === undefined) return { kind: "not-found", exitCode: EXIT.RUNTIME, coverage }
   const markdown = projectSymbolExplain(only, explainContext)
   return {
     kind: "single",

@@ -122,7 +122,55 @@ describe("runExplain — an argument holding `#` is looked up as a Symbol id", (
   })
 })
 
-describe("runExplain — an argument holding `/` is looked up as a file", () => {
+describe("runExplain — an argument that names a file of the document is answered with it", () => {
+  const AT_ROOT = symbolFor("ts:root.ts#atRoot")
+  const ROOT_LOST: SkippedFile = { path: "lost.ts", reason: "parse-failed" }
+
+  it.each<[string, Lookup]>([
+    [
+      "answers a file at the workspace root named without a `/`",
+      {
+        document: { symbols: [AT_ROOT, KEPT] },
+        argument: "root.ts",
+        answer: { kind: "file", exitCode: EXIT.SUCCESS, symbols: [AT_ROOT] },
+      },
+    ],
+    [
+      "answers a file beside the working directory named without a `/`",
+      {
+        document: { symbols: [AT_ROOT, KEPT] },
+        argument: "kept.ts",
+        from: "src",
+        answer: { kind: "file", symbols: [KEPT] },
+      },
+    ],
+    [
+      "answers unknown for a skipped file named without a `/`",
+      {
+        document: { symbols: [KEPT], skipped: [ROOT_LOST] },
+        argument: "lost.ts",
+        answer: { kind: "unknown", exitCode: EXIT.GATE, skipped: ROOT_LOST, namedBy: "path" },
+      },
+    ],
+    [
+      "answers a file the working tree no longer holds",
+      { document: { symbols: [KEPT] }, argument: "src/kept.ts", answer: { kind: "file" } },
+    ],
+    [
+      "matches as a name an argument without a `/` that names a file with no Symbol",
+      {
+        document: { symbols: [KEPT] },
+        argument: "kept",
+        onDisk: ["kept"],
+        answer: { kind: "single", symbol: KEPT },
+      },
+    ],
+  ])("%s", async (_, lookup) => {
+    expect(await lookUp(lookup)).toMatchObject(lookup.answer)
+  })
+})
+
+describe("runExplain — an argument holding `/` is a path, whether or not the document names it", () => {
   it.each<[string, Lookup]>([
     [
       "answers unknown for a file on disk the scan never analysed",
@@ -205,7 +253,7 @@ describe("runExplain — an argument holding `/` is looked up as a file", () => 
       },
     ],
     [
-      "falls through to the substring arm for a path outside the workspace",
+      "is matched as a name where it leads outside the workspace",
       {
         document: { symbols: [KEPT] },
         argument: "../elsewhere/kept.ts",
@@ -256,8 +304,10 @@ describe("runExplain — an argument holding `/` is looked up as a file", () => 
   })
 })
 
-describe("runExplain — any other argument is a substring of Symbol names", () => {
+describe("runExplain — any other argument is a Symbol's whole name, or part of one", () => {
   const OTHER_LOST: SkippedFile = { path: "src/other.ts", reason: "parse-timeout" }
+  const KEPT_TWICE = symbolFor("ts:src/kept2.ts#keptTwice")
+  const KEPT_ELSEWHERE = symbolFor("ts:src/other.ts#kept")
 
   it.each<[string, Lookup]>([
     [
@@ -308,17 +358,39 @@ describe("runExplain — any other argument is a substring of Symbol names", () 
       "lists the candidates of an ambiguous match, in a document that lost a file all the same",
       {
         document: {
-          symbols: [KEPT, symbolFor("ts:src/kept2.ts#keptTwice")],
+          symbols: [KEPT, KEPT_TWICE],
           skipped: [ROUTE_LOST],
         },
+        argument: "kep",
+        answer: {
+          kind: "ambiguous",
+          exitCode: EXIT.INPUT_ERROR,
+          candidates: [KEPT, KEPT_TWICE],
+        },
+      },
+    ],
+    [
+      "answers the one Symbol the argument names in full, past those whose names hold it",
+      {
+        document: { symbols: [KEPT, KEPT_TWICE, symbolFor("ts:src/store.ts#Store.kept")] },
         argument: "kept",
-        answer: { kind: "ambiguous", exitCode: EXIT.INPUT_ERROR },
+        answer: { kind: "single", exitCode: EXIT.SUCCESS, symbol: KEPT },
+      },
+    ],
+    [
+      "lists only the Symbols the argument names in full, where several share the name",
+      {
+        document: { symbols: [KEPT, KEPT_TWICE, KEPT_ELSEWHERE] },
+        argument: "kept",
+        answer: {
+          kind: "ambiguous",
+          exitCode: EXIT.INPUT_ERROR,
+          candidates: [KEPT, KEPT_ELSEWHERE],
+        },
       },
     ],
   ])("%s", async (_, lookup) => {
-    const outcome = await lookUp(lookup)
-    expect(outcome).toMatchObject(lookup.answer)
-    if (outcome.kind === "ambiguous") expect(outcome.candidates).toHaveLength(2)
+    expect(await lookUp(lookup)).toMatchObject(lookup.answer)
   })
 })
 

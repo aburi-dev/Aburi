@@ -637,9 +637,9 @@ Prints the full detail for one symbol, or for every symbol in a file or every sy
 | Form | Example |
 |---|---|
 | A full symbol id | `ts:src/app/orders/actions.ts#submitOrder` |
-| A file path | `src/app/orders/actions.ts`, giving you every symbol in that file |
+| A file path | `src/app/orders/actions.ts`, or `root.ts` for a file in the directory you run it from, giving you every symbol in that file |
 | A glob | `*Service.create*`, giving you every symbol whose whole qualified name it spells: `*` is any run of characters, `?` one character, case-sensitive |
-| A name fragment | `submitOrder`, matched as a case-sensitive substring |
+| A name, or part of one | `submitOrder`, case-sensitive: the symbol whose whole qualified name it is, or, when there is none, every symbol whose name contains it |
 
 | Flag | Effect |
 |---|---|
@@ -656,7 +656,7 @@ Without `--ir`, Aburi looks for `aburi.ir.json` in the output directory, walking
 up from the working directory to the workspace root. It scans when it finds
 nothing.
 
-Several matches of a name fragment exit `2` and print the candidates so you can
+Several matches of a name exit `2` and print the candidates, the first 50 of them, so you can
 requalify; a glob prints every match, one after another, and exits `0`. No match
 exits `1`, and names how many files the analysis never read, since your match may
 sit in one of them. Ask about a file the analysis skipped and you get `3`

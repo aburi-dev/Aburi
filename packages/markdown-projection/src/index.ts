@@ -47,6 +47,7 @@ export {
   isSymbolIdEndpoint,
   orderFilesAscending,
   orderSymbolsWithinFile,
+  ownEffectIds,
   ProjectionInvariantError,
   type Revision,
   renderDecoratorList,

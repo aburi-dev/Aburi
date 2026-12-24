@@ -50,11 +50,26 @@ describe("aburi explain — what the user reads", () => {
   )
 
   it("lists the candidates of an ambiguous pattern and asks for the full id", async () => {
-    const { code, stdout } = await explain({ symbols: [KEPT, TWICE] }, "kept")
+    const { code, stdout } = await explain({ symbols: [KEPT, TWICE] }, "kep")
     expect(code).toBe(EXIT.INPUT_ERROR)
     expect(stdout).toBe(
-      `Multiple matches for "kept":\n  ${KEPT.id}\n  ${TWICE.id}\n\nSpecify the full id to disambiguate.\n`,
+      `Multiple matches for "kep":\n  ${KEPT.id}\n  ${TWICE.id}\n\nSpecify the full id to disambiguate.\n`,
     )
+  })
+
+  it("lists the first 50 candidates in the document's order, counting the rest", async () => {
+    const symbols = Array.from({ length: 53 }, (_, i) => symbolFor(`ts:src/kept.ts#kept${i + 10}`))
+    const { code, stdout } = await explain({ symbols }, "kept")
+    const [heading, ...lines] = stdout.split("\n")
+    expect(code).toBe(EXIT.INPUT_ERROR)
+    expect(heading).toBe('Multiple matches for "kept":')
+    expect(lines.slice(0, 50)).toEqual(symbols.slice(0, 50).map(({ id }) => `  ${id}`))
+    expect(lines.slice(50)).toEqual([
+      "  …and 3 more",
+      "",
+      "Specify the full id to disambiguate, or a longer part of the name to shorten the list.",
+      "",
+    ])
   })
 
   it("prints every Symbol a glob spells, one after another, where a substring would be ambiguous", async () => {

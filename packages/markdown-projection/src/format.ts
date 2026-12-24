@@ -369,6 +369,10 @@ export function orderEffects(effects: readonly Effect[]): Effect[] {
   return [...locals, ...propagated]
 }
 
+export function ownEffectIds(symbol: Pick<IRSymbol, "effects">): Set<string> {
+  return new Set(symbol.effects.flatMap((e) => (e.propagated === true ? [] : [e.id])))
+}
+
 export function compareEffectIdentity(a: Effect, b: Effect): number {
   return compareStrings(a.id, b.id) || compareStrings(a.target, b.target)
 }

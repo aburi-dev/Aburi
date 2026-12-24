@@ -178,7 +178,7 @@ naming that Symbol alone.
 |---|---|---|
 | MC1 | `tools/list` | The five tools of §3, each with an input and an output schema |
 | MC2 | `scan` over a TypeScript workspace, then `workspace` and `component` naming that scan | The census lines of `aburi scan` over the same tree; `workspace.md` and every `components/<id>.md` that run writes, byte for byte |
-| MC3 | `explain` of a full Symbol id, of a file, of a pattern several Symbols match, and of a glob they all match | The stdout of `aburi explain <target> --ir <the scan's IR>`, with exit `0`, `0`, `2` and `0`; a `target` nothing matches fails with `No matches` |
+| MC3 | `explain` of a full Symbol id, of a file, of a Symbol's whole name another name holds, of a part of a name several Symbols hold, and of a glob they all match | The stdout of `aburi explain <target> --ir <the scan's IR>`, with exit `0`, `0`, `0`, `2` and `0`; a `target` nothing matches fails with `No matches` |
 | MC4 | `workspace`, `component` or `explain` naming no scan, twice | Each scans afresh and says which scan it read, `scan-1` then `scan-2` |
 | MC5 | `diff` with `refspec: "HEAD..HEAD"` over an uncommitted edit, as Markdown and as JSON | `diff.md` and `diff.json` of `aburi diff HEAD..HEAD`; nothing written in the workspace |
 | MC6 | `diff` with `base` and `head` naming two scans, before and after an edit, with another `diff` between the scans | The report of `aburi diff --base <first IR> --head <second IR>`, its title naming `scan-1/aburi.ir.json` and `scan-2/aburi.ir.json` |

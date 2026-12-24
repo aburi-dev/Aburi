@@ -276,6 +276,8 @@ Fallback list:
 ...
 ````
 
+**Effect surface** counts, for each effect, the kept Symbols that perform it themselves: a Symbol counts once however many of its calls perform the effect, and an effect propagated from a callee ([`effect-propagation.md`](./effect-propagation.md)) counts at the callee alone, so one `fetch` reached by many routes is `1`. It is the unit [`graph-view.md`](./graph-view.md) counts a Component's effects in, so the two views of a scan agree. `components` lists the Components those Symbols belong to.
+
 **Files not analysed** is emitted only when `stats.skippedFiles` is non-empty (`ir-schema.md` §2), grouped by reason because the shape — one file, or all of them — is the thing to notice before the paths are. A document that predates the field omits the section rather than rendering it empty: "this run lost nothing" and "this writer could not say" are different answers, and the **Symbols** header line above distinguishes them by reporting `parsedFiles` beside `totalFiles` whenever the two differ.
 
 ### 4.2 mermaid
@@ -1783,6 +1785,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP2 | Reordering the IR, then projecting | Identical Markdown (due to the ordering conventions) |
 | MP3 | Symbol with empty `effects[]` | No Effects section is emitted |
 | MP4 | Dropped symbols present in the workspace | Dropped section shown folded |
+| MP4a | A Symbol performing `network.http` at two calls, and two Symbols it is propagated to | One `network.http` row in `workspace.md`, count `1`, naming the first Symbol's Component alone |
 | MP5 | Effect with confidence=medium | Gets the `⚠ medium` badge |
 | MP6 | Effect with confidence=high | No badge |
 | MP6a | Symbol with confidence=medium or low, on the component page, in a `diff.md` entry or its names-only row, and in `explain` (kept or dropped) | Every heading and names-only row naming it carries the badge after the kind |
