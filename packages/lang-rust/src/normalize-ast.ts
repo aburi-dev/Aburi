@@ -33,7 +33,7 @@ export function serialize(node: Node): string {
     if (held !== null) return serialize(held)
   }
   // A string written with escapes and one written raw are one string, as a rule reads them.
-  if (isStringLiteral(node)) return `(string ${JSON.stringify(canonicalString(node))})`
+  if (isStringLiteral(node)) return `(string ${JSON.stringify(canonicalString(node, false))})`
   if (NUMBER_TYPES.has(node.type)) {
     return `(${node.type} ${JSON.stringify(canonicalNumber(node.text))})`
   }

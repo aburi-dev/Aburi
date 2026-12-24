@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { dirname, posix, relative, resolve, sep } from "node:path"
-import { recordingLogger } from "@aburi/test-support"
+import { linkDirectory, recordingLogger } from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL, type IR } from "@aburi/types"
 import {
   ANNOTATIONS_JSON_FILENAME,
@@ -40,6 +41,13 @@ export async function writePackageJson(
   manifest: Record<string, unknown> = { name: "fixture", private: true },
 ): Promise<void> {
   await writeFileAt(directory, "package.json", JSON.stringify(manifest))
+}
+
+/** Installs the plugin this CLI bundles in the workspace at `root`, as its own dependency. */
+export async function installBundled(root: string, plugin: string): Promise<void> {
+  const bundled = dirname(createRequire(import.meta.url).resolve(`@aburi/${plugin}/package.json`))
+  await mkdir(resolve(root, "node_modules/@aburi"), { recursive: true })
+  await linkDirectory(bundled, resolve(root, "node_modules/@aburi", plugin))
 }
 
 /**

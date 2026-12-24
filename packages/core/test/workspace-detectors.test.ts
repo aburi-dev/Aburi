@@ -1,4 +1,4 @@
-import { errorFrom, recordingLogger } from "@aburi/test-support"
+import { componentLine, errorFrom, recordingLogger } from "@aburi/test-support"
 import {
   CORE_FRAMEWORK_DETECTION,
   type DetectedWorkspace,
@@ -65,6 +65,21 @@ describe("a language plugin's workspace detectors", () => {
         ? []
         : [{ workspaceRoot: tree.root, tools, respectGitignore: false, log: logger }],
     )
+  })
+
+  it("asks about a tool that searches whatever the root holds", async () => {
+    const plugin = detectingPlugin(
+      "lang-multi",
+      [
+        { tool: "go", markers: ["go.mod"], search: true },
+        { tool: "go-work", markers: ["go.work"], search: false },
+      ],
+      () => [],
+    )
+
+    await detectManagers(tree.root, { languages: [plugin] })
+
+    expect(plugin.asked.map((ctx) => ctx.tools)).toEqual([["go"]])
   })
 
   it("makes each member a Component, named by what the plugin read or else by its directory", async () => {
@@ -261,6 +276,19 @@ describe("a language plugin's workspace detectors", () => {
     ])
   })
 
+  it("reports a member no Document can spell by its own manifest where no file declares it", async () => {
+    await tree.writeSource("Cargo.toml", "")
+    const plugin = detectingPlugin("lang-rust", [CARGO], () => [
+      { tool: "cargo", members: [{ root: "x\\pkg", manifest: "x\\pkg/Cargo.toml" }] },
+    ])
+
+    const { unnameableRoots } = await detectManagers(tree.root, { languages: [plugin] })
+
+    expect(unnameableRoots).toMatchObject([
+      { tool: "cargo", manifestPath: "x\\pkg/Cargo.toml", relativeRoot: "x\\pkg" },
+    ])
+  })
+
   it("refuses a member outside the workspace", async () => {
     await tree.writeSource("Cargo.toml", "")
     const plugin = detectingPlugin("lang-rust", [CARGO], () => [
@@ -282,9 +310,14 @@ describe("a language plugin's workspace detectors", () => {
       'workspace 0 is for tool "go", which it was not asked about (it was asked about cargo)',
     ],
     [
-      "no manifest",
-      [{ tool: "cargo", members: [] }],
-      "workspace 0.manifest is undefined, not a path",
+      "patterns no manifest declares",
+      [{ tool: "cargo", patterns: ["crates/*"], members: [] }],
+      "workspace 0 has patterns and no manifest declaring them",
+    ],
+    [
+      "a manifest that is no path",
+      [{ tool: "cargo", manifest: null, members: [] }],
+      "workspace 0.manifest is null, not a path",
     ],
     [
       "a manifest outside the workspace",
@@ -393,6 +426,16 @@ describe("a language plugin's workspace detectors", () => {
     expect(members).toEqual([{ root: "apps/web", manifest: "apps/web/pyproject.toml" }])
   })
 
+  it("records no manager for a search that met no project", async () => {
+    const plugin = detectingPlugin("lang-rust", [{ ...CARGO, search: true }], () => [
+      { tool: "cargo", members: [] },
+    ])
+
+    const result = await detectManagers(tree.root, { languages: [plugin] })
+
+    expect(result).toEqual({ managers: [], workspaces: [], unresolved: [], unnameableRoots: [] })
+  })
+
   it("never asks a plugin that declares no detector", async () => {
     await tree.writeSource("Cargo.toml", "")
     const plugin = detectingPlugin("lang-rust", [], () => [cargoWorkspace()])
@@ -401,5 +444,86 @@ describe("a language plugin's workspace detectors", () => {
 
     expect(plugin.asked).toEqual([])
     expect(result.managers).toEqual([])
+  })
+})
+
+describe("the workspace root beside the projects a search found", () => {
+  const search = (...roots: string[]): DetectedWorkspace => ({
+    tool: "cargo",
+    members: roots.map((root) => ({
+      root,
+      manifest: root === "." ? "Cargo.toml" : `${root}/Cargo.toml`,
+    })),
+  })
+
+  const answering = (...workspaces: DetectedWorkspace[]) =>
+    detectingPlugin("lang-rust", [{ ...CARGO, search: true }], () => workspaces)
+
+  const found = (...roots: string[]) => answering(search(...roots))
+
+  async function detected(plugin: WorkspaceDetectingPlugin): Promise<string[]> {
+    const { components } = await detectComponents({
+      workspaceRoot: tree.root,
+      languages: [plugin],
+      frameworkDetection: CORE_FRAMEWORK_DETECTION,
+    })
+    return components.map(componentLine)
+  }
+
+  it("is a Component of the files none of them holds, whatever their depth", async () => {
+    await tree.writePackage(".", { name: "@acme/shop", dependencies: { react: "*" } })
+    await tree.writeLanguageFiles("src/a/b/c/d", ".ts", 2)
+    await tree.writeLanguageFiles("services/api/src", ".rs")
+
+    expect(await detected(found("services/api"))).toEqual([
+      "acme-shop . ts react",
+      "api services/api rs",
+    ])
+  })
+
+  it("is the one Component the search made of it, where it is a project itself", async () => {
+    await tree.writePackage(".", { name: "shop" })
+    await tree.writeLanguageFiles("src", ".ts")
+    await tree.writeLanguageFiles("services/api/src", ".rs")
+
+    expect(await detected(found(".", "services/api"))).toEqual([
+      "api services/api rs",
+      "shop . rs,ts",
+    ])
+  })
+
+  it.each<[string, (...workspaces: DetectedWorkspace[]) => DetectedWorkspace[]]>([
+    ["the declared one first", (...workspaces) => workspaces],
+    ["the search's first", (...workspaces) => workspaces.reverse()],
+  ])("is none where a file declares the project the search met, answering %s", async (_, order) => {
+    await tree.writeLanguageFiles("scripts", ".ts")
+    await tree.writeLanguageFiles("services/api/src", ".rs")
+    const member = { root: "services/api", manifest: "services/api/Cargo.toml" }
+
+    expect(
+      await detected(answering(...order(cargoWorkspace(member), search("services/api")))),
+    ).toEqual(["api services/api rs"])
+  })
+
+  it("is none where it holds no source file of its own", async () => {
+    await tree.writePackage(".", { name: "tooling" })
+    await tree.writeSource("README.md", "")
+    await tree.writeLanguageFiles("services/api/src", ".rs")
+    await tree.writeLanguageFiles("services/billing/src", ".rs")
+
+    expect(await detected(found("services/api", "services/billing"))).toEqual([
+      "api services/api rs",
+      "billing services/billing rs",
+    ])
+  })
+
+  it("is none where a file declares the workspace's packages, which the found ones join", async () => {
+    await tree.writePnpmWorkspace("web")
+    await tree.writePackage("web", { name: "web" })
+    await tree.writeLanguageFiles("web/src", ".ts")
+    await tree.writeLanguageFiles("scripts", ".ts")
+    await tree.writeLanguageFiles("services/api/src", ".rs")
+
+    expect(await detected(found("services/api"))).toEqual(["api services/api rs", "web web ts"])
   })
 })

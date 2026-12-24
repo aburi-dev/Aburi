@@ -523,7 +523,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
     ])
   })
 
-  it("warns of a pyproject.toml the search for Poetry projects passes over", async () => {
+  it("warns of a pyproject.toml the search for Python projects passes over", async () => {
     await repositoryWith({ languages: ["lang-python"] })
     await writeFileAt(workspace.root, "pyproject.toml", '[tool.poetry]\nname = "root"\n')
     await writeFileAt(workspace.root, "poetry.lock", "")
@@ -534,9 +534,24 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
 
     expect(of(results, "components")).toContainEqual(
       expect.stringMatching(
-        /^warn: fixtures\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Poetry projects passes over it\.$/,
+        /^warn: fixtures\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Python projects passes over it\.$/,
       ),
     )
+  })
+
+  it("warns of a language no plugin reads whose files are in no component", async () => {
+    await repositoryWith({ ...TYPESCRIPT, components: [{ id: "web", roots: ["web"] }] })
+    await writeFileAt(workspace.root, "web/index.ts", "export const value = 1\n")
+    for (let index = 0; index < 10; index += 1) {
+      await writeFileAt(workspace.root, `services/api/f${index}.go`, "package api\n")
+      await writeFileAt(workspace.root, `scripts/f${index}.ts`, "export const value = 1\n")
+    }
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "languages")).toEqual([
+      'warn: 10 go files are in no component, and no loaded language plugin reads go, so a scan reads none of them. Add "lang-go" to languages.',
+    ])
   })
 
   it("says nothing of a language a component too small for the census holds", async () => {

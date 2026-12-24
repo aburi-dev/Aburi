@@ -20,6 +20,7 @@ import {
   type SymbolChange,
   type SymbolDelta,
   type SymbolId,
+  type SymbolMoved,
   type SymbolRemoved,
   type SymbolUnknown,
 } from "@aburi/types"
@@ -42,6 +43,7 @@ import {
   matchStageId,
   matchStageLogicFingerprint,
   matchStageNameSignature,
+  matchStageServedRoutes,
   nameSignatureThreshold,
   type SymbolPair,
   survivorsOf,
@@ -86,9 +88,17 @@ export function buildDiff(
     stage1.remainingHead,
     input.gitRenames ?? null,
   )
-  const stage3 = matchStageLogicFingerprint(stage2.remainingBase, stage2.remainingHead)
+  const stageServedRoutes = matchStageServedRoutes(
+    stage2.remainingBase,
+    stage2.remainingHead,
+    input.gitRenames ?? null,
+  )
+  const stage3 = matchStageLogicFingerprint(
+    stageServedRoutes.remainingBase,
+    stageServedRoutes.remainingHead,
+  )
   const stage4 = matchStageNameSignature(stage3.remainingBase, stage3.remainingHead, {
-    paired: [...stage1.matched, ...stage2.matched, ...stage3.matched],
+    paired: [...stage1.matched, ...stage2.matched, ...stageServedRoutes.matched, ...stage3.matched],
     threshold,
     ...(input.logger === undefined ? {} : { logger: input.logger }),
   })
@@ -97,6 +107,7 @@ export function buildDiff(
   const pairs: SymbolPair[] = [
     ...stage1.matched,
     ...stage2.matched,
+    ...stageServedRoutes.matched,
     ...stage3.matched,
     ...stage4.matched,
     ...stageDroppedWeak.matched,
@@ -152,8 +163,7 @@ export function buildDiff(
         status: "moved",
         before: pair.base,
         after: pair.head,
-        rationale: pair.rationale,
-        ...throughMembers(pair),
+        ...matchedBy(pair),
       })
       continue
     }
@@ -172,8 +182,7 @@ export function buildDiff(
       status: "moved+changed",
       before: pair.base,
       after: pair.head,
-      rationale: pair.rationale,
-      ...throughMembers(pair),
+      ...matchedBy(pair),
       delta: deltaOf(pair),
     })
   }
@@ -263,8 +272,16 @@ export function buildDiff(
   }
 }
 
-function throughMembers(pair: SymbolPair): { throughMembers?: number } {
-  return pair.throughMembers === undefined ? {} : { throughMembers: pair.throughMembers }
+function matchedBy({
+  rationale,
+  throughMembers,
+  throughRoutes,
+}: SymbolPair): Pick<SymbolMoved, "rationale" | "throughMembers" | "throughRoutes"> {
+  return {
+    rationale,
+    ...(throughMembers === undefined ? {} : { throughMembers }),
+    ...(throughRoutes === undefined ? {} : { throughRoutes }),
+  }
 }
 
 function removedSymbol(symbol: IRSymbol, duplicateOf: SymbolId | null): SymbolRemoved {

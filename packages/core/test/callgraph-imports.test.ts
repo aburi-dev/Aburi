@@ -37,6 +37,91 @@ describe("import scope", () => {
     expect(result.edges.map((e) => [e.to, e.confidence])).toEqual([[to, "high"]])
   })
 
+  describe("of a value assigned to a member", () => {
+    const EXPORTED = ["assigned-member", "export-clause:run"]
+
+    it.each<[string, string, readonly string[], string, string | null]>([
+      ["its own file's `exports`", "ts:src/a.ts#exports.run", EXPORTED, "exports.run", "high"],
+      ["another file's `exports`", "ts:src/b.ts#exports.run", EXPORTED, "exports.run", null],
+      [
+        "its own file's `exports`, where another target names the value",
+        "ts:src/a.ts#res.run",
+        EXPORTED,
+        "exports.run",
+        "high",
+      ],
+      [
+        "another file's member deeper in its `exports`",
+        "ts:src/b.ts#exports.a.run",
+        ["assigned-member"],
+        "exports.a.run",
+        null,
+      ],
+      [
+        "another file's member of any other receiver",
+        "ts:src/b.ts#window.run",
+        ["assigned-member"],
+        "window.run",
+        "medium",
+      ],
+    ])("reaches %s or not, by the path it spells", (_label, id, derivedBy, target, confidence) => {
+      const result = resolveCallGraph({
+        symbols: [
+          withCalls("ts:src/a.ts#caller", [{ target, line: 4 }]),
+          { ...makeSymbol(id), derivedBy: [...derivedBy] },
+        ],
+        importsByFile: new Map(),
+      })
+
+      expect(result.edges.map((e) => [e.to, e.confidence])).toEqual(
+        confidence === null ? [] : [[id, confidence]],
+      )
+    })
+
+    it("reaches neither of two values the file exports under one name", () => {
+      const exporting = (name: string) => ({
+        ...makeSymbol(`ts:src/a.ts#${name}`),
+        derivedBy: EXPORTED,
+      })
+      const result = resolveCallGraph({
+        symbols: [
+          withCalls("ts:src/a.ts#caller", [{ target: "exports.run", line: 4 }]),
+          exporting("first"),
+          exporting("res.run"),
+        ],
+        importsByFile: new Map(),
+      })
+
+      expect(result.edges).toEqual([])
+      expect(result.diagnostics.map(({ bucket }) => bucket)).toEqual(["ambiguous"])
+    })
+
+    it.each([
+      ["whole", "m", "ts:src/m.ts#create"],
+      ["by a member it exports beside its value", "m.run", "ts:src/m.ts#exports.run"],
+      ["by a member of its value", "m.of", "ts:src/m.ts#create.of"],
+    ])("reaches a module that exports its value and members, %s", (_label, target, to) => {
+      const result = resolveCallGraph({
+        symbols: [
+          withCalls("ts:src/a.ts#caller", [{ target, line: 4 }]),
+          {
+            ...makeSymbol("ts:src/m.ts#create"),
+            derivedBy: ["assigned-member", "export-assignment"],
+          },
+          { ...makeSymbol("ts:src/m.ts#create.of"), derivedBy: ["assigned-member"] },
+          { ...makeSymbol("ts:src/m.ts#exports.run"), derivedBy: EXPORTED },
+        ],
+        importsByFile: importsOf("src/a.ts", {
+          source: "./m",
+          symbols: "*",
+          namespaceBinding: "m",
+        }),
+      })
+
+      expect(result.edges.map((e) => [e.to, e.confidence])).toEqual([[to, "high"]])
+    })
+  })
+
   it("reads a receiver's keyword as the module an import binds it to, and as no binding without one", () => {
     const caller = withCalls("ts:src/a/b.ts#caller", [{ target: "super.helper", line: 4 }])
     const callee = makeSymbol("ts:src/a.ts#helper")

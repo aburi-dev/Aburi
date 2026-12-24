@@ -3,13 +3,13 @@ import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
 import { appendTo } from "../collections"
 import { atLeast, WHOLE } from "../ratio"
 import { signatureSimilarityRatio } from "../signature"
-import type { ScoredPair, SymbolPair } from "./pairing"
+import { languageAndKind, type ScoredPair, type SymbolPair } from "./pairing"
 
 /**
  * The pairs among Symbols whose names say too little to pair on that their callers pair instead:
  * every caller of the base Symbol that an earlier stage paired calls, on the head side, the one
- * remaining head Symbol of the same name, kind and signature, and no paired caller of another base
- * Symbol of that name and kind calls it.
+ * remaining head Symbol of the same language, kind, name and signature, and no paired caller of
+ * another base Symbol of that language, kind and name calls it.
  */
 export function pairsFollowedByCallers(
   base: readonly IRSymbol[],
@@ -18,12 +18,12 @@ export function pairsFollowedByCallers(
 ): ScoredPair[] {
   if (base.length === 0 || head.length === 0) return []
   const callers = callersByCallee(paired)
-  const heads = groupBy(head, nameAndKind)
+  const heads = groupBy(head, declaredAs)
   // A head two bases' callers reach is a merge, whichever of them the callers all reach.
   const reachedFrom = new Map<SymbolId, SymbolId[]>()
   for (const symbol of base) {
     const called = new Set((callers.get(symbol.id) ?? []).flatMap(({ head }) => callees(head)))
-    for (const candidate of heads.get(nameAndKind(symbol)) ?? []) {
+    for (const candidate of heads.get(declaredAs(symbol)) ?? []) {
       if (called.has(candidate.id)) appendTo(reachedFrom, candidate.id, symbol.id)
     }
   }
@@ -42,7 +42,7 @@ function followedHead(
   heads: ReadonlyMap<string, readonly IRSymbol[]>,
 ): IRSymbol | null {
   if (callers.length === 0 || !hasSignature(symbol)) return null
-  const reached = (heads.get(nameAndKind(symbol)) ?? []).filter(
+  const reached = (heads.get(declaredAs(symbol)) ?? []).filter(
     (candidate) =>
       hasSignature(candidate) &&
       atLeast(signatureSimilarityRatio(symbol.signature, candidate.signature), WHOLE) &&
@@ -71,6 +71,6 @@ function hasSignature(symbol: IRSymbol): boolean {
   return symbol.signature !== null && symbol.signature !== undefined
 }
 
-function nameAndKind(symbol: IRSymbol): string {
-  return `${symbol.kind}\0${symbol.name}`
+function declaredAs(symbol: IRSymbol): string {
+  return `${languageAndKind(symbol)}\0${symbol.name}`
 }

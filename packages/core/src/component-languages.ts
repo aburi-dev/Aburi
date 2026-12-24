@@ -1,8 +1,9 @@
-import type { LanguageId } from "@aburi/types"
+import type { Component, LanguageId } from "@aburi/types"
 import { toNfc } from "./codepoints"
 import type { DetectComponentsOptions } from "./component"
 import { languageOfExtension } from "./language-extensions"
-import { compareCodeUnit } from "./order"
+import { compareBy, compareCodeUnit } from "./order"
+import { buildComponentAttribution } from "./scan/attribute"
 import { CORE_IGNORE_PATTERNS } from "./scan/discover"
 import { openGitignoreTree } from "./scan/gitignore"
 import { languageDropMatcher } from "./scan/language-drops"
@@ -22,14 +23,78 @@ export interface LanguageCensus {
   readonly named: boolean
 }
 
+export type LanguageCensusOptions = Pick<
+  DetectComponentsOptions,
+  "ignore" | "passesOverDirectory" | "languageDrops" | "respectGitignore"
+>
+
 export async function countLanguagesPerRoot(
   workspaceRoot: string,
   roots: readonly string[],
-  options: Pick<
-    DetectComponentsOptions,
-    "ignore" | "passesOverDirectory" | "languageDrops" | "respectGitignore"
-  >,
+  options: LanguageCensusOptions,
 ): Promise<Map<string, LanguageCensus>> {
+  const deep = Math.max(...roots.map((root) => rootDepth(root) + LANGUAGE_SCAN_DEPTH))
+  const counts = new Map<string, LanguageCounts>(roots.map((root) => [root, new Map()]))
+  for (const { file, language } of await sourceFiles(workspaceRoot, options, deep)) {
+    for (const [root, perRoot] of counts) if (withinRoot(root, file)) count(perRoot, language)
+  }
+  return new Map([...counts].map(([root, perRoot]) => [root, censusOf(perRoot)]))
+}
+
+/** The census of the files below none of `roots`, at every depth: no root says where to stop. */
+export async function countLanguagesOutside(
+  workspaceRoot: string,
+  roots: readonly string[],
+  options: LanguageCensusOptions,
+): Promise<LanguageCensus> {
+  const isHeld = (file: string): boolean => roots.some((root) => isBelow(root, file))
+  return censusOf(await countOutside(workspaceRoot, isHeld, options))
+}
+
+/** How many files of a language there are, enough for the census to name it. */
+export interface LanguageFileCount {
+  language: LanguageId
+  files: number
+}
+
+/**
+ * The languages of the files no Component holds, in the numbers the census names a language for, by
+ * id: none where a Component is rooted at the workspace root, which holds them all.
+ */
+export async function languagesInNoComponent(
+  workspaceRoot: string,
+  components: readonly Component[],
+  options: LanguageCensusOptions,
+): Promise<LanguageFileCount[]> {
+  if (components.some((component) => component.roots.some((root) => root === "."))) return []
+  const attribute = buildComponentAttribution(components)
+  const isHeld = (file: string): boolean => attribute(file) !== null
+  return frequentIn(await countOutside(workspaceRoot, isHeld, options))
+}
+
+type LanguageCounts = Map<LanguageId, number>
+
+async function countOutside(
+  workspaceRoot: string,
+  isHeld: (file: string) => boolean,
+  options: LanguageCensusOptions,
+): Promise<LanguageCounts> {
+  const counts: LanguageCounts = new Map()
+  for (const { file, language } of await sourceFiles(workspaceRoot, options)) {
+    if (!isHeld(file)) count(counts, language)
+  }
+  return counts
+}
+
+function count(counts: LanguageCounts, language: LanguageId): void {
+  counts.set(language, (counts.get(language) ?? 0) + 1)
+}
+
+async function sourceFiles(
+  workspaceRoot: string,
+  options: LanguageCensusOptions,
+  deep?: number,
+): Promise<{ file: string; language: LanguageId }[]> {
   const gitignore = (options.respectGitignore ?? true) ? openGitignoreTree(workspaceRoot) : null
   const files = await walk(["**/*"], {
     cwd: workspaceRoot,
@@ -41,24 +106,18 @@ export async function countLanguagesPerRoot(
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
     passesOverDirectory: options.passesOverDirectory,
-    deep: Math.max(...roots.map((root) => rootDepth(root) + LANGUAGE_SCAN_DEPTH)),
+    ...(deep === undefined ? {} : { deep }),
     gitignore,
   })
-
   const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
-  const counts = new Map<string, Map<LanguageId, number>>(roots.map((root) => [root, new Map()]))
+  const found: { file: string; language: LanguageId }[] = []
   for (const file of files) {
     const language = languageOfExtension(file)
     if (language === null || droppedByLanguage(file)) continue
     if (gitignore !== null && (await gitignore.ignores(file))) continue
-    const normalized = toNfc(file)
-    for (const root of roots) {
-      if (!withinRoot(root, normalized)) continue
-      const perRoot = counts.get(root)
-      if (perRoot !== undefined) perRoot.set(language, (perRoot.get(language) ?? 0) + 1)
-    }
+    found.push({ file: toNfc(file), language })
   }
-  return new Map([...counts].map(([root, perRoot]) => [root, censusOf(perRoot)]))
+  return found
 }
 
 function rootDepth(root: string): number {
@@ -67,8 +126,11 @@ function rootDepth(root: string): number {
 
 function withinRoot(root: string, file: string): boolean {
   if (root === ".") return directoryLevels(file) <= LANGUAGE_SCAN_DEPTH
-  if (!file.startsWith(`${root}/`)) return false
-  return directoryLevels(file.slice(root.length + 1)) <= LANGUAGE_SCAN_DEPTH
+  return isBelow(root, file) && directoryLevels(file.slice(root.length + 1)) <= LANGUAGE_SCAN_DEPTH
+}
+
+function isBelow(root: string, file: string): boolean {
+  return file.startsWith(`${root}/`)
 }
 
 function directoryLevels(file: string): number {
@@ -78,12 +140,17 @@ function directoryLevels(file: string): number {
 // A Component too small for any language to reach the threshold names every language it holds:
 // choosing one would leave the others' files unread, and the choice would flip as files are added.
 function censusOf(counts: ReadonlyMap<LanguageId, number>): LanguageCensus {
-  const total = [...counts.values()].reduce((a, b) => a + b, 0)
-  const frequent = [...counts]
-    .filter(([, count]) => isFrequentLanguage(count, total))
-    .map(([language]) => language)
-  if (frequent.length > 0) return { languages: frequent.sort(compareCodeUnit), named: true }
+  const frequent = frequentIn(counts).map(({ language }) => language)
+  if (frequent.length > 0) return { languages: frequent, named: true }
   return { languages: [...counts.keys()].sort(compareCodeUnit), named: false }
+}
+
+function frequentIn(counts: ReadonlyMap<LanguageId, number>): LanguageFileCount[] {
+  const total = [...counts.values()].reduce((a, b) => a + b, 0)
+  return [...counts]
+    .filter(([, files]) => isFrequentLanguage(files, total))
+    .map(([language, files]) => ({ language, files }))
+    .sort(compareBy((entry) => entry.language))
 }
 
 /** Whether `count` files of a language among `total` are enough for the census to name it. */

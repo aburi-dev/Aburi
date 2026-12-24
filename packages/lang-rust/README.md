@@ -36,7 +36,7 @@ Responsibilities:
   its crate name; the standard library and registry crates are outside the
   workspace.
 - **`detectWorkspaces`** — a Cargo `[workspace]`'s members, or without one
-  every package of the tree; each becomes a Component named by its
+  every package of the tree, whether or not the root is one; each becomes a Component named by its
   `package.name`, recording the axum, actix-web, Rocket or warp framework it
   depends on.
 

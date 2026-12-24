@@ -275,7 +275,7 @@ function cloneSymbol(symbol: IRSymbol): IRSymbol {
 function cloneSignature(
   signature: NonNullable<IRSymbol["signature"]>,
 ): NonNullable<IRSymbol["signature"]> {
-  const base = {
+  return {
     inputs: signature.inputs.map((i) =>
       i.bindings === undefined ? { ...i } : { ...i, bindings: [...i.bindings] },
     ),
@@ -284,11 +284,13 @@ function cloneSignature(
     async: signature.async,
     generator: signature.generator,
     typeParameters: [...signature.typeParameters],
+    ...(signature.inferredThrows === undefined
+      ? {}
+      : { inferredThrows: [...signature.inferredThrows] }),
+    ...(signature.overloads === undefined
+      ? {}
+      : { overloads: signature.overloads.map(cloneSignature) }),
   }
-  if (signature.inferredThrows !== undefined) {
-    return { ...base, inferredThrows: [...signature.inferredThrows] }
-  }
-  return base
 }
 
 async function safeShutdown(

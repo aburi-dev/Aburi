@@ -4,7 +4,6 @@ import type {
   Component,
   Config,
   EffectPlugin,
-  FilePackage,
   FrameworkPlugin,
   LanguagePlugin,
   SourceFile,
@@ -21,6 +20,7 @@ import { type ExtractionEvent, eventLogger } from "./extraction-events"
 import { describeThrown, errorCode, isPluginSetFault, isVanishedFile } from "./faults"
 import { ImportOrigins } from "./import-origins"
 import type { CacheFact } from "./learned"
+import type { ScannedPackage } from "./packages"
 import {
   type ExtractedFile,
   type FilePipelineResult,
@@ -42,7 +42,7 @@ export interface ExtractionJob {
   /** Each workspace package's name, root and entry points. */
   readonly workspacePackages: readonly WorkspacePackage[]
   /** What each `package.json` the scan walked records. */
-  readonly packages: readonly FilePackage[]
+  readonly packages: readonly ScannedPackage[]
   /** Left out, every file is extracted and none is kept. */
   readonly cache?: ExtractionCacheSettings
 }
@@ -105,7 +105,8 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
           config: job.config,
           components: job.components,
           workspacePackages: job.workspacePackages,
-          packages: job.packages,
+          // A file's extraction learns the dependencies it asked about (`CacheFact`).
+          packages: job.packages.map(({ root, frameworks }) => ({ root, frameworks })),
           plugins: [...plugins.languages, ...plugins.frameworks, ...plugins.effects].map(
             (plugin) => plugin.manifest,
           ),
@@ -126,6 +127,7 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     ...(job.installedRoot === undefined ? {} : { installedRoot: job.installedRoot }),
     files: job.files,
     workspacePackages: job.workspacePackages,
+    packages: job.packages,
     router,
     loadSource: (file) => loadSourceFile(job.workspaceRoot, file),
     record,

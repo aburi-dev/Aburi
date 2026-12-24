@@ -44,24 +44,34 @@ interface Seen {
   readonly inherited: Map<string, (PackageReference | null)[]>
   /** What the variable each call's receiver type names holds, as it was handed, by file. */
   readonly receiverTypeValues: Map<string, (ImportedValue | null)[]>
+  /** The names each file declares, as the effect plugin was handed them, by file. */
+  readonly declared: Map<string, readonly string[]>
 }
+
+type Manifests = Readonly<Record<string, object>>
 
 async function scanModules(
   modules: StubModules,
   language: LanguagePlugin = moduleLanguage({ aliases: ALIASES }),
   readsImportedValues = true,
+  manifests: Manifests = {},
 ): Promise<Seen> {
   await writeModules(workspace, modules)
+  for (const [path, manifest] of Object.entries(manifests)) {
+    await workspace.writeSource(path, JSON.stringify(manifest))
+  }
   const seen: Seen = {
     imports: new Map(),
     asked: new Map(),
     frameworkImports: new Map(),
     inherited: new Map(),
     receiverTypeValues: new Map(),
+    declared: new Map(),
   }
   const effects = {
     ...stubEffectsPlugin("effects-stub", (call, ctx) => {
       seen.imports.set(ctx.file.path, ctx.file.imports)
+      seen.declared.set(ctx.file.path, [...(ctx.file.declared ?? [])].sort())
       const asked = seen.asked.get(ctx.file.path) ?? []
       asked.push(call.target)
       seen.asked.set(ctx.file.path, asked)
@@ -251,6 +261,97 @@ describe("scan — what the modules a file imports from import, as an effect plu
     expect(upstreamOf(seen.imports.get(CONSUMER))).toEqual(expected)
   })
 
+  describe("which names a package outside the workspace is known to export", () => {
+    const externalNames = async (edge: ImportEdge, manifests: Manifests) => {
+      const modules: StubModules = {
+        [CONSUMER]: consumerOf(edge),
+        "libs/db/index.stub": { imports: [] },
+        "packages/db/index.stub": { imports: [] },
+        "src/index.stub": { imports: [reexportEdge("@vendor/orm", "Client")] },
+        "src/aliased.stub": { imports: [reexportEdge("$lib/db", "Client")] },
+      }
+      const aliases = { ...ALIASES, "@app/gone": ["libs/gone/index.stub"] }
+      const seen = await scanModules(modules, moduleLanguage({ aliases }), true, manifests)
+      return seen.imports.get(CONSUMER)?.map(({ external }) => external && [...external])
+    }
+    const depending = (name: string, range = "^1.0.0") => ({ dependencies: { [name]: range } })
+
+    it.each<[string, ImportEdge, Manifests, string[]]>([
+      [
+        "a package the workspace root depends on",
+        named("@vendor/orm/node", "Client", "sql as query"),
+        { "package.json": { devDependencies: { "@vendor/orm": "^1.0.0" } } },
+        ["Client", "sql"],
+      ],
+      [
+        "a package bound whole",
+        wholeModule("@vendor/orm", "orm"),
+        { "package.json": depending("@vendor/orm") },
+        ["*"],
+      ],
+      [
+        "a package only a manifest above the nearest one names",
+        named("@vendor/orm", "Client"),
+        { "package.json": depending("@vendor/orm"), "src/package.json": { name: "app" } },
+        ["Client"],
+      ],
+      [
+        "a package only its types are installed for",
+        named("@vendor/orm", "Client"),
+        { "package.json": { devDependencies: { "@types/vendor__orm": "^1.0.0" } } },
+        ["Client"],
+      ],
+      ["a module of the runtime's", named("node:fs/promises", "FileHandle"), {}, ["FileHandle"]],
+      [
+        "a package's name a workspace module passes on",
+        named("./index.stub", "Client"),
+        { "package.json": depending("@vendor/orm") },
+        ["Client"],
+      ],
+    ])("holds those of %s", async (_case, edge, manifests, expected) => {
+      expect(await externalNames(edge, manifests)).toEqual([expected])
+    })
+
+    it.each<[string, ImportEdge, Manifests]>([
+      ["a package no manifest names", named("@vendor/orm", "Client"), {}],
+      [
+        "a package only a manifest beside the module's own names",
+        named("@vendor/orm", "Client"),
+        { "libs/package.json": depending("@vendor/orm") },
+      ],
+      [
+        "a package of the workspace's the scan was not told of",
+        named("@acme/kit", "Client"),
+        { "package.json": depending("@acme/kit", "workspace:*") },
+      ],
+      [
+        "a workspace package",
+        named("@acme/db", "client"),
+        { "package.json": depending("@acme/db") },
+      ],
+      [
+        "a workspace package's name no file answers",
+        named("@acme/db/missing", "client"),
+        { "package.json": depending("@acme/db") },
+      ],
+      ["a path alias", named("@app/db", "client"), {}],
+      [
+        "a path alias mapped to a file the workspace does not hold",
+        named("@app/gone", "client"),
+        {},
+      ],
+      ["a path alias nothing maps", named("$lib/server/db", "client"), {}],
+      [
+        "a path alias nothing maps, passed on by a workspace module",
+        named("./aliased.stub", "Client"),
+        {},
+      ],
+      ["a relative module the workspace does not hold", named("./missing.stub", "client"), {}],
+    ])("holds none for %s", async (_case, edge, manifests) => {
+      expect(await externalNames(edge, manifests)).toEqual([undefined])
+    })
+  })
+
   const BROKEN = "src/broken.stub"
 
   it.each<[string, StubModules]>([
@@ -325,6 +426,19 @@ describe("scan — what the modules a file imports from import, as an effect plu
       )
     },
   )
+
+  it("hands the names the file declares itself beside the edges", async () => {
+    const seen = await scanModules({
+      [CONSUMER]: {
+        ...consumerOf(named("./db.stub", "client")),
+        exports: ["load"],
+        classes: [{ name: "Cache", members: ["get"] }],
+      },
+      "src/db.stub": { exports: ["client"] },
+    })
+    expect(seen.declared.get(CONSUMER)).toEqual(expect.arrayContaining(["Cache", "load"]))
+    expect(seen.declared.get(CONSUMER)).not.toContain("client")
+  })
 
   it("hands a framework plugin the file's own edges", async () => {
     const seen = await scanModules({
@@ -731,6 +845,17 @@ describe("scan — the package class a workspace class inherits the member calle
     const seen = await scanModules(modules)
     expect(seen.inherited.get(CONSUMER)).toEqual([inherited])
   })
+
+  it("says that the class is a package's where a package.json depends on it", async () => {
+    const modules = {
+      [CONSUMER]: { imports: [named("./users.stub", "Users")], calls: find("Users") },
+      "src/users.stub": extending("Client", named("@vendor/orm", "Client")),
+    }
+    const seen = await scanModules(modules, undefined, true, {
+      "package.json": { dependencies: { "@vendor/orm": "^1.0.0" } },
+    })
+    expect(seen.inherited.get(CONSUMER)).toEqual([{ ...client("Client"), external: true }])
+  })
 })
 
 describe("scan — a module the chain reaches, read for its edges and its declarations", () => {
@@ -1120,12 +1245,15 @@ describe("scan — what a variable the file itself declares holds, as an effect 
 })
 
 describe("scan — what a language plugin writes of an edge", () => {
-  it.each(["origins", "originNames", "upstream", "values"] as const)(
-    "drops %s, which the scan alone sets",
-    async (field) => {
-      const written = { ...named("@vendor/orm", "Client"), [field]: new Map<string, never>() }
-      const seen = await scanModules({ [CONSUMER]: consumerOf(written) })
-      expect(seen.imports.get(CONSUMER)?.[0]).not.toHaveProperty(field)
-    },
-  )
+  it.each<[string, unknown]>([
+    ["origins", new Map()],
+    ["originNames", new Map()],
+    ["upstream", new Map()],
+    ["external", new Set()],
+    ["values", new Map()],
+  ])("drops %s, which the scan alone sets", async (field, value) => {
+    const written = { ...named("./missing.stub", "Client"), [field]: value }
+    const seen = await scanModules({ [CONSUMER]: consumerOf(written) })
+    expect(seen.imports.get(CONSUMER)?.[0]).not.toHaveProperty(field)
+  })
 })

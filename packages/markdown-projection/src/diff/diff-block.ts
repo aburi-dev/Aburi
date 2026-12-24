@@ -95,7 +95,7 @@ export function renderDiffBlock(lines: readonly DiffLine[]): string[] {
   return fencedBlock(lines.map(renderLine).join("\n"), "", "diff").split("\n")
 }
 
-function signatureText(signature: Signature): string {
+export function signatureText(signature: Signature): string {
   const typeParameters =
     signature.typeParameters.length > 0 ? typeParametersText(signature.typeParameters) : ""
   const outputs = signature.outputs.length > 0 ? `: ${signature.outputs.join(" | ")}` : ""
@@ -189,6 +189,9 @@ export function symbolLines(symbol: IRSymbol, sign: Side, notes: CalleeNotes): E
   const lines: ElementLine[] = []
   if (symbol.signature !== null && symbol.signature !== undefined) {
     lines.push(line(sign, "signature", signatureText(symbol.signature)))
+    for (const overload of symbol.signature.overloads ?? []) {
+      lines.push(line(sign, "overload", signatureText(overload)))
+    }
   }
   for (const decorator of symbol.decorators) {
     lines.push(line(sign, decorator.boundary ? "boundary" : "decorator", `@${decorator.raw}`))

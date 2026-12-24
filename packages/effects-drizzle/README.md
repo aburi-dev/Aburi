@@ -110,7 +110,17 @@ costs the effect its `high` tier, and the table in `src/receivers.ts` is one
 literal list if a house convention deserves to be in it. A receiver declared
 with a type a `drizzle-orm` module binds (`db: NodePgDatabase`) gets `high`
 whatever it is called; one declared with a type the workspace declares
-(`type Db = typeof db`) is read by its name, as above.
+(`type Db = typeof db`) is read by its name, as above. One declared with a
+collection of the platform's (`const dbCache = new Map()`) is not classified,
+whatever it is called.
+
+One declared with a type of another package's, which a `package.json` above the
+file depends on, is most often another API's (`conn: PoolConnection` from
+`mysql2`), but can be your client, published by a private package. It is
+classified at `medium` where its name says a client (`db: DB` from
+`@company/db`) and not at all where it does not, and its raw SQL is not listed
+in `stats.declinedCalls`. A type named for Drizzle (`DrizzleClient`) is read as a
+workspace type is.
 
 A client in front of a segment no client word names is another ORM's
 `<client>.<model>.<verb>`, so `prisma.user.delete(…)`, `tx.user.update(…)` and

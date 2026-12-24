@@ -27,6 +27,7 @@ import {
   GRAPH_DIRNAME,
   IR_JSON_FILENAME,
   runDiff,
+  runDoctor,
   runInit,
   runScan,
   WORKSPACE_MD_FILENAME,
@@ -409,6 +410,36 @@ describe("a graph view in the workspace", () => {
       const report = await runInit({ cwd: workspace.root, force: true })
 
       expect(report.detectedLanguages).toEqual(["py"])
+    })
+  })
+
+  describe("written outside every Component", () => {
+    beforeEach(async () => {
+      await writeFileAt(workspace.root, "pnpm-workspace.yaml", 'packages: ["services/*"]\n')
+      await writeFileAt(workspace.root, "services/api/package.json", '{ "name": "api" }\n')
+      await writeFileAt(workspace.root, "services/api/main.py", "def main():\n    return 1\n")
+      await writeConfig(workspace.root, {
+        languages: ["lang-python"],
+        components: [{ id: "api", name: "API", roots: ["services/api"], languages: ["py"] }],
+      })
+      await runScan({ cwd: workspace.root, graph: true, outputDir: "reports" })
+      for (let chunk = 0; chunk < 12; chunk++) {
+        await writeFileAt(workspace.root, `reports/${GRAPH_DIRNAME}/more-${chunk}.js`, "void 0\n")
+      }
+    })
+
+    it("is no JavaScript that init says no component holds", async () => {
+      const report = await runInit({ cwd: workspace.root, force: true })
+
+      expect(report).toMatchObject({ detectedLanguages: ["py"], outsideLanguages: [] })
+    })
+
+    it("is no JavaScript that doctor says no plugin reads", async () => {
+      const { results } = await runDoctor({ cwd: workspace.root })
+
+      expect(results.filter(({ check }) => check === "languages")).toEqual([
+        expect.objectContaining({ status: "pass" }),
+      ])
     })
   })
 

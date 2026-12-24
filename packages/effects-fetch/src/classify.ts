@@ -4,10 +4,11 @@ import {
   importBindingOf,
   type PluginInputOrigin,
 } from "@aburi/plugin-registry/plugin-input"
-import type { CallCandidate, ClassifyContext, EffectClassification, ImportEdge } from "@aburi/types"
+import type { CallCandidate, ClassifyContext, EffectClassification } from "@aburi/types"
 import { FETCH_CLIENT_EXPORTS, type FetchFunction, GLOBAL_OBJECT_NAMES } from "./clients"
 import { EFFECTS_FETCH_DERIVED_BY_PREFIX, EFFECTS_FETCH_PLUGIN_NAME } from "./constants"
 import { describeRequest } from "./request"
+import { isSvelteKitFetch } from "./sveltekit"
 
 const NAMESPACE = "*"
 const DEFAULT_EXPORT = "default"
@@ -19,7 +20,7 @@ export function classifyFetchCall(
   const origin: PluginInputOrigin = { plugin: EFFECTS_FETCH_PLUGIN_NAME, filePath: ctx.file.path }
   const { segments } = assertNonEmptySegments(call.target, origin)
   if (call.inNew) return null
-  const fetchFunction = fetchFunctionOf(call, segments, ctx.file.imports, origin)
+  const fetchFunction = fetchFunctionOf(call, segments, ctx, origin)
   if (fetchFunction === null) return null
   const { method, url } = describeRequest(fetchFunction, call)
   return {
@@ -31,12 +32,13 @@ export function classifyFetchCall(
 }
 
 function fetchFunctionOf(
-  call: Pick<CallCandidate, "unboundHead" | "localHead">,
+  call: Pick<CallCandidate, "unboundHead" | "localHead" | "headParameter">,
   [head, ...members]: readonly [string, ...string[]],
-  imports: readonly ImportEdge[],
+  { owner, file: { imports } }: Pick<ClassifyContext, "owner" | "file">,
   origin: PluginInputOrigin,
 ): FetchFunction | null {
   if (call.unboundHead === true) return isGlobalFetch(head, members) ? "fetch" : null
+  if (isSvelteKitFetch(call, members, owner.extKind)) return "fetch"
   // A scope inside the module that declares the name hides the import.
   if (call.localHead === true) return null
   const bound = importBindingOf(imports, head, origin)

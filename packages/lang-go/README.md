@@ -27,7 +27,7 @@ Responsibilities:
   directory of the workspace module whose `go.mod` path is its longest
   prefix; the standard library and other modules are outside the workspace.
 - **`detectWorkspaces`** — a `go.work`'s `use` directories, or without one
-  every `go.mod` of the tree; each module becomes a Component named by its
+  every `go.mod` of the tree, whether or not the root has one; each module becomes a Component named by its
   path, recording the gin, Echo or Fiber framework it requires.
 
 Symbol ids use the `go:` language prefix: `go:store/db.go#DB.Exec`.

@@ -35,7 +35,11 @@ describe("renderSymbolBlock — what a Symbol block holds", () => {
           decorator({ name: "Post", raw: "Post('/x')", boundary: true }),
           decorator({ name: "UseGuards", raw: "UseGuards(Auth)" }),
         ],
-        signature: sig({ inputs: [{ name: "id", type: "string" }], outputs: ["Promise<User>"] }),
+        signature: sig({
+          inputs: [{ name: "id", type: "string" }],
+          outputs: ["Promise<User>"],
+          overloads: [sig({ inputs: [{ name: "id", type: "Id" }], outputs: [] })],
+        }),
         middleware: ["requireAdmin", "validate(user)"],
         rules: [
           rule({ type: "throw", what: "new E()", line: 8 }),
@@ -71,6 +75,9 @@ describe("renderSymbolBlock — what a Symbol block holds", () => {
       "**Boundary**: `@Post('/x')`",
       "**Decorators**: `@UseGuards(Auth)`",
       "**Signature**: `(id: string): Promise<User>`",
+      "**Overloads**:",
+      "- `(id: Id)`",
+      "",
       "**Middleware**: `requireAdmin`, `validate(user)`",
       "**Rules**:",
       "- guard: `x > 0` (L3)",

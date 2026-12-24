@@ -117,6 +117,15 @@ export interface ImportEdge {
    */
   upstream?: ReadonlyMap<string, readonly string[]>
   /**
+   * Set by the scan, never by the language plugin, and only on the edges an effect plugin is
+   * handed: of the names the edge binds, as `upstream` keys them, those a package outside the
+   * workspace is known to export, the edge's own module or the one `origins` names. It is known by
+   * the module that imports it: the runtime's own, or one a `package.json` at or above that module
+   * depends on. A name without that evidence is left out, since its specifier may be a path alias
+   * whose configuration is not in the checkout.
+   */
+  external?: ReadonlySet<string>
+  /**
    * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
    * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
    * through a member of a name the edge binds (`CallCandidate.importedReceiver`), or with a call
@@ -131,7 +140,10 @@ export interface ImportEdge {
 }
 
 /** What a language plugin writes of an edge: the fields the scan sets are the scan's alone. */
-export type WrittenImportEdge = Omit<ImportEdge, "origins" | "originNames" | "upstream" | "values">
+export type WrittenImportEdge = Omit<
+  ImportEdge,
+  "origins" | "originNames" | "upstream" | "external" | "values"
+>
 
 /**
  * What a workspace module declares a name to hold, read where it declares the name:
@@ -161,6 +173,8 @@ export interface PackageReference {
    * the whole module.
    */
   readonly imported: string
+  /** The package is known to be outside the workspace, as `ImportEdge.external` says it of a name. */
+  readonly external?: true
 }
 
 /** An `ImportEdge.symbols` entry split into the name the module exports and the local it binds. */
@@ -180,7 +194,7 @@ export interface Reexport {
 export interface ParseResult<TTree = ParsedTree> {
   tree: TTree | null
   errors: ParseError[]
-  /** The scan writes `origins`, `originNames`, `upstream` and `values`, and drops any a plugin returns. */
+  /** The scan writes `origins`, `originNames`, `upstream`, `external` and `values`, and drops any a plugin returns. */
   imports: WrittenImportEdge[]
   /**
    * For a language whose packages are directories (`moduleLayout.directoryPackage`): the package
@@ -323,6 +337,18 @@ export interface CallCandidate {
    */
   receiverCall?: CallSiteRef
   /**
+   * Where the receiver is a member read off a name or a field of `this`, the named type that name
+   * or field is declared with, as `receiverType` reads a receiver's own: `Stripe` for
+   * `stripe.customers.create()` beside `const stripe = new Stripe(key)`.
+   */
+  receiverRootType?: string
+  /**
+   * Where the receiver is such a member, the call the name or the field is initialized with where
+   * nothing annotates it, which gives it its type whatever it is assigned later: `useTRPC` for
+   * `trpc.post.byId.queryOptions()` beside `const trpc = useTRPC()`.
+   */
+  receiverRootCall?: CallSiteRef
+  /**
    * The members called in place, one after another, on what the call gives back:
    * `["sort", "countDocuments"]` for `User.find(filter).sort(s).countDocuments()`. Absent where
    * nothing is called on it in place, as for a member read off it (`make().session.run()`).
@@ -339,6 +365,12 @@ export interface CallCandidate {
    * declaration of the module or of its imports is then what the name holds.
    */
   localHead?: boolean
+  /**
+   * What the callee's leading name reads of a parameter, where a function no other function
+   * encloses declares it: `{ index: 0 }` for `event.fetch()` in `load(event)`, and
+   * `{ index: 0, key: "fetch" }` for `fetch()` in `load({ fetch })`.
+   */
+  headParameter?: ParameterRead
   /** For a call through `this` or `super`, what `this` is where the call is written. */
   thisBinding?: ThisBinding
   /**
@@ -356,6 +388,12 @@ export interface CallCandidate {
    * `const Cat = mongoose.model("Cat", schema)` is handed the `mongoose.model` call.
    */
   receiverTypeValue?: ImportedValue
+}
+
+/** A parameter by its position, or with `key`, the property a pattern reads off it. */
+export interface ParameterRead {
+  index: number
+  key?: string
 }
 
 /** `class` in a static block or a static member, `instance` in an instance member. */
@@ -501,7 +539,14 @@ export interface OwnerSummary {
 
 export interface FileSummary {
   path: string
-  imports: ImportEdge[]
+  /**
+   * Frozen, and one array for every call that sees the same edges, a Symbol's own calls among
+   * them. An import a function makes sets its Symbol's edges apart, and so does `ImportEdge.values`
+   * where a loaded plugin reads it.
+   */
+  imports: readonly ImportEdge[]
+  /** The names the file declares at its top level, types included, which hide a global's. */
+  declared?: ReadonlySet<string>
 }
 
 export interface ClassifyContext {
@@ -723,8 +768,9 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
 
   /**
    * The workspaces of the tools `manifest.provides.workspaceDetectors` declares, asked once per
-   * Component detection when the workspace root holds one of their markers. Asked before `init`, and
-   * by `aburi init` without it, so it releases whatever it opens before it returns.
+   * Component detection where the workspace root holds one of their markers or a detector searches
+   * below it. Asked before `init`, and by `aburi init` without it, so it releases whatever it opens
+   * before it returns.
    */
   detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
 }
@@ -759,7 +805,7 @@ export interface DirectoryPackageLayout {
 export interface WorkspaceDetectionContext {
   /** Absolute. */
   workspaceRoot: string
-  /** The declared tools whose markers the workspace root holds, in the manifest's order. */
+  /** The declared tools whose markers the workspace root holds, or that search, in the manifest's order. */
   tools: readonly string[]
   /** `config.respectGitignore`: whether a search for members passes over what `.gitignore` excludes. */
   respectGitignore: boolean
@@ -767,14 +813,30 @@ export interface WorkspaceDetectionContext {
   log: Logger
 }
 
-/** One workspace a detector found: the file declaring it, and the members it declares. */
-export interface DetectedWorkspace {
+/** One workspace a detector found: the members a file declares, or the projects a search met. */
+export type DetectedWorkspace = DeclaredWorkspace | SearchedWorkspace
+
+export interface DeclaredWorkspace {
   /** One of `WorkspaceDetectionContext.tools`, recorded as `workspace.managers[].tool`. */
   tool: string
   /** Workspace-relative POSIX path of the file declaring the members, e.g. `Cargo.toml`. */
   manifest: string
   /** The patterns that file declares members with, as written; reported when none names a member. */
   patterns?: readonly string[]
+  members: readonly WorkspaceMember[]
+}
+
+/**
+ * Projects of one tool that no file declares and a search of the tree found. Where every workspace
+ * detected is one of these, the workspace root is a Component too as long as a source file lies
+ * below none of their members.
+ */
+export interface SearchedWorkspace {
+  /** One of `WorkspaceDetectionContext.tools`, recorded as `workspace.managers[].tool`. */
+  tool: string
+  manifest?: never
+  /** Refused, as only a manifest declares patterns. */
+  patterns?: never
   members: readonly WorkspaceMember[]
 }
 

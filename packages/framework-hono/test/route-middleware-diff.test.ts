@@ -1,6 +1,6 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { diffOfEditWith } from "@aburi/test-harness"
-import { onlyChange, useScratchWorkspace } from "@aburi/test-support"
+import { onlyChange, soleChange, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { honoFrameworkPlugin } from "../src/index"
 
@@ -9,11 +9,14 @@ const workspace = useScratchWorkspace("hono-route-middleware")
 const lineup = { languages: [langTypescriptPlugin], frameworks: [honoFrameworkPlugin] }
 
 const routes = (...middleware: string[]) =>
+  registering(`app.get("/users", ${[...middleware, "(c) => c.json([])"].join(", ")})`)
+
+const registering = (registration: string) =>
   [
     `import { Hono } from "hono"`,
     `import { audit, requireAdmin } from "./middleware"`,
     `export const app = new Hono()`,
-    `app.get("/users", ${[...middleware, "(c) => c.json([])"].join(", ")})`,
+    registration,
     "",
   ].join("\n")
 
@@ -39,6 +42,24 @@ describe("diff — a Hono route's middleware", () => {
     const change = onlyChange(diff)
     expect(change.after.id).toBe("ts:src/app.ts#app__get__$users__d0")
     expect(change.delta).toMatchObject({ logicChanged: true, middleware })
+  })
+})
+
+describe("diff — a Hono route whose parameter is renamed", () => {
+  it("is one Symbol that lost its middleware", async () => {
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/app.ts",
+      registering(`app.delete("/users/:id", requireAdmin, (c) => c.body(null, 204))`),
+      registering(`app.delete("/users/:userId", (c) => c.json({}))`),
+    )
+
+    expect(soleChange(diff.symbols, "moved+changed")).toMatchObject({
+      throughRoutes: 1,
+      delta: { middleware: { added: [], removed: ["requireAdmin"], reordered: false } },
+    })
+    expect(diff.summary).toMatchObject({ added: 0, removed: 0 })
   })
 })
 

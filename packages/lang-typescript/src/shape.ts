@@ -2,8 +2,8 @@ import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/typ
 import type { Node } from "web-tree-sitter"
 import { canonicalPlacedText } from "./canonical-text"
 import { classifyClassBody } from "./drop-hints"
-import { isPrimaryType, typeInParentheses } from "./parentheses"
 import { stringValueOf } from "./spelling"
+import { isPrimaryType, typeInParentheses } from "./type-parentheses"
 
 /**
  * The members of the declarations of the entity that are data shapes: each interface, type alias
