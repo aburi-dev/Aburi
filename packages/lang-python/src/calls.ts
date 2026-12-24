@@ -202,13 +202,13 @@ function receiverTypeOf(
   const method = found.where === "local" ? receiverMethod(found.scope, head.text, found) : null
   if (method !== null) {
     const info = classInfoOf(method.owner)
-    if (segments.length === 2) return boundAsAtModule(scopes, head, info.qualifiedName)
+    if (segments.length === 2) return info.qualifiedName
     const member = segments[1]
     if (segments.length !== 3 || member === undefined) return null
-    return boundAsAtModule(scopes, head, info.memberTypes.get(member) ?? null)
+    return info.memberTypes.get(member) ?? null
   }
   if (segments.length !== 2 || importOf(found.bindings) !== null) return null
-  return boundAsAtModule(scopes, head, agreedType(found.bindings))
+  return agreedType(scopes, found)
 }
 
 function receiverMethod(
@@ -228,7 +228,7 @@ function superclassAround(call: Node, scopes: Scopes): string | null {
     if (scope.kind === "class" || scope.kind === "module") return null
     if (scope.method === null) continue
     const [first] = classInfoOf(scope.method.owner).bases
-    return boundAsAtModule(scopes, call, first ?? null)
+    return boundAsAtModule(scopes, scope.method.owner, first ?? null)
   }
   return null
 }

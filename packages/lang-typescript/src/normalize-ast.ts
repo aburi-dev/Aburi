@@ -6,6 +6,7 @@ import {
   asFunctionValue,
   firstNonCommentChild,
   hasLeadingOperator,
+  isIdleStatement,
   leadingOperatorOperand,
 } from "./ast-helpers"
 import { isWrittenWithParentheses, redundantlyParenthesized } from "./parentheses"
@@ -20,6 +21,7 @@ import {
   unquotedKey,
 } from "./spelling"
 import { testsSplitFrom } from "./test-symbols"
+import { firstOperand, misreadOperand } from "./type-parentheses"
 import { arrowBodyTop } from "./typed-tag"
 
 export function normalizeAst(symbol: SymbolCandidate<Node>): string {
@@ -210,7 +212,7 @@ function serialize(node: Node, omitted: ReadonlySet<number> = NOTHING_OMITTED): 
   try {
     const written: string[] = []
     const grammar = grammarOf(node.tree.language)
-    descend(write(cursor, node.type, UNKNOWN, { grammar, omitted, written }))
+    descend(write(cursor, node.type, UNKNOWN, { grammar, omitted, readonly: null, written }))
     return written.join(" ")
   } finally {
     cursor.delete()
@@ -225,6 +227,8 @@ const UNKNOWN = ""
 interface Writing {
   readonly grammar: Grammar
   readonly omitted: ReadonlySet<number>
+  /** The id of the node a `readonly` applies to that the grammar places above another. */
+  readonly readonly: number | null
   /** The string so far, in the pieces a space parts. */
   readonly written: string[]
 }
@@ -235,14 +239,21 @@ interface Writing {
 function* write(cursor: TreeCursor, type: string, around: string, writing: Writing): Descent {
   const { grammar, omitted, written } = writing
   if (SKIPPED_NODE_TYPES.has(type)) return
+  if (writing.readonly !== null && cursor.nodeId === writing.readonly) {
+    written.push("(readonly_type", JSON.stringify("readonly"))
+    yield write(cursor, type, around, { ...writing, readonly: null })
+    closeLast(written, ")")
+    return
+  }
   if (LEAF_TEXT_TYPES.has(type)) {
     written.push(leaf(type, cursor.nodeText))
     return
   }
   const operand = operandReadAs(cursor, type, around)
   if (operand !== null) {
+    const readonly = type === "readonly_type" ? firstOperand(operand).id : writing.readonly
     enterChild(cursor, operand)
-    yield write(cursor, operand.type, type, writing)
+    yield write(cursor, operand.type, type, { ...writing, readonly })
     cursor.gotoParent()
     return
   }
@@ -278,6 +289,7 @@ function* write(cursor: TreeCursor, type: string, around: string, writing: Writi
       const typeId = cursor.nodeTypeId
       const childType = grammar.typeName(typeId)
       if (grammar.mayBeExtra.has(childType) && cursor.currentNode.isExtra) continue
+      if (childType === "empty_statement" && isIdleStatement(cursor.currentNode)) continue
       if (grammar.isNamed(typeId)) {
         if (jsxText !== null) {
           if (jsxText.takes(cursor.currentNode)) continue
@@ -291,7 +303,7 @@ function* write(cursor: TreeCursor, type: string, around: string, writing: Writi
           written.push(LONE_PARAMETER_OPENING)
           yield write(cursor, childType, type, writing)
           closeLast(written, "))")
-        } else if (LEAF_TEXT_TYPES.has(childType)) {
+        } else if (LEAF_TEXT_TYPES.has(childType) && cursor.nodeId !== writing.readonly) {
           written.push(leaf(childType, cursor.nodeText))
         } else {
           yield write(cursor, childType, type, writing)
@@ -328,6 +340,7 @@ function closeLast(written: string[], closing: string): void {
 
 /** The child of the cursor's node that it reads as: a union's one member, what parentheses group. */
 function operandReadAs(cursor: TreeCursor, type: string, around: string): Node | null {
+  if (type === "readonly_type") return misreadOperand(cursor.currentNode)
   if (hasLeadingOperator(type)) return reducibleOperand(cursor.currentNode)
   if (isWrittenWithParentheses(around)) return null
   if (type === "parenthesized_expression" || type === "parenthesized_type") {

@@ -77,7 +77,7 @@ Each outer attribute above an item is a decorator, in source order: `name` is th
 
 ### 3.5 Values and declarations without a body
 
-A constant's or static's `bodyNode` is its value when the value runs code: a call, a macro, a closure or a block. Otherwise it has no body, and its value is a `value` rule (§5.2). A static's `valueType` is its declared type, read through the smart pointers that deref to what they hold (`Lazy<Cache>` is `Cache`, §5.1); `valueCall` is the call its value holds where the type names none.
+A constant's or static's `bodyNode` is its value when the value runs code: a call, a macro, a closure or a block. Otherwise it has no body, and its value is a `value` rule, as are the elements of a collection built from an array (§5.2). A static's `valueType` is its declared type, read through the smart pointers that deref to what they hold (`Lazy<Cache>` is `Cache`, §5.1); `valueCall` is the call its value holds where the type names none.
 
 A trait method without a body is required of every implementer: it carries `abstract-declaration` and is kept, as a TypeScript abstract method is. A function of an `extern` block is implemented in another language: it carries `ambient-declaration` and is kept, as a TypeScript `declare function` is.
 
@@ -169,6 +169,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 | `for p in xs {` | `loop` `for`, header `p in xs` |
 | `while c {`, `while let P = v {`, `loop {` | `loop` `while`, header `c`, `let P = v`, none |
 | a constant or static without a body | `value` on its value |
+| a constant or static holding `HashSet::from([…])`, or `from` of another collection of `std` or `indexmap`, in the closure of a `LazyLock::new`, `LazyCell::new` or `Lazy::new` that does nothing else, or out of one | `value` on each element that runs no code |
 
 A closure's or an `async` block's body runs where it is called or awaited, so a `return` in one does not make its `if` a guard; its calls and rules are the function's, as Go's function literals' are. `?` may return, but only on an error, so it makes no `if` a guard.
 

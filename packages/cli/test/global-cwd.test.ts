@@ -134,7 +134,9 @@ describe("aburi --cwd", () => {
     const run = await runCliIn(caller, ["vocab", "--cwd", app, "list"])
 
     expect(run.code).toBe(EXIT.SUCCESS)
-    expect(run.stdout).toContain('  lang-typescript  0.0.0  lang  languages "lang-typescript"\n')
+    expect(run.stdout).toMatch(
+      /^ {2}lang-typescript {2}\S+ {2}lang {2}languages "lang-typescript"$/m,
+    )
   })
 
   it("checks the config of the directory it names for aburi doctor", async () => {

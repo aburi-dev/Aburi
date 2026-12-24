@@ -18,7 +18,8 @@ import type {
 import type { Node } from "web-tree-sitter"
 import { SCOPE_TYPES } from "./ast"
 import { callsExit, isRecordedCall, readCall } from "./calls"
-import { holdsValue, isMemberDeclaration, isModuleDeclaration } from "./declarations"
+import { isMemberDeclaration, isModuleDeclaration } from "./declarations"
+import { dataOf } from "./held-literals"
 import { conditionText, isTrivialExpr, ruleText } from "./rules"
 import { assignedValue } from "./scopes"
 
@@ -258,11 +259,9 @@ function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
   if (symbol.kind !== "variable" && symbol.kind !== "const") return []
   const name = symbol.name
   return [symbol, ...(symbol.mergedDeclarations ?? [])].flatMap((declaration) => {
-    if (declaration.bodyNode !== null) return []
     const value = assignedValueOf(declaration.fullNode, name)
-    return value === null || !holdsValue(value)
-      ? []
-      : [makeRule("value", value, { expr: ruleText(value) })]
+    if (value === null) return []
+    return dataOf(value).map((data) => makeRule("value", data, { expr: ruleText(data) }))
   })
 }
 

@@ -1,6 +1,6 @@
-import { type Descent, descend, resultOf, Unread } from "@aburi/tree-sitter-support"
+import { type Descent, descend, passedFrom, resultOf, Unread } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { leadingOperatorOperand } from "./ast-helpers"
+import { isIdleStatement, leadingOperatorOperand, listsStatements } from "./ast-helpers"
 import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
 import {
   canonicalJsxAttributeString,
@@ -10,6 +10,7 @@ import {
   isBareNew,
   isKeyPosition,
   JsxTextRun,
+  templateTypeText,
   unquotedKey,
 } from "./spelling"
 import { inSplitTypeArguments } from "./typed-tag"
@@ -161,10 +162,13 @@ function isSplitByTypeArguments(node: Node): boolean {
 
 function childrenOf(node: Node, range: Range, around: Place): (Placed | Token)[] {
   const repaired = around.repaired || node.type === ERROR_TYPE
-  const children = node.children.filter(
-    (child) => !child.isMissing && child.type !== "comment" && (range.parked || !child.isExtra),
+  const children = passedFrom(
+    node,
+    node.children.filter(
+      (child) => !child.isMissing && child.type !== "comment" && (range.parked || !child.isExtra),
+    ),
   )
-  const statements = STATEMENT_CONTAINERS.has(node.type) ? statementIds(node, children) : null
+  const statements = listsStatements(node) ? statementIds(node, children) : null
   const members = MEMBER_CONTAINERS.has(node.type)
   const parts: (Placed | Token)[] = []
   let previousMember = false
@@ -176,10 +180,10 @@ function childrenOf(node: Node, range: Range, around: Place): (Placed | Token)[]
       repaired,
     }
     if (statements !== null) {
-      if (child.type === "empty_statement") continue
+      if (isIdleStatement(child)) continue
       if (statements.has(child.id)) {
         if (previousMember) parts.push(synthetic(";", node.type, child.startIndex))
-        previousMember = true
+        previousMember = child.type !== "empty_statement"
       }
     } else if (members) {
       if (SEPARATORS.has(child.type)) continue
@@ -235,22 +239,15 @@ function synthetic(text: string, parent: string, at: number): Token {
 }
 
 // Automatic semicolon insertion makes the `;` that ends a statement a formatter's choice, so the
-// statements of a block, a program or a `case` are joined by one whatever the source writes, and
-// the members of a class or an object type the same way.
-const STATEMENT_CONTAINERS: ReadonlySet<string> = new Set([
-  "statement_block",
-  "program",
-  "switch_case",
-  "switch_default",
-])
-
+// statements of a list are joined by one whatever the source writes, and the members of a class or
+// an object type the same way.
 const MEMBER_CONTAINERS: ReadonlySet<string> = new Set(["class_body", "object_type"])
 
 function statementIds(container: Node, children: readonly Node[]): ReadonlySet<number> {
   const label = container.childForFieldName("value")
   const ids = new Set<number>()
   for (const child of children) {
-    if (!child.isNamed || child.type === "empty_statement") continue
+    if (!child.isNamed || isIdleStatement(child)) continue
     if (label !== null && child.id === label.id) continue
     ids.add(child.id)
   }
@@ -299,22 +296,24 @@ function verbatimText(node: Node, parent: string, enough: number): string | Desc
   }
 }
 
-// A template's text is content, character for character; only what `${}` holds is code.
+// A template's text is content, character for character; only what `${}` holds is code. A template
+// in an expression often lays its text out over lines, which the collapse of whitespace joins.
 function* templateText(node: Node): Descent<string> {
+  const textOf = node.type === "template_literal_type" ? templateTypeText : String
   const text = node.text
   let out = ""
   let at = node.startIndex
   for (const child of node.children) {
     if (child === null) continue
-    out += text.slice(at - node.startIndex, child.startIndex - node.startIndex)
+    out += textOf(text.slice(at - node.startIndex, child.startIndex - node.startIndex))
     if (child.type === "template_substitution" || child.type === "template_type") {
       out += `\${${yield* resultOf(spacedTexts(named(child), UNBOUNDED))}}`
     } else {
-      out += child.text
+      out += textOf(child.text)
     }
     at = child.endIndex
   }
-  return out + text.slice(at - node.startIndex)
+  return out + textOf(text.slice(at - node.startIndex))
 }
 
 function* spacedTexts(nodes: readonly Node[], enough: number): Descent<string> {

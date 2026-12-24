@@ -44,6 +44,16 @@ describe("normalizeAst — what a formatter or a reviewer's eye would not call a
     ["a trailing comma in a call", fn("save(a, b)"), fn("save(a, b,)")],
     ["a trailing comma in an array", fn("save([a, b])"), fn("save([a, b,])")],
     ["optional semicolons", fn("save(a); save(b);"), fn("save(a)\n save(b)")],
+    [
+      "the `;` before a line that opens with `(` or `[`",
+      fn("if (a) {\n    (a as B).c = 1;\n  }\n  [1, 2].forEach(g);"),
+      fn("if (a) {\n    ;(a as B).c = 1\n  }\n  ;[1, 2].forEach(g)"),
+    ],
+    [
+      "the `;` before a line that opens with `(` in a `case` and a `default`",
+      fn("switch (a) { case 1: (a as B).c(); default: [1].map(g); }"),
+      fn("switch (a) { case 1: ;(a as B).c()\n default: ;[1].map(g) }"),
+    ],
     ["a comment where an array hole is", fn("save([/* skip */, x])"), fn("save([, x])")],
     [
       "a trailing comma after the last parameter",
@@ -90,6 +100,7 @@ describe("normalizeAst — what a formatter or a reviewer's eye would not call a
 describe("normalizeAst — what changes the string", () => {
   it.each([
     ["a statement added", fn("return 1"), fn("const y = 0; return 1")],
+    ["a loop's body made empty", fn("while (a()) b()"), fn("while (a()); b()")],
     [
       "an identifier renamed",
       "export function f(x: number) { return x }",

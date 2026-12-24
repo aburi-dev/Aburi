@@ -7,7 +7,7 @@ describe("effectsNestManifest", () => {
     expect(effectsNestManifest).toEqual({
       $schema: PLUGIN_SCHEMA_URL,
       name: "effects-nest",
-      version: "0.0.0",
+      version: expect.any(String),
       type: "effects",
       engines: { aburi: "*" },
       provides: {

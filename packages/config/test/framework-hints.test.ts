@@ -71,6 +71,26 @@ describe("the manifest a frameworkHints entry synthesizes", () => {
     expect(manifest.provides.derivedByPrefixes).toEqual(["alpha", "myhint", "zeta"])
   })
 
+  it("owns the outermost prefix alone where one entry's values differ in depth", () => {
+    const { manifest } = plugin({
+      decorators: {
+        AcmeController: { extKind: "framework:acme:controller", derivedBy: "acme:x:a" },
+        AcmeJob: { extKind: "framework:acme:job:cron", derivedBy: "acme:y" },
+        AcmeGrid: { extKind: "framework:acmegrid:cell", derivedBy: "acmegrid:cell" },
+      },
+    })
+    expect(manifest.provides.extKindPrefixes).toEqual([
+      "framework:hint:acme",
+      "framework:hint:acmegrid",
+    ])
+    expect(manifest.provides.derivedByPrefixes).toEqual(["acme", "acmegrid"])
+
+    const registry = new VocabRegistry()
+    registry.registerHint(manifest)
+    expect(registry.findExtKind("framework:hint:acme:job:cron")?.owner).toBe(manifest)
+    expect(registry.findDerivedByOwner("acme:x:a")).toBe(manifest)
+  })
+
   it("passes the plugin schema and registers as a hint", () => {
     const { manifest } = plugin({
       decorators: {

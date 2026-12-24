@@ -18,8 +18,12 @@ export function parentOf(node: Node): Node | null {
 
 /** `writtenChildren`, for a walk down a whole tree: `parentOf` then answers for each it passed. */
 export function childrenBelow(node: Node): Node[] {
+  return passedFrom(node, writtenChildren(node))
+}
+
+/** `children` of `node`, for a walk that picks its own: `parentOf` then answers for each. */
+export function passedFrom(node: Node, children: Node[]): Node[] {
   const parents = parentsIn(node.tree)
-  const children = writtenChildren(node)
   for (const child of children) parents.set(child.id, node)
   return children
 }

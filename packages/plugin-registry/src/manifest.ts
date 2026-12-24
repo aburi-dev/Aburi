@@ -1,24 +1,9 @@
 import { readFile } from "node:fs/promises"
-import pluginSchema from "@aburi/schema/aburi.plugin.v1.json" with { type: "json" }
 import type { PluginManifest } from "@aburi/types"
-import Ajv2020, {
-  type ErrorObject,
-  type SchemaObject,
-  type ValidateFunction,
-} from "ajv/dist/2020.js"
 import { type ParseError, parse, printParseErrorCode } from "jsonc-parser"
 import { RegistryError } from "./errors"
+import { checkManifestSchema } from "./manifest-schema"
 import { describeRepeatedKey, JSONC_PARSE_OPTIONS, scanKeys, stripUtf8Bom } from "./repeated-keys"
-
-const ajv = new Ajv2020({
-  strict: true,
-  strictTypes: false,
-  allErrors: true,
-  allowUnionTypes: false,
-})
-const validate: ValidateFunction<PluginManifest> = ajv.compile<PluginManifest>(
-  pluginSchema satisfies SchemaObject,
-)
 
 /** True for plain object literals (excludes arrays, null, class instances). */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -67,16 +52,16 @@ export function parsePluginManifest(text: string, sourcePath: string): PluginMan
     )
   }
 
-  if (!validate(parsed)) {
-    const errorDetail = formatAjvErrors(validate.errors)
+  const checked = checkManifestSchema(parsed)
+  if (checked.kind === "invalid") {
     throw new RegistryError(
-      `Plugin manifest at ${sourcePath} does not conform to aburi.plugin.v1.json: ${errorDetail}`,
+      `Plugin manifest at ${sourcePath} does not conform to aburi.plugin.v1.json: ${checked.detail}`,
       { code: "manifest-invalid", plugins: tryGetName(parsed) },
-      { cause: validate.errors },
+      { cause: checked.errors },
     )
   }
 
-  return parsed
+  return checked.manifest
 }
 
 export async function loadPluginManifest(path: string): Promise<PluginManifest> {
@@ -92,9 +77,4 @@ export async function loadPluginManifest(path: string): Promise<PluginManifest> 
     )
   }
   return parsePluginManifest(text, path)
-}
-
-function formatAjvErrors(errors: ErrorObject[] | null | undefined): string {
-  if (!errors || errors.length === 0) return "unknown validation failure"
-  return errors.map((e) => `${e.instancePath || "<root>"} ${e.message ?? ""}`.trim()).join("; ")
 }

@@ -19,6 +19,14 @@ describe("a file that nests as deep as generated code does", () => {
       source: `export function deep(a: ${generatedRun(" | ", (i) => `"i${i}"`)}) {}`,
     },
     {
+      what: "a parameter's union of intersections",
+      source: `export function deep(a: ${generatedRun(" | ", (i) => `A${i} & B`)}) {}`,
+    },
+    {
+      what: "a parameter's conditional type",
+      source: `export function deep<T>(a: ${generatedRun(" : ", (i) => `T extends A${i} ? (B | C) & D`)} : never) {}`,
+    },
+    {
       what: "a constant of concatenated strings",
       source: `export const deep = ${generatedRun(" + ", (i) => `"l${i}\\n"`)}`,
       rules: ["value"],

@@ -1,5 +1,6 @@
 export {
   isComment,
+  isOverLines,
   line,
   sourceRange,
   throughParentheses,
@@ -10,7 +11,14 @@ export {
 export { type Descent, descend, resultOf } from "./descent"
 export { describeError, isMissing, readText, settledValue } from "./files"
 export { type ParsedFileReading, syntaxErrorsOf, VendoredGrammar } from "./grammar"
-export { childrenBelow, parentOf } from "./parents"
+export { childrenBelow, parentOf, passedFrom } from "./parents"
+export {
+  BACKSPACE_AND_FORM_FEED,
+  type CharacterEscape,
+  quotedBytes,
+  quotedText,
+  shortOrLongEscape,
+} from "./quoted-text"
 export { levelOf, type SyntaxLevel, type SyntaxReading, sExpression } from "./s-expression"
 export { operandToken, type Token, TokenWriter } from "./token-writer"
 export { unlexedPieces } from "./unlexed"

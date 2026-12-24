@@ -17,6 +17,7 @@ import type {
 import type { Node } from "web-tree-sitter"
 import { tailOf, WILDCARD } from "./ast"
 import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
+import { dataOf } from "./held-literals"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
 import { conditionText, isTrivialExpr, ruleText } from "./rules"
 import { pathSegments } from "./types"
@@ -312,10 +313,12 @@ function isLabelled(statement: Node): boolean {
   return writtenChildren(statement).some((child) => child.type === "label")
 }
 
-// A constant's or a static's value that runs no code is a rule of the declaration.
+// What a constant or a static holds that runs no code is a rule of the declaration.
 function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {
   if (symbol.kind !== "const" && symbol.kind !== "variable") return []
-  if (symbol.bodyNode !== null) return []
   const value = symbol.fullNode.childForFieldName("value")
-  return value === null ? [] : [makeRule("value", symbol.fullNode, { expr: ruleText(value) })]
+  if (value === null) return []
+  return dataOf(value).map((data) =>
+    makeRule("value", data === value ? symbol.fullNode : data, { expr: ruleText(data) }),
+  )
 }

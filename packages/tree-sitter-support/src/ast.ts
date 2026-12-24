@@ -17,6 +17,11 @@ export function line(node: Node): number {
   return node.startPosition.row + 1
 }
 
+/** Whether a node ends on a later line than it starts on. */
+export function isOverLines(node: Node): boolean {
+  return node.endPosition.row > node.startPosition.row
+}
+
 export function sourceRange(
   first: Node,
   ctx: Pick<ExtractionContext, "file">,

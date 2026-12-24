@@ -7,6 +7,7 @@ import {
   guardedBody,
   makeIR,
   makeSymbol,
+  sig,
   soleChange,
   withShape,
   zeroFp,
@@ -100,6 +101,42 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
       added: [],
       removed: ["requireAdmin"],
       reordered: false,
+    })
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
+  it("with a Symbol whose rules moved and one whose rule was edited", () => {
+    const [banned, admin, edited] = ["user.banned", "user.admin", "user.owner"].map((condition) =>
+      guardedBody(condition),
+    )
+    const rules = (...bodies: (typeof kept.rules | undefined)[]) => bodies.flatMap((b) => b ?? [])
+    const diff = diffSymbols(
+      [
+        { ...kept, rules: rules(banned, admin) },
+        { ...changing, rules: rules(admin) },
+      ],
+      [
+        { ...kept, rules: rules(admin, banned), fingerprint: fp("x") },
+        { ...changing, rules: rules(edited), fingerprint: fp("y") },
+      ],
+    )
+    expect(
+      diff.symbols.map((change) => "delta" in change && change.delta.rulesMoved?.length),
+    ).toEqual([0, 1])
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
+  it("with overloads added, removed and reordered", () => {
+    const taking = (type: string) => sig({ inputs: [{ name: "x", type }] })
+    const overloaded = (...types: string[]) => sig({ overloads: types.map(taking) })
+    const diff = diffSymbols(
+      [{ ...kept, signature: overloaded("A", "B", "C") }],
+      [{ ...kept, signature: overloaded("B", "A", "D"), fingerprint: fp("x") }],
+    )
+    expect(soleChange(diff.symbols, "changed").delta.signature?.overloads).toEqual({
+      added: [taking("D")],
+      removed: [taking("C")],
+      reordered: true,
     })
     expect(diffSchemaViolations(diff)).toEqual([])
   })
