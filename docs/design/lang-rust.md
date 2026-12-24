@@ -10,7 +10,7 @@ References:
 - [fingerprint.md](./fingerprint.md) §5, §7.7.1 — what `normalizeAst` describes, and the syntax contract.
 - [component-detect.md](./component-detect.md) §3.3, §4.5 — the Cargo detector and the frameworks a package records.
 - [drop-list.md](./drop-list.md) — Category B and C drops.
-- [lsp-enrichment.md](./lsp-enrichment.md) — the types `rust-analyzer` adds.
+- [lsp-enrichment.md](./lsp-enrichment.md) — what `rust-analyzer` adds.
 
 ---
 
@@ -21,7 +21,7 @@ References:
 | `.rs` files, parsed with the tree-sitter Rust grammar `@vscode/tree-sitter-wasm` ships | Macro expansion: what a macro writes, `macro_rules!` definitions, a derive's code |
 | Functions, `impl` methods, traits and their methods, structs, unions, enums, aliases, constants, statics, inline modules, `extern` blocks | Framework routing (axum, actix-web, Rocket, warp) and ORM effects (sqlx, Diesel, SeaORM) |
 | `use` paths, `mod` declarations and paths from `crate` and `super`, for call resolution across a crate's modules and a workspace's packages | A crate the workspace does not hold (the toolchain's, a registry dependency) |
-| Rules: `if`, `if let`, `let … else`, `match` and its arms, loops, `return` and a block's tail, `panic!` and the assertion macros | Type inference beyond declarations, constructors and returns; `rust-analyzer` adds it (§5.5) |
+| Rules: `if`, `if let`, `let … else`, `match` and its arms, loops, `return` and a block's tail, `panic!` and the assertion macros | Type inference beyond declarations, constructors and returns, which `rust-analyzer` does not add either (§5.5) |
 | Cargo workspaces, and every package of a tree without one | `build.rs` output, `#[path]` attributes, `cfg` evaluation |
 
 The language id is `rs`, which [multi-language-id.md](./multi-language-id.md) Rule L-2 reserves, so a Symbol id reads `rs:src/shapes.rs#Shape.area`. The manifest declares the `derivedBy` prefix `rust`; every rationale the plugin writes is a `rust:*` token, besides `abstract-declaration` and `ambient-declaration`, which the core reads off any language (§3.5).
@@ -198,7 +198,9 @@ The manifest declares `fp:adt:sum`, `fp:adt:product`, `fp:adt:enum`, `fp:match` 
 
 The effect wrapper takes precedence over the match: what a caller sees first is that the call gives back a deferred computation. An enum is kept by the core whatever its kind's drop rules (fp-extension-impl.md FP-A5), so adding a variant moves its api fingerprint, exported or not.
 
-### 5.5 Types from rust-analyzer
+### 5.5 What rust-analyzer adds
+
+Columns, and no type. The LSP enrichment asks a server about a call only where it is written through `this` or `super` ([lsp-enrichment.md](./lsp-enrichment.md) §5), and Rust writes `self.m()`. So `rust-analyzer` gives each declaration's `startColumn` and `endColumn` and resolves no call, and a call the syntax leaves unresolved stays so with it.
 
 `aburi init` writes no language server for Rust, since `rust-analyzer` is installed with the Rust toolchain and not from npm. A project that installs it enables the enrichment with `"lsp": { "enabled": true, "servers": { "rs": { "command": "rust-analyzer" } } }`; `.rs` files are opened under the LSP language id `rust` (lsp-enrichment.md LE29).
 

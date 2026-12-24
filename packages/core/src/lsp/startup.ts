@@ -32,15 +32,15 @@ export function initializeInputOf(
   }
 }
 
-/** The server `serverConfig` names, started in `workspaceRoot`; or why it could not be. */
+/** The server `serverConfig` names, looked for and started in `serverRoot`; or why it could not be. */
 export async function startServer(
   serverConfig: LspServerConfig,
-  workspaceRoot: string,
+  serverRoot: string,
   search?: CommandSearch,
 ): Promise<SpawnedServer | Error> {
   let server: SpawnedServer
   try {
-    server = spawnStdioServer(serverConfig.command, serverConfig.args ?? [], workspaceRoot, search)
+    server = spawnStdioServer(serverConfig.command, serverConfig.args ?? [], serverRoot, search)
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error))
   }

@@ -66,6 +66,11 @@ describe("what the enrichment pass counts", () => {
       "ownerClassNotFound",
     ],
     [
+      "a signature of no class member whose documentation names a member of one",
+      { contents: "function foo(): void\nLike class C.\n(method) C.foo()" },
+      "ownerClassNotFound",
+    ],
+    [
       "hover text naming a class the Symbol table lacks",
       { contents: "(method) Elsewhere.foo(): void" },
       "ownerClassNotFound",

@@ -80,8 +80,8 @@ thread.
 
 | Limitation | Status |
 |---|---|
-| TypeScript, JavaScript, Python, Go and Rust only; Python, Go and Rust calls resolve by syntax alone unless a language server is configured, Rust macros are not expanded, and their frameworks and libraries are not read as effects | More languages planned below |
-| Call resolution is syntactic unless a language server is configured — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls; interface-typed receivers are not resolved yet |
+| TypeScript, JavaScript, Python, Go and Rust only; Python, Go and Rust calls resolve by syntax alone, a language server configured or not, Rust macros are not expanded, and their frameworks and libraries are not read as effects | More languages planned below |
+| Call resolution is syntactic, but for the `this.` / `super.` calls a TypeScript language server answers — 6–29% of call sites resolve on public repositories | Opt-in [LSP enrichment](./design/lsp-enrichment.md) (`lsp.enabled` with `lsp.servers.ts`) resolves `this.` / `super.` calls; interface-typed receivers are not resolved yet |
 | Vue and Svelte templates are not read: a handler bound only in markup is not a call, and an edit to markup alone shows no change | Their `<script>` blocks are read |
 | No LLM integration | Deliberate. Aburi produces the facts, and interpreting them belongs to a separate tool, which the [MCP server](./guide/ai-agents.md) hands them to. |
 

@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url"
 import type { Config, Symbol as IRSymbol, LanguageId, Logger, LspServerConfig } from "@aburi/types"
 import type { ThisBindingSites } from "../../../src/call-site"
 import {
+  type AnswerKeeping,
   type EnrichmentInput,
   type EnrichmentResult,
   enrichWithLsp,
@@ -52,13 +53,18 @@ export interface EnrichmentCase {
   logger?: Logger
   thisBindings?: ThisBindingSites
   signal?: AbortSignal
+  /** A directory that exists, for a run that starts a server in it. */
+  workspaceRoot?: string
+  installedRoot?: string
+  withoutLanguages?: ReadonlySet<LanguageId>
+  keeping?: AnswerKeeping
 }
 
 export function makeEnrichmentInput(input: EnrichmentCase): EnrichmentInput {
   const { fileContents, fsPaths, lspConfig, languageIds, ...rest } = input
   return {
-    ...rest,
     workspaceRoot: WORKSPACE_ROOT,
+    ...rest,
     languageIds: languageIds ?? null,
     fileContents: new Map(
       Object.entries(fileContents).map(([path, content]) => [

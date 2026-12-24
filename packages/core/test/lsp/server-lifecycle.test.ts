@@ -1,6 +1,6 @@
 import { recordingLogger } from "@aburi/test-support"
 import type { Config, Symbol as IRSymbol, LspServerConfig } from "@aburi/types"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { makeLanguageId } from "../../src/id"
 import type { LspFailure, ServerFactory } from "../../src/lsp"
 import { makeSymbol } from "../fixtures/ir"
@@ -17,7 +17,8 @@ import {
   DOC_SYMBOL_METHOD,
   docSymbol,
   documentSymbolServer,
-  type MockLspClient,
+  MockLspClient,
+  type MockServerFactory,
   mockServerFactory,
 } from "./fixtures/mock-server"
 
@@ -45,6 +46,7 @@ describe("a run with no server to talk to", () => {
       receiverHints: new Map(),
       implementerHints: new Map(),
       stats: undefined,
+      answeredLanguages: [],
       warnings: [],
     })
     expect(factory.clients.size).toBe(0)
@@ -139,6 +141,17 @@ describe("a server that cannot be had", () => {
   })
 })
 
+/** A server that answers `answers` requests, then none. */
+function losingServer(answers: number): MockServerFactory {
+  let asked = 0
+  return documentSymbolServer(() => {
+    asked += 1
+    return asked <= answers ? [] : LOST
+  })
+}
+
+const LOST: LspFailure = { kind: "error", reason: "server-disconnected", message: "gone" }
+
 describe("the server's lifecycle", () => {
   it("initializes once, opens and closes each file, and shuts the server down once", async () => {
     const factory = documentSymbolServer(() => [])
@@ -155,6 +168,59 @@ describe("the server's lifecycle", () => {
     expect(client?.openFiles).toEqual(uris)
     expect(client?.closedFiles).toEqual(uris)
     expect(client?.shutdownCount).toBe(1)
+  })
+
+  it("starts the server in the installed checkout, over the workspace it reads", async () => {
+    const roots: unknown[] = []
+    const client = new MockLspClient()
+    const initialize = vi.spyOn(client, "initialize")
+
+    await enrich({
+      ...thisFooFile(),
+      installedRoot: "/installed",
+      serverFactory: (_language, _config, serverRoot) => {
+        roots.push(serverRoot)
+        return client
+      },
+    })
+
+    expect(roots).toEqual(["/installed"])
+    expect(initialize).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceRoot: "/workspace" }),
+    )
+    expect(client.openFiles).toEqual([workspaceUri("src/a.ts")])
+  })
+
+  it("starts no server for a language left out, and reports it as disabled without a warning", async () => {
+    const factory = mockServerFactory()
+    const logger = recordingLogger()
+
+    const result = await enrich({
+      ...thisFooFile(),
+      serverFactory: factory,
+      withoutLanguages: new Set([makeLanguageId("ts")]),
+      logger,
+    })
+
+    expect(factory.clients.size).toBe(0)
+    expect(result.symbols).toEqual(thisFooFile().symbols)
+    expect(result.stats?.languagesDisabled).toEqual(["ts"])
+    expect(result.warnings).toEqual([])
+    expect(logger.warnings).toEqual([])
+  })
+
+  it.each<[string, MockServerFactory, string[]]>([
+    ["answers", documentSymbolServer(() => []), ["ts"]],
+    ["answers one request before it is lost", losingServer(1), ["ts"]],
+    ["fails every request", losingServer(0), []],
+  ])("names the language answered for where the server %s", async (_, serverFactory, answered) => {
+    const result = await enrich({
+      symbols: [makeClassSymbol("src/a.ts", "C", 1), makeClassSymbol("src/b.ts", "D", 1)],
+      fileContents: { "src/a.ts": "class C {}", "src/b.ts": "class D {}" },
+      serverFactory,
+    })
+
+    expect(result.answeredLanguages).toEqual(answered)
   })
 
   it("opens each file of the ts language under the LSP language id its extension names", async () => {

@@ -1,12 +1,15 @@
+const IDENTIFIER = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*`
+const OPENING_FENCE = "(?:```\\w*\\s+)?"
+
+// Held to the signature the hover opens with, whose documentation may name a member of another class.
 // A generic owner hovers with its type arguments before the dot: `(method) Store<T>.count()`.
-const OWNER_CLASS_PATTERN =
-  /\((?:method|property|getter|setter)\)\s+([A-Za-z_$][A-Za-z0-9_$]*)(?:<.*?>)?\./
-const CLASS_METHOD_PATTERN = /class\s+([A-Za-z_$][A-Za-z0-9_$]*)/
+const OWNER_CLASS_PATTERN = new RegExp(
+  String.raw`^\s*${OPENING_FENCE}\((?:method|property|getter|setter)\)\s+(${IDENTIFIER})(?:<.*?>)?\.`,
+  "u",
+)
 
 export function extractOwnerClassName(hoverText: string): string | null {
-  return (
-    OWNER_CLASS_PATTERN.exec(hoverText)?.[1] ?? CLASS_METHOD_PATTERN.exec(hoverText)?.[1] ?? null
-  )
+  return OWNER_CLASS_PATTERN.exec(hoverText)?.[1] ?? null
 }
 
 // typescript-language-server renders a tag as `*@throws* — {NotFoundError} …`, TypeScript 7's own

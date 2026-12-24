@@ -8,6 +8,7 @@ import {
   GRAMMAR_REVISION_PATTERN,
   type IR,
   IR_SCHEMA_URL,
+  type LanguageId,
   type LanguagePlugin,
   type Logger,
   type UnresolvedCallDiagnostic,
@@ -23,7 +24,7 @@ import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
 import { assertIRIntegrity } from "../integrity"
 import { silentLogger } from "../logger"
-import { enrichWithLsp, type ServerFactory, withHintUsage } from "../lsp"
+import { enrichWithLsp, type LspAnswers, type ServerFactory, withHintUsage } from "../lsp"
 import { compareBy } from "../order"
 import { propagateEffects } from "../propagate"
 import type { ClassifyFailure } from "./classify-calls"
@@ -47,6 +48,7 @@ import {
 import type { ExtractionCacheSettings } from "./extraction-cache"
 import { markGeneratedFiles, withGeneratedCallCensus } from "./generated-files"
 import { languageFileDrops } from "./language-drops"
+import { moduleTypes, projectSurroundings } from "./module-types"
 import { readFilePackages } from "./packages"
 import type { TreeReleaseFailure } from "./pipeline"
 import { withPublicApiSources } from "./public-api"
@@ -79,7 +81,8 @@ export interface ScanInput {
   workspaceRoot: string
   /**
    * Absolute: the checkout of the same repository whose installed dependencies stand in for the
-   * workspace's, when the workspace is a checkout made without them.
+   * workspace's, when the workspace is a checkout made without them. A language server is started
+   * there too.
    */
   installedRoot?: string
   config: Config
@@ -108,6 +111,17 @@ export interface ScanInput {
   workspacePackages?: readonly WorkspacePackage[]
   generator?: { name: string; version: string }
   lspServerFactory?: ServerFactory
+  /**
+   * Languages to leave out of LSP enrichment, as if their servers were lost before the first file.
+   * Unlike a change to the config, they are no part of the extraction cache's key.
+   */
+  withoutLspFor?: readonly LanguageId[]
+  /**
+   * Set to have the scan keep what language servers answer, to `noLspAnswers()` the first time: it
+   * asks nothing about a file an earlier scan's `lspAnswers` still hold for, and starts no server
+   * where none is left to ask about.
+   */
+  lspAnswers?: LspAnswers
   /** Without one, or when it answers `null`, the scan extracts one file at a time on its own thread. */
   parsePool?: ParsePoolFactory
   /** Left out, every file is extracted and none is kept for a later scan. */
@@ -137,6 +151,13 @@ export interface ScanResult {
   undeclaredVocab: readonly UndeclaredVocabOccurrence[]
   unrepresentableFiles: readonly UnrepresentableFile[]
   lspWarnings: readonly string[]
+  /**
+   * The languages an answer of a language server was read for, one an earlier scan kept included,
+   * whether or not the server was then lost.
+   */
+  lspAnsweredLanguages: readonly LanguageId[]
+  /** For a later scan's `lspAnswers`; absent where this one kept none. */
+  lspAnswers?: LspAnswers
   unreadLanguages: readonly UnreadLanguage[]
 }
 
@@ -201,6 +222,25 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     thisBindings: extracted.thisBindings,
     logger,
   }
+  if (input.installedRoot !== undefined) enrichmentInput.installedRoot = input.installedRoot
+  if (input.withoutLspFor !== undefined) {
+    enrichmentInput.withoutLanguages = new Set(input.withoutLspFor)
+  }
+  const discoveredPaths = new Set(discovered.files.map((file) => file.path))
+  if (input.lspAnswers !== undefined && input.config.lsp?.enabled === true) {
+    enrichmentInput.keeping = {
+      answers: input.lspAnswers,
+      typesOf: moduleTypes({
+        fileContents: extracted.fileContents,
+        files: discoveredPaths,
+        importsByFile: extracted.importsByFile,
+        specifierPaths: extracted.specifierPaths,
+        packages: input.workspacePackages ?? [],
+        layoutOf: (file) => router.layoutOf(file),
+        surroundings: await projectSurroundings(input.workspaceRoot, discovered.projectFiles),
+      }),
+    }
+  }
   if (input.lspServerFactory !== undefined) enrichmentInput.serverFactory = input.lspServerFactory
   if (signal !== undefined) enrichmentInput.signal = signal
   const enrichment = await enrichWithLsp(enrichmentInput)
@@ -249,7 +289,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     components: input.components ?? [],
     packages: input.workspacePackages ?? [],
     specifierPaths: extracted.specifierPaths,
-    files: new Set(discovered.files.map((file) => file.path)),
+    files: discoveredPaths,
     layoutOf: (file) => router.layoutOf(file),
   })
   for (const { name, components } of componentEdges.contested) {
@@ -352,6 +392,8 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     unrepresentableFiles: discovered.unrepresentableFiles,
     undeclaredVocab: extracted.undeclaredVocab,
     lspWarnings: enrichment.warnings,
+    lspAnsweredLanguages: enrichment.answeredLanguages,
+    ...(enrichment.answers === undefined ? {} : { lspAnswers: enrichment.answers }),
     unreadLanguages: unreadLanguages(ir.components, discovered.files, discovered.unclaimedFiles),
   }
 }

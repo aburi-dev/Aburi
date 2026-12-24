@@ -48,8 +48,8 @@ pnpm add -D @aburi/lang-go
 
 `aburi init` proposes it for a workspace with Go sources. From code, pass
 `langGoPlugin` to `@aburi/core`'s scan beside any other language plugin.
-Type information beyond what a file declares comes from the LSP enrichment
-with `gopls`.
+With `gopls` under `lsp.servers.go`, the LSP enrichment adds the columns each
+declaration starts and ends at. It resolves no Go call.
 
 ## See also
 

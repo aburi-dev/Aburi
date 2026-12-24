@@ -18,6 +18,7 @@ export function scanReportWith(overrides: Partial<ScanReport>): ScanReport {
     extractionFailures: [],
     lspEnrichment: undefined,
     lspWarnings: [],
+    lspAnsweredLanguages: [],
     unreadLanguages: [],
     callResolutionLine: "",
     unresolvedCalls: [],

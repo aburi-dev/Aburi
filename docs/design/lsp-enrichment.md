@@ -52,6 +52,8 @@ The pass lives in `@aburi/core`, not in a language plugin. A single LSP session 
 |---|---|---|
 | `SymbolCandidate[]` | language plugin | one entry per Symbol; carries file, line ranges, target strings |
 | `WorkspaceRoot` | `PluginContext.workspaceRoot` ([`lang-plugin.md`](./lang-plugin.md) §4.7) | absolute path passed to the server as `rootUri` |
+| `installedRoot` | the scan's caller, for a checkout made without its dependencies ([`cli-spec.md`](./cli-spec.md) §6.4.1.5) | absolute path of the checkout they are installed in: a server is looked for and spawned there (§12.2) |
+| `withoutLspFor` | the scan's caller, for a scan compared with one that lost a server (§8 Corollary) | languages no server is started for; each is reported in `languagesDisabled`, without a warning |
 | `lspConfig` | `Config.lsp` (§12) | server binary, timeouts, concurrency, opt-in flag |
 | `languageServer` | spawned per language | one persistent stdio process per enabled language |
 
@@ -68,7 +70,7 @@ Preconditions:
 
 At scan start:
 
-1. Spawn one server process per language for which `lsp.enabled` and `lsp.servers.<lang>` are both configured.
+1. Spawn one server process per language for which `lsp.enabled` and `lsp.servers.<lang>` are both configured, in the installed root when the scan has one and in the workspace root otherwise (§12.2).
 2. Send `initialize` with `rootUri = WorkspaceRoot`, `initializationOptions` from config (opaque, forwarded verbatim), and the client capability set `{ textDocument: { hover, typeDefinition, implementation, documentSymbol } }`.
 3. Wait for the `initialize` response within `initializeTimeoutMs`, then send `initialized`.
 
@@ -94,7 +96,7 @@ How the answers are read, in the shapes typescript-language-server sends them. T
   - **`startColumn`.** A declaration starts after its decorators, at its first modifier or else at its name. The server gives no column for that, so when the range starts with a decorator, `startColumn` is where a walk left from the name over whitespace and modifiers stops (`export`, `default`, `declare`, `abstract`, `class`, `static`, `public`, `private`, `protected`, `readonly`, `override`, `accessor`, `async`, `get`, `set`, `*`). `@Dec() m()`, `@A()` above `@B() m()` and a decorator closing with `}) m()` all start at `m`, and `@Dec() export class C` at `export`. A word right after `@` or `.` names a decorator, not a modifier, so `@readonly m()` starts at `m` too. Where the walk stops on another line than `startLine`, `startColumn` is the range's start when that is on `startLine`: the decorators sit inside the node there, and the IR's line is the first decorator's own. Otherwise the Symbol gets no columns. A range that starts on `startLine` with no decorator gives its own start.
   - **`endColumn`** is the range's end.
   - A top-level entry named `default` is the IR's `<default>`; a class member called `default` keeps its name.
-- **Owner class in a hover.** `(method) Name.m`, with any type arguments between the name and the dot skipped: a generic class hovers as `(method) Store<T>.count(): number`.
+- **Owner class in a hover.** `(method) Name.m`, with any type arguments between the name and the dot skipped: a generic class hovers as `(method) Store<T>.count(): number`. `Name` is any identifier the language allows, `Größe` and `注文` included, and it is read only from the signature the hover opens with, inside a code fence or not. The documentation after it may name another class, in a sentence or as `(method) Other.m`, and is never read for the owner: a hover whose signature names no class gives no hint.
 - **Member lookup.** The hover does not say whether the member is static, since tsserver writes `(method) Factory.create()` for both, and the IR spells the two differently (`Class.m`, `Class::m`; [`ir-schema.md`](./ir-schema.md) §3). The member is looked up under the owner class's id on the side `this` is bound to where the call is written: the static side, after `::`, where `this` is the class, and otherwise the instance side. The language plugin records that side on the call (`CallCandidate.thisBinding`, [`lang-plugin.md`](./lang-plugin.md) §4.4); for a call it records nothing for, the side is the kind the caller's id spells.
   - **One side only.** TypeScript never lets `this.m` reach the other kind; the server hovers `any` for such an access. So a right-kind member with no Symbol, such as a field holding `makeFn()`'s result beside a `static run()`, leaves the call without a hint under `hintsRejected.memberNotFound`, rather than resolving it to the static. The class Symbol's calls are read the same way, though it holds those of its static blocks and of its field initializers of either kind: `static { this.create() }` and `static first = this.create()` look up the static, `seed = this.create()` the instance member, and `found = this.find(q)` beside a `static find()` and a `find` field with no Symbol gets no hint rather than the static.
   - **A class Symbol's call with no side recorded tries both, and takes one only when it is alone.** Such a call is one where `this` is not a member's: in a computed member name or a decorator's argument, whose `this` is the one around the class, or in a `function` or an object literal's method inside an initializer or static block; or one of two calls with one target on one line written on both sides, which one call-site key cannot tell apart. It takes the member when the class declares one kind of that name, and gets no hint, counted as `memberNotFound`, when it declares both.
@@ -115,7 +117,7 @@ Requests explicitly NOT used by this pass:
 - `didOpen` carries the LSP `languageId` the file's extension names: `.ts` / `.mts` / `.cts` → `typescript`, `.tsx` → `typescriptreact`, `.js` / `.mjs` / `.cjs` → `javascript`, `.jsx` → `javascriptreact`, `.vue` → `vue`, `.svelte` → `svelte`, `.py` → `python`, `.go` → `go`, `.rs` → `rust`. One IR language covers several of these (the TypeScript plugin's `ts` takes all ten extensions), and a server parses a document by the id it was opened under, so the IR language id alone would open a `.tsx` file without JSX. A file whose extension names none of them is opened under its IR language id, except that `ts` becomes `typescript`.
 - A `.vue` or `.svelte` file is answered only by a server that reads its language. typescript-language-server takes `vue` and `svelte` documents only through a TypeScript plugin that `initializationOptions.plugins` lists with that language (`@vue/typescript-plugin` with `languages: ["vue"]`, `typescript-svelte-plugin` with `["svelte"]`). Without one it refuses the `didOpen`, a notification, so nothing reports the refusal, and answers `documentSymbol` and `hover` for the file empty. An empty answer is no failure, so such a file counts in `filesEnriched`, keeps the scan's own results, and moves no fallback counter toward disabling the language (§6.1).
 - After `didOpen` for a file, the pass issues one `documentSymbol` request per file, awaited as a single round-trip.
-- All hover requests for that file's call sites are fanned out with `Promise.all` under a concurrency cap of `lsp.servers.<lang>.concurrency` (default `8`).
+- All hover requests for that file's call sites are fanned out under a concurrency cap of `lsp.servers.<lang>.concurrency` (default `8`).
 - The pass MUST NOT batch across files. Each file goes `didOpen → drain requests → didClose` as a discrete unit. Rationale: per-file fallback (§6.1) needs a clear boundary, and per-file bounded memory keeps large monorepos tractable.
 
 ### 4.4 Timeouts
@@ -138,6 +140,31 @@ Notifications (`didOpen`, `didClose`, `initialized`, `exit`) are bounded too. Th
 A write addressed to a server already known to have exited fails immediately with `server-disconnected` instead of being attempted — for notifications as much as for requests. A write onto a dead pipe can resolve and look like success, which would leave the pass treating files as opened on a server that is not there and, because §6.1 escalation counts *files*, silently reporting them as enriched.
 
 None of these are counted as requests in §7.2 — `requestsIssued` / `requestsTimedOut` / `requestsFailed` describe requests only. A `didOpen` that fails shows up as `filesFellBack`.
+
+### 4.5 Answers kept for a later scan
+
+A caller that scans one workspace again and again, as `aburi serve` does ([`language-server.md`](./language-server.md) §3.2), hands each scan the answers of the one before (`lspAnswers`). The scan reads a file's kept answers in place of asking while all they rest on reads as it did, starts a language's server only where a file is left to ask about, and returns the answers for the next scan. A scan handed none, such as `aburi scan`, asks about every file and returns none. The answers are opaque to the caller, which starts from `noLspAnswers()`. They live as long as the caller does, and are never written to disk.
+
+A file's answers are kept when every request about it was answered and it did not fall back (§6.1). They are what the pass reads of them: each Symbol's columns, and for each hover the owner class and the `@throws` types. Which Symbol those name is looked up again by each scan, since a declaration added elsewhere can change it. They rest on:
+
+- the file's text and path, its Symbols, the calls asked about, and the server's `lsp.servers` entry;
+- for a file with a call to ask about, whatever its types can come from as well:
+  - the workspace's modules its imports lead to, through one another. A relative path and a path alias lead to a file, and a workspace package's name to every file of the package;
+  - the files that declare globals: a `.d.ts`, a file with a `declare global` or `declare module`, and a script: a file with no `import` or `export`, unless it is JavaScript that calls `require` or names `exports`, which TypeScript reads as a module;
+  - each `package.json`, `tsconfig*.json`, `jsconfig*.json` and lock file.
+
+All of these are read with CRLF and a lone CR as LF, so answers hold between the working tree and a checkout whose line endings git converts, as Git for Windows does by default.
+
+Where a type may change unseen, the files that can reach it are asked about each time:
+
+- an import leads to a file the scan could not extract;
+- an import by a subpath the package's own `package.json` maps (`#lib/base`) leads to no file the scan knows of;
+- one of the project files cannot be read, which holds for every file with a call to ask about;
+- the file's language does not lay its modules out as ECMAScript does, so its imports are not followed here.
+
+What the scan does not read at all is not seen to change: a file git ignores, such as a generated client or a package's build output, one over `maxFileSizeBytes`, and what is installed without the lock file changing.
+
+A file answered from kept answers counts in `filesEnriched`, and its hints are counted as if they had been asked for; `requestsIssued` counts what this scan sent (§7.2).
 
 ## 5. What Gets Enriched
 
@@ -167,8 +194,12 @@ The pass degrades gracefully at three progressively larger granularities.
 
 ### 6.1 Fallback tiers
 
-- **Per-request fallback**: a single LSP request errors or exceeds `requestTimeoutMs`. The specific enrichment for that request is skipped; the affected IR field retains its untyped-tier value. Sibling requests for the same file are unaffected.
-- **Per-file fallback**: `didOpen` fails — including a write that exceeds its §4.4 bound or is addressed to a server already known to have exited — or `fileBudgetMs` is exceeded for the file, or three consecutive requests hit per-request fallback. The pass sends `didClose`, counts the file in `stats.lspEnrichment.filesFellBack` (§7.2), keeps every untyped-tier value in that file, and moves to the next file.
+- **Per-request fallback**: a single LSP request errors, exceeds `requestTimeoutMs`, or is given an answer the pass cannot read. The specific enrichment for that request is skipped; the affected IR field retains its untyped-tier value. Sibling requests for the same file are unaffected.
+  An answer that cannot be read is a `parse-error`, and fails its request when it arrives rather than at the timeout. It is one of two things:
+
+  - **No JSON.** An answer that opens as one (`{"jsonrpc":"2.0","id":7,"result":[`, cut short) names its request, and that request alone fails. Text that opens as a notification or a request of the server's own (`{"jsonrpc":"2.0","method":…`) answers nothing, and fails nothing. Any other text that does not parse says nothing of which request it was for, so every request in flight fails with it. A message with no usable header, or a stream that breaks, does the same as a `server-error`: what failed is the connection, not an answer. `initialize` fails the same way, which is a per-language fallback.
+  - **JSON of another shape.** A `documentSymbol` answer that is neither a list nor `null` fails that request. In a list, an entry with no name or no usable range is passed over, and its children are read. A `hover` with no text is no failure (§7.2, `unparseableHover`).
+- **Per-file fallback**: `didOpen` fails — including a write that exceeds its §4.4 bound or is addressed to a server already known to have exited — or `fileBudgetMs` is exceeded for the file, or three requests in a row hit per-request fallback, the `documentSymbol` request first and then the hovers in job order (§10 rule 3), whatever order their answers arrived in. The pass sends `didClose`, counts the file in `stats.lspEnrichment.filesFellBack` (§7.2), keeps every untyped-tier value in that file, and moves to the next file.
 - **Per-language fallback**: `initialize` fails, or five consecutive files hit per-file fallback for the same language, or anything thrown while enriching that language reaches the language boundary. The pass sends `shutdown` / `exit` to that language's server, disables LSP for that language for the remainder of the run, and emits one CLI warning.
 
   The third condition is the catch-all, and it is a fallback rather than a fault because this pass is optional: everything it can lose is the typed-tier values for one language, and every one of those has an untyped-tier value already written. A throw is not a licence to lose the Document. What that language enriched before the throw is kept, per §6.2's `SourceRange` rule.
@@ -186,11 +217,11 @@ Under any fallback:
 
 ### 6.3 Numbered rules (RFC 2119)
 
-1. Per-request fallback MUST NOT emit warnings. Rationale: warning per request would flood logs on large workspaces where transient timeouts are expected.
+1. Per-request fallback MUST NOT emit warnings. Rationale: warning per request would flood logs on large workspaces where transient timeouts are expected. The first request of each file to fail is logged at `debug` with its reason, so an enrichment that comes back empty can be explained.
 2. Per-file fallback MUST record `stats.lspEnrichment.filesFellBack += 1`.
 3. Per-language fallback MUST append the language id to `stats.lspEnrichment.languagesDisabled[]` and MUST emit exactly one CLI warning attributable to the fallback itself. Rationale: the count is over the lines that say a language was given up on, so that a reader can tell one disabled language from two. Rule 7's shutdown warning describes what happened afterwards and is not one of them.
 4. Any fallback MUST NOT alter `Call.resolved` values set by the untyped tier.
-5. Fallback state MUST NOT propagate across `aburi scan` invocations. Every scan starts with a clean per-language enablement.
+5. Fallback state MUST NOT propagate across `aburi scan` invocations. Every scan starts with a clean per-language enablement, and a file with a request that failed is asked about again by the next scan that keeps answers (§4.5).
 6. The pass MUST NOT propagate an exception to its caller. Rationale: a scan that reached this point has a complete untyped-tier Document, and an optional pass is not a reason to lose it.
 7. A language whose server was started MUST be sent `shutdown` exactly once on every exit from that language — a clean pass, a reported failure, and a thrown one alike. Rationale: the server is a child process, so an exit that skips it leaves the process running for the rest of the run and past it.
 8. A `shutdown` that fails or does not answer within its bound MUST be warned about rather than propagated, and that warning is not counted by rule 3. Rationale: it runs where the pass is often already unwinding, so propagating it would replace the diagnostic the reader needs — but a server that may still be running is the one thing nothing else in the run would report.
@@ -249,6 +280,8 @@ Under any fallback:
 
 `enabled` is `true` when `lsp.enabled` was and at least one language the scan found Symbols in has an `lsp.servers` entry, whether or not its server could then be started. Otherwise it is `false`, with every counter at `0`: no server was looked up for anything the scan found, and the CLI says so among the scan's incidents. A configuration with no `lsp.servers` at all, as `aburi scan --lsp` over a config without an `lsp` block gives, is read as an empty one and writes the same record.
 
+The three request counters stop at the request a file is given up on: hovers already in flight past the third failure in a row are awaited, and neither read nor counted, since how many there are depends on `concurrency` and not on what the server answers.
+
 **Why the hint counters exist.** The seven counters above them describe requests, not answers. A request that comes back on time, with a body this pass cannot read a callee out of, is a healthy row in every one of them: it counts in `requestsIssued`, in neither failure counter, it resets the consecutive-failure counter in §6.1, and its file still lands in `filesEnriched`. So `requestsIssued: 5170, requestsFailed: 0` describes a run that resolved 331 extra call sites and a run that resolved none, and nothing in the document tells the two apart. The hint counters are that distinction, and they are the only place it is recorded — §6.2 keeps errors out of the IR, and a hint the pass declined to write leaves no other trace anywhere.
 
 The five buckets are one per place a hint can be lost, and they split across the two passes that can lose one:
@@ -300,7 +333,7 @@ Where `logic` **is** guaranteed byte-identical:
 - Callees whose transitive out-closure contains no classified effects (their propagated `effects[]` is empty in both modes).
 - Symbols outside the transitive caller closure of any LSP-newly-resolved edge (locality per [`effect-propagation.md`](./effect-propagation.md) §10).
 
-**Corollary — diff stability requires a stable LSP configuration**. Two `aburi scan` invocations compared by `aburi diff` MUST run with matching `lsp.enabled` and matching per-language server availability if the resulting `changed` / `unchanged` classifications are to reflect source changes only, not enablement changes. In practice this means: choose one setting for the project (on or off) and use it uniformly across every environment that produces IR intended for time-series comparison. See §13.
+**Corollary — diff stability requires a stable LSP configuration**. Two `aburi scan` invocations compared by `aburi diff` MUST run with matching `lsp.enabled` and matching per-language server availability if the resulting `changed` / `unchanged` classifications are to reflect source changes only, not enablement changes. In practice this means: choose one setting for the project (on or off) and use it uniformly across every environment that produces IR intended for time-series comparison. See §13. `aburi diff <base>..<head>` runs both scans itself and holds them to this: both start the head's servers, and where one side loses a language's server, that language is left out of both ([`cli-spec.md`](./cli-spec.md) §6.4.1.5).
 
 ## 9. Diff Implications / Failure Modes
 
@@ -322,7 +355,7 @@ Failure buckets (mirroring [`call-resolution.md`](./call-resolution.md) §8.1 st
 | `lsp-initialize-timeout` | handshake exceeded `initializeTimeoutMs` |
 | `lsp-file-budget-exceeded` | `fileBudgetMs` consumed before enrichment finished |
 | `lsp-request-timeout` | a specific request exceeded `requestTimeoutMs` (per-request fallback fired) |
-| `lsp-response-parse-error` | server returned malformed JSON-RPC; treated as per-file fallback |
+| `lsp-response-parse-error` | server returned malformed JSON-RPC, or a `documentSymbol` answer that is no list; per-request fallback fired, at once (§6.1) |
 
 Buckets are counted in `stats.lspEnrichment` (§7.2) and do not appear in the IR itself.
 
@@ -332,12 +365,12 @@ The pass is a pure function of `(SymbolCandidate[], lspConfig, serverResponses)`
 
 Concrete rules:
 
-1. Every LSP response for a file is captured **before** any IR field is written — held as issued, against the identity of the job that issued it, `(Symbol id, call-site line, call target)`. This mirrors [`call-resolution.md`](./call-resolution.md) §5.5; there is no cache that outlives the file. A per-call-site *output* of the pass — a receiver hint (§5) — is keyed by `(file, line, target)`, never by `(file, line)`: one line holds as many call sites as it has calls, and a hint filed without the target is spent on whichever of them the resolver reaches. The pass declines to request a hint it could not key honestly: a `this.*` target of more than two segments, where the position searched for is not the position of the callee.
+1. Every LSP response for a file is captured **before** any IR field is written — held as issued, against the identity of the job that issued it, `(Symbol id, call-site line, call target)`. This mirrors [`call-resolution.md`](./call-resolution.md) §5.5; nothing read of an answer outlives the file but what §4.5 keeps, which is read back in the same order and through the same steps. A per-call-site *output* of the pass — a receiver hint (§5) — is keyed by `(file, line, target)`, never by `(file, line)`: one line holds as many call sites as it has calls, and a hint filed without the target is spent on whichever of them the resolver reaches. The pass declines to request a hint it could not key honestly: a `this.*` target of more than two segments, where the position searched for is not the position of the callee.
 2. Once the planned interface dispatch issues them (§4.2), ambiguity (multi-result `textDocument/implementation`, multi-result `textDocument/typeDefinition`) is resolved by lexicographic tiebreak on destination Symbol id. In the multi-implementer case for `textDocument/implementation`, the pass **does not** apply the tiebreak — it leaves `Call.resolved` at `null` (matches [`call-resolution.md`](./call-resolution.md) §5.3 semantics: pick a single implementer only when there is exactly one; what a framework's container constructs narrows the set before the pass is asked, `call-resolution.md` §4.7.3).
 3. Parallel LSP workers (from §4.3 concurrency) answer in nondeterministic wall-clock order but their held responses are consumed in a fixed order — Symbol id ascending, then call-site line ascending, then call target ascending — when writing to `SymbolCandidate` records. Consumption starts only once every worker for the file has stopped: a write issued from inside a worker takes its order from the server's pace, which is what this rule denies it. Where two entries would write the same call site, the first in that order wins. This rule governs *what* is written and in *which order*; which jobs get far enough to be written at all is the per-file budget's question, and §6.1 owns it.
 4. Cold-cache warm-up differences between runs are irrelevant because the pass does not use per-response timing as a signal.
 5. Silent retries with exponential backoff are prohibited. A request either succeeds within `requestTimeoutMs` or triggers per-request fallback. Retry-on-load would make outcomes depend on machine load.
-6. Fallback state (§6.1) is derived deterministically from the cache. Given identical `serverResponses`, identical files will fall back and identical files will succeed.
+6. Fallback state (§6.1) is derived from the held responses, read in the order of rule 3 and each only once every response before it has been. Given identical `serverResponses`, identical files will fall back at the same request, and identical files will succeed, at any `concurrency`. A server that refuses some hovers at once and answers the others slowly is why: taken as they arrive, the refusals are in a row, and the file falls back at `concurrency: 8` and not at `1`. `fileBudgetMs` is wall-clock time and outside this rule.
 
 ## 11. Verifiable Properties (Test Criteria)
 
@@ -347,12 +380,15 @@ Concrete rules:
 - LE1a (decorated and default-exported declarations get columns): on the `documentSymbol` answer typescript-language-server gives for a decorated exported class, a decorated method, a method whose decorator closes on its own line (`}) find()`) and an anonymous `export default function`, each Symbol gets columns. A decorated one starts after its decorators: the class at `export`, both methods at their names. A class whose IR line is its first decorator's own starts at that decorator. An entry outside the range-to-name span matches nothing, and a member whose own entry starts on its line keeps that entry's columns beside a decorated class of its name whose range spans the line.
 - LE2: Server `command` binary absent → per-language fallback fires at initialize, one CLI warning emitted, IR still produced from the untyped tier.
 - LE2a (a server named by its command is looked for where the workspace installs it): a `command` the workspace root's `node_modules/.bin` alone holds, with nothing on `PATH` → the server is spawned from that file and starts; with a file of that name in a `PATH` directory too → the installed one; on Windows, the npm shim `<command>.cmd` → found through `PATHEXT` and spawned through the shell, its path quoted when it holds a space. A directory named like the command, and elsewhere than Windows a file without the execute permission, are passed over.
+- LE2b (a checkout's server is the installed one): `aburi diff HEAD..HEAD` over a workspace whose `node_modules/.bin` alone holds the server → both sides are enriched and nothing is reported as changed; so too where the call's owner class is in a workspace package that the install links into `node_modules`. A server handed an installed root is spawned there and initialized with the workspace root.
+- LE2c (both sides of a ref diff are enriched, or neither): `aburi diff HEAD..HEAD` with a server that answers one side only → nothing is reported as changed, and one warning names the language and the side that lost the server. A base kept without a server's answers is scanned again once that server answers the head ([`language-server.md`](./language-server.md) §3.2).
 - LE3: Server process is `SIGKILL`ed mid-scan → per-language fallback fires on the next request, subsequent files use the untyped tier only.
 
 ### 11.2 Enrichment correctness — LE4..LE6
 
 - LE4: `this.foo()` in class `C` with method `foo` in the same file → `Call.resolved = C.foo`'s Symbol id, `CallEdge.confidence = high`. Matches [`call-resolution.md`](./call-resolution.md) test CR16.
 - LE4a (generic owners and static members): `this.count()` inside `class Store<T>` resolves to `Store.count`, and `this.create()` inside a static method resolves to `Factory::create`, from the hover text the server actually sends. In a class with both an instance and a static member of one name, a static method's call resolves to the static and an instance method's to the instance member. With only the other kind declared, or the caller's kind present only as a field with no Symbol (`run = makeFn()` beside `static run()`), the call gets no hint and `hintsRejected.memberNotFound` increments. A field holding a call handed a function (`search = debounce((q) => {}, 300)` beside `static search()`) is a member of the caller's kind ([`lang-plugin.md`](./lang-plugin.md) LP20f1), so `this.search()` is hinted to it and not to the static; that member is an empty body and dropped, so the hint counts under `hintsRejected.targetDropped`. A call the class Symbol itself holds resolves to the side it is written on, the class declaring both: one in a `static {}` block or a static field's initializer to the static, one in an instance field's initializer to the instance member. With that side present only as a field with no Symbol (`found = this.find(q)` beside `find = pick()` and `static find()`), it gets no hint and `memberNotFound` increments, as a member's call does. A class Symbol's call with no side recorded resolves when the class declares one kind of the name, and gets no hint, counted the same way, when it declares both.
+- LE4b (the owner is read from the signature alone): `this.save()` in `class Größe`, where the JSDoc of `Größe.save` says `Unlike class Other, …` and `Other` declares a `save` too → resolves to `Größe.save`. A signature that names no class, followed by such a JSDoc, counts under `hintsRejected.ownerClassNotFound`.
 - LE5 (planned, with the interface dispatch of §4.2): interface-typed receiver whose type the source does not write, with exactly one implementer → `Call.resolved` = implementer's method Symbol id, `CallEdge.confidence = medium`. Matches [`call-resolution.md`](./call-resolution.md) test CR19. A receiver the source declares with the interface is the untyped tier's (CR14i), with or without a server.
 - LE6: file with no `this.*`, no interface-typed receivers, and all calls already resolved by the untyped tier → LSP pass is a no-op on every IR value in that file (only `SourceRange` columns change).
 
@@ -366,6 +402,9 @@ Concrete rules:
 - LE22 (a dead server is never written to): once the server process has exited, `didOpen` / `didClose` / any request report `server-disconnected` without touching the transport. Five consecutive files failing that way disable the language, so a crash mid-scan is reported rather than absorbed as five silently "enriched" files.
 - LE23 (notifications do not move request counters): a `didOpen` or `didClose` that fails leaves `requestsIssued` / `requestsTimedOut` / `requestsFailed` unchanged.
 
+- LE23a (an answer that is no JSON fails its request at once): every `documentSymbol` answered with a body cut short → `requestsFailed` counts each, `requestsTimedOut` stays `0`, no timeout is waited out, and the files are enriched by their hovers. `initialize` answered with `{this is not json` → the language is disabled at once, with a warning that says `parse-error` and what did not parse. Text that names no request fails every request in flight; a notification or a request of the server's own that is cut short does not, nor does a write of the client's own that fails. A stream that breaks fails them as `server-error`.
+- LE23b (an answer of another shape is that request's): `documentSymbol` answered with `{"weird": true}` → `requestsFailed` is `1`, the file is counted in `filesEnriched`, and the language stays enabled. An entry that is no object, or has no name, a `null` range or a negative position → passed over, and the entries after it and under it still give their columns.
+
 ### 11.4 Partial fingerprint invariance (load-bearing) — LE9..LE12
 
 - LE9: scan a fixture twice — once with `lsp.enabled: false`, once with `lsp.enabled: true` and a healthy server — and assert that `S.fingerprint.api` and `S.fingerprint.syntax` are byte-identical for every Symbol `S`. `S.fingerprint.logic` is NOT asserted equal — see LE11 for its behavior.
@@ -373,12 +412,14 @@ Concrete rules:
 - LE11: same LSP-off vs LSP-on comparison as LE9, but the fixture contains at least one call where the untyped tier leaves `Call.resolved: null` and whose actual callee has a `db.write` in its transitive downstream. The transitive callers of that callee MUST have a different `logic` fingerprint between the two runs (matching [`effect-propagation.md`](./effect-propagation.md) §11.1 "propagation is monotone in resolved edges"). Symbols outside that transitive closure MUST have byte-identical `logic` fingerprints.
 - LE12: LSP-off vs LSP-on comparison of `signature.throws` — MUST be byte-identical for every Symbol (LSP-inferred throws land in `signature.inferredThrows`, never in `signature.throws`; guards §14.2).
 
-### 11.5 Determinism — LE13..LE15, LE24
+### 11.5 Determinism — LE13..LE15, LE24, LE32
 
 - LE13: reorder file processing (single-threaded vs concurrent workers) → byte-identical IR.
+- LE13a (a file falls back by job order, not arrival order): a server that fails some of a file's hovers at once and answers the rest after a delay, at `concurrency` 1 and 8 → the same `filesFellBack`, the same request counters, the same hints. Failures that a success parts in job order do not add up; three in a row in job order fall the file back whatever arrived between them, and the answers past the third are dropped. A file whose last hover arrives past `fileBudgetMs` does not fall back, since nothing was left to ask.
 - LE14: language server returns implementers in reverse order between two runs → byte-identical `Call.resolved` values (tiebreak in §10.2).
 - LE15: identical scan run twice back-to-back on the same fixture → byte-identical IR including `stats.lspEnrichment` counts.
 - LE24 (§10.1's key shape): two `this.*` calls on one line (`this.foo(this.baz())`), with the server answering one of the two hovers slowly → each call resolves to its own callee, and inverting which hover is the slow one between runs changes nothing in the IR. A hint keyed without the target collapses the two into one and fails this. It does **not** exercise §10.3's consumption order: once the key carries the target, distinct call sites write distinct entries and `inferredThrows` merges through a sorted set, so applying responses from inside their workers produces the same IR. §10.3 is a structural guarantee here, not a behaviour any input distinguishes.
+- LE32 (kept answers read as asked): two scans of one workspace, the second handed the first's answers → no server started, and the same Symbols, hints and counters but for `requestsIssued: 0`. An edit to a file asks about that file; to a module, about each file with a call whose imports lead there, through a cycle, a path alias or a workspace package; to a file that declares globals, a `tsconfig.json` or a lock file, about every file with a call; to `lsp.servers.<lang>`, about every file. A file with a request that timed out, or that fell back, is asked about again, and so is each time a file with a call that imports by a subpath (`#lib/base`). Answers kept from before an edit made while the server was lost hold again once the edit is taken back. Answers about files that end their lines with LF hold for a checkout of the same files with CRLF.
 
 ### 11.6 Behavioral guards — LE16..LE18
 
@@ -434,14 +475,14 @@ The warnings of LE29 and LE30 are returned with the scan rather than logged, so 
 - `lsp.enabled` (bool, default `false`): master switch. `false` short-circuits the pass to a no-op regardless of `servers`.
 - `lsp.servers` (object, default `{}`): the servers by language. Leaving it out is writing it empty.
 - `lsp.servers.<language-id>` (object): one entry per language plugin, keyed by that plugin's language id exactly as Symbol ids carry it ([`ir-schema.md`](./ir-schema.md) §3): `ts` for `@aburi/lang-typescript`, which covers `.js` / `.jsx` / `.tsx` as well. A key that names no loaded plugin is never looked up; the pass warns about each one, and about a configuration in which no key matches at all, rather than leaving the servers unused in silence (§11.8).
-- `lsp.servers.<lang>.command` (string, required when the entry is present): a path, absolute or relative to the workspace root, or a name. A name is looked for in the workspace root's `node_modules/.bin`, where a package manager installs a dev dependency's command, then in each directory of `PATH`: on Windows with one of `PATHEXT`'s endings unless it carries one, elsewhere as a file with the execute permission. The server is spawned from the file found, a `.cmd` or `.bat` (npm's shim on Windows) through the shell; a name found nowhere is handed to the system as written, and fails to start (LE2). So a scan finds a server the workspace installs however it is run, through the package manager, `node <cli>` (the GitHub Action, the MCP server) or a global install.
+- `lsp.servers.<lang>.command` (string, required when the entry is present): a path, absolute or relative to the workspace root, or a name. A name is looked for in the workspace root's `node_modules/.bin`, where a package manager installs a dev dependency's command, then in each directory of `PATH`: on Windows with one of `PATHEXT`'s endings unless it carries one, elsewhere as a file with the execute permission. The server is spawned from the file found, a `.cmd` or `.bat` (npm's shim on Windows) through the shell; a name found nowhere is handed to the system as written, and fails to start (LE2). So a scan finds a server the workspace installs however it is run, through the package manager, `node <cli>` (the GitHub Action, the MCP server) or a global install. A scan of a checkout made without its dependencies looks in the installed root in place of the workspace root, for a relative path and for a name alike, and spawns the server there (§3).
 - `lsp.servers.<lang>.args` (string[], default `[]`).
 - `lsp.servers.<lang>.initializeTimeoutMs` / `requestTimeoutMs` / `fileBudgetMs` / `concurrency`: the knobs specified in §4.3 / §4.4.
 - `lsp.servers.<lang>.initializationOptions` (opaque object): forwarded verbatim to the server's `initialize` request; contents are server-specific and outside Aburi's compatibility scope ([`config.md`](./config.md) §5.4).
 
 ### 12.3 CLI override
 
-`--lsp` / `--no-lsp` on `aburi scan` map to `lsp.enabled = true / false`, following [`config.md`](./config.md) §11 boolean-flag convention. All other knobs are config-file only.
+`--lsp` / `--no-lsp` on `aburi scan`, `aburi watch` and `aburi serve` map to `lsp.enabled = true / false`, following [`config.md`](./config.md) §11 boolean-flag convention. All other knobs are config-file only.
 
 ### 12.4 Autodetect
 

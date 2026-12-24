@@ -17,9 +17,9 @@ export function maxConfidence(a: Confidence, b: Confidence): Confidence {
   return CONFIDENCE_RANK[a] >= CONFIDENCE_RANK[b] ? a : b
 }
 
-export interface SccNode {
+export interface SccNode<Id extends string = SymbolId> {
   id: string
-  members: SymbolId[]
+  members: Id[]
   outSccs: number[]
 }
 
@@ -54,30 +54,30 @@ export function buildAdjacency(
   return adj
 }
 
-interface SccResult {
-  sccs: SymbolId[][]
-  sccOfNode: Map<SymbolId, number>
+interface SccResult<Id extends string> {
+  sccs: Id[][]
+  sccOfNode: Map<Id, number>
 }
 
-export function tarjanSCC(
-  nodeIds: readonly SymbolId[],
-  adj: Map<SymbolId, Array<{ to: SymbolId }>>,
-): SccResult {
-  const index = new Map<SymbolId, number>()
-  const lowLink = new Map<SymbolId, number>()
-  const onStack = new Set<SymbolId>()
-  const stack: SymbolId[] = []
+export function tarjanSCC<Id extends string>(
+  nodeIds: readonly Id[],
+  adj: ReadonlyMap<Id, ReadonlyArray<{ to: Id }>>,
+): SccResult<Id> {
+  const index = new Map<Id, number>()
+  const lowLink = new Map<Id, number>()
+  const onStack = new Set<Id>()
+  const stack: Id[] = []
   let nextIndex = 0
-  const sccs: SymbolId[][] = []
+  const sccs: Id[][] = []
 
   interface Frame {
-    node: SymbolId
-    children: Array<{ to: SymbolId }>
+    node: Id
+    children: Array<{ to: Id }>
     cursor: number
-    lastChild: SymbolId | null
+    lastChild: Id | null
   }
 
-  const pushFrame = (workStack: Frame[], node: SymbolId): void => {
+  const pushFrame = (workStack: Frame[], node: Id): void => {
     index.set(node, nextIndex)
     lowLink.set(node, nextIndex)
     nextIndex += 1
@@ -105,7 +105,7 @@ export function tarjanSCC(
         const idx = index.get(frame.node)
         const low = lowLink.get(frame.node)
         if (idx !== undefined && low !== undefined && idx === low) {
-          const component: SymbolId[] = []
+          const component: Id[] = []
           while (true) {
             const popped = stack.pop()
             if (popped === undefined) {
@@ -138,18 +138,18 @@ export function tarjanSCC(
   }
 
   sccs.sort((a, b) => compareCodeUnit(a[0] ?? "", b[0] ?? ""))
-  const sccOfNode = new Map<SymbolId, number>()
+  const sccOfNode = new Map<Id, number>()
   sccs.forEach((component, i) => {
     for (const node of component) sccOfNode.set(node, i)
   })
   return { sccs, sccOfNode }
 }
 
-export function condense(
-  sccs: readonly SymbolId[][],
-  sccOfNode: ReadonlyMap<SymbolId, number>,
-  adj: ReadonlyMap<SymbolId, ReadonlyArray<{ to: SymbolId }>>,
-): SccNode[] {
+export function condense<Id extends string>(
+  sccs: readonly Id[][],
+  sccOfNode: ReadonlyMap<Id, number>,
+  adj: ReadonlyMap<Id, ReadonlyArray<{ to: Id }>>,
+): SccNode<Id>[] {
   const outSccsOf = sccs.map(() => new Set<number>())
   for (const [from, neighbours] of adj) {
     const fromSccIdx = sccOfNode.get(from)
@@ -185,7 +185,7 @@ export function callersWithinScc(
   return callers
 }
 
-export function reverseTopoOrder(condensed: readonly SccNode[]): number[] {
+export function reverseTopoOrder(condensed: ReadonlyArray<Pick<SccNode, "outSccs">>): number[] {
   const remainingOut = condensed.map((scc) => scc.outSccs.length)
   const reverseAdj: number[][] = condensed.map(() => [])
   condensed.forEach((node, idx) => {

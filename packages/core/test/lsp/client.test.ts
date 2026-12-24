@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createLspClient, LSP_TIMEOUT, type LspClient, SHUTDOWN_GRACE_MS } from "../../src/lsp"
+import { UnreadableMessage } from "../../src/lsp/message-decoder"
 import { createFakeServer, type FakeConnectionOptions } from "./fixtures/fake-connection"
 
 const FILE_URI = "file:///workspace/src/a.ts"
@@ -116,6 +117,34 @@ describe("LSP client write bounds", () => {
     expect(await call.result).toBe(LSP_TIMEOUT)
     expect(connection.requests.map((r) => r.method)).toEqual(["initialize"])
     expect(connection.notifications.map((n) => n.method)).toEqual(["initialized"])
+  })
+
+  it.each([
+    ["a message it cannot read", new UnreadableMessage("cut short", true), "parse-error"],
+    ["a stream that broke", new Error("cut short"), "server-error"],
+  ])("fails every request still waiting, and no later one, on %s", async (_, error, reason) => {
+    const { client, connection } = makeClient({ request: "pending" })
+    const waiting = [1, 2].map(() => client.request("textDocument/hover", {}, 1000))
+
+    connection.fail(error)
+    const later = track(client.request("textDocument/hover", {}, 1000))
+
+    const failure = { kind: "error", reason, message: "cut short" }
+    expect(await Promise.all(waiting)).toEqual([failure, failure])
+    expect(later.settled).toBe(false)
+  })
+
+  it.each<[string, Error, object | undefined]>([
+    ["a message of its own could not be written", new Error("EPIPE"), { jsonrpc: "2.0" }],
+    ["what it cannot read answers none", new UnreadableMessage("cut short", false), undefined],
+  ])("leaves requests waiting where %s", async (_, error, unwritten) => {
+    const { client, connection } = makeClient({ request: "pending" })
+    const waiting = track(client.request("textDocument/hover", {}, 1000))
+
+    connection.fail(error, unwritten)
+    await vi.advanceTimersByTimeAsync(999)
+
+    expect(waiting.settled).toBe(false)
   })
 
   it("completes shutdown within its grace period when the exit notification never settles", async () => {

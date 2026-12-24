@@ -16,7 +16,7 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 |---|---|---|---|---|
 | Symbols, rules, and calls across files | ✓ | ✓ | ✓ | ✓ |
 | Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry, `pyproject.toml` | `go.work`, `go.mod` | Cargo |
-| Types from a language server you configure | `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a Python server resolves no call | `gopls` | `rust-analyzer` |
+| Calls a language server you configure helps resolve | `this.` and `super.` calls, with `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a server adds columns only | none: `gopls` adds columns only | none: `rust-analyzer` adds columns only |
 | [Frameworks](#frameworks) | ✓ | — | — | — |
 | [Effects](#effects) | ✓ | — | — | — |
 | A request joined to the route that serves it | `fetch`, axios and tRPC clients to NestJS, Express, Next.js and tRPC routes | — | — | — |
@@ -74,9 +74,10 @@ types, constants and variables, the rules their bodies state, and the calls
 between them: within a package, whichever of its files declares the callee,
 into another package of the module through its import path, and into another
 module of a `go.work` workspace. Each module becomes a Component named after
-its module path, wherever in the repository it is. A call through an interface, and gin, Echo and GORM routes
-and queries, read as plain calls; `gopls` adds the types a file does not
-declare through [LSP enrichment](../design/lang-go.md).
+its module path, wherever in the repository it is. A call through an interface, and gin, Echo and GORM
+routes and queries, read as plain calls. A receiver whose type no file declares stays
+unresolved, with `gopls` configured too: [LSP enrichment](../design/lang-go.md)
+adds the columns a declaration starts and ends at, and asks about no Go call.
 
 The Rust plugin reads a crate's functions, the methods its `impl` blocks and
 traits declare, its structs, enums, traits, constants and statics, the rules
@@ -89,8 +90,9 @@ algebraic data type, so adding a variant shows on its API; a function whose
 body is one `match` is marked exhaustive when its arms name every variant;
 and an `async fn` or one returning a `Future` or a `Stream` is an effect
 wrapper. Macros are not expanded, and axum, actix-web and sqlx calls read as
-plain calls; `rust-analyzer` adds the types a file does not declare through
-[LSP enrichment](../design/lang-rust.md).
+plain calls. A receiver whose type the code does not write stays unresolved,
+with `rust-analyzer` configured too: [LSP enrichment](../design/lang-rust.md)
+adds the columns a declaration starts and ends at, and asks about no Rust call.
 
 ## Frameworks
 

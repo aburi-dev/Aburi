@@ -489,8 +489,9 @@ that channel at `warn` and `debug` only, apart from the `info:` line `aburi scan
 file it removes (§5.3), so a reader who asks for `error` loses them. They are a
 language server that did not shut down
 (`[aburi:lsp] shutting down the <language> server failed (…); it may still be running`), why LSP
-was disabled for a language mid-run, and which files' `didOpen` failed — the `⚠` lines name the
-language, or count the files that fell back, and give no cause. `diff` adds the files past the
+was disabled for a language mid-run, which files' `didOpen` failed, and why the first request to
+fail in each file did — the `⚠` lines name the language, or count the files that fell back and the
+requests that failed, and give no cause. `diff` adds the files past the
 listing's cap. A skipped file past a reason's first ten is named only in its scan's IR, which
 `diff` deletes before it exits, so unless the comparison names it — in `notCompared[]` when both
 scans skipped it, on an `unknown` entry when the other scan has Symbols from it — that scan's
@@ -984,6 +985,8 @@ When scanning a revision it checked out for `aburi diff <base>..<head>` — the 
 - **Rationale**: since §6.4 decided to "apply the head's `aburi.json` to the base scan as well", the plugin set also comes from the head. Reinstalling from the base ref's `package.json` for the base scan would explode build time, and `--frozen-lockfile` does not work on shallow clones
 - A **relative plugin ref** (`./plugins/x.mjs`) in that config resolves against the head's workspace root, not the worktree, and a **package ref** is imported from the head's `node_modules` first ([`config.md`](./config.md) §5.2), which the worktree has none of, for the same reason: the ref belongs to the head's plugin set, and a commit that adds a plugin file would otherwise make the base scan fail to load a config the head reads fine. Everything else inside the config — `ignore`, `components[].roots` — keeps resolving against the scan's own workspace root, which for the base scan is the worktree, because those name *sources* and the base's sources are what the worktree holds
 - The base scan's **import resolvers** look up a dependency in the head's `node_modules` too, since the worktree has none: the scan passes the head's workspace root as `installedRoot` ([lang-plugin.md](./lang-plugin.md) §4.8). A workspace package that the head's install links there, such as a shared `tsconfig` package, is read from the worktree's copy, so the base's own revision of it applies; anything else installed is read as the head has it
+- A **language server** (`lsp`, [lsp-enrichment.md](./lsp-enrichment.md)) is the one the head's scan starts: its `command` is looked for in the head's workspace root, `node_modules/.bin` included, and it is spawned there, with the worktree as its `rootUri`. It resolves imports from the files it reads, so while `lsp.enabled` is on for a side, that side's worktree is given the head's dependencies as links: beside each `package.json` the revision tracks, a `node_modules` with a link to each package installed in the same directory of the head, unless the revision tracks one of its own. A workspace package the head's install links there leads to the worktree's copy, as it does for the import resolvers, except where that copy cannot stand in: the revision has no such package, or the directory its manifest names for its types (`exports`, else `types`, `typings` or `main`) is in the head's copy alone, a build that git does not track. The links are made as junctions on Windows, which take no privilege. They are removed one by one before `git worktree remove`, on a fatal signal too, because a git that follows a junction would delete what it leads to. A link that cannot be removed does not keep the others: its worktree alone is left in place, neither git nor Aburi deletes it, and a warning names it with the command that removes it once the link is gone
+- **Both sides are enriched, or neither is.** Where one side ends with a language's server lost (it was not found, did not start, or stopped answering: `languagesDisabled` in [lsp-enrichment.md](./lsp-enrichment.md) §7.2) and an answer from that language's server is in either IR, each side whose IR holds one is scanned again without that server, and the comparison is of the two that were not enriched. One warning says so: `⚠ LSP enrichment is left out of both sides for <languages>: <the sides that lost it> lost the language server, and what only one side resolves would read as a change.` A server that answers neither side leaves the two alike, and is only reported as each scan reports it. Dependencies that cannot be linked into a worktree count as that side's servers lost, since a server without them resolves less than the other side's does, and the warning gives that cause instead: `… for <languages>: the installed dependencies could not be linked into the checkout of <side> (<why>), and what only one side resolves would read as a change.`
 - **Known limitation**: when the base ref's sources cannot be extracted with the head's plugins (e.g. the base uses syntax from an older framework version and the head's framework plugin only supports the newer one), parsing/extraction may fail
   - This is a consequence of the "IR generator is pinned to the head environment" design
   - A file the head's language plugin refuses to parse is withdrawn with a `warn:` line and leaves the exit code alone; one whose extraction throws is withdrawn as `extraction-failed`, which makes the base scan exit `3` and so gates the diff (§5.4, §6.5)
@@ -1933,11 +1936,13 @@ completed. Its contract is [`language-server.md`](./language-server.md).
 ### 8b.1 Signature
 
 ```
-aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--config <path>]
+aburi serve [--stdio] [--base <ref>] [--concurrency <n>] [--no-cache] [--lsp|--no-lsp]
+            [--config <path>]
 ```
 
 `--base` names the revision the working tree is compared with, `HEAD` unless given. The other
-options mean what they mean for `aburi diff` (§6.2); `--stdio` is accepted and changes nothing.
+options mean what they mean for `aburi diff` (§6.2), and `--lsp` / `--no-lsp` what they mean for
+`aburi scan` (§5.2), in every scan of the session; `--stdio` is accepted and changes nothing.
 
 ### 8b.2 Exit Codes
 

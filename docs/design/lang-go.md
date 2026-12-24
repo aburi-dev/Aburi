@@ -9,7 +9,7 @@ References:
 - [fingerprint.md](./fingerprint.md) §5, §7.7.1 — what `normalizeAst` describes, and the syntax contract.
 - [component-detect.md](./component-detect.md) §3.2, §4.1, §6 — the workspace detector and a module's id.
 - [drop-list.md](./drop-list.md) — Category B and C drops.
-- [lsp-enrichment.md](./lsp-enrichment.md) — the types `gopls` adds.
+- [lsp-enrichment.md](./lsp-enrichment.md) — what `gopls` adds.
 
 ---
 
@@ -20,7 +20,7 @@ References:
 | `.go` files, parsed with the tree-sitter Go grammar `@vscode/tree-sitter-wasm` ships | cgo's C declarations, assembly files |
 | Functions, methods with their receivers, types, constants and package-level variables | Framework routing (gin, Echo, Fiber) and ORM effects (GORM) |
 | Imports, for call resolution across a module's packages and a workspace's modules | A module the workspace does not hold (the standard library, the module cache) |
-| Rules: `if`, `for`, `switch`, type switches, `select`, `panic`, `return` | Type inference beyond declarations, composite literals and first results; `gopls` adds it (§5.4) |
+| Rules: `if`, `for`, `switch`, type switches, `select`, `panic`, `return` | Type inference beyond declarations, composite literals and first results, which `gopls` does not add either (§5.4) |
 | `go.work` workspaces, and every `go.mod` of a tree without one | `GOPATH` mode and `vendor/` trees |
 
 The language id is `go`, so a Symbol id reads `go:store/db.go#DB.Exec`. The manifest declares the `derivedBy` prefix `go`; every rationale the plugin writes is a `go:*` token, besides `ambient-declaration`, which the core reads off any language (§3.5).
@@ -139,7 +139,9 @@ A function literal's body runs where the literal is called, not where it is writ
 
 `returns` is the named type of the first result, pointer and type arguments aside: `(*Repo, error)` gives `Repo`, `store.DB` gives `store.DB`. A predeclared type, a type parameter (the function's or its receiver's) and any other type literal give none.
 
-### 5.4 Types from gopls
+### 5.4 What gopls adds
+
+Columns, and no type. The LSP enrichment asks a server about a call only where it is written through `this` or `super` ([lsp-enrichment.md](./lsp-enrichment.md) §5), and no Go call is: a receiver has a name of its own, as in `s.store.Save(id)`. So `gopls` gives each declaration's `startColumn` and `endColumn` and resolves no call, and a call the syntax leaves unresolved, such as one on an interface or on a value of a type no file of the module declares, stays so with it.
 
 `aburi init` writes no language server for Go, since `gopls` is installed with the Go toolchain and not from npm. A project that installs it enables the enrichment with `"lsp": { "enabled": true, "servers": { "go": { "command": "gopls" } } }`; `.go` files are opened under the LSP language id `go` (lsp-enrichment.md LE29).
 

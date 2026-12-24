@@ -6,6 +6,7 @@ import {
   isComponentId,
   isPluginSetFault,
   isStrict,
+  type LspAnswers,
   pruneExtractionCache,
   type ScanProgress,
   type ScanResult,
@@ -27,6 +28,7 @@ import type {
   Config,
   FrameworkPlugin,
   IR,
+  LanguageId,
   Logger,
   ParseError,
 } from "@aburi/types"
@@ -98,6 +100,13 @@ export interface ScanOptions {
   suppressTimestamp?: boolean
   strict?: boolean
   lsp?: boolean
+  /** Languages the scan leaves out of LSP enrichment, handed to it as they are. */
+  withoutLspFor?: readonly LanguageId[]
+  /**
+   * Set, to core's `noLspAnswers()` at first, to have language servers asked only about files whose answers an
+   * earlier scan's report does not hold, or no longer holds for; the report holds the answers.
+   */
+  lspAnswers?: LspAnswers
   /** How many parser workers extract the files; undefined sizes the pool to the machine. */
   concurrency?: number
   /**
@@ -219,6 +228,8 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
         logger,
       }),
       ...(cache === null ? {} : { cache }),
+      ...(options.withoutLspFor === undefined ? {} : { withoutLspFor: options.withoutLspFor }),
+      ...(options.lspAnswers === undefined ? {} : { lspAnswers: options.lspAnswers }),
       ...(options.progress === undefined ? {} : { onProgress: options.progress }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
@@ -273,6 +284,8 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     classifyFailures: scanResult.classifyFailures.map((failure) => ({ ...failure })),
     lspEnrichment: scanResult.ir.stats.lspEnrichment,
     lspWarnings: [...scanResult.lspWarnings],
+    lspAnsweredLanguages: [...scanResult.lspAnsweredLanguages],
+    ...(scanResult.lspAnswers === undefined ? {} : { lspAnswers: scanResult.lspAnswers }),
     unreadLanguages: scanResult.unreadLanguages,
     callResolutionLine: formatCallResolutionLine(requireCallResolution(scanResult.ir)),
     unresolvedCalls: scanResult.unresolvedCalls,

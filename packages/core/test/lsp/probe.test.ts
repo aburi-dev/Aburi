@@ -1,7 +1,6 @@
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
-  FAKE_LANGUAGE_SERVER_SOURCE,
   type FakeLanguageServerBehaviour,
   fakeLanguageServer,
   useScratchWorkspace,
@@ -22,18 +21,11 @@ const workspace = useScratchWorkspace("lsp-probe")
 const ANSWERED_WITHIN_MS = 10_000
 const SILENT_TIMEOUT_MS = 300
 
-async function fakeServer(
-  behaviour: FakeLanguageServerBehaviour,
-): Promise<{ command: string; args: string[] }> {
-  await workspace.writeSource("fake-language-server.mjs", FAKE_LANGUAGE_SERVER_SOURCE)
-  return fakeLanguageServer(join(workspace.root, "fake-language-server.mjs"), behaviour)
-}
-
 async function probe(
   behaviour: FakeLanguageServerBehaviour,
   initializeTimeoutMs = ANSWERED_WITHIN_MS,
 ): Promise<LspServerProbe> {
-  return probeLspServer({ ...(await fakeServer(behaviour)), initializeTimeoutMs }, workspace.root)
+  return probeLspServer({ ...fakeLanguageServer(behaviour), initializeTimeoutMs }, workspace.root)
 }
 
 describe("probeLspServer", () => {
@@ -80,7 +72,7 @@ describe("probeLspServer", () => {
 
     const probed = await probeLspServer(
       {
-        ...(await fakeServer("hangs-up")),
+        ...fakeLanguageServer("hangs-up"),
         initializeTimeoutMs: ANSWERED_WITHIN_MS,
         initializationOptions,
       },
@@ -95,7 +87,7 @@ describe("probeLspServer", () => {
   })
 
   it("settles the initialize request of a server that exits while it is pending, long before its timeout", async () => {
-    const { command, args } = await fakeServer("crashes")
+    const { command, args } = fakeLanguageServer("crashes")
     const client = createLspClient(spawnStdioServer(command, args, workspace.root))
     const started = performance.now()
 

@@ -4,7 +4,6 @@ import { makeLanguageId } from "@aburi/core"
 import {
   commitAll,
   escapedForPattern,
-  FAKE_LANGUAGE_SERVER_SOURCE,
   type FakeLanguageServerBehaviour,
   fakeLanguageServer,
   git,
@@ -763,8 +762,7 @@ describe("aburi doctor on how the plugins fit the workspace", () => {
 
 describe("aburi doctor on the language servers", () => {
   async function withServer(behaviour: FakeLanguageServerBehaviour): Promise<string> {
-    await writeFileAt(workspace.root, "fake-language-server.mjs", FAKE_LANGUAGE_SERVER_SOURCE)
-    const server = fakeLanguageServer(join(workspace.root, "fake-language-server.mjs"), behaviour)
+    const server = fakeLanguageServer(behaviour)
     // Generous, since starting Node on a loaded machine can take seconds.
     await repositoryWith({
       ...TYPESCRIPT,

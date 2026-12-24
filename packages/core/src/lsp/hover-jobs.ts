@@ -4,11 +4,11 @@ import { splitTargetSegments } from "../callgraph-scopes"
 import { type MemberSeparator, memberSeparator, symbolIdParts, trySymbolId } from "../id"
 import { compareCodeUnit } from "../order"
 import type { LspClient, LspFailure } from "./client"
-import type { ReceiverHint } from "./enrich"
+import type { EnrichmentTarget } from "./file-pass"
 import { extractInferredThrowsFromHover, extractOwnerClassName } from "./hover-text"
 import { findMethodColumn, maskStringsAndComments } from "./method-column"
 import { requestHover } from "./requests"
-import { countProducerRejection, type LspStatsBuilder } from "./stats"
+import { countProducerRejection } from "./stats"
 
 export interface HoverJob {
   symbolId: SymbolId
@@ -21,6 +21,21 @@ export interface HoverJob {
 }
 
 export type Hover = { text: string } | null
+
+/** What the pass reads of a hover: the class it names as the member's, and the types it says are thrown. */
+export interface HoverReading {
+  readonly owner: string | null
+  readonly throws: readonly string[]
+}
+
+export function readHover(hover: Hover): HoverReading | null {
+  return hover === null
+    ? null
+    : {
+        owner: extractOwnerClassName(hover.text),
+        throws: extractInferredThrowsFromHover(hover.text),
+      }
+}
 
 export function buildHoverJobs(
   fileSymbols: readonly IRSymbol[],
@@ -77,10 +92,8 @@ export function requestJobHover(
 
 export function applyHover(
   job: HoverJob,
-  hover: Hover,
-  receiverHints: Map<string, ReceiverHint>,
-  workingById: Map<SymbolId, IRSymbol>,
-  stats: LspStatsBuilder,
+  hover: HoverReading | null,
+  { workingById, receiverHints, stats }: EnrichmentTarget,
 ): void {
   const caller = workingById.get(job.symbolId)
   if (caller === undefined) return
@@ -88,14 +101,12 @@ export function applyHover(
     countProducerRejection(stats, "unparseableHover")
     return
   }
-  const ownerClassName = extractOwnerClassName(hover.text)
   const lookup: MemberLookup = {
     caller,
     method: job.method,
     separators: memberSeparators(caller, job.thisBinding),
   }
-  const ownerClass =
-    ownerClassName === null ? null : findOwnerClass(lookup, ownerClassName, workingById)
+  const ownerClass = hover.owner === null ? null : findOwnerClass(lookup, hover.owner, workingById)
   if (ownerClass === null) {
     countProducerRejection(stats, "ownerClassNotFound")
     return
@@ -110,9 +121,8 @@ export function applyHover(
   if (!receiverHints.has(key)) {
     receiverHints.set(key, { kind: job.receiverKind, targetSymbolId: memberId })
   }
-  const throws = extractInferredThrowsFromHover(hover.text)
-  if (throws.length > 0 && caller.signature != null) {
-    const merged = new Set([...(caller.signature.inferredThrows ?? []), ...throws])
+  if (hover.throws.length > 0 && caller.signature != null) {
+    const merged = new Set([...(caller.signature.inferredThrows ?? []), ...hover.throws])
     caller.signature = { ...caller.signature, inferredThrows: [...merged].sort(compareCodeUnit) }
   }
 }
