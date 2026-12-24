@@ -1,9 +1,11 @@
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
+  ASSIGNED_MEMBER_DERIVED_BY,
   EXPORT_ASSIGNMENT_DERIVED_BY,
   FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
   type LangManifest,
+  OBJECT_METHOD_DERIVED_BY,
   PLUGIN_SCHEMA_URL,
 } from "@aburi/types"
 import grammars from "@vscode/tree-sitter-wasm/package.json" with { type: "json" }
@@ -34,6 +36,7 @@ export const langTypescriptManifest: LangManifest = {
       "export-clause",
       "variable-assigned-function",
       "variable-assigned-class",
+      ASSIGNED_MEMBER_DERIVED_BY,
       "class-method",
       FIELD_ASSIGNED_FUNCTION_DERIVED_BY,
       "call-statement",
@@ -48,7 +51,7 @@ export const langTypescriptManifest: LangManifest = {
       TEST_SUITE_DERIVED_BY,
       TEST_CASE_DERIVED_BY,
       "object-literal-initializer",
-      "object-method",
+      OBJECT_METHOD_DERIVED_BY,
       "property-assigned-function",
       "static-method",
       "interface-declaration",

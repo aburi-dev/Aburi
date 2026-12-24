@@ -44,6 +44,37 @@ export function functionExtentOf(fn: Node): Node {
   return arrowBodyTop(fn) ?? fn
 }
 
+/** `a.b = c.d = value`: the value, and each target it is assigned to, outermost first. */
+export interface AssignedValue {
+  readonly value: Node
+  readonly targets: readonly Node[]
+}
+
+export function assignedValueOf(expression: Node): AssignedValue {
+  const targets: Node[] = []
+  let value = expression
+  for (;;) {
+    const assignment = unwrapValue(value)
+    if (assignment.type !== "assignment_expression") return { value, targets }
+    const target = assignment.childForFieldName("left")
+    const right = assignment.childForFieldName("right")
+    if (target === null || right === null) return { value, targets }
+    targets.push(target)
+    value = right
+  }
+}
+
+/** What a declarator holds: its initializer, or the value that one assigns on the way. */
+export function heldValueOf(declarator: Node): Node | null {
+  const initializer = declarator.childForFieldName("value")
+  return initializer === null ? null : assignedValueOf(initializer).value
+}
+
+export function objectLiteralOf(value: Node): Node | null {
+  const inner = unwrapValue(value)
+  return inner.type === "object" ? inner : null
+}
+
 export function asClassValue(node: Node): Node | null {
   const value = unwrapValue(node)
   return value.type === "class" ? value : null

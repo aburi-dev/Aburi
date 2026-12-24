@@ -6,6 +6,7 @@ import {
   asFunctionValue,
   firstNonCommentChild,
   hasLeadingOperator,
+  heldValueOf,
   isIdleStatement,
   leadingOperatorOperand,
 } from "./ast-helpers"
@@ -40,7 +41,12 @@ export function normalizeAst(symbol: SymbolCandidate<Node>): string {
       // A declaration described whole already carries its list, its modifiers and its head.
       ...(node.id === fullNode.id
         ? []
-        : [parameterList(fullNode), ownHead(fullNode), parkedInHead(fullNode, node)]),
+        : [
+            parameterList(fullNode),
+            ownHead(fullNode),
+            assignedTargets(fullNode),
+            parkedInHead(fullNode, node),
+          ]),
     ])
     .filter((part) => part.length > 0)
     .join(" ")
@@ -158,7 +164,7 @@ function holderOf(fn: Node): { holder: Node; wrappers: Node[] } | null {
   const wrappers: Node[] = []
   for (let node = fn.parent; node !== null; node = node.parent) {
     if (HOLDER_TYPES.has(node.type)) {
-      const value = node.childForFieldName("value")
+      const value = heldValueOf(node)
       return value !== null && asFunctionValue(value)?.id === fn.id
         ? { holder: node, wrappers }
         : null
@@ -167,6 +173,20 @@ function holderOf(fn: Node): { holder: Node; wrappers: Node[] } | null {
     if (VALUE_WRAPPER_TYPES.has(node.type)) wrappers.unshift(node)
   }
   return null
+}
+
+// The one target a statement assigns to names what it holds, so its id already reads it.
+function assignedTargets(value: Node): string {
+  const targets: Node[] = []
+  let node = value.parent
+  for (; node !== null; node = node.parent) {
+    if (node.type === "assignment_expression") {
+      const target = node.childForFieldName("left")
+      if (target !== null) targets.unshift(target)
+    } else if (!VALUE_WRAPPER_TYPES.has(node.type)) break
+  }
+  if (targets.length === 1 && node?.type === "expression_statement") return ""
+  return targets.map((target) => `(assigned_to ${serialize(target)})`).join(" ")
 }
 
 const HOLDER_BOUNDARIES: ReadonlySet<string> = new Set([

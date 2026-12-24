@@ -17,7 +17,7 @@ import type {
 } from "./call-site"
 import { IMPLEMENTED_KINDS, Implementers, soleImplementation } from "./callgraph-dispatch"
 import { ModuleExports } from "./callgraph-exports"
-import { componentKeyOf, type SymbolTable } from "./callgraph-index"
+import { componentKeyOf, isAssignedMember, type SymbolTable } from "./callgraph-index"
 import { ContainerRegistrations } from "./callgraph-injection"
 import {
   dirname,
@@ -30,6 +30,7 @@ import {
   type SpecifierTarget,
 } from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
+import { pathWithinExports } from "./export-names"
 import {
   DEFAULT_EXPORT_NAME,
   EXPORT_ASSIGNMENT_NAME,
@@ -590,11 +591,40 @@ function resolveInFileScope(
     if (anchor === null) return null
     if (tail.length === 0) return { hit: { id: anchor.id, confidence: "high" } }
   } else if (!owned) {
-    return null
+    const id = assignedMemberId(ctx, file, head, tail, trace)
+    return id === null ? null : { hit: { id, confidence: "high" } }
   }
   const id = memberId(ctx, file, head, tail, trace)
   if (id !== null) return { hit: { id, confidence: "high" } }
   return owned ? NO_MEMBER : null
+}
+
+// `exports.parse()` calls what the file assigned there, though nothing in it declares `exports` and
+// the assignment may name the Symbol by another of its targets: `res.parse = exports.parse = …`.
+function assignedMemberId(
+  ctx: ResolveTargetContext,
+  file: string,
+  head: string,
+  tail: readonly string[],
+  trace: ResolutionTrace,
+): SymbolId | null {
+  const { table } = ctx.run
+  const module = table.moduleOf(file)
+  const declared = table.byQualifiedName.get(module)
+  const isAssigned = (name: string) => declared?.get(name)?.some(isAssignedMember) === true
+  if (tail.some((_segment, index) => isAssigned([head, ...tail.slice(0, index + 1)].join(".")))) {
+    return memberId(ctx, file, head, tail, trace)
+  }
+  const [name, ...rest] = pathWithinExports([head, ...tail]) ?? []
+  if (name === undefined) return null
+  const holders = (table.exportsByModule.get(module)?.get(name) ?? []).filter(isAssigned)
+  const reached = new Set(
+    holders.flatMap((holder) => memberId(ctx, file, holder, rest, trace) ?? []),
+  )
+  const [only, ...others] = reached
+  if (only === undefined || others.length === 0) return only ?? null
+  for (const id of reached) trace.ambiguousCandidates.add(id)
+  return null
 }
 
 function ownsMembers(ctx: ResolveTargetContext, file: string, name: string): boolean {
@@ -710,9 +740,7 @@ function importedNamesOf(
       const target = importTargetOf(ctx, edge)
       if (target === null) continue
       const { file, guessed } = target
-      // A whole-module binding of a module that writes `export =` is that value: such a module
-      // exports nothing else.
-      if (exportsOf(ctx.run).writesAssignment(ctx.caller.language, file)) {
+      if (exportsOf(ctx.run).bindsAssignment(ctx.caller.language, file, past)) {
         names.push({ file, name: EXPORT_ASSIGNMENT_NAME, rest: past, guessed })
         continue
       }
@@ -861,7 +889,7 @@ function declarationsOf(
           ? []
           : [{ file, name, rest, guessed }]
       case "namespace": {
-        if (exportsOf(ctx.run).writesAssignment(ctx.caller.language, answer.file)) {
+        if (exportsOf(ctx.run).bindsAssignment(ctx.caller.language, answer.file, rest)) {
           // Two modules that each `export =` the other bind nothing either could call.
           if (assigned.has(answer.file)) return []
           assigned.add(answer.file)

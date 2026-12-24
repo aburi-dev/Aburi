@@ -89,7 +89,7 @@ export const frameworkNextManifest: FrameworkManifest = {
         id: "framework:next:data",
         baseKind: "function",
         description:
-          "Next.js Pages Router data function — getServerSideProps, getStaticProps or getStaticPaths exported by a page, 404 or 500, or the static getInitialProps of a class in any file under pages/ but an API route; derivedBy names which.",
+          "Next.js Pages Router data function — getServerSideProps, getStaticProps or getStaticPaths exported by a page, 404 or 500, or the getInitialProps of a component, static on a class or assigned to a function, in any file under pages/ but an API route; derivedBy names which.",
       },
       {
         id: "framework:next:config",

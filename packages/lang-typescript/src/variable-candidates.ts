@@ -1,14 +1,20 @@
 import { unwrapValue } from "@aburi/core"
 import { Unread } from "@aburi/tree-sitter-support"
-import type { ExtractionContext, SymbolCandidate } from "@aburi/types"
+import {
+  type ExtractionContext,
+  OBJECT_METHOD_DERIVED_BY,
+  type SymbolCandidate,
+} from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import {
   asClassValue,
   asFunctionValue,
+  assignedValueOf,
   functionBodyOf,
   hasChildOfType,
   makeSourceRange,
   nameFieldText,
+  objectLiteralOf,
 } from "./ast-helpers"
 import { callBodies, layOutBodies, writtenBody } from "./call-symbols"
 import { callSiteOf } from "./callee"
@@ -16,9 +22,10 @@ import { classHeritageOf, classMemberCandidates } from "./class-candidates"
 import { foldMemberGroup, groupMemberDeclaration, type MemberGroup } from "./declaration-merge"
 import { refuseAnonymousId } from "./declared-name"
 import { readDecorators } from "./decorators"
-import { exportEvidence, topLevelVisibility } from "./export-evidence"
+import { exportEvidence, exportVisibility, topLevelVisibility } from "./export-evidence"
 import { readLeadingJsDoc } from "./leading-jsdoc"
-import { objectEntryOf, objectLiteralOf } from "./object-members"
+import { assignedExportEvidence } from "./member-assignments"
+import { objectEntryOf } from "./object-members"
 import { collectPatternBindings } from "./pattern-bindings"
 import { makeTsSymbolId, nestedQname } from "./qname"
 import { heldCall, heldTypeOf, referenceOf } from "./receiver-type"
@@ -57,7 +64,14 @@ function makeVariableCandidate(
 ): SymbolCandidate<Node>[] {
   const name = nameFieldText(declarator)
   if (name === null) return []
-  const initializer = declarator.childForFieldName("value")
+  const written = declarator.childForFieldName("value")
+  const assigned = written === null ? null : assignedValueOf(written)
+  const initializer = assigned?.value ?? null
+  const exported = [
+    ...assignedExportEvidence(assigned?.targets ?? []),
+    ...exportEvidence(statement),
+  ]
+  const visibility = exportVisibility(exported)
   const value = initializer === null ? null : asFunctionValue(initializer)
   const qname = nestedQname([...namespacePath, name])
   const id = makeTsSymbolId(ctx.file.path, qname)
@@ -68,11 +82,11 @@ function makeVariableCandidate(
         kind: "function",
         extKind: null,
         name: qname,
-        visibility: topLevelVisibility(statement),
+        visibility,
         decorators: [],
         signature: buildSignature(value, readLeadingJsDoc(statement)),
         source: makeSourceRange(statement, ctx),
-        derivedBy: ["variable-assigned-function", ...exportEvidence(statement)],
+        derivedBy: ["variable-assigned-function", ...exported],
         bodyNode: functionBodyOf(value),
         fullNode: value,
       },
@@ -86,11 +100,11 @@ function makeVariableCandidate(
         kind: "class",
         extKind: null,
         name: qname,
-        visibility: topLevelVisibility(statement),
+        visibility,
         decorators: readDecorators(classNode),
         signature: null,
         source: makeSourceRange(statement, ctx),
-        derivedBy: ["variable-assigned-class", ...exportEvidence(statement)],
+        derivedBy: ["variable-assigned-class", ...exported],
         bodyNode: classNode.childForFieldName("body"),
         fullNode: classNode,
         ...classHeritageOf(classNode),
@@ -106,11 +120,11 @@ function makeVariableCandidate(
         kind: "const",
         extKind: null,
         name: qname,
-        visibility: topLevelVisibility(statement),
+        visibility,
         decorators: [],
         signature: null,
         source: makeSourceRange(statement, ctx),
-        derivedBy: ["object-literal-initializer", ...exportEvidence(statement)],
+        derivedBy: ["object-literal-initializer", ...exported],
         bodyNode: object,
         fullNode: statement,
       },
@@ -131,11 +145,11 @@ function makeVariableCandidate(
       kind: "const",
       extKind: null,
       name: qname,
-      visibility: topLevelVisibility(statement),
+      visibility,
       decorators: [],
       signature: null,
       source: makeSourceRange(statement, ctx),
-      derivedBy: [...evidence, ...exportEvidence(statement)],
+      derivedBy: [...evidence, ...exported],
       ...layOutBodies(bodies, statement),
       ...(valueType === null ? {} : { valueType }),
       ...(valueCall === null ? {} : { valueCall }),
@@ -198,7 +212,7 @@ function makeObjectMemberCandidate(
   ownerChain: readonly string[],
 ): SymbolCandidate<Node> {
   const qname = nestedQname([...ownerChain, segment])
-  const derivedBy = ["object-method"]
+  const derivedBy: string[] = [OBJECT_METHOD_DERIVED_BY]
   if (entry.type === "pair") derivedBy.push("property-assigned-function")
   if (hasChildOfType(entry, "get") || hasChildOfType(entry, "set")) {
     derivedBy.push("accessor-declaration")

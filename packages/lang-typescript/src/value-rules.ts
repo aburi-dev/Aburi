@@ -2,8 +2,8 @@ import { DEFAULT_EXPORT_QNAME, lastQnameSegment, makeRule, unwrapValue } from "@
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Rule, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { findChild, walkDescendants } from "./ast-helpers"
-import { objectEntryOf, objectLiteralOf } from "./object-members"
+import { findChild, heldValueOf, objectLiteralOf, walkDescendants } from "./ast-helpers"
+import { objectEntryOf } from "./object-members"
 import { ruleText } from "./rules"
 import { typedTagOf } from "./typed-tag"
 
@@ -83,7 +83,7 @@ function initializerOf(statement: Node, name: string): Node | null {
   for (const declarator of declaration?.namedChildren ?? []) {
     if (declarator?.type !== "variable_declarator") continue
     if (declarator.childForFieldName("name")?.text !== name) continue
-    return declarator.childForFieldName("value")
+    return heldValueOf(declarator)
   }
   return null
 }

@@ -548,7 +548,8 @@ function* readNonNull(node: Node): Descent<CalleeShape | null> {
   return { target: `${inner.target}!`, dynamic: false, opaque: true }
 }
 
-function subscriptSegment(node: Node): string | null {
+/** The name a bracketed member spells: `a["b"]` is `b`. */
+export function subscriptSegment(node: Node): string | null {
   if (hasErrorChild(node)) return null
   const index = node.childForFieldName("index")
   if (index === null) return null

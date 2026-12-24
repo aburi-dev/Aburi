@@ -7,6 +7,7 @@ import {
   type UnresolvedCallBuckets,
   type UnresolvedCallDiagnostic,
 } from "@aburi/types"
+import { isAssignedMember } from "./callgraph-index"
 import { type ResolutionTrace, splitTargetSegments } from "./callgraph-scopes"
 import { isRelativeSpecifier } from "./callgraph-specifier"
 import { exportNames } from "./export-names"
@@ -155,8 +156,9 @@ export function workspaceNamesOf(
   return { leading, exported, declaredIn }
 }
 
-// A module that marks no export may still publish through `module.exports` or `exports.x`, which no
-// Symbol records, so it keeps nothing to itself that the scan can tell.
+// A module that marks no export may still publish through `module.exports` or `exports.x`, of which a
+// Symbol records only a function, a class or what a binding holds, so it keeps nothing to itself that
+// the scan can tell.
 function privateTopLevelNames(
   symbols: readonly IRSymbol[],
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>,
@@ -168,7 +170,7 @@ function privateTopLevelNames(
   for (const symbol of symbols) {
     const file = symbol.source.file
     const marked = exportNames(symbol).length > 0
-    if (marked) exporting.add(file)
+    if (marked && !isAssignedMember(symbol)) exporting.add(file)
     if (QNAME_SEPARATOR.test(symbol.name)) continue
     addTo(declared, file, symbol.name)
     if (marked) addTo(exported, file, symbol.name)
