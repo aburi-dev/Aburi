@@ -716,9 +716,11 @@ async function namesARef(git: GitRunner, cwd: string, ref: string): Promise<bool
   }
 }
 
+// Git gives no worktree the name `@`, and the root of a filesystem has none. A Component that takes
+// its id and name from either directory has `root` for both, which a checkout of that name gives too.
 function checkoutLeaf(headWorkspaceRoot: string): string {
   const leaf = basename(headWorkspaceRoot)
-  return leaf.length === 0 || leaf === "@" ? "base" : leaf
+  return leaf.length === 0 || leaf === "@" ? "root" : leaf
 }
 
 function labelFor(side: DiffSide, ref: string | null): string {

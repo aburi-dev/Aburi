@@ -768,8 +768,9 @@ export interface LanguagePlugin<TTree = ParsedTree, TNode = OpaqueAstNode> {
 
   /**
    * The workspaces of the tools `manifest.provides.workspaceDetectors` declares, asked once per
-   * Component detection when the workspace root holds one of their markers. Asked before `init`, and
-   * by `aburi init` without it, so it releases whatever it opens before it returns.
+   * Component detection where the workspace root holds one of their markers or a detector searches
+   * below it. Asked before `init`, and by `aburi init` without it, so it releases whatever it opens
+   * before it returns.
    */
   detectWorkspaces?(ctx: WorkspaceDetectionContext): Promise<readonly DetectedWorkspace[]>
 }
@@ -804,7 +805,7 @@ export interface DirectoryPackageLayout {
 export interface WorkspaceDetectionContext {
   /** Absolute. */
   workspaceRoot: string
-  /** The declared tools whose markers the workspace root holds, in the manifest's order. */
+  /** The declared tools whose markers the workspace root holds, or that search, in the manifest's order. */
   tools: readonly string[]
   /** `config.respectGitignore`: whether a search for members passes over what `.gitignore` excludes. */
   respectGitignore: boolean
@@ -812,14 +813,30 @@ export interface WorkspaceDetectionContext {
   log: Logger
 }
 
-/** One workspace a detector found: the file declaring it, and the members it declares. */
-export interface DetectedWorkspace {
+/** One workspace a detector found: the members a file declares, or the projects a search met. */
+export type DetectedWorkspace = DeclaredWorkspace | SearchedWorkspace
+
+export interface DeclaredWorkspace {
   /** One of `WorkspaceDetectionContext.tools`, recorded as `workspace.managers[].tool`. */
   tool: string
   /** Workspace-relative POSIX path of the file declaring the members, e.g. `Cargo.toml`. */
   manifest: string
   /** The patterns that file declares members with, as written; reported when none names a member. */
   patterns?: readonly string[]
+  members: readonly WorkspaceMember[]
+}
+
+/**
+ * Projects of one tool that no file declares and a search of the tree found. Where every workspace
+ * detected is one of these, the workspace root is a Component too as long as a source file lies
+ * below none of their members.
+ */
+export interface SearchedWorkspace {
+  /** One of `WorkspaceDetectionContext.tools`, recorded as `workspace.managers[].tool`. */
+  tool: string
+  manifest?: never
+  /** Refused, as only a manifest declares patterns. */
+  patterns?: never
   members: readonly WorkspaceMember[]
 }
 

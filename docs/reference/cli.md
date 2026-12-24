@@ -749,7 +749,7 @@ warn  git         Repository is shallow. aburi diff requires base ref history. R
 | `config` | Which config file a scan would read, and that it loads. A config outside the workspace root or below it warns, and so does an `aburi.json` beside the `aburi.jsonc` it read, which discovery never reads. |
 | `plugin` | Every entry of `languages`, `frameworks`, `effects` and `frameworkHints`, loaded and initialized one at a time, so one that fails does not hide the next, and the language plugins held to what a scan asks of them before its first file, two claiming one extension included. Warns of an entry that loads a plugin an earlier one loaded, of an `engines.aburi` that is no semver range or one this CLI's version is outside, and of a `pluginOptions` key no plugin answers to. |
 | `components` | That the components resolve, as declared or as detected, and that the `package.json` of each workspace package a component holds parses. Warns of one no component holds that cannot be read. |
-| `languages` | A language your components hold that no listed language plugin reads. |
+| `languages` | A language your components hold, or the files in no component are in, that no listed language plugin reads. |
 | `frameworks` | A framework a component records that no listed plugin provides, and a framework plugin nothing in the workspace uses. |
 | `effects` | A library your `package.json` files depend on that a first-party effects plugin reads, the plugin not listed. |
 | `lsp` | With `lsp.enabled`, that each server starts and answers `initialize` within its `initializeTimeoutMs`. |

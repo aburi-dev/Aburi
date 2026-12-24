@@ -5,6 +5,9 @@ export interface GoModFile {
   readonly requires: readonly string[]
 }
 
+/** A `go.mod` or `go.work` the go tool would refuse: a quote or a block is left open. */
+export class MalformedGoFile extends Error {}
+
 interface Directive {
   readonly verb: string
   readonly args: readonly string[]
@@ -68,8 +71,8 @@ function directivesOf(text: string, file: string): Directive[] {
   return directives
 }
 
-function malformed(file: string, line: number, fault: string): Error {
-  return new Error(`${file}:${line}: ${fault}, so what it declares cannot be read`)
+function malformed(file: string, line: number, fault: string): MalformedGoFile {
+  return new MalformedGoFile(`${file}:${line}: ${fault}, so what it declares cannot be read`)
 }
 
 function lexLine(

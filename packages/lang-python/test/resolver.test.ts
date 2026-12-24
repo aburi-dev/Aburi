@@ -39,6 +39,22 @@ describe("where an absolute module is looked for", () => {
     ])
   })
 
+  it("is never another project's directory where no workspace holds the two", async () => {
+    const { resolver } = await resolverOver({
+      "services/api/pyproject.toml": py("[project]", 'name = "api"'),
+      "services/api/run.py": "",
+      "services/billing/pyproject.toml": py("[project]", 'name = "billing"'),
+      "services/billing/billing/__init__.py": "",
+    })
+
+    expect(await resolver.resolve("billing", "services/api/run.py")).toEqual([
+      "services/api/billing",
+      "services/api/src/billing",
+      "billing",
+      "src/billing",
+    ])
+  })
+
   it("is the file's own directory for a script outside every package", async () => {
     const { resolver } = await resolverOver({ "scripts/run.py": "" })
 

@@ -37,6 +37,23 @@ describe("the manifest", () => {
   })
 })
 
+describe("the modules pytest and Django find tests in", () => {
+  it.each([
+    ["shop/test_models.py", true],
+    ["shop/models_test.py", true],
+    ["shop/tests.py", true],
+    ["conftest.py", true],
+    ["shop/latest.py", false],
+    ["shop/contest.py", false],
+  ])("%s holds test code: %s", async (file, test) => {
+    await workspace.writeSource(file, "def alpha(): return 1\n")
+
+    const ir = await scanWithoutWarnings(workspace.root)
+
+    expect(ir.symbols.map((symbol) => symbol.inTestFile ?? false)).toEqual([test])
+  })
+})
+
 describe("every rationale extraction emits", () => {
   it("is one the manifest declares, or one the core reads off any language", async () => {
     const source = py(

@@ -11,8 +11,10 @@ import {
   frameworksSignalledBy,
   initializePlugins,
   isRuledOut,
+  type LanguageFileCount,
   languageOfExtension,
   languageRouterFor,
+  languagesInNoComponent,
   type PluginCleanup,
   probeLspServer,
 } from "@aburi/core"
@@ -60,6 +62,7 @@ import { requireLanguagePlugin, strayPluginOptions } from "./scan"
 import {
   componentSearchFailure,
   declaredComponents,
+  languageCensusOptions,
   pluginNamedFrameworks,
   resolveComponents,
   resolveManagers,
@@ -121,6 +124,8 @@ interface Setup {
 
 interface ResolvedComponents {
   components: readonly Component[]
+  /** The languages of the files none of them holds, or why those files could not be counted. */
+  outsideLanguages: PromiseSettledResult<readonly LanguageFileCount[]>
   declared: boolean
   languageFallbacks: ReadonlySet<string>
   dependencyNames: ReadonlySet<string>
@@ -423,13 +428,8 @@ async function checkComponents(
   }
   try {
     const managers = await resolveManagers(config, workspaceRoot, plugins.languages, detection)
-    const resolved = await resolveComponents(
-      config,
-      workspaceRoot,
-      plugins,
-      managers,
-      graphViewsPassedOver(detection.warn),
-    )
+    const graphViews = graphViewsPassedOver(detection.warn)
+    const resolved = await resolveComponents(config, workspaceRoot, plugins, managers, graphViews)
     const { unreadManifests } = await resolveWorkspacePackages(
       workspaceRoot,
       managers,
@@ -445,6 +445,13 @@ async function checkComponents(
     } catch (error) {
       throw componentSearchFailure("resolve", error)
     }
+    const [outsideLanguages] = await Promise.allSettled([
+      languagesInNoComponent(
+        workspaceRoot,
+        resolved.components,
+        languageCensusOptions(config, plugins.languages, graphViews),
+      ),
+    ])
     const declared = declaredComponents(config) !== undefined
     const manifestFrameworks = declared
       ? await recordedByManifests(workspaceRoot, resolved.components, plugins.registry)
@@ -460,6 +467,7 @@ async function checkComponents(
     )
     return {
       components: resolved.components,
+      outsideLanguages,
       declared,
       languageFallbacks: new Set(resolved.languageFallbacks),
       dependencyNames: new Set(dependencyNames),
@@ -504,6 +512,18 @@ function checkLanguages(setup: Setup, resolved: ResolvedComponents): DoctorResul
         ),
       )
     }
+  }
+  const outside = resolved.outsideLanguages
+  if (outside.status === "rejected") findings.push(failed("languages", outside.reason))
+  for (const { language, files } of outside.status === "fulfilled" ? outside.value : []) {
+    counted.add(language)
+    if (read.has(language)) continue
+    findings.push(
+      warn(
+        "languages",
+        `${files} ${language} files are in no component, and no loaded language plugin reads ${language}, so a scan reads none of them. ${languageFix(language)}`,
+      ),
+    )
   }
   if (findings.length > 0) return findings
   return [

@@ -102,16 +102,17 @@ describe("the files this plugin claims", () => {
     expect(ir.symbols.map((symbol) => symbol.name)).toEqual(["alpha"])
   })
 
-  it("marks the Symbols of an integration test as test code", async () => {
+  it.each([
+    ["an integration test", "tests/it.rs"],
+    ["a benchmark", "benches/it.rs"],
+  ])("marks the Symbols of %s as test code", async (_case, file) => {
     await workspace.writeSource("src/lib.rs", rust("pub fn alpha() -> u32 { 1 }"))
-    await workspace.writeSource("tests/it.rs", rust("#[test]", "fn checks() { app::alpha(); }"))
+    await workspace.writeSource(file, rust("#[test]", "fn checks() { app::alpha(); }"))
 
     const ir = await scanWithoutWarnings(workspace.root)
 
-    expect(ir.symbols.map((symbol) => [symbol.name, symbol.inTestFile ?? false])).toEqual([
-      ["alpha", false],
-      ["checks", true],
-    ])
+    const marked = ir.symbols.filter((symbol) => symbol.inTestFile === true)
+    expect(marked.map((symbol) => symbol.name)).toEqual(["checks"])
   })
 })
 

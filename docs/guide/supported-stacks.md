@@ -15,7 +15,7 @@ How fast and how completely it does so on real repositories is on [Benchmarks](/
 | | TypeScript and JavaScript | Python | Go | Rust |
 |---|---|---|---|---|
 | Symbols, rules, and calls across files | ✓ | ✓ | ✓ | ✓ |
-| Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry | `go.work`, `go.mod` | Cargo |
+| Workspaces split into Components | pnpm, npm, Yarn, Bun, nx | uv, Hatch, Poetry, `pyproject.toml` | `go.work`, `go.mod` | Cargo |
 | Types from a language server you configure | `typescript-language-server`, or `tsc --lsp` from TypeScript 7; `aburi init` writes it, off | none: a Python server resolves no call | `gopls` | `rust-analyzer` |
 | [Frameworks](#frameworks) | ✓ | — | — | — |
 | [Effects](#effects) | ✓ | — | — | — |
@@ -64,15 +64,17 @@ The Python plugin reads modules, classes, functions and methods with their
 decorators, the rules their bodies state, and the imports a call goes through:
 relative imports, and absolute ones from a package, a `src/` layout or another
 member of a uv, Hatch or Poetry workspace, each member of which becomes a
-Component. FastAPI, Django and SQLAlchemy are not classified yet: their routes
-and queries read as plain calls.
+Component. So does each project in a directory of its own, such as a service
+beside an npm workspace, where the repository's root declares neither a Python
+project nor a uv or Hatch workspace. FastAPI, Django and SQLAlchemy are not
+classified yet: their routes and queries read as plain calls.
 
 The Go plugin reads a package's functions, methods with their receivers,
 types, constants and variables, the rules their bodies state, and the calls
 between them: within a package, whichever of its files declares the callee,
 into another package of the module through its import path, and into another
 module of a `go.work` workspace. Each module becomes a Component named after
-its module path. A call through an interface, and gin, Echo and GORM routes
+its module path, wherever in the repository it is. A call through an interface, and gin, Echo and GORM routes
 and queries, read as plain calls; `gopls` adds the types a file does not
 declare through [LSP enrichment](../design/lang-go.md).
 
@@ -82,7 +84,7 @@ their bodies state, a `match` arm by arm, and the calls between them: through
 `use`, `mod`, `crate::` and `super::` paths, through a value whose type the
 code declares or constructs, through `dyn Trait` to the type implementing it,
 and into another package of a Cargo workspace, each package of which becomes a
-Component. It writes the functional vocabulary as well: an enum is an
+Component, as does each package of a repository without one. It writes the functional vocabulary as well: an enum is an
 algebraic data type, so adding a variant shows on its API; a function whose
 body is one `match` is marked exhaustive when its arms name every variant;
 and an `async fn` or one returning a `Future` or a `Stream` is an effect

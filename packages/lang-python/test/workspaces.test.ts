@@ -131,7 +131,7 @@ describe("several Poetry projects in one repository", () => {
     ])
     expect(logger.warnings).toEqual([
       expect.stringMatching(
-        /^tests\/fixtures\/broken\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Poetry projects passes over it\.$/,
+        /^tests\/fixtures\/broken\/pyproject\.toml is not TOML that parses, at line 1, column \d+: .+, so the search for Python projects passes over it\.$/,
       ),
     ])
   })
@@ -140,6 +140,53 @@ describe("several Poetry projects in one repository", () => {
     const found = await detected({ "pyproject.toml": poetryProject("only"), "poetry.lock": "" })
 
     expect(found.members).toEqual([])
+  })
+})
+
+describe("projects below a root that is none", () => {
+  const settings = py("[tool.ruff]", "line-length = 100")
+
+  it.each<[string, Record<string, string>, string[]]>([
+    [
+      "several Poetry projects are one Poetry workspace",
+      {
+        "services/orders/pyproject.toml": poetryProject("orders"),
+        "services/billing/pyproject.toml": poetryProject("billing"),
+      },
+      ["poetry services/billing billing", "poetry services/orders orders"],
+    ],
+    [
+      "one is a member of its own, of whichever tool",
+      { "worker/pyproject.toml": poetryProject("worker") },
+      ["python worker worker"],
+    ],
+    [
+      "each project no other tool's workspace holds is one, beside a root of settings",
+      {
+        "pyproject.toml": settings,
+        "api/pyproject.toml": project("api"),
+        "tools/pyproject.toml": settings,
+        "services/orders/pyproject.toml": poetryProject("orders"),
+        "services/billing/pyproject.toml": poetryProject("billing"),
+      },
+      ["poetry services/billing billing", "poetry services/orders orders", "python api api"],
+    ],
+    [
+      "none is, below a root that declares a project",
+      { "pyproject.toml": project("app"), "examples/basic/pyproject.toml": project("basic") },
+      [],
+    ],
+    [
+      "none is, beside the members a workspace declares",
+      {
+        "pyproject.toml": py("[tool.uv.workspace]", 'members = ["packages/*"]'),
+        "packages/core/pyproject.toml": project("core"),
+        "sandbox/pyproject.toml": project("sandbox"),
+      },
+      ["uv packages/core core"],
+    ],
+  ])("%s", async (_case, files, members) => {
+    expect((await detected(files)).members).toEqual(members)
   })
 })
 
