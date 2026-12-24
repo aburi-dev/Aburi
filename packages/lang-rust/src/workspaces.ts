@@ -17,7 +17,10 @@ export const RUST_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
   { tool: "cargo", markers: [CARGO_MANIFEST] },
 ]
 
-/** Where no crate of the tree is: Cargo's build output and what other tools vendor. */
+/**
+ * Where a manifest is most likely a copy: `cargo package` unpacks the crates it builds under
+ * `target`. The files of a crate the project keeps there are scanned all the same.
+ */
 export const CARGO_SEARCH_IGNORES: readonly string[] = ["**/target/**", "**/node_modules/**"]
 
 /**

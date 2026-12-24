@@ -10,7 +10,7 @@ import {
   type Verdict,
 } from "./gitignore-pattern"
 
-const GITIGNORE_FILENAME = ".gitignore"
+export const GITIGNORE_FILENAME = ".gitignore"
 
 // Git skips a rule file this large, counting the newline it appends to what it read.
 const MAX_GITIGNORE_BYTES = 100 * 1024 * 1024
@@ -25,13 +25,19 @@ export interface GitignoreTree {
    * file excludes none: it is refused where a file it governs is asked about, and there may be none.
    */
   ignoresDirectory(path: string): boolean
+  /**
+   * The refusal of an unusable rule file above the path, which `ignores` throws for what lies there
+   * and `ignoresDirectory` passes over; `null` where there is none, or an ancestor is excluded.
+   */
+  refusalAbove(path: string): CoreError | null
 }
 
 export function openGitignoreTree(workspaceRoot: string): GitignoreTree {
   return new GitignoreDescent(resolve(workspaceRoot))
 }
 
-function readMatcher(path: string): GitignoreRules | null {
+/** A refusal is an answer like any other, so that a file asked about often is read once. */
+function readMatcher(path: string): GitignoreRules | CoreError | null {
   let size: number
   let parsed: GitignoreRules | RuleTooLong | undefined
   try {
@@ -41,21 +47,20 @@ function readMatcher(path: string): GitignoreRules | null {
     if (size < MAX_GITIGNORE_BYTES) parsed = parseGitignore(readFileSync(path))
   } catch (error) {
     if (isVanishedFile(error)) return null
-    throw new CoreError(
+    return new CoreError(
       `.gitignore at "${path}" could not be read: ${describeThrown(error)}`,
       { code: "scan-gitignore-unreadable", value: path },
       { cause: error },
     )
   }
   if (parsed === undefined) {
-    throw new CoreError(
+    return new CoreError(
       `.gitignore at "${path}" is ${size} bytes, too large to read: git skips a rule file of ` +
         `${MAX_GITIGNORE_BYTES} bytes or more`,
       { code: "scan-gitignore-unreadable", value: path },
     )
   }
-  if ("kind" in parsed) throw refuseRule(path, parsed)
-  return parsed
+  return "kind" in parsed ? refuseRule(path, parsed) : parsed
 }
 
 function refuseRule(path: string, rule: RuleTooLong): CoreError {
@@ -83,7 +88,7 @@ function quoteHead(text: string): string {
 class GitignoreDescent implements GitignoreTree {
   readonly #workspaceRoot: string
   /** Directory → its rules, `null` for none. A cache: absent means "not reached yet". */
-  readonly #matchers = new Map<string, GitignoreRules | null>()
+  readonly #matchers = new Map<string, GitignoreRules | CoreError | null>()
   /** Directory → excluded, itself or by an ancestor. Directories repeat; files do not. */
   readonly #excluded = new Map<string, boolean>()
 
@@ -98,10 +103,19 @@ class GitignoreDescent implements GitignoreTree {
   }
 
   ignoresDirectory(path: string): boolean {
+    return this.#verdictOn(path) === true
+  }
+
+  refusalAbove(path: string): CoreError | null {
+    const verdict = this.#verdictOn(path)
+    return verdict instanceof CoreError ? verdict : null
+  }
+
+  #verdictOn(directory: string): boolean | CoreError {
     try {
-      return this.#directoryExcluded(path)
+      return this.#directoryExcluded(directory)
     } catch (error) {
-      if (error instanceof CoreError) return false
+      if (error instanceof CoreError) return error
       throw error
     }
   }
@@ -137,10 +151,12 @@ class GitignoreDescent implements GitignoreTree {
   }
 
   #matcherFor(directory: string): GitignoreRules | null {
-    const cached = this.#matchers.get(directory)
-    if (cached !== undefined) return cached
-    const matcher = readMatcher(resolve(this.#workspaceRoot, directory, GITIGNORE_FILENAME))
-    this.#matchers.set(directory, matcher)
+    let matcher = this.#matchers.get(directory)
+    if (matcher === undefined) {
+      matcher = readMatcher(resolve(this.#workspaceRoot, directory, GITIGNORE_FILENAME))
+      this.#matchers.set(directory, matcher)
+    }
+    if (matcher instanceof CoreError) throw matcher
     return matcher
   }
 }

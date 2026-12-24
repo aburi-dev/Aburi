@@ -1,25 +1,27 @@
 import { join } from "node:path"
 import { errorFrom, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it, vi } from "vitest"
-import { CoreError, discoverFiles } from "../../src"
+import { CoreError, discoverFiles, workspaceFilter } from "../../src"
 
 // Sizes and decoding failures nobody should have to write to disk to see.
 const stubbed = vi.hoisted(() => ({
   sizes: new Map<string, number>(),
   undecodable: new Set<string>(),
+  examined: [] as string[],
 }))
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>()
   return {
     ...actual,
-    lstatSync: (path: string) => {
-      const stats = actual.lstatSync(path)
+    lstatSync: (path: string, ...rest: unknown[]) => {
+      stubbed.examined.push(path)
+      const stats = Reflect.apply(actual.lstatSync, actual, [path, ...rest])
       const size = stubbed.sizes.get(path)
       return size === undefined ? stats : Object.assign(stats, { size })
     },
-    readFileSync: (path: string) => {
-      const content = actual.readFileSync(path)
+    readFileSync: (path: string, ...rest: unknown[]) => {
+      const content = Reflect.apply(actual.readFileSync, actual, [path, ...rest])
       if (!stubbed.undecodable.has(path)) return content
       return Object.assign(Buffer.from(content), {
         toString: () => {
@@ -111,11 +113,31 @@ describe("a .gitignore holding a rule that cannot be used ends the walk", () => 
     expect(message).not.toContain("�")
   })
 
-  it("but not where no file it governs is scanned", async () => {
-    await workspace.writeSource("src/a.ts", "1")
-    await workspace.writeSource("docs/images/logo.svg", "1")
+  it.each(["docs/a.ts", "docs/images/a.ts", "docs/a.py", "docs/images/package.json"])(
+    "but not where no file it governs is asked about, as %s is",
+    async (governed) => {
+      await workspace.writeSource("src/a.ts", "1")
+      await workspace.writeSource("docs/images/logo.svg", "1")
+      await gitignoreIn("docs", UNUSABLE)
+      expect((await discover()).files.map((f) => f.path)).toEqual(["src/a.ts"])
+
+      await workspace.writeSource(governed, "1")
+      expect((await refusal()).message).toContain(join(workspace.root, "docs", ".gitignore"))
+    },
+  )
+
+  it("reading the file once, however often a path below it is asked about", async () => {
     await gitignoreIn("docs", UNUSABLE)
-    expect((await discover()).files.map((f) => f.path)).toEqual(["src/a.ts"])
+    const filter = workspaceFilter({ workspaceRoot: workspace.root })
+    stubbed.examined.length = 0
+
+    for (const path of ["docs/images/a.svg", "docs/images/b.svg", "docs/drafts/c.svg"]) {
+      expect(filter.neverReaches(path)).toBe(false)
+      expect(() => filter.excludes(path)).toThrow(CoreError)
+    }
+
+    const file = join(workspace.root, "docs", ".gitignore")
+    expect(stubbed.examined.filter((path) => path === file)).toHaveLength(1)
   })
 
   it("but not over a real comment or a blank line", async () => {

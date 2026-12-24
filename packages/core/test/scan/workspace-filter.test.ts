@@ -135,4 +135,25 @@ describe("workspaceFilter", () => {
     expect(reached(true)).toEqual(["target", "src/a.log"])
     expect(reached(false)).toEqual(["target", "target/debug", "target/debug/out.rs", "src/a.log"])
   })
+
+  it("tells the .gitignore files the scan goes by, one the rules or `ignore` name among them", async () => {
+    await workspace.writeSource(".gitignore", "*\n!src/\n")
+    const paths = [
+      ".gitignore",
+      "src/.gitignore",
+      "gen/.gitignore",
+      "gen/deep/.gitignore",
+      "src/dist/.gitignore",
+      "src/a.gitignore",
+    ]
+    const goneBy = (options: Omit<WorkspaceFilterOptions, "workspaceRoot">) => {
+      const filter = workspaceFilter({ workspaceRoot: workspace.root, ...options })
+      return paths.filter((path) => filter.isRuleFile(path))
+    }
+
+    expect(goneBy({})).toEqual([".gitignore", "src/.gitignore"])
+    expect(goneBy({ ignore: ["**/.*"] })).toEqual([".gitignore", "src/.gitignore"])
+    expect(goneBy({ ignore: ["src/**"] })).toEqual([".gitignore"])
+    expect(goneBy({ respectGitignore: false })).toEqual([])
+  })
 })

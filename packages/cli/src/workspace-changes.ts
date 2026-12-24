@@ -1,6 +1,6 @@
 import { join, posix, resolve } from "node:path"
 import type { LoadedConfig } from "@aburi/config"
-import { type WorkspaceFilter, workspaceFilter } from "@aburi/core"
+import { CoreError, type WorkspaceFilter, workspaceFilter } from "@aburi/core"
 import {
   CACHE_DIRNAME,
   COMPONENTS_DIRNAME,
@@ -153,7 +153,8 @@ export function relevantChanges(
     const inRoot = relativeTo(shape.root, path)
     // Outside the root, the config file of a watcher the shape has since replaced.
     if (inRoot === null) continue
-    if (!excluded(filter, inRoot)) relevant.add(inRoot)
+    // A rule file counts though its own rules exclude it, as an allowlist's often do.
+    if (filter.isRuleFile(inRoot) || !excluded(filter, inRoot)) relevant.add(inRoot)
   }
   return relevant.size === 0 ? [] : [...relevant].sort()
 }
@@ -161,8 +162,9 @@ export function relevantChanges(
 function excluded(filter: WorkspaceFilter, path: string): boolean {
   try {
     return filter.excludes(path)
-  } catch {
-    // An unreadable .gitignore fails the scan, which says so.
+  } catch (error) {
+    if (!(error instanceof CoreError)) throw error
+    // The scan names the unusable .gitignore, where it comes to ask about a file the rules govern.
     return false
   }
 }

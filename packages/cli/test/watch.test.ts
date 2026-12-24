@@ -238,12 +238,12 @@ describe("aburi watch", () => {
   it("starts no scan for an event that changes a file's access time or mode alone", async () => {
     await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
     // Watched alone, from its own directory, as a config in a directory the walk passes over is.
-    await writeConfig(workspace.root, TYPESCRIPT, "build/aburi.json")
+    await writeConfig(workspace.root, TYPESCRIPT, "dist/aburi.json")
     // Below a millisecond, where Windows gives the first sight of a file in other stats than later events.
     const modified = Math.floor(Date.now() / 1000) - 60 + 0.1234567
-    const untouched = ["build/aburi.json", "src/quiet.ts"].map((path) => join(workspace.root, path))
+    const untouched = ["dist/aburi.json", "src/quiet.ts"].map((path) => join(workspace.root, path))
     for (const path of untouched) await utimes(path, modified, modified)
-    const watching = watchIn(workspace.root, { configPath: "build/aburi.json", delayMs: 500 })
+    const watching = watchIn(workspace.root, { configPath: "dist/aburi.json", delayMs: 500 })
     await watching.untilWatching()
     const edited = join(workspace.root, "src/a.ts")
     await writeFileAt(workspace.root, "src/a.ts", "export function a(): number { return 1 }\n")
@@ -460,30 +460,59 @@ describe("aburi watch", () => {
     ])
   })
 
-  it.each<[string, string, string, string]>([
+  interface Uncovering {
+    file: string
+    covering: string
+    uncovering: string
+    source?: string
+    ignore?: string[]
+  }
+
+  it.each<[string, Uncovering]>([
     [
       "a config",
-      "aburi.json",
-      JSON.stringify({ ...TYPESCRIPT, ignore: ["legacy"] }),
-      JSON.stringify(TYPESCRIPT),
+      {
+        file: "aburi.json",
+        covering: JSON.stringify({ ...TYPESCRIPT, ignore: ["legacy"] }),
+        uncovering: JSON.stringify(TYPESCRIPT),
+      },
     ],
-    ["a .gitignore", ".gitignore", "legacy/\n", ""],
+    ["a .gitignore", { file: ".gitignore", covering: "legacy/\n", uncovering: "" }],
+    [
+      "a .gitignore below the root",
+      {
+        file: "src/.gitignore",
+        covering: "legacy/\n",
+        uncovering: "",
+        source: "src/legacy/a.ts",
+      },
+    ],
+    [
+      "a .gitignore that excludes itself",
+      {
+        file: ".gitignore",
+        covering: "*\n!*.ts\n!src/\n",
+        uncovering: "*\n!*.ts\n!src/\n!legacy/\n",
+      },
+    ],
+    [
+      "a .gitignore the config's ignore names",
+      { file: ".gitignore", covering: "legacy/\n", uncovering: "", ignore: ["**/.*"] },
+    ],
   ])(
     "watches what an edit of %s uncovers before the scan that edit starts reads it",
-    async (_, file, covering, uncovering) => {
+    async (_, { file, covering, uncovering, source = "legacy/a.ts", ignore }) => {
       await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+      if (ignore !== undefined) await writeConfig(workspace.root, { ...TYPESCRIPT, ignore })
       await writeFileAt(workspace.root, file, covering)
-      await writeFileAt(workspace.root, "legacy/a.ts", "export function a(): number { return 1 }\n")
+      await writeFileAt(workspace.root, source, "export function a(): number { return 1 }\n")
       let uncovered = false
       let editedDuringScan = false
       const watching = watchIn(workspace.root, {
         progress: (event) => {
           if (event.kind !== "scan" || !uncovered || editedDuringScan) return
           editedDuringScan = true
-          writeFileSync(
-            join(workspace.root, "legacy/a.ts"),
-            "export function b(): number { return 22 }\n",
-          )
+          writeFileSync(join(workspace.root, source), "export function b(): number { return 22 }\n")
         },
       })
       expect(await watching.untilWatching()).toEqual([scanned({ keptSymbols: 0 })])
@@ -495,12 +524,27 @@ describe("aburi watch", () => {
         expect.objectContaining({ kind: "scan" }),
       ])
       expect(await watching.untilWatching()).toEqual([
-        { kind: "change", paths: ["legacy/a.ts"] },
+        { kind: "change", paths: [source] },
         scanned({ keptSymbols: 1 }),
       ])
       expect(await symbolNames()).toEqual(["b"])
     },
   )
+
+  it("watches below a directory a .gitignore names where the scans do not respect it", async () => {
+    await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
+    await writeFileAt(workspace.root, ".gitignore", "legacy/\n")
+    await writeFileAt(workspace.root, "legacy/a.ts", "export function a(): number { return 1 }\n")
+    const watching = watchIn(workspace.root, { respectGitignore: false })
+    expect(await watching.untilWatching()).toEqual([scanned({ keptSymbols: 1 })])
+
+    await writeFileAt(workspace.root, "legacy/a.ts", "export function b(): number { return 22 }\n")
+
+    expect(await watching.untilWatching()).toEqual([
+      { kind: "change", paths: ["legacy/a.ts"] },
+      scanned({ keptSymbols: 1 }),
+    ])
+  })
 
   it("scans again when a config outside the workspace root changes", async () => {
     const app = join(workspace.root, "app")
@@ -524,6 +568,11 @@ describe("aburi watch", () => {
   it.each<[string, string, Readonly<Record<string, string>>]>([
     ["a .gitignore names", "aburi.local.json", { ".gitignore": "aburi.local.json\n" }],
     ["lies in a directory the walk passes over", "dist/aburi.json", {}],
+    [
+      "lies below a directory a .gitignore excludes",
+      "local/config/aburi.json",
+      { ".gitignore": "local/\n" },
+    ],
   ])("scans again when a config inside the root that %s changes", async (_, config, files) => {
     await writeTypeScriptWorkspace(workspace.root, "watch-fixture")
     await writeConfig(workspace.root, TYPESCRIPT, config)

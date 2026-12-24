@@ -1,10 +1,11 @@
-import { join } from "node:path"
+import { join, posix } from "node:path"
+import { dirname } from "../callgraph-specifier"
 import { toNfc } from "../codepoints"
 import { isRepository } from "../git-directory"
 import { REPOSITORY_MARKER } from "../workspace-root"
 import { CORE_IGNORE_PATTERNS, type DiscoverOptions } from "./discover"
 import { dropPatternMatcher } from "./drop-patterns"
-import { openGitignoreTree } from "./gitignore"
+import { GITIGNORE_FILENAME, openGitignoreTree } from "./gitignore"
 import { languageDropMatcher } from "./language-drops"
 
 export type WorkspaceFilterOptions = Pick<
@@ -31,6 +32,11 @@ export interface WorkspaceFilter {
   neverReaches(path: string): boolean
   /** {@link passesOver}, or `.gitignore` excludes the path while the scan respects it. */
   excludes(path: string): boolean
+  /**
+   * The path is a `.gitignore` the scan goes by: it respects them, and its walk lists the directory
+   * the file lies in, whatever is said of the file itself.
+   */
+  isRuleFile(path: string): boolean
 }
 
 /**
@@ -52,14 +58,19 @@ export function workspaceFilter(options: WorkspaceFilterOptions): WorkspaceFilte
     }
     return false
   }
+  const liesInExcluded = (path: string): boolean => {
+    const directory = dirname(path)
+    return directory !== "" && gitignore?.ignoresDirectory(toNfc(directory)) === true
+  }
   return {
     passesOver,
-    neverReaches: (path) => {
-      if (passesOver(path)) return true
-      const lastSlash = path.lastIndexOf("/")
-      return lastSlash > 0 && gitignore?.ignoresDirectory(toNfc(path.slice(0, lastSlash))) === true
-    },
+    neverReaches: (path) => passesOver(path) || liesInExcluded(path),
     excludes: (path) => passesOver(path) || gitignore?.ignores(toNfc(path)) === true,
+    isRuleFile: (path) => {
+      if (gitignore === null || posix.basename(path) !== GITIGNORE_FILENAME) return false
+      const directory = dirname(path)
+      return directory === "" || !(passesOver(directory) || liesInExcluded(path))
+    },
   }
 }
 

@@ -9,6 +9,8 @@ import {
   detectManagers,
   discoverFiles,
 } from "../../src"
+import type { GitignoreTree } from "../../src/scan/gitignore"
+import { walk } from "../../src/scan/walk"
 import { useWorkspaceTree } from "../fixtures/workspace"
 
 const faults = await vi.hoisted(async () =>
@@ -135,6 +137,53 @@ describe.each(GITIGNORE_WALKS)("a directory .gitignore excludes from %s", (_, wa
     const error = await errorFrom(CoreError, () => walk.run({ respectGitignore: false }))
 
     expect(error).toMatchObject({ code: "scan-directory-unreadable", value: pg })
+  })
+})
+
+describe.each(GITIGNORE_WALKS)(
+  "a directory below an unusable .gitignore, unlisted by %s",
+  (_, walk) => {
+    it.each([
+      ["alone", ""],
+      ["though the root's names the directory", "data/pg/\n"],
+    ])(
+      "ends the run on that file %s, as what it says of the directory is not known",
+      async (_, root) => {
+        await walk.plant("data/pg")
+        await tree.writeSource(".gitignore", root)
+        await tree.writeSource("data/.gitignore", `pg/\n${"a".repeat(5_000)}\n`)
+        unlistable("data/pg")
+
+        const error = await errorFrom(CoreError, () => walk.run({}))
+
+        expect(error).toMatchObject({
+          code: "scan-gitignore-unreadable",
+          value: join(tree.root, "data/.gitignore"),
+        })
+      },
+    )
+  },
+)
+
+describe("a directory the .gitignore rules fail on", () => {
+  it("ends the walk, naming that directory and no remedy", async () => {
+    await tree.mkdir("src/deep")
+    const gitignore: GitignoreTree = {
+      ignores: () => false,
+      ignoresDirectory: (path) => {
+        if (path === "src/deep") throw new RangeError("Maximum call stack size exceeded")
+        return false
+      },
+      refusalAbove: () => null,
+    }
+
+    const error = await errorFrom(CoreError, () =>
+      walk(["**/*"], { cwd: tree.root, gitignore, skipNestedCheckouts: true }),
+    )
+
+    expect(error.message).toBe(
+      `Whether .gitignore excludes directory "${join(tree.root, "src/deep")}" could not be told: Maximum call stack size exceeded`,
+    )
   })
 })
 

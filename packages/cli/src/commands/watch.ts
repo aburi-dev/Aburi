@@ -1,6 +1,6 @@
 import type { BigIntStats, Stats } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { type ScanProgress, workspaceFilter } from "@aburi/core"
+import { type ScanProgress, type WorkspaceFilter, workspaceFilter } from "@aburi/core"
 import { buildDiff, DiffError } from "@aburi/diff"
 import { projectDiffSummaryLine } from "@aburi/markdown-projection"
 import type { IR } from "@aburi/types"
@@ -219,7 +219,7 @@ interface Watchers {
 }
 
 async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Promise<Watchers> {
-  const { neverReaches } = workspaceFilter({
+  const filter = workspaceFilter({
     workspaceRoot: shape.root,
     ignore: shape.ignore,
     respectGitignore: shape.respectGitignore,
@@ -227,8 +227,8 @@ async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Prom
   const configInRoot = shape.configFile === null ? null : relativeTo(shape.root, shape.configFile)
   // The root's watch reaches nothing outside the root, nor below a directory the walk leaves out.
   const configAlone =
-    shape.configFile !== null && (configInRoot === null || neverReaches(configInRoot))
-  const opened = [await openRootWatcher(shape, neverReaches, configAlone, changes)]
+    shape.configFile !== null && (configInRoot === null || filter.neverReaches(configInRoot))
+  const opened = [await openRootWatcher(shape, filter, configAlone, changes)]
   try {
     if (configAlone && shape.configFile !== null) {
       opened.push(await openConfigWatcher(shape.configFile, changes))
@@ -246,7 +246,7 @@ async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Prom
 
 async function openRootWatcher(
   shape: WorkspaceShape,
-  neverReaches: (path: string) => boolean,
+  filter: WorkspaceFilter,
   configAlone: boolean,
   changes: ChangeBatches,
 ): Promise<FSWatcher> {
@@ -259,7 +259,7 @@ async function openRootWatcher(
         const inRoot = relativeTo(shape.root, path)
         // Above the root: watched for what lies below alone.
         if (inRoot === null) return !within(path, shape.root)
-        return inRoot !== "" && neverReaches(inRoot)
+        return inRoot !== "" && filter.neverReaches(inRoot) && !filter.isRuleFile(inRoot)
       }),
     }),
     shape.root,

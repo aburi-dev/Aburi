@@ -42,7 +42,7 @@ export interface WalkOptions
 
 interface UnreadPath {
   path: string
-  step: "listed" | "followed" | "checked" | "asked"
+  step: "listed" | "followed" | "checked" | "asked" | "judged"
   error: unknown
 }
 
@@ -64,7 +64,7 @@ export async function walk(patterns: readonly string[], options: WalkOptions): P
   }
   const fs = recordingFailures(unread, root, checks, gitignore)
   const matches = await glob(patterns, { ...globOptions, fs })
-  refuseUnread(root, unread, gitignore !== null)
+  refuseUnread(root, unread, gitignore)
   return matches
 }
 
@@ -74,24 +74,40 @@ function recordingFailures(
   checks: readonly PassOverCheck[],
   gitignore: GitignoreTree | null,
 ): FileSystemAdapter {
+  const told = async (
+    path: string,
+    step: UnreadPath["step"],
+    ask: () => boolean | Promise<boolean>,
+  ): Promise<boolean> => {
+    try {
+      return await ask()
+    } catch (error) {
+      unread.push({ path, step, error })
+      return true
+    }
+  }
   const passedOver = async (path: string, entries: readonly Dirent[]): Promise<boolean> => {
     const directory = resolve(path)
     if (directory === root) return false
     const names = entries.map((entry) => entry.name)
     for (const { step, passesOver } of checks) {
-      try {
-        if (await passesOver(directory, names)) return true
-      } catch (error) {
-        unread.push({ path, step, error })
-        return true
-      }
+      if (await told(path, step, () => passesOver(directory, names))) return true
     }
     return false
   }
   const keptOf = async (path: string, entries: readonly Dirent[]): Promise<Dirent[]> => {
     if (await passedOver(path, entries)) return []
-    const kept = withoutGitStore(entries)
-    return gitignore === null ? kept : withoutExcluded(posixFrom(root, path), kept, gitignore)
+    const kept: Dirent[] = []
+    for (const entry of withoutGitStore(entries)) {
+      // Nothing under a directory git excludes can be re-included, so git does not list one either.
+      if (gitignore !== null && entry.isDirectory()) {
+        const directory = join(path, entry.name)
+        const excludes = () => gitignore.ignoresDirectory(posixFrom(root, directory))
+        if (await told(directory, "judged", excludes)) continue
+      }
+      kept.push(entry)
+    }
+    return kept
   }
   const listing = (path: string, options: { withFileTypes: true }, done: Callback<Dirent[]>) => {
     readdir(path, options, (error, entries) => {
@@ -100,13 +116,7 @@ function recordingFailures(
         done(error, entries)
         return
       }
-      keptOf(path, entries).then(
-        (kept) => done(null, kept),
-        (cause: unknown) => {
-          unread.push({ path, step: "listed", error: cause })
-          done(null, [])
-        },
-      )
+      void keptOf(path, entries).then((kept) => done(null, kept))
     })
   }
   // The crawler stats what a link resolves to, and a failure there is named after the link.
@@ -144,14 +154,6 @@ function holdsRepository(directory: string, names: readonly string[]): boolean {
   return names.includes(REPOSITORY_MARKER) && isRepository(join(directory, REPOSITORY_MARKER))
 }
 
-// Nothing under a directory git excludes can be re-included, so git does not list one either.
-function withoutExcluded(directory: string, entries: Dirent[], gitignore: GitignoreTree): Dirent[] {
-  return entries.filter((entry) => {
-    const path = directory === "" ? entry.name : `${directory}/${entry.name}`
-    return !entry.isDirectory() || !gitignore.ignoresDirectory(path)
-  })
-}
-
 function posixFrom(root: string, path: string): string {
   return relative(root, path).split(sep).join("/")
 }
@@ -168,16 +170,23 @@ function brokenLink(error: NodeJS.ErrnoException): boolean {
   return isVanishedFile(error) || error.code === "ELOOP"
 }
 
-function refuseUnread(root: string, unread: readonly UnreadPath[], readsGitignore: boolean): void {
+function refuseUnread(
+  root: string,
+  unread: readonly UnreadPath[],
+  gitignore: GitignoreTree | null,
+): void {
   const [first] = unread
     .map((entry) => ({ ...entry, directory: posixFrom(root, entry.path) }))
     .sort(compareBy((entry) => entry.directory))
   if (first === undefined) return
   const absolute = resolve(root, first.directory)
-  const remedy =
-    readsGitignore && first.step !== "asked"
-      ? ". Exclude it in .gitignore, or let this process read it"
-      : ""
+  let remedy = ""
+  if (gitignore !== null && UNREAD_WITHOUT_ACCESS.has(first.step)) {
+    // Until that file is usable, whether it excludes the path already cannot be told.
+    const refusal = gitignore.refusalAbove(first.directory)
+    if (refusal !== null) throw refusal
+    remedy = ". Exclude it in .gitignore, or let this process read it"
+  }
   throw new CoreError(
     `${UNREAD_SUBJECT[first.step](absolute)}: ${describeThrown(first.error)}${remedy}`,
     { code: "scan-directory-unreadable", value: absolute },
@@ -185,10 +194,17 @@ function refuseUnread(root: string, unread: readonly UnreadPath[], readsGitignor
   )
 }
 
+const UNREAD_WITHOUT_ACCESS: ReadonlySet<UnreadPath["step"]> = new Set([
+  "listed",
+  "followed",
+  "checked",
+])
+
 const UNREAD_SUBJECT: Record<UnreadPath["step"], (path: string) => string> = {
   listed: (path) => `Directory "${path}" could not be listed`,
   followed: (path) => `Link "${path}" could not be followed`,
   checked: (path) =>
     `The .git in "${path}" could not be read to tell whether it is another checkout`,
   asked: (path) => `Whether to pass over directory "${path}" could not be told`,
+  judged: (path) => `Whether .gitignore excludes directory "${path}" could not be told`,
 }
