@@ -55,7 +55,7 @@ const handler = symbolAt("src/billing/invoice.controller.ts", "InvoiceController
   }),
 })
 const service = symbolAt("src/billing/invoice.service.ts", "InvoiceService.issue", 4, {
-  signature: sig({ outputs: ["Invoice[]"] }),
+  signature: sig({ outputs: ["unknown"], overloads: [sig({ outputs: ["Invoice[]"] })] }),
 })
 const lineTotal = symbolAt("src/billing/lines.ts", "lineTotal", 1, {
   signature: sig({ inputs: [{ name: "line", type: "InvoiceLine" }], outputs: ["number"] }),

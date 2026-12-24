@@ -30,7 +30,7 @@ The plugin parses in process with tree-sitter rather than through `rustc` or `ca
 
 ## 2. Files and parsing
 
-The plugin claims `.rs` and drops none of them by name. Cargo's build output is left out by `.gitignore`, where `cargo new` writes `/target`; a `target` module of the crate's own (`src/target/mod.rs`) is source ([drop-list.md](./drop-list.md) §10.7). An integration test under `tests/` is read, and the default `testFiles` marks its Symbols as test code ([config.md](./config.md) §3); a `#[cfg(test)]` module written in a source file is that file's code (§9).
+The plugin claims `.rs` and drops none of them by name. Cargo's build output is left out by `.gitignore`, where `cargo new` writes `/target`; a `target` module of the crate's own (`src/target/mod.rs`) is source ([drop-list.md](./drop-list.md) §10.7). An integration test under `tests/` and a benchmark under `benches/` are read, and the default `testFiles` marks their Symbols as test code ([config.md](./config.md) §4.1); a `#[cfg(test)]` module written in a source file is that file's code (§9).
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other items are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 
@@ -77,7 +77,7 @@ Each outer attribute above an item is a decorator, in source order: `name` is th
 
 ### 3.5 Values and declarations without a body
 
-A constant's or static's `bodyNode` is its value when the value runs code: a call, a macro, a closure or a block. Otherwise it has no body, and its value is a `value` rule (§5.2). A static's `valueType` is its declared type, read through the smart pointers that deref to what they hold (`Lazy<Cache>` is `Cache`, §5.1); `valueCall` is the call its value holds where the type names none.
+A constant's or static's `bodyNode` is its value when the value runs code: a call, a macro, a closure or a block. Otherwise it has no body, and its value is a `value` rule, as are the elements of a collection built from an array (§5.2). A static's `valueType` is its declared type, read through the smart pointers that deref to what they hold (`Lazy<Cache>` is `Cache`, §5.1); `valueCall` is the call its value holds where the type names none.
 
 A trait method without a body is required of every implementer: it carries `abstract-declaration` and is kept, as a TypeScript abstract method is. A function of an `extern` block is implemented in another language: it carries `ambient-declaration` and is kept, as a TypeScript `declare function` is.
 
@@ -169,6 +169,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 | `for p in xs {` | `loop` `for`, header `p in xs` |
 | `while c {`, `while let P = v {`, `loop {` | `loop` `while`, header `c`, `let P = v`, none |
 | a constant or static without a body | `value` on its value |
+| a constant or static holding `HashSet::from([…])`, or `from` of another collection of `std` or `indexmap`, in the closure of a `LazyLock::new`, `LazyCell::new` or `Lazy::new` that does nothing else, or out of one | `value` on each element that runs no code |
 
 A closure's or an `async` block's body runs where it is called or awaited, so a `return` in one does not make its `if` a guard; its calls and rules are the function's, as Go's function literals' are. `?` may return, but only on an error, so it makes no `if` a guard.
 
@@ -203,10 +204,10 @@ The effect wrapper takes precedence over the match: what a caller sees first is 
 
 ## 6. Workspaces
 
-The manifest declares one detector (component-detect.md §3.3), `cargo`, with the marker `Cargo.toml`:
+The manifest declares one detector (component-detect.md §3.3), `cargo`, with the marker `Cargo.toml`, which searches the tree and so is asked whatever the root holds (component-detect.md §3.6):
 
 - With a `[workspace]` table in the root `Cargo.toml`, its `members` patterns name the members, less its `exclude` patterns, each a directory holding a `Cargo.toml`, resolved as the pnpm detector resolves its patterns (component-detect.md §3.1.1). The root is a member too when it declares a `[package]`.
-- Without one, every `Cargo.toml` of the tree that declares a `[package]` is a member, the root's among them, found by the search the nx detector makes, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`. A manifest there that Cargo would refuse, TOML that does not parse or a key of the wrong shape, is no package Cargo would build, and is passed over with a warning naming it and saying why (`broken/Cargo.toml is not TOML that parses, at line 1, column 9: …, so the search for Cargo packages passes over it.`), which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7).
+- Without one, every `Cargo.toml` of the tree that declares a `[package]` is a member, the root's among them where it declares one, found by the search the nx detector makes, honouring `.gitignore` as `respectGitignore` says and passing over `target` and `node_modules`. A manifest there that Cargo would refuse, TOML that does not parse or a key of the wrong shape, is no package Cargo would build, and is passed over with a warning naming it and saying why (`broken/Cargo.toml is not TOML that parses, at line 1, column 9: …, so the search for Cargo packages passes over it.`), which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7).
 
 A member is named by its `package.name`, from which component-detect.md §4.1 takes its id. A manifest that declares no `[package]` is no member. It records the frameworks component-detect.md §4.5 maps the packages it depends on to, `[dependencies]` and `[dev-dependencies]` alike, each by the name it is published under (`web = { package = "actix-web" }` is `actix-web`): `axum`, `actix` for `actix-web`, `rocket` and `warp`. A root manifest Cargo would refuse fails the detection, naming the file and, for TOML that does not parse, the line and the column (`Cargo.toml is not TOML that parses, at line 3, column 9: …`), or the key whose value is of the wrong shape: `package`, `lib`, `workspace`, `workspace.package` and the dependency tables that are no table, a `package.name`, `lib.path` or `workspace.package.edition` that is no string, a `package.edition` that is neither a string nor `{ workspace = true }`, and a `workspace.members` or `workspace.exclude` that is no list of strings (`` Cargo.toml: `workspace.members` is not a list of strings ``). One that cannot be read names the file and the reason. Under a declared `[workspace]`, a member's manifest is read as the root's: one Cargo would refuse fails the detection naming it, as Cargo refuses to build the workspace, where the search of a tree without one passes over it.
 

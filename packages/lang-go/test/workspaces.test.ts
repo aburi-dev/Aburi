@@ -112,6 +112,53 @@ describe("modules without a go.work", () => {
     expect(members).toEqual(["go . example.com/app", "go tools example.com/app/tools"])
   })
 
+  it("are each a member where the root is no module", async () => {
+    const members = await detected({
+      "services/api/go.mod": goMod("example.com/api"),
+      "services/worker/go.mod": goMod("example.com/worker"),
+    })
+
+    expect(members).toEqual([
+      "go services/api example.com/api",
+      "go services/worker example.com/worker",
+    ])
+  })
+
+  it("are passed over, saying why, where the go tool would refuse the go.mod", async () => {
+    const logger = recordingLogger()
+    const members = await detected(
+      {
+        "services/api/go.mod": goMod("example.com/api"),
+        "examples/broken/go.mod": 'module "example.com/broken\n',
+        "examples/open/go.mod": "module example.com/open\n\nrequire (\n",
+      },
+      logger,
+    )
+
+    expect(members).toEqual(["go services/api example.com/api"])
+    expect(logger.warnings).toEqual([
+      "examples/broken/go.mod:1: a quoted argument is not closed, so what it declares cannot be read, and the search for Go modules passes over it.",
+      "examples/open/go.mod:3: the `require (` block is not closed, so what it declares cannot be read, and the search for Go modules passes over it.",
+    ])
+  })
+
+  it("record no manager where the one go.mod below the root is passed over", async () => {
+    await workspace.writeSource("examples/broken/go.mod", 'module "example.com/broken\n')
+
+    const { managers } = await detectManagers(workspace.root, { languages: [langGoPlugin] })
+
+    expect(managers).toEqual([])
+  })
+
+  it("fail detection where the root's own go.mod is one the go tool would refuse", async () => {
+    await workspace.writeSource("go.mod", 'module "example.com/app\n')
+    await workspace.writeSource("tools/go.mod", goMod("example.com/app/tools"))
+
+    await expect(detectManagers(workspace.root, { languages: [langGoPlugin] })).rejects.toThrow(
+      'Language plugin "lang-go" failed to detect workspaces: go.mod:1: a quoted argument is not closed',
+    )
+  })
+
   it("name their components by each module path's last element", async () => {
     await workspace.writeSource("go.mod", goMod("example.com/app"))
     await workspace.writeSource("billing/go.mod", goMod("github.com/acme/billing/v2"))

@@ -1,3 +1,4 @@
+import type { Signature } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { normalizeAst } from "../src/index"
 import { idsOf, normalizedOf, symbolOf, walkOf } from "./fixtures/ctx"
@@ -58,6 +59,29 @@ describe("an overload signature beside its implementation", () => {
     expect(await stringOf(edited, "ts:src/a.ts#parse")).not.toBe(
       await stringOf(PARSE, "ts:src/a.ts#parse"),
     )
+  })
+
+  it("keeps the overloads of a member folded with what else has its id, none nested", async () => {
+    const f = await symbolOf(
+      [
+        "export class C {",
+        "  static f(a: string): void;",
+        "  static f(a: any) { g(a) }",
+        "}",
+        "export namespace C {",
+        "  export function f(a: number): void;",
+        "  export function f(a: any) { h(a) }",
+        "}",
+        "",
+      ].join("\n"),
+      "ts:src/a.ts#C::f",
+    )
+
+    expect(f.signature?.overloads?.map(({ inputs }) => inputs)).toEqual([
+      [{ name: "a", type: "string" }],
+      [{ name: "a", type: "number" }],
+    ])
+    expect(f.signature?.overloads?.filter((overload) => "overloads" in overload)).toEqual([])
   })
 
   it("does the same for a method's overloads in a class", async () => {
@@ -122,6 +146,77 @@ describe("an overload signature beside its implementation", () => {
       expect(normalizeAst(await symbolOf(retyped, id))).not.toBe(normalizeAst(symbol))
     },
   )
+
+  it.each<[string, string, string, (string | Partial<Signature>)[] | undefined]>([
+    ["a function's, in source order", PARSE.join("\n"), "parse", ["string", "Buffer"]],
+    [
+      "an overload's own return type, type parameters, optional parameter and documented exception",
+      [
+        "/** @throws {NotFound} */",
+        "function f<T>(a?: T): T;",
+        "function f(a: any): any { return a }",
+      ].join("\n"),
+      "f",
+      [
+        {
+          async: false,
+          generator: false,
+          inputs: [{ name: "a", type: "T", optional: true }],
+          outputs: ["T"],
+          throws: ["NotFound"],
+          typeParameters: ["T"],
+        },
+      ],
+    ],
+    [
+      "a constructor's",
+      "class K { constructor(a: string); constructor(a: any) { init() } }",
+      "K.constructor",
+      ["string"],
+    ],
+    [
+      "the ones beside an ambient function's first",
+      "declare function g(a: string): void;\ndeclare function g(a: number): void;\n",
+      "g",
+      ["number"],
+    ],
+    [
+      "the ones beside an ambient method's first",
+      "declare class C { m(a: string): void; m(a: number): void; m(a: Date): void }",
+      "C.m",
+      ["number", "Date"],
+    ],
+    [
+      "the ones beside an abstract method's first",
+      "abstract class C { abstract m(a: string): void; abstract m(a: number): void }",
+      "C.m",
+      ["number"],
+    ],
+    [
+      "none for an accessor pair declared without bodies",
+      "declare class C { get x(): string; set x(v: string | number) }",
+      "C.x",
+      undefined,
+    ],
+    [
+      "none for an accessor pair",
+      "class C { get x() { return 1 } set x(v: number) { use(v) } }",
+      "C.x",
+      undefined,
+    ],
+    [
+      "none for a function a namespace is merged with",
+      "function f(a: string) { use(a) }\nnamespace f { export const x = 1 }",
+      "f",
+      undefined,
+    ],
+    ["none for a function declared once", "function f(a: string) { use(a) }", "f", undefined],
+  ])("records on the signature %s", async (_label, source, name, expected) => {
+    const { signature } = await symbolOf(source, `ts:src/a.ts#${name}`)
+    const typed = expected?.every((overload) => typeof overload === "string") === true
+    const overloads = signature?.overloads
+    expect(typed ? overloads?.map(({ inputs }) => inputs[0]?.type) : overloads).toEqual(expected)
+  })
 
   it("gives overloads with no implementation no Symbol, as tsc refuses them", async () => {
     expect(await idsOf("export function lone(a: string): void;\n")).toEqual([])

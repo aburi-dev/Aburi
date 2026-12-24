@@ -239,6 +239,8 @@ export function renderDecoratorList(decorators: readonly Decorator[]): string {
   return decorators.map((d) => inlineCode(`@${d.raw}`)).join(" ")
 }
 
+export function signatureLine(signature: Signature): string
+export function signatureLine(signature: Signature | null | undefined): string | null
 export function signatureLine(signature: Signature | null | undefined): string | null {
   if (signature === null || signature === undefined) return null
   const inputs = signature.inputs.map(formatInput).join(", ")
@@ -250,6 +252,10 @@ export function signatureLine(signature: Signature | null | undefined): string |
   const typeParams =
     signature.typeParameters.length > 0 ? typeParametersText(signature.typeParameters) : ""
   return `${inlineCode(`${typeParams}(${inputs})${outputs}`)}${throwsPart}${asyncBadge}${genBadge}`
+}
+
+export function overloadRows(signature: Signature | null | undefined): string[] {
+  return (signature?.overloads ?? []).map((overload) => `- ${signatureLine(overload)}`)
 }
 
 export function typeParametersText(typeParameters: readonly string[]): string {

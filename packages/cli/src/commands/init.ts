@@ -11,6 +11,8 @@ import {
   detectJsPackageManagerTool,
   detectManagers,
   findCommand,
+  type LanguageFileCount,
+  languagesInNoComponent,
   serverCommandSearch,
   type UnnameableRoot,
   type UnresolvedDeclaration,
@@ -33,6 +35,7 @@ import {
   LANGUAGE_TO_PLUGIN,
   type LanguageServer,
   languageServerOf,
+  PROJECT_DETECTING_PLUGINS,
 } from "../plugin-catalog"
 import { installedPackage, loadPlugins } from "../plugin-loader"
 import { resolveWorkspaceRoot } from "../workspace-root"
@@ -76,6 +79,10 @@ export interface InitReport {
   /** The effects plugins written to `effects`, for the dependencies the workspace's manifests name. */
   effectsPlugins: string[]
   componentCount: number
+  /** The languages of the files no Component written holds. */
+  outsideLanguages: readonly LanguageFileCount[]
+  /** The packages not installed whose workspace detectors may find the projects of those files. */
+  uninstalledDetectors: readonly string[]
   suggestedPlugins: readonly string[]
   /** The command that installs `suggestedPlugins` at the workspace root, or `null` when it names none. */
   installCommand: string | null
@@ -144,7 +151,15 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     throw detectionFailure(error)
   })
 
-  const languageSet = new Set<string>()
+  const outsideLanguages = await languagesInNoComponent(workspaceRoot, components, {
+    ignore: passOver,
+    passesOverDirectory,
+    respectGitignore,
+  }).catch((error: unknown) => {
+    throw detectionFailure(error)
+  })
+
+  const languageSet = new Set<string>(outsideLanguages.map(({ language }) => language))
   const frameworkSet = new Set<string>()
   for (const component of components) {
     for (const language of component.languages) languageSet.add(language)
@@ -153,6 +168,10 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
 
   const effects = pluginRefsFor(new Set(dependencyNames), DEPENDENCY_TO_EFFECTS_PLUGIN)
   const languages = pluginRefsFor(languageSet, LANGUAGE_TO_PLUGIN)
+  const outsidePlugins = pluginRefsFor(
+    new Set(outsideLanguages.map(({ language }) => language)),
+    LANGUAGE_TO_PLUGIN,
+  )
   const yarnWorkspace = managers.managers.some((manager) => manager.tool === "yarn")
   const suggestions = options.withSuggestions
     ? uninstalledPackages(workspaceRoot, suggestPluginsFor(languageSet, frameworkSet, effects))
@@ -201,6 +220,13 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     detectedFrameworks: [...frameworkSet].sort(),
     effectsPlugins: effects,
     componentCount: components.length,
+    outsideLanguages,
+    uninstalledDetectors: uninstalledPackages(
+      workspaceRoot,
+      outsidePlugins
+        .filter((plugin) => PROJECT_DETECTING_PLUGINS.has(plugin))
+        .map((plugin) => `@aburi/${plugin}`),
+    ),
     suggestedPlugins: suggestions,
     installCommand: command,
     languageServers: detectedServers.map(({ language, command, found }) => ({

@@ -43,6 +43,37 @@ export function functionExtentOf(fn: Node): Node {
   return arrowBodyTop(fn) ?? fn
 }
 
+/** `a.b = c.d = value`: the value, and each target it is assigned to, outermost first. */
+export interface AssignedValue {
+  readonly value: Node
+  readonly targets: readonly Node[]
+}
+
+export function assignedValueOf(expression: Node): AssignedValue {
+  const targets: Node[] = []
+  let value = expression
+  for (;;) {
+    const assignment = unwrapValue(value)
+    if (assignment.type !== "assignment_expression") return { value, targets }
+    const target = assignment.childForFieldName("left")
+    const right = assignment.childForFieldName("right")
+    if (target === null || right === null) return { value, targets }
+    targets.push(target)
+    value = right
+  }
+}
+
+/** What a declarator holds: its initializer, or the value that one assigns on the way. */
+export function heldValueOf(declarator: Node): Node | null {
+  const initializer = declarator.childForFieldName("value")
+  return initializer === null ? null : assignedValueOf(initializer).value
+}
+
+export function objectLiteralOf(value: Node): Node | null {
+  const inner = unwrapValue(value)
+  return inner.type === "object" ? inner : null
+}
+
 export function asClassValue(node: Node): Node | null {
   const value = unwrapValue(node)
   return value.type === "class" ? value : null
@@ -97,6 +128,54 @@ export function hasLeadingOperator(type: string): boolean {
 const LEADING_OPERATORS: ReadonlyMap<string, string> = new Map([
   ["union_type", "|"],
   ["intersection_type", "&"],
+])
+
+/**
+ * The one expression or type a pair of parentheses holds. Null for a pair the grammar repaired, or
+ * one around what it repaired, which are kept as written.
+ */
+export function heldInParentheses(node: Node): Node | null {
+  if (hasErrorChild(node)) return null
+  let held: Node | null = null
+  for (const child of node.children) {
+    if (child === null || child.type === "comment" || !child.isNamed) continue
+    if (child.isExtra || held !== null) return null
+    held = child
+  }
+  return held !== null && !hasErrorChild(held) ? held : null
+}
+
+// A lone string is a directive (`"use client"`) or evaluates to nothing; either way it runs no code.
+export function isDirective(statement: Node): boolean {
+  if (statement.type !== "expression_statement") return false
+  const parts = statement.namedChildren.filter(
+    (child): child is Node => child !== null && child.type !== "comment",
+  )
+  return parts.length === 1 && parts[0]?.type === "string"
+}
+
+/**
+ * An empty statement among others does nothing: it is the `;` a formatter leaving semicolons out
+ * writes before a line that would join the one above. Before a lone string it is what keeps that
+ * string from being a directive.
+ */
+export function isIdleStatement(statement: Node): boolean {
+  if (statement.type !== "empty_statement") return false
+  if (!listsStatements(statement.parent)) return false
+  let next = statement.nextNamedSibling
+  while (next?.type === "comment") next = next.nextNamedSibling
+  return next === null || !isDirective(next)
+}
+
+export function listsStatements(node: Node | null): boolean {
+  return node !== null && STATEMENT_LIST_TYPES.has(node.type)
+}
+
+const STATEMENT_LIST_TYPES: ReadonlySet<string> = new Set([
+  "statement_block",
+  "program",
+  "switch_case",
+  "switch_default",
 ])
 
 export function firstNonCommentChild(node: Node): Node | null {

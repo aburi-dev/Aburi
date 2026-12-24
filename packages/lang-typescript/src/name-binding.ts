@@ -247,7 +247,7 @@ function ownNameOf(scope: Node, type: string): Node | null {
   return scope.childForFieldName("name")
 }
 
-const FUNCTION_SCOPES: ReadonlySet<string> = new Set([
+export const FUNCTION_SCOPES: ReadonlySet<string> = new Set([
   "function_declaration",
   "function_expression",
   "generator_function",

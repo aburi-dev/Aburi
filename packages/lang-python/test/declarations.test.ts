@@ -122,6 +122,30 @@ describe("one name declared more than once", () => {
     expect(f.source.startLine).toBe(6)
     expect(f.mergedDeclarations).toHaveLength(2)
     expect(f.derivedBy).toContain("python:declaration-merged")
+    expect(f.signature).toMatchObject({
+      inputs: [{ name: "x", type: "" }],
+      overloads: [
+        { inputs: [{ name: "x", type: "int" }], outputs: ["int"] },
+        { inputs: [{ name: "x", type: "str" }], outputs: ["str"] },
+      ],
+    })
+  })
+
+  it("carries the overloads beside the last of a stub file's, and none of a redefinition", async () => {
+    const stubs = py(
+      "from typing import overload",
+      "@overload",
+      "def f(x: int) -> int: ...",
+      "@overload",
+      "def f(x: str) -> str: ...",
+    )
+    const redefined = py("def f(x: int): ...", "def f(x: str): ...")
+
+    expect((await symbolNamed(stubs, "f")).signature).toMatchObject({
+      inputs: [{ name: "x", type: "str" }],
+      overloads: [{ inputs: [{ name: "x", type: "int" }] }],
+    })
+    expect((await symbolNamed(redefined, "f")).signature).not.toHaveProperty("overloads")
   })
 
   it("is led by a property's getter, whatever order its setter is written in", async () => {

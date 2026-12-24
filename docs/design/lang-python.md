@@ -21,7 +21,7 @@ References:
 | Decorators, as written | What a decorator does to the function it wraps |
 | Imports, relative and absolute, for call resolution | A module the interpreter finds on a path the workspace does not hold (site-packages) |
 | Rules: `if`/`elif`, `raise`, `return`, loops, `try`, `match`, `assert` | Type inference beyond annotations and constructor calls |
-| uv, Hatch and Poetry workspaces | pip-tools, PDM and Pants workspaces |
+| uv, Hatch and Poetry workspaces, and the projects of a tree without one | pip-tools, PDM and Pants workspaces |
 
 The language id is `py`, so a Symbol id reads `py:app/models.py#User.save`. The manifest declares the `derivedBy` prefix `python`; every rationale the plugin writes is a `python:*` token, besides `abstract-declaration`, which the core reads off any language (§3.6).
 
@@ -29,7 +29,7 @@ No type beyond annotations and constructor calls is added. The LSP enrichment as
 
 ## 2. Files and parsing
 
-The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file.
+The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file. The default `testFiles` marks the Symbols of a test module as test code ([config.md](./config.md) §4.1), by the names pytest and Django find one: `test_*.py`, `*_test.py`, `conftest.py` and `tests.py`.
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other declarations are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 
@@ -69,6 +69,8 @@ The declarations of one name in one scope are one Symbol (lang-plugin.md §4.3.1
 2. otherwise the last declaration that is not an `@overload` stub, which is the one the name ends up bound to;
 3. otherwise the last.
 
+The signatures of the `@overload` stubs beside the lead are its `signature.overloads`, in source order (ir-schema.md §7). A property's setter and a redefinition are no overloads.
+
 ### 3.3 Visibility
 
 | Where | Rule |
@@ -88,7 +90,7 @@ The statements are read in order, those under `if`, `try`, `with` and loops at m
 
 ### 3.5 Module-level assignments
 
-A variable's `bodyNode` is its value when the value holds a call, a lambda, an `await` or a `yield`, so the calls it makes at import are the variable's. Otherwise it has no body, and its value is a `value` rule (§5).
+A variable's `bodyNode` is its value when the value holds a call, a lambda, an `await` or a `yield`, so the calls it makes at import are the variable's. Otherwise it has no body. What it holds as data is a `value` rule either way (§5.2).
 
 `valueType` is the annotation's type, read through `Optional[...]`, `Annotated[...]`, `Final[...]`, `ClassVar[...]` and `X | None`, or the class a CapWords call constructs (`repo = Repository()`). An annotation that names no type, a bare `Final` or `typing.ClassVar`, leaves it to the value, so `repo: Final = Repository()` is a `Repository`. `valueCall` is the call a value holds that constructs nothing. `returns` names the value when it is a name.
 
@@ -166,7 +168,8 @@ The calls of a parameter's default are the function's, since they run when it is
 | `try:` | `try`; an `except` block's rules are withheld, its calls kept |
 | `match s:` / `case p if g:` | `match` on `s`; `case` on `p if g` |
 | `assert c` | `guard` on `assert c` |
-| a module variable or constant without a body | `value` on its value |
+| a module variable or constant whose value is data: it holds no call, lambda, `await` or `yield` but a call that only holds a literal | `value` on its value |
+| a module variable or constant holding `frozenset`, `set`, `list`, `tuple`, `dict`, `deque`, `OrderedDict` or `MappingProxyType` of a list, tuple, set or dictionary display, of a string, or of another such call, and `dict(a=1)` or `OrderedDict(a=1)`; the name alone or on the module that holds it (`collections.deque`, `types.MappingProxyType`, `builtins.set`), as another receiver's is a method of its own (`settings.dict(exclude_none=True)`) | `value` on each element, entry or keyword that is data |
 | an enum member | `value` on the member's statement |
 
 A definition inside a block runs nothing, so a `raise` in a nested function does not make its `if` a guard.
@@ -179,11 +182,14 @@ A definition inside a block runs nothing, so a `raise` in a nested function does
 
 ## 6. Workspaces
 
-The manifest declares three detectors (component-detect.md §3.4): `uv` and `hatch` with the marker `pyproject.toml` (Hatch also `hatch.toml`), `poetry` with `pyproject.toml` and `poetry.lock`.
+The manifest declares four detectors (component-detect.md §3.4): `uv` and `hatch` with the marker `pyproject.toml` (Hatch also `hatch.toml`), `poetry` with `pyproject.toml` and `poetry.lock`, and `python` with `pyproject.toml`. The last two search the tree, so they are asked whatever the root holds (component-detect.md §3.6).
 
 - **uv**: `[tool.uv.workspace]`'s `members` globs, less its `exclude`, each a directory holding a `pyproject.toml`. The root is a member too when it declares `[project]`; a root that only declares the workspace is virtual.
 - **Hatch**: each environment's `workspace.members` in `[tool.hatch.envs.<env>]` of `pyproject.toml` and `[envs.<env>]` of `hatch.toml`, a member written as a path or as a table naming one with `path`, less the environment's `exclude`.
-- **Poetry** has no workspace of its own: a repository holding two or more projects whose `pyproject.toml` has a `[tool.poetry]` table is one, each such project a member, found by the search the nx detector makes, past virtual environments and `node_modules`. A `pyproject.toml` the search finds that is not TOML that parses is passed over with a warning naming it and saying why, which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7): the project it would declare is one this run cannot see.
+- **Poetry** has no workspace of its own: a repository holding two or more projects whose `pyproject.toml` has a `[tool.poetry]` table is one, each such project a member, found by the search the nx detector makes, past virtual environments and `node_modules`.
+- **`python`**: where the root declares no project and no uv or Hatch workspace, every other project below it, a `pyproject.toml` with a `[project]` or a `[tool.poetry]` table, found by the same search: a FastAPI service in `apps/api` beside an npm workspace, or a repository's one Poetry project in a directory of its own. A root that declares a project holds the ones below it. These projects share no installed environment, so no import is resolved from one into another (§4.2).
+
+A `pyproject.toml` the search finds that is not TOML that parses is passed over with a warning naming it and saying why, which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7): the project it would declare is one this run cannot see.
 
 A member is named by its `project.name`, or by `tool.poetry.name`, and records the frameworks component-detect.md §4.5 maps its dependencies to: `django`, `fastapi` and `flask`. Every list a project declares dependencies in counts, as npm's three fields do: `project.dependencies` and `optional-dependencies`, PEP 735's `dependency-groups`, uv's `dev-dependencies`, and Poetry's `dependencies`, `dev-dependencies` and each group's. A requirement is read by its distribution's name, normalized as PEP 503 compares them (`FastAPI[all]>=0.110` is `fastapi`), and a list of another shape names none. The globs are resolved as the pnpm detector resolves its own (component-detect.md §3.1.1). A manifest at the root that does not parse as TOML ends detection naming the file, the line and the column (`pyproject.toml is not TOML that parses, at line 3, column 9: …`), one that cannot be read names the file and the reason, and one whose workspace keys are not tables and lists of strings names the file and the key as TOML writes it (`tool.hatch.envs."dev env".workspace.members`).
 
@@ -221,7 +227,7 @@ The suites under `packages/lang-python/test` pin each row.
 | ID | Input | Expected |
 |---|---|---|
 | PY1 | each row of §3.1's table | the `kind`, qualified name and `derivedBy` it gives; nested functions and classes are no Symbols |
-| PY2 | an overload set, a property's getter and setter, two plain definitions | one Symbol each, led as §3.2 says, carrying `python:declaration-merged` |
+| PY2 | an overload set, a property's getter and setter, two plain definitions | one Symbol each, led as §3.2 says, carrying `python:declaration-merged`, and the overload set's `signature.overloads` |
 | PY3 | §3.3's visibility cases, `__all__` read through `+=`, `.extend`, `.append` and `.remove`, written as a bare tuple, edited under `try` and `if`, and edited by a call it cannot read | the visibility §3.3 gives, and no `<module>` Symbol for an edit |
 | PY4 | `class A(Base, Mixin, Generic[T])`, one whose base only a function binds, one whose base a class body around it binds, and fields in the body and assigned or annotated on `self` | §3.4's `superclass`, `interfaces`, `instanceMembers` and `fields` |
 | PY5 | §5.1's call shapes, receivers, flags and arguments | the targets and fields §5.1 gives |

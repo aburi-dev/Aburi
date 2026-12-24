@@ -13,6 +13,7 @@ import { type OwnerRefusal, pairOwnersThroughMembers } from "./owners"
 import {
   type Assignment,
   acceptInScoreOrder,
+  languageAndKind,
   type ScoredPair,
   type StageResult,
   type SymbolPair,
@@ -58,7 +59,7 @@ export function matchStageNameSignature(
   const buckets = new Map<string, Bucket>()
   for (const baseSymbol of remainingBase) {
     if (!compared(baseSymbol, "base")) continue
-    const bucket: Bucket = buckets.get(baseSymbol.kind) ?? {
+    const bucket: Bucket = buckets.get(languageAndKind(baseSymbol)) ?? {
       members: [],
       byToken: new Map(),
       visited: new Int32Array(0),
@@ -71,14 +72,14 @@ export function matchStageNameSignature(
       sharing.push(position)
       bucket.byToken.set(token, sharing)
     }
-    buckets.set(baseSymbol.kind, bucket)
+    buckets.set(languageAndKind(baseSymbol), bucket)
   }
   for (const bucket of buckets.values()) bucket.visited = new Int32Array(bucket.members.length)
   const scorer = createNameScorer()
   const candidates: ScoredPair[] = []
   for (const headSymbol of remainingHead) {
     if (!compared(headSymbol, "head")) continue
-    const bucket = buckets.get(headSymbol.kind)
+    const bucket = buckets.get(languageAndKind(headSymbol))
     if (bucket === undefined) continue
     const row = rowOf(headSymbol.name)
     for (const baseSymbol of basesWithin(bucket, headSymbol, row)) {
@@ -152,7 +153,7 @@ function traceGateRefusals(
   for (const head of remainingHead) {
     if (head.dropped || assignment.headIds.has(head.id)) continue
     if (ruleRefusing(head) !== undefined) continue
-    const bucket = buckets.get(head.kind)
+    const bucket = buckets.get(languageAndKind(head))
     if (bucket === undefined) continue
     const row = rowOf(head.name)
     for (const base of basesWithin(bucket, head, row)) {

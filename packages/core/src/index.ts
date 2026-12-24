@@ -25,6 +25,11 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  type LanguageCensusOptions,
+  type LanguageFileCount,
+  languagesInNoComponent,
+} from "./component-languages"
+export {
   CORE_IMPLIED_FRAMEWORKS,
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,
@@ -37,6 +42,7 @@ export {
   type WorkspacePackage,
 } from "./component-manifest"
 export { CORE_EFFECTS, type CoreEffect, type CoreEffectId, isCoreEffectId } from "./core-effects"
+export { UNKNOWN_HTTP_PREFIX } from "./endpoints/endpoint-path"
 export {
   type MatchEndpointsInput,
   type MatchEndpointsResult,
@@ -51,7 +57,12 @@ export {
   type CoreErrorDetail,
   type IntegrityViolation,
 } from "./errors"
-export { type ExportEvidence, exportNames, moduleExportNames } from "./export-names"
+export {
+  type ExportEvidence,
+  exportNames,
+  moduleExportNames,
+  pathWithinExports,
+} from "./export-names"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,

@@ -1,5 +1,5 @@
 import { normalizeRuleText } from "@aburi/core"
-import { useScratchWorkspace } from "@aburi/test-support"
+import { reportedChanges, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { symbolOf, walkOf } from "./fixtures/ctx"
 import { changedSymbols, diffOfEdit } from "./fixtures/scan"
@@ -38,6 +38,12 @@ describe("a spelling a formatter chooses moves no fingerprint", () => {
       "src/a.ts",
       "export function shape(a: number, b: number) {\n  return {\n    total: a + b,\n    diff: a - b,\n  }\n}\n",
       "export function shape(a: number, b: number) {\n  return { total: a + b, diff: a - b }\n}\n",
+    ],
+    [
+      "the parentheses around an `infer` with a constraint in a union",
+      "src/a.ts",
+      "export function head(a: T extends [A | infer U extends B] ? U : C) {\n  return g(a)\n}\n",
+      "export function head(a: T extends [A | (infer U extends B)] ? U : C) {\n  return g(a)\n}\n",
     ],
     [
       "the parentheses around an arrow's lone parameter",
@@ -166,6 +172,36 @@ describe("a spelling a formatter chooses moves no fingerprint", () => {
       "export interface I { a: string }\nexport class K {\n  f = 1\n  m() { return 1 }\n}\nexport enum E { X = 1 }\nexport function g(o: any) {\n  const { p: q } = o\n  return h(q)\n}\n",
     ],
     [
+      "the quotes around a key outside ASCII that needs none",
+      "src/a.ts",
+      "export interface Row { '名前': string }\nexport enum Field { '名前' = 1 }\nexport function labels() {\n  return { 'ä': 1, 'ユーザー': 2, '名前-1': 3 }\n}\n",
+      'export interface Row { 名前: string }\nexport enum Field { 名前 = 1 }\nexport function labels() {\n  return { ä: 1, ユーザー: 2, "名前-1": 3 }\n}\n',
+    ],
+    [
+      "the `;` written before a line that opens with `(` or `[`, in a function and at the top level",
+      "src/a.ts",
+      "setUp();\n[1, 2].forEach(g);\nexport function f(o: object, xs: number[]) {\n  if (xs.some((x) => { h(x); (o as any).y = x; })) throw new E();\n  (o as any).x = 1;\n}\n",
+      "setUp()\n;[1, 2].forEach(g)\nexport function f(o: object, xs: number[]) {\n  if (xs.some((x) => { h(x); ;(o as any).y = x })) throw new E()\n  ;(o as any).x = 1\n}\n",
+    ],
+    [
+      "the parentheses around what a type assertion asserts, and around an assertion",
+      "src/a.ts",
+      "export function f(x: any, n: number) {\n  if ((<any>(x)).y || n + (<any>x) > 1) throw new E()\n  return [(<any>(x)) as Id]\n}\n",
+      "export function f(x: any, n: number) {\n  if ((<any>x).y || n + <any>x > 1) throw new E()\n  return [(<any>x) as Id]\n}\n",
+    ],
+    [
+      "the parentheses around a type that is no operand of another",
+      "src/a.ts",
+      "export type Narrow<T extends (A | B) = (A & B), K = any> = T extends (object) ? (K extends keyof T ? T[K] : never) : never\nexport function pick(x: (Id | null), g: (() => void), m: Map<(A | B), (C | D)[]>): [(A | B), (() => void)] {\n  return h(x as (Id | null), m)\n}\nexport interface I { a: (A | B); m(): (A & B) }\n",
+      "export type Narrow<T extends A | B = A & B, K = any> = T extends object\n  ? K extends keyof T\n    ? T[K]\n    : never\n  : never\nexport function pick(x: Id | null, g: () => void, m: Map<A | B, (C | D)[]>): [A | B, () => void] {\n  return h(x as Id | null, m)\n}\nexport interface I { a: A | B; m(): A & B }\n",
+    ],
+    [
+      "the parentheses around an operand of a type's operator",
+      "src/a.ts",
+      "export function f(a: (keyof T) | null, b: (readonly string[]) | undefined, c: (typeof x) & B, d: A & B | C, e: keyof (T[]), g: typeof x[]) {\n  return h(a, b, c, d, e, g)\n}\n",
+      "export function f(a: keyof T | null, b: readonly string[] | undefined, c: typeof x & B, d: (A & B) | C, e: keyof T[], g: (typeof x)[]) {\n  return h(a, b, c, d, e, g)\n}\n",
+    ],
+    [
       "JSX text re-wrapped over lines",
       "src/a.tsx",
       "export function View(p: { a: boolean }) {\n  if (!p.a) return null\n  return <p>Some long text here</p>\n}\n",
@@ -236,6 +272,30 @@ describe("an edit to what the code says still moves one", () => {
       { apiChanged: false, logicChanged: true, syntaxChanged: true },
     ],
     [
+      "a statement that keeps a string from being a directive",
+      'export function f() {\n  ; "use strict"\n  return this.a\n}\n',
+      'export function f() {\n  "use strict"\n  return this.a\n}\n',
+      { apiChanged: false, logicChanged: false, syntaxChanged: true },
+    ],
+    [
+      "the parentheses that keep a string from being a directive",
+      'export function f() {\n  ("use strict")\n  return this.a\n}\n',
+      'export function f() {\n  "use strict"\n  return this.a\n}\n',
+      { apiChanged: false, logicChanged: false, syntaxChanged: true },
+    ],
+    [
+      "a directive kept from being one in a function a guard calls",
+      'export function f(a: any) {\n  if (a(function () { /* on */ ; /* off */ "use strict"; return this })) return\n}\n',
+      'export function f(a: any) {\n  if (a(function () { "use strict"; return this })) return\n}\n',
+      { apiChanged: false, logicChanged: true, syntaxChanged: true },
+    ],
+    [
+      "a conditional an `infer` is constrained by",
+      "export function f(a: T extends [infer U extends (A extends B ? C : D)] ? U : E) {\n  return g(a)\n}\n",
+      "export function f(a: T extends [infer U extends A extends B ? C : D] ? U : E) {\n  return g(a)\n}\n",
+      { apiChanged: true, logicChanged: false, syntaxChanged: true },
+    ],
+    [
       "the parentheses a non-null assertion stops an optional chain with",
       "export function f(a: any, x: boolean) {\n  if (x || (a?.b)!.c) throw new E()\n}\n",
       "export function f(a: any, x: boolean) {\n  if (x || a?.b!.c) throw new E()\n}\n",
@@ -245,6 +305,44 @@ describe("an edit to what the code says still moves one", () => {
     const diff = await diffOfEdit(workspace, "src/a.tsx", before, after)
 
     expect(changedSymbols(diff)).toMatchObject([delta])
+  })
+})
+
+describe("an edit to the whitespace a literal holds", () => {
+  const route = (type: string) => `export function route(path: ${type}) {\n  return g(path)\n}\n`
+  const guard = (value: string) =>
+    `export function f(a: string) {\n  if (a === ${value}) throw new E()\n}\n`
+
+  it.each([
+    ["a string literal type", route('"fast  lane"'), route('"fast lane"'), true, false],
+    ["a template literal type", route(`\`/a  \${B}\``), route(`\`/a \${B}\``), true, false],
+    [
+      "a no-break space of a template literal type",
+      route(`\`/a\u00a0\${B}\``),
+      route(`\`/a \${B}\``),
+      true,
+      false,
+    ],
+    ["a string a guard compares", guard('"x  y"'), guard('"x y"'), false, true],
+    [
+      "spaces after a line break a string escapes",
+      guard(String.raw`"x\n  y"`),
+      guard(String.raw`"x\n y"`),
+      false,
+      true,
+    ],
+  ])("moves its axis for %s", async (_label, before, after, apiChanged, logicChanged) => {
+    const diff = await diffOfEdit(workspace, "src/a.ts", before, after)
+
+    expect(changedSymbols(diff)).toMatchObject([{ apiChanged, logicChanged, syntaxChanged: true }])
+  })
+
+  it("reaches a decorator's argument and a dropped type's member", async () => {
+    const source = (space: string) =>
+      `@Named("a${space}b")\nexport class C {\n  m() { return g() }\n}\nexport interface I { a: "a${space}b" }\n`
+    const diff = await diffOfEdit(workspace, "src/a.ts", source("  "), source(" "))
+
+    expect(reportedChanges(diff)).toEqual(["changed C: api", "changed I: shape"])
   })
 })
 
@@ -297,6 +395,7 @@ describe("the one spelling the IR records", () => {
     ["(1).toFixed()", "(1).toFixed()"],
     ["g(() => ({}))", "g(() => ({}))"],
     ["(a as B).c", "(a as B).c"],
+    ["g(<T>(a + b), <T>a + b, <T>(a))", "g(<T> (a + b), <T> a + b, <T> a)"],
     ["a && b || c && d", "(a && b) || (c && d)"],
     ["(a && b) || c", "(a && b) || c"],
     ["a + b % c - (d | e & f)", "a + (b % c) - (d | (e & f))"],
@@ -372,6 +471,9 @@ describe("the one spelling the IR records", () => {
     [String.raw`'\x41\u{1F600}'`, `"A😀"`],
     [String.raw`'a\u00a0b\u200b\t'`, String.raw`"a\u00a0b\u200b\t"`],
     [String.raw`'\1'`, String.raw`'\1'`],
+    ["'a   b c'", String.raw`"a \u0020\u0020b c"`],
+    ["'  a '", String.raw`" \u0020a "`],
+    [String.raw`'a:\n   b  c'`, String.raw`"a:\n \u0020\u0020b \u0020c"`],
   ])("writes the string %s as %s", async (written, recorded) => {
     const { rules } = await walkOf(
       `export function f(a: any) {\n  if (eq(a, ${written})) return\n}`,
@@ -456,10 +558,88 @@ describe("the one spelling the IR records", () => {
       "x: ((A))[] | (A | B)[] | (keyof T)[]",
       "A[] | (A | B)[] | (keyof T)[]",
     ],
-  ])("writes %s as it reads on one line", async (_label, param, type) => {
-    const symbol = await symbolOf(`export function f<T>(${param}) {}`, "ts:src/a.ts#f")
+    [
+      "a type in parentheses that takes a whole one",
+      "x: ((A | B)), y?: (() => void), z: Map<(A & B), [(A | B), (A | B)?, ...(A)]>",
+      ["A | B", "() => void", "Map<A & B, [A | B, (A | B)?, ...A]>"],
+    ],
+    [
+      "a conditional's parts",
+      "x: (A | B) extends (infer U) ? (U[]) : (A extends B ? C : D)",
+      "A | B extends infer U ? U[] : A extends B ? C : D",
+    ],
+    [
+      "a function type a conditional tests",
+      "x: (() => A) extends B ? C : D",
+      "(() => A) extends B ? C : D",
+    ],
+    [
+      "a conditional tested, or tested against, in another",
+      "x: (A extends B ? C : D) extends (E extends F ? G : H) ? I : J",
+      "(A extends B ? C : D) extends (E extends F ? G : H) ? I : J",
+    ],
+    [
+      "a function type whose result would run into a conditional's `?`",
+      "x: T extends (() => A) ? B : C, y: T extends ((a: any) => infer R extends string) ? R : C, z: T extends (() => (A extends B ? C : D)) ? E : F",
+      [
+        "T extends () => A ? B : C",
+        "T extends ((a: any) => infer R extends string) ? R : C",
+        "T extends (() => A extends B ? C : D) ? E : F",
+      ],
+    ],
+    [
+      "a conditional an `infer` is constrained by",
+      "x: T extends [infer U extends (A extends B ? C : D)] ? U : E, y: T extends [infer U extends (A | B)] ? U : E",
+      [
+        "T extends [infer U extends (A extends B ? C : D)] ? U : E",
+        "T extends [infer U extends A | B] ? U : E",
+      ],
+    ],
+    [
+      "an operand of `&` and `|` that is an `infer` with a constraint",
+      "x: T extends [(A | infer U extends B) | C] ? U : D, y: T extends [(infer U extends B) & C] ? U : D, z: T extends [A & infer U extends B | C] ? U : D, w: T extends [A | B & infer U extends C extends D ? E : F] ? U : G",
+      [
+        "T extends [(A | (infer U extends B)) | C] ? U : D",
+        "T extends [(infer U extends B) & C] ? U : D",
+        "T extends [A & (infer U extends B | C)] ? U : D",
+        "T extends [A | B & infer U extends C extends D ? E : F] ? U : G",
+      ],
+    ],
+    [
+      "an operand of `&` and `|`",
+      "x: (() => void) | (A | B) | (keyof T), y: A | (B | C), z: (A | B) & (A & B) & (typeof v)",
+      ["(() => void) | (A | B) | keyof T", "A | (B | C)", "(A | B) & (A & B) & typeof v"],
+    ],
+    [
+      "an operand of `keyof`, an index and an array",
+      "x: keyof (A | B), y: keyof keyof T, z: typeof v['a'], w: (A | B)[(C | D)]",
+      ["keyof (A | B)", "keyof (keyof T)", '(typeof v)["a"]', "(A | B)[C | D]"],
+    ],
+    [
+      "an operand after a `readonly`, which the grammar reads as part of it",
+      "x: (readonly A[]) | B, y: (readonly A[] | B)[], z: C | readonly A[] & B, w: A | B & readonly C[] extends D ? E : F",
+      [
+        "readonly A[] | B",
+        "(readonly A[] | B)[]",
+        "C | (readonly A[] & B)",
+        "A | B & readonly C[] extends D ? E : F",
+      ],
+    ],
+    [
+      "what a constructor type builds, which the grammar ends before an operator",
+      "x: new () => (A | B), y: new () => (A | B) & C, z: (new () => A) | B",
+      ["new () => A | B", "new () => (A | B) & C", "(new () => A) | B"],
+    ],
+  ])("writes %s as it reads on one line", async (_label, params, types) => {
+    const symbol = await symbolOf(`export function f<T>(${params}) {}`, "ts:src/a.ts#f")
 
-    expect(symbol.signature?.inputs.map((i) => i.type)).toEqual([type])
+    expect(symbol.signature?.inputs.map((i) => i.type)).toEqual([types].flat())
+  })
+
+  it("keeps the parentheses around a function type an arrow function returns", async () => {
+    const symbol = await symbolOf("export const f = (): (() => void) => g", "ts:src/a.ts#f")
+
+    expect(symbol.signature?.outputs).toEqual(["(() => void)"])
   })
 
   it("writes a decorator's raw form and arguments as they read on one line", async () => {

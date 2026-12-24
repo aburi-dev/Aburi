@@ -84,9 +84,9 @@ describe("a type is recorded as it reads on one line", () => {
     ["a comment before a return type", "(): /* c */ Foo {}", ["Foo"]],
     ["a `,` and a `|` inside a string type", '(x: "a, | b" | C) {}', ['"a, | b" | C']],
     [
-      "a template literal type's text as written and its substitution respaced",
+      "a template literal type's text, each space of it, and its substitution respaced",
       `(x: \`a \${ B }  c\`) {}`,
-      [`\`a \${B}  c\``],
+      [`\`a \${B} \\u0020c\``],
     ],
     ["an operator the parser gave no operand", "(x: |) {}", ["|"]],
   ])("records %s", async (_label, written, recorded) => {

@@ -116,7 +116,7 @@
         "endLine": { "type": "integer", "minimum": 1 },
         "details": {
           "type": "array",
-          "description": "The lines the entry writes between its location and its diff block, as plain text: who calls the Symbol and the entry points that reach it, or the signatures that name a type.",
+          "description": "The lines the entry writes between its location and its diff block, as plain text: the endpoints the Symbol serves, then who calls it and the entry points that reach it, or the signatures that name a type.",
           "items": { "$ref": "#/$defs/Detail" }
         },
         "lines": {
@@ -134,7 +134,7 @@
         "label": {
           "type": "string",
           "minLength": 1,
-          "description": "What the line is about, as diff.md labels it: `Callers`, `Entry points`, `Named by`."
+          "description": "What the line is about, as diff.md labels it: `Route`, `Routes`, `Callers`, `Entry points`, `Named by`."
         },
         "text": {
           "type": "string",

@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { clearListingFaults, useScratchWorkspace } from "@aburi/test-support"
 import type { IR } from "@aburi/types"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { EXIT, IR_JSON_FILENAME } from "../src"
+import { type DoctorResult, EXIT, IR_JSON_FILENAME } from "../src"
 import { runCliIn } from "./run-cli"
 import { defaultOutput, TYPESCRIPT, writeConfig } from "./workspace"
 
@@ -76,6 +76,29 @@ describe("a directory the scan cannot list", () => {
     expect(code).toBe(EXIT.RUNTIME)
     expect(stderr).toContain(
       `Failed to detect components: Directory "${locked}" could not be listed: EACCES`,
+    )
+  })
+
+  it("fails aburi doctor's language check alone when counting the files in no component meets it", async () => {
+    const locked = await writeLockedWorkspace({ components: [{ id: "web", roots: ["web"] }] })
+    await workspace.writeSource("web/index.ts", "export const value = 1\n")
+
+    const { code, stdout } = await runCliIn(workspace.root, ["doctor", "--json"])
+
+    expect(code).toBe(EXIT.RUNTIME)
+    const { results } = JSON.parse(stdout) as { results: DoctorResult[] }
+    const reported = results.filter(({ status }) => status !== "skip")
+    expect(reported.filter(({ check }) => check === "components")).toEqual([
+      expect.objectContaining({ status: "pass" }),
+    ])
+    expect(reported.filter(({ check }) => check === "languages")).toEqual([
+      expect.objectContaining({
+        status: "fail",
+        message: expect.stringContaining(`Directory "${locked}" could not be listed: EACCES`),
+      }),
+    ])
+    expect(reported.map(({ check }) => check)).toEqual(
+      expect.arrayContaining(["frameworks", "effects"]),
     )
   })
 

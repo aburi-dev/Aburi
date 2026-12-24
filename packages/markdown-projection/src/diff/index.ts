@@ -35,6 +35,7 @@ import { splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type SectionNames, sectionNames } from "./headings"
 import { type CallGraph, headIdsOf, impactIndex, typeImpactIndex } from "./impact"
+import { internalEntries } from "./internal-api"
 import { splitListedCalls } from "./listed-calls"
 import { makeLocator, type SourceUrl } from "./locations"
 import {
@@ -135,7 +136,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       generated: fromGenerated.leftOut,
     }),
   ]
-  const buckets = partition(shown.authored)
+  const buckets = partition(shown.authored, internalEntries(options.head))
   const calls = splitListedCalls(fromTests.kept, buckets)
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
@@ -156,6 +157,11 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       names.title("logic"),
       renderChangedList(buckets.logicOnly, context),
       indexChanged(buckets.logicOnly, locate),
+    ),
+    internalApi: plainSection(
+      names.title("internalApi"),
+      renderChangedList(buckets.internalApi, context),
+      indexChanged(buckets.internalApi, locate),
     ),
     added: plainSection(
       names.title("added"),
@@ -206,6 +212,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       `${counted(buckets.shapeOnly.length, "type", "types")} (members added, removed or edited)`,
       indexChanged(buckets.shapeOnly, locate),
     ),
+    entries.internalApi,
     plainSection(
       names.title("slices"),
       renderSliceView(
@@ -285,6 +292,7 @@ function movedChangedPlacement(
     ...buckets.apiChanged.map((entry) => [entry, names.title("api")] as const),
     ...buckets.logicOnly.map((entry) => [entry, names.title("logic")] as const),
     ...buckets.shapeOnly.map((entry) => [entry, names.title("types")] as const),
+    ...buckets.internalApi.map((entry) => [entry, names.title("internalApi")] as const),
   ])
   const inFull: SymbolMovedChanged[] = []
   const elsewhere: { entry: SymbolMovedChanged; section: string }[] = []
@@ -308,7 +316,11 @@ export function projectSliceTitles(
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   return sliceTitles(
-    drawnSlices(diff, shown.authored, partition(shown.authored).shapeOnly),
+    drawnSlices(
+      diff,
+      shown.authored,
+      partition(shown.authored, internalEntries(options.head)).shapeOnly,
+    ),
     diff.symbols,
     sliceNamer(diff.symbols, options.head, impactOf),
   )

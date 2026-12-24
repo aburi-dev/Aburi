@@ -399,6 +399,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         file,
         language: language.manifest.languageId,
         imports: classifyImports,
+        ...(declarations === null ? {} : { declared: declarations.declared }),
         memberCalls: receiverClasses.members,
         inherited: receiverClasses.inherited,
         receiverTypeValues,

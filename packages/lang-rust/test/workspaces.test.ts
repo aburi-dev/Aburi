@@ -145,6 +145,16 @@ describe("packages without a workspace", () => {
     ])
   })
 
+  it("are each a member where the root is none, one of a workspace below it among them", async () => {
+    const members = await detected({
+      "crates/core/Cargo.toml": cargo("core"),
+      "rust/Cargo.toml": '[workspace]\nmembers = ["cli"]\n',
+      "rust/cli/Cargo.toml": cargo("cli"),
+    })
+
+    expect(members).toEqual(["cargo crates/core core", "cargo rust/cli cli"])
+  })
+
   it.each([
     [undefined, ["cargo . app"]],
     [true, ["cargo . app"]],
