@@ -92,11 +92,18 @@ export class ModuleExports {
     return answer
   }
 
-  /** Whether the module writes `export =`, followed or not: it then exports nothing else. */
-  writesAssignment(language: string, file: string): boolean {
+  /**
+   * Whether a whole-module binding, called through `path`, is the value the module exports with
+   * `export =`, followed or not. CommonJS may export names beside it, and `path` may start with
+   * one of them.
+   */
+  bindsAssignment(language: string, file: string, path: readonly string[]): boolean {
     const { table } = this.#sources
+    const exported = table.exportsByModule.get(table.moduleOf(file))
+    const [member] = path
+    if (member !== undefined && exported?.has(member) === true) return false
     return (
-      table.exportsByModule.get(table.moduleOf(file))?.has(EXPORT_ASSIGNMENT_NAME) === true ||
+      exported?.has(EXPORT_ASSIGNMENT_NAME) === true ||
       this.#reexportsOf(language, file).named.has(EXPORT_ASSIGNMENT_NAME)
     )
   }

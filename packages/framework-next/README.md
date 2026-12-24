@@ -148,7 +148,7 @@ its package include `nextjs`, or where it imports `next` or a `next/*` module, a
 | `pages/**`, outside `pages/api.*` and `pages/api/` | the default export | `framework:next:page` |
 | `pages/api.*`, `pages/api/**` | the default export | `framework:next:api-route` |
 | a page, `404` or `500` | `getServerSideProps`, `getStaticProps`, `getStaticPaths`, by the name it is exported under | `framework:next:data` |
-| any of them but an API route | the `static getInitialProps()` of a class | `framework:next:data` |
+| any of them but an API route | the `static getInitialProps()` of a class, and a function's `Page.getInitialProps = async (ctx) => …` | `framework:next:data` |
 | a page or an API route | `export const config` | `framework:next:config` |
 | `pages/_app` | the default export | `framework:next:app` |
 | `pages/_document` | the default export | `framework:next:document` |
@@ -175,11 +175,9 @@ directories and its name spell, `[id]` as `{id}`, `[...slug]` and `[[...slug]]` 
 `fetch("/api/invoices/1", { method: "DELETE" })` elsewhere in the workspace reaches, and
 `pages/api.ts` serves `* /api`.
 
-A function component's `Page.getInitialProps = async (ctx) => …` declares no Symbol of its own: the
-language plugin reads the assignment as a statement of the module, so its calls are the module's
-(`<module>`), not a data function's. `pageExtensions` in `next.config.js` is not read, so a project
-that renames its pages (`index.page.tsx`) is read with every file under `pages/` outside
-`pages/api/` as a page, as Next.js would read it without the option.
+`pageExtensions` in `next.config.js` is not read, so a project that renames its pages
+(`index.page.tsx`) is read with every file under `pages/` outside `pages/api/` as a page, as Next.js
+would read it without the option.
 
 ## Install
 
