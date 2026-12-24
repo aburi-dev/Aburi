@@ -4,6 +4,7 @@ export const EXPRESS_EXT_KINDS = [
   "framework:express:middleware",
   "framework:express:error-middleware",
   "framework:express:mount",
+  "framework:express:registrar",
 ] as const
 
 export type ExpressExtKind = (typeof EXPRESS_EXT_KINDS)[number]

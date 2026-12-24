@@ -1,4 +1,10 @@
-import { compareCodeUnit, declaratorValue, middlewareNames, type SyntaxNode } from "@aburi/core"
+import {
+  compareCodeUnit,
+  declaratorValue,
+  middlewareNames,
+  type SyntaxNode,
+  statementCall,
+} from "@aburi/core"
 import { COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import { providerAliasOf } from "./instances"
 import {
@@ -12,7 +18,7 @@ import {
   type RouteReading,
   registrationsOn,
 } from "./registrations"
-import { bodyStatements, statementCall } from "./syntax"
+import { bodyStatements } from "./syntax"
 
 /** A route a context serves, under the path its prefixes give it. */
 export interface Served {

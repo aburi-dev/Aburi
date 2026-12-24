@@ -9,6 +9,7 @@ describe("EXPRESS_EXT_KINDS", () => {
       "framework:express:middleware",
       "framework:express:error-middleware",
       "framework:express:mount",
+      "framework:express:registrar",
     ])
   })
 
