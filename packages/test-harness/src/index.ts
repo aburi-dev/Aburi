@@ -8,7 +8,12 @@ import {
 } from "@aburi/core"
 import { buildDiff } from "@aburi/diff"
 import { VocabRegistry } from "@aburi/plugin-registry"
-import { noopRegistry, recordingLogger, type ScratchWorkspace } from "@aburi/test-support"
+import {
+  noopRegistry,
+  readingMembersOf,
+  recordingLogger,
+  type ScratchWorkspace,
+} from "@aburi/test-support"
 import {
   type BodyExtraction,
   type CallCandidate,
@@ -257,4 +262,57 @@ export function classifyInputsAround(
   const before = structuredClone({ call, file: ctx.file, owner: ctx.owner })
   classify(call, ctx)
   return { before, after: { call, file: ctx.file, owner: ctx.owner } }
+}
+
+const FEW_DECLARATIONS = 10
+const MANY_DECLARATIONS = 400
+
+/**
+ * How many times more `framework` reads for each of many declarations of a file than for each of a
+ * few, given the file's source for a count of them: about 1 where it reads the module once for them
+ * all, and about 40 where it reads the module again for each. A limit of 2 takes neither for the other.
+ */
+export async function classificationGrowth<TNode>(
+  language: LanguagePlugin<unknown, TNode>,
+  framework: FrameworkPlugin,
+  path: string,
+  sourceOf: (count: number) => string,
+): Promise<number> {
+  const readsPerDeclaration = async (count: number): Promise<number> =>
+    (await classificationReads(language, framework, path, sourceOf(count))) / count
+  return (
+    (await readsPerDeclaration(MANY_DECLARATIONS)) / (await readsPerDeclaration(FEW_DECLARATIONS))
+  )
+}
+
+/**
+ * How much `framework` reads off syntax nodes to classify every Symbol of `source`: a text or a list
+ * of nodes by its length, anything else as one. It counts work, where a clock would measure the
+ * machine as well.
+ */
+async function classificationReads<TNode>(
+  language: LanguagePlugin<unknown, TNode>,
+  framework: FrameworkPlugin,
+  path: string,
+  source: string,
+): Promise<number> {
+  const { ctx, candidates } = await extractFile(language, path, source)
+  const [first] = candidates
+  if (first === undefined) throw new Error(`${path} declares no Symbol`)
+  let reads = 0
+  let classified = 0
+  await readingMembersOf(
+    Object.getPrototypeOf(first.fullNode) as object,
+    (_node, _member, value) => {
+      reads += typeof value === "string" || Array.isArray(value) ? Math.max(value.length, 1) : 1
+    },
+    async () => {
+      for (const candidate of candidates) {
+        if (framework.classifySymbol(candidate, ctx) !== null) classified += 1
+      }
+    },
+  )
+  if (classified === 0)
+    throw new Error(`${framework.manifest.name} classified no Symbol of ${path}`)
+  return reads
 }

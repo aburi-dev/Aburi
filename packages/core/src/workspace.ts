@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, join, posix, relative, sep } from "node:path"
 import type {
+  DeclaredWorkspace,
   DetectedWorkspace,
   LanguagePlugin,
   Logger,
@@ -76,6 +77,8 @@ export interface WorkspaceCandidate {
   name?: string
   publicApi?: readonly string[]
   frameworks?: readonly string[]
+  /** Set where no file declares the candidate a member: a detector's search of the tree found it. */
+  searched?: true
 }
 
 interface Detector {
@@ -182,7 +185,8 @@ async function ask(
   markers: MarkerProbe,
 ): Promise<readonly DetectedWorkspace[]> {
   const present = await Promise.all(
-    detector.declared.map(async ({ tool, markers: names }) => {
+    detector.declared.map(async ({ tool, markers: names, search }) => {
+      if (search === true) return [tool]
       const found = await Promise.all(names.map(markers))
       return found.some(Boolean) ? [tool] : []
     }),
@@ -283,13 +287,20 @@ function readAnswer(
     if (!Array.isArray(members)) {
       refuse(`${at}.members is ${describeJsonType(members)}, not a list`)
     }
-    const read: DetectedWorkspace = {
+    const found = {
       tool: tool as string,
-      manifest: path(value.manifest, `${at}.manifest`),
       members: (members as unknown[]).map((entry, j) => member(entry, `${at}.members[${j}]`)),
     }
-    if (patterns !== undefined) read.patterns = strings(patterns, `${at}.patterns`)
-    return read
+    if (value.manifest === undefined) {
+      if (patterns !== undefined) refuse(`${at} has patterns and no manifest declaring them`)
+      return found
+    }
+    const declared: DeclaredWorkspace = {
+      ...found,
+      manifest: path(value.manifest, `${at}.manifest`),
+    }
+    if (patterns !== undefined) declared.patterns = strings(patterns, `${at}.patterns`)
+    return declared
   })
 }
 
@@ -318,13 +329,17 @@ class MergedDetection {
 
   add(workspace: DetectedWorkspace): void {
     const { tool, members, patterns = [] } = workspace
-    const manifestPath = toNfc(spelledWorkspacePath(workspace.manifest))
+    const declaredBy =
+      workspace.manifest === undefined ? null : toNfc(spelledWorkspacePath(workspace.manifest))
+    // A search is made in every repository, so one that met nothing says nothing of this one.
+    if (declaredBy === null && members.length === 0) return
     const roots = this.#managers.get(tool) ?? new Set<RelativePath>()
     this.#managers.set(tool, roots)
     for (const member of members) {
       const spelled = spelledWorkspacePath(member.root)
       const unnameable = unnameableCandidate(spelled)
       if (unnameable !== null) {
+        const manifestPath = declaredBy ?? toNfc(spelledWorkspacePath(member.manifest))
         this.#unnameableRoots.push({ tool, manifestPath, ...unnameable })
         continue
       }
@@ -339,6 +354,7 @@ class MergedDetection {
       if (member.name !== undefined) candidate.name = member.name
       if (member.publicApi !== undefined) candidate.publicApi = member.publicApi
       if (member.frameworks !== undefined) candidate.frameworks = member.frameworks
+      if (declaredBy === null) candidate.searched = true
       // Two manifests naming one package, as pnpm-workspace.yaml and package.json#workspaces can,
       // describe it once.
       const key = JSON.stringify([
@@ -349,10 +365,12 @@ class MergedDetection {
         member.publicApi,
         member.frameworks,
       ])
-      if (!this.#workspaces.has(key)) this.#workspaces.set(key, candidate)
+      const known = this.#workspaces.get(key)
+      if (known === undefined) this.#workspaces.set(key, candidate)
+      else if (declaredBy !== null) delete known.searched
     }
-    if (patterns.length > 0 && members.length === 0) {
-      this.#unresolved.push({ tool, manifestPath, patterns })
+    if (declaredBy !== null && patterns.length > 0 && members.length === 0) {
+      this.#unresolved.push({ tool, manifestPath: declaredBy, patterns })
     }
   }
 

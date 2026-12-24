@@ -249,6 +249,37 @@ export function dependencyNamesOf(manifest: NpmManifest | null): Set<string> {
   return names
 }
 
+// A range that leads to a directory, which may be one of the workspace's own.
+const DIRECTORY_RANGE = /^(?:workspace|link|portal|file):/
+
+/**
+ * The packages a manifest's dependency fields let its files import from outside the workspace,
+ * sorted: each it names, but by a range that leads to a directory, and the package whose types an
+ * `@types` one declares.
+ */
+export function importableDependenciesOf(manifest: NpmManifest | null): string[] {
+  const names = new Set<string>()
+  for (const field of DEPENDENCY_FIELDS) {
+    const block: unknown = manifest?.[field]
+    if (!isRecord(block)) continue
+    for (const [name, range] of Object.entries(block)) {
+      if (typeof range === "string" && DIRECTORY_RANGE.test(range)) continue
+      names.add(name)
+      const typed = packageTypedBy(name)
+      if (typed !== null) names.add(typed)
+    }
+  }
+  return [...names].sort(compareCodeUnit)
+}
+
+// DefinitelyTyped publishes `@scope/name`'s types as `@types/scope__name`.
+function packageTypedBy(name: string): string | null {
+  const [scope, typed] = name.split("/")
+  if (scope !== "@types" || typed === undefined || typed.length === 0) return null
+  const [first = typed, second] = typed.split("__")
+  return second === undefined ? first : `@${first}/${second}`
+}
+
 export function collectFrameworks(
   manifest: NpmManifest | null,
   table: FrameworkDetectionTable,

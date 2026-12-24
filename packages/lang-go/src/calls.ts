@@ -116,11 +116,37 @@ function bindsImport(written: Node | null): boolean {
 }
 
 // The grammar reads an index by a name, `fns[i](x)`, as an instantiation, `F[T](x)`; Go
-// instantiates no value, so a callee written with type arguments whose base is one indexes it.
+// instantiates no value, and nothing with one, so a callee written with type arguments whose base
+// or whose argument is a value is an element.
 function indexesValue(call: Node, callee: Node): boolean {
-  const typeArguments =
-    call.type === "type_conversion_expression" || call.childForFieldName("type_arguments") !== null
-  return typeArguments && namesValue(callee)
+  const typed = call.type === "type_conversion_expression" ? call.childForFieldName("type") : call
+  const list = typed?.childForFieldName("type_arguments") ?? null
+  if (list === null) return false
+  return namesValue(callee) || writtenChildren(list).flatMap(writtenChildren).some(namesValue)
+}
+
+/**
+ * The function `New[int]()` instantiates, which the grammar reads as an element called where the
+ * call is handed no argument or several. A value is indexed, and so is a name whose index is one.
+ */
+function instantiated(callee: Node): Node | null {
+  const written = throughParentheses(callee)
+  if (written.type !== "index_expression") return null
+  const operand = written.childForFieldName("operand")
+  const index = written.childForFieldName("index")
+  if (operand === null || index === null) return null
+  const base = throughParentheses(operand).type
+  const named = base === "identifier" || base === "selector_expression"
+  return named && !namesValue(operand) && mayNameType(index) ? operand : null
+}
+
+function mayNameType(written: Node): boolean {
+  const node = throughParentheses(written)
+  if (node.type === "identifier" || node.type === "selector_expression") return !namesValue(node)
+  const operand = node.type === "unary_expression" ? node.childForFieldName("operand") : null
+  return node.childForFieldName("operator")?.type === "*" && operand !== null
+    ? mayNameType(operand)
+    : false
 }
 
 // `new(T)` with the builtin `new`: the `T` it allocates.
@@ -176,7 +202,7 @@ export function readCallee(call: Node): CalleeReading | null {
 function* calleeReading(call: Node): Descent<CalleeReading | null> {
   const callee = calleeOf(call)
   if (callee === null) return null
-  const reading = yield* resultOf(readExpression(callee))
+  const reading = yield* resultOf(readExpression(instantiated(callee) ?? callee))
   return indexesValue(call, callee) ? indexed(reading) : reading
 }
 

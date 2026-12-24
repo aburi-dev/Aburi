@@ -348,7 +348,7 @@ function validateWorkspaceDetectors(m: PluginManifest): void {
     seen.add(tool)
     if (markers.length === 0) {
       raise(
-        `Plugin "${m.name}" declares workspace tool "${tool}" with no markers, so it would never be asked.`,
+        `Plugin "${m.name}" declares workspace tool "${tool}" with no markers, and a detector names at least one, whether or not it searches.`,
         "manifest-invalid",
         [m.name],
         tool,

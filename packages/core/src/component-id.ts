@@ -18,18 +18,29 @@ export interface DeclaredName {
   readonly manifest: string
 }
 
+const ROOT_COMPONENT_ID = "root"
+
 export function decideId(
   entry: CandidateRoot,
   declaredNames: readonly DeclaredName[],
 ): ComponentId {
+  const { candidate, origin } = namedAfter(entry, declaredNames)
+  // The workspace root is named by whoever cloned it, and as the one Component there it has none to
+  // be told from, so neither its name nor its manifest's is refused.
+  const id = candidate === "" && entry.relativeRoot === "." ? ROOT_COMPONENT_ID : candidate
+  return componentIdOrThrow(id, origin, entry.relativeRoot)
+}
+
+function namedAfter(
+  entry: CandidateRoot,
+  declaredNames: readonly DeclaredName[],
+): { candidate: string; origin: string } {
   for (const declared of declaredNames) {
-    const fromManifest = idFromDeclaredName(declared)
-    if (fromManifest !== null) {
-      return componentIdOrThrow(fromManifest, originOf(declared), entry.relativeRoot)
-    }
+    const candidate = idFromDeclaredName(declared)
+    if (candidate !== null) return { candidate, origin: originOf(declared) }
   }
   const leaf = directoryLeaf(entry)
-  return componentIdOrThrow(toKebabCase(leaf), `directory name "${leaf}"`, entry.relativeRoot)
+  return { candidate: toKebabCase(leaf), origin: `directory name "${leaf}"` }
 }
 
 function componentIdOrThrow(candidate: string, origin: string, root: string): ComponentId {
@@ -75,7 +86,13 @@ export function toIdFromGoModulePath(modulePath: string): string | null {
 
 function directoryLeaf(entry: CandidateRoot): string {
   const segments = entry.relativeRoot.split("/").filter((s) => s.length > 0 && s !== ".")
-  return segments[segments.length - 1] ?? basename(entry.absoluteRoot)
+  return segments[segments.length - 1] ?? workspaceRootName(entry.absoluteRoot)
+}
+
+// The root of a filesystem has no name, and one of punctuation alone, `@`, tells a reader nothing.
+function workspaceRootName(absoluteRoot: string): string {
+  const name = basename(absoluteRoot)
+  return /[\p{L}\p{N}]/u.test(name) ? name : ROOT_COMPONENT_ID
 }
 
 export function toIdFromNpmName(npmName: string): string | null {
@@ -92,6 +109,8 @@ export function toIdFromNpmName(npmName: string): string | null {
 
 export function toKebabCase(input: string): string {
   return input
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
     .replace(/[_\s]+/g, "-")
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .toLowerCase()

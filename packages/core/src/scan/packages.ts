@@ -5,7 +5,9 @@ import { isRecord } from "../collections"
 import {
   collectFrameworks,
   type FrameworkDetectionTable,
+  importableDependenciesOf,
   NPM_MANIFEST,
+  type NpmManifest,
 } from "../component-manifest"
 import { compareCodeUnit } from "../order"
 import { readManifestText } from "../workspace-fs"
@@ -18,6 +20,12 @@ export interface PackageManifestFile {
   readonly fsPath: string
 }
 
+/** What a `package.json` the scan walked records. */
+export interface ScannedPackage extends FilePackage {
+  /** The packages outside the workspace its dependency fields let the files under it import, sorted. */
+  readonly dependencies: readonly string[]
+}
+
 // Enough reads in flight to hide their latency, and few enough to stay clear of the open-file limit.
 const READS_IN_FLIGHT = 32
 
@@ -25,15 +33,19 @@ export async function readFilePackages(
   workspaceRoot: string,
   manifests: readonly PackageManifestFile[],
   table: FrameworkDetectionTable,
-): Promise<FilePackage[]> {
-  const packages: FilePackage[] = []
+): Promise<ScannedPackage[]> {
+  const packages: ScannedPackage[] = []
   for (let start = 0; start < manifests.length; start += READS_IN_FLIGHT) {
     const batch = manifests.slice(start, start + READS_IN_FLIGHT)
     const read = await Promise.all(
-      batch.map(async ({ root, fsPath }) => ({
-        root,
-        frameworks: await frameworksIn(resolve(workspaceRoot, fsPath), table),
-      })),
+      batch.map(async ({ root, fsPath }) => {
+        const manifest = await evidenceIn(resolve(workspaceRoot, fsPath))
+        return {
+          root,
+          frameworks: collectFrameworks(manifest, table),
+          dependencies: importableDependenciesOf(manifest),
+        }
+      }),
     )
     packages.push(...read)
   }
@@ -42,16 +54,16 @@ export async function readFilePackages(
 
 // Unlike a Component's, this manifest is only evidence, so one that does not parse gives none
 // rather than ending the run.
-async function frameworksIn(path: string, table: FrameworkDetectionTable): Promise<string[]> {
+async function evidenceIn(path: string): Promise<NpmManifest | null> {
   const text = await readManifestText(path)
-  if (text === null) return []
+  if (text === null) return null
   let parsed: unknown
   try {
     parsed = JSON.parse(stripUtf8Bom(text))
   } catch {
-    return []
+    return null
   }
-  return isRecord(parsed) ? collectFrameworks(parsed, table) : []
+  return isRecord(parsed) ? parsed : null
 }
 
 /**
@@ -64,7 +76,9 @@ export async function frameworksRecordedAt(
   table: FrameworkDetectionTable,
 ): Promise<string[]> {
   const recorded = await Promise.all(
-    roots.map((root) => frameworksIn(resolve(workspaceRoot, root, NPM_MANIFEST), table)),
+    roots.map(async (root) =>
+      collectFrameworks(await evidenceIn(resolve(workspaceRoot, root, NPM_MANIFEST)), table),
+    ),
   )
   return [...new Set(recorded.flat())].sort(compareCodeUnit)
 }

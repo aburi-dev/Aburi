@@ -25,11 +25,14 @@ import {
   type MountedArgument,
   type UseArgumentShape,
 } from "./middleware"
+import { type HandedApp, headOf, registrarOf } from "./registrars"
 import {
+  leadsBoundIn,
   type Registration,
   registersRoute,
   registrationMiddleware,
   registrationsOf,
+  statementsMiddleware,
 } from "./registration-middleware"
 import {
   EXPRESS_ROUTER_FACTORIES,
@@ -76,6 +79,7 @@ function classifyBySymbolKind(
 ): ExpressClassification | null {
   if (symbol.kind === "const") return classifyConstSymbol(symbol, ctx)
   if (symbol.kind === "call") return classifyCallSymbol(symbol, ctx)
+  if (symbol.kind === "function") return classifyFunctionSymbol(symbol, ctx)
   return null
 }
 
@@ -91,8 +95,22 @@ function classifyConstSymbol(
     extKind: "framework:express:router",
     derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:router:${routerCall.name}`,
     confidence,
-    routes: [{ kind: "scope", protocol: "http" }],
+    routes: [{ kind: "scope", protocol: "http" }, ...handedToRegistrars(symbol, ctx)],
   }
+}
+
+/** What a function the module hands the app or router registers on it, it serves at its own root. */
+function handedToRegistrars(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): RouteDeclaration[] {
+  const node = asSyntaxNode(symbol.fullNode)
+  if (node === null) return []
+  return rootMounts(moduleBindings(ctx, node).handedOn.get(lastQnameSegment(symbol.name)) ?? [])
+}
+
+function rootMounts(names: readonly string[]): RouteDeclaration[] {
+  return names.map((name) => ({ kind: "mount", protocol: "http", path: "/", name }))
 }
 
 // An app is served at the root of the server that listens with it; a Router only where mounted.
@@ -108,8 +126,48 @@ function classifyAppSymbol(
   return {
     derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:app:${factory}`,
     confidence: "high",
-    routes: [{ kind: "scope", protocol: "http", root: true }],
+    routes: [{ kind: "scope", protocol: "http", root: true }, ...handedToRegistrars(symbol, ctx)],
   }
+}
+
+/** A function that registers on an app, whose registrations the language plugin reads as no Symbols of their own. */
+function classifyFunctionSymbol(
+  symbol: SymbolCandidate<OpaqueAstNode>,
+  ctx: FrameworkClassifyContext,
+): ExpressClassification | null {
+  const node = asSyntaxNode(symbol.fullNode)
+  const registrar = node === null ? null : registrarOf(node, lastQnameSegment(symbol.name), ctx)
+  if (registrar === null) return null
+  const { evidence, declared, statements, handed, locals } = registrar
+  const reachable = (name: string): boolean => !locals.has(headOf(name))
+  const routes = handed === null ? [] : routesOfHanded(handed, reachable)
+  const confidence: Confidence = declared ? "high" : "medium"
+  if (statements.length === 0) {
+    return { derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:handed:${evidence}`, confidence, routes }
+  }
+  const handlers = statements.flat().flatMap((registration) => registration.handlers)
+  return {
+    extKind: "framework:express:registrar",
+    derivedBy: `${EXPRESS_DERIVED_BY_PREFIX}:registrar:${evidence}`,
+    confidence,
+    middleware: statementsMiddleware(statements),
+    calls: referenceCalls(handlers).filter(({ target }) => reachable(target)),
+    routes,
+  }
+}
+
+// The function stands for the app it is handed: what it registers is served wherever that app is.
+function routesOfHanded(
+  { parameter, registrations, to }: HandedApp,
+  reachable: (name: string) => boolean,
+): RouteDeclaration[] {
+  return [
+    { kind: "scope", protocol: "http" },
+    ...routesOf(registrations, parameter).filter(
+      (route) => route.kind !== "mount" || reachable(route.name),
+    ),
+    ...rootMounts(to),
+  ]
 }
 
 function classifyCallSymbol(
@@ -118,8 +176,8 @@ function classifyCallSymbol(
 ): ExpressClassification | null {
   const call = asSyntaxNode(symbol.fullNode)
   if (call === null) return null
-  const bindings = moduleBindings(call, ctx.imports)
-  const registrations = registrationsOf(call, bindings)
+  const bindings = moduleBindings(ctx, call)
+  const registrations = registrationsOf(call, leadsBoundIn(bindings))
   const registration = classifyRegistration(call, registrations, symbol, ctx, bindings)
   if (registration === null) return null
   // Express runs every handler a registration names, so each is a call the Symbol makes and the

@@ -1,5 +1,6 @@
 import type { Component, ComponentId, FileComponent, FilePackage, RelativePath } from "@aburi/types"
 import { toNfc } from "../codepoints"
+import type { ScannedPackage } from "./packages"
 
 export type ComponentAttribution = (file: string) => ComponentId | null
 
@@ -59,6 +60,24 @@ function attributeFile(
     if (owner !== undefined) return owner
   }
   return byRoot.get(WORKSPACE_ROOT_KEY) ?? null
+}
+
+/** Whether a `package.json` at or above a file names a package among its dependencies. */
+export type DependencyPlacement = (file: string, name: string) => boolean
+
+export function buildDependencyPlacement(packages: readonly ScannedPackage[]): DependencyPlacement {
+  const byRoot = new Map<string, ReadonlySet<string>>()
+  for (const { root, dependencies } of packages) {
+    const key = rootKey(root)
+    if (key !== null) byRoot.set(key, new Set(dependencies))
+  }
+  return (file, name) => {
+    const segments = pathSegments(file)
+    for (let end = segments.length - 1; end > 0; end--) {
+      if (byRoot.get(segments.slice(0, end).join("/"))?.has(name) === true) return true
+    }
+    return byRoot.get(WORKSPACE_ROOT_KEY)?.has(name) === true
+  }
 }
 
 export type PackagePlacement = (file: string) => FilePackage | null

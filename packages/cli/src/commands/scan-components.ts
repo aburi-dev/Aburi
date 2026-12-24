@@ -11,6 +11,7 @@ import {
   detectManagers,
   frameworkDetectionTable,
   isRuledOut,
+  type LanguageCensusOptions,
   languageFileDrops,
   makeComponentId,
   makeLanguageId,
@@ -81,6 +82,20 @@ function componentFaultClass(error: unknown): CliErrorCode {
   return CONFIG_COMPONENT_ERROR_CODES.has(error.code) ? "config-error" : "runtime-error"
 }
 
+/** The files a scan would read or report unread are the ones a language census counts. */
+export function languageCensusOptions(
+  config: Partial<Config>,
+  languages: LoadedPlugins["languages"],
+  graphViews: ReturnType<typeof graphViewsPassedOver>,
+): LanguageCensusOptions {
+  return {
+    ignore: [...(config.ignore ?? []), ...graphViews.passOver],
+    passesOverDirectory: graphViews.passesOverDirectory,
+    languageDrops: languageFileDrops(languages),
+    respectGitignore: config.respectGitignore,
+  }
+}
+
 /** `managers` is what `resolveManagers` found, so no workspace detector is asked twice. */
 export async function resolveComponents(
   config: Partial<Config>,
@@ -103,10 +118,7 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ignore: [...(config.ignore ?? []), ...graphViews.passOver],
-      passesOverDirectory: graphViews.passesOverDirectory,
-      languageDrops: languageFileDrops(plugins.languages),
-      respectGitignore: config.respectGitignore,
+      ...languageCensusOptions(config, plugins.languages, graphViews),
       frameworkDetection: frameworkDetectionTable(plugins.registry),
       managers,
     })

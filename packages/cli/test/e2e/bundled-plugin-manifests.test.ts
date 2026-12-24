@@ -6,6 +6,7 @@ import {
   DEPENDENCY_TO_EFFECTS_PLUGIN,
   FRAMEWORK_TO_PLUGIN,
   LANGUAGE_TO_PLUGIN,
+  PROJECT_DETECTING_PLUGINS,
 } from "../../src/plugin-catalog"
 
 const require = createRequire(import.meta.url)
@@ -54,6 +55,18 @@ describe("a bundled plugin, loaded the way aburi scan loads it", () => {
       })
     },
   )
+
+  it("is one aburi init says to install for its detectors, when it declares any", async () => {
+    const { languages } = await loadPlugins({
+      config: { languages: [...new Set(LANGUAGE_TO_PLUGIN.values())] },
+      workspaceRoot: process.cwd(),
+    })
+    const detecting = languages
+      .map(({ manifest }) => manifest)
+      .filter(({ provides }) => (provides.workspaceDetectors ?? []).length > 0)
+      .map(({ name }) => name)
+    expect(new Set(detecting)).toEqual(PROJECT_DETECTING_PLUGINS)
+  })
 
   it("is written by aburi init for some dependency, when it is an effects plugin", () => {
     expect(new Set(DEPENDENCY_TO_EFFECTS_PLUGIN.values())).toEqual(new Set(BUNDLED_EFFECTS))

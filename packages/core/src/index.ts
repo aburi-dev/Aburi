@@ -25,6 +25,11 @@ export {
   type IgnoredPublicApi,
 } from "./component"
 export {
+  type LanguageCensusOptions,
+  type LanguageFileCount,
+  languagesInNoComponent,
+} from "./component-languages"
+export {
   CORE_IMPLIED_FRAMEWORKS,
   DETECTED_FRAMEWORKS,
   type FrameworkDetectionTable,
@@ -58,6 +63,7 @@ export {
   moduleExportNames,
   pathWithinExports,
 } from "./export-names"
+export { type ClassifiedFile, oncePerFile, oncePerModule } from "./file-reading"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,
@@ -117,6 +123,7 @@ export {
   decoratorReference,
   EXPORT_ASSIGNMENT_NAME,
   type ImportBinding,
+  importBindsLocal,
   splitAliasedImportName,
 } from "./import-edge"
 export { assertIRIntegrity, checkIRIntegrity } from "./integrity"
@@ -276,6 +283,7 @@ export {
   calleeText,
   chainCalls,
   declaratorValue,
+  declaredFunction,
   findFirstDescendantOfType,
   findNamedChildOfType,
   moduleRoot,
@@ -286,6 +294,7 @@ export {
   type ReceiverChainWalk,
   receiverChain,
   type SyntaxNode,
+  statementCall,
   syntaxTreeRoot,
   TYPED_CALLEE_PREFIX_TYPES,
   topLevelValue,

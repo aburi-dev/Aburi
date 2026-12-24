@@ -42,17 +42,28 @@ A file that imports `@trpc/client`, `@trpc/react-query`, `@trpc/next` or
 subpath such as `@trpc/client/links/httpBatchLink`) is a prerequisite, and the
 target must have at least three segments — tRPC's proxy is always addressed as
 `<client>.<procedure path…>.<terminal>`, so even a top-level procedure
-(`client.getUser.query()`) has three. The import gate is what keeps generic
-terminals like `query` and `subscribe` from matching unrelated code, and the
-prefix match keeps lookalikes (`@trpc/client-mock`, `@trpc/react-query-devtools`)
+(`client.getUser.query()`) has three. The prefix match keeps lookalikes (`@trpc/client-mock`, `@trpc/react-query-devtools`)
 out.
 
 The common layout wraps `createTRPCReact` in `src/utils/trpc.ts` and has
 components `import { trpc } from "~/utils/trpc"`. Such a file passes the gate
 for the calls on the name it imports from the wrapper, because the module that
-declares `trpc` imports `@trpc/react-query`, whatever barrels lie between. A
-call on any other receiver in it is not classified: a tRPC client has no name
-of its own to place it by.
+declares `trpc` imports `@trpc/react-query`, whatever barrels lie between. So
+does a name initialized with what such an import gives, a `const`, a `let` or a
+class field: `const trpc = useTRPC()` and `const client = useTRPCClient()`,
+whose hooks a module builds with `createTRPCContext`. So does a parameter or a
+field declared with a client's type (`api: TRPCClient<AppRouter>`). A call on any other receiver in it is not
+classified: a tRPC client goes by any name.
+
+In a file that imports a client package itself, a receiver none of that places
+is read by its name and its terminal. One with a word `trpc` or `client`
+(`this.trpcClient`), or reached through a member with one
+(`event.locals.trpc.post.list.query()`), is a client. On any other, `query` and
+`subscribe`, which database drivers and RxJS share, are not classified, and
+tRPC's own verbs (`useQuery`, `mutate`, `queryOptions`) are, at `medium`. A name
+declared with another package's type (`client: Redis`) is a client only by the
+word `trpc`. A call on another call's result (`ticks$.pipe(…).subscribe(…)`) and
+one on a `Map` or another of the platform's collections are never a client's.
 
 ### Server-side routers belong to framework-trpc
 
@@ -82,8 +93,8 @@ entry. The rule is scoped to `query` alone — the server
 spells its other verbs `mutation` / `subscription`, which are absent from the
 client vocabulary.
 
-Every other `query` of three or more segments is a client call, whatever else
-the file imports: `client.user.byId.query({ id })` in a server-side test, a
+Every other `query` on a client is a client call, whatever else the file
+imports: `client.user.byId.query({ id })` in a server-side test, a
 script or a Next.js file beside an adapter import is `network.rpc`.
 
 A client call also declares the procedure it calls, its family and path, which the scan matches
@@ -93,22 +104,20 @@ the router that holds `byId` under `post`. A path with a computed key declares n
 
 ### Known limitations
 
-- **A `query` that is not tRPC's.** In a file that imports a tRPC client, a
-  `query` of three or more segments whose chain names no procedure reads as a
-  client call, so `ctx.db.query(sql)` inside a resolver is `network.rpc` tagged
-  `query:db`. A file that imports `@trpc/server` as well used to decline it with
-  the router's own queries.
+- **Another API's `query` behind a name that says client.** In a file that
+  imports a tRPC client, `this.dbClient.pool.query(sql)` is `network.rpc` tagged
+  `query:pool`, unless `dbClient` is declared with another package's type.
+- **A client nothing ties to its module.** In a file that imports a tRPC client,
+  `api.post.list.query()` is left alone where `api` is a parameter with no
+  client type, or a variable or a field assigned its client after it is
+  declared, as `ctx.db.query(sql)` is. A name with a word `trpc` or `client`, or
+  the client's type (`api: TRPCClient<AppRouter>`), places it.
 - **A router key named `procedure`.** `client.procedure.list.query` reads
   `procedure` straight off its root, as `t.procedure.query` does, so it is
   declined rather than recorded.
 - **A base procedure under another name.** `const authed = t.procedure.use(auth)`
   followed by `authed.input(schema).query(resolver)` has no procedure name on
-  its chain, so in a file that also imports a tRPC client it reads as a client
-  call. Telling it apart would take the binding behind `authed`, which an
-  effect plugin is not handed.
-- **`subscribe` shares its name** with RxJS observables and EventEmitter-style
-  APIs. The three-segment minimum and the client import gate filter almost all of
-  it; a file that colocates RxJS with a tRPC vanilla client is the residual risk.
+  its chain, so it is left in `calls[]` with no `stats.declinedCalls` entry.
 - **Multi-segment receivers over-qualify the recorded path.** The path is taken as
   everything between the first segment and the terminal, which is exact for
   `client.user.byId.query()` and for `this.trpc.user.byId.query()` after the `this`
@@ -124,8 +133,8 @@ the router that holds `byId` under `post`. A path with a computed key declares n
 
 - `trpc.useUtils()` / `useContext()` and the cache helpers reached through them
   (`utils.post.all.invalidate()` / `.fetch()` / `.prefetch()` / `.ensureData()`) —
-  the receiver is a local binding with nothing tying it back to tRPC, and `fetch`
-  is far too generic a name to claim.
+  most of them touch the cache alone, and whether the others send a request is
+  the cache's to say.
 - `queryKey()` / `queryFilter()` / `pathKey()` from `@trpc/tanstack-react-query`
   — they build a key or a filter for the `QueryClient`'s cache methods, and name
   no request.

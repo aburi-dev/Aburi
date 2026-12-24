@@ -51,7 +51,8 @@ Private packages:
 - `@aburi/test-harness` — the real pipeline for suites: `scanWith` (scan over a plugin lineup), `diffIRs`,
   `diffOfEditWith` (scan, edit, rescan, diff), `scanWithoutWarnings` and `editWithoutWarnings` (the same,
   failing on any warning), `extractFile`, `languageFixtures` (a language plugin's parse, Symbols and body
-  walk over in-memory source), `classifyInputsAround`. It depends on core,
+  walk over in-memory source), `classificationReads` (how much a framework plugin reads to classify a
+  file, for a test of how its work grows), `classifyInputsAround`. It depends on core,
   diff, plugin-registry and test-support and never on a plugin (plugins are passed in), so the plugins,
   lang-typescript, plugin-process and the CLI may devDepend on it; core, diff, plugin-registry and test-support may not.
 - `@aburi/tree-sitter-support` — what the tree-sitter language plugins share: `VendoredGrammar` (load a

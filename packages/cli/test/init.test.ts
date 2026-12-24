@@ -9,7 +9,7 @@ import { pathExists } from "../src/fs-probe"
 import { LANG_MANIFEST } from "./plugin-fakes"
 import { runCliIn } from "./run-cli"
 import { stubPluginSource } from "./stub-language"
-import { writeFileAt, writePackageJson } from "./workspace"
+import { installBundled, writeFileAt, writePackageJson } from "./workspace"
 
 const workspace = useScratchWorkspace("init")
 
@@ -169,6 +169,50 @@ describe("aburi init — the config it writes", () => {
     const report = await runInit({ cwd: workspace.root, withSuggestions: true })
 
     expect(report.installCommand).toBe(`${command} @aburi/lang-typescript`)
+  })
+
+  it.each<[string, string[], string]>([
+    [
+      "how to have their projects detected",
+      [],
+      ", or install @aburi/lang-go and run `aburi init --force` to have the projects detected there written too",
+    ],
+    ["nothing of detecting projects once the plugin that would is installed", ["lang-go"], ""],
+  ])(
+    "lists the plugins of the languages no component holds, how many files, and %s",
+    async (_, plugins, detecting) => {
+      await pnpmWorkspace()
+      for (const plugin of plugins) await installBundled(workspace.root, plugin)
+      for (let index = 0; index < 10; index += 1) {
+        await workspace.writeSource(`services/api/internal/store/f${index}.go`, "package store\n")
+        await workspace.writeSource(`scripts/task${index}.rb`, "")
+      }
+      await workspace.writeSource("scripts/one.py", "")
+
+      const { code, stdout, stderr } = await runCliIn(workspace.root, ["init"])
+
+      expect(code).toBe(EXIT.SUCCESS)
+      expect(stdout).toContain("  languages: go, rb, ts\n")
+      expect(stderr).toBe(
+        `⚠ No component written holds these files: 10 go, 10 rb. Add their directories to components${detecting}.\n` +
+          "⚠ No language plugin ships for: rb. No scan reads those files until a plugin that does is added to languages.\n",
+      )
+      const written = await writtenConfig(resolve(workspace.root, "aburi.json"))
+      expect(written.languages).toEqual(["lang-go", "lang-typescript"])
+      expect(written.components).toMatchObject([{ id: "api" }])
+    },
+  )
+
+  it("says a scan has nothing to parse with where no plugin ships for any language", async () => {
+    await writePackageJson(workspace.root, { name: "scripts" })
+    await workspace.writeSource("task.rb", "")
+
+    const { code, stderr } = await runCliIn(workspace.root, ["init"])
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(stderr).toBe(
+      '⚠ No language plugin ships for: rb. "languages" is empty, so `aburi scan` has nothing to parse with — add a plugin ref to aburi.json.\n',
+    )
   })
 
   it("writes no banner without --with-suggestions", async () => {

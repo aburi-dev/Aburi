@@ -87,7 +87,7 @@ function findArguments(callExpression: SyntaxNode): SyntaxNode | null {
   return null
 }
 
-function functionArity(fn: SyntaxNode): number {
+export function functionArity(fn: SyntaxNode): number {
   const params =
     fn.childForFieldName("parameters") ??
     fn.childForFieldName("parameter") ??

@@ -21,7 +21,7 @@ References:
 | Decorators, as written | What a decorator does to the function it wraps |
 | Imports, relative and absolute, for call resolution | A module the interpreter finds on a path the workspace does not hold (site-packages) |
 | Rules: `if`/`elif`, `raise`, `return`, loops, `try`, `match`, `assert` | Type inference beyond annotations and constructor calls |
-| uv, Hatch and Poetry workspaces | pip-tools, PDM and Pants workspaces |
+| uv, Hatch and Poetry workspaces, and the projects of a tree without one | pip-tools, PDM and Pants workspaces |
 
 The language id is `py`, so a Symbol id reads `py:app/models.py#User.save`. The manifest declares the `derivedBy` prefix `python`; every rationale the plugin writes is a `python:*` token, besides `abstract-declaration`, which the core reads off any language (§3.6).
 
@@ -29,7 +29,7 @@ No type beyond annotations and constructor calls is added. The LSP enrichment as
 
 ## 2. Files and parsing
 
-The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file.
+The plugin claims `.py`. A file protoc generates, `*_pb2.py` and `*_pb2_grpc.py`, is dropped whole (`fileDropPatterns`), as TypeScript drops a declaration file. The default `testFiles` marks the Symbols of a test module as test code ([config.md](./config.md) §4.1), by the names pytest and Django find one: `test_*.py`, `*_test.py`, `conftest.py` and `tests.py`.
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other declarations are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 
@@ -182,11 +182,14 @@ A definition inside a block runs nothing, so a `raise` in a nested function does
 
 ## 6. Workspaces
 
-The manifest declares three detectors (component-detect.md §3.4): `uv` and `hatch` with the marker `pyproject.toml` (Hatch also `hatch.toml`), `poetry` with `pyproject.toml` and `poetry.lock`.
+The manifest declares four detectors (component-detect.md §3.4): `uv` and `hatch` with the marker `pyproject.toml` (Hatch also `hatch.toml`), `poetry` with `pyproject.toml` and `poetry.lock`, and `python` with `pyproject.toml`. The last two search the tree, so they are asked whatever the root holds (component-detect.md §3.6).
 
 - **uv**: `[tool.uv.workspace]`'s `members` globs, less its `exclude`, each a directory holding a `pyproject.toml`. The root is a member too when it declares `[project]`; a root that only declares the workspace is virtual.
 - **Hatch**: each environment's `workspace.members` in `[tool.hatch.envs.<env>]` of `pyproject.toml` and `[envs.<env>]` of `hatch.toml`, a member written as a path or as a table naming one with `path`, less the environment's `exclude`.
-- **Poetry** has no workspace of its own: a repository holding two or more projects whose `pyproject.toml` has a `[tool.poetry]` table is one, each such project a member, found by the search the nx detector makes, past virtual environments and `node_modules`. A `pyproject.toml` the search finds that is not TOML that parses is passed over with a warning naming it and saying why, which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7): the project it would declare is one this run cannot see.
+- **Poetry** has no workspace of its own: a repository holding two or more projects whose `pyproject.toml` has a `[tool.poetry]` table is one, each such project a member, found by the search the nx detector makes, past virtual environments and `node_modules`.
+- **`python`**: where the root declares no project and no uv or Hatch workspace, every other project below it, a `pyproject.toml` with a `[project]` or a `[tool.poetry]` table, found by the same search: a FastAPI service in `apps/api` beside an npm workspace, or a repository's one Poetry project in a directory of its own. A root that declares a project holds the ones below it. These projects share no installed environment, so no import is resolved from one into another (§4.2).
+
+A `pyproject.toml` the search finds that is not TOML that parses is passed over with a warning naming it and saying why, which `aburi scan` and `aburi init` print and `aburi doctor` lists. One that is there and cannot be read ends detection naming it and the reason, as an unreadable manifest does (component-detect.md §7): the project it would declare is one this run cannot see.
 
 A member is named by its `project.name`, or by `tool.poetry.name`, and records the frameworks component-detect.md §4.5 maps its dependencies to: `django`, `fastapi` and `flask`. Every list a project declares dependencies in counts, as npm's three fields do: `project.dependencies` and `optional-dependencies`, PEP 735's `dependency-groups`, uv's `dev-dependencies`, and Poetry's `dependencies`, `dev-dependencies` and each group's. A requirement is read by its distribution's name, normalized as PEP 503 compares them (`FastAPI[all]>=0.110` is `fastapi`), and a list of another shape names none. The globs are resolved as the pnpm detector resolves its own (component-detect.md §3.1.1). A manifest at the root that does not parse as TOML ends detection naming the file, the line and the column (`pyproject.toml is not TOML that parses, at line 3, column 9: …`), one that cannot be read names the file and the reason, and one whose workspace keys are not tables and lists of strings names the file and the key as TOML writes it (`tool.hatch.envs."dev env".workspace.members`).
 

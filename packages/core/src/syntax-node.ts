@@ -19,10 +19,11 @@ interface ChainNode<N> extends ValueNode<N> {
 
 export function asSyntaxNode(value: unknown): SyntaxNode | null {
   if (value === null || typeof value !== "object") return null
+  // Tree-sitter builds a node's text and its lists of children on each read, which for a module is
+  // the whole file, so these are looked for and not read.
+  if (!("text" in value && "children" in value && "namedChildren" in value)) return null
   const candidate = value as Partial<SyntaxNode>
   if (typeof candidate.type !== "string") return null
-  if (typeof candidate.text !== "string") return null
-  if (!Array.isArray(candidate.children) || !Array.isArray(candidate.namedChildren)) return null
   if (typeof candidate.childForFieldName !== "function") return null
   if (typeof candidate.startPosition?.row !== "number") return null
   return candidate as SyntaxNode
@@ -62,9 +63,35 @@ export function declaratorValue(statement: SyntaxNode, name: string): SyntaxNode
     const declared = child.childForFieldName("name")
     if (declared === null || declared.type !== "identifier" || declared.text !== name) continue
     const value = child.childForFieldName("value")
-    return value === null ? null : unwrapValue(value)
+    return value === null ? null : assignedValue(value)
   }
   return null
+}
+
+/** What `x = y = value` leaves in `x`: the last value, read through the assignments and the wrappers. */
+function assignedValue(initializer: SyntaxNode): SyntaxNode {
+  let value = unwrapValue(initializer)
+  while (value.type === "assignment_expression") {
+    const right = value.childForFieldName("right")
+    if (right === null) break
+    value = unwrapValue(right)
+  }
+  return value
+}
+
+const FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  "function_declaration",
+  "function_expression",
+  "arrow_function",
+])
+
+/** The function a Symbol named `name` declares, given the node the language plugin hands over for it. */
+export function declaredFunction(node: SyntaxNode, name: string): SyntaxNode | null {
+  const declaration =
+    node.type === "export_statement" ? (node.childForFieldName("declaration") ?? node) : node
+  if (FUNCTION_TYPES.has(declaration.type)) return declaration
+  const value = declaratorValue(declaration, name)
+  return value !== null && FUNCTION_TYPES.has(value.type) ? value : null
 }
 
 /** The node types {@link unwrapValue} reads a value through to the expression each wraps. */
@@ -226,6 +253,29 @@ export function walkReceiverChain<N extends ChainNode<N>>(node: N): ReceiverChai
     cursor = unwrapValue(next)
   }
   return { steps, root: cursor }
+}
+
+const STATEMENT_TYPES: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
+
+/**
+ * The call a statement makes, or a concise arrow's body in place of one, read through `await`,
+ * `void`, a `return` and `unwrapValue`'s wrappers; null where it makes none of its own.
+ */
+export function statementCall(statement: SyntaxNode): SyntaxNode | null {
+  const expression = STATEMENT_TYPES.has(statement.type) ? writtenChildren(statement)[0] : statement
+  if (expression === undefined) return null
+  const value = unwrapValue(expression)
+  const operand = awaitedOrVoided(value)
+  const made = operand === null ? value : unwrapValue(operand)
+  return made.type === "call_expression" ? made : null
+}
+
+function awaitedOrVoided(value: SyntaxNode): SyntaxNode | null {
+  if (value.type === "await_expression") return writtenChildren(value)[0] ?? null
+  if (value.type !== "unary_expression") return null
+  return value.childForFieldName("operator")?.type === "void"
+    ? value.childForFieldName("argument")
+    : null
 }
 
 /** The calls a chain passes, outermost first, starting with the call itself. */

@@ -486,8 +486,8 @@ describe("a manifest's workspaceDetectors", () => {
       "with no markers",
       langManifest({ provides: cargo([]) }),
       "manifest-invalid",
-      'Plugin "lang-foo" declares workspace tool "cargo" with no markers, so it would never be ' +
-        "asked.",
+      'Plugin "lang-foo" declares workspace tool "cargo" with no markers, and a detector ' +
+        "names at least one, whether or not it searches.",
       "cargo",
     ],
     ...["crates/Cargo.toml", "crates\\Cargo.toml", "*.toml", "Cargo.{toml,lock}", ".", ".."].map(

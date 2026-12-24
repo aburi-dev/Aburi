@@ -1,15 +1,16 @@
 import {
+  type ClassifiedFile,
   calleeName,
   declaratorValue,
   isStringValue,
+  oncePerModule,
   type SyntaxNode,
   unwrapValue,
   walkNodes,
   writtenChildren,
 } from "@aburi/core"
-import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
 import { type ChainScope, isFactory, pathOf, readChain } from "./chain"
-import type { HonoImports } from "./imports"
+import { type HonoImports, honoImportsOf } from "./imports"
 import type { WrittenPath } from "./paths"
 
 export interface AppBinding {
@@ -27,27 +28,21 @@ export interface HonoModule extends ChainScope {
   readonly apps: ReadonlyMap<string, AppBinding>
   /** Bound to anything but an app: no chain of Hono's methods starts from it. */
   readonly others: ReadonlySet<string>
+  /** The declarator binding each name at the module's top level. */
+  readonly declarators: ReadonlyMap<string, SyntaxNode>
   /** How the module serves each name it hands a runtime: the evidence for each. */
   readonly served: ReadonlyMap<string, readonly string[]>
 }
 
-const read = new WeakMap<readonly ImportEdge[], { content: string; found: HonoModule }>()
-
-export function honoModuleOf(
-  program: SyntaxNode,
-  ctx: Pick<FrameworkClassifyContext, "imports" | "file">,
-  imports: HonoImports,
-): HonoModule {
-  const cached = read.get(ctx.imports)
-  if (cached !== undefined && cached.content === ctx.file.content) return cached.found
-  const found = readModule(program, imports)
-  read.set(ctx.imports, { content: ctx.file.content, found })
-  return found
-}
+/** The reading of the module `node` is written in. */
+export const honoModuleOf: (ctx: ClassifiedFile, node: SyntaxNode) => HonoModule = oncePerModule(
+  (ctx, program) => readModule(program, honoImportsOf(ctx)),
+)
 
 function readModule(program: SyntaxNode, imports: HonoImports): HonoModule {
   const apps = new Map<string, AppBinding>()
   const others = new Set<string>()
+  const declarators = new Map<string, SyntaxNode>()
   const strings = new Map<string, WrittenPath>()
   const handlers = new Set<string>()
   const factories = new Set<string>()
@@ -89,10 +84,11 @@ function readModule(program: SyntaxNode, imports: HonoImports): HonoModule {
     for (const declarator of writtenChildren(declaration)) {
       const name = declarator.childForFieldName("name")
       if (declarator.type !== "variable_declarator" || name?.type !== "identifier") continue
+      if (!declarators.has(name.text)) declarators.set(name.text, declarator)
       bind(name.text, declaratorValue(declaration, name.text), constant)
     }
   }
-  return { ...scope, apps, others, served: servedNames(program) }
+  return { ...scope, apps, others, declarators, served: servedNames(program) }
 }
 
 function appBindingOf(
