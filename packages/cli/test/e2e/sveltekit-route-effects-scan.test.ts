@@ -162,6 +162,60 @@ describe("scan — a SvelteKit app whose routes and hooks reach a database", () 
     expect(requestsOf("ts:src/routes/api/items/[id]/+server.ts#read")).toEqual([])
   })
 
+  it("records the request of every function SvelteKit hands a fetch, and of no other", async () => {
+    const READS = {
+      "+page.ts": ["export const load = ({ fetch }) => fetch(url)"],
+      "+layout.ts": ["export const load = (event) => event.fetch(url)"],
+      "+page.server.ts": [
+        "export async function load({ fetch }) { return fetch(url) }",
+        "export const actions = {",
+        "  save: async ({ fetch }) => fetch(url),",
+        "  async drop(event) { await event.fetch(url) },",
+        "}",
+      ],
+      "+layout.server.ts": ["export const load = async (event) => event.fetch(url)"],
+      "+server.ts": [
+        "export const GET = ({ fetch }) => fetch(url)",
+        "export async function POST(event) { return event.fetch(url) }",
+      ],
+    }
+    await workspace.writeSources({
+      ...Object.fromEntries(
+        Object.entries(READS).map(([name, source]) => [`src/routes/feed/${name}`, source]),
+      ),
+      "src/hooks.server.ts": [
+        "export const handle = async ({ event, resolve }) => {",
+        "  await event.fetch(url)",
+        "  return resolve(event)",
+        "}",
+        "export const handleFetch = ({ request, fetch }) => fetch(request)",
+        "export const handleError = ({ event }) => { event.fetch(url) }",
+        "export const init = ({ fetch }) => fetch(url)",
+      ],
+      "src/hooks.ts": ["export const reroute = ({ url, fetch }) => fetch(url)"],
+    })
+    const { ir } = await scanWith(workspace.root, lineup)
+    const requesting = ir.symbols
+      .filter(({ effects }) => effects.some((e) => e.id === "network.http" && !e.propagated))
+      .map(({ name, extKind }) => `${extKind?.replace("framework:sveltekit:", "")} ${name}`)
+      .sort()
+
+    expect(requesting).toEqual([
+      "action actions.drop",
+      "action actions.save",
+      "endpoint GET",
+      "endpoint POST",
+      "handle handle",
+      "handle-error handleError",
+      "handle-fetch handleFetch",
+      "layout-load load",
+      "layout-server-load load",
+      "page-load load",
+      "page-server-load load",
+      "reroute reroute",
+    ])
+  })
+
   it("carries what a handle sequence() composes reads to the handle", async () => {
     const result = await scanWith(workspace.root, lineup)
     const handle = symbolById(result, "ts:src/hooks.server.ts#handle")

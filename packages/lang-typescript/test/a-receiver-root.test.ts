@@ -75,13 +75,20 @@ describe("a call on a member names what the member is read off", () => {
       { target: "hooks.useTRPC", line: 2 },
     ],
     [
-      "a readonly field",
-      inClass("readonly api = createClient()", "    this.api.post.list.query()"),
+      "a let",
+      lines("export function C() {", "  let api = createClient()", "  api.a.b()", "}"),
+      "api.a.b",
+      "C",
+      { target: "createClient", line: 2 },
+    ],
+    [
+      "a field",
+      inClass("private api = createClient()", "    this.api.post.list.query()"),
       "this.api.post.list.query",
       "S.run",
       { target: "createClient", line: 2 },
     ],
-  ])("by the call %s holds the result of", async (_label, source, target, symbol, held) => {
+  ])("by the call %s is initialized with", async (_label, source, target, symbol, held) => {
     const call = await callOf(source, target, symbol)
     expect([call.receiverRootCall, call.receiverRootType]).toEqual([held, undefined])
   })
@@ -97,14 +104,20 @@ describe("a call on a member names what the member is read off", () => {
     ["a call stands between them", inF("  stripe.list().data.map()"), "stripe.list.data.map", "f"],
     ["nothing declares what the name holds", inF("  rest.a.b()"), "rest.a.b", "f"],
     [
-      "a field can be assigned again",
-      inClass("api = createClient()", "    this.api.post.list()"),
+      "an annotation says a type with no name",
+      inClass("api: { post: Post } = createClient()", "    this.api.post.list()"),
       "this.api.post.list",
       "S.run",
     ],
     [
-      "a let can be assigned again",
-      inF("  let api = createClient()", "  api.post.list()"),
+      "a pattern takes the name out of the call's result",
+      inF("  const { api } = createClient()", "  api.post.list()"),
+      "api.post.list",
+      "f",
+    ],
+    [
+      "a value is only assigned later",
+      inF("  let api", "  api = createClient()", "  api.post.list()"),
       "api.post.list",
       "f",
     ],
@@ -173,6 +186,7 @@ describe("a call through a parameter says which one", () => {
       "fetch",
     ],
     ["a global", "function f(event) { fetch() }", "fetch"],
+    ["a function expression's own name", "const f = function g() { g.run() }", "g.run"],
   ])("and none for %s", async (_label, source, target) => {
     const call = await callOf(`export ${source}`, target, "f")
     expect(call).not.toHaveProperty("headParameter")

@@ -6,7 +6,19 @@ import { prismaEffectsPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("prisma-foreign-calls")
 
+const MANIFEST = JSON.stringify({
+  dependencies: {
+    "@company/db": "*",
+    "@prisma/client": "*",
+    fastify: "*",
+    "nestjs-prisma": "*",
+    openai: "*",
+    stripe: "*",
+  },
+})
+
 const effectsOf = async (name: string) => {
+  await workspace.writeSource("package.json", MANIFEST)
   const result = await scanWith(workspace.root, {
     languages: [langTypescriptPlugin],
     effects: [prismaEffectsPlugin],
@@ -79,6 +91,42 @@ describe("scan — calls on other objects beside a Prisma client", () => {
     expect(await effectsOf("list")).toEqual([
       ["db.transaction", "orm.$transaction", "high"],
       ["db.read", "fastify.prisma.user.findMany", "high"],
+    ])
+  })
+
+  it("records a client's name at medium where another package exports the client's type", async () => {
+    await workspace.writeSources({
+      "src/orders.ts": [
+        'import type { User } from "@prisma/client"',
+        'import type { Database } from "@company/db"',
+        "",
+        "export async function archive(prisma: Database, store: Database, users: User[]) {",
+        "  await prisma.$transaction(users.map(archived))",
+        "  await store.$transaction(users.map(archived))",
+        "}",
+      ],
+    })
+    expect(await effectsOf("archive")).toEqual([
+      ["db.transaction", "prisma.$transaction", "medium"],
+    ])
+  })
+
+  it("reads a type the file declares as the file's, though a platform class has its name", async () => {
+    await workspace.writeSources({
+      "src/storage.ts": [
+        'import type { PrismaClient } from "@prisma/client"',
+        "",
+        "type Storage = PrismaClient",
+        "",
+        "export async function forget(storage: Storage, id: string) {",
+        "  await storage.user.delete({ where: { id } })",
+        "  await storage.$transaction([])",
+        "}",
+      ],
+    })
+    expect(await effectsOf("forget")).toEqual([
+      ["db.write", "storage.user.delete", "medium"],
+      ["db.transaction", "storage.$transaction", "medium"],
     ])
   })
 })

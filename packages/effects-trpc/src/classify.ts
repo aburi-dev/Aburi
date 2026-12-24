@@ -2,10 +2,10 @@ import {
   assertNonEmptySegments,
   fileImportGate,
   identifierMentions,
-  isTypeOfAnother,
   type LibraryNaming,
   type NonEmptySegments,
   nameImportGate,
+  otherApiOfType,
   type PluginInputOrigin,
 } from "@aburi/plugin-registry/plugin-input"
 import {
@@ -34,7 +34,8 @@ const MIN_CLIENT_SEGMENTS = 3
 
 const TRPC: LibraryNaming = { matches: isTrpcClientModule, word: "trpc" }
 
-const CLIENT_WORDS: ReadonlySet<string> = new Set(["trpc", "client"])
+const TRPC_WORDS: ReadonlySet<string> = new Set(["trpc"])
+const CLIENT_WORDS: ReadonlySet<string> = new Set([...TRPC_WORDS, "client"])
 
 // RxJS and event emitters share `subscribe`, and every database driver `query`.
 const SHARED_TERMINALS: ReadonlySet<string> = new Set(["query", "subscribe"])
@@ -62,8 +63,7 @@ export function classifyTrpcCall(
   // A procedure's path is read off the client member by member, never through a call's result.
   if (family === null || call.receiverCall !== undefined) return null
 
-  const named = clientPath.slice(0, -2).some((name) => identifierMentions(name, CLIENT_WORDS))
-  const isClient = placement === "client" || named
+  const isClient = placement === "client" || namesClient(clientPath.slice(0, -2), placement)
   if (!isClient && SHARED_TERMINALS.has(terminal)) return null
 
   const keys = clientPath.slice(1, -1)
@@ -84,18 +84,22 @@ export function classifyTrpcCall(
   }
 }
 
+type Placement = "client" | "file" | "other-package"
+
 /**
  * What says a call's leading name is a tRPC client: `client` where the import that binds it, the
- * type it is declared with or the call it holds the result of (`const trpc = useTRPC()`) leads to
- * the client's module, and `file` where only the file's own import of that module does. A module the
- * file imports another name from is not enough, since a client goes by any name.
+ * type it is declared with or the call it is initialized with (`const trpc = useTRPC()`) leads to
+ * the client's module, and `file` where only the file's own import of that module does, or
+ * `other-package` where the name is besides declared with another package's type. A module the file
+ * imports another name from is not enough, since a client goes by any name.
  */
 function placementOf(
   call: CallCandidate,
   segments: NonEmptySegments,
-  { file: { imports } }: ClassifyContext,
+  { file }: ClassifyContext,
   origin: PluginInputOrigin,
-): "client" | "file" | null {
+): Placement | null {
+  const { imports } = file
   const leadsToClient = (name: string) => nameImportGate(imports, name, origin, isTrpcClientModule)
   // A scope inside the module that declares the name hides the import.
   const head = call.localHead === true ? "unfollowed" : leadsToClient(segments[0])
@@ -105,8 +109,19 @@ function placementOf(
   const [holds] = (receiverRootType ?? receiverRootCall?.target ?? "").split(".")
   const held = holds ? leadsToClient(holds) : null
   if (held === "direct" || held === "bound") return "client"
-  if (isTypeOfAnother(imports, receiverRootType, origin, TRPC)) return null
-  return fileImportGate(imports, origin, isTrpcClientModule) === "direct" ? "file" : null
+  const otherApi = otherApiOfType(file, receiverRootType, origin, TRPC)
+  if (otherApi === "platform") return null
+  if (fileImportGate(imports, origin, isTrpcClientModule) !== "direct") return null
+  return otherApi === null ? "file" : "other-package"
+}
+
+// `client: Redis` is Redis's client whatever its name says, and a member of `event: RequestEvent`
+// may be tRPC's: a type says what its own name holds and nothing of the members.
+function namesClient([root = "", ...members]: readonly string[], placement: Placement): boolean {
+  return (
+    identifierMentions(root, placement === "other-package" ? TRPC_WORDS : CLIENT_WORDS) ||
+    members.some((name) => identifierMentions(name, CLIENT_WORDS))
+  )
 }
 
 // `t.procedure` is read off the instance, so a `procedure` deeper down is a router key.

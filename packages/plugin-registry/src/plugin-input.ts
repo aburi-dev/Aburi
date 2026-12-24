@@ -1,6 +1,7 @@
 import {
   type CallCandidate,
   type Confidence,
+  type FileSummary,
   type ImportBinding,
   type ImportEdge,
   type ImportedValue,
@@ -399,44 +400,56 @@ export interface LibraryNaming {
 }
 
 /**
- * Whether a declared type is another API's than the library's: a class of the platform's, or a type
- * a package outside the workspace exports. `false` for a type the source leaves open: one a
- * workspace module declares, one whose import leads nowhere the scan can tell, and one whose name
- * carries the library's, as a package that wraps the library names its client (`PrismaService` from
- * `nestjs-prisma`).
+ * Whose API an object is, where it is known not to be the library's. The platform's is never the
+ * library's client. Another package's may be, since a private package can export a client of the
+ * library's under a type of its own.
  */
-export function isTypeOfAnother(
-  imports: readonly ImportEdge[],
+export type OtherApi = "platform" | "package"
+
+/**
+ * Whose a declared type is, where it is known not to be the library's: a class of the platform's,
+ * or a type a package outside the workspace is known to export (`ImportEdge.external`). `null` for
+ * a type the source leaves open: one a workspace module declares, the file itself included, one
+ * whose import leads nowhere the scan can tell, and one whose name carries the library's, as a
+ * package that wraps the library names its client (`PrismaService` from `nestjs-prisma`).
+ */
+export function otherApiOfType(
+  file: Pick<FileSummary, "imports" | "declared">,
   type: string | undefined,
   origin: PluginInputOrigin,
   library: LibraryNaming,
-): boolean {
-  if (type === undefined || type.length === 0) return false
-  const bound = importBindingOfPath(imports, segmentsOf(type), origin)
-  if (bound === null) return PLATFORM_CLASSES.has(type)
+): OtherApi | null {
+  if (type === undefined || type.length === 0) return null
+  const bound = importBindingOfPath(file.imports, segmentsOf(type), origin)
+  if (bound === null) {
+    return PLATFORM_CLASSES.has(type) && file.declared?.has(type) !== true ? "platform" : null
+  }
   const { edge, imported } = bound
-  const source = edge.origins?.get(imported) ?? (edge.external === true ? edge.source : null)
-  return source !== null && isAnothersExport(source, type, library)
+  if (edge.external?.has(imported) !== true) return null
+  return isLibraryExport(edge.origins?.get(imported) ?? edge.source, type, library)
+    ? null
+    : "package"
 }
 
 /**
- * Whether the source declares a call's receiver as another API's object: with a type
- * `isTypeOfAnother` tells, or with a workspace class that inherits the member called from one.
+ * Whose object the source declares a call's receiver to be, where it is known not to be the
+ * library's: by the type it is declared with, as `otherApiOfType` reads it, or by the package class
+ * a workspace class inherits the member called from.
  */
-export function isReceiverOfAnother(
-  imports: readonly ImportEdge[],
+export function otherApiOfReceiver(
+  file: Pick<FileSummary, "imports" | "declared">,
   call: Pick<CallCandidate, "receiverType" | "inheritedFrom">,
   origin: PluginInputOrigin,
   library: LibraryNaming,
-): boolean {
+): OtherApi | null {
   const { receiverType, inheritedFrom } = call
-  return inheritedFrom === undefined
-    ? isTypeOfAnother(imports, receiverType, origin, library)
-    : isAnothersExport(inheritedFrom.source, inheritedFrom.written, library)
+  if (inheritedFrom === undefined) return otherApiOfType(file, receiverType, origin, library)
+  if (inheritedFrom.external !== true) return null
+  return isLibraryExport(inheritedFrom.source, inheritedFrom.written, library) ? null : "package"
 }
 
-function isAnothersExport(source: string, written: string, library: LibraryNaming): boolean {
-  return !library.matches(source) && !identifierWords(written).includes(library.word)
+function isLibraryExport(source: string, written: string, library: LibraryNaming): boolean {
+  return library.matches(source) || identifierWords(written).includes(library.word)
 }
 
 /**

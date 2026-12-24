@@ -14,8 +14,8 @@ export function outermostParameterOf(binding: NameBinding, name: string): Parame
   if (declaration.type === "variable_declarator") return parameterReadBy(declaration, name)
   const fn = binding.scope
   if (!FUNCTION_SCOPES.has(fn.type) || isEnclosed(fn)) return null
-  // An arrow's lone parameter without parentheses is declared by the arrow.
-  if (declaration.id === fn.id) return { index: 0 }
+  // An arrow declares its lone parameter without parentheses, a function expression its own name.
+  if (declaration.id === fn.id) return fn.type === "arrow_function" ? { index: 0 } : null
   if (!PARAMETER_TYPES.has(declaration.type)) return null
   const index = positionOf(declaration)
   const pattern = declaration.childForFieldName("pattern")

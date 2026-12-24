@@ -47,14 +47,22 @@ function isFieldOfThis(node: Node): boolean {
   return node.type === "member_expression" && node.childForFieldName("object")?.type === "this"
 }
 
-/** The call a name or a field of `this` holds the result of, for as long as it is bound. */
-export function heldCallOf(value: Node): Node | null {
-  if (value.type === "identifier") return initializingCall(value)
-  const field = fieldOfThis(value)
-  if (field?.type !== "public_field_definition" || !hasChildOfType(field, "readonly")) return null
-  const held = field.childForFieldName("type") === null ? field.childForFieldName("value") : null
-  return held === null ? null : callOf(held)
+/**
+ * The call a name or a field of `this` takes its type from: the one it is initialized with where
+ * nothing annotates it. What it is assigned later is of that type too, so it need not be constant.
+ */
+export function typingCallOf(value: Node): Node | null {
+  const declaration = value.type === "identifier" ? declaratorOf(value) : fieldOfThis(value)
+  if (declaration === null || !INITIALIZED_DECLARATIONS.has(declaration.type)) return null
+  if (declaration.childForFieldName("type") !== null) return null
+  const initializer = declaration.childForFieldName("value")
+  return initializer === null ? null : callOf(initializer)
 }
+
+const INITIALIZED_DECLARATIONS: ReadonlySet<string> = new Set([
+  "variable_declarator",
+  "public_field_definition",
+])
 
 export function valueTypeOf(receiver: Node): string | null {
   if (receiver.type === "this") return instanceClassOf(receiver)
@@ -106,9 +114,15 @@ export function heldTypeOf(declarator: Node): string | null {
 
 // A `const` with no type of its own holds what its initializer's call gave back.
 export function initializingCall(name: Node): Node | null {
+  const declarator = declaratorOf(name)
+  return declarator === null ? null : heldCall(declarator)
+}
+
+/** The one declaration of a variable, where it declares the name alone and not by a pattern. */
+function declaratorOf(name: Node): Node | null {
   const [declaration, ...others] = bindingOf(name, name.text)?.declarations ?? []
   if (declaration?.type !== "variable_declarator" || others.length > 0) return null
-  return heldCall(declaration)
+  return declaration.childForFieldName("name")?.type === "identifier" ? declaration : null
 }
 
 export function heldCall(declarator: Node): Node | null {

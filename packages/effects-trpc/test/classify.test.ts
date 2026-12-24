@@ -140,7 +140,11 @@ describe("classifyTrpcCall — what places the client", () => {
     symbols: ["useTRPC"],
     upstream: new Map([["useTRPC", ["@trpc/tanstack-react-query"]]]),
   })
-  const rxjs = importEdge({ source: "rxjs", symbols: ["BehaviorSubject"], external: true })
+  const kit = importEdge({
+    source: "@sveltejs/kit",
+    symbols: ["RequestEvent"],
+    external: new Set(["RequestEvent"]),
+  })
   const clientType = importEdge({ source: "@trpc/client", symbols: ["TRPCClient"] })
   const local = { localHead: true } as const
   const heldBy = (target: string) => ({ ...local, receiverRootCall: { target, line: 4 } })
@@ -166,11 +170,16 @@ describe("classifyTrpcCall — what places the client", () => {
       { target: "trpcClient.post.list.query", ...local },
       [makeTrpcClientImport()],
     ],
+    [
+      "a client another package's object holds",
+      { target: "event.trpc.post.list.query", ...local, receiverRootType: "RequestEvent" },
+      [makeTrpcClientImport(), kit],
+    ],
   ])("classifies a call on %s at high", (_label, call, imports) => {
     expect(classifyTrpcCall(makeCall(call), makeCtx({ imports }))).toMatchObject({
       effectId: "network.rpc",
       confidence: "high",
-      request: { path: "post.list" },
+      request: { protocol: "trpc", method: "query" },
     })
   })
 
@@ -205,8 +214,13 @@ describe("classifyTrpcCall — what places the client", () => {
     ],
     [
       "a member of another package's object named for a client",
-      { target: "client.state.changes.subscribe", ...local, receiverRootType: "BehaviorSubject" },
-      [makeTrpcClientImport(), rxjs],
+      { target: "client.state.changes.subscribe", ...local, receiverRootType: "RequestEvent" },
+      [makeTrpcClientImport(), kit],
+    ],
+    [
+      "a member of a platform collection, whatever its name and the verb",
+      { target: "trpcCache.post.list.useQuery", ...local, receiverRootType: "Map" },
+      [makeTrpcClientImport()],
     ],
     [
       "a const holding another module's call, in a file that imports only a hook of the client's",

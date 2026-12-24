@@ -26,12 +26,13 @@ import {
   importBindingsOf,
   importedReceiverOf,
   importGate,
-  isReceiverOfAnother,
-  isTypeOfAnother,
   matchesModuleOrSubpath,
   namedForTypeorm,
   nameImportGate,
   namesPrismaClient,
+  type OtherApi,
+  otherApiOfReceiver,
+  otherApiOfType,
   PluginInputError,
   type PluginInputOrigin,
   packagePathOf,
@@ -1009,62 +1010,90 @@ describe("declaredByTypeorm", () => {
   })
 })
 
-describe("isTypeOfAnother", () => {
+describe("otherApiOfType", () => {
   const library = { matches: (source: string) => source === "example-orm", word: "orm" }
   const imports = [
-    importEdge({ source: "example-orm", symbols: ["Client"], external: true }),
-    importEdge({ source: "stripe", symbols: ["default as Stripe"], external: true }),
-    importEdge({ source: "mysql2", symbols: "*", namespaceBinding: "mysql", external: true }),
-    importEdge({ source: "nestjs-orm", symbols: ["OrmService"], external: true }),
+    importEdge({ source: "example-orm", symbols: ["Client"], external: new Set(["Client"]) }),
+    importEdge({
+      source: "stripe",
+      symbols: ["default as Stripe"],
+      external: new Set(["default"]),
+    }),
+    importEdge({
+      source: "mysql2",
+      symbols: "*",
+      namespaceBinding: "mysql",
+      external: new Set(["*"]),
+    }),
+    importEdge({
+      source: "nestjs-orm",
+      symbols: ["OrmService"],
+      external: new Set(["OrmService"]),
+    }),
     importEdge({ source: "@acme/db", symbols: ["Db"] }),
     importEdge({ source: "./types", symbols: ["Cache"], upstream: new Map([["Cache", []]]) }),
     importEdge({
       source: "./clients",
-      symbols: ["Redis", "Store"],
+      symbols: ["Redis", "Store", "Aliased"],
       upstream: new Map([
         ["Redis", ["ioredis"]],
         ["Store", ["example-orm"]],
+        ["Aliased", ["$lib/db"]],
       ]),
       origins: new Map([
         ["Redis", "ioredis"],
         ["Store", "example-orm"],
+        ["Aliased", "$lib/db"],
       ]),
+      external: new Set(["Redis", "Store"]),
     }),
   ]
+  const file = { imports, declared: new Set(["Storage"]) }
 
-  it.each<[string, string | undefined, boolean]>([
-    ["a class of the platform's", "Map", true],
-    ["a package's default export", "Stripe", true],
-    ["a member of a package bound whole", "mysql.Connection", true],
-    ["a package's type a workspace module passes on", "Redis", true],
-    ["the library's type", "Client", false],
-    ["the library's type a workspace module passes on", "Store", false],
-    ["a package's type named for the library", "OrmService", false],
-    ["a type of a module the scan could not follow", "Db", false],
-    ["a workspace type named like the platform's", "Cache", false],
-    ["a name nothing binds", "Db2", false],
-    ["no type", undefined, false],
+  it.each<[string, string | undefined, OtherApi | null]>([
+    ["a class of the platform's", "Map", "platform"],
+    ["a package's default export", "Stripe", "package"],
+    ["a member of a package bound whole", "mysql.Connection", "package"],
+    ["a package's type a workspace module passes on", "Redis", "package"],
+    ["the library's type", "Client", null],
+    ["the library's type a workspace module passes on", "Store", null],
+    ["a package's type named for the library", "OrmService", null],
+    ["a type of a module the scan could not follow", "Db", null],
+    ["such a type a workspace module passes on", "Aliased", null],
+    ["an imported workspace type named like the platform's", "Cache", null],
+    ["a type of the file's own named like the platform's", "Storage", null],
+    ["a name nothing binds", "Db2", null],
+    ["no type", undefined, null],
   ])("answers for %s", (_case, type, expected) => {
-    expect(isTypeOfAnother(imports, type, ORIGIN, library)).toBe(expected)
+    expect(otherApiOfType(file, type, ORIGIN, library)).toBe(expected)
   })
 
-  it.each<[string, PackageReference, boolean]>([
+  it.each<[string, PackageReference, OtherApi | null]>([
     [
       "another package's class",
-      { written: "Base", source: "@vendor/base", imported: "Base" },
-      true,
+      { written: "Base", source: "@vendor/base", imported: "Base", external: true },
+      "package",
     ],
-    ["the library's", { written: "Client", source: "example-orm", imported: "Client" }, false],
+    [
+      "a class the scan cannot say a package exports",
+      { written: "Base", source: "$lib/base", imported: "Base" },
+      null,
+    ],
+    [
+      "the library's",
+      { written: "Client", source: "example-orm", imported: "Client", external: true },
+      null,
+    ],
     [
       "a package's class named for the library",
-      { written: "OrmService", source: "nestjs-orm", imported: "OrmService" },
-      false,
+      { written: "OrmService", source: "nestjs-orm", imported: "OrmService", external: true },
+      null,
     ],
   ])(
     "reads a workspace class by the class it inherits from: %s",
     (_case, inheritedFrom, expected) => {
       const call = makeCall({ target: "this.x.run", receiverType: "X", inheritedFrom })
-      expect(isReceiverOfAnother(imports, call, ORIGIN, library)).toBe(expected)
+      expect(otherApiOfReceiver(file, call, ORIGIN, library)).toBe(expected)
     },
   )
 })

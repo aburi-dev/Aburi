@@ -12,12 +12,12 @@ import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } fr
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
-  heldCallOf,
   initializingCall,
   isImportedReceiver,
   receiverRootOf,
   receiverTypeOf,
   thisBindingAt,
+  typingCallOf,
   valueTypeOf,
   withoutNonNullAssertion,
 } from "./receiver-type"
@@ -169,8 +169,8 @@ function receiverCallOf(callee: Node): CallSiteRef | null {
 function rootReadings(root: Node): Pick<CallCandidate, "receiverRootType" | "receiverRootCall"> {
   const receiverRootType = valueTypeOf(root)
   if (receiverRootType !== null) return { receiverRootType }
-  const held = heldCallOf(root)
-  const receiverRootCall = held === null ? null : callSiteOf(held)
+  const typing = typingCallOf(root)
+  const receiverRootCall = typing === null ? null : callSiteOf(typing)
   return receiverRootCall === null ? {} : { receiverRootCall }
 }
 

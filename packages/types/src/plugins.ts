@@ -118,11 +118,13 @@ export interface ImportEdge {
   upstream?: ReadonlyMap<string, readonly string[]>
   /**
    * Set by the scan, never by the language plugin, and only on the edges an effect plugin is
-   * handed: the edge's module is a package outside the workspace, one that no workspace file
-   * answers and that names no workspace package. Absent where the scan cannot say where the module
-   * is, as for a relative specifier no file answers.
+   * handed: of the names the edge binds, as `upstream` keys them, those a package outside the
+   * workspace is known to export, the edge's own module or the one `origins` names. It is known by
+   * the module that imports it: the runtime's own, or one a `package.json` at or above that module
+   * depends on. A name without that evidence is left out, since its specifier may be a path alias
+   * whose configuration is not in the checkout.
    */
-  external?: true
+  external?: ReadonlySet<string>
   /**
    * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
    * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
@@ -171,6 +173,8 @@ export interface PackageReference {
    * the whole module.
    */
   readonly imported: string
+  /** The package is known to be outside the workspace, as `ImportEdge.external` says it of a name. */
+  readonly external?: true
 }
 
 /** An `ImportEdge.symbols` entry split into the name the module exports and the local it binds. */
@@ -339,9 +343,9 @@ export interface CallCandidate {
    */
   receiverRootType?: string
   /**
-   * Where the receiver is such a member, the call the name or the field holds the result of, as
-   * `receiverCall` reads a receiver's own: `useTRPC` for `trpc.post.byId.queryOptions()` beside
-   * `const trpc = useTRPC()`.
+   * Where the receiver is such a member, the call the name or the field is initialized with where
+   * nothing annotates it, which gives it its type whatever it is assigned later: `useTRPC` for
+   * `trpc.post.byId.queryOptions()` beside `const trpc = useTRPC()`.
    */
   receiverRootCall?: CallSiteRef
   /**
@@ -535,8 +539,14 @@ export interface OwnerSummary {
 
 export interface FileSummary {
   path: string
-  /** One array for all of a file's calls the same imports are in scope of, frozen. */
+  /**
+   * Frozen, and one array for every call that sees the same edges, a Symbol's own calls among
+   * them. An import a function makes sets its Symbol's edges apart, and so does `ImportEdge.values`
+   * where a loaded plugin reads it.
+   */
   imports: readonly ImportEdge[]
+  /** The names the file declares at its top level, types included, which hide a global's. */
+  declared?: ReadonlySet<string>
 }
 
 export interface ClassifyContext {

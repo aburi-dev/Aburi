@@ -68,6 +68,29 @@ describe("scan — a tRPC client the workspace wraps in a module of its own", ()
     ])
   })
 
+  it("classifies the calls on a client a field holds, constant or not", async () => {
+    await workspace.writeSources({
+      "src/posts.service.ts": [
+        'import { createTRPCProxyClient, httpBatchLink } from "@trpc/client"',
+        'import type { AppRouter } from "../server/router"',
+        "",
+        "export class PostsService {",
+        "  private proxy = createTRPCProxyClient<AppRouter>({ links: [httpBatchLink({ url })] })",
+        "",
+        "  async rename(id: string) {",
+        "    const post = await this.proxy.post.byId.query(id)",
+        "    return this.proxy.post.update.mutate(post)",
+        "  }",
+        "}",
+      ],
+    })
+    const rename = symbolById(await scanWorkspace(), "ts:src/posts.service.ts#PostsService.rename")
+    expect(rename.effects.map(({ target, confidence }) => [target, confidence])).toEqual([
+      ["this.proxy.post.byId.query", "high"],
+      ["this.proxy.post.update.mutate", "high"],
+    ])
+  })
+
   it("leaves a call on another name alone though the file imports from the wrapper", async () => {
     await workspace.writeSources({
       "src/utils/trpc.ts": CLIENT,

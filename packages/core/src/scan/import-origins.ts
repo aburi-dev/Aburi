@@ -1,3 +1,4 @@
+import { isBuiltin } from "node:module"
 import {
   type CallCandidate,
   type ExtractionContext,
@@ -34,6 +35,7 @@ import {
   withoutBindings,
 } from "../import-edge"
 import { compareCodeUnit } from "../order"
+import { buildDependencyPlacement, type DependencyPlacement } from "./attribute"
 import { withoutQuery } from "./component-edges"
 import type { DiscoveredFile } from "./discover"
 import {
@@ -49,6 +51,7 @@ import { describeJsonType, describeThrown } from "./faults"
 import { type CacheFact, Learned, Learning, LearningMemo, type ResolverAnswer } from "./learned"
 import { normalizeCandidates, normalizeImportEdges } from "./normalize"
 import { builtOutputGuesses, packageEntryPaths } from "./package-entry"
+import type { ScannedPackage } from "./packages"
 import { releaseParsedTree, type TreeReleaseFailure } from "./pipeline"
 import type { LanguageRouter } from "./route"
 
@@ -61,6 +64,8 @@ export interface ImportOriginsInput {
   respectGitignore: boolean
   files: readonly DiscoveredFile[]
   workspacePackages: readonly WorkspacePackage[]
+  /** What each `package.json` the scan walked records. */
+  packages: readonly ScannedPackage[]
   router: LanguageRouter
   loadSource(file: DiscoveredFile): Promise<SourceFile>
   record(event: ExtractionEvent): void
@@ -71,6 +76,15 @@ export interface ImportOriginsInput {
 interface Hop {
   readonly source: string
   readonly imported: string
+}
+
+/** The hop a chain of re-exports leaves the workspace by. */
+interface PackageExport extends Hop {
+  /**
+   * The module writing the hop depends on the package. Without it the specifier may as well be a
+   * path alias whose configuration the scan could not read.
+   */
+  readonly external: boolean
 }
 
 function packagesByName(
@@ -90,7 +104,7 @@ type Target = { readonly file: string } | "outside" | "fault"
  */
 interface Upstream {
   readonly sources: readonly string[]
-  readonly origin: Hop | null
+  readonly origin: PackageExport | null
 }
 
 /**
@@ -187,6 +201,7 @@ export class ImportOrigins {
   readonly #knownFiles: ReadonlySet<string>
   /** By name; null for a name several manifests share, which leaves no way to tell them apart. */
   readonly #workspacePackages: ReadonlyMap<string, WorkspacePackage | null>
+  readonly #dependsOn: DependencyPlacement
   readonly #learning: Learning
   readonly #resolvers = new Map<Language, CreatedResolver>()
   readonly #edges: LearningMemo<string, readonly ImportEdge[]>
@@ -208,6 +223,7 @@ export class ImportOrigins {
     this.#files = new Map(input.files.map((file) => [file.path, file]))
     this.#knownFiles = new Set(this.#files.keys())
     this.#workspacePackages = packagesByName(input.workspacePackages)
+    this.#dependsOn = buildDependencyPlacement(input.packages)
     this.#learning = new Learning({ learn: () => {}, record: (event) => input.record(event) })
     this.#edges = new LearningMemo(this.#learning)
     this.#targets = new LearningMemo(this.#learning)
@@ -332,6 +348,8 @@ export class ImportOrigins {
         if (language === null) return false
         return sameAnswer(await this.#builtSourcesAnswer(language, fact.output), fact.answer)
       }
+      case "dependency":
+        return this.#dependsOn(fact.from, fact.name) === fact.declared
     }
   }
 
@@ -387,7 +405,7 @@ export class ImportOrigins {
   /**
    * The edges with `upstream` set on each that binds names from a workspace file: for each name,
    * what the last workspace module on its chain imports, and its origin where the chain ends at a
-   * package outside the workspace. An edge that binds names from such a package is `external`.
+   * package outside the workspace, with the names known to be such a package's in `external`.
    */
   async attachUpstream(
     fromFile: string,
@@ -397,22 +415,30 @@ export class ImportOrigins {
     for (const [index, edge] of imports.entries()) {
       const names = boundNames(edge)
       if (names.length === 0) continue
-      if (await this.#isExternal(fromFile, edge.source)) {
+      if ((await this.#upstreamTarget(fromFile, edge.source)) === "outside") {
+        if (!this.#isExternal(fromFile, edge.source)) continue
         attached ??= [...imports]
-        attached[index] = { ...edge, external: true }
+        attached[index] = { ...edge, external: new Set(names) }
         continue
       }
       const upstream = new Map<string, readonly string[]>()
+      const external = new Set<string>()
       const origins = new PackageOrigins(edge)
       for (const name of names) {
         const followed = await this.#upstreamOf(fromFile, edge.source, name)
         if (followed === null) continue
         upstream.set(name, followed.sources)
-        if (followed.origin !== null) origins.set(name, followed.origin)
+        if (followed.origin === null) continue
+        origins.set(name, followed.origin)
+        if (followed.origin.external) external.add(name)
       }
       if (upstream.size === 0) continue
       attached ??= [...imports]
-      attached[index] = origins.onto({ ...edge, upstream })
+      attached[index] = origins.onto({
+        ...edge,
+        upstream,
+        ...(external.size === 0 ? {} : { external }),
+      })
     }
     return attached ?? imports
   }
@@ -519,7 +545,9 @@ export class ImportOrigins {
     const bound = await this.#standingReading(module.file, readingsOfPath(module.edges, [head]))
     if (bound === null) return null
     const hop = await this.#packageExport(module.file, bound.edge.source, bound.imported)
-    return hop === null ? null : { written, source: hop.source, imported: hop.imported }
+    if (hop === null) return null
+    const { source, imported, external } = hop
+    return { written, source, imported, ...(external ? { external } : {}) }
   }
 
   /**
@@ -845,7 +873,7 @@ export class ImportOrigins {
         const target = await this.#upstreamTarget(file, hop.source)
         if (target === "fault") return null
         if (target === "outside") {
-          return { sources: own, origin: this.#isForeign(file, hop.source) ? hop : null }
+          return { sources: own, origin: this.#packageExportOf(file, hop) }
         }
         if (hop.imported === NAMESPACE) return { sources: own, origin: null }
         return this.#declaringImports(target.file, hop.imported, true, visited)
@@ -927,7 +955,11 @@ export class ImportOrigins {
   }
 
   /** The package a name an import takes leads to through re-exports, and the name it exports there. */
-  async #packageExport(fromFile: string, specifier: string, name: string): Promise<Hop | null> {
+  async #packageExport(
+    fromFile: string,
+    specifier: string,
+    name: string,
+  ): Promise<PackageExport | null> {
     const visited = new Set<string>()
     let hop: Hop = { source: specifier, imported: name }
     let from = fromFile
@@ -936,7 +968,7 @@ export class ImportOrigins {
       const key = `${from}\0${source}`
       const target = await this.#targets.get(key, () => this.#resolveTarget(from, source))
       if (target === "fault") return null
-      if (target === "outside") return this.#isForeign(from, source) ? hop : null
+      if (target === "outside") return this.#packageExportOf(from, hop)
       // A namespace of a workspace module: which member the decorator reads is not carried here.
       if (hop.imported === NAMESPACE) return null
       const state = `${target.file}\0${hop.imported}`
@@ -1012,9 +1044,22 @@ export class ImportOrigins {
     }
   }
 
-  async #isExternal(fromFile: string, specifier: string): Promise<boolean> {
-    const target = await this.#upstreamTarget(fromFile, specifier)
-    return target === "outside" && this.#isForeign(fromFile, specifier)
+  /** `null` for a hop that leads out of the workspace by a name no package outside it goes by. */
+  #packageExportOf(file: string, hop: Hop): PackageExport | null {
+    if (!this.#isForeign(file, hop.source)) return null
+    return { ...hop, external: this.#isExternal(file, hop.source) }
+  }
+
+  /** Whether a specifier no workspace file answers names a package the file is known to import. */
+  #isExternal(file: string, specifier: string): boolean {
+    if (!this.#isForeign(file, specifier)) return false
+    if (!namesWorkspacePackages(this.#input.router.layoutOf(file))) return false
+    if (isBuiltin(specifier)) return true
+    const name = packageName(specifier)
+    if (name === null) return false
+    const declared = this.#dependsOn(file, name)
+    this.#learn({ kind: "dependency", from: file, name, declared })
+    return declared
   }
 
   // An origin names a package outside the workspace, so a workspace package's name ends the chain.
@@ -1304,10 +1349,10 @@ function joinedUpstream(found: readonly Upstream[]): Upstream {
   const [first, ...others] = found
   if (first === undefined || others.length === 0) return first ?? { sources: [], origin: null }
   const sources = [...new Set(found.flatMap((upstream) => upstream.sources))].sort(compareCodeUnit)
-  const origin = others.every((upstream) => sameHop(upstream.origin, first.origin))
-    ? first.origin
-    : null
-  return { sources, origin }
+  if (!others.every((upstream) => sameHop(upstream.origin, first.origin))) {
+    return { sources, origin: null }
+  }
+  return { sources, origin: (found.find(({ origin }) => origin?.external) ?? first).origin }
 }
 
 function sameHop(a: Hop | null, b: Hop | null): boolean {

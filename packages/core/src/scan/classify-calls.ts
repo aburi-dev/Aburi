@@ -59,6 +59,8 @@ export interface ClassifyCallsInput {
   file: SourceFile
   language: LanguageId
   imports: readonly ImportEdge[]
+  /** The names the file declares at its top level. */
+  declared?: ReadonlySet<string>
   /** Calls of a method the workspace declares on the receiver's class: no plugin is asked. */
   memberCalls?: ReadonlySet<CallCandidate>
   /** Calls of a member a workspace class inherits from a package's class, with that class. */
@@ -205,7 +207,11 @@ export function classifyCalls(input: ClassifyCallsInput): {
 
     const ctx = {
       owner,
-      file: { path: input.file.path, imports },
+      file: {
+        path: input.file.path,
+        imports,
+        ...(input.declared === undefined ? {} : { declared: input.declared }),
+      },
       language: input.language,
       registry: input.registry,
       config: input.config,

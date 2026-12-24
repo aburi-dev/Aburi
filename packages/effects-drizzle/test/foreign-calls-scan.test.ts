@@ -9,9 +9,13 @@ const workspace = useScratchWorkspace("foreign-calls")
 const scanWorkspace = () =>
   scanWith(workspace.root, { languages: [langTypescriptPlugin], effects: [drizzleEffectsPlugin] })
 
+const manifest = (...dependencies: string[]) =>
+  JSON.stringify({ dependencies: Object.fromEntries(dependencies.map((name) => [name, "*"])) })
+
 describe("scan — collections beside a Drizzle client", () => {
   it("records the client's write and leaves a Map's and another driver's calls", async () => {
     await workspace.writeSources({
+      "package.json": [manifest("drizzle-orm", "mysql2")],
       "src/db.ts": [
         'import { drizzle } from "drizzle-orm/node-postgres"',
         "export const db = drizzle(process.env.DATABASE_URL!)",
@@ -46,6 +50,73 @@ describe("scan — collections beside a Drizzle client", () => {
       expect.arrayContaining(["dbCache.delete", "cache.delete", "conn.execute"]),
     )
     expect(result.ir.stats.declinedCalls).toBeUndefined()
+  })
+})
+
+describe("scan — a receiver whose declared type is not Drizzle's", () => {
+  const effectsOf = async (dependencies: string[], ...source: string[]) => {
+    await workspace.writeSources({
+      "package.json": [manifest("drizzle-orm", ...dependencies)],
+      "src/users.ts": ['import { eq } from "drizzle-orm"', ...source],
+    })
+    const run = symbolNamed(await scanWorkspace(), "run")
+    return run.effects.map((e) => [e.id, e.target, e.confidence])
+  }
+
+  it("reads a type an unresolved path alias names by the receiver's name alone", async () => {
+    expect(
+      await effectsOf(
+        [],
+        'import type { DB } from "$lib/server/db"',
+        "export async function run(db: DB, store: DB) {",
+        "  await db.update(users)",
+        "  await store.update(users)",
+        "}",
+      ),
+    ).toEqual([
+      ["db.write", "db.update", "high"],
+      ["db.write", "store.update", "medium"],
+    ])
+  })
+
+  it("records a client's name at medium where another package exports the type", async () => {
+    expect(
+      await effectsOf(
+        ["@company/db"],
+        'import type { DB } from "@company/db"',
+        "export async function run(db: DB, store: DB) {",
+        "  await db.update(users)",
+        "  await store.update(users)",
+        "}",
+      ),
+    ).toEqual([["db.write", "db.update", "medium"]])
+  })
+
+  it("reads a type the file declares as the file's, though a platform class has its name", async () => {
+    expect(
+      await effectsOf(
+        [],
+        'import type { NodePgDatabase } from "drizzle-orm/node-postgres"',
+        "type Storage = NodePgDatabase",
+        "export async function run(storage: Storage) {",
+        "  await storage.delete(users)",
+        "}",
+      ),
+    ).toEqual([["db.write", "storage.delete", "medium"]])
+  })
+
+  it("leaves a member of another package's object, unless its name says a client", async () => {
+    expect(
+      await effectsOf(
+        ["fastify", "shopify-api-node"],
+        'import type { FastifyInstance } from "fastify"',
+        'import Shopify from "shopify-api-node"',
+        "export async function run(shopify: Shopify, fastify: FastifyInstance) {",
+        "  await shopify.order.delete(id)",
+        "  await fastify.db.delete(users)",
+        "}",
+      ),
+    ).toEqual([["db.write", "fastify.db.delete", "high"]])
   })
 })
 
