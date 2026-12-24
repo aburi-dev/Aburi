@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 import { SVELTEKIT_ROLES, type SvelteKitRole, VALUE_ROLES } from "./roles"
 
 export const SVELTEKIT_DERIVED_BY_PREFIX = "framework:sveltekit"
@@ -40,7 +41,7 @@ const DESCRIPTIONS: Readonly<Record<SvelteKitRole, string>> = {
 export const frameworkSvelteKitManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-sveltekit",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {

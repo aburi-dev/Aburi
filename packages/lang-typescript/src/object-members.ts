@@ -1,6 +1,5 @@
-import { unwrapValue } from "@aburi/core"
 import type { Node } from "web-tree-sitter"
-import { asFunctionValue, functionBodyOf } from "./ast-helpers"
+import { asFunctionValue, functionBodyOf, objectLiteralOf } from "./ast-helpers"
 import { writtenNameSegment } from "./class-members"
 
 export type ObjectEntry =
@@ -23,9 +22,4 @@ export function objectEntryOf(entry: Node): ObjectEntry | null {
   }
   const object = objectLiteralOf(value)
   return object === null ? null : { segment, fn: null, object }
-}
-
-export function objectLiteralOf(value: Node): Node | null {
-  const inner = unwrapValue(value)
-  return inner.type === "object" ? inner : null
 }

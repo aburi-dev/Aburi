@@ -82,6 +82,13 @@ describe("a call on a member names what the member is read off", () => {
       { target: "createClient", line: 2 },
     ],
     [
+      "a const an export is assigned on the way to",
+      lines("const api = exports.api = createClient()", "function f() {", "  api.a.b()", "}"),
+      "api.a.b",
+      "f",
+      { target: "createClient", line: 1 },
+    ],
+    [
       "a field",
       inClass("private api = createClient()", "    this.api.post.list.query()"),
       "this.api.post.list.query",

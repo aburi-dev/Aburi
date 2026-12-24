@@ -3,7 +3,7 @@ import type { ImportEdge, Symbol as IRSymbol, Reexport } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { resolveCallGraph } from "../src/callgraph"
 import { makeLanguageId } from "../src/id"
-import { type ImportClause, importsOf, withCalls } from "./fixtures/callgraph"
+import { edgesOf, type ImportClause, importsOf, withCalls } from "./fixtures/callgraph"
 import { makeSymbol } from "./fixtures/ir"
 
 const PYTHON_LAYOUTS = new Map([["py", { extensions: ["py"], directoryModule: "__init__" }]])
@@ -35,6 +35,91 @@ describe("import scope", () => {
       importsByFile: importsOf("src/a.ts", edge),
     })
     expect(result.edges.map((e) => [e.to, e.confidence])).toEqual([[to, "high"]])
+  })
+
+  describe("of a value assigned to a member", () => {
+    const EXPORTED = ["assigned-member", "export-clause:run"]
+
+    it.each<[string, string, readonly string[], string, string | null]>([
+      ["its own file's `exports`", "ts:src/a.ts#exports.run", EXPORTED, "exports.run", "high"],
+      ["another file's `exports`", "ts:src/b.ts#exports.run", EXPORTED, "exports.run", null],
+      [
+        "its own file's `exports`, where another target names the value",
+        "ts:src/a.ts#res.run",
+        EXPORTED,
+        "exports.run",
+        "high",
+      ],
+      [
+        "another file's member deeper in its `exports`",
+        "ts:src/b.ts#exports.a.run",
+        ["assigned-member"],
+        "exports.a.run",
+        null,
+      ],
+      [
+        "another file's member of any other receiver",
+        "ts:src/b.ts#window.run",
+        ["assigned-member"],
+        "window.run",
+        "medium",
+      ],
+    ])("reaches %s or not, by the path it spells", (_label, id, derivedBy, target, confidence) => {
+      const result = resolveCallGraph({
+        symbols: [
+          withCalls("ts:src/a.ts#caller", [{ target, line: 4 }]),
+          { ...makeSymbol(id), derivedBy: [...derivedBy] },
+        ],
+        importsByFile: new Map(),
+      })
+
+      expect(result.edges.map((e) => [e.to, e.confidence])).toEqual(
+        confidence === null ? [] : [[id, confidence]],
+      )
+    })
+
+    it("reaches neither of two values the file exports under one name", () => {
+      const exporting = (name: string) => ({
+        ...makeSymbol(`ts:src/a.ts#${name}`),
+        derivedBy: EXPORTED,
+      })
+      const result = resolveCallGraph({
+        symbols: [
+          withCalls("ts:src/a.ts#caller", [{ target: "exports.run", line: 4 }]),
+          exporting("first"),
+          exporting("res.run"),
+        ],
+        importsByFile: new Map(),
+      })
+
+      expect(result.edges).toEqual([])
+      expect(result.diagnostics.map(({ bucket }) => bucket)).toEqual(["ambiguous"])
+    })
+
+    it.each([
+      ["whole", "m", "ts:src/m.ts#create"],
+      ["by a member it exports beside its value", "m.run", "ts:src/m.ts#exports.run"],
+      ["by a member of its value", "m.of", "ts:src/m.ts#create.of"],
+    ])("reaches a module that exports its value and members, %s", (_label, target, to) => {
+      const result = resolveCallGraph({
+        symbols: [
+          withCalls("ts:src/a.ts#caller", [{ target, line: 4 }]),
+          {
+            ...makeSymbol("ts:src/m.ts#create"),
+            derivedBy: ["assigned-member", "export-assignment"],
+          },
+          { ...makeSymbol("ts:src/m.ts#create.of"), derivedBy: ["assigned-member"] },
+          { ...makeSymbol("ts:src/m.ts#exports.run"), derivedBy: EXPORTED },
+        ],
+        importsByFile: importsOf("src/a.ts", {
+          source: "./m",
+          symbols: "*",
+          namespaceBinding: "m",
+        }),
+      })
+
+      expect(result.edges.map((e) => [e.to, e.confidence])).toEqual([[to, "high"]])
+    })
   })
 
   it("reads a receiver's keyword as the module an import binds it to, and as no binding without one", () => {
@@ -821,5 +906,76 @@ describe("a name two edges bind", () => {
       importsByFile: importsOf("src/main.ts", ...bound),
     })
     expect(result.edges.map((edge) => edge.to)).toEqual(["ts:src/b.ts#f"])
+  })
+})
+
+describe("an import the caller makes in its own scope", () => {
+  const component = "app"
+  const declared = [
+    makeSymbol("ts:src/main.ts#load", { component }),
+    makeSymbol("ts:src/main.ts#Codec", { component, kind: "class" }),
+    makeSymbol("ts:src/main.ts#Codec.load", { component, kind: "method" }),
+    makeSymbol("ts:src/main.ts#Gone", { component, kind: "class", dropped: true, dropReason: "x" }),
+    makeSymbol("ts:src/local.ts#load", { component }),
+    makeSymbol("ts:src/far.ts#Gone.load", { component, kind: "method" }),
+    makeSymbol("ts:src/far.ts#Remote.load", { component, kind: "method" }),
+  ]
+  const ownCallTo = (target: string, clause: ImportClause, caller = "own") =>
+    resolveCallGraph({
+      symbols: [
+        withCalls(`ts:src/main.ts#${caller}`, [{ target, line: 4 }], { component }),
+        withCalls("ts:src/main.ts#other", [{ target: "load", line: 9 }], { component }),
+        ...declared,
+      ],
+      importsByFile: importsOf("src/main.ts", { ...clause, bindsIn: caller }),
+    })
+  const fromOther = ["ts:src/main.ts#other", "ts:src/main.ts#load", "high"]
+
+  it.each<[string, string, ImportClause, string, string]>([
+    [
+      "another module's declaration, not its own module's",
+      "load",
+      { source: "./local", symbols: ["load"] },
+      "ts:src/local.ts#load",
+      "high",
+    ],
+    [
+      "a namesake elsewhere, where neither module declares the name",
+      "Remote.load",
+      { source: "./local", symbols: ["Remote"] },
+      "ts:src/far.ts#Remote.load",
+      "medium",
+    ],
+  ])("leads a call to %s", (_label, target, clause, reached, confidence) => {
+    const result = ownCallTo(target, clause)
+    expect(edgesOf(result)).toEqual([fromOther, ["ts:src/main.ts#own", reached, confidence]])
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it.each<[string, string, ImportClause, string, string?]>([
+    ["for a package's export", "load", { source: "json", symbols: ["load"] }, "external"],
+    [
+      "for a package's export the caller is named after",
+      "dumps",
+      { source: "json", symbols: ["dumps"] },
+      "external",
+      "dumps",
+    ],
+    [
+      "for a name its module holds no declaration of",
+      "Codec.load",
+      { source: "./local", symbols: ["Codec"] },
+      "no-match",
+    ],
+    [
+      "though a drop rule removed the declaration, for such a name",
+      "Gone.load",
+      { source: "./local", symbols: ["Gone"] },
+      "no-match",
+    ],
+  ])("hides the module's declaration %s", (_label, target, clause, bucket, caller) => {
+    const result = ownCallTo(target, clause, caller)
+    expect(edgesOf(result)).toEqual([fromOther])
+    expect(result.diagnostics.map((diagnostic) => diagnostic.bucket)).toEqual([bucket])
   })
 })

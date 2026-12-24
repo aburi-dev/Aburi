@@ -87,6 +87,16 @@ describe("runFilePipeline — Unicode normalization at the plugin boundary", () 
       ],
     ],
     [
+      "an overload's parameter names",
+      {
+        candidate: stubCandidate("Fn", {
+          signature: sig({ overloads: [sig({ inputs: [{ name: decomposed, type: "" }] })] }),
+        }),
+      },
+      (file) => file.symbols[0]?.signature?.overloads?.map(({ inputs }) => inputs),
+      [[{ name: composed, type: "" }]],
+    ],
+    [
       "decorators[].name, adding no qualifier key to a bare one",
       { candidate: stubCandidate("Fn", { decorators: [bareDecorator(decomposed)] }) },
       (file) => file.symbols[0]?.decorators,

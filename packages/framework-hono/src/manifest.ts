@@ -1,4 +1,5 @@
 import { type FrameworkManifest, PLUGIN_SCHEMA_URL, type SymbolKind } from "@aburi/types"
+import packageManifest from "../package.json" with { type: "json" }
 import { HONO_DERIVED_BY_PREFIX, type HonoExtKind } from "./ext-kinds"
 
 interface HonoExtKindEntry {
@@ -53,7 +54,7 @@ const EXT_KIND_ENTRIES: HonoExtKindEntry[] = [
 export const frameworkHonoManifest: FrameworkManifest = {
   $schema: PLUGIN_SCHEMA_URL,
   name: "framework-hono",
-  version: "0.0.0",
+  version: packageManifest.version,
   type: "framework",
   engines: { aburi: "*" },
   provides: {

@@ -554,8 +554,16 @@ function fold(group: readonly Declared[]): SymbolCandidate<Node> {
   }
   derivedBy.push(PYTHON_DERIVED_BY.merged)
   const interfaces = [...new Set(group.flatMap(({ candidate }) => candidate.interfaces ?? []))]
+  const overloads = group.flatMap(({ candidate, role }) =>
+    role === "overload" && candidate !== lead.candidate && candidate.signature !== null
+      ? [candidate.signature]
+      : [],
+  )
+  const signature = lead.candidate.signature
   return {
     ...lead.candidate,
+    signature:
+      signature === null || overloads.length === 0 ? signature : { ...signature, overloads },
     decorators,
     derivedBy,
     mergedDeclarations: [...merged, ...(lead.candidate.mergedDeclarations ?? [])],

@@ -1,6 +1,6 @@
 import type { ReturnedValue, ThisBinding } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { firstNonCommentChild, hasChildOfType, nameFieldText } from "./ast-helpers"
+import { firstNonCommentChild, hasChildOfType, heldValueOf, nameFieldText } from "./ast-helpers"
 import { isParameterProperty } from "./class-members"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
 import { callOf } from "./typed-tag"
@@ -55,7 +55,7 @@ export function typingCallOf(value: Node): Node | null {
   const declaration = value.type === "identifier" ? declaratorOf(value) : fieldOfThis(value)
   if (declaration === null || !INITIALIZED_DECLARATIONS.has(declaration.type)) return null
   if (declaration.childForFieldName("type") !== null) return null
-  const initializer = declaration.childForFieldName("value")
+  const initializer = heldValueOf(declaration)
   return initializer === null ? null : callOf(initializer)
 }
 
@@ -109,7 +109,7 @@ export function nameTypeOf(name: Node): string | null {
 export function heldTypeOf(declarator: Node): string | null {
   if (declarator.childForFieldName("name")?.type !== "identifier") return null
   if (declarator.childForFieldName("type") !== null) return annotatedType(declarator)
-  return isConst(declarator) ? constructedClass(declarator.childForFieldName("value")) : null
+  return isConst(declarator) ? constructedClass(heldValueOf(declarator)) : null
 }
 
 // A `const` with no type of its own holds what its initializer's call gave back.
@@ -128,7 +128,7 @@ function declaratorOf(name: Node): Node | null {
 export function heldCall(declarator: Node): Node | null {
   if (declarator.childForFieldName("name")?.type !== "identifier") return null
   if (declarator.childForFieldName("type") !== null || !isConst(declarator)) return null
-  const value = declarator.childForFieldName("value")
+  const value = heldValueOf(declarator)
   return value === null ? null : callOf(value)
 }
 
@@ -136,7 +136,7 @@ export function heldCall(declarator: Node): Node | null {
 export function referenceOf(declarator: Node): string | null {
   if (declarator.childForFieldName("name")?.type !== "identifier") return null
   if (declarator.childForFieldName("type") !== null || !isConst(declarator)) return null
-  const value = declarator.childForFieldName("value")
+  const value = heldValueOf(declarator)
   if (value?.type !== "identifier" && value?.type !== "member_expression") return null
   return moduleClassName(value)
 }

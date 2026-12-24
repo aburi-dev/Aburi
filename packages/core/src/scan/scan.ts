@@ -55,6 +55,7 @@ import { markTestFiles, testFilePredicate } from "./test-files"
 import type { ClassifyTimeoutEvent, ParseTimeoutEvent } from "./timeout"
 import { type UnreadLanguage, unreadLanguages } from "./unread-languages"
 import type { UndeclaredVocabOccurrence } from "./vocab"
+import type { PassesOverDirectory } from "./walk"
 
 export type { ExtractionFailure, ParseErrorRecord } from "./extract-files"
 
@@ -88,6 +89,8 @@ export interface ScanInput {
    * of the extraction cache's key: they change which files are read, not what reading one gives.
    */
   passOver?: readonly string[]
+  /** `passOver` for a directory told by what it holds, wherever in the workspace it stands. */
+  passesOverDirectory?: PassesOverDirectory
   languages: readonly LanguagePlugin[]
   frameworks: readonly FrameworkPlugin[]
   effects: readonly EffectPlugin[]
@@ -149,6 +152,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   const discoverOptions: Parameters<typeof discoverFiles>[0] = {
     workspaceRoot: input.workspaceRoot,
     ignore: [...(input.config.ignore ?? []), ...(input.passOver ?? [])],
+    passesOverDirectory: input.passesOverDirectory,
     languageDrops: languageFileDrops(input.languages),
     respectGitignore: input.config.respectGitignore ?? true,
     languageExtensions: router.knownExtensions,

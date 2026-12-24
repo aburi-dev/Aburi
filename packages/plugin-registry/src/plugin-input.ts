@@ -761,7 +761,7 @@ export function declaredByTypeorm(
 export interface EffectsPluginManifest<Name extends string, DerivedByPrefix extends string> {
   readonly $schema: typeof PLUGIN_SCHEMA_URL
   readonly name: Name
-  readonly version: "0.0.0"
+  readonly version: string
   readonly type: "effects"
   readonly engines: { readonly aburi: "*" }
   readonly provides: {
@@ -774,14 +774,19 @@ export interface EffectsPluginManifest<Name extends string, DerivedByPrefix exte
   }
 }
 
+/**
+ * The manifest of an effects plugin that owns no effect ids. `version` is the plugin's release, as
+ * its `package.json` names it: the IR records it, and a diff of two IRs warns where it differs.
+ */
 export function defineEffectsManifest<Name extends string, DerivedByPrefix extends string>(
   name: Name,
   derivedByPrefix: DerivedByPrefix,
+  version: string,
 ): EffectsPluginManifest<Name, DerivedByPrefix> {
   return {
     $schema: PLUGIN_SCHEMA_URL,
     name,
-    version: "0.0.0",
+    version,
     type: "effects",
     engines: { aburi: "*" },
     provides: {

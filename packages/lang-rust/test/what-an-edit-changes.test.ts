@@ -165,6 +165,7 @@ describe("an edit to what a function does", () => {
       "syntax",
     ],
     ["the value it panics with", ['panic!("declined")'], ['panic!("refused")'], "logic syntax"],
+    ["a space of the text it panics with", ['panic!("a  b")'], ['panic!("a b")'], "logic syntax"],
     [
       "a tuple of one element its guard reads, made the element",
       ["if check((amount,)) {", "  return Err(Error::Amount);", "}", "Ok(Receipt::EMPTY)"],

@@ -37,6 +37,7 @@ export {
   type WorkspacePackage,
 } from "./component-manifest"
 export { CORE_EFFECTS, type CoreEffect, type CoreEffectId, isCoreEffectId } from "./core-effects"
+export { UNKNOWN_HTTP_PREFIX } from "./endpoints/endpoint-path"
 export {
   type MatchEndpointsInput,
   type MatchEndpointsResult,
@@ -51,7 +52,12 @@ export {
   type CoreErrorDetail,
   type IntegrityViolation,
 } from "./errors"
-export { type ExportEvidence, exportNames, moduleExportNames } from "./export-names"
+export {
+  type ExportEvidence,
+  exportNames,
+  moduleExportNames,
+  pathWithinExports,
+} from "./export-names"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,
@@ -245,6 +251,7 @@ export {
 } from "./scan/timeout"
 export type { UnreadLanguage } from "./scan/unread-languages"
 export { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./scan/vocab"
+export type { PassesOverDirectory } from "./scan/walk"
 export {
   type WorkspaceFilter,
   type WorkspaceFilterOptions,

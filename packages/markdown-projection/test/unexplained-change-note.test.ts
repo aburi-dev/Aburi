@@ -284,11 +284,12 @@ const ROWS: readonly RowCase[] = [
   [
     "what a call resolves to",
     (flags) => {
-      const audit = call({ target: "audit", line: 2, resolved: "ts:src/b.ts#audit" })
+      const before = call({ target: "audit", line: 2 })
+      const after = call({ target: "audit", line: 2, resolved: "ts:src/b.ts#audit" })
       return changed(
-        makeSymbol({ ...f, calls: [call({ target: "audit", line: 2 })] }),
-        { ...flags, calls: { ...none(), modified: [audit] } },
-        { calls: [audit] },
+        makeSymbol({ ...f, calls: [before] }),
+        { ...flags, calls: { ...none(), modified: [after], modifiedFrom: [before] } },
+        { calls: [after] },
       )
     },
     "+ call       audit  # resolves to audit",

@@ -24,6 +24,7 @@ import type { Component, Config, IR, Logger } from "@aburi/types"
 import { CliError, type CliErrorCode, errorCode, errorMessage, internalFault } from "../errors"
 import { frameworkIdsForPlugin } from "../plugin-catalog"
 import type { LoadedPlugins } from "../plugin-loader"
+import type { graphViewsPassedOver } from "./graph"
 import type {
   PackageInNoComponent,
   PluginNamedFramework,
@@ -86,7 +87,7 @@ export async function resolveComponents(
   workspaceRoot: string,
   plugins: Pick<LoadedPlugins, "languages" | "registry">,
   managers: Pick<DetectManagersResult, "workspaces">,
-  passOver: readonly string[],
+  graphViews: ReturnType<typeof graphViewsPassedOver>,
 ): Promise<Pick<DetectComponentsResult, "components" | "ignoredPublicApi" | "languageFallbacks">> {
   const declared = declaredComponents(config)
   try {
@@ -102,7 +103,8 @@ export async function resolveComponents(
     }
     return await detectComponents({
       workspaceRoot,
-      ignore: [...(config.ignore ?? []), ...passOver],
+      ignore: [...(config.ignore ?? []), ...graphViews.passOver],
+      passesOverDirectory: graphViews.passesOverDirectory,
       languageDrops: languageFileDrops(plugins.languages),
       respectGitignore: config.respectGitignore,
       frameworkDetection: frameworkDetectionTable(plugins.registry),

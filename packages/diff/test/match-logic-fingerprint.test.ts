@@ -240,6 +240,44 @@ describe("matchStageLogicFingerprint over a logic fingerprint that names nothing
     ).toEqual([])
   })
 
+  it.each([
+    ["17 of 20 words, exactly the bar", 17, true],
+    ["16 of 20 words", 16, false],
+  ])("reads names that share %s beside others of the same words", (_, kept, pairs) => {
+    const words = [..."abcdefghijklmnopqrst"].map((letter) => letter.repeat(3))
+    const named = (file: string, parts: readonly string[]) =>
+      bare(file, parts.join("_"), "function")
+    const base = named("src/old.ts", words)
+    const head = named("src/new.ts", words.slice(0, kept))
+    const besides = words.map((word, i) => named(`src/${i}.ts`, [word, ...words.slice(0, 5), "x"]))
+    expect(stage3([...besides, base], [head]).pairs).toEqual(
+      pairs ? [[base.id, head.id, "logic-fingerprint+name-disambiguation"]] : [],
+    )
+  })
+
+  it("pairs names of the same words first, in the order of their ids", () => {
+    const named = (file: string, name: string) => bare(file, name, "function")
+    expect(
+      changesBetween(
+        [
+          named("src/c.ts", "loadUserAccountBillingInvoiceTotal"),
+          named("src/b.ts", "loadUserAccountBillingInvoiceTotal"),
+          named("src/a.ts", "loadUserAccountBillingInvoiceTotalAmount"),
+        ],
+        [
+          named("src/z.ts", "loadTotalUserAccountBillingInvoice"),
+          named("src/y.ts", "loadUserAccountBillingInvoiceTotal"),
+          named("src/x.ts", "loadUserAccountBillingInvoiceTotalSum"),
+        ],
+      ),
+    ).toEqual([
+      "added ts:src/x.ts#loadUserAccountBillingInvoiceTotalSum",
+      "moved ts:src/b.ts#loadUserAccountBillingInvoiceTotal -> ts:src/y.ts#loadUserAccountBillingInvoiceTotal",
+      "moved ts:src/c.ts#loadUserAccountBillingInvoiceTotal -> ts:src/z.ts#loadTotalUserAccountBillingInvoice",
+      "removed ts:src/a.ts#loadUserAccountBillingInvoiceTotalAmount",
+    ])
+  })
+
   it("refuses a pair below the bar whether or not its base was the last one left", () => {
     const moved = bare("src/a.ts", "parseAmount", "function")
     const renamed = bare("src/b.ts", "parseAmountValue", "function")

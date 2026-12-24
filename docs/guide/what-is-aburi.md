@@ -1,5 +1,5 @@
 ---
-description: "What Aburi is: a CLI that reads two revisions of a TypeScript or JavaScript codebase and reports what the change did, as Markdown a CI can gate on."
+description: "What Aburi is: a CLI that reads two revisions of a TypeScript, JavaScript, Python, Go or Rust codebase and reports what the change did, as Markdown a CI can gate on."
 ---
 
 # What is Aburi?
@@ -50,6 +50,7 @@ the effects they perform.
 
 ### `POST` *(function)*
 **File**: `src/app/api/orders/route.ts:9`
+**Route**: HTTP `POST /api/orders`
 **Callers**: none resolved
 **Entry points**: itself
 

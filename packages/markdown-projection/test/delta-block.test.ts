@@ -156,7 +156,11 @@ describe("an added or removed Symbol, as a diff block", () => {
   const symbol = makeSymbol({
     id: "ts:src/a.ts#refund",
     name: "refund",
-    signature: sig({ inputs: [{ name: "id", type: "string" }], outputs: ["Promise<void>"] }),
+    signature: sig({
+      inputs: [{ name: "id", type: "string" }],
+      outputs: ["Promise<void>"],
+      overloads: [sig({ inputs: [{ name: "id", type: '"last"' }], outputs: [] })],
+    }),
     rules: [rule({ type: "guard", condition: "!order.canRefund", line: 3 })],
     effects: [
       effect({ id: "db.write", target: "prisma.order.update", plugin: "effects-prisma", line: 5 }),
@@ -177,6 +181,7 @@ describe("an added or removed Symbol, as a diff block", () => {
       ])
       expect(diffBlockOf(md)).toEqual([
         `${sign} signature  (id: string): Promise<void>`,
+        `${sign} overload   (id: "last")`,
         `${sign} guard      !order.canRefund  ${revision}L3`,
         `${sign} effect     db.write prisma.order.update  ${revision}L5 [effects-prisma]`,
         `${sign} calls      find ×2  # unresolved`,
