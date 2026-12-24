@@ -1,6 +1,6 @@
 import type { CallEdge, RequestEdge } from "@aburi/core"
 import { delta, effect, fp, makeIR, makeSymbol, symbolId, zeroFp } from "@aburi/test-support"
-import type { SymbolChange } from "@aburi/types"
+import type { Symbol as IRSymbol, SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { computeSlices } from "../src"
 import { diffOf } from "./helpers"
@@ -122,6 +122,51 @@ describe("which edges join Nodes into one Slice", () => {
     expect(
       slicesOf([changed(A)], [edge(A, A)], [edge(A, External), edge(External, A), edge(A, A)]),
     ).toEqual([{ id: `slice:${A}`, members: [A] }])
+  })
+
+  it("joins a changed constructor to the code that builds its class, changed or not", () => {
+    const Err = "ts:src/errors.ts#GitError"
+    const ctor = `${Err}.constructor`
+    const symbol = makeSymbol({ id: ctor, name: "GitError.constructor", kind: "constructor" })
+    const change: SymbolChange = {
+      status: "changed",
+      before: symbol,
+      after: { ...symbol, fingerprint: fp("x") },
+      delta: LOGIC_ONLY,
+    }
+    expect(slicesOf([change, changed(A)], [], [edge(A, Err)])).toEqual([
+      { id: `slice:${A}`, members: [A, ctor] },
+    ])
+    expect(slicesOf([change, changed(A), changed(Err)], [edge(A, Err)])).toEqual([
+      { id: `slice:${A}`, members: [A, Err, ctor] },
+    ])
+  })
+
+  it("joins a constructor to the code that built its class under the name it had", () => {
+    const was = makeSymbol({
+      id: "ts:src/errors.ts#GitError.constructor",
+      name: "GitError.constructor",
+      kind: "constructor",
+    })
+    const now = makeSymbol({
+      id: "ts:src/errors.ts#VcsError.constructor",
+      name: "VcsError.constructor",
+      kind: "constructor",
+    })
+    const built = (id: string, name: string) => makeSymbol({ id, name, kind: "class" })
+    const pair = (before: IRSymbol, after: IRSymbol): SymbolChange => ({
+      status: "moved+changed",
+      before,
+      after,
+      rationale: "name-signature",
+      delta: LOGIC_ONLY,
+    })
+    const Was = "ts:src/errors.ts#GitError"
+    const Now = "ts:src/errors.ts#VcsError"
+    const renamed = pair(built(Was, "GitError"), built(Now, "VcsError"))
+    expect(slicesOf([renamed, pair(was, now), changed(A)], [edge(A, Was)])).toEqual([
+      { id: `slice:${A}`, members: [A, Now, now.id] },
+    ])
   })
 
   it("collapses repeated edges between one pair into one connection", () => {

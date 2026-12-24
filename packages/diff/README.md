@@ -35,7 +35,8 @@ statuses per [`docs/design/diff-algorithm.md`](../../docs/design/diff-algorithm.
 
 Per-Symbol delta records what specifically changed: array deltas for rules,
 effects, calls, decorators and the names the Symbol is exported under
-(`exportedAs`), a signature delta, a middleware delta when either side names
+(`exportedAs`), each `modified` element beside the base element it was paired
+with (`modifiedFrom`), the rules that only moved (`rulesMoved`), a signature delta, a middleware delta when either side names
 middleware, `effectsReordered` when the locally detected effects both sides
 hold appear in another order, the fingerprint bits `apiChanged` /
 `logicChanged` / `syntaxChanged` / `shapeChanged`, the members a data model

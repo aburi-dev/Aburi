@@ -1,4 +1,5 @@
 import {
+  constructedClass,
   type Dependency,
   type Symbol as IRSymbol,
   lastSegment,
@@ -123,7 +124,13 @@ export function impactIndex(graph: CallGraph, changedHere: ReadonlySet<string>):
   const walker = callWalker(graph)
   if (walker === null) return null
   return memoized((symbol) => {
-    const all = walker.callersOf(symbol.id)
+    const built = constructedClass(symbol)
+    const all =
+      built === null
+        ? walker.callersOf(symbol.id)
+        : [...new Set([...walker.callersOf(symbol.id), ...walker.callersOf(built)])].filter(
+            (id) => id !== symbol.id,
+          )
     const callers = all.filter((id) => !walker.isTest(id))
     return {
       callers: callers.length,

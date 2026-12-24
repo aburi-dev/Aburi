@@ -28,6 +28,7 @@ function ruleDelta(base: Rule[], head: Rule[], lineFuzz?: number) {
     added: conditions(rules?.added),
     removed: conditions(rules?.removed),
     modified: conditions(rules?.modified),
+    ...(rules?.modifiedFrom === undefined ? {} : { modifiedFrom: conditions(rules.modifiedFrom) }),
   }
 }
 
@@ -109,7 +110,7 @@ describe("an edited rule is paired with a free candidate within the window", () 
       GUARD_PAIR,
       [guard(1, "!owner"), guard(3, "!invoice")],
       2,
-      { ...NOTHING, modified: ["!owner"] },
+      { ...NOTHING, modified: ["!owner"], modifiedFrom: ["!user"] },
     ],
     [
       "lines were inserted above it inside the body",
@@ -123,35 +124,39 @@ describe("an edited rule is paired with a free candidate within the window", () 
       [guard(1, "!far"), guard(3, "!near")],
       [guard(3, "!edited")],
       2,
-      { ...NOTHING, removed: ["!far"], modified: ["!edited"] },
+      { ...NOTHING, removed: ["!far"], modified: ["!edited"], modifiedFrom: ["!near"] },
     ],
     [
       "two edits sit at the edge of the window",
       [guard(1, "!a"), guard(2, "!b")],
       [guard(2, "!aEdited"), guard(3, "!bEdited")],
       1,
-      { ...NOTHING, modified: ["!aEdited", "!bEdited"] },
+      { ...NOTHING, modified: ["!aEdited", "!bEdited"], modifiedFrom: ["!a", "!b"] },
     ],
     [
       "both neighbours of two edits moved",
       [guard(1, "!first"), guard(2, "!second")],
       [guard(3, "!firstEdited"), guard(4, "!secondEdited")],
       2,
-      { ...NOTHING, modified: ["!firstEdited", "!secondEdited"] },
+      {
+        ...NOTHING,
+        modified: ["!firstEdited", "!secondEdited"],
+        modifiedFrom: ["!first", "!second"],
+      },
     ],
     [
       "two candidates are equally near, settling on the lower index",
       [guard(1, "!first"), guard(3, "!second")],
       [guard(2, "!edited")],
       2,
-      { ...NOTHING, removed: ["!second"], modified: ["!edited"] },
+      { ...NOTHING, removed: ["!second"], modified: ["!edited"], modifiedFrom: ["!first"] },
     ],
     [
       "two candidates are equally near, written the other way round",
       [guard(3, "!second"), guard(1, "!first")],
       [guard(2, "!edited")],
       2,
-      { ...NOTHING, removed: ["!first"], modified: ["!edited"] },
+      { ...NOTHING, removed: ["!first"], modified: ["!edited"], modifiedFrom: ["!second"] },
     ],
   ])("when %s", (_, base, head, lineFuzz, expected) => {
     expect(ruleDelta(base, head, lineFuzz)).toEqual(expected)
@@ -167,6 +172,7 @@ describe("an edited rule is paired with a free candidate within the window", () 
     expect(ruleDelta(base, [guard(1 + within, "!admin")], lineFuzz)).toEqual({
       ...NOTHING,
       modified: ["!admin"],
+      modifiedFrom: ["!user"],
     })
     expect(ruleDelta(base, [guard(2 + within, "!admin")], lineFuzz)).toEqual({
       added: ["!admin"],
@@ -188,6 +194,7 @@ describe("an edited rule is paired with a free candidate within the window", () 
       ...NOTHING,
       added: ["!far"],
       modified: ["!near"],
+      modifiedFrom: ["!original"],
     })
   })
 })
@@ -208,7 +215,11 @@ describe("an element's line is counted from its Symbol's first line", () => {
       { ...startingAt(10), rules: [guard(12, "!user")] },
       { ...startingAt(40), rules: [guard(42, "!admin")] },
     ).rules
-    expect(rules).toEqual({ ...NOTHING, modified: [guard(42, "!admin")] })
+    expect(rules).toEqual({
+      ...NOTHING,
+      modified: [guard(42, "!admin")],
+      modifiedFrom: [guard(12, "!user")],
+    })
   })
 
   it("pairs a call whose resolution changed, and an edited decorator, in a body that moved", () => {
@@ -223,8 +234,16 @@ describe("an element's line is counted from its Symbol's first line", () => {
         decorators: [get(60, "/b")],
       },
     )
-    expect(delta.calls).toEqual({ ...NOTHING, modified: [save(63, "ts:src/repo.ts#Repo.save")] })
-    expect(delta.decorators).toEqual({ ...NOTHING, modified: [get(60, "/b")] })
+    expect(delta.calls).toEqual({
+      ...NOTHING,
+      modified: [save(63, "ts:src/repo.ts#Repo.save")],
+      modifiedFrom: [save(8, null)],
+    })
+    expect(delta.decorators).toEqual({
+      ...NOTHING,
+      modified: [get(60, "/b")],
+      modifiedFrom: [get(5, "/a")],
+    })
   })
 
   it("keeps an effect at its place in a body that moved, where another shares its key", () => {
@@ -377,5 +396,99 @@ describe("effects are paired under the same rule, with no line window", () => {
       removed: ["far"],
       modified: ["propagated"],
     })
+  })
+})
+
+describe("the rules that moved", () => {
+  const throws = (line: number): Rule => rule({ type: "throw", line, what: 'new Error("banned")' })
+  const returns = (line: number, expr: string): Rule => rule({ type: "return", line, expr })
+  const value = (line: number, name: string): Rule =>
+    rule({ type: "value", line, what: name, expr: "1" })
+
+  const moves = (base: Rule[], head: Rule[]) => deltaOf({ rules: base }, { rules: head }).rulesMoved
+
+  it("are the fewest whose move accounts for the new order, at their lines on either side", () => {
+    const base = [guard(1, "user.banned"), throws(1), guard(2, "user.admin"), returns(3, "own")]
+    const head = [guard(1, "user.admin"), guard(2, "user.banned"), throws(2), returns(3, "own")]
+    const delta = deltaOf({ rules: base }, { rules: head })
+    expect(delta.rules).toEqual(NOTHING)
+    expect(delta.rulesMoved).toEqual([
+      { before: guard(2, "user.admin"), after: guard(1, "user.admin") },
+    ])
+  })
+
+  it.each<[string, Rule[], Rule[], [before: Rule, after: Rule][]]>([
+    [
+      "are told apart by what each says, as the keys of an object constant are",
+      [value(1, "free"), value(2, "pro")],
+      [value(1, "pro"), value(2, "free")],
+      [[value(1, "free"), value(2, "free")]],
+    ],
+    [
+      "take the lines of the one that moved, of two that read alike",
+      [guard(1, "a"), throws(2), throws(3), guard(4, "b")],
+      [throws(1), guard(2, "b"), guard(3, "a"), throws(4)],
+      [
+        [guard(1, "a"), guard(3, "a")],
+        [throws(3), throws(4)],
+      ],
+    ],
+    [
+      "keep the order of two that read alike and moved together",
+      [throws(1), throws(2), guard(3, "a"), returns(4, "b"), value(5, "c")],
+      [guard(1, "a"), returns(2, "b"), value(3, "c"), throws(4), throws(5)],
+      [
+        [throws(1), throws(4)],
+        [throws(2), throws(5)],
+      ],
+    ],
+  ])("%s", (_, base, head, moved) => {
+    expect(moves(base, head)).toEqual(moved.map(([before, after]) => ({ before, after })))
+  })
+
+  it.each<[string, Rule[], Rule[], modified: Rule, moved: [before: Rule, after: Rule]]>([
+    [
+      "where it stood, beside two that swapped",
+      [guard(1, "a"), guard(2, "b"), throws(3), guard(4, "c")],
+      [guard(1, "b"), guard(2, "a"), throws(3), guard(4, "c && d")],
+      guard(4, "c && d"),
+      [guard(1, "a"), guard(2, "a")],
+    ],
+    [
+      "as it passed others, beside one that only moved",
+      [guard(1, "a"), throws(1), value(2, "v"), returns(3, "x")],
+      [returns(1, "x"), throws(1), value(2, "v"), guard(3, "b")],
+      guard(3, "b"),
+      [returns(3, "x"), returns(1, "x")],
+    ],
+  ])("leave out a rule edited %s", (_, base, head, modified, [before, after]) => {
+    const { rules, rulesMoved } = deltaOf({ rules: base }, { rules: head })
+    expect(rules).toMatchObject({ added: [], removed: [], modified: [modified] })
+    expect(rulesMoved).toEqual([{ before, after }])
+  })
+
+  it("leave out a rule already named as removed and added, having passed another of its type", () => {
+    const base = [guard(1, "a"), guard(20, "b")]
+    const head = [guard(1, "b"), guard(20, "a")]
+    const { rules, rulesMoved } = deltaOf({ rules: base }, { rules: head })
+    expect(rules).toEqual({ added: [guard(20, "a")], removed: [guard(1, "a")], modified: [] })
+    expect(rulesMoved).toEqual([])
+  })
+
+  it.each([
+    ["the order did not change", [guard(1, "a"), throws(2)], [guard(5, "a"), throws(6)]],
+    [
+      "a rule was added between two",
+      [guard(1, "a"), throws(2)],
+      [guard(1, "a"), returns(2, "b"), throws(3)],
+    ],
+    [
+      "one of two equal rules around another was removed",
+      [guard(1, "a"), throws(2), guard(3, "a")],
+      [guard(3, "a"), throws(4)],
+    ],
+    ["an edited rule passed another", [guard(1, "a"), throws(2)], [throws(1), guard(2, "b")]],
+  ])("are none when %s", (_, base, head) => {
+    expect(moves(base, head)).toEqual([])
   })
 })

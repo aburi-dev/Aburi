@@ -62,6 +62,7 @@ describe("projectDiff — section order", () => {
       { status: "added", symbol: namedSymbol("fixture", { inTestFile: true }) },
       changed(namedSymbol("logic"), { logicChanged: true }),
       changed(namedSymbol("api"), { apiChanged: true }),
+      changed(namedSymbol("helper", { visibility: "internal" }), { apiChanged: true }),
       changed(namedSymbol("shaped"), {
         shapeChanged: true,
         shape: { added: [{ name: "total", text: "total: number" }], removed: [], modified: [] },
@@ -87,6 +88,7 @@ describe("projectDiff — section order", () => {
         "## ⚠ API changes",
         "## 🔧 Logic changes",
         "## 🧬 Type changes",
+        "## 🔩 Internal API changes",
         "## 🧵 Slice View",
         "## ➕ Added",
         "## ➖ Removed",
@@ -112,6 +114,7 @@ describe("projectDiff — section order", () => {
         "## API changes",
         "## Logic changes",
         "## Type changes",
+        "## Internal API changes",
         "## Slice View",
         "## Added",
         "## Removed",
@@ -130,7 +133,9 @@ describe("projectDiff — section order", () => {
       ],
     ],
   ])("writes every section in importance order, %s", (_, emoji, expected) => {
-    expect(headings(projectDiff(everySection, { emoji }))).toEqual(expected)
+    const exporting = symbolAt("src/helper.ts", "run", 1)
+    const head = { symbols: [exporting], dependencies: [] }
+    expect(headings(projectDiff(everySection, { emoji, head }))).toEqual(expected)
   })
 
   it("writes no section for a diff with nothing in it", () => {

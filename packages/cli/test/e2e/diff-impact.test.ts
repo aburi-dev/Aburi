@@ -67,6 +67,25 @@ describe("aburi diff — who a change reaches", () => {
     )
   })
 
+  it("counts who builds a class as its constructor's callers, and draws the two together", async () => {
+    const errors = (parameters: string) =>
+      `export class GitError extends Error {\n  constructor(${parameters}) {\n    super("git")\n  }\n}\n`
+    const run = (args: string) =>
+      `import { GitError } from "./errors"\n\nexport function run(code: number): void {\n  if (code !== 0) throw new GitError(${args})\n}\n`
+    await workspace.writeSource("src/errors.ts", errors("message: string"))
+    await workspace.writeSource("src/run.ts", run('"failed"'))
+    await commitAll(workspace.root, "c3")
+    await workspace.writeSource("src/errors.ts", errors("args: string, code: number"))
+    await workspace.writeSource("src/run.ts", run('"failed", code'))
+    await commitAll(workspace.root, "c4")
+
+    const report = await diffMd()
+    expect(report).toContain(
+      "### `GitError.constructor` *(constructor)*\n**File**: `src/errors.ts:2`\n**Callers**: 1 in 1 file · 1 changed here\n**Entry points**: `run`\n",
+    )
+    expect(report).toMatch(/^- `run` — .*\n(?: {2}- .*\n)* {2}- `GitError\.constructor` — /m)
+  })
+
   it("keeps the callers when the size cap leaves the overview out", async () => {
     const full = await diffMd()
     const report = await diffMd("--max-bytes", String(Buffer.byteLength(full, "utf8") - 1))

@@ -104,6 +104,27 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
     expect(diffSchemaViolations(diff)).toEqual([])
   })
 
+  it("with a Symbol whose rules moved and one whose rule was edited", () => {
+    const [banned, admin, edited] = ["user.banned", "user.admin", "user.owner"].map((condition) =>
+      guardedBody(condition),
+    )
+    const rules = (...bodies: (typeof kept.rules | undefined)[]) => bodies.flatMap((b) => b ?? [])
+    const diff = diffSymbols(
+      [
+        { ...kept, rules: rules(banned, admin) },
+        { ...changing, rules: rules(admin) },
+      ],
+      [
+        { ...kept, rules: rules(admin, banned), fingerprint: fp("x") },
+        { ...changing, rules: rules(edited), fingerprint: fp("y") },
+      ],
+    )
+    expect(
+      diff.symbols.map((change) => "delta" in change && change.delta.rulesMoved?.length),
+    ).toEqual([0, 1])
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+
   it("with a data model whose members were added, removed and written otherwise", () => {
     const model = makeSymbol({
       id: "ts:src/invoice.ts#Invoice",

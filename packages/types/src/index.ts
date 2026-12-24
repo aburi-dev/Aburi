@@ -31,6 +31,7 @@ export type {
   MatchRationale,
   MiddlewareDelta,
   NotComparedFile,
+  RuleMove,
   ShapeDelta,
   ShapeMemberChange,
   SignatureDelta,
@@ -178,7 +179,12 @@ export type {
   WrittenImportEdge,
   WrittenSourceRange,
 } from "./plugins"
-export { lastSegment } from "./qualified-name"
+export {
+  constructedClass,
+  constructorsOf,
+  isReachableByName,
+  lastSegment,
+} from "./qualified-name"
 export {
   ANNOTATIONS_SCHEMA_URL,
   CONFIG_SCHEMA_URL,

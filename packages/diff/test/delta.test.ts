@@ -91,10 +91,14 @@ describe("decorators", () => {
     })
 
   it("reports a changed argument list as modified", () => {
+    const before = decorator({ name: "Post", arguments: ["/invoices"], line: 5 })
     const after = decorator({ name: "Post", arguments: ["/invoices/v2"], line: 5 })
-    expect(
-      decoratorDelta([decorator({ name: "Post", arguments: ["/invoices"], line: 5 })], [after]),
-    ).toEqual({ added: [], removed: [], modified: [after] })
+    expect(decoratorDelta([before], [after])).toEqual({
+      added: [],
+      removed: [],
+      modified: [after],
+      modifiedFrom: [before],
+    })
   })
 
   it("reports a renamed decorator as added + removed", () => {
@@ -112,11 +116,12 @@ describe("decorators", () => {
     ["was gained", post(), post("nest")],
     ["was lost", post("nest"), post()],
     ["became multi-segment", post("nest"), post("a.b")],
-  ])("reports a receiver that %s as modified, carrying the head element", (_, before, after) => {
+  ])("reports a receiver that %s as modified, carrying both elements", (_, before, after) => {
     expect(decoratorDelta([before], [after])).toStrictEqual({
       added: [],
       removed: [],
       modified: [after],
+      modifiedFrom: [before],
     })
   })
 
@@ -203,6 +208,7 @@ describe("effects", () => {
       added: [],
       removed: [],
       modified: [local(edit)],
+      modifiedFrom: [local()],
     })
   })
 
@@ -256,6 +262,7 @@ describe("effects", () => {
       added: [],
       removed: [],
       modified: [after],
+      modifiedFrom: [before],
     })
   })
 
@@ -340,7 +347,12 @@ describe("effects that appear in another order", () => {
   it("does not flag two requests on one target that kept their places, one of them sent elsewhere", () => {
     expect(effectsOf([post("/a", 2), post("/b", 3)], [post("/a", 2), post("/c", 3)])).toEqual({
       reordered: false,
-      effects: { added: [], removed: [], modified: [post("/c", 3)] },
+      effects: {
+        added: [],
+        removed: [],
+        modified: [post("/c", 3)],
+        modifiedFrom: [post("/b", 3)],
+      },
     })
   })
 
@@ -376,11 +388,13 @@ describe("calls", () => {
     }).calls
 
   it("reports a call whose resolution changed as modified", () => {
+    const before = call({ target: "helper.doWork", line: 20 })
     const after = call({ target: "helper.doWork", line: 20, resolved: "ts:src/util.ts#doWork" })
-    expect(callDelta([call({ target: "helper.doWork", line: 20 })], [after])).toEqual({
+    expect(callDelta([before], [after])).toEqual({
       added: [],
       removed: [],
       modified: [after],
+      modifiedFrom: [before],
     })
   })
 
@@ -607,7 +621,12 @@ describe("signature", () => {
         sig({ inputs: [{ name: "x", type: "number" }], outputs: ["boolean"] }),
       ),
     ).toEqual<SignatureDelta>({
-      inputs: { added: [], removed: [], modified: [{ name: "x", type: "number" }] },
+      inputs: {
+        added: [],
+        removed: [],
+        modified: [{ name: "x", type: "number" }],
+        modifiedFrom: [{ name: "x", type: "string" }],
+      },
       outputs: { added: ["boolean"], removed: ["void"], modified: [] },
       throws: NOTHING,
       ...UNCHANGED_FLAGS,
@@ -631,7 +650,12 @@ describe("signature", () => {
         sig({ inputs: [{ name: "x", type: "string", ...from }] }),
         sig({ inputs: [{ name: "x", type: "string", ...to }] }),
       )?.inputs,
-    ).toEqual({ added: [], removed: [], modified: [{ name: "x", type: "string", ...to }] })
+    ).toEqual({
+      added: [],
+      removed: [],
+      modified: [{ name: "x", type: "string", ...to }],
+      modifiedFrom: [{ name: "x", type: "string", ...from }],
+    })
   })
 
   it.each<[string, Partial<SignatureInput>, Partial<SignatureInput>]>([
