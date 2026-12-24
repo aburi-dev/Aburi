@@ -110,9 +110,10 @@ describe("aburi diff — a checkout given links to the installed dependencies", 
 
     const { warnings } = await diffOfUnchangedCode()
 
-    left.push(...(await linkedWorktrees(workspace.root)))
-    const [checkout = ""] = left
-    expect(left).toHaveLength(1)
+    // As the run writes its path: git lists it with a short name or a link on the way resolved.
+    const checkout = vi.mocked(linkInstalledDependencies).mock.calls[0]?.[0].checkoutRoot ?? ""
+    left.push(checkout)
+    expect(await linkedWorktrees(workspace.root)).toHaveLength(1)
     expect(existsSync(join(checkout, "node_modules/left/package.json"))).toBe(true)
     const [said = ""] = warnings.filter((line) => line.includes("EBUSY"))
     expect(said).toContain(join(checkout, "node_modules"))
