@@ -612,10 +612,14 @@ function assignedMemberId(
   const module = table.moduleOf(file)
   const declared = table.byQualifiedName.get(module)
   const isAssigned = (name: string) => declared?.get(name)?.some(isAssignedMember) === true
-  if (tail.some((_segment, index) => isAssigned([head, ...tail.slice(0, index + 1)].join(".")))) {
-    return memberId(ctx, file, head, tail, trace)
+  const segments = [head, ...tail]
+  const deepest = Math.min(segments.length, table.nameDepthByModule.get(module) ?? 0)
+  for (let length = 2; length <= deepest; length++) {
+    if (isAssigned(segments.slice(0, length).join("."))) {
+      return memberId(ctx, file, head, tail, trace)
+    }
   }
-  const [name, ...rest] = pathWithinExports([head, ...tail]) ?? []
+  const [name, ...rest] = pathWithinExports(segments) ?? []
   if (name === undefined) return null
   const holders = (table.exportsByModule.get(module)?.get(name) ?? []).filter(isAssigned)
   const reached = new Set(
@@ -640,7 +644,9 @@ function memberId(
   tail: readonly string[],
   trace?: ResolutionTrace,
 ): SymbolId | null {
-  const reachable = ctx.reachable ?? ctx.run.table.keptSymbolIds
+  const { table } = ctx.run
+  if (tail.length >= (table.nameDepthByModule.get(table.moduleOf(file)) ?? 0)) return null
+  const reachable = ctx.reachable ?? table.keptSymbolIds
   const reached = (qualifiedName: string) =>
     declarationsNamed(ctx.run, file, qualifiedName).filter((symbol) => reachable.has(symbol.id))
   let qualifiedName = first

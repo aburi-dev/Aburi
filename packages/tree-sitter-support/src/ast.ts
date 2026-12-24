@@ -47,6 +47,20 @@ export function throughParentheses(node: Node): Node {
   return current
 }
 
+/** The node past each pair of parentheses around it that `heldBy` reads what it holds instead of. */
+export function throughRedundantParentheses(
+  node: Node,
+  heldBy: (parenthesized: Node) => Node | null,
+): Node {
+  let current = node
+  while (current.type === "parenthesized_expression") {
+    const held = heldBy(current)
+    if (held === null) return current
+    current = held
+  }
+  return current
+}
+
 /** Every node below `node`, in the order the source writes them. */
 export function* walkDescendants(node: Node): Generator<Node> {
   const cursor = node.walk()

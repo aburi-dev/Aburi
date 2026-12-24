@@ -1,7 +1,8 @@
+import { readingNodes } from "@aburi/test-harness"
 import { describe, expect, it } from "vitest"
 import { STATEMENT_LISTS } from "../src/extract-symbols"
+import { langTypescriptPlugin } from "../src/index"
 import { walksOf } from "./fixtures/ctx"
-import { readingNodes } from "./fixtures/node-reads"
 
 const LIST_GETTERS: ReadonlySet<string> = new Set(["namedChildren", "children"])
 const CHILD_METHODS: ReadonlySet<string> = new Set(["namedChild", "child"])
@@ -11,6 +12,7 @@ const CHILD_METHODS: ReadonlySet<string> = new Set(["namedChild", "child"])
 async function childrenRead(source: string): Promise<number> {
   let reads = 0
   await readingNodes(
+    langTypescriptPlugin,
     (node, member, value) => {
       if (!STATEMENT_LISTS.has(node.type)) return
       if (LIST_GETTERS.has(member) && Array.isArray(value)) reads += value.length

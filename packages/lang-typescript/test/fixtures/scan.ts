@@ -32,8 +32,8 @@ export function scanTypeScript(
   return scanWith(workspaceRoot, TYPESCRIPT_ONLY, config, extras)
 }
 
-export function scanWithoutWarnings(workspaceRoot: string): Promise<IR> {
-  return scanLineupWithoutWarnings(workspaceRoot, TYPESCRIPT_ONLY)
+export function scanWithoutWarnings(workspaceRoot: string, config: Config = {}): Promise<IR> {
+  return scanLineupWithoutWarnings(workspaceRoot, TYPESCRIPT_ONLY, config)
 }
 
 export function editOf(

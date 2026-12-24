@@ -1,4 +1,5 @@
 import { compareCodeUnit } from "@aburi/core"
+import { parentOf } from "@aburi/tree-sitter-support"
 import type { Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import {
@@ -163,9 +164,10 @@ function readThrows(node: Node, jsDocText: string | null): string[] {
   const seen = new Set<string>()
   const body = functionBodyOf(node)
   if (body !== null) {
-    for (const descendant of walkDescendants(body)) {
-      if (descendant.type !== "throw_statement") continue
-      const thrown = extractThrownType(descendant, node)
+    // The walk ends first, as reading a name climbs from below the `throw`.
+    const throwing = [...walkDescendants(body)].filter(({ type }) => type === "throw_statement")
+    for (const statement of throwing) {
+      const thrown = extractThrownType(statement, node)
       if (thrown !== null) seen.add(thrown)
     }
   }
@@ -220,7 +222,7 @@ function chainHead(link: Node): Node | null {
 }
 
 function isWithin(node: Node, ancestor: Node): boolean {
-  for (let cursor: Node | null = node; cursor !== null; cursor = cursor.parent) {
+  for (let cursor: Node | null = node; cursor !== null; cursor = parentOf(cursor)) {
     if (cursor.id === ancestor.id) return true
   }
   return false

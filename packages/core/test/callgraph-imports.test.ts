@@ -51,6 +51,13 @@ describe("import scope", () => {
         "high",
       ],
       [
+        "its own file's member of any other receiver",
+        "ts:src/a.ts#window.run",
+        ["assigned-member"],
+        "window.run",
+        "high",
+      ],
+      [
         "another file's member deeper in its `exports`",
         "ts:src/b.ts#exports.a.run",
         ["assigned-member"],

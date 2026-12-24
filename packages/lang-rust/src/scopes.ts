@@ -1,4 +1,4 @@
-import { isComment, writtenChildren } from "@aburi/tree-sitter-support"
+import { childrenBelow, parentOf, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { ITEM_TYPES, identifierName, nameIn, WILDCARD } from "./ast"
 import { inlineModulesAround, type UseBinding, useBindingsOf } from "./imports"
@@ -57,11 +57,10 @@ export function scopesOf(tree: Tree): Scopes {
 /** The binding nearest the node that declares `name` where the node reads it; a later `let` shadows an earlier. */
 export function lookupName(scopes: Scopes, node: Node, name: string): NameLookup {
   for (let scope = scopes.scopeOf(node); scope !== null; scope = scope.parent) {
-    const visible = (scope.bindings.get(name) ?? []).filter(
-      (binding) => binding.visibleFrom <= node.startIndex,
-    )
-    const last = visible.at(-1)
-    if (last !== undefined) return { where: "local", binding: last, scope }
+    const binding = scope.bindings
+      .get(name)
+      ?.findLast((declared) => declared.visibleFrom <= node.startIndex)
+    if (binding !== undefined) return { where: "local", binding, scope }
   }
   const module = scopes.moduleOf(node)
   const declarations = module.items.get(name)
@@ -79,42 +78,58 @@ const SCOPE_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function buildScopes(root: Node): Scopes {
-  const byNode = new Map<number, Scope>()
-  const visit = (node: Node, scope: Scope | null): void => {
-    let current = scope
-    if (SCOPE_TYPES.has(node.type)) {
-      current = { node, parent: scope, bindings: new Map() }
-      byNode.set(node.id, current)
-      declareScope(node, current)
-    }
-    if (current !== null && node.type === "let_declaration") declareLet(node, current)
-    for (const child of writtenChildren(node)) {
-      // An item written in a function reads none of the function's names.
-      visit(child, OPENS_ITEMS.has(child.type) ? null : current)
-    }
-  }
-  visit(root, null)
   const modules = moduleScopesOf(root)
+  const placeByNode = new Map<number, Place>()
+  const outermost: Place = { scope: null, module: modules.get(root.id) ?? EMPTY_MODULE }
+  const unread = new Unread<Reached>([{ node: root, around: null, place: outermost }])
+  for (const { node, around, place: placeAround } of unread) {
+    let declaring = around
+    let place = placeAround
+    if (SCOPE_TYPES.has(node.type)) {
+      declaring = { node, parent: around, bindings: new Map() }
+      declareScope(node, declaring)
+      place = { ...place, scope: declaring }
+    } else if (HOLDS_ITEMS.has(node.type)) {
+      place = { scope: null, module: modules.get(node.id) ?? place.module }
+    }
+    placeByNode.set(node.id, place)
+    if (declaring !== null && node.type === "let_declaration") declareLet(node, declaring)
+    unread.add(
+      childrenBelow(node).map((child) => ({
+        node: child,
+        // An item written in a function reads none of the function's names.
+        around: OPENS_ITEMS.has(child.type) ? null : declaring,
+        place,
+      })),
+    )
+  }
+  const placeOf = (node: Node): Place => {
+    for (let at: Node | null = node; at !== null; at = parentOf(at)) {
+      const place = placeByNode.get(at.id)
+      if (place !== undefined) return place
+    }
+    return outermost
+  }
   return {
-    scopeOf(node: Node): Scope | null {
-      for (let at: Node | null = node; at !== null; at = at.parent) {
-        const scope = byNode.get(at.id)
-        if (scope !== undefined) return scope
-        if (at.type === "mod_item" || at.type === "impl_item" || at.type === "trait_item") {
-          return null
-        }
-      }
-      return null
-    },
-    moduleOf(node: Node): ModuleScope {
-      for (let at: Node | null = node; at !== null; at = at.parent) {
-        const module = modules.get(at.id)
-        if (module !== undefined) return module
-      }
-      return modules.get(root.id) ?? EMPTY_MODULE
-    },
+    scopeOf: (node) => placeOf(node).scope,
+    moduleOf: (node) => placeOf(node).module,
   }
 }
+
+/** The scope and the module a node reads names in. */
+interface Place {
+  readonly scope: Scope | null
+  readonly module: ModuleScope
+}
+
+interface Reached {
+  readonly node: Node
+  /** The scope a scope opened here is written in. */
+  readonly around: Scope | null
+  readonly place: Place
+}
+
+const HOLDS_ITEMS: ReadonlySet<string> = new Set(["mod_item", "impl_item", "trait_item"])
 
 const EMPTY_MODULE: ModuleScope = { path: [], items: new Map(), imports: new Map() }
 
@@ -181,7 +196,7 @@ function declareBlock(block: Node, scope: Scope): void {
     const name = nameIn(child)
     if (name !== undefined) add(scope, untyped(name, "item", block.startIndex))
   }
-  const owner = block.parent
+  const owner = parentOf(block)
   if (owner === null) return
   const condition = owner.childForFieldName("condition")
   const runs =
@@ -200,10 +215,13 @@ function declareBlock(block: Node, scope: Scope): void {
 
 // `if let Some(x) = a && let Ok(y) = b` binds every pattern of its chain.
 function letConditionNames(condition: Node): Node[] {
-  if (condition.type === "let_condition")
-    return patternNames(condition.childForFieldName("pattern"))
-  if (condition.type === "let_chain") return writtenChildren(condition).flatMap(letConditionNames)
-  return []
+  const names: Node[] = []
+  const unread = new Unread([condition])
+  for (const at of unread) {
+    if (at.type === "let_condition") names.push(...patternNames(at.childForFieldName("pattern")))
+    if (at.type === "let_chain") unread.add(writtenChildren(at))
+  }
+  return names
 }
 
 function declareLet(declaration: Node, scope: Scope): void {
@@ -228,42 +246,47 @@ function declareLet(declaration: Node, scope: Scope): void {
  * a unit variant the pattern compares against, as `None` is, by the naming every crate follows.
  */
 export function patternNames(pattern: Node | null): Node[] {
-  if (pattern === null || isComment(pattern)) return []
+  const names: Node[] = []
+  const unread = new Unread(pattern === null ? [] : [pattern])
+  for (const at of unread) {
+    if (bindsName(at)) names.push(at)
+    else unread.add(patternsIn(at))
+  }
+  return names
+}
+
+function bindsName(pattern: Node): boolean {
+  if (pattern.type === "shorthand_field_identifier") return true
+  return pattern.type === "identifier" && !/^\p{Lu}/u.test(identifierName(pattern))
+}
+
+// The patterns a pattern holds that bind names of their own.
+function patternsIn(pattern: Node): Node[] {
   switch (pattern.type) {
-    case "identifier":
-      return /^\p{Lu}/u.test(identifierName(pattern)) ? [] : [pattern]
-    case "shorthand_field_identifier":
-      return [pattern]
     case "tuple_struct_pattern":
-    case "struct_pattern":
-      return writtenChildren(pattern)
-        .filter((child) => child.id !== pattern.childForFieldName("type")?.id)
-        .flatMap(patternNames)
+    case "struct_pattern": {
+      const type = pattern.childForFieldName("type")
+      return writtenChildren(pattern).filter((child) => child.id !== type?.id)
+    }
     case "field_pattern": {
       const inner = pattern.childForFieldName("pattern")
-      if (inner !== null) return patternNames(inner)
+      if (inner !== null) return [inner]
       return writtenChildren(pattern).filter((child) => child.type === "shorthand_field_identifier")
     }
-    case "captured_pattern": {
-      const [name, inner] = writtenChildren(pattern)
-      return [...(name === undefined ? [] : patternNames(name)), ...patternNames(inner ?? null)]
-    }
+    case "captured_pattern":
+      return writtenChildren(pattern).slice(0, 2)
     case "match_pattern": {
       const condition = pattern.childForFieldName("condition")
-      return writtenChildren(pattern)
-        .filter((child) => child.id !== condition?.id)
-        .flatMap(patternNames)
+      return writtenChildren(pattern).filter((child) => child.id !== condition?.id)
     }
-    case "or_pattern": {
-      const [first] = writtenChildren(pattern)
-      return first === undefined ? [] : patternNames(first)
-    }
+    case "or_pattern":
+      return writtenChildren(pattern).slice(0, 1)
     case "tuple_pattern":
     case "slice_pattern":
     case "ref_pattern":
     case "mut_pattern":
     case "reference_pattern":
-      return writtenChildren(pattern).flatMap(patternNames)
+      return writtenChildren(pattern)
     default:
       return []
   }
@@ -285,7 +308,10 @@ const OPENS_ITEMS: ReadonlySet<string> = new Set([
 function moduleScopesOf(root: Node): Map<number, ModuleScope> {
   const modules = new Map<number, ModuleScope>()
   const bindings = useBindingsOf(root)
-  const read = (holder: Node, list: Node, path: readonly string[]): void => {
+  const unread = new Unread<{ holder: Node; list: Node; path: readonly string[] }>([
+    { holder: root, list: root, path: [] },
+  ])
+  for (const { holder, list, path } of unread) {
     const items = new Map<string, Node[]>()
     for (const item of writtenChildren(list)) {
       if (!ITEM_TYPES.has(item.type)) continue
@@ -295,7 +321,7 @@ function moduleScopesOf(root: Node): Map<number, ModuleScope> {
       if (declared === undefined) items.set(name, [item])
       else declared.push(item)
       const body = item.type === "mod_item" ? item.childForFieldName("body") : null
-      if (body !== null) read(item, body, [...path, name])
+      if (body !== null) unread.add([{ holder: item, list: body, path: [...path, name] }])
     }
     const imports = new Map<string, UseBinding>()
     for (const binding of bindings) {
@@ -304,7 +330,6 @@ function moduleScopesOf(root: Node): Map<number, ModuleScope> {
     }
     modules.set(holder.id, { path, items, imports })
   }
-  read(root, root, [])
   return modules
 }
 

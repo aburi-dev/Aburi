@@ -1,3 +1,4 @@
+import { type Descent, descend } from "@aburi/core"
 import {
   isComment,
   operandToken,
@@ -23,7 +24,7 @@ export function canonicalText(
   iota: number | null = null,
 ): string {
   const writer = new TokenWriter(budget)
-  write(node, { from, to, iota }, writer)
+  descend(write(node, ALONE, { from, to, iota }, writer))
   return writer.text
 }
 
@@ -64,7 +65,11 @@ const KEYWORD_BEFORE_BRACKET: ReadonlyMap<string, ReadonlySet<string>> = new Map
 
 const STATEMENT_LISTS: ReadonlySet<string> = new Set(["statement_list", "source_file"])
 
-function write(node: Node, span: Span, writer: TokenWriter): void {
+// What the node a text is read of is written in spaces none of its tokens.
+const ALONE = ""
+
+// `parent` is the type of the node around: reading `node.parent` descends from the root each time.
+function* write(node: Node, parent: string, span: Span, writer: TokenWriter): Descent {
   if (writer.full || node.endIndex <= span.from || node.startIndex >= span.to) return
   if (node.isMissing || isComment(node)) return
   const inside = node.startIndex >= span.from && node.endIndex <= span.to
@@ -84,13 +89,13 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
     if (node.type === "parenthesized_expression") {
       const held = redundantlyParenthesized(node)
       if (held !== null) {
-        write(held, span, writer)
+        yield write(held, node.type, span, writer)
         return
       }
     }
   }
   if (node.childCount === 0) {
-    writeLeaf(node, writer)
+    writeLeaf(node, parent, writer)
     return
   }
   const statements = STATEMENT_LISTS.has(node.type)
@@ -101,7 +106,7 @@ function write(node: Node, span: Span, writer: TokenWriter): void {
       if (wroteStatement) writer.push(SEMICOLON)
       wroteStatement = true
     }
-    write(child, span, writer)
+    yield write(child, node.type, span, writer)
   }
 }
 
@@ -113,10 +118,9 @@ export const NUMBER_TYPES: ReadonlySet<string> = new Set([
 
 const SEMICOLON: Token = { text: ";", hugsPrevious: true, hugsNext: false, endsOperand: false }
 
-function writeLeaf(node: Node, writer: TokenWriter): void {
+function writeLeaf(node: Node, parent: string, writer: TokenWriter): void {
   const text = node.text
   if (text.length === 0 || text === "\n") return
-  const parent = node.parent?.type ?? ""
   const literalBrace = parent === "literal_value" && (text === "{" || text === "}")
   // `xs...` spreads a slice into a call; `...T` declares a variadic parameter; `[...]T` sizes an array.
   const spread = text === "..." && parent === "argument_list"

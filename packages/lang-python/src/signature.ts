@@ -1,5 +1,5 @@
 import { compareCodeUnit } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
@@ -54,10 +54,10 @@ export function isAsync(definition: Node): boolean {
 
 /** Whether the body yields, a nested function's or class's body aside. */
 export function yieldsIn(body: Node): boolean {
-  for (const child of writtenChildren(body)) {
-    if (child.type === "yield") return true
-    if (NESTED_SCOPES.has(child.type)) continue
-    if (yieldsIn(child)) return true
+  const unread = new Unread(writtenChildren(body))
+  for (const node of unread) {
+    if (node.type === "yield") return true
+    if (!NESTED_SCOPES.has(node.type)) unread.add(writtenChildren(node))
   }
   return false
 }
@@ -87,8 +87,9 @@ function readThrows(definition: Node): string[] {
 function raisesIn(body: Node): string[] {
   const scopes = scopesOf(body.tree)
   const out: string[] = []
-  const visit = (node: Node): void => {
-    if (NESTED_SCOPES.has(node.type)) return
+  const unread = new Unread([body])
+  for (const node of unread) {
+    if (NESTED_SCOPES.has(node.type)) continue
     if (node.type === "raise_statement") {
       const cause = node.childForFieldName("cause")
       const [raised] = writtenChildren(node).filter((child) => child.id !== cause?.id)
@@ -99,9 +100,8 @@ function raisesIn(body: Node): string[] {
         if (found.where !== "local" || importOf(found.bindings) !== null) out.push(name)
       }
     }
-    for (const child of writtenChildren(node)) visit(child)
+    unread.add(writtenChildren(node))
   }
-  visit(body)
   return out
 }
 
@@ -201,15 +201,12 @@ export function returnedValueOf(definition: Node, receiver: string | null): Retu
 
 function returnedValues(body: Node): Node[] {
   const out: Node[] = []
-  const visit = (node: Node): void => {
-    if (NESTED_SCOPES.has(node.type)) return
-    if (node.type === "return_statement") {
-      const [value] = writtenChildren(node)
-      out.push(value ?? node)
-      return
-    }
-    for (const child of writtenChildren(node)) visit(child)
+  const unread = new Unread([body])
+  for (const node of unread) {
+    if (NESTED_SCOPES.has(node.type)) continue
+    const children = writtenChildren(node)
+    if (node.type === "return_statement") out.push(children[0] ?? node)
+    else unread.add(children)
   }
-  visit(body)
   return out
 }

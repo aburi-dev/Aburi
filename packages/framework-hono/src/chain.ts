@@ -4,6 +4,7 @@ import {
   calleeName,
   decodeStringLiteral,
   isHandlerShaped,
+  isStringValue,
   type SyntaxNode,
   unwrapValue,
   writtenChildren,
@@ -431,14 +432,6 @@ export function pathOf(node: SyntaxNode, scope: Pick<ChainScope, "strings">): Wr
   if (value.type !== "string" && value.type !== "template_string") return null
   const { value: text, whole } = decodeStringLiteral(value)
   return whole ? text : null
-}
-
-export function isStringValue(value: SyntaxNode): boolean {
-  if (value.type === "string" || value.type === "template_string") return true
-  if (value.type !== "binary_expression") return false
-  if (value.childForFieldName("operator")?.type !== "+") return false
-  const sides = [value.childForFieldName("left"), value.childForFieldName("right")]
-  return sides.some((side) => side !== null && isStringValue(unwrapValue(side)))
 }
 
 function writtenPaths(node: SyntaxNode, scope: ChainScope): WrittenPath[] {

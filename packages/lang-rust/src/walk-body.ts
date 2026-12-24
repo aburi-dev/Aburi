@@ -1,5 +1,5 @@
-import { makeRule } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { type Descent, descend, makeRule } from "@aburi/core"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -25,7 +25,7 @@ export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>):
     const body = declaration.bodyNode
     if (body === null) continue
     if (body.type === "block") for (const tail of valueTails(tailOf(body))) walk.tails.add(tail.id)
-    visitNode(body, walk)
+    descend(visitNode(body, walk))
   }
   walk.rules.push(...declaredValueRules(symbol))
   walk.rules.sort((a, b) => a.line - b.line)
@@ -46,47 +46,75 @@ interface Walk {
  * the value each branch or arm gives, as `match` in a function's tail gives back its arm's.
  */
 function valueTails(expression: Node | null): Node[] {
-  if (expression === null) return []
-  const node = throughParentheses(expression)
+  const tails: Node[] = []
+  const unread = new Unread(expression === null ? [] : [expression])
+  for (const at of unread) {
+    const node = throughParentheses(at)
+    const branches = branchTails(node)
+    if (branches === null) tails.push(node)
+    else unread.add(branches.filter((branch) => branch !== null))
+  }
+  return tails
+}
+
+// What each way through a branching expression gives back; null for an expression that is a value.
+function branchTails(node: Node): (Node | null)[] | null {
   switch (node.type) {
     case "if_expression": {
       const alternative = node.childForFieldName("alternative")
       const [otherwise] = alternative === null ? [] : writtenChildren(alternative)
       return [
-        ...valueTails(tailOf(node.childForFieldName("consequence"))),
-        ...valueTails(otherwise?.type === "block" ? tailOf(otherwise) : (otherwise ?? null)),
+        tailOf(node.childForFieldName("consequence")),
+        otherwise?.type === "block" ? tailOf(otherwise) : (otherwise ?? null),
       ]
     }
     case "match_expression":
-      return armsOf(node).flatMap(({ arm }) => {
+      return armsOf(node).map(({ arm }) => {
         const value = arm.childForFieldName("value")
-        return valueTails(value?.type === "block" ? tailOf(value) : value)
+        return value?.type === "block" ? tailOf(value) : value
       })
     case "block":
+      return [tailOf(node)]
     case "unsafe_block":
-      return valueTails(tailOf(node.type === "block" ? node : (writtenChildren(node)[0] ?? null)))
+      return [tailOf(writtenChildren(node)[0] ?? null)]
     case "loop_expression":
     case "return_expression":
       return []
     default:
-      return [node]
+      return null
   }
 }
 
-function visitNode(node: Node, walk: Walk): void {
+function* visitNode(node: Node, walk: Walk): Descent {
   if (walk.tails.has(node.id)) recordTail(node, walk)
+  if (node.type === "match_expression") {
+    yield visitMatch(node, walk)
+    return
+  }
+  if (DECLARES_IN_BODY.has(node.type)) return
+  recordNode(node, walk)
+  for (const child of writtenChildren(node)) yield visitNode(child, walk)
+}
+
+// A type, a trait or a module written in a body declares no code the body runs.
+const DECLARES_IN_BODY: ReadonlySet<string> = new Set([
+  "impl_item",
+  "trait_item",
+  "struct_item",
+  "enum_item",
+  "mod_item",
+])
+
+function recordNode(node: Node, walk: Walk): void {
   switch (node.type) {
     case "if_expression":
-      visitIf(node, walk)
-      return
-    case "match_expression":
-      visitMatch(node, walk)
+      recordIf(node, walk)
       return
     case "return_expression":
-      visitReturn(node, walk)
+      recordReturn(node, walk)
       return
     case "let_declaration":
-      visitLet(node, walk)
+      recordLet(node, walk)
       return
     case "for_expression": {
       const pattern = node.childForFieldName("pattern")
@@ -96,7 +124,6 @@ function visitNode(node: Node, walk: Walk): void {
           ? null
           : ruleText(node, pattern.startIndex, value.endIndex)
       walk.rules.push(makeRule("loop", node, { loopKind: "for", condition: header }))
-      visitChildren(node, walk)
       return
     }
     case "while_expression": {
@@ -107,28 +134,14 @@ function visitNode(node: Node, walk: Walk): void {
           condition: condition === null ? null : conditionText(condition),
         }),
       )
-      visitChildren(node, walk)
       return
     }
     case "loop_expression":
       walk.rules.push(makeRule("loop", node, { loopKind: "while" }))
-      visitChildren(node, walk)
-      return
-    // A type, a trait or a module written in a body declares no code the body runs.
-    case "impl_item":
-    case "trait_item":
-    case "struct_item":
-    case "enum_item":
-    case "mod_item":
       return
     default:
       if (isRecordedCall(node)) recordCall(node, walk)
-      visitChildren(node, walk)
   }
-}
-
-function visitChildren(node: Node, walk: Walk): void {
-  for (const child of writtenChildren(node)) visitNode(child, walk)
 }
 
 // A value given back as a function's tail is read as `return` would read it.
@@ -187,29 +200,25 @@ function macroInput(call: Node, count: number): string {
   return ruleText(tree, first.startIndex, last.endIndex)
 }
 
-function visitIf(node: Node, walk: Walk): void {
+function recordIf(node: Node, walk: Walk): void {
   const condition = node.childForFieldName("condition")
   const consequence = node.childForFieldName("consequence")
-  if (condition !== null) {
-    const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
-    walk.rules.push(
-      makeRule(exits ? "guard" : "branch", node, { condition: conditionText(condition) }),
-    )
-  }
-  visitChildren(node, walk)
+  if (condition === null) return
+  const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
+  walk.rules.push(
+    makeRule(exits ? "guard" : "branch", node, { condition: conditionText(condition) }),
+  )
 }
 
 // `let Some(x) = v else { … }` leaves the flow where the pattern does not match: the language
 // requires its `else` to.
-function visitLet(node: Node, walk: Walk): void {
+function recordLet(node: Node, walk: Walk): void {
   const alternative = node.childForFieldName("alternative")
   const value = node.childForFieldName("value")
-  if (alternative !== null && value !== null) {
-    walk.rules.push(
-      makeRule("guard", node, { condition: ruleText(node, node.startIndex, value.endIndex) }),
-    )
-  }
-  visitChildren(node, walk)
+  if (alternative === null || value === null) return
+  walk.rules.push(
+    makeRule("guard", node, { condition: ruleText(node, node.startIndex, value.endIndex) }),
+  )
 }
 
 /**
@@ -218,13 +227,13 @@ function visitLet(node: Node, walk: Walk): void {
  * holds, and every rule, the scrutinee's among them, is at the match's line: neither moving an arm
  * nor where a line breaks moves what the rules say.
  */
-function visitMatch(node: Node, walk: Walk): void {
+function* visitMatch(node: Node, walk: Walk): Descent {
   const value = node.childForFieldName("value")
   const from = walk.rules.length
   walk.rules.push(
     makeRule("match", node, { condition: value === null ? "" : conditionText(value) }),
   )
-  if (value !== null) visitNode(value, walk)
+  if (value !== null) yield visitNode(value, walk)
   const arms = armsOf(node)
   const unordered = isUnordered(arms)
   for (const { arm, pattern, guard } of unordered ? inVariantOrder(arms) : arms) {
@@ -232,8 +241,8 @@ function visitMatch(node: Node, walk: Walk): void {
     const label = guard === null ? written : `${written} if ${conditionText(guard)}`
     walk.rules.push(makeRule("case", arm, { condition: label }))
     for (const child of writtenChildren(arm)) {
-      if (child.type === "match_pattern" && guard !== null) visitNode(guard, walk)
-      else if (child.type !== "match_pattern") visitNode(child, walk)
+      if (child.type === "match_pattern" && guard !== null) yield visitNode(guard, walk)
+      else if (child.type !== "match_pattern") yield visitNode(child, walk)
     }
   }
   if (!unordered) return
@@ -243,13 +252,12 @@ function visitMatch(node: Node, walk: Walk): void {
   }
 }
 
-function visitReturn(node: Node, walk: Walk): void {
+function recordReturn(node: Node, walk: Walk): void {
   const [written] = writtenChildren(node)
   if (written === undefined) return
   if (!isRecordedCall(throughCalledWrappers(written)) && !isTrivialExpr(written)) {
     walk.rules.push(makeRule("return", node, { expr: ruleText(written) }))
   }
-  visitNode(written, walk)
 }
 
 /**
@@ -258,28 +266,36 @@ function visitReturn(node: Node, walk: Walk): void {
  * closure or an `async` block in it runs none of its body there.
  */
 export function containsEarlyExit(block: Node, exitCalls: ExitCalls): boolean {
-  return exitsFrom(block, false, exitCalls)
+  const unread = new Unread([{ node: block, inLoop: false }])
+  for (const { node, inLoop } of unread) {
+    if (leaves(node, inLoop, exitCalls)) return true
+    if (RUNS_LATER.has(node.type)) continue
+    const inner = inLoop || LOOPS.has(node.type)
+    unread.add(writtenChildren(node).map((child) => ({ node: child, inLoop: inner })))
+  }
+  return false
 }
 
-function exitsFrom(node: Node, inLoop: boolean, exitCalls: ExitCalls): boolean {
+function leaves(node: Node, inLoop: boolean, exitCalls: ExitCalls): boolean {
   switch (node.type) {
     case "return_expression":
       return true
     case "break_expression":
     case "continue_expression":
       return isLabelled(node) || !inLoop
-    case "closure_expression":
-    case "async_block":
-    case "function_item":
-      return false
     case "call_expression":
     case "macro_invocation":
-      if (callsExit(node, exitCalls)) return true
-      break
+      return callsExit(node, exitCalls)
+    default:
+      return false
   }
-  const inner = inLoop || LOOPS.has(node.type)
-  return writtenChildren(node).some((child) => exitsFrom(child, inner, exitCalls))
 }
+
+const RUNS_LATER: ReadonlySet<string> = new Set([
+  "closure_expression",
+  "async_block",
+  "function_item",
+])
 
 const LOOPS: ReadonlySet<string> = new Set([
   "for_expression",

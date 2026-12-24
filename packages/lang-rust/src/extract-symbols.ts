@@ -1,5 +1,5 @@
-import { compareBy, makeLanguageId, makeSymbolId } from "@aburi/core"
-import { sourceRange, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
+import { compareBy, type Descent, descend, makeLanguageId, makeSymbolId } from "@aburi/core"
+import { sourceRange, Unread, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
@@ -55,7 +55,7 @@ export const RUST_DERIVED_BY = {
 export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandidate<Node>[] {
   const sink = new DeclarationSink()
   const reading: Reading = { ctx, sink, traitsByType: traitsImplementedIn(tree.rootNode) }
-  readItems(tree.rootNode, [], reading)
+  descend(readItems(tree.rootNode, [], reading))
   return sink.list()
 }
 
@@ -66,7 +66,7 @@ interface Reading {
   readonly traitsByType: ReadonlyMap<string, readonly string[]>
 }
 
-function readItems(holder: Node, modules: readonly string[], reading: Reading): void {
+function* readItems(holder: Node, modules: readonly string[], reading: Reading): Descent {
   for (const item of writtenChildren(holder)) {
     const name = nameIn(item)
     const qname = name === undefined ? null : [...modules, name].join(".")
@@ -109,7 +109,7 @@ function readItems(holder: Node, modules: readonly string[], reading: Reading): 
         const body = item.childForFieldName("body")
         if (body === null || qname === null || name === undefined) break
         addModule(item, qname, reading)
-        readItems(body, [...modules, name], reading)
+        yield readItems(body, [...modules, name], reading)
         break
       }
     }
@@ -352,24 +352,24 @@ function addForeign(block: Node, modules: readonly string[], reading: Reading): 
 // `impl Display for User` in the file that declares `User`: what dispatch through the trait reaches.
 function traitsImplementedIn(root: Node): Map<string, string[]> {
   const traits = new Map<string, string[]>()
-  const visit = (holder: Node, modules: readonly string[]): void => {
-    for (const item of writtenChildren(holder)) {
-      if (item.type === "mod_item") {
-        const name = nameIn(item)
-        const body = item.childForFieldName("body")
-        if (name !== undefined && body !== null) visit(body, [...modules, name])
-        continue
-      }
-      if (item.type !== "impl_item") continue
-      const owner = implOwnerName(item, modules)
-      const trait = implTraitName(item, modules)
-      if (owner === null || trait === null) continue
-      const known = traits.get(owner)
-      if (known === undefined) traits.set(owner, [trait])
-      else if (!known.includes(trait)) known.push(trait)
+  const itemsOf = (holder: Node, modules: readonly string[]) =>
+    writtenChildren(holder).map((item) => ({ item, modules }))
+  const unread = new Unread(itemsOf(root, []))
+  for (const { item, modules } of unread) {
+    if (item.type === "mod_item") {
+      const name = nameIn(item)
+      const body = item.childForFieldName("body")
+      if (name !== undefined && body !== null) unread.add(itemsOf(body, [...modules, name]))
+      continue
     }
+    if (item.type !== "impl_item") continue
+    const owner = implOwnerName(item, modules)
+    const trait = implTraitName(item, modules)
+    if (owner === null || trait === null) continue
+    const known = traits.get(owner)
+    if (known === undefined) traits.set(owner, [trait])
+    else if (!known.includes(trait)) known.push(trait)
   }
-  visit(root, [])
   return traits
 }
 

@@ -114,12 +114,28 @@ export function unwrapValue<N extends ValueNode<N>>(node: N): N {
   return cursor
 }
 
+/**
+ * `root` and every named node below it, in the order the source writes them, however deep they
+ * nest. What is below a node `enters` refuses is passed over.
+ */
+export function* walkNodes(
+  root: SyntaxNode,
+  enters: (node: SyntaxNode) => boolean = () => true,
+): Generator<SyntaxNode, void, void> {
+  const unread: SyntaxNode[] = [root]
+  for (let node = unread.pop(); node !== undefined; node = unread.pop()) {
+    yield node
+    if (!enters(node)) continue
+    for (let at = node.namedChildren.length - 1; at >= 0; at--) {
+      const child = node.namedChildren[at]
+      if (child != null) unread.push(child)
+    }
+  }
+}
+
 export function findFirstDescendantOfType(node: SyntaxNode, typeName: string): SyntaxNode | null {
-  if (node.type === typeName) return node
-  for (const child of node.namedChildren) {
-    if (child === null) continue
-    const found = findFirstDescendantOfType(child, typeName)
-    if (found !== null) return found
+  for (const descendant of walkNodes(node)) {
+    if (descendant.type === typeName) return descendant
   }
   return null
 }
@@ -289,12 +305,10 @@ export function anyCallCalleeMatches(
   node: SyntaxNode,
   predicate: (leaf: string) => boolean,
 ): boolean {
-  if (node.type === "call_expression") {
-    const callee = calleeName(node)
+  for (const descendant of walkNodes(node)) {
+    if (descendant.type !== "call_expression") continue
+    const callee = calleeName(descendant)
     if (callee !== null && predicate(callee.leaf)) return true
-  }
-  for (const child of node.namedChildren) {
-    if (child !== null && anyCallCalleeMatches(child, predicate)) return true
   }
   return false
 }

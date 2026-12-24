@@ -1,5 +1,10 @@
-import { MODULE_SCOPE_QNAME, makeRule } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { type Descent, descend, MODULE_SCOPE_QNAME, makeRule } from "@aburi/core"
+import {
+  childrenBelow,
+  throughParentheses,
+  Unread,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,
@@ -9,6 +14,7 @@ import type {
   WalkContext,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { SCOPE_TYPES } from "./ast"
 import { callsExit, isRecordedCall, readCall } from "./calls"
 import { isMemberDeclaration, isModuleDeclaration } from "./declarations"
 import { dataOf } from "./held-literals"
@@ -49,39 +55,57 @@ function walkDeclaration(fullNode: Node, bodyNode: Node | null, walk: Walk): voi
   switch (fullNode.type) {
     case "function_definition": {
       const parameters = fullNode.childForFieldName("parameters")
-      if (parameters !== null) visitNode(parameters, walk)
-      if (bodyNode !== null) visitNode(bodyNode, walk)
+      if (parameters !== null) descend(visitNode(parameters, walk))
+      if (bodyNode !== null) descend(visitNode(bodyNode, walk))
       return
     }
     case "lambda": {
       const parameters = fullNode.childForFieldName("parameters")
-      if (parameters !== null) visitNode(parameters, walk)
-      if (bodyNode !== null) visitConciseBody(bodyNode, walk)
+      if (parameters !== null) descend(visitNode(parameters, walk))
+      if (bodyNode === null) return
+      recordGivenBack(bodyNode, bodyNode, walk)
+      descend(visitNode(bodyNode, walk))
       return
     }
     default:
-      if (bodyNode !== null) visitNode(bodyNode, walk)
+      if (bodyNode !== null) descend(visitNode(bodyNode, walk))
   }
 }
 
-function visitNode(node: Node, walk: Walk): void {
+function* visitNode(node: Node, walk: Walk): Descent {
   if (walk.skip(node)) return
   switch (node.type) {
+    case "try_statement":
+      walk.rules.push(makeRule("try", node))
+      yield visitTry(node, walk)
+      return
+    case "match_statement":
+      yield visitMatch(node, walk)
+      return
+    default:
+      recordNode(node, walk)
+      for (const child of childrenBelow(node)) yield visitNode(child, walk)
+  }
+}
+
+function recordNode(node: Node, walk: Walk): void {
+  switch (node.type) {
     case "if_statement":
-      visitIf(node, walk)
+    case "elif_clause":
+      recordCondition(node, walk)
       return
     case "raise_statement": {
       const raised = raisedValue(node)
       walk.rules.push(makeRule("throw", node, { what: raised === null ? "" : ruleText(raised) }))
-      visitChildren(node, walk)
       return
     }
-    case "return_statement":
-      visitReturn(node, walk)
+    case "return_statement": {
+      const [written] = writtenChildren(node)
+      if (written !== undefined) recordGivenBack(node, written, walk)
       return
+    }
     case "for_statement":
       walk.rules.push(makeRule("loop", node, { loopKind: "for", condition: forHeader(node) }))
-      visitChildren(node, walk)
       return
     case "while_statement": {
       const condition = node.childForFieldName("condition")
@@ -91,32 +115,18 @@ function visitNode(node: Node, walk: Walk): void {
           condition: condition === null ? null : conditionText(condition),
         }),
       )
-      visitChildren(node, walk)
       return
     }
-    case "try_statement":
-      walk.rules.push(makeRule("try", node))
-      visitTry(node, walk)
-      return
-    case "match_statement":
-      visitMatch(node, walk)
-      return
     case "assert_statement": {
       const [test] = writtenChildren(node)
       if (test !== undefined) {
         walk.rules.push(makeRule("guard", node, { condition: `assert ${conditionText(test)}` }))
       }
-      visitChildren(node, walk)
       return
     }
     default:
       if (isRecordedCall(node)) recordCall(node, walk)
-      visitChildren(node, walk)
   }
-}
-
-function visitChildren(node: Node, walk: Walk): void {
-  for (const child of writtenChildren(node)) visitNode(child, walk)
 }
 
 function recordCall(node: Node, walk: Walk): void {
@@ -124,87 +134,53 @@ function recordCall(node: Node, walk: Walk): void {
   if (call !== null) walk.calls.push(call)
 }
 
-function visitIf(node: Node, walk: Walk): void {
-  pushCondition(
-    node,
-    node.childForFieldName("condition"),
-    node.childForFieldName("consequence"),
-    walk,
-  )
-  for (const child of writtenChildren(node)) {
-    if (child.type !== "elif_clause") {
-      visitNode(child, walk)
-      continue
-    }
-    pushCondition(
-      child,
-      child.childForFieldName("condition"),
-      child.childForFieldName("consequence"),
-      walk,
-    )
-    visitChildren(child, walk)
-  }
-}
-
-function pushCondition(
-  at: Node,
-  condition: Node | null,
-  consequence: Node | null,
-  walk: Walk,
-): void {
+function recordCondition(node: Node, walk: Walk): void {
+  const condition = node.childForFieldName("condition")
+  const consequence = node.childForFieldName("consequence")
   if (condition === null) return
   const exits = consequence !== null && containsEarlyExit(consequence, walk.exitCalls)
-  walk.rules.push(makeRule(exits ? "guard" : "branch", at, { condition: conditionText(condition) }))
+  walk.rules.push(
+    makeRule(exits ? "guard" : "branch", node, { condition: conditionText(condition) }),
+  )
 }
 
-function visitReturn(node: Node, walk: Walk): void {
-  const [written] = writtenChildren(node)
-  if (written === undefined) return
+// What a `return` gives back, or a lambda's body, which is the value it gives back.
+function recordGivenBack(at: Node, written: Node, walk: Walk): void {
   const value = throughParentheses(written)
-  if (value.type !== "call" && !isTrivialExpr(value)) {
-    walk.rules.push(makeRule("return", node, { expr: ruleText(value) }))
-  }
-  visitNode(written, walk)
-}
-
-function visitConciseBody(body: Node, walk: Walk): void {
-  const value = throughParentheses(body)
-  if (value.type !== "call" && !isTrivialExpr(value)) {
-    walk.rules.push(makeRule("return", body, { expr: ruleText(value) }))
-  }
-  visitNode(body, walk)
+  if (value.type === "call" || isTrivialExpr(value)) return
+  walk.rules.push(makeRule("return", at, { expr: ruleText(value) }))
 }
 
 // A handler runs only when the body raised, so what it decides is no rule of the flow; what it
 // calls, it still calls.
-function visitTry(node: Node, walk: Walk): void {
+function* visitTry(node: Node, walk: Walk): Descent {
   const withheld: Walk = { ...walk, rules: [] }
   for (const child of writtenChildren(node)) {
-    visitNode(
+    yield visitNode(
       child,
       child.type === "except_clause" || child.type === "except_group_clause" ? withheld : walk,
     )
   }
 }
 
-function visitMatch(node: Node, walk: Walk): void {
+function* visitMatch(node: Node, walk: Walk): Descent {
   const subject = node.childForFieldName("subject")
   walk.rules.push(
     makeRule("match", node, { condition: subject === null ? "" : conditionText(subject) }),
   )
   for (const child of writtenChildren(node)) {
     if (child.type !== "block") {
-      visitNode(child, walk)
+      yield visitNode(child, walk)
       continue
     }
     for (const clause of writtenChildren(child)) {
       if (clause.type !== "case_clause") {
-        visitNode(clause, walk)
+        yield visitNode(clause, walk)
         continue
       }
       walk.rules.push(makeRule("case", clause, { condition: caseLabel(clause) }))
       for (const part of writtenChildren(clause)) {
-        if (part.type !== "case_pattern") visitNode(part, walk)
+        if (part.type !== "case_pattern") yield visitNode(part, walk)
       }
     }
   }
@@ -241,10 +217,23 @@ function raisedValue(statement: Node): Node | null {
  * its own body.
  */
 export function containsEarlyExit(block: Node, exitCalls: ExitCalls): boolean {
-  return exitsFrom(block, false, exitCalls)
+  const unread = new Unread([{ node: block, inLoop: false }])
+  for (const { node, inLoop } of unread) {
+    if (leaves(node, inLoop, exitCalls)) return true
+    if (SCOPE_TYPES.has(node.type)) continue
+    const loops = node.type === "for_statement" || node.type === "while_statement"
+    unread.add(
+      writtenChildren(node).map((child) => ({
+        node: child,
+        // A loop's `else` runs after the loop ends, so a `break` there leaves the loop around it.
+        inLoop: inLoop || (loops && child.type !== "else_clause"),
+      })),
+    )
+  }
+  return false
 }
 
-function exitsFrom(node: Node, inLoop: boolean, exitCalls: ExitCalls): boolean {
+function leaves(node: Node, inLoop: boolean, exitCalls: ExitCalls): boolean {
   switch (node.type) {
     case "raise_statement":
     case "return_statement":
@@ -252,20 +241,11 @@ function exitsFrom(node: Node, inLoop: boolean, exitCalls: ExitCalls): boolean {
     case "break_statement":
     case "continue_statement":
       return !inLoop
-    case "function_definition":
-    case "class_definition":
-    case "lambda":
-      return false
     case "call":
-      if (callsExit(node, exitCalls)) return true
-      break
+      return callsExit(node, exitCalls)
+    default:
+      return false
   }
-  const loop = node.type === "for_statement" || node.type === "while_statement"
-  return writtenChildren(node).some((child) => {
-    // A loop's `else` runs after the loop ends, so a `break` there leaves the loop around it.
-    const inner = loop && child.type !== "else_clause" ? true : inLoop
-    return exitsFrom(child, inner, exitCalls)
-  })
 }
 
 function declaredValueRules(symbol: SymbolCandidate<Node>): Rule[] {

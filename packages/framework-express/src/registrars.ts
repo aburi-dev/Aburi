@@ -2,6 +2,7 @@ import {
   calleeName,
   declaredFunction,
   importBindsLocal,
+  isStringValue,
   referenceCalls,
   type SyntaxNode,
   unwrapValue,
@@ -21,7 +22,7 @@ import {
   registersRoute,
   registrationsOf,
 } from "./registration-middleware"
-import { bindingsOf, isStringValue, moduleBindings } from "./router"
+import { bindingsOf, moduleBindings } from "./router"
 
 /** A function that registers on an app or a router: one it is handed, or one it makes itself. */
 export interface Registrar {

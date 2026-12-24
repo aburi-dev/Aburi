@@ -1,4 +1,4 @@
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { dottedName } from "./ast"
 import { stringValueOf } from "./strings"
@@ -21,6 +21,14 @@ const WRAPPING_FORMS: ReadonlySet<string> = new Set([
  * which leaves the type to the value, and anything else that is not one name.
  */
 export function namedTypeOf(annotation: Node): string | null {
+  // Each annotation read is written inside the one before it, or the climb down would not end.
+  let read = readAnnotation(annotation)
+  while (read !== null && typeof read !== "string") read = readAnnotation(read)
+  return read
+}
+
+// The name an annotation gives, or the annotation written inside it that says what the value is.
+function readAnnotation(annotation: Node): Node | string | null {
   const written = annotation.type === "type" ? writtenChildren(annotation)[0] : annotation
   if (written === undefined) return null
   const node = throughParentheses(written)
@@ -29,7 +37,7 @@ export function namedTypeOf(annotation: Node): string | null {
     case "attribute":
       return typeNamed(dottedName(node))
     case "type":
-      return namedTypeOf(node)
+      return node
     case "string": {
       const value = stringValueOf(node)
       return value === null ? null : namedTypeOfText(value)
@@ -47,7 +55,7 @@ export function namedTypeOf(annotation: Node): string | null {
       return name === null ? null : genericType(name, node.childrenForFieldName("subscript"))
     }
     case "binary_operator":
-      return unionType(unionMembers(node))
+      return isUnion(node) ? unionType(unionMembers(node)) : null
     default:
       return null
   }
@@ -57,34 +65,38 @@ function typeNamed(name: string | null): string | null {
   return name === null || WRAPPING_FORMS.has(name.slice(name.lastIndexOf(".") + 1)) ? null : name
 }
 
-function genericType(name: string, args: readonly Node[]): string | null {
+function genericType(name: string, args: readonly Node[]): Node | string | null {
   const form = name.slice(name.lastIndexOf(".") + 1)
   if (form === "Union") return unionType(args)
-  if (WRAPPING_FORMS.has(form)) {
-    const [held] = args
-    return held === undefined ? null : namedTypeOf(held)
-  }
-  return name
+  return WRAPPING_FORMS.has(form) ? (args[0] ?? null) : name
 }
 
-function unionMembers(node: Node): Node[] {
-  const inner = throughParentheses(node.type === "type" ? (writtenChildren(node)[0] ?? node) : node)
-  if (inner.type !== "binary_operator" || inner.childForFieldName("operator")?.type !== "|") {
-    return [inner]
+/** The types a union written with `|` joins, in the order written; the type itself where it is none. */
+export function unionMembers(type: Node): Node[] {
+  const members: Node[] = []
+  const unread = new Unread([type])
+  for (const at of unread) {
+    const inner = throughParentheses(at.type === "type" ? (writtenChildren(at)[0] ?? at) : at)
+    if (!isUnion(inner)) {
+      members.push(inner)
+      continue
+    }
+    const left = inner.childForFieldName("left")
+    const right = inner.childForFieldName("right")
+    unread.add([left, right].filter((side) => side !== null))
   }
-  const left = inner.childForFieldName("left")
-  const right = inner.childForFieldName("right")
-  return [
-    ...(left === null ? [] : unionMembers(left)),
-    ...(right === null ? [] : unionMembers(right)),
-  ]
+  return members
+}
+
+function isUnion(node: Node): boolean {
+  return node.type === "binary_operator" && node.childForFieldName("operator")?.type === "|"
 }
 
 // `X | None` and `Union[X, None]` are a value of `X` wherever a member is called on it.
-function unionType(members: readonly Node[]): string | null {
+function unionType(members: readonly Node[]): Node | null {
   const named = members.filter((member) => !isNone(member))
   const [only, ...more] = named
-  return only === undefined || more.length > 0 ? null : namedTypeOf(only)
+  return only === undefined || more.length > 0 ? null : only
 }
 
 function isNone(node: Node): boolean {

@@ -2,6 +2,7 @@ import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWithoutWarnings } from "@aburi/test-harness"
 import {
   classifiedIn as classifiedInFile,
+  generatedRun,
   symbolById,
   useScratchWorkspace,
 } from "@aburi/test-support"
@@ -436,6 +437,21 @@ describe("scan — what is not Hono's", () => {
   ])("leaves %s unclassified", async (_label, lines) => {
     const ir = await scanOf(lines.join("\n"), "src/other.ts")
     expect(classifiedIn(ir, "src/other.ts", "call")).toEqual([])
+  })
+})
+
+describe("scan — an app beside a string joined from as many lines as generated code writes", () => {
+  it("classifies the route", async () => {
+    const ir = await scanOf(
+      [
+        `import { Hono } from "hono"`,
+        `const SCHEMA = ${generatedRun(" + ", (i) => `"line ${i}\\n"`)}`,
+        `const app = new Hono()`,
+        `app.get("/schema", show)`,
+      ].join("\n"),
+    )
+
+    expect(classifiedIn(ir, "src/app.ts", "call")).toHaveLength(1)
   })
 })
 

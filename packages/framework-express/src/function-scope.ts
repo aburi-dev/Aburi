@@ -1,4 +1,4 @@
-import { type SyntaxNode, statementCall, writtenChildren } from "@aburi/core"
+import { type SyntaxNode, statementCall, walkNodes, writtenChildren } from "@aburi/core"
 
 const STATEMENTS: ReadonlySet<string> = new Set(["expression_statement", "return_statement"])
 
@@ -24,13 +24,15 @@ const BLOCKS: ReadonlySet<string> = new Set([
 
 /** The calls `block`'s own statements make, or the one a concise arrow's body is. */
 export function callsRunBy(block: SyntaxNode): SyntaxNode[] {
-  if (BLOCKS.has(block.type)) return writtenChildren(block).flatMap(callsRunByStatement)
-  const call = statementCall(block)
-  return call === null ? [] : [call]
+  if (!BLOCKS.has(block.type)) return callOf(block)
+  return [...walkNodes(block, (node) => BLOCKS.has(node.type))]
+    .filter((node) => STATEMENTS.has(node.type))
+    .flatMap(callOf)
 }
 
-function callsRunByStatement(statement: SyntaxNode): SyntaxNode[] {
-  return BLOCKS.has(statement.type) || STATEMENTS.has(statement.type) ? callsRunBy(statement) : []
+function callOf(statement: SyntaxNode): SyntaxNode[] {
+  const call = statementCall(statement)
+  return call === null ? [] : [call]
 }
 
 /** The names a function binds, as its parameters and in its own statements. */
@@ -44,31 +46,28 @@ export function namesBoundIn(fn: SyntaxNode): ReadonlySet<string> {
 
 /** The names a statement declares, itself or in the blocks it holds. */
 export function namesDeclaredBy(statement: SyntaxNode): string[] {
-  switch (statement.type) {
-    case "export_statement": {
-      const declaration = statement.childForFieldName("declaration")
-      return declaration === null ? [] : namesDeclaredBy(declaration)
-    }
+  const holds = (node: SyntaxNode) => BLOCKS.has(node.type) || node.type === "export_statement"
+  return [...walkNodes(statement, holds)].flatMap(namesOfDeclaration)
+}
+
+function namesOfDeclaration(node: SyntaxNode): string[] {
+  switch (node.type) {
     case "lexical_declaration":
     case "variable_declaration":
-      return writtenChildren(statement).flatMap((declarator) => namesUnder(declarator, "name"))
+      return writtenChildren(node).flatMap((declarator) => namesUnder(declarator, "name"))
     case "function_declaration":
     case "generator_function_declaration":
     case "class_declaration": {
-      const name = statement.childForFieldName("name")
+      const name = node.childForFieldName("name")
       return name === null ? [] : [name.text]
     }
+    case "for_in_statement":
+      return node.childForFieldName("kind") === null ? [] : namesUnder(node, "left")
+    case "catch_clause":
+      return namesUnder(node, "parameter")
     default:
-      break
+      return []
   }
-  if (!BLOCKS.has(statement.type)) return []
-  const loops =
-    statement.type === "for_in_statement" && statement.childForFieldName("kind") !== null
-  return [
-    ...(loops ? namesUnder(statement, "left") : []),
-    ...(statement.type === "catch_clause" ? namesUnder(statement, "parameter") : []),
-    ...writtenChildren(statement).flatMap(namesDeclaredBy),
-  ]
 }
 
 function boundNames(pattern: SyntaxNode): string[] {

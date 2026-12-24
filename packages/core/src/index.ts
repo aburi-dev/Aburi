@@ -42,6 +42,7 @@ export {
   type WorkspacePackage,
 } from "./component-manifest"
 export { CORE_EFFECTS, type CoreEffect, type CoreEffectId, isCoreEffectId } from "./core-effects"
+export { type Descent, descend, resultOf } from "./descent"
 export { UNKNOWN_HTTP_PREFIX } from "./endpoints/endpoint-path"
 export {
   type MatchEndpointsInput,
@@ -271,6 +272,7 @@ export {
   decodeEscapeSequence,
   decodeStringLiteral,
   decodeStringLiteralOrRaw,
+  isStringValue,
   readStaticString,
   readTemplatePieces,
 } from "./string-literal"
@@ -301,6 +303,7 @@ export {
   topLevelValue,
   unwrapValue,
   VALUE_WRAPPER_TYPES,
+  walkNodes,
   walkReceiverChain,
   writtenChildren,
 } from "./syntax-node"

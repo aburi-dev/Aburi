@@ -1,4 +1,11 @@
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { type Descent, descend, resultOf } from "@aburi/core"
+import {
+  line,
+  oncePerNode,
+  throughParentheses,
+  walkedOnce,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
@@ -68,15 +75,15 @@ const PRELUDE_VARIANTS: ReadonlySet<string> = new Set(["Some", "Ok", "Err"])
 export function readCallee(call: Node): CalleeReading | null {
   if (call.type === "macro_invocation") return readMacro(call)
   const callee = call.childForFieldName("function")
-  return callee === null ? null : readCalled(callee)
+  return callee === null ? null : descend(readCalled(callee))
 }
 
 // `(self.f)()` calls the value the field holds, which is no method of the type.
-function readCalled(callee: Node): CalleeReading {
+function* readCalled(callee: Node): Descent<CalleeReading> {
   const callsField =
     callee.type === "parenthesized_expression" &&
     throughParentheses(callee).type === "field_expression"
-  return callsField ? computed() : readExpression(callee)
+  return callsField ? computed() : yield* resultOf(readExpression(callee))
 }
 
 function readMacro(call: Node): CalleeReading | null {
@@ -99,7 +106,9 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   return reading === null ? null : { target: reading.segments.join("."), line: line(call) }
 }
 
-function readExpression(written: Node): CalleeReading {
+const readExpression = walkedOnce(expressionReading)
+
+function* expressionReading(written: Node): Descent<CalleeReading> {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
@@ -110,13 +119,13 @@ function readExpression(written: Node): CalleeReading {
       return readPath(node)
     case "generic_function": {
       const inner = node.childForFieldName("function")
-      return inner === null ? computed() : readExpression(inner)
+      return inner === null ? computed() : yield* resultOf(readExpression(inner))
     }
     case "field_expression": {
       const value = node.childForFieldName("value")
       const field = node.childForFieldName("field")
       if (value === null || field === null) return computed()
-      const inner = readExpression(value)
+      const inner = yield* resultOf(readExpression(value))
       const receiver = transparentValueOf(value)
       return {
         ...inner,
@@ -126,7 +135,7 @@ function readExpression(written: Node): CalleeReading {
     }
     case "call_expression": {
       const callee = node.childForFieldName("function")
-      const inner = callee === null ? computed() : readCalled(callee)
+      const inner = callee === null ? computed() : yield* resultOf(readCalled(callee))
       return { ...inner, dynamic: true, receiverCall: null }
     }
     case "try_expression":
@@ -135,7 +144,7 @@ function readExpression(written: Node): CalleeReading {
     case "unary_expression": {
       const [inner] = writtenChildren(node).filter((child) => child.type !== "mutable_specifier")
       if (node.type === "unary_expression" && !node.text.startsWith("*")) return computed()
-      return inner === undefined ? computed() : readExpression(inner)
+      return inner === undefined ? computed() : yield* resultOf(readExpression(inner))
     }
     case "struct_expression": {
       const type = constructedTypeOf(node)
@@ -143,7 +152,7 @@ function readExpression(written: Node): CalleeReading {
     }
     case "index_expression": {
       const [operand] = writtenChildren(node)
-      const inner = operand === undefined ? computed() : readExpression(operand)
+      const inner = operand === undefined ? computed() : yield* resultOf(readExpression(operand))
       return {
         ...inner,
         segments: [...inner.segments, COMPUTED_TARGET_SEGMENT],
@@ -401,19 +410,26 @@ export function fieldTypeOf(scopes: Scopes, at: Node, owner: string, field: stri
 
 function chainedCallsOf(call: Node): Pick<CallCandidate, "chainedCalls"> {
   const names: string[] = []
-  let current = call
-  for (;;) {
-    const member = parentThroughTransparent(current)
-    if (member?.type !== "field_expression") break
-    const next = parentThroughParentheses(member)
-    const field = member.childForFieldName("field")
-    if (next?.type !== "call_expression" || field === null) break
-    if (next.childForFieldName("function")?.id !== member.id) break
-    names.push(identifierName(field))
-    current = next
+  for (let link = chainLinkOf(call); link !== null; link = chainLinkOf(link.next)) {
+    names.push(link.name)
   }
   return names.length === 0 ? {} : { chainedCalls: names }
 }
+
+interface ChainLink {
+  readonly name: string
+  readonly next: Node
+}
+
+const chainLinkOf = oncePerNode((call): ChainLink | null => {
+  const member = parentThroughTransparent(call)
+  if (member?.type !== "field_expression") return null
+  const next = parentThroughParentheses(member)
+  const field = member.childForFieldName("field")
+  if (next?.type !== "call_expression" || field === null) return null
+  if (next.childForFieldName("function")?.id !== member.id) return null
+  return { name: identifierName(field), next }
+})
 
 function parentThroughTransparent(node: Node): Node | null {
   let parent = parentThroughParentheses(node)

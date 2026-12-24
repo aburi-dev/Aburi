@@ -1,5 +1,5 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { canonicalText } from "./canonical-text"
 
@@ -28,7 +28,17 @@ export function conditionText(condition: Node): string {
  * list of them, as `return user, nil` is.
  */
 export function isTrivialExpr(written: Node): boolean {
-  const node = throughParentheses(written)
+  const unread = new Unread([written])
+  for (const at of unread) {
+    const parts = partsOfTrivial(throughParentheses(at))
+    if (parts === null) return false
+    unread.add(parts)
+  }
+  return true
+}
+
+// What must be trivial for the node to be; null for a node that is not whatever it holds.
+function partsOfTrivial(node: Node): readonly Node[] | null {
   switch (node.type) {
     case "identifier":
     case "int_literal":
@@ -41,24 +51,24 @@ export function isTrivialExpr(written: Node): boolean {
     case "false":
     case "nil":
     case "iota":
-      return true
+      return []
     case "expression_list":
-      return writtenChildren(node).every(isTrivialExpr)
+      return writtenChildren(node)
     case "selector_expression": {
       const operand = node.childForFieldName("operand")
-      return operand !== null && isTrivialExpr(operand)
+      return operand === null ? null : [operand]
     }
     case "index_expression": {
       const operand = node.childForFieldName("operand")
       const index = node.childForFieldName("index")
-      return operand !== null && index !== null && isTrivialExpr(operand) && isTrivialExpr(index)
+      return operand === null || index === null ? null : [operand, index]
     }
     case "unary_expression": {
       const operand = node.childForFieldName("operand")
       const operator = node.childForFieldName("operator")?.type
-      return operand !== null && operator !== "<-" && isTrivialExpr(operand)
+      return operand === null || operator === "<-" ? null : [operand]
     }
     default:
-      return false
+      return null
   }
 }

@@ -45,21 +45,24 @@ Private packages:
 - `@aburi/test-support` — helpers every suite may use: IR and diff builders (`makeIR`, `makeSymbol`,
   `makeDiff`, `changed`, …), plugin contexts and candidates (`makeCtx`, `makeCandidate`, `importEdge`),
   `noopRegistry`, `recordingLogger`, `useScratchWorkspace`, `linkDirectory`, `errorFrom`,
-  `symbolById`, `irSchemaViolations`, `fakeLanguageServer`, and scratch git repositories (`git`, `gitTestEnv`,
-  `initRepository`, `commitAll`). `initRepository` creates `main` (`-b main`), and its callers depend
-  on that name. Depends on nothing above `@aburi/types`.
+  `symbolById`, `irSchemaViolations`, `generatedRun`, `fakeLanguageServer`, and scratch git
+  repositories (`git`, `gitTestEnv`, `initRepository`, `commitAll`). `initRepository` creates `main`
+  (`-b main`), and its callers depend on that name. Depends on nothing above `@aburi/types`.
 - `@aburi/test-harness` — the real pipeline for suites: `scanWith` (scan over a plugin lineup), `diffIRs`,
   `diffOfEditWith` (scan, edit, rescan, diff), `scanWithoutWarnings` and `editWithoutWarnings` (the same,
   failing on any warning), `extractFile`, `languageFixtures` (a language plugin's parse, Symbols and body
-  walk over in-memory source), `classificationReads` (how much a framework plugin reads to classify a
-  file, for a test of how its work grows), `classifyInputsAround`. It depends on core,
+  walk over in-memory source), `nodeReads` and `classificationGrowth` (how much a language or a framework
+  plugin reads off a tree, for a test of how its work grows), `classifyInputsAround`. It depends on core,
   diff, plugin-registry and test-support and never on a plugin (plugins are passed in), so the plugins,
   lang-typescript, plugin-process and the CLI may devDepend on it; core, diff, plugin-registry and test-support may not.
 - `@aburi/tree-sitter-support` — what the tree-sitter language plugins share: `VendoredGrammar` (load a
   grammar's wasm, parse with its syntax errors), node helpers (`writtenChildren`, `walkDescendants`,
-  `sourceRange`, …), the `TokenWriter` canonical text is spelled with, `unlexedPieces`, and `readText` for
-  a workspace file that may be missing. A plugin takes it as a devDependency so tsdown bundles it into the
-  build: as a dependency it would be an import of a package npm does not have.
+  `sourceRange`, …), `Unread`, the list a walk keeps what it has yet to read in so that no depth of
+  nesting overflows the stack, what is read once per node of a tree (`parentOf`, `nearestAbove`,
+  `oncePerNode`, `walkedOnce`), the `TokenWriter` canonical text is spelled with, `unlexedPieces`, and
+  `readText` for a workspace file that may be missing. A plugin takes it as a devDependency so tsdown
+  bundles it into the build: as a dependency it would be an import of a package npm does not have. It
+  takes `@aburi/core`, which stays an import of the plugin's build, as a dependency.
 - `@aburi/examples` (`examples/`) — the docs Showcase; its build runs `aburi diff` over each example.
 - `@aburi/docs` (`docs/`) — the VitePress site. Its `build` builds the packages it renders first. A
   Worker (`docs/worker/`) fronts its pages and answers `Accept: text/markdown` with the Markdown copy

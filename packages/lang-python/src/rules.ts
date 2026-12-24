@@ -1,5 +1,5 @@
 import { normalizeRuleText, RULE_TEXT_LIMIT } from "@aburi/core"
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { canonicalText } from "./canonical-text"
 
@@ -22,7 +22,17 @@ export function conditionText(condition: Node): string {
 
 /** A value a `return` gives back that says nothing a reader needs: a name, a literal, a member of one. */
 export function isTrivialExpr(written: Node): boolean {
-  const node = throughParentheses(written)
+  const unread = new Unread([written])
+  for (const at of unread) {
+    const parts = partsOfTrivial(throughParentheses(at))
+    if (parts === null) return false
+    unread.add(parts)
+  }
+  return true
+}
+
+// What must be trivial for the node to be; null for a node that is not whatever it holds.
+function partsOfTrivial(node: Node): readonly Node[] | null {
   switch (node.type) {
     case "identifier":
     case "integer":
@@ -31,23 +41,22 @@ export function isTrivialExpr(written: Node): boolean {
     case "false":
     case "none":
     case "ellipsis":
-      return true
+      return []
     case "string":
-      return !writtenChildren(node).some((child) => child.type === "interpolation")
+      return writtenChildren(node).some((child) => child.type === "interpolation") ? null : []
     case "attribute": {
       const object = node.childForFieldName("object")
-      return object !== null && isTrivialExpr(object)
+      return object === null ? null : [object]
     }
     case "subscript": {
       const value = node.childForFieldName("value")
-      const index = node.childrenForFieldName("subscript")
-      return value !== null && isTrivialExpr(value) && index.every(isTrivialExpr)
+      return value === null ? null : [value, ...node.childrenForFieldName("subscript")]
     }
     case "unary_operator": {
       const argument = node.childForFieldName("argument")
-      return argument !== null && isTrivialExpr(argument)
+      return argument === null ? null : [argument]
     }
     default:
-      return false
+      return null
   }
 }

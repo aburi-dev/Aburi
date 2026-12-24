@@ -1,4 +1,5 @@
 import { unwrapValue } from "@aburi/core"
+import { Unread } from "@aburi/tree-sitter-support"
 import {
   type ExtractionContext,
   OBJECT_METHOD_DERIVED_BY,
@@ -179,23 +180,28 @@ function objectMemberCandidates(
   ownerChain: readonly string[],
 ): SymbolCandidate<Node>[] {
   const byId = new Map<string, MemberGroup>()
-  const collect = (current: Node, chain: readonly string[]): void => {
-    for (const entry of current.namedChildren) {
-      if (entry === null) continue
-      const read = objectEntryOf(entry)
-      if (read === null) continue
-      if (read.object !== null) {
-        collect(read.object, [...chain, read.segment])
-        continue
-      }
-      const candidate = makeObjectMemberCandidate(entry, read.fn, read.segment, ctx, chain)
-      groupMemberDeclaration(byId, candidate, hasChildOfType(entry, "get"))
+  const entriesOf = (held: Node, chain: readonly string[]): OwnedEntry[] =>
+    held.namedChildren.map((entry) => ({ entry, chain }))
+  const unread = new Unread(entriesOf(object, ownerChain))
+  for (const { entry, chain } of unread) {
+    const read = objectEntryOf(entry)
+    if (read === null) continue
+    if (read.object !== null) {
+      unread.add(entriesOf(read.object, [...chain, read.segment]))
+      continue
     }
+    const candidate = makeObjectMemberCandidate(entry, read.fn, read.segment, ctx, chain)
+    groupMemberDeclaration(byId, candidate, hasChildOfType(entry, "get"))
   }
-  collect(object, ownerChain)
   return [...byId.values()]
     .map(foldMemberGroup)
     .filter((candidate): candidate is SymbolCandidate<Node> => candidate !== null)
+}
+
+interface OwnedEntry {
+  readonly entry: Node
+  /** The names of the objects the entry is written in, outermost first. */
+  readonly chain: readonly string[]
 }
 
 function makeObjectMemberCandidate(

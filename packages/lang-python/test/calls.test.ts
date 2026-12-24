@@ -75,6 +75,15 @@ describe("what a call's receiver is known to be", () => {
     expect((await callTo(source, "caller", "repo.save")).receiverType).toBe(type)
   })
 
+  it.each(["Repo + Base", "Repo & Base", "Optional[Repo & Base]", "Union[Repo + Base, None]"])(
+    "names no type for a local annotated %s, which joins its names by no union",
+    async (annotation) => {
+      const source = py("def caller():", `    repo: ${annotation} = None`, "    repo.save()")
+
+      expect((await callTo(source, "caller", "repo.save")).receiverType).toBeUndefined()
+    },
+  )
+
   it("names no type for a local its bindings disagree about", async () => {
     const source = py("def caller(flag):", "    repo = A()", "    repo = B()", "    repo.save()")
 

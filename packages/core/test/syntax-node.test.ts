@@ -1,3 +1,4 @@
+import { GENERATED_DEPTH } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { isHandlerShaped } from "../src/handler-shape"
 import { middlewareNames } from "../src/middleware-names"
@@ -18,6 +19,7 @@ import {
   statementCall,
   syntaxTreeRoot,
   unwrapValue,
+  walkNodes,
   walkReceiverChain,
   writtenChildren,
 } from "../src/syntax-node"
@@ -456,6 +458,29 @@ describe("declaratorValue", () => {
     ],
   ])("returns null for a name when %s", (_label, declaration) => {
     expect(declaratorValue(declaration, "Ctx")).toBeNull()
+  })
+})
+
+describe("walkNodes", () => {
+  const named = (text: string, ...namedChildren: (SyntaxNode | null)[]) =>
+    node({ text, namedChildren })
+  const tree = named("a", named("b", named("c")), null, named("d", named("e")))
+
+  it("reads a node and what is below it in source order", () => {
+    expect([...walkNodes(tree)].map((read) => read.text)).toEqual(["a", "b", "c", "d", "e"])
+  })
+
+  it("passes over what is below a node it does not enter", () => {
+    const read = [...walkNodes(tree, (at) => at.text !== "b")].map((at) => at.text)
+
+    expect(read).toEqual(["a", "b", "d", "e"])
+  })
+
+  it("reads nodes nested as deep as generated code nests them", () => {
+    let deep = named("innermost")
+    for (let depth = 0; depth < GENERATED_DEPTH; depth++) deep = named("around", deep)
+
+    expect([...walkNodes(deep)].at(-1)?.text).toBe("innermost")
   })
 })
 

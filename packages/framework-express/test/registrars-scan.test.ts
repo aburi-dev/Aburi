@@ -2,12 +2,15 @@ import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { diffOfEditWith, scanWithoutWarnings } from "@aburi/test-harness"
 import {
   classifiedIn,
+  GENERATED_DEPTH,
+  GENERATED_SOURCE_CONFIG,
+  generatedRun,
   onlyChange,
   httpRoute as route,
   symbolById,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { IR, Symbol as IRSymbol } from "@aburi/types"
+import type { Config, IR, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { expressFrameworkPlugin } from "../src/index"
 
@@ -22,12 +25,12 @@ const HANDLERS = [
 ]
 const IMPORTS = `import { audit, dropUser, listUsers, requireAdmin } from "./handlers"`
 
-async function scanned(files: Record<string, readonly string[]>): Promise<IR> {
+async function scanned(files: Record<string, readonly string[]>, config: Config = {}): Promise<IR> {
   await workspace.writeSource("src/handlers.ts", HANDLERS.join("\n"))
   for (const [path, lines] of Object.entries(files)) {
     await workspace.writeSource(path, lines.join("\n"))
   }
-  return scanWithoutWarnings(workspace.root, lineup)
+  return scanWithoutWarnings(workspace.root, lineup, config)
 }
 
 const routesModule = (...lines: string[]) => scanned({ "src/routes.ts": lines })
@@ -286,6 +289,29 @@ describe("what a registrar registers", () => {
     expect((await registerRoutes(statement)).middleware).toEqual(
       guards.map((guard) => `"use <computed>" ${guard}`),
     )
+  })
+
+  it.each([
+    [
+      "in a long chain of branches",
+      `(app: Express, n) { ${generatedRun(" else ", (i) => `if (n === ${i}) { app.get("/${i}", listUsers) }`)} }`,
+      Array.from({ length: GENERATED_DEPTH }, (_, i) => `"get /${i}"`),
+    ],
+    [
+      "on an app its parameter's type says among many",
+      `(app: ${generatedRun(" | ", (i) => `App${i}`)} | Express) { app.get("/a", listUsers) }`,
+      [`"get /a"`],
+    ],
+    [
+      "at a path its parameter's type says among many",
+      `(app: Express, at: ${generatedRun(" | ", (i) => `"/${i}"`)}) { app.use(at, audit) }`,
+      [`"use <computed>" audit`],
+    ],
+  ])("holds what it registers %s, as generated code writes", async (_, fn, middleware) => {
+    const lines = [EXPRESS, IMPORTS, `export function f${fn}`]
+    const ir = await scanned({ "src/routes.ts": lines }, GENERATED_SOURCE_CONFIG)
+
+    expect(symbolById({ ir }, "ts:src/routes.ts#f").middleware).toEqual(middleware)
   })
 
   it("calls the handlers it names, but for those it binds itself", async () => {

@@ -1,6 +1,7 @@
 import { propertyKeyName } from "@aburi/core"
+import { nearestAbove, parentOf } from "@aburi/tree-sitter-support"
 import type { ParameterRead } from "@aburi/types"
-import type { Node, Tree } from "web-tree-sitter"
+import type { Node } from "web-tree-sitter"
 import { bindingOf, FUNCTION_SCOPES, type NameBinding, PARAMETER_TYPES } from "./name-binding"
 
 /**
@@ -13,7 +14,7 @@ export function outermostParameterOf(binding: NameBinding, name: string): Parame
   if (declaration === undefined || others.length > 0) return null
   if (declaration.type === "variable_declarator") return parameterReadBy(declaration, name)
   const fn = binding.scope
-  if (!FUNCTION_SCOPES.has(fn.type) || isEnclosed(fn)) return null
+  if (!FUNCTION_SCOPES.has(fn.type) || functionAbove(fn) !== null) return null
   // An arrow declares its lone parameter without parentheses, a function expression its own name.
   if (declaration.id === fn.id) return fn.type === "arrow_function" ? { index: 0 } : null
   if (!PARAMETER_TYPES.has(declaration.type)) return null
@@ -28,7 +29,7 @@ export function outermostParameterOf(binding: NameBinding, name: string): Parame
 function parameterReadBy(declarator: Node, name: string): ParameterRead | null {
   const pattern = declarator.childForFieldName("name")
   const source = declarator.childForFieldName("value")
-  if (declarator.parent?.childForFieldName("kind")?.type !== "const") return null
+  if (parentOf(declarator)?.childForFieldName("kind")?.type !== "const") return null
   if (pattern === null || source?.type !== "identifier") return null
   const key = keyReading(pattern, name)
   const binding = key === null ? null : bindingOf(source, source.text)
@@ -43,7 +44,7 @@ function isDeclarator(declaration: Node): boolean {
 }
 
 function positionOf(parameter: Node): number {
-  const written = (parameter.parent?.namedChildren ?? []).filter(
+  const written = (parentOf(parameter)?.namedChildren ?? []).filter(
     (child) =>
       child !== null &&
       PARAMETER_TYPES.has(child.type) &&
@@ -72,28 +73,4 @@ function withoutDefault(entry: Node | null): Node | null {
     : entry
 }
 
-const enclosedByTree = new WeakMap<Tree, Map<number, boolean>>()
-
-// Handlers written along one chain share what is above them, and a parent costs its depth.
-function isEnclosed(fn: Node): boolean {
-  let known = enclosedByTree.get(fn.tree)
-  if (known === undefined) {
-    known = new Map()
-    enclosedByTree.set(fn.tree, known)
-  }
-  const climbed: number[] = []
-  let node = fn
-  let enclosed = known.get(node.id)
-  while (enclosed === undefined) {
-    climbed.push(node.id)
-    const parent = node.parent
-    if (parent === null) enclosed = false
-    else if (FUNCTION_SCOPES.has(parent.type)) enclosed = true
-    else {
-      node = parent
-      enclosed = known.get(node.id)
-    }
-  }
-  for (const id of climbed) known.set(id, enclosed)
-  return enclosed
-}
+const functionAbove = nearestAbove((node) => FUNCTION_SCOPES.has(node.type))

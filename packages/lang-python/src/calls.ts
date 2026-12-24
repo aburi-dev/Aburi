@@ -1,11 +1,19 @@
-import { line, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { type Descent, descend, resultOf } from "@aburi/core"
+import {
+  line,
+  oncePerNode,
+  parentOf,
+  throughParentheses,
+  walkedOnce,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   type CallCandidate,
   type CallSiteRef,
   COMPUTED_TARGET_SEGMENT,
   type VocabRegistry,
 } from "@aburi/types"
-import type { Node, Tree } from "web-tree-sitter"
+import type { Node } from "web-tree-sitter"
 import { classInfoOf } from "./classes"
 import {
   agreedType,
@@ -41,7 +49,7 @@ export function isRecordedCall(node: Node): boolean {
 
 export function readCallee(call: Node): CalleeReading | null {
   const callee = call.childForFieldName("function")
-  return callee === null ? null : readExpression(callee, false)
+  return callee === null ? null : descend(readExpression(callee))
 }
 
 export function callSiteOf(call: Node): CallSiteRef | null {
@@ -49,7 +57,21 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   return reading === null ? null : { target: reading.segments.join("."), line: line(call) }
 }
 
-function readExpression(written: Node, asReceiver: boolean): CalleeReading {
+// `super()` is the segment `super` where a member is read off it, and a call's result elsewhere.
+function* receiverReading(written: Node): Descent<CalleeReading> {
+  if (!isSuperCall(throughParentheses(written))) return yield* resultOf(readExpression(written))
+  return {
+    segments: ["super"],
+    dynamic: false,
+    head: null,
+    throughSuper: true,
+    receiverCall: null,
+  }
+}
+
+const readExpression = walkedOnce(expressionReading)
+
+function* expressionReading(written: Node): Descent<CalleeReading> {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
@@ -64,7 +86,7 @@ function readExpression(written: Node, asReceiver: boolean): CalleeReading {
       const object = node.childForFieldName("object")
       const attribute = node.childForFieldName("attribute")
       if (object === null || attribute === null) return computed()
-      const inner = readExpression(object, true)
+      const inner = yield* resultOf(receiverReading(object))
       const receiver = throughParentheses(object)
       return {
         ...inner,
@@ -73,22 +95,13 @@ function readExpression(written: Node, asReceiver: boolean): CalleeReading {
       }
     }
     case "call": {
-      if (asReceiver && isSuperCall(node)) {
-        return {
-          segments: ["super"],
-          dynamic: false,
-          head: null,
-          throughSuper: true,
-          receiverCall: null,
-        }
-      }
       const callee = node.childForFieldName("function")
-      const inner = callee === null ? computed() : readExpression(callee, false)
+      const inner = callee === null ? computed() : yield* resultOf(readExpression(callee))
       return { ...inner, dynamic: true, receiverCall: null }
     }
     case "subscript": {
       const value = node.childForFieldName("value")
-      const inner = value === null ? computed() : readExpression(value, true)
+      const inner = value === null ? computed() : yield* resultOf(receiverReading(value))
       return {
         ...inner,
         segments: [...inner.segments, COMPUTED_TARGET_SEGMENT],
@@ -123,8 +136,8 @@ function isSuperReceiver(call: Node): boolean {
 }
 
 function parentThroughParentheses(node: Node): Node | null {
-  let parent = node.parent
-  while (parent?.type === "parenthesized_expression") parent = parent.parent
+  let parent = parentOf(node)
+  while (parent?.type === "parenthesized_expression") parent = parentOf(parent)
   return parent
 }
 
@@ -239,25 +252,7 @@ interface ChainLink {
   readonly next: Node
 }
 
-// Every call of a chain reads the links above it, and each read of a parent descends from the root,
-// so a link is read once per tree.
-const linksByTree = new WeakMap<Tree, Map<number, ChainLink | null>>()
-
-function chainLinkOf(call: Node): ChainLink | null {
-  let links = linksByTree.get(call.tree)
-  if (links === undefined) {
-    links = new Map()
-    linksByTree.set(call.tree, links)
-  }
-  let link = links.get(call.id)
-  if (link === undefined) {
-    link = readChainLink(call)
-    links.set(call.id, link)
-  }
-  return link
-}
-
-function readChainLink(call: Node): ChainLink | null {
+const chainLinkOf = oncePerNode((call): ChainLink | null => {
   const member = parentThroughParentheses(call)
   if (member?.type !== "attribute") return null
   const object = member.childForFieldName("object")
@@ -269,7 +264,7 @@ function readChainLink(call: Node): ChainLink | null {
     return null
   }
   return throughParentheses(callee).id === member.id ? { name: attribute.text, next } : null
-}
+})
 
 interface Argument {
   readonly kind: "positional" | "keywords"

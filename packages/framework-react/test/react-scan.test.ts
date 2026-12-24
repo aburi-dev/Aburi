@@ -4,6 +4,8 @@ import {
   type ComponentOverrides,
   component,
   frameworkEntries,
+  GENERATED_SOURCE_CONFIG,
+  generatedRun,
   symbolNamed,
   useScratchWorkspace,
 } from "@aburi/test-support"
@@ -50,6 +52,30 @@ describe("scan — React source shapes across .tsx and .jsx files", () => {
       withAuth: "framework:react:hoc",
       OldButton: "framework:react:component",
       formatDate: null,
+    })
+  })
+
+  it("classifies a component and a hook whose body nests as deep as generated code does", async () => {
+    const page = generatedRun(" : ", (i) => `at === ${i} ? <Page${i} />`)
+    await workspace.writeSource(
+      "src/pages.tsx",
+      [
+        `import { useState } from "react"`,
+        `export function Pages({ at }) { return ${page} : <Missing /> }`,
+        `export function useTotal() { return ${generatedRun(" + ", (i) => `f(${i})`)} + useState(0)[0] }`,
+        "",
+      ].join("\n"),
+    )
+
+    const { ir } = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [reactFrameworkPlugin] },
+      GENERATED_SOURCE_CONFIG,
+    )
+
+    expect(Object.fromEntries(ir.symbols.map((s) => [s.name, s.extKind]))).toEqual({
+      Pages: "framework:react:component",
+      useTotal: "framework:react:hook",
     })
   })
 

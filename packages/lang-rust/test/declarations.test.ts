@@ -233,6 +233,15 @@ describe("what a type says about itself", () => {
     expect((await symbolNamed(source, "Shape")).interfaces).toEqual(["Named"])
   })
 
+  it("lists the traits implemented across inline modules in the order written", async () => {
+    const source = rust(
+      "struct User;",
+      "mod a { mod b { impl First for super::super::User {} } impl Second for super::User {} }",
+      "impl Third for User {}",
+    )
+    expect((await symbolNamed(source, "User")).interfaces).toEqual(["First", "Second", "Third"])
+  })
+
   it("lists a trait's supertraits and follows no superclass", async () => {
     const symbol = await symbolNamed(rust("trait Shape: Display + Clone + 'static {}"), "Shape")
     expect(symbol.interfaces).toEqual(["Display", "Clone"])

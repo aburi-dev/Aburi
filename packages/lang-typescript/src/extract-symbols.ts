@@ -1,4 +1,4 @@
-import { compareBy, DEFAULT_EXPORT_QNAME, unwrapValue } from "@aburi/core"
+import { compareBy, DEFAULT_EXPORT_QNAME, type Descent, descend, unwrapValue } from "@aburi/core"
 import {
   AMBIENT_DECLARATION_DERIVED_BY,
   EXPORT_DEFAULT_DERIVED_BY,
@@ -84,7 +84,7 @@ export function extractSymbols(tree: Tree, ctx: ExtractionContext): SymbolCandid
     unwalkedValues: [],
   }
   for (const stmt of root.namedChildren) {
-    if (stmt !== null) visitStatement(stmt, ctx, [], out, state)
+    if (stmt !== null) descend(visitStatement(stmt, ctx, [], out, state))
   }
   for (const candidate of scopeCandidates(state, ctx)) out.add(candidate)
   const symbols = promoteDetachedExports(root, out.list())
@@ -152,13 +152,13 @@ interface FileState {
   unwalkedValues: Node[]
 }
 
-function visitStatement(
+function* visitStatement(
   node: Node,
   ctx: ExtractionContext,
   namespacePath: readonly string[],
   out: CandidateSink,
   state: FileState,
-): void {
+): Descent {
   if (node.type === "export_statement") {
     const declarationNode = exportedDeclaration(node)
     if (declarationNode === null) return
@@ -171,13 +171,13 @@ function visitStatement(
       out.add(makeWrappedDefaultCandidate(wrapped, node, ctx))
       return
     }
-    visitStatement(declarationNode, ctx, namespacePath, out, state)
+    yield visitStatement(declarationNode, ctx, namespacePath, out, state)
     return
   }
   if (node.type === AMBIENT_DECLARATION_TYPE) {
     const declarationNode = ambientDeclaration(node)
     if (declarationNode === null) return
-    visitStatement(declarationNode, ctx, namespacePath, ambientSink(out), state)
+    yield visitStatement(declarationNode, ctx, namespacePath, ambientSink(out), state)
     return
   }
   switch (node.type) {
@@ -215,7 +215,7 @@ function visitStatement(
     case "internal_module":
     case "module":
     case "namespace_declaration":
-      addNamespaceAndBody(node, ctx, namespacePath, out, state)
+      yield addNamespaceAndBody(node, ctx, namespacePath, out, state)
       return
     case "lexical_declaration":
     case "variable_declaration":
@@ -238,7 +238,7 @@ function visitStatement(
     case "expression_statement": {
       const wrapped = wrappedDeclaration(node)
       if (wrapped !== null) {
-        visitStatement(wrapped, ctx, namespacePath, out, state)
+        yield visitStatement(wrapped, ctx, namespacePath, out, state)
         return
       }
       if (namespacePath.length > 0) {
@@ -478,13 +478,13 @@ function declaredNamespaceName(node: Node, body: Node | null): string | null {
   return name.text.length > 0 ? name.text : null
 }
 
-function addNamespaceAndBody(
+function* addNamespaceAndBody(
   node: Node,
   ctx: ExtractionContext,
   namespacePath: readonly string[],
   out: CandidateSink,
   state: FileState,
-): void {
+): Descent {
   const body = node.childForFieldName("body") ?? findChild(node, "statement_block")
   const declaredName = declaredNamespaceName(node, body)
   if (declaredName === null || body === null) return
@@ -512,7 +512,7 @@ function addNamespaceAndBody(
   for (const stmt of body.namedChildren) {
     if (stmt === null) continue
     const underMember = everyStatementUnderMember || stmt.type === "export_statement"
-    visitStatement(stmt, ctx, path, underMember ? members : out, state)
+    yield visitStatement(stmt, ctx, path, underMember ? members : out, state)
   }
 }
 
@@ -577,15 +577,12 @@ const BINDING_DECLARATION_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function unwrappedDeclaration(statement: Node): Node | null {
-  if (statement.type === "export_statement") {
-    const declaration = exportedDeclaration(statement)
-    return declaration === null ? null : unwrappedDeclaration(declaration)
+  let at: Node | null = statement
+  for (;;) {
+    if (at?.type === "export_statement") at = exportedDeclaration(at)
+    else if (at?.type === AMBIENT_DECLARATION_TYPE) at = ambientDeclaration(at)
+    else return at
   }
-  if (statement.type === AMBIENT_DECLARATION_TYPE) {
-    const declaration = ambientDeclaration(statement)
-    return declaration === null ? null : unwrappedDeclaration(declaration)
-  }
-  return statement
 }
 
 function staticMemberSink(out: CandidateSink, owner: string, file: string): CandidateSink {

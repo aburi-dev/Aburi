@@ -84,6 +84,31 @@ describe("the rules a body states", () => {
       ],
     ],
     [
+      "a guard whose loop returns from inside what it breaks with",
+      [
+        "if x > 1 {",
+        "  loop {",
+        "    break match o { Some(n) => n, None => return 1 };",
+        "  };",
+        "}",
+      ],
+      [
+        ["guard", "x > 1"],
+        ["loop while", null],
+        ["match", "o"],
+        ["case", "None"],
+        ["case", "Some(n)"],
+      ],
+    ],
+    [
+      "a branch whose loop only breaks",
+      ["if x > 1 {", "  loop {", "    break 1;", "  };", "}"],
+      [
+        ["branch", "x > 1"],
+        ["loop while", null],
+      ],
+    ],
+    [
       "a branch, its else if and its else",
       ["if x > 1 {", "  go1();", "} else if x < 0 {", "  go2();", "} else {", "  go3();", "}"],
       [
@@ -204,11 +229,14 @@ describe("the rules a body states", () => {
     ])
   })
 
-  it("reads no value from a block ended with `;`", async () => {
-    const source = rust("fn f(x: i32) {", "  x + 1;", "}")
+  it.each(["x + 1;", "{ x + 1 };", "{ x + 1 } /* counted */ ;", "{ x + 1 };;"])(
+    "reads no value from a body that ends with %s",
+    async (statement) => {
+      const source = rust("fn f(x: i32) {", `  ${statement}`, "}")
 
-    expect(await rulesOf(source, "f")).toEqual([])
-  })
+      expect(await rulesOf(source, "f")).toEqual([])
+    },
+  )
 })
 
 describe("a match whose arms may run in any order", () => {

@@ -1,5 +1,5 @@
-import { VALUE_WRAPPER_TYPES } from "@aburi/core"
-import { unlexedPieces } from "@aburi/tree-sitter-support"
+import { type Descent, descend, VALUE_WRAPPER_TYPES } from "@aburi/core"
+import { Unread, unlexedPieces } from "@aburi/tree-sitter-support"
 import type { MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Language, Node, TreeCursor } from "web-tree-sitter"
 import {
@@ -10,7 +10,7 @@ import {
   isIdleStatement,
   leadingOperatorOperand,
 } from "./ast-helpers"
-import { redundantlyParenthesized } from "./parentheses"
+import { isWrittenWithParentheses, redundantlyParenthesized } from "./parentheses"
 import { refusedModifierOf } from "./refused-modifiers"
 import {
   canonicalNumber,
@@ -58,7 +58,7 @@ function parameterList(fullNode: Node): string {
   const list = fullNode.childForFieldName("parameters")
   if (list !== null) return firstNonCommentChild(list) === null ? "" : serialize(list)
   const lone = fullNode.childForFieldName("parameter")
-  return lone === null ? "" : wrapLoneParameter(serialize(lone))
+  return lone === null ? "" : `${LONE_PARAMETER_OPENING} ${serialize(lone)}))`
 }
 
 // The api axis reads a type's tokens and leaves an extra out, so what recovery parked in a return
@@ -69,23 +69,19 @@ function parkedInHead(fullNode: Node, described: Node): string {
   if (!isClass && list === null) return ""
   const serialized = new Set([described.id, list?.id])
   const parked: string[] = []
-  const visit = (node: Node): void => {
-    for (const child of node.namedChildren) {
-      if (child === null || serialized.has(child.id)) continue
-      if (isClass && CLASS_HEAD_TYPES.has(child.type)) continue
-      if (child.type === ERROR_TYPE) parked.push(serialize(child))
-      else visit(child)
-    }
+  const unread = new Unread(fullNode.namedChildren)
+  for (const node of unread) {
+    if (serialized.has(node.id)) continue
+    if (isClass && CLASS_HEAD_TYPES.has(node.type)) continue
+    if (node.type === ERROR_TYPE) parked.push(serialize(node))
+    else unread.add(node.namedChildren)
   }
-  visit(fullNode)
   return parked.filter((part) => part.length > 0).join(" ")
 }
 
 // A formatter adds the parentheses a lone arrow parameter may go without (`x => …` → `(x) => …`),
 // so it is described as the parenthesised spelling parses.
-function wrapLoneParameter(parameter: string): string {
-  return `(formal_parameters (required_parameter ${parameter}))`
-}
+const LONE_PARAMETER_OPENING = "(formal_parameters (required_parameter"
 
 // The modifiers neither the member's id nor another axis reads: `static` is in the id, an
 // accessibility modifier is its `visibility`, and `async` and `*` are on its signature.
@@ -230,22 +226,14 @@ function describedNode(declaration: Pick<MergedDeclaration<Node>, "bodyNode" | "
   return own ? bodyNode : fullNode
 }
 
-/**
- * `omitted` names, by id, nodes under `node` that the string leaves out, with all they hold, and
- * `readonly` the one a `readonly` applies to that the grammar places above `node`.
- */
-function serialize(
-  node: Node,
-  omitted: ReadonlySet<number> = NOTHING_OMITTED,
-  readonly: number | null = null,
-): string {
+/** `omitted` names, by id, nodes under `node` that the string leaves out, with all they hold. */
+function serialize(node: Node, omitted: ReadonlySet<number> = NOTHING_OMITTED): string {
   const cursor = node.walk()
   try {
-    return serializeAt(cursor, node.type, {
-      grammar: grammarOf(node.tree.language),
-      omitted,
-      readonly,
-    })
+    const written: string[] = []
+    const grammar = grammarOf(node.tree.language)
+    descend(write(cursor, node.type, UNKNOWN, { grammar, omitted, readonly: null, written }))
+    return written.join(" ")
   } finally {
     cursor.delete()
   }
@@ -253,44 +241,63 @@ function serialize(
 
 const NOTHING_OMITTED: ReadonlySet<number> = new Set()
 
-interface Reading {
+// What the node a string is read of stands in is left for the parentheses' own rule to look up.
+const UNKNOWN = ""
+
+interface Writing {
   readonly grammar: Grammar
   readonly omitted: ReadonlySet<number>
+  /** The id of the node a `readonly` applies to that the grammar places above another. */
   readonly readonly: number | null
+  /** The string so far, in the pieces a space parts. */
+  readonly written: string[]
 }
 
 // A cursor reads a child's type and flags without allocating a `Node` for it, which `children` does
 // for every anonymous token. The cursor has no `isExtra`, so only the types that can be extras are
 // materialised to ask.
-function serializeAt(cursor: TreeCursor, type: string, reading: Reading): string {
-  const { grammar, omitted } = reading
-  if (SKIPPED_NODE_TYPES.has(type)) return ""
-  if (cursor.nodeId === reading.readonly) {
-    return `(readonly_type "readonly" ${serializeAt(cursor, type, { ...reading, readonly: null })})`
+function* write(cursor: TreeCursor, type: string, around: string, writing: Writing): Descent {
+  const { grammar, omitted, written } = writing
+  if (SKIPPED_NODE_TYPES.has(type)) return
+  if (writing.readonly !== null && cursor.nodeId === writing.readonly) {
+    written.push("(readonly_type", JSON.stringify("readonly"))
+    yield write(cursor, type, around, { ...writing, readonly: null })
+    closeLast(written, ")")
+    return
   }
-  if (type === "readonly_type") {
-    const composite = misreadOperand(cursor.currentNode)
-    if (composite !== null) return serialize(composite, omitted, firstOperand(composite).id)
+  if (LEAF_TEXT_TYPES.has(type)) {
+    written.push(leaf(type, cursor.nodeText))
+    return
   }
-  if (hasLeadingOperator(type)) {
-    const operand = reducibleOperand(cursor.currentNode)
-    if (operand !== null) return serialize(operand, omitted)
+  const operand = operandReadAs(cursor, type, around)
+  if (operand !== null) {
+    const readonly = type === "readonly_type" ? firstOperand(operand).id : writing.readonly
+    enterChild(cursor, operand)
+    yield write(cursor, operand.type, type, { ...writing, readonly })
+    cursor.gotoParent()
+    return
   }
-  if (type === "parenthesized_expression" || type === "parenthesized_type") {
-    const held = redundantlyParenthesized(cursor.currentNode)
-    if (held !== null) return serialize(held, omitted)
-  }
-
   if (type === "string") {
     const value = stringValueOf(cursor.currentNode)
-    if (value !== null) return stringLeaf(value)
+    if (value !== null) {
+      written.push(stringLeaf(value))
+      return
+    }
+  }
+  if (type === "jsx_text") {
+    const text = cleanJsxText(cursor.nodeText)
+    if (text.length > 0) written.push(jsxTextLeaf(text))
+    return
   }
 
-  const children: string[] = []
+  const opening = written.push(`(${type}`)
+  if (type === "index_signature" && refusedModifierOf(cursor.currentNode) === "static") {
+    written.push(JSON.stringify("static"))
+  }
   const jsxText = type === "jsx_element" ? new JsxTextRun() : null
   const flushText = () => {
     const run = jsxText?.flush() ?? ""
-    if (run.length > 0) children.push(`(jsx_text ${JSON.stringify(run)})`)
+    if (run.length > 0) written.push(jsxTextLeaf(run))
   }
   const hasChildren = cursor.gotoFirstChild()
   if (hasChildren) {
@@ -303,52 +310,77 @@ function serializeAt(cursor: TreeCursor, type: string, reading: Reading): string
       const childType = grammar.typeName(typeId)
       if (grammar.mayBeExtra.has(childType) && cursor.currentNode.isExtra) continue
       if (childType === "empty_statement" && isIdleStatement(cursor.currentNode)) continue
-      if (jsxText !== null && grammar.isNamed(typeId)) {
-        if (jsxText.takes(cursor.currentNode)) continue
-        flushText()
-      }
       if (grammar.isNamed(typeId)) {
-        const lone = parameterField !== null && cursor.currentFieldId === parameterField
+        if (jsxText !== null) {
+          if (jsxText.takes(cursor.currentNode)) continue
+          flushText()
+        }
         const key =
           childType === "string" && holdsKeys(type) ? unquotedKey(cursor.currentNode) : null
-        const rendered =
-          key === null
-            ? serializeAt(cursor, childType, reading)
-            : `(property_identifier ${JSON.stringify(key)})`
-        if (lone) children.push(wrapLoneParameter(rendered))
-        else if (rendered.length > 0) children.push(rendered)
+        if (key !== null) {
+          written.push(leaf("property_identifier", key))
+        } else if (parameterField !== null && cursor.currentFieldId === parameterField) {
+          written.push(LONE_PARAMETER_OPENING)
+          yield write(cursor, childType, type, writing)
+          closeLast(written, "))")
+        } else if (LEAF_TEXT_TYPES.has(childType) && cursor.nodeId !== writing.readonly) {
+          written.push(leaf(childType, cursor.nodeText))
+        } else {
+          yield write(cursor, childType, type, writing)
+        }
       } else if (
-        childType === "," &&
-        ELIDING_TYPES.has(type) &&
-        (previousType === "[" || previousType === ",")
+        !FORMATTING_TOKENS.has(childType) ||
+        (childType === "," &&
+          ELIDING_TYPES.has(type) &&
+          (previousType === "[" || previousType === ","))
       ) {
-        children.push(JSON.stringify(childType))
-      } else if (!FORMATTING_TOKENS.has(childType)) {
-        children.push(JSON.stringify(childType))
+        written.push(JSON.stringify(childType))
       }
       previousType = childType
     } while (cursor.gotoNextSibling())
     cursor.gotoParent()
   }
   flushText()
-  if (type === "index_signature" && refusedModifierOf(cursor.currentNode) === "static") {
-    children.unshift(JSON.stringify("static"))
-  }
   // `new A` calls `A` with no arguments, as `new A()` does.
-  if (type === "new_expression" && isBareNew(cursor.currentNode)) children.push("(arguments)")
+  if (type === "new_expression" && isBareNew(cursor.currentNode)) written.push("(arguments)")
 
   // An ERROR whose children are all dropped would leave a bare level: a stray `)` read as an edit.
-  if (type === ERROR_TYPE && hasChildren && children.length === 0) return ""
-  if (type === ERROR_TYPE && !hasChildren) return unlexedPieces(cursor.nodeText)
-  if (type === "jsx_text") {
-    const rendered = cleanJsxText(cursor.nodeText)
-    return rendered.length === 0 ? "" : `(${type} ${JSON.stringify(rendered)})`
+  if (type === ERROR_TYPE && written.length === opening) {
+    written.pop()
+    const pieces = hasChildren ? "" : unlexedPieces(cursor.nodeText)
+    if (pieces.length > 0) written.push(pieces)
+    return
   }
-  const text = type === "number" ? canonicalNumber(cursor.nodeText) : cursor.nodeText
-  const leafText = LEAF_TEXT_TYPES.has(type) ? leafPayload(text) : null
-  if (children.length === 0 && leafText === null) return `(${type})`
-  if (children.length === 0 && leafText !== null) return `(${type} ${leafText})`
-  return `(${type} ${children.join(" ")})`
+  closeLast(written, ")")
+}
+
+function closeLast(written: string[], closing: string): void {
+  written[written.length - 1] += closing
+}
+
+/** The child of the cursor's node that it reads as: a union's one member, what parentheses group. */
+function operandReadAs(cursor: TreeCursor, type: string, around: string): Node | null {
+  if (type === "readonly_type") return misreadOperand(cursor.currentNode)
+  if (hasLeadingOperator(type)) return reducibleOperand(cursor.currentNode)
+  if (isWrittenWithParentheses(around)) return null
+  if (type === "parenthesized_expression" || type === "parenthesized_type") {
+    return redundantlyParenthesized(cursor.currentNode)
+  }
+  return null
+}
+
+function enterChild(cursor: TreeCursor, child: Node): void {
+  cursor.gotoFirstChild()
+  while (cursor.nodeId !== child.id && cursor.gotoNextSibling());
+}
+
+function leaf(type: string, text: string): string {
+  const payload = type === "number" ? canonicalNumber(text) : text
+  return payload.length === 0 ? `(${type})` : `(${type} ${JSON.stringify(payload)})`
+}
+
+function jsxTextLeaf(text: string): string {
+  return `(jsx_text ${JSON.stringify(text)})`
 }
 
 // A string is read by its value, as a rule's strings are, so the quotes a formatter picks and the
@@ -443,8 +475,3 @@ const LEAF_TEXT_TYPES: ReadonlySet<string> = new Set([
   "this",
   "super",
 ])
-
-function leafPayload(text: string): string | null {
-  if (text.length === 0) return null
-  return JSON.stringify(text)
-}

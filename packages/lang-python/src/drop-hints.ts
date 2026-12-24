@@ -1,4 +1,9 @@
-import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
+import {
+  throughParentheses,
+  Unread,
+  walkDescendants,
+  writtenChildren,
+} from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   type DropHint,
@@ -51,7 +56,17 @@ export function classifyClassBody(symbol: SymbolCandidate<Node>): DropHint | nul
 }
 
 function isLiteral(value: Node): boolean {
-  const written = throughParentheses(value)
+  const unread = new Unread([value])
+  for (const at of unread) {
+    const parts = partsOfLiteral(throughParentheses(at))
+    if (parts === null) return false
+    unread.add(parts)
+  }
+  return true
+}
+
+// What must be a literal for the value to be one; null for a value that is none whatever it holds.
+function partsOfLiteral(written: Node): readonly Node[] | null {
   switch (written.type) {
     case "integer":
     case "float":
@@ -60,17 +75,17 @@ function isLiteral(value: Node): boolean {
     case "none":
     case "string":
     case "concatenated_string":
-      return holdsValue(written)
+      return holdsValue(written) ? [] : null
     case "tuple":
     case "list":
     case "set":
-      return writtenChildren(written).every(isLiteral)
+      return writtenChildren(written)
     case "unary_operator": {
       const argument = written.childForFieldName("argument")
-      return argument !== null && isLiteral(argument)
+      return argument === null ? null : [argument]
     }
     default:
-      return false
+      return null
   }
 }
 

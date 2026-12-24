@@ -3,6 +3,7 @@ import {
   findNamedChildOfType,
   type SyntaxNode,
   unwrapValue,
+  walkNodes,
   writtenChildren,
 } from "@aburi/core"
 import type { ImportEdge } from "@aburi/types"
@@ -59,14 +60,21 @@ export function findReturnedValues(body: unknown): SyntaxNode[] {
   // A concise arrow's body is the value it returns.
   if (node.type !== "statement_block") return [node]
   const values: SyntaxNode[] = []
-  collectReturnedValues(node, values)
+  const entered = (at: SyntaxNode) =>
+    at.type !== "return_statement" && !FUNCTION_SCOPE_TYPES.has(at.type)
+  for (const at of walkNodes(node, entered)) {
+    if (at.type !== "return_statement") continue
+    values.push(...at.namedChildren.filter((child) => child !== null))
+  }
   return values
 }
 
 export function findReturnedJsxElementNames(body: unknown): string[] {
-  const elements: SyntaxNode[] = []
-  for (const value of findReturnedValues(body)) collectReturnedElements(value, elements)
-  return elements.map(jsxElementName).filter((name) => name !== null)
+  return findReturnedValues(body)
+    .flatMap(outcomesOf)
+    .filter((value) => JSX_ELEMENT_TYPES.has(value.type))
+    .map(jsxElementName)
+    .filter((name) => name !== null)
 }
 
 export function findReturnedJsxElementName(body: unknown): string | null {
@@ -119,7 +127,10 @@ function returnsRendered(scopes: Scopes, reading: Reading): boolean {
 }
 
 function rendersElement(expression: SyntaxNode, scopes: Scopes, reading: Reading): boolean {
-  const value = unwrapValue(expression)
+  return outcomesOf(expression).some((value) => isRendered(value, scopes, reading))
+}
+
+function isRendered(value: SyntaxNode, scopes: Scopes, reading: Reading): boolean {
   if (JSX_ELEMENT_TYPES.has(value.type)) return true
   switch (value.type) {
     case "array":
@@ -135,9 +146,7 @@ function rendersElement(expression: SyntaxNode, scopes: Scopes, reading: Reading
     case "call_expression":
       return rendersCall(value, scopes, reading)
     default:
-      return branchesOf(value).some(
-        (branch) => branch !== null && rendersElement(branch, scopes, reading),
-      )
+      return false
   }
 }
 
@@ -234,64 +243,59 @@ function lookUp(
 }
 
 /** What the body's own declarators, assignments and function declarations give `name`. */
-function boundValues(name: string, node: SyntaxNode, into: SyntaxNode[] = []): SyntaxNode[] {
-  for (const child of node.namedChildren) {
-    if (child === null) continue
-    if (child.type === "function_declaration") {
-      if (child.childForFieldName("name")?.text === name) into.push(child)
-      continue
+function boundValues(name: string, scope: SyntaxNode): SyntaxNode[] {
+  const values: SyntaxNode[] = []
+  for (const node of walkNodes(scope, (at) => at === scope || !FUNCTION_SCOPE_TYPES.has(at.type))) {
+    if (node === scope) continue
+    if (node.type === "function_declaration") {
+      if (node.childForFieldName("name")?.text === name) values.push(node)
+    } else if (node.type === "variable_declarator" || node.type === "assignment_expression") {
+      const declares = node.type === "variable_declarator"
+      const target = node.childForFieldName(declares ? "name" : "left")
+      const value = node.childForFieldName(declares ? "value" : "right")
+      if (target?.type === "identifier" && target.text === name && value !== null) {
+        values.push(value)
+      }
     }
-    if (FUNCTION_SCOPE_TYPES.has(child.type)) continue
-    if (child.type === "variable_declarator" || child.type === "assignment_expression") {
-      const target = child.childForFieldName(child.type === "variable_declarator" ? "name" : "left")
-      const value = child.childForFieldName(
-        child.type === "variable_declarator" ? "value" : "right",
-      )
-      if (target?.type === "identifier" && target.text === name && value !== null) into.push(value)
-    }
-    boundValues(name, child, into)
   }
-  return into
+  return values
 }
 
 function findFirstJsxDescendant(node: SyntaxNode): SyntaxNode | null {
-  if (JSX_NODE_TYPES.has(node.type)) return node
-  for (const child of node.children) {
-    if (child === null) continue
-    const found = findFirstJsxDescendant(child)
-    if (found !== null) return found
+  for (const descendant of walkNodes(node)) {
+    if (JSX_NODE_TYPES.has(descendant.type)) return descendant
   }
   return null
 }
 
-function collectReturnedValues(node: SyntaxNode, into: SyntaxNode[]): void {
-  if (node.type === "return_statement") {
-    for (const child of node.namedChildren) if (child !== null) into.push(child)
-    return
+/** What an expression can yield: each of its branches, read down to a value that has none. */
+function outcomesOf(expression: SyntaxNode): SyntaxNode[] {
+  const outcomes: SyntaxNode[] = []
+  const unread = [expression]
+  for (let written = unread.pop(); written !== undefined; written = unread.pop()) {
+    const value = unwrapValue(written)
+    const branches = branchesOf(value)
+    if (branches.length === 0) outcomes.push(value)
+    else unread.push(...branches.reverse())
   }
-  if (FUNCTION_SCOPE_TYPES.has(node.type)) return
-  for (const child of node.namedChildren) if (child !== null) collectReturnedValues(child, into)
+  return outcomes
 }
 
-function collectReturnedElements(expression: SyntaxNode, into: SyntaxNode[]): void {
-  const value = unwrapValue(expression)
-  if (JSX_ELEMENT_TYPES.has(value.type)) into.push(value)
-  for (const branch of branchesOf(value)) if (branch !== null) collectReturnedElements(branch, into)
-}
-
-function branchesOf(value: SyntaxNode): (SyntaxNode | null)[] {
+function branchesOf(value: SyntaxNode): SyntaxNode[] {
+  const held = (...fields: string[]) =>
+    fields.map((field) => value.childForFieldName(field)).filter((branch) => branch !== null)
   switch (value.type) {
     case "ternary_expression":
-      return [value.childForFieldName("consequence"), value.childForFieldName("alternative")]
+      return held("consequence", "alternative")
     case "binary_expression": {
       const operator = value.childForFieldName("operator")?.type ?? ""
       const left = value.childForFieldName("left")
       // An element is never falsy or nullish: `a && b` can only yield an element as `b`, and
       // `<A /> || b` and `<A /> ?? b` always yield `<A />`.
-      if (operator === "&&") return [value.childForFieldName("right")]
+      if (operator === "&&") return held("right")
       if (!FALLBACK_OPERATORS.has(operator)) return []
       if (left !== null && JSX_ELEMENT_TYPES.has(unwrapValue(left).type)) return [left]
-      return [left, value.childForFieldName("right")]
+      return held("left", "right")
     }
     default:
       return []

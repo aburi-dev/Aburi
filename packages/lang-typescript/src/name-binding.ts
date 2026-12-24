@@ -1,4 +1,5 @@
 import { DEFAULT_EXPORT_NAME, readStaticString } from "@aburi/core"
+import { parentOf } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, nameFieldText, walkDescendants } from "./ast-helpers"
 import { collectPatternBindings } from "./pattern-bindings"
@@ -52,7 +53,7 @@ function lookupsAbove(use: Node): Lookup | null {
   let step: WalkStep = { child: use, inParameterDecorator: false }
   let above = byStep(step).get(use.id)
   while (above === undefined) {
-    const node = step.child.parent
+    const node = parentOf(step.child)
     if (node === null) {
       climbed.push({ from: step, local: [] })
       above = null
@@ -89,7 +90,7 @@ function lookupsAt(
   const local: LocalLookup[] = []
   const inParameterDecorator =
     step.inParameterDecorator ||
-    (type === "decorator" && PARAMETER_TYPES.has(node.parent?.type ?? ""))
+    (type === "decorator" && PARAMETER_TYPES.has(parentOf(node)?.type ?? ""))
   const arrow = arrowAround(node, step.child)
   if (arrow !== null) addBindings(local, arrow)
   if (!seesScopeOf(node, type, step.child)) return { local, inParameterDecorator }
@@ -127,21 +128,21 @@ export function isModuleBinding(binding: NameBinding): boolean {
  * it binds the same name to it.
  */
 export function isModuleDeclaration(binding: NameBinding, name: string): boolean {
-  if (isModuleBinding(binding) || isNamespaceBody(binding.scope)) return true
-  const declaration = declarationNaming(binding, name)
-  if (declaration === null) return false
-  const outer = bindingOf(declaration, name)
-  return (
-    outer?.declarations.some((d) => d.id === declaration.id) === true &&
-    isModuleDeclaration(outer, name)
-  )
+  let at = binding
+  while (!isModuleBinding(at) && !isNamespaceBody(at.scope)) {
+    const declaration = declarationNaming(at, name)
+    const outer = declaration === null ? null : bindingOf(declaration, name)
+    if (outer?.declarations.some((d) => d.id === declaration?.id) !== true) return false
+    at = outer
+  }
+  return true
 }
 
 // A namespace is declared only in a module or another namespace, so what it declares is the
 // module's. Its `var` is bound by the namespace, the rest by its body.
 function isNamespaceBody(scope: Node): boolean {
   if (NAMESPACE_SCOPES.has(scope.type)) return true
-  return scope.type === "statement_block" && NAMESPACE_SCOPES.has(scope.parent?.type ?? "")
+  return scope.type === "statement_block" && NAMESPACE_SCOPES.has(parentOf(scope)?.type ?? "")
 }
 
 const CLASS_DECLARATION_SCOPES: ReadonlySet<string> = new Set([
@@ -163,7 +164,7 @@ function declarationNaming(binding: NameBinding, name: string): Node | null {
   if (scope.childForFieldName("name")?.text !== name) return null
   if (CLASS_DECLARATION_SCOPES.has(scope.type)) return scope
   if (!NAMED_EXPRESSION_SCOPES.has(scope.type)) return null
-  const declarator = scope.parent
+  const declarator = parentOf(scope)
   return declarator?.type === "variable_declarator" &&
     declarator.childForFieldName("value")?.id === scope.id &&
     declarator.childForFieldName("name")?.text === name

@@ -1,6 +1,12 @@
+import { Unread } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { functionBodyOf, hasChildOfType, throughParentheses } from "./ast-helpers"
+import {
+  firstNonCommentChild,
+  functionBodyOf,
+  hasChildOfType,
+  throughParentheses,
+} from "./ast-helpers"
 import { callSiteOf } from "./callee"
 import {
   constructedClass,
@@ -102,18 +108,16 @@ function returnedInstance(written: Node): ReturnedValue | null {
 
 function returnedValues(body: Node): Node[] {
   const values: Node[] = []
-  const visit = (node: Node): void => {
-    for (const child of node.namedChildren) {
-      if (child === null || NESTED_SCOPES.has(child.type)) continue
-      if (child.type === "return_statement") {
-        const value = child.namedChildren.find((part) => part !== null && part.type !== "comment")
-        if (value !== undefined && value !== null) values.push(value)
-        continue
-      }
-      visit(child)
+  const unread = new Unread(body.namedChildren)
+  for (const node of unread) {
+    if (NESTED_SCOPES.has(node.type)) continue
+    if (node.type !== "return_statement") {
+      unread.add(node.namedChildren)
+      continue
     }
+    const value = firstNonCommentChild(node)
+    if (value !== null) values.push(value)
   }
-  visit(body)
   return values
 }
 

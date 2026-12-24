@@ -7,6 +7,7 @@ import {
   calleeName,
   declaratorValue,
   decodeStringLiteral,
+  isStringValue,
   lastQnameSegment,
   oncePerModule,
   referenceCalls,
@@ -152,15 +153,6 @@ export function isAppFactoryCall(value: SyntaxNode, factories: ReadonlySet<strin
   if (value.type !== "call_expression") return false
   const callee = value.childForFieldName("function")
   return callee?.type === "identifier" && factories.has(callee.text)
-}
-
-export function isStringValue(value: SyntaxNode): boolean {
-  if (value.type === "string" || value.type === "template_string") return true
-  if (value.type !== "binary_expression") return false
-  if (value.childForFieldName("operator")?.type !== "+") return false
-  const left = value.childForFieldName("left")
-  const right = value.childForFieldName("right")
-  return [left, right].some((side) => side !== null && isStringValue(unwrapValue(side)))
 }
 
 function wholeString(value: SyntaxNode): string | null {

@@ -1,3 +1,4 @@
+import { parentOf } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { firstNonCommentChild, heldInParentheses, leadingOperatorOperand } from "./ast-helpers"
 
@@ -10,7 +11,8 @@ export function redundantTypeParentheses(node: Node): Node | null {
   const held = typeInParentheses(node)
   if (held === null) return null
   const slot = slotOf(node)
-  return slot.parent !== null && isGroupedAlike(slot.parent, slot, reduced(held)) ? held : null
+  const parent = parentOf(slot)
+  return parent !== null && isGroupedAlike(parent, slot, reduced(held)) ? held : null
 }
 
 /** The one type a pair of parentheses holds, whatever it groups. */
@@ -31,13 +33,14 @@ export function isPrimaryType(node: Node): boolean {
 export function clarifiedTypeOperand(parent: Node, child: Node): Node | null {
   if (!CLARIFIED_PARENTS.has(parent.type)) return null
   const slot = slotOf(child)
-  if (slot.parent === null) return null
+  const outer = parentOf(slot)
+  if (outer === null) return null
   let operand = reduced(child)
   for (let held = redundantTypeParentheses(operand); held !== null; ) {
     operand = reduced(held)
     held = redundantTypeParentheses(operand)
   }
-  return needsClarifying(slot.parent, slot, operand) ? operand : null
+  return needsClarifying(outer, slot, operand) ? operand : null
 }
 
 const CLARIFIED_PARENTS: ReadonlySet<string> = new Set([
@@ -100,7 +103,7 @@ function isGroupedAlike(parent: Node, slot: Node, held: Node): boolean {
     case "type_annotation":
       // `(): () => void => f` reads as one arrow returning another's type, and formatters keep the
       // parentheses.
-      return !(held.type === "function_type" && parent.parent?.type === "arrow_function")
+      return !(held.type === "function_type" && parentOf(parent)?.type === "arrow_function")
     default:
       return WHOLE_TYPE_PARENTS.has(parent.type)
   }
@@ -139,13 +142,17 @@ function closesBeforeQuestion(held: Node): boolean {
 
 function returnedType(type: Node): Node | null {
   if (!FUNCTION_TYPES.has(type.type)) return null
-  let returned = type.childForFieldName("return_type") ?? type.childForFieldName("type")
-  while (returned !== null) {
-    const held = redundantTypeParentheses(returned)
-    if (held === null) return FUNCTION_TYPES.has(returned.type) ? returnedType(returned) : returned
+  let returned = type
+  for (;;) {
+    const isFunction = FUNCTION_TYPES.has(returned.type)
+    const held = isFunction ? writtenReturnType(returned) : redundantTypeParentheses(returned)
+    if (held === null) return isFunction ? null : returned
     returned = held
   }
-  return null
+}
+
+function writtenReturnType(type: Node): Node | null {
+  return type.childForFieldName("return_type") ?? type.childForFieldName("type")
 }
 
 const FUNCTION_TYPES: ReadonlySet<string> = new Set(["function_type", "constructor_type"])
@@ -171,8 +178,7 @@ function constraintOf(type: Node | null): Node | null {
 // the slot of what they hold, and so does a constructor type the grammar ends too early.
 function slotOf(node: Node): Node {
   let slot = node
-  while (slot.parent !== null) {
-    const { parent } = slot
+  for (let parent = parentOf(slot); parent !== null; parent = parentOf(slot)) {
     if (
       parent.type !== "parenthesized_type" &&
       leadingOperatorOperand(parent) === null &&
@@ -187,8 +193,9 @@ function slotOf(node: Node): Node {
 
 // `new () => A | B` builds an `A | B`, and the grammar reads it as `(new () => A) | B`.
 function endsTooEarly(type: Node): boolean {
-  if (type.type !== "constructor_type" || type.parent === null) return false
-  return OPERATOR_TYPES.has(type.parent.type) && isFirst(type.parent, type)
+  const parent = parentOf(type)
+  if (type.type !== "constructor_type" || parent === null) return false
+  return OPERATOR_TYPES.has(parent.type) && isFirst(parent, type)
 }
 
 function reduced(type: Node): Node {
@@ -285,11 +292,13 @@ const OPERATOR_TYPES: ReadonlySet<string> = new Set([
 function opensMisread(operand: Node): boolean {
   if (firstOperand(operand).type === "constructor_type") return true
   let outer = operand
-  while (outer.parent !== null && OPERATOR_TYPES.has(outer.parent.type)) {
-    if (!isFirst(outer.parent, outer)) return false
-    outer = outer.parent
+  let parent = parentOf(outer)
+  while (parent !== null && OPERATOR_TYPES.has(parent.type)) {
+    if (!isFirst(parent, outer)) return false
+    outer = parent
+    parent = parentOf(outer)
   }
-  return outer.parent !== null && misreadOperand(outer.parent) !== null
+  return parent !== null && misreadOperand(parent) !== null
 }
 
 // Whether an operand ends with a `readonly` or the constraint of an `infer` that the grammar reads

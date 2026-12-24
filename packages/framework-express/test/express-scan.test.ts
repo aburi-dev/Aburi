@@ -4,6 +4,7 @@ import {
   classifiedIn as classifiedInFile,
   frameworkClassification,
   frameworkEntries,
+  generatedRun,
   useScratchWorkspace,
 } from "@aburi/test-support"
 import type { IR, Symbol as IRSymbol } from "@aburi/types"
@@ -187,6 +188,15 @@ describe("scan — an Express app", () => {
         .map((s) => s.name)
         .sort(),
     ).toEqual(["adminRouter", "auditRouter", "router", "usersRouter"])
+  })
+})
+
+describe("scan — an app beside a string joined from as many lines as generated code writes", () => {
+  it("classifies the route", async () => {
+    const schema = generatedRun(" + ", (i) => `"line ${i}\\n"`)
+    const app = inExpressApp(`const SCHEMA = ${schema}\napp.get("/schema", show)`)
+
+    expect(await callIn(app)).not.toBeNull()
   })
 })
 

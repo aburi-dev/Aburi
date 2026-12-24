@@ -2,6 +2,7 @@ import {
   importBindsLocal,
   type SyntaxNode,
   splitAliasedImportName,
+  walkNodes,
   writtenChildren,
 } from "@aburi/core"
 import type { ImportEdge } from "@aburi/types"
@@ -25,13 +26,14 @@ export function instanceTypeOf(
   type: SyntaxNode,
   imports: readonly ImportEdge[],
 ): InstanceType | null {
-  if (type.type === "union_type" || type.type === "parenthesized_type") {
-    for (const member of writtenChildren(type)) {
-      const found = instanceTypeOf(member, imports)
-      if (found !== null) return found
-    }
-    return null
+  for (const member of typesWithin(type, JOINING_TYPES)) {
+    const found = namedInstance(member, imports)
+    if (found !== null) return found
   }
+  return null
+}
+
+function namedInstance(type: SyntaxNode, imports: readonly ImportEdge[]): InstanceType | null {
   const written = type.type === "generic_type" ? (type.childForFieldName("name") ?? type) : type
   const text = written.text.replace(/\s+/g, "")
   const inline = EXPRESS_IMPORT_TYPE.exec(text)?.[2]
@@ -52,21 +54,27 @@ function importedName(edge: ImportEdge | undefined, local: string): string {
   return names.find((name) => name.local === local)?.imported ?? local
 }
 
+const JOINING_TYPES: ReadonlySet<string> = new Set(["union_type", "parenthesized_type"])
+const PATH_HOLDING_TYPES: ReadonlySet<string> = new Set([...JOINING_TYPES, "array_type"])
+
+/** The types `type` is put together from by the types `through` names, or `type` itself. */
+function typesWithin(type: SyntaxNode, through: ReadonlySet<string>): SyntaxNode[] {
+  return [...walkNodes(type, (node) => through.has(node.type))].filter(
+    (node) => !through.has(node.type) && node.type !== "comment",
+  )
+}
+
 const PATH_TYPES: ReadonlySet<string> = new Set(["string", "RegExp", "PathParams"])
 
 /** Whether every value of `type` is a path to Express, and none a handler. */
 export function saysPath(type: SyntaxNode): boolean {
-  switch (type.type) {
-    case "union_type":
-    case "parenthesized_type":
-      return writtenChildren(type).every(saysPath)
-    case "array_type":
-      return writtenChildren(type).some(saysPath)
-    case "literal_type":
-      return writtenChildren(type).some(({ type: literal }) => literal === "string")
-    default:
-      return PATH_TYPES.has(type.text)
-  }
+  return typesWithin(type, PATH_HOLDING_TYPES).every(isPathType)
+}
+
+function isPathType(type: SyntaxNode): boolean {
+  return type.type === "literal_type"
+    ? writtenChildren(type).some(({ type: literal }) => literal === "string")
+    : PATH_TYPES.has(type.text)
 }
 
 const UNSAID_TYPES: ReadonlySet<string> = new Set(["any", "unknown"])

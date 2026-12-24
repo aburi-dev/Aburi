@@ -1,6 +1,7 @@
-import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, ShapeMember, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { unionMembers } from "./annotations"
 import { definitionOf, isPlaceholder, statementsOf } from "./ast"
 import { canonicalText } from "./canonical-text"
 import { assignedNames, assignmentOf } from "./declarations"
@@ -100,7 +101,7 @@ function aliasMembers(statement: Node): ShapeMember[] | null {
 }
 
 function valueMembers(value: Node): ShapeMember[] {
-  const constituents = unionConstituents(value)
+  const constituents = unionMembers(value)
   if (constituents.length > 1) {
     return constituents.map((constituent) => {
       const text = canonicalText(constituent)
@@ -108,18 +109,4 @@ function valueMembers(value: Node): ShapeMember[] {
     })
   }
   return [{ name: "=", text: `= ${canonicalText(value)}` }]
-}
-
-function unionConstituents(node: Node): Node[] {
-  const written = node.type === "type" ? (writtenChildren(node)[0] ?? node) : node
-  const inner = throughParentheses(written)
-  if (inner.type !== "binary_operator" || inner.childForFieldName("operator")?.type !== "|") {
-    return [inner]
-  }
-  const left = inner.childForFieldName("left")
-  const right = inner.childForFieldName("right")
-  return [
-    ...(left === null ? [] : unionConstituents(left)),
-    ...(right === null ? [] : unionConstituents(right)),
-  ]
 }
