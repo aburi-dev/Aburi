@@ -83,7 +83,7 @@ carries `network.http` `[propagated from post]`, with the wrapper's own
   one, such as `return await fetch(…)`, the rule's text carries it and `logic`
   moves. A request added, removed or sent through another client is an effect
   added or removed.
-- **A caller sees one request per callee.** Propagation merges a caller's
+- **A caller sees one request per effect and target.** Propagation merges a caller's
   effects by effect and target, keeping one `derivedBy`, so a route that reaches
   `GET /users` and `DELETE /users/*` through two wrappers carries one
   `network.http fetch`, and a route that makes a `fetch` of its own carries no
