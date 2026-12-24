@@ -1,5 +1,5 @@
 ---
-"@aburi/markdown-projection": patch
+"@aburi/markdown-projection": minor
 "@aburi/graph-view": patch
 "@aburi/cli": patch
 ---

@@ -57,13 +57,13 @@ describe("aburi explain — what the user reads", () => {
     )
   })
 
-  it("caps a long candidate list, counting the rest", async () => {
-    const symbols = Array.from({ length: 53 }, (_, i) => symbolFor(`ts:src/kept.ts#kept${i}`))
+  it("lists the first 50 candidates in the document's order, counting the rest", async () => {
+    const symbols = Array.from({ length: 53 }, (_, i) => symbolFor(`ts:src/kept.ts#kept${i + 10}`))
     const { code, stdout } = await explain({ symbols }, "kept")
     const [heading, ...lines] = stdout.split("\n")
     expect(code).toBe(EXIT.INPUT_ERROR)
     expect(heading).toBe('Multiple matches for "kept":')
-    expect(lines.filter((line) => line.startsWith("  ts:"))).toHaveLength(50)
+    expect(lines.slice(0, 50)).toEqual(symbols.slice(0, 50).map(({ id }) => `  ${id}`))
     expect(lines.slice(50)).toEqual([
       "  …and 3 more",
       "",

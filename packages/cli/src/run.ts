@@ -575,7 +575,7 @@ export async function runCli(options: RunCliOptions): Promise<ExitCode> {
     )
     .argument(
       "<id-or-pattern>",
-      "Symbol id, file path, glob over qualified names (* for any run, ? for one character), or substring",
+      "Symbol id, file path, qualified name or part of one, or glob over qualified names (* for any run, ? for one character)",
     )
     .option("--ir <path>", "existing IR file (skip auto-scan)", parsePath)
     .option("--output <path>", "write markdown to file instead of stdout", parsePath)

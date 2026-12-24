@@ -1380,7 +1380,7 @@ aburi explain <id-or-pattern> [--output <path>] [--ir <path>] [--no-rescan] [--d
 - **Full Symbol id** — the string contains `#` and matches the `<language>:<path>#<qname>` form → direct lookup
 - **File path** — the string, resolved against the working directory, is a file the IR has Symbols of or names in `stats.skippedFiles` (§7.6) → show all Symbols in that file. It needs no `/`: at the workspace root, `root.ts` names the file there. A string that contains `/` is a path as well when it exists on disk, so a file with no Symbols is a miss (§7.6) rather than a name to match. Without a `/` such a string is matched as a name, since a file called `create` says nothing of a Symbol of that name. A `#` in it does not disqualify it: the id form above is checked first and only claims the argument when it *is* one, and a file whose name holds an id separator is recorded in `stats.skippedFiles` precisely because no Symbol in it could be named
 - **Glob** — anything not matching the above that holds `*` or `?` → every Symbol whose whole qualified name the glob spells (§7.2.2)
-- **Partial-match pattern** — anything else → collect candidates by **case-sensitive substring match** against each Symbol's qualified name (`Symbol.name`)
+- **Name** — anything else → the Symbols whose qualified name (`Symbol.name`) is exactly that, or, when there are none, those whose name holds it (§7.2.1)
 
 A file path whose workspace-relative path holds a **backslash**, or whose first segment reads as
 a **drive** (`d:data/x.ts`, `./a:notes.ts`), is answered without consulting the document at all,
@@ -1395,10 +1395,10 @@ is `src/a:notes.ts`, which a Document can name and which is looked up as any oth
 `../a:notes.ts` is the drive case. An argument without a `/` gets this answer too when it names a
 file on disk — `aburi explain a:notes.ts` beside that file — and otherwise keeps the rule above:
 `A::create`, a static member's qualified name, opens the way a drive does and names no file, so it
-is matched as a substring. On Windows an argument on another drive is outside the workspace rather
+is matched as a name. On Windows an argument on another drive is outside the workspace rather
 than a name, and is looked up as any other path.
 
-#### 7.2.1 Exact Definition of Partial Matching
+#### 7.2.1 Exact Definition of Name Matching
 
 - **case-sensitive** (`getUser` and `getuser` are distinct)
 - matched on `Symbol.name`, the qualified name, only
@@ -1465,7 +1465,7 @@ Specify the full id to disambiguate.
 
 A function `createInvoice` beside those two methods would be the answer rather than a third candidate (§7.2.1).
 
-The first 50 candidates are listed, in the document's order. Past that, an `…and 53 more` line counts the rest, and the closing line reads `Specify the full id to disambiguate, or a longer part of the name to shorten the list.`: `--max-bytes` caps pages, and this list is not one.
+The first 50 candidates are listed, in the document's order. Past that, an `…and N more` line counts the rest, and the closing line reads `Specify the full id to disambiguate, or a longer part of the name to shorten the list.`: `--max-bytes` caps pages, and this list is not one.
 
 exit code: 2 (ambiguous).
 
@@ -2360,7 +2360,7 @@ a command's option, not a global one (§3).
 | CL23b | `aburi scan` in a pnpm or nx workspace one of whose packages sits at `a:pkg/`, holding a source file or only its `package.json` and a README | exit 3, a line naming the tool, `a:pkg`, the manifest and the reason on stderr; the other packages are Components and scanned, and `a:pkg` is none. A package at `odd/` in the same state is a Component that owns no file, and the scan exits 0. `aburi diff` with such a scan on one side exits 3, saying `N workspace package(s) sit in directories no Document path can spell` when nothing else faulted |
 | CL23c | `aburi init` in the workspace of CL23b | exit 0, the same line on stderr, and no `components[]` entry rooted at `a:pkg`. Where `a:pkg` is the only package, `aburi init` and `aburi scan` both follow the line with `No other workspace package was found, so the whole repository is described as one component.` |
 | CL24 | `aburi explain 'src/weird\name.ts'` where that file exists | exit 3, a line saying no IR can name it, nothing on stdout |
-| CL24a | `aburi explain d:data/x.ts`, `aburi explain ./a:notes.ts`, `aburi explain ../a:notes.ts` run from `src/`, or `aburi explain a:notes.ts` where that file exists | exit 3, a line saying no IR can name it because the name reads as a drive, nothing on stdout. `./ab:notes.ts`, and `./a:notes.ts` run from `src/`, are looked up as any other file; `A::create`, and a bare `a:notes.ts` that is not on disk, are matched as substrings |
+| CL24a | `aburi explain d:data/x.ts`, `aburi explain ./a:notes.ts`, `aburi explain ../a:notes.ts` run from `src/`, or `aburi explain a:notes.ts` where that file exists | exit 3, a line saying no IR can name it because the name reads as a drive, nothing on stdout. `./ab:notes.ts`, and `./a:notes.ts` run from `src/`, are looked up as any other file; `A::create`, and a bare `a:notes.ts` that is not on disk, are matched as names |
 | CL25 | `aburi init --output config/aburi.jsonc` where `config/` does not exist | Creates the directory, writes the file, exit 0 |
 | CL26 | `aburi explain <id> --output docs/alpha.md` where `docs/` does not exist | Creates the directory, writes the Markdown, exit 0 |
 | CL27 | `aburi init` or `aburi explain` with an `--output` that names a directory, or whose parent path is an existing file | exit 2, the path and the remedy on stderr |

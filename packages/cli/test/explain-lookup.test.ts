@@ -170,7 +170,7 @@ describe("runExplain — an argument that names a file of the document is answer
   })
 })
 
-describe("runExplain — an argument holding `/` is looked up as a file", () => {
+describe("runExplain — an argument holding `/` is a path, whether or not the document names it", () => {
   it.each<[string, Lookup]>([
     [
       "answers unknown for a file on disk the scan never analysed",
@@ -253,7 +253,7 @@ describe("runExplain — an argument holding `/` is looked up as a file", () => 
       },
     ],
     [
-      "falls through to the substring arm for a path outside the workspace",
+      "is matched as a name where it leads outside the workspace",
       {
         document: { symbols: [KEPT] },
         argument: "../elsewhere/kept.ts",
@@ -304,7 +304,7 @@ describe("runExplain — an argument holding `/` is looked up as a file", () => 
   })
 })
 
-describe("runExplain — any other argument is a substring of Symbol names", () => {
+describe("runExplain — any other argument is a Symbol's whole name, or part of one", () => {
   const OTHER_LOST: SkippedFile = { path: "src/other.ts", reason: "parse-timeout" }
   const KEPT_TWICE = symbolFor("ts:src/kept2.ts#keptTwice")
   const KEPT_ELSEWHERE = symbolFor("ts:src/other.ts#kept")
