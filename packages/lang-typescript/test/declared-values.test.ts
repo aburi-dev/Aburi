@@ -104,6 +104,24 @@ describe("the values a declaration holds", () => {
       ['roles: new Map([["a", 1]])', "base: 5"],
     ],
     [
+      "a constant exported by assignment on the way",
+      "const TIMEOUT_MS = exports.TIMEOUT_MS = 5000",
+      "TIMEOUT_MS",
+      ["5000"],
+    ],
+    [
+      "an object's entries, each once, exported by assignment on the way",
+      "const config = (module.exports = { retries: 3, run() { return a + b } })",
+      "config",
+      ["retries: 3"],
+    ],
+    [
+      "a set's elements, exported by assignment on the way",
+      'const ROLES = exports.ROLES = new Set(["admin", "user"])',
+      "ROLES",
+      ['"admin"', '"user"'],
+    ],
+    [
       "a collection chosen by a condition",
       'export const ROLES = dev ? new Set(["a"]) : new Set(["b"])',
       "ROLES",
