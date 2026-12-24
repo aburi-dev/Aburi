@@ -99,6 +99,12 @@ describe("a function that registers on an app", () => {
     ["named router", [], `(router) => router.get("/users", listUsers)`],
     ["typed any", [], `(app: any) => { app.get("/users", listUsers) }`],
     ["in a file importing Express", [EXPRESS], `(server) => { server.use(requireAdmin) }`],
+    [
+      "in a file importing Express, a factory's handler",
+      [EXPRESS],
+      `(server) => { server.get("/users", audit(listUsers)) }`,
+    ],
+    ["named app, the handler a spread", [], `(app) => { app.get("/users", ...listUsers) }`],
   ])("is one, less surely, where an untyped first parameter %s is", async (_, imports, fn) => {
     const ir = await routesModule(...imports, IMPORTS, `export default ${fn}`)
 
@@ -186,8 +192,35 @@ describe("a function that registers on an app", () => {
     ["listens", `export function f(app: Express) { app.listen(3000) }`],
     ["hands a Vue app its plugins", `export default (app) => { app.use(createPinia()) }`],
     ["registers in a function it hands on", `export const f = (app) => on(() => app.get("/a", b))`],
+    ["hands the app to a global", `export function f(app: Express) { console.log(app) }`],
+    ["hands it to a function it is handed", `export function f(app: Express, run) { run(app) }`],
+    [
+      "hands on a parameter with another name",
+      `import { on } from "./on"\nexport const f = (store) => { on(store) }`,
+    ],
+    ["serves a Hono app", `export default (app) => { app.get("/users", (c) => c.json([])) }`],
+    [
+      "serves a Fastify instance",
+      `export default async (app, options) => { app.get("/users", async () => list(options)) }`,
+    ],
   ])("is none where it only %s", async (_, code) => {
     const ir = await routesModule(`import type { Express } from "./types"`, code)
+
+    expect(
+      ir.symbols.flatMap(({ derivedBy }) =>
+        derivedBy.filter((token) => token.startsWith("framework:express:")),
+      ),
+    ).toEqual([])
+  })
+})
+
+describe("a client in a file that imports Express", () => {
+  it.each([
+    ["options it is handed", `(client, options) => client.get("/users", options)`],
+    ["options it makes", `(client) => { const options = {}; client.get("/users", options) }`],
+    ["a callback", `(client, done) => client.get("/users", (users) => done(users))`],
+  ])("is no registrar where a request takes %s", async (_, code) => {
+    const ir = await routesModule(EXPRESS, `const app = express()`, `export const load = ${code}`)
 
     expect(classifiedIn(ir, "src/routes.ts", "framework:express:")).toEqual([])
   })
@@ -223,6 +256,36 @@ describe("what a registrar registers", () => {
     ["on a router of its own", `const debug = Router(); debug.get("/debug", audit, listUsers)`],
   ])("holds a registration %s", async (_, statement) => {
     expect((await registerRoutes(statement)).middleware).toEqual([`"get /debug" audit`])
+  })
+
+  it.each([
+    ["typed string", `prefix: string`],
+    ["typed a union of paths", `prefix: "/v1" | "/v2"`],
+    ["typed paths or expressions", `prefix: (string | RegExp)[]`],
+    ["defaulting to a string", `prefix = "/api"`],
+  ])("takes a parameter %s for the path a use is made at", async (_, parameter) => {
+    const ir = await routesModule(
+      EXPRESS,
+      IMPORTS,
+      `export function f(app: Express, ${parameter}) { app.use(prefix, requireAdmin) }`,
+    )
+
+    expect(symbolById({ ir }, "ts:src/routes.ts#f").middleware).toEqual([
+      `"use <computed>" requireAdmin`,
+    ])
+  })
+
+  it.each([
+    [
+      "handed a parameter that may be either",
+      `app.use(limit, requireAdmin)`,
+      ["limit", "requireAdmin"],
+    ],
+    ["handed no path in an empty array", `app.use([], requireAdmin)`, ["requireAdmin"]],
+  ])("names every guard of a use %s", async (_, statement, guards) => {
+    expect((await registerRoutes(statement)).middleware).toEqual(
+      guards.map((guard) => `"use <computed>" ${guard}`),
+    )
   })
 
   it("calls the handlers it names, but for those it binds itself", async () => {
@@ -294,6 +357,24 @@ describe("the routes a registrar serves", () => {
       "/users/{id}",
     ],
     [
+      "through one handing on an app no type describes",
+      [
+        `const app = express()`,
+        `function registerAll(app) { registerRoutes(app) }`,
+        `registerAll(app)`,
+      ],
+      "/users/{id}",
+    ],
+    [
+      "through one named as a route method is",
+      [
+        `const app = express()`,
+        `function all(target: Express) { registerRoutes(target) }`,
+        `all(app)`,
+      ],
+      "/users/{id}",
+    ],
+    [
       "under a prefix no file says, where a function of the workspace makes the app",
       [`export function createApp() { const app = express(); registerRoutes(app); return app }`],
       "*/users/{id}",
@@ -304,6 +385,34 @@ describe("the routes a registrar serves", () => {
       `import { registerRoutes } from "./routes"`,
     ]
     expect(await servedBy(...imports, ...app)).toEqual([route("DELETE", path)])
+  })
+
+  it.each([
+    [
+      "an import that renames it",
+      `export function register(app: Express) ${REGISTERS}`,
+      `import { register as registerRoutes } from "./routes"`,
+      "register",
+    ],
+    [
+      "the default import of an arrow function",
+      `export default (app: Express) => ${REGISTERS}`,
+      `import registerRoutes from "./routes"`,
+      "<default>",
+    ],
+    [
+      "the default import of a named function",
+      `export default function register(app: Express) ${REGISTERS}`,
+      `import registerRoutes from "./routes"`,
+      "register",
+    ],
+  ])("are served through %s", async (_, code, imports, name) => {
+    const ir = await scanned({
+      "src/routes.ts": [EXPRESS, IMPORTS, code],
+      "src/app.ts": [EXPRESS, imports, `const app = express()`, `registerRoutes(app)`],
+    })
+
+    expect(symbolById({ ir }, `ts:src/routes.ts#${name}`).routes).toEqual([route("GET", "/users")])
   })
 
   it("are read where CommonJS exports the app, the router and the function", async () => {
@@ -359,29 +468,70 @@ describe("the routes a registrar serves", () => {
 
 describe("diff — a route registered in a function", () => {
   const SOURCE = "src/routes.ts"
-  const guarded = (middleware: string) =>
+  const registering = (...registrations: string[]) =>
     [
       EXPRESS,
       IMPORTS,
       `export function registerRoutes(app: Express) {`,
-      `  app.delete("/users/:id", ${middleware}dropUser)`,
+      ...registrations.map((registration) => `  app.${registration}`),
       `}`,
     ].join("\n")
+  const DROP = `delete("/users/:id", requireAdmin, dropUser)`
+  const LIST = `get("/users", listUsers)`
 
-  it("is a logic change when it loses the middleware that guards it", async () => {
+  it.each([
+    [
+      "loses the middleware that guards it",
+      [DROP],
+      [`delete("/users/:id", dropUser)`],
+      { added: [`"delete /users/:id"`], removed: [`"delete /users/:id" requireAdmin`] },
+    ],
+    [
+      "moves to another path",
+      [DROP],
+      [`delete("/members/:id", requireAdmin, dropUser)`],
+      {
+        added: [`"delete /members/:id" requireAdmin`],
+        removed: [`"delete /users/:id" requireAdmin`],
+      },
+    ],
+    ["is added", [DROP], [DROP, LIST], { added: [`"get /users"`], removed: [] }],
+    ["is removed", [DROP, LIST], [DROP], { added: [], removed: [`"get /users"`] }],
+  ])("is a logic change when it %s", async (_, before, after, middleware) => {
     await workspace.writeSource("src/handlers.ts", HANDLERS.join("\n"))
-    const before = guarded("requireAdmin, ")
-    const { diff } = await diffOfEditWith(workspace, lineup, SOURCE, before, guarded(""))
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      SOURCE,
+      registering(...before),
+      registering(...after),
+    )
 
     const change = onlyChange(diff)
     expect(change.after.id).toBe("ts:src/routes.ts#registerRoutes")
     expect(change.delta).toMatchObject({
       logicChanged: true,
-      middleware: {
-        added: [`"delete /users/:id"`],
-        removed: [`"delete /users/:id" requireAdmin`],
-        reordered: false,
+      middleware: { ...middleware, reordered: false },
+    })
+  })
+
+  it("swaps the handler it calls, its middleware as it was, when another answers it", async () => {
+    await workspace.writeSource("src/handlers.ts", HANDLERS.join("\n"))
+    const { diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      SOURCE,
+      registering(DROP),
+      registering(`delete("/users/:id", requireAdmin, listUsers)`),
+    )
+
+    const { delta } = onlyChange(diff)
+    expect(delta).toMatchObject({
+      calls: {
+        added: [{ resolved: "ts:src/handlers.ts#listUsers" }],
+        removed: [{ resolved: "ts:src/handlers.ts#dropUser" }],
       },
+      middleware: { added: [], removed: [] },
     })
   })
 })

@@ -1,13 +1,12 @@
 import {
+  type ClassifiedFile,
   declaratorValue,
-  moduleRoot,
-  oncePerFile,
+  oncePerModule,
   type SyntaxNode,
   statementCall,
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import type { FrameworkClassifyContext } from "@aburi/types"
 import {
   type Context,
   declaredNames,
@@ -43,8 +42,9 @@ export interface ModuleReading {
 }
 
 /** The reading of the module `node` is written in. */
-export const moduleOf: (ctx: FrameworkClassifyContext, node: SyntaxNode) => ModuleReading =
-  oncePerFile((ctx, node) => readModule(moduleRoot(node), fastifyImportsOf(ctx)))
+export const moduleOf: (ctx: ClassifiedFile, node: SyntaxNode) => ModuleReading = oncePerModule(
+  (ctx, program) => readModule(program, fastifyImportsOf(ctx)),
+)
 
 interface Statement {
   readonly key: string

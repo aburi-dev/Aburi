@@ -43,7 +43,7 @@ const EXT_KIND_ENTRIES: ExpressExtKindEntry[] = [
     id: "framework:express:registrar",
     baseKind: "function",
     description:
-      "Function that registers routes or middleware on the app or router it is handed: a parameter typed `Express`, `Application` or `Router`, or an untyped first parameter it registers on as Express is.",
+      "Function that registers routes or middleware on an app or router it is handed or makes itself: a parameter typed `Express`, `Application`, `Router` or `IRouter`, a first parameter with no type (or `any` or `unknown`) it registers on as Express is, or an app or Router its own statements bind.",
   },
 ]
 

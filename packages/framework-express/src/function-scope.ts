@@ -38,11 +38,17 @@ export function namesBoundIn(fn: SyntaxNode): ReadonlySet<string> {
   const bare = fn.childForFieldName("parameter")
   const parameters = bare === null ? writtenChildren(fn.childForFieldName("parameters")) : [bare]
   const body = fn.childForFieldName("body")
-  return new Set([...parameters.flatMap(boundNames), ...(body === null ? [] : boundBy(body))])
+  const declared = body === null ? [] : namesDeclaredBy(body)
+  return new Set([...parameters.flatMap(boundNames), ...declared])
 }
 
-function boundBy(statement: SyntaxNode): string[] {
+/** The names a statement declares, itself or in the blocks it holds. */
+export function namesDeclaredBy(statement: SyntaxNode): string[] {
   switch (statement.type) {
+    case "export_statement": {
+      const declaration = statement.childForFieldName("declaration")
+      return declaration === null ? [] : namesDeclaredBy(declaration)
+    }
     case "lexical_declaration":
     case "variable_declaration":
       return writtenChildren(statement).flatMap((declarator) => namesUnder(declarator, "name"))
@@ -61,7 +67,7 @@ function boundBy(statement: SyntaxNode): string[] {
   return [
     ...(loops ? namesUnder(statement, "left") : []),
     ...(statement.type === "catch_clause" ? namesUnder(statement, "parameter") : []),
-    ...writtenChildren(statement).flatMap(boundBy),
+    ...writtenChildren(statement).flatMap(namesDeclaredBy),
   ]
 }
 

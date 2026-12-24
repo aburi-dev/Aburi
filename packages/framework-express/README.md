@@ -16,9 +16,8 @@ Recognised shapes:
 | `app.use(cors())` / `app.use(express.json())` | `framework:express:middleware` | `.use(…)` handed a call, as a middleware factory's result is (confidence: `medium`) |
 | `app.use((err, req, res, next) => …)` | `framework:express:error-middleware` | `.use(…)` with an arity-4 handler |
 | `app.use('/api', router)` / `app.use('/api', express.Router())` / `app.use('/users', require('./users'))` | `framework:express:mount` | `.use(pathLiteral, x)` two-arg shape, `x` a name the module does not declare as a function, a Router factory's call, or a `require(…)` |
-
 | `function registerRoutes(app: Express) { app.get(…) }` | `framework:express:registrar` | a function that registers on a parameter typed `Express`, `Application`, `Router` or `IRouter`; `high` where Express's own import binds the type, `medium` where the name alone says so. A `Router` or `Application` another package exports is none |
-| `export default (app) => { app.get("/users", h) }` / `module.exports = (app) => { … }` | `framework:express:registrar` | a function that registers on an untyped first parameter, a route at a path beginning with `/`, where the parameter is named `app` or `router`, or the file imports Express, which makes a `use` count too; confidence `medium` |
+| `export default (app) => { app.get("/users", h) }` / `module.exports = (app) => { … }` | `framework:express:registrar` | a function that registers on a first parameter with no type (or `any` or `unknown`), confidence `medium`. Either the parameter is named `app` or `router` and takes a route: a path beginning with `/`, answered by anything but an inline function of fewer than two parameters, which has no response to answer with. Or the file imports Express, and the parameter takes a `use`, or a route a function of two parameters or a name the module declares or imports answers |
 | `function createApp() { const app = express(); app.use(…) }` | `framework:express:registrar` | a function that registers on an app or a Router it makes itself |
 
 Inside `.use(...)` an arity-4 handler wins over any other shape; then the
@@ -175,15 +174,18 @@ path are quoted so that a diff, reading the entry as code, takes no path segment
 entries keep the order the statements are written in, the one Express matches requests in, and a path
 the source does not spell is `<computed>`.
 
+- A parameter typed `string` or `RegExp`, or defaulting to a string, is the path of the `use` it is
+  handed to first, and no middleware. One with no such type is named, since it may be a guard.
 - The statements read are the function's own, those under an `if`, a loop, a `try` or a `switch`
   included, on the app it is handed and on any app or Router a `const` of its body makes.
 - A name the function binds itself, a parameter or a `const`, is no handler the module declares, so
   it is named and not called.
-- A function that only hands the app on (`registerUsers(app)`) has no extKind, but the routes it
-  leads to are served through it (see [Routes](#routes)).
+- A function that only hands the app on, to a function the module declares or imports
+  (`registerUsers(app)`), has no extKind, but the routes it leads to are served through it (see
+  [Routes](#routes)). Its parameter is typed as one of Express's, or has no type and is named `app`
+  or `router`.
 
 ## Not classified today
-
 
 - A `.route()` chain whose path is not a literal starting with `/`
   (`app.route(USERS_PATH).get(requireUser, listUsers)`): `route` is shared

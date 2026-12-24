@@ -39,11 +39,11 @@ export function registrationsOf(call: SyntaxNode, leadNamed: LeadNamed): Registr
         // Express takes a lone argument for a handler, as a path would leave nothing to mount.
         const lead = args.length === 1 ? HANDLER_LEAD : useLead(args[0], leadNamed)
         const handlers = (lead.kind === "path" ? args.slice(1) : args).flatMap(flattened)
-        return [{ call: registration, callee, handlers, at: usedAt(lead) }]
+        return [{ call: registration, callee, handlers, at: orUnsaid(usedAt(lead)) }]
       }
       if (callee === null || !isRouteRegistration(registration)) return []
       const handlers = handlerArguments(registration).flatMap(flattened)
-      return [{ call: registration, callee, handlers, at: routedAt(registration) }]
+      return [{ call: registration, callee, handlers, at: orUnsaid(routedAt(registration)) }]
     })
 }
 
@@ -148,6 +148,11 @@ function useLead(first: SyntaxNode | undefined, leadNamed: LeadNamed): UseLead {
 function usedAt(lead: UseLead): readonly (string | null)[] {
   if (lead.kind === "path") return lead.paths
   return [lead.kind === "handler" ? ROOT_PATH : null]
+}
+
+/** A registration that writes no path at all, `use([], requireAdmin)`, is made at one it does not say. */
+function orUnsaid(paths: readonly (string | null)[]): readonly (string | null)[] {
+  return paths.length === 0 ? [null] : paths
 }
 
 /** The path of the `.route(path)` a registration is chained on, or its own first argument. */

@@ -668,10 +668,15 @@ Contracts:
   `propertyKeyName(key)` (the property an object key makes, `"by-id"` and `["by-id"]` alike).
   `declaredFunction(node, name)` is the function a Symbol declares, however it is declared, and
   `statementCall(statement)` the call a statement of its body makes, through `await` and `void`.
-  What you read of the whole module, read through `oncePerFile(read)`, which remembers `read`'s
-  answer for the rest of the file's Symbols: `classifySymbol` runs for each one, so a module read
-  every time costs the square of its length, and a file that runs past `parseTimeoutMs` leaves the
-  IR.
+  What you read of the whole module, read through `oncePerModule((ctx, program) => …)`, which hands
+  `read` the module of the first node it is asked about and remembers the answer for the rest of the
+  file's Symbols: `classifySymbol` runs for each one, so a module read every time costs the square
+  of its length, and a file that runs past `parseTimeoutMs` leaves the IR. `oncePerFile(ctx => …)`
+  does so for what needs no node, such as the text. Every Symbol gets the same answer, so change
+  nothing in it. A node in it is good until the file's last Symbol is classified.
+- `importBindsLocal(edge, name)` says whether a static import edge binds `name` in the file. It reads
+  neither `edge.bindsIn`, which limits an import written in a function to that function's Symbol, nor
+  `edge.typeOnlyLocals`, the names bound as a type alone: ask those yourself where a value is meant.
 - An optional `symbolDropHint(symbol, ctx)` drops a Symbol the way a language
   plugin's does. Every framework plugin is asked, not only the one that
   classified the Symbol, and the Symbol already carries the winning

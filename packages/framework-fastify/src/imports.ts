@@ -23,7 +23,7 @@ const WRAPPER_EXPORTS: ReadonlySet<string> = new Set(["default", "fastifyPlugin"
 
 const read = new WeakMap<readonly ImportEdge[], FastifyImports>()
 
-export function fastifyImportsOf(ctx: FrameworkClassifyContext): FastifyImports {
+export function fastifyImportsOf(ctx: Pick<FrameworkClassifyContext, "imports">): FastifyImports {
   const cached = read.get(ctx.imports)
   if (cached !== undefined) return cached
   const found = readImports(ctx.imports)

@@ -1,13 +1,12 @@
 import {
+  type ClassifiedFile,
   calleeName,
   declaratorValue,
-  moduleRoot,
-  oncePerFile,
+  oncePerModule,
   type SyntaxNode,
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import type { FrameworkClassifyContext } from "@aburi/types"
 import { type ChainScope, isFactory, isStringValue, pathOf, readChain } from "./chain"
 import { type HonoImports, honoImportsOf } from "./imports"
 import type { WrittenPath } from "./paths"
@@ -34,8 +33,9 @@ export interface HonoModule extends ChainScope {
 }
 
 /** The reading of the module `node` is written in. */
-export const honoModuleOf: (ctx: FrameworkClassifyContext, node: SyntaxNode) => HonoModule =
-  oncePerFile((ctx, node) => readModule(moduleRoot(node), honoImportsOf(ctx)))
+export const honoModuleOf: (ctx: ClassifiedFile, node: SyntaxNode) => HonoModule = oncePerModule(
+  (ctx, program) => readModule(program, honoImportsOf(ctx)),
+)
 
 function readModule(program: SyntaxNode, imports: HonoImports): HonoModule {
   const apps = new Map<string, AppBinding>()

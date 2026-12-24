@@ -1,10 +1,7 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
-import { classificationReads } from "@aburi/test-harness"
+import { classificationGrowth } from "@aburi/test-harness"
 import { describe, expect, it } from "vitest"
 import { expressFrameworkPlugin } from "../src/index"
-
-const FEW = 10
-const MANY = 400
 
 const module = (count: number, line: (i: number) => string) =>
   [
@@ -18,14 +15,13 @@ describe("a module of many registrations", () => {
     ["middleware", (i: number) => `app.use("/r${i}", guard${i})`],
     ["registrars", (i: number) => `function f${i}(app) { app.get("/r${i}", list${i}) }`],
   ])("reads nodes in proportion to its %s", async (_, line) => {
-    const reads = (count: number) =>
-      classificationReads(
-        langTypescriptPlugin,
-        expressFrameworkPlugin,
-        "src/routes.ts",
-        module(count, line),
-      )
-    // Between linear and quadratic growth on purpose, so the guard is neither tight nor blind.
-    expect(await reads(MANY)).toBeLessThan((await reads(FEW)) * (MANY / FEW) * 2)
+    const growth = await classificationGrowth(
+      langTypescriptPlugin,
+      expressFrameworkPlugin,
+      "src/routes.ts",
+      (count) => module(count, line),
+    )
+
+    expect(growth).toBeLessThan(2)
   })
 })

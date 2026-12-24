@@ -183,10 +183,10 @@ After call resolution, the core builds every scope's prefixes per protocol:
    scope's prefix joined with the mount's path — and only there, as Express serves a mounted
    router only where it is mounted.
 5. A scope no mount reaches is served at the root where it is a root: its prefix is empty.
-   Otherwise a mount the scan could not read — written inside a function, of a `require(…)` no name holds, at a
-   path no file spells — may place it anywhere: over HTTP it is served under `*/`, a prefix no file
-   says, and over tRPC, whose paths have no spelling for one, at no path, so its procedures serve
-   nothing.
+   Otherwise a mount the scan could not read — written inside a function, handed a `require(…)` in
+   place of a name, at a path no file spells — may place it anywhere: over HTTP it is served under
+   `*/`, a prefix no file says, and over tRPC, whose paths have no spelling for one, at no path, so
+   its procedures serve nothing.
 6. A mount that would reach a scope through itself is not followed, and a scope reached only
    through such a ring is placed as one no mount reaches. Where the ring closes at a scope further
    up the walk, the scopes inside it are placed through that one, so what a ring's member mounts is
@@ -292,9 +292,9 @@ The other framework plugins declare no routes yet.
   axios instance's `baseURL` or one in a config the call hands as a name. A request through one
   reads its base as unknown only when the source spells it as a substitution.
 - Where a router is mounted, when the scan cannot read the mount: inside a function that makes the
-  app or the router it is mounted on, of a `require(…)` no name holds, through a member of an object the module builds, or at a path held in an import, a
-  template with substitutions, a concatenation, an optional group or a regular expression. Its
-  routes are served under `*/`, so a request reaches them only through the segments they write.
+  app or the router it is mounted on, handed a `require(…)` in place of a name, through a member of
+  an object the module builds, or at a path held in an import, a template with substitutions, a
+  concatenation, an optional group or a regular expression. Its routes are served under `*/`, so a request reaches them only through the segments they write.
 - A Hono `basePath` written in another file than the routes registered on its app: a route
   registered on an app the file imports is served at the path it writes, under the app's mounts
   alone.
@@ -345,7 +345,7 @@ The other framework plugins declare no routes yet.
 | EM20 | `app.get("/a", h)` in a test file, and `fetch("/a")` from a test file and from the application | The test's request has an edge to the route; the application's has none |
 | EM21 | A framework plugin declaring `{ kind: "endpoint", protocol: "http", method: "GET", path: "/users/{id" }` beside `GET /users` on two Symbols, and routes that are no list on a third; an effect plugin declaring requests whose method is `GET /` | `GET /users` is composed and the rest left out, and no request recorded. One warning for each plugin names it, the first Symbol or call, the declaration and why; the rest are debug lines; the run ends with a warning for each plugin that it made three |
 | EM22 | `@Get("a")` stacked over `@Post("b")` on a NestJS method | `routes` holds `GET */…/a` alone |
-| EM23 | `export function registerRoutes(app: Express) { app.delete("/users/:id", h) }`: with `registerRoutes(app)` beside `const app = express()` in another module; with `registerRoutes(api)`, `api` a `Router()` mounted at `/api`; called only inside `function createApp()`; a function handing `app` on to it, itself handed the app | `DELETE /users/{id}`; `DELETE /api/users/{id}`; `DELETE */users/{id}`; `DELETE /users/{id}` |
+| EM23 | `export function registerRoutes(app: Express) { app.delete("/users/:id", h) }`: with `registerRoutes(app)` beside `const app = express()` in another module; with `registerRoutes(api)`, `api` a `Router()` mounted at `/api`; called only inside `function createApp()`; a function handing `app` on to it, itself handed the app, its parameter typed `Express` or with no type and named `app` | `DELETE /users/{id}`; `DELETE /api/users/{id}`; `DELETE */users/{id}`; `DELETE /users/{id}` |
 | EM24 | `function mount(app: Express) { app.use("/users", users) }` with `mount(app)` beside `const app = express()`, `users` a router another module exports; then with `const users = Router()` in the function | The router's routes are served under `/users`; under `*/`, the name being the function's own |
 
 ## 11. Design Decisions

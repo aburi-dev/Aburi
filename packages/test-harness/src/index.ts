@@ -258,12 +258,33 @@ export function classifyInputsAround(
   return { before, after: { call, file: ctx.file, owner: ctx.owner } }
 }
 
+const FEW_DECLARATIONS = 10
+const MANY_DECLARATIONS = 400
+
+/**
+ * How many times more `framework` reads for each of many declarations of a file than for each of a
+ * few, given the file's source for a count of them: about 1 where it reads the module once for them
+ * all, and about 40 where it reads the module again for each. A limit of 2 takes neither for the other.
+ */
+export async function classificationGrowth<TNode>(
+  language: LanguagePlugin<unknown, TNode>,
+  framework: FrameworkPlugin,
+  path: string,
+  sourceOf: (count: number) => string,
+): Promise<number> {
+  const readsPerDeclaration = async (count: number): Promise<number> =>
+    (await classificationReads(language, framework, path, sourceOf(count))) / count
+  return (
+    (await readsPerDeclaration(MANY_DECLARATIONS)) / (await readsPerDeclaration(FEW_DECLARATIONS))
+  )
+}
+
 /**
  * How much `framework` reads off syntax nodes to classify every Symbol of `source`: a text or a list
  * of nodes by its length, anything else as one. It counts work, where a clock would measure the
  * machine as well.
  */
-export async function classificationReads<TNode>(
+async function classificationReads<TNode>(
   language: LanguagePlugin<unknown, TNode>,
   framework: FrameworkPlugin,
   path: string,

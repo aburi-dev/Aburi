@@ -58,7 +58,7 @@ export {
   moduleExportNames,
   pathWithinExports,
 } from "./export-names"
-export { type ClassifiedFile, oncePerFile } from "./file-reading"
+export { type ClassifiedFile, oncePerFile, oncePerModule } from "./file-reading"
 export {
   apiFingerprint,
   type ComputeFingerprintInput,

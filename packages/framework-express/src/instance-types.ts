@@ -52,6 +52,23 @@ function importedName(edge: ImportEdge | undefined, local: string): string {
   return names.find((name) => name.local === local)?.imported ?? local
 }
 
+const PATH_TYPES: ReadonlySet<string> = new Set(["string", "RegExp", "PathParams"])
+
+/** Whether every value of `type` is a path to Express, and none a handler. */
+export function saysPath(type: SyntaxNode): boolean {
+  switch (type.type) {
+    case "union_type":
+    case "parenthesized_type":
+      return writtenChildren(type).every(saysPath)
+    case "array_type":
+      return writtenChildren(type).some(saysPath)
+    case "literal_type":
+      return writtenChildren(type).some(({ type: literal }) => literal === "string")
+    default:
+      return PATH_TYPES.has(type.text)
+  }
+}
+
 const UNSAID_TYPES: ReadonlySet<string> = new Set(["any", "unknown"])
 
 /** Whether an annotation says nothing of what it annotates. */

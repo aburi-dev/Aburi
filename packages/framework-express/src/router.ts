@@ -1,23 +1,23 @@
 import {
   asSyntaxNode,
   type CalleeName,
+  type ClassifiedFile,
   calledNode,
   calleeLeaf,
   calleeName,
   declaratorValue,
   decodeStringLiteral,
   lastQnameSegment,
-  moduleRoot,
-  oncePerFile,
+  oncePerModule,
   referenceCalls,
   type SyntaxNode,
   splitAliasedImportName,
   unwrapValue,
   writtenChildren,
 } from "@aburi/core"
-import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
+import type { ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
-import { callsRunBy } from "./function-scope"
+import { callsRunBy, namesDeclaredBy } from "./function-scope"
 import { EXPRESS_MIDDLEWARE_METHOD } from "./middleware"
 import { isRouteMethod } from "./routes"
 
@@ -49,6 +49,8 @@ export interface ModuleBindings {
   readonly apps: ReadonlySet<string>
   /** The functions the module calls with each name, as it names them. */
   readonly handedOn: ReadonlyMap<string, readonly string[]>
+  /** Every name its statements declare, those above included. */
+  readonly declared: ReadonlySet<string>
   /** Bound by `const` to a string: its text where the literal writes it whole, else `null`. */
   readonly strings: ReadonlyMap<string, string | null>
 }
@@ -57,8 +59,8 @@ export interface ModuleBindings {
  * What the module `node` is written in binds, by its own top-level declarations; an imported name is
  * in no set.
  */
-export const moduleBindings: (ctx: FrameworkClassifyContext, node: SyntaxNode) => ModuleBindings =
-  oncePerFile((ctx, node) => bindingsOf(moduleRoot(node), ctx.imports))
+export const moduleBindings: (ctx: ClassifiedFile, node: SyntaxNode) => ModuleBindings =
+  oncePerModule((ctx, program) => bindingsOf(program, ctx.imports))
 
 /** What the statements of a module or a function body bind. */
 export function bindingsOf(block: SyntaxNode, imports: readonly ImportEdge[]): ModuleBindings {
@@ -94,7 +96,14 @@ export function bindingsOf(block: SyntaxNode, imports: readonly ImportEdge[]): M
       else if (constant && isStringValue(value)) strings.set(name.text, wholeString(value))
     }
   }
-  return { routers, functions, apps, strings, handedOn: handedOn(callsRunBy(block)) }
+  return {
+    routers,
+    functions,
+    apps,
+    strings,
+    declared: new Set(namesDeclaredBy(block)),
+    handedOn: handedOn(callsRunBy(block)),
+  }
 }
 
 /** The function each of `calls` calls, as it names it, by each name it is handed. */
@@ -103,7 +112,7 @@ function handedOn(calls: readonly SyntaxNode[]): ReadonlyMap<string, readonly st
   for (const call of calls) {
     const callee = calledNode(call)
     const [called] = callee === null ? [] : referenceCalls([callee])
-    if (called === undefined || isRegistration(calleeLeaf(called.target))) continue
+    if (called === undefined || registersOnReceiver(called.target)) continue
     for (const argument of writtenChildren(call.childForFieldName("arguments"))) {
       const { type, text } = unwrapValue(argument)
       if (type === "identifier")
@@ -113,8 +122,10 @@ function handedOn(calls: readonly SyntaxNode[]): ReadonlyMap<string, readonly st
   return functions
 }
 
-function isRegistration(method: string): boolean {
-  return method === EXPRESS_MIDDLEWARE_METHOD || isRouteMethod(method)
+// `app.use(api)` mounts what it is handed; a function named `use` or `all` is handed it as any other is.
+function registersOnReceiver(target: string): boolean {
+  const method = calleeLeaf(target)
+  return method !== target && (method === EXPRESS_MIDDLEWARE_METHOD || isRouteMethod(method))
 }
 
 /** The local names an import of `express` binds its default export, the app factory, under. */
@@ -143,7 +154,7 @@ export function isAppFactoryCall(value: SyntaxNode, factories: ReadonlySet<strin
   return callee?.type === "identifier" && factories.has(callee.text)
 }
 
-function isStringValue(value: SyntaxNode): boolean {
+export function isStringValue(value: SyntaxNode): boolean {
   if (value.type === "string" || value.type === "template_string") return true
   if (value.type !== "binary_expression") return false
   if (value.childForFieldName("operator")?.type !== "+") return false

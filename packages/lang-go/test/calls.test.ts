@@ -123,6 +123,12 @@ describe("a call through an element the grammar reads as an instantiation", () =
     ["store.Of[store.Key](i, i)", "store.Of"],
     ["store.Of[*store.Key]()", "store.Of"],
     ["Other[int]()", "Other"],
+    ["Map[int, string]()", "Map"],
+    ["Map[int, string](i)", "Map"],
+    ["Map[int, string](i, i)", "Map"],
+    ["store.Pair[store.Key, int]()", "store.Pair"],
+    // Another file may declare both as values, which one file cannot tell from a function and a type.
+    ["Other[Another]()", "Other"],
     ["Other[Another](i, i)", "Other"],
   ])("%s instantiates the function %s", async (call, target) => {
     const [recorded] = await callsOf(dispatcher(call), "caller")

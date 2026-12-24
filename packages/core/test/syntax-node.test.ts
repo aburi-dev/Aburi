@@ -707,7 +707,10 @@ describe("statementCall", () => {
     ["a voided call", wrapped("expression_statement", voided("void"))],
     [
       "a call behind `as` and parentheses",
-      wrapped("expression_statement", wrapped("parenthesized_expression", made)),
+      wrapped(
+        "expression_statement",
+        wrapped("as_expression", wrapped("parenthesized_expression", made)),
+      ),
     ],
   ])("is the call of %s", (_label, statement) => {
     expect(statementCall(statement)).toBe(made)
@@ -745,7 +748,15 @@ describe("declaredFunction", () => {
 
   it.each([
     ["another name of the statement", binding, "other"],
-    ["a const holding a call", withFields("export_statement", { value: made() }), "<default>"],
+    ["a default export of a call", withFields("export_statement", { value: made() }), "<default>"],
+    [
+      "a const holding a call",
+      wrapped(
+        "lexical_declaration",
+        withFields("variable_declarator", { name: identifier("run"), value: made() }),
+      ),
+      "run",
+    ],
   ])("is none for %s", (_label, declaration, name) => {
     expect(declaredFunction(declaration, name)).toBeNull()
   })

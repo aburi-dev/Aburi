@@ -1,8 +1,19 @@
-import { declaredFunction, type SyntaxNode, walkReceiverChain, writtenChildren } from "@aburi/core"
+import {
+  calleeName,
+  declaredFunction,
+  importBindsLocal,
+  referenceCalls,
+  type SyntaxNode,
+  unwrapValue,
+  walkReceiverChain,
+  writtenChildren,
+} from "@aburi/core"
 import type { FrameworkClassifyContext, ImportEdge } from "@aburi/types"
+import { isFunctionLike } from "./ast-helpers"
 import { callsRunBy, namesBoundIn } from "./function-scope"
 import { hasExpressImport } from "./imports"
-import { type InstanceType, instanceTypeOf, saysNothing } from "./instance-types"
+import { type InstanceType, instanceTypeOf, saysNothing, saysPath } from "./instance-types"
+import { functionArity } from "./middleware"
 import {
   type LeadNamed,
   leadsBoundIn,
@@ -10,7 +21,7 @@ import {
   registersRoute,
   registrationsOf,
 } from "./registration-middleware"
-import { bindingsOf, moduleBindings } from "./router"
+import { bindingsOf, isStringValue, moduleBindings } from "./router"
 
 /** A function that registers on an app or a router: one it is handed, or one it makes itself. */
 export interface Registrar {
@@ -30,11 +41,12 @@ export interface HandedApp {
   readonly parameter: string
   /** What it registers on it. */
   readonly registrations: readonly Registration[]
-  /** The functions it hands it on to, as it names them. */
+  /** The functions the module declares or imports that it hands it on to, as it names them. */
   readonly to: readonly string[]
 }
 
 const SHAPE_EVIDENCE = "registers-on-parameter"
+const NAME_EVIDENCE = "conventional-name"
 const OWN_EVIDENCE = "registers-on-own"
 // What Express's documentation calls an app and a router throughout.
 const CONVENTIONAL_NAMES: ReadonlySet<string> = new Set(["app", "router"])
@@ -48,15 +60,27 @@ export function registrarOf(
   const body = fn?.childForFieldName("body") ?? null
   if (fn === null || body === null) return null
   const own = bindingsOf(body, ctx.imports)
-  const parameter = handedParameter(parametersOf(fn, ctx.imports))
+  const parameters = parametersOf(fn, ctx.imports)
+  const parameter = handedParameter(parameters)
   const calls = callsOn(body, new Set([parameter?.name, ...own.routers, ...own.apps]))
   const handedTo = parameter === null ? [] : (own.handedOn.get(parameter.name) ?? [])
   if (calls.length === 0 && handedTo.length === 0) return null
 
   const locals = namesBoundIn(fn)
+  const module = moduleBindings(ctx, fn)
+  const reachesModule = (target: string): boolean => {
+    const head = headOf(target)
+    if (locals.has(head)) return false
+    return module.declared.has(head) || ctx.imports.some((edge) => importBindsLocal(edge, head))
+  }
+  const paths = new Set(parameters.filter(({ path }) => path).map((each) => each.name))
   const ownLead = leadsBoundIn(own)
-  const moduleLead = leadsBoundIn(moduleBindings(ctx, fn))
-  const leadNamed: LeadNamed = (each) => (locals.has(each) ? ownLead(each) : moduleLead(each))
+  const moduleLead = leadsBoundIn(module)
+  const leadNamed: LeadNamed = (each) => {
+    if (own.declared.has(each)) return ownLead(each)
+    if (paths.has(each)) return { kind: "path", paths: [null] }
+    return locals.has(each) ? { kind: "either" } : moduleLead(each)
+  }
   const statements = calls.flatMap(({ call, on }) => {
     const registrations = registrationsOf(call, leadNamed)
     return registrations.length === 0 ? [] : [{ on, registrations }]
@@ -68,9 +92,9 @@ export function registrarOf(
       registrations: statements
         .filter(({ on }) => on === parameter.name)
         .flatMap(({ registrations }) => registrations),
-      to: handedTo.filter((to) => !locals.has(headOf(to))),
+      to: handedTo.filter(reachesModule),
     }
-    const said = saysHandedApp(parameter, handed, importsExpress)
+    const said = saysHandedApp(parameter, handed, importsExpress, reachesModule)
     if (said !== null) {
       return { ...said, statements: statements.map((each) => each.registrations), handed, locals }
     }
@@ -111,52 +135,72 @@ function saysHandedApp(
   { instance }: Parameter,
   handed: HandedApp,
   importsExpress: boolean,
+  reachesModule: (target: string) => boolean,
 ): Pick<Registrar, "evidence" | "declared"> | null {
-  if (instance === null) {
-    return registersAsExpressDoes(handed, importsExpress)
-      ? { evidence: SHAPE_EVIDENCE, declared: false }
-      : null
+  const { parameter, registrations, to } = handed
+  if (registrations.length + to.length === 0) return null
+  if (instance !== null) return { evidence: instance.name, declared: instance.imported }
+  const conventional = CONVENTIONAL_NAMES.has(parameter)
+  // Nothing it registers says whose app it is, so only what it calls it does.
+  if (registrations.length === 0) {
+    return conventional ? { evidence: NAME_EVIDENCE, declared: false } : null
   }
-  return handed.registrations.length + handed.to.length === 0
-    ? null
-    : { evidence: instance.name, declared: instance.imported }
+  if (!importsExpress && !conventional) return null
+  // A Vue app takes plugins by `use` too.
+  const asExpressDoes = registrations.some((registration) =>
+    registersRoute(registration)
+      ? servesRoute(registration, (target) => conventional || reachesModule(target))
+      : importsExpress,
+  )
+  return asExpressDoes ? { evidence: SHAPE_EVIDENCE, declared: false } : null
 }
 
 /**
- * Whether registrations on a parameter no type describes are Express's. A cache is read by `get`
- * and a Vue app takes plugins by `use`, so a route's path has to be one, and a `use` counts only in a
- * file that imports Express.
+ * Whether a call written as a route serves one: a cache is read by `get` too, and a client requests
+ * a path with one, handing it options or a callback. A route's path starts with `/`, and what
+ * answers it is a function of a request and a response, or a value `answers` takes for one by what
+ * names or makes it, empty where nothing does.
  */
-function registersAsExpressDoes(
-  { parameter, registrations }: HandedApp,
-  importsExpress: boolean,
+function servesRoute(
+  { at, handlers }: Registration,
+  answers: (target: string) => boolean,
 ): boolean {
-  if (!importsExpress && !CONVENTIONAL_NAMES.has(parameter)) return false
-  return registrations.some((registration) =>
-    registersRoute(registration)
-      ? registration.at.some((path) => path?.startsWith("/"))
-      : importsExpress,
-  )
+  const answering = handlers.at(-1)
+  if (answering === undefined || !at.some((path) => path?.startsWith("/"))) return false
+  const value = unwrapValue(answering)
+  if (isFunctionLike(value)) return functionArity(value) >= REQUEST_AND_RESPONSE
+  const target =
+    value.type === "call_expression" ? calleeName(value)?.name : referenceCalls([value])[0]?.target
+  return answers(target ?? "")
 }
+
+const REQUEST_AND_RESPONSE = 2
 
 interface Parameter {
   readonly name: string
   readonly instance: InstanceType | null
   readonly untyped: boolean
+  /** Whether its type or its default says it is a path. */
+  readonly path: boolean
 }
 
 function parametersOf(fn: SyntaxNode, imports: readonly ImportEdge[]): Parameter[] {
   const bare = fn.childForFieldName("parameter")
-  if (bare !== null) return [{ name: bare.text, instance: null, untyped: true }]
+  if (bare !== null) return [{ name: bare.text, instance: null, untyped: true, path: false }]
   return writtenChildren(fn.childForFieldName("parameters")).flatMap((parameter) => {
     const pattern = parameter.childForFieldName("pattern") ?? parameter
     if (pattern.type !== "identifier") return []
     const [type] = writtenChildren(parameter.childForFieldName("type"))
+    const fallback = parameter.childForFieldName("value")
     return [
       {
         name: pattern.text,
         instance: type === undefined ? null : instanceTypeOf(type, imports),
         untyped: type === undefined || saysNothing(type),
+        path:
+          type === undefined
+            ? fallback !== null && isStringValue(unwrapValue(fallback))
+            : saysPath(type),
       },
     ]
   })
