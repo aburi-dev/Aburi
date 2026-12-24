@@ -106,6 +106,16 @@ function newScope(
   }
 }
 
+const UNPACKING_TARGETS: ReadonlySet<string> = new Set([
+  "pattern_list",
+  "tuple_pattern",
+  "list_pattern",
+  "list_splat_pattern",
+  "expression_list",
+  "tuple",
+  "list",
+])
+
 interface Reached {
   readonly node: Node
   readonly scope: MutableScope
@@ -114,7 +124,7 @@ interface Reached {
 class ScopeBuilder {
   readonly #module: MutableScope
   readonly #regions: Map<number, Scope>
-  /** What the node being visited leads to, in the order its code runs. */
+  /** What `#visit` leaves of the node to read, in the order it was entered. */
   #next: Reached[] = []
 
   constructor(module: MutableScope, regions: Map<number, Scope>) {
@@ -314,30 +324,21 @@ class ScopeBuilder {
   }
 
   #bindTarget(target: Node, scope: MutableScope, binding: Binding): void {
-    const written = throughParentheses(target)
-    switch (written.type) {
-      case "identifier":
+    const unread = new Unread([{ target, binding }])
+    for (const { target, binding } of unread) {
+      const written = throughParentheses(target)
+      if (written.type === "identifier") {
         this.#bind(written.text, scope, binding)
-        return
-      case "as_pattern_target":
-      case "pattern_list":
-      case "tuple_pattern":
-      case "list_pattern":
-      case "list_splat_pattern":
-      case "expression_list":
-      case "tuple":
-      case "list": {
+      } else if (written.type === "as_pattern_target") {
+        unread.add(writtenChildren(written).map((child) => ({ target: child, binding })))
+      } else if (UNPACKING_TARGETS.has(written.type)) {
         // Unpacked, each name takes a part of the value, which says nothing of its type.
         const part: Binding = { by: binding.by, at: binding.at }
-        const many = writtenChildren(written)
-        for (const child of many) {
-          this.#bindTarget(child, scope, written.type === "as_pattern_target" ? binding : part)
-        }
-        return
-      }
-      default:
+        unread.add(writtenChildren(written).map((child) => ({ target: child, binding: part })))
+      } else {
         // An attribute or a subscript assigns into a value, which the code reading it runs.
         this.#enter(written, scope)
+      }
     }
   }
 

@@ -158,7 +158,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 
 | Rust | Rule |
 |---|---|
-| `if c {` whose block leaves: `return`, a panicking macro (`panic!`, `unreachable!`, `todo!`, `unimplemented!`), a `break` or `continue` that is labelled or whose loop is outside the block, or a call that never returns (`std::process::exit`, `std::process::abort`, and what the vocabulary registry marks as exiting) | `guard` on `c`; `if let P = v {` on `let P = v` |
+| `if c {` whose block leaves: `return`, a panicking macro (`panic!`, `unreachable!`, `todo!`, `unimplemented!`), a `break` or `continue` that is labelled or whose loop is outside the block, or a call that never returns (`std::process::exit`, `std::process::abort`, and what the vocabulary registry marks as exiting), one written in the value a `break` of an inner loop carries included | `guard` on `c`; `if let P = v {` on `let P = v` |
 | any other `if c {`, an `else if` among them | `branch` on `c` |
 | `let P = v else { … };` | `guard` on `let P = v`: its `else` must leave |
 | `match v {` | `match` on `v` |

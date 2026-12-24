@@ -1,12 +1,15 @@
 import {
+  type Descent,
   decodeStringLiteral,
+  descend,
   isQnameSegment,
   readStaticString,
   readTemplatePieces,
   receiverHead,
+  resultOf,
   unwrapValue,
 } from "@aburi/core"
-import { type Descent, descend, parentOf, resultOf } from "@aburi/tree-sitter-support"
+import { childBelow, parentOf, walkedOnce } from "@aburi/tree-sitter-support"
 import { type CallCandidate, type CallSiteRef, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } from "./ast-helpers"
@@ -275,40 +278,42 @@ function headBindingFlags(
 
 // The name the target spells first, read down the chain as `describeCallee` reads it.
 function leadingName(callee: Node): Node | null {
-  let node: Node | null = callee
-  while (node !== null && !endsTypedChainInside(node)) {
-    switch (node.type) {
-      case "identifier":
-        return node
-      case "member_expression":
-      case "subscript_expression":
-        node = node.childForFieldName("object")
-        break
-      case "call_expression":
-        node = calledFunction(node)
-        break
-      case "template_string":
-        node = typedTagOf(node)?.tag ?? null
-        break
-      case "parenthesized_expression":
-        node = parenthesizedReceiver(node)
-        break
-      case "binary_expression":
-      case "sequence_expression":
-        node = typedTagSplitReading(node)
-        break
-      case "as_expression":
-      case "satisfies_expression":
-      case "type_assertion":
-      case "instantiation_expression":
-      case "non_null_expression":
-        node = wrappedExpression(node)
-        break
-      default:
-        return null
-    }
+  return descend(leadingNameIn(callee))
+}
+
+const leadingNameIn = walkedOnce(leadingNameReading)
+
+function* leadingNameReading(node: Node): Descent<Node | null> {
+  if (endsTypedChainInside(node)) return null
+  if (node.type === "identifier") return node
+  const before = expressionBefore(node)
+  return before === null ? null : yield* resultOf(leadingNameIn(before))
+}
+
+// The expression a link of a chain goes on from.
+function expressionBefore(link: Node): Node | null {
+  switch (link.type) {
+    case "member_expression":
+    case "subscript_expression":
+      return link.childForFieldName("object")
+    case "call_expression":
+      return calledFunction(link)
+    case "template_string":
+      return typedTagOf(link)?.tag ?? null
+    case "parenthesized_expression":
+      return parenthesizedReceiver(link)
+    case "binary_expression":
+    case "sequence_expression":
+      return typedTagSplitReading(link)
+    case "as_expression":
+    case "satisfies_expression":
+    case "type_assertion":
+    case "instantiation_expression":
+    case "non_null_expression":
+      return wrappedExpression(link)
+    default:
+      return null
   }
-  return null
 }
 
 export function callSiteOf(call: Node): CallSiteRef | null {
@@ -467,7 +472,9 @@ export function describeCallee(node: Node): CalleeShape | null {
   return descend(readCallee(node))
 }
 
-function* readCallee(node: Node): Descent<CalleeShape | null> {
+const readCallee = walkedOnce(calleeReading)
+
+function* calleeReading(node: Node): Descent<CalleeShape | null> {
   if (endsTypedChainInside(node)) return UNMODELLED_EXPRESSION
   switch (node.type) {
     case "identifier":
@@ -484,7 +491,7 @@ function* readCallee(node: Node): Descent<CalleeShape | null> {
         ? { target: node.text, dynamic: false, opaque: false }
         : UNMODELLED_EXPRESSION
     case "member_expression": {
-      const object = node.childForFieldName("object")
+      const object = childBelow(node, "object")
       const property = node.childForFieldName("property")
       const objectShape = object !== null ? yield* resultOf(readCallee(object)) : null
       const propertyStr = property !== null ? property.text : null
@@ -496,7 +503,7 @@ function* readCallee(node: Node): Descent<CalleeShape | null> {
       }
     }
     case "subscript_expression": {
-      const object = node.childForFieldName("object")
+      const object = childBelow(node, "object")
       if (object === null) return null
       const inner = yield* resultOf(readCallee(object))
       if (inner === null) return null

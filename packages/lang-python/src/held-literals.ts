@@ -33,21 +33,25 @@ function holdsData(value: Node): boolean {
 
 /** The entries `frozenset([…])` and its like are built from, or `dict(a=1)`'s keywords. */
 function heldEntriesOf(call: Node): Node[] | null {
-  if (call.type !== "call") return null
-  const collection = collectionOf(call)
-  if (collection === null) return null
-  const list = call.childForFieldName("arguments")
-  if (list?.type !== "argument_list") return null
-  const written = writtenChildren(list)
-  const [only, ...more] = written
-  if (only === undefined) return null
-  if (written.every((argument) => argument.type === "keyword_argument")) {
-    return BUILT_FROM_KEYWORDS.has(collection) ? written : null
+  let at = call
+  while (at.type === "call") {
+    const collection = collectionOf(at)
+    if (collection === null) return null
+    const list = at.childForFieldName("arguments")
+    if (list?.type !== "argument_list") return null
+    const written = writtenChildren(list)
+    const [only, ...more] = written
+    if (only === undefined) return null
+    if (written.every((argument) => argument.type === "keyword_argument")) {
+      return BUILT_FROM_KEYWORDS.has(collection) ? written : null
+    }
+    if (more.length > 0) return null
+    const literal = throughParentheses(only)
+    if (DISPLAYS.has(literal.type)) return writtenChildren(literal)
+    if (literal.type === "string") return [literal]
+    at = literal
   }
-  if (more.length > 0) return null
-  const literal = throughParentheses(only)
-  if (DISPLAYS.has(literal.type)) return writtenChildren(literal)
-  return literal.type === "string" ? [literal] : heldEntriesOf(literal)
+  return null
 }
 
 // Any other receiver's `dict` or `list` is a method of its own: `settings.dict(exclude_none=True)`.

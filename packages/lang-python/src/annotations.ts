@@ -21,6 +21,7 @@ const WRAPPING_FORMS: ReadonlySet<string> = new Set([
  * which leaves the type to the value, and anything else that is not one name.
  */
 export function namedTypeOf(annotation: Node): string | null {
+  // Each annotation read is written inside the one before it, or the climb down would not end.
   let read = readAnnotation(annotation)
   while (read !== null && typeof read !== "string") read = readAnnotation(read)
   return read
@@ -54,7 +55,7 @@ function readAnnotation(annotation: Node): Node | string | null {
       return name === null ? null : genericType(name, node.childrenForFieldName("subscript"))
     }
     case "binary_operator":
-      return unionType(unionMembers(node))
+      return isUnion(node) ? unionType(unionMembers(node)) : null
     default:
       return null
   }
@@ -76,7 +77,7 @@ export function unionMembers(type: Node): Node[] {
   const unread = new Unread([type])
   for (const at of unread) {
     const inner = throughParentheses(at.type === "type" ? (writtenChildren(at)[0] ?? at) : at)
-    if (inner.type !== "binary_operator" || inner.childForFieldName("operator")?.type !== "|") {
+    if (!isUnion(inner)) {
       members.push(inner)
       continue
     }
@@ -85,6 +86,10 @@ export function unionMembers(type: Node): Node[] {
     unread.add([left, right].filter((side) => side !== null))
   }
   return members
+}
+
+function isUnion(node: Node): boolean {
+  return node.type === "binary_operator" && node.childForFieldName("operator")?.type === "|"
 }
 
 // `X | None` and `Union[X, None]` are a value of `X` wherever a member is called on it.

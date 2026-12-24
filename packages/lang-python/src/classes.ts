@@ -1,7 +1,7 @@
 import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { dottedName } from "./ast"
+import { dottedName, targetsWithin } from "./ast"
 import {
   type Binding,
   boundAsAtModule,
@@ -162,7 +162,7 @@ function receiverAssignments(method: Node): ReceiverAssignment[] {
     if (node.type !== "assignment" && node.type !== "augmented_assignment") continue
     const left = node.childForFieldName("left")
     if (left === null) continue
-    for (const target of assignedTargets(left)) {
+    for (const target of assignedAttributes(left)) {
       const object = target.childForFieldName("object")
       const attribute = target.childForFieldName("attribute")
       if (object?.type !== "identifier" || object.text !== receiver || attribute === null) continue
@@ -179,21 +179,18 @@ function receiverAssignments(method: Node): ReceiverAssignment[] {
   return out
 }
 
-function assignedTargets(left: Node): Node[] {
-  const written = throughParentheses(left)
-  if (written.type === "attribute") return [written]
-  if (
-    written.type === "pattern_list" ||
-    written.type === "tuple_pattern" ||
-    written.type === "list_pattern" ||
-    written.type === "expression_list" ||
-    written.type === "tuple" ||
-    written.type === "list"
-  ) {
-    return writtenChildren(written).flatMap(assignedTargets)
-  }
-  return []
+function assignedAttributes(left: Node): Node[] {
+  return targetsWithin(left, UNPACKING_TARGETS).filter((target) => target.type === "attribute")
 }
+
+const UNPACKING_TARGETS: ReadonlySet<string> = new Set([
+  "pattern_list",
+  "tuple_pattern",
+  "list_pattern",
+  "expression_list",
+  "tuple",
+  "list",
+])
 
 // An annotation that names no one type leaves it to the value, as a binding's type does.
 function assignedType(assignment: Node, scopes: Scopes, scope: Scope): string | null | undefined {

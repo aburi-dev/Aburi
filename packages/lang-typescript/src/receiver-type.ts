@@ -1,4 +1,4 @@
-import { parentOf, Unread } from "@aburi/tree-sitter-support"
+import { nearestAbove, oncePerNode, parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { ReturnedValue, ThisBinding } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { firstNonCommentChild, hasChildOfType, heldValueOf, nameFieldText } from "./ast-helpers"
@@ -164,7 +164,7 @@ function annotatedType(declaration: Node): string | null {
 }
 
 function isConst(declarator: Node): boolean {
-  const declaration = declarator.parent
+  const declaration = parentOf(declarator)
   return (
     declaration?.type === "lexical_declaration" &&
     declaration.childForFieldName("kind")?.type === "const"
@@ -251,20 +251,15 @@ export function thisBindingAt(node: Node): ThisBinding | null {
 }
 
 function thisScope(from: Node): ThisScope | null {
-  let child = from
   let inParameterDecorator = false
-  for (let node = parentOf(from); node !== null; child = node, node = parentOf(node)) {
+  for (let node = thisBoundaryAbove(from); node !== null; node = thisBoundaryAbove(node)) {
     if (THIS_REBINDING_FUNCTIONS.has(node.type)) return null
-    if (node.type === "decorator" && PARAMETER_TYPES.has(node.parent?.type ?? "")) {
-      inParameterDecorator = true
-    }
-    if (!bindsThisFor(node, child)) continue
     // A parameter's decorator is evaluated with the class, outside the method its list belongs to.
-    if (inParameterDecorator) {
-      inParameterDecorator = false
+    if (inParameterDecorator || node.type === "decorator") {
+      inParameterDecorator = node.type === "decorator"
       continue
     }
-    const classBody = node.parent
+    const classBody = parentOf(node)
     if (classBody?.type !== "class_body") return null
     const isStatic = node.type === "class_static_block" || hasChildOfType(node, "static")
     return { classBody, isStatic, declaresThis: hasThisParameter(node) }
@@ -272,11 +267,18 @@ function thisScope(from: Node): ThisScope | null {
   return null
 }
 
+const thisBoundaryAbove = nearestAbove(
+  (node, child) =>
+    THIS_REBINDING_FUNCTIONS.has(node.type) ||
+    (node.type === "decorator" && PARAMETER_TYPES.has(parentOf(node)?.type ?? "")) ||
+    bindsThisFor(node, child),
+)
+
 // In an instance member `this` is a value of the class itself, which a reader binds by its name.
 export function instanceClassOf(receiver: Node): string | null {
   const scope = thisScope(receiver)
   if (scope === null || scope.isStatic || scope.declaresThis) return null
-  const owner = scope.classBody.parent
+  const owner = parentOf(scope.classBody)
   if (owner === null || !CLASS_DECLARATIONS.has(owner.type)) return null
   const name = nameFieldText(owner)
   return name === null || isShadowed(scope.classBody, name) ? null : name
@@ -287,7 +289,7 @@ export function instanceClassOf(receiver: Node): string | null {
 function extendedClassOf(node: Node): string | null {
   const scope = thisScope(node)
   if (scope === null || scope.isStatic) return null
-  const owner = scope.classBody.parent
+  const owner = parentOf(scope.classBody)
   return owner === null ? null : superclassOf(owner)
 }
 
@@ -345,19 +347,26 @@ function fieldType(field: Node): string | null {
 // A reader binds the type's name where the module binds it, so a name a scope between the
 // declaration and the module declares is another type there.
 function isShadowed(declaration: Node, name: string): boolean {
-  for (let node = declaration.parent; node !== null; node = node.parent) {
-    const parameters = node.childForFieldName("type_parameters")?.namedChildren ?? []
-    if (parameters.some((parameter) => parameter?.childForFieldName("name")?.text === name)) {
-      return true
-    }
-    if (node.type === "class" && nameFieldText(node) === name) return true
-    if (!SCOPE_BLOCKS.has(node.type)) continue
-    if (node.namedChildren.some((child) => child !== null && declaredTypeName(child) === name)) {
-      return true
-    }
-  }
-  return false
+  let scope = typeScopeAbove(declaration)
+  while (scope !== null && !typeNamesOf(scope).has(name)) scope = typeScopeAbove(scope)
+  return scope !== null
 }
+
+const typeScopeAbove = nearestAbove((node) => typeNamesOf(node).size > 0)
+
+/** The names of the types `node` binds for what it holds, short of the module's own. */
+const typeNamesOf = oncePerNode((node): ReadonlySet<string> => {
+  const parameters = node.childForFieldName("type_parameters")?.namedChildren ?? []
+  const own = node.type === "class" ? [nameFieldText(node)] : []
+  const declared = SCOPE_BLOCKS.has(node.type) ? node.namedChildren : []
+  return new Set(
+    [
+      ...parameters.map((parameter) => parameter?.childForFieldName("name")?.text ?? null),
+      ...own,
+      ...declared.map((child) => (child === null ? null : declaredTypeName(child))),
+    ].filter((name) => name !== null),
+  )
+})
 
 const SCOPE_BLOCKS: ReadonlySet<string> = new Set(["statement_block", "switch_case"])
 

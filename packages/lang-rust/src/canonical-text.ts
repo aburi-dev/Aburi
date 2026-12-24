@@ -1,11 +1,5 @@
-import {
-  type Descent,
-  descend,
-  isComment,
-  operandToken,
-  TokenWriter,
-  writtenChildren,
-} from "@aburi/tree-sitter-support"
+import { type Descent, descend } from "@aburi/core"
+import { isComment, operandToken, TokenWriter, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { canonicalNumber, canonicalString, isStringLiteral, NUMBER_TYPES } from "./strings"
 

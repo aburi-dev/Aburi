@@ -4,6 +4,7 @@ import {
   type ComponentOverrides,
   component,
   frameworkEntries,
+  GENERATED_SOURCE_CONFIG,
   generatedRun,
   symbolNamed,
   useScratchWorkspace,
@@ -66,10 +67,11 @@ describe("scan — React source shapes across .tsx and .jsx files", () => {
       ].join("\n"),
     )
 
-    const { ir } = await scanWith(workspace.root, {
-      languages: [langTypescriptPlugin],
-      frameworks: [reactFrameworkPlugin],
-    })
+    const { ir } = await scanWith(
+      workspace.root,
+      { languages: [langTypescriptPlugin], frameworks: [reactFrameworkPlugin] },
+      GENERATED_SOURCE_CONFIG,
+    )
 
     expect(Object.fromEntries(ir.symbols.map((s) => [s.name, s.extKind]))).toEqual({
       Pages: "framework:react:component",

@@ -1,17 +1,13 @@
 import {
   compareBy,
   compareCodeUnit,
+  type Descent,
+  descend,
   MODULE_SCOPE_QNAME,
   makeLanguageId,
   makeSymbolId,
 } from "@aburi/core"
-import {
-  type Descent,
-  descend,
-  sourceRange,
-  throughParentheses,
-  writtenChildren,
-} from "@aburi/tree-sitter-support"
+import { sourceRange, throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   type Decorator,
@@ -25,7 +21,7 @@ import {
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { definitionOf, dottedName, isPlaceholder, statementsOf } from "./ast"
+import { definitionOf, dottedName, isPlaceholder, statementsOf, targetsWithin } from "./ast"
 import { callSiteOf } from "./calls"
 import { canonicalText } from "./canonical-text"
 import { classInfoOf, writtenBaseNames } from "./classes"
@@ -448,18 +444,12 @@ function aliasNameOf(statement: Node): string | null {
 function unpackedNames(statement: Node): string[] {
   const assignment = assignmentOf(statement)
   if (assignment === null) return []
-  const names = new Set<string>()
-  const collect = (target: Node): void => {
-    const written = throughParentheses(target)
-    if (written.type === "identifier") names.add(written.text)
-    else if (UNPACKING_TARGETS.has(written.type)) {
-      for (const child of writtenChildren(written)) collect(child)
-    }
-  }
-  for (const target of assignmentTargets(assignment)) {
-    if (UNPACKING_TARGETS.has(target.type)) collect(target)
-  }
-  return [...names]
+  const names = assignmentTargets(assignment)
+    .filter((target) => UNPACKING_TARGETS.has(target.type))
+    .flatMap((target) => targetsWithin(target, UNPACKING_TARGETS))
+    .filter((target) => target.type === "identifier")
+    .map((target) => target.text)
+  return [...new Set(names)]
 }
 
 const UNPACKING_TARGETS: ReadonlySet<string> = new Set([

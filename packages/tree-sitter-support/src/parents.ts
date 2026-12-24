@@ -1,5 +1,6 @@
-import type { Node, Tree } from "web-tree-sitter"
+import type { Node } from "web-tree-sitter"
 import { writtenChildren } from "./ast"
+import { perTree } from "./once"
 
 /**
  * The node `node` is written in. web-tree-sitter finds `node.parent` by descending from the root,
@@ -18,23 +19,54 @@ export function parentOf(node: Node): Node | null {
 
 /** `writtenChildren`, for a walk down a whole tree: `parentOf` then answers for each it passed. */
 export function childrenBelow(node: Node): Node[] {
-  return passedFrom(node, writtenChildren(node))
+  return passed(node, writtenChildren(node))
 }
 
-/** `children` of `node`, for a walk that picks its own: `parentOf` then answers for each. */
-export function passedFrom(node: Node, children: Node[]): Node[] {
+/** `node.childForFieldName(field)`, for a walk down by fields: `parentOf` then answers for it. */
+export function childBelow(node: Node, field: string): Node | null {
+  const child = node.childForFieldName(field)
+  if (child !== null) parentsIn(node.tree).set(child.id, node)
+  return child
+}
+
+/** The children of `node` that `keep` takes, tokens among them, for a walk that reads those too. */
+export function childrenBelowWhere(node: Node, keep: (child: Node) => boolean): Node[] {
+  return passed(node, node.children.filter(keep))
+}
+
+function passed(node: Node, children: Node[]): Node[] {
   const parents = parentsIn(node.tree)
   for (const child of children) parents.set(child.id, node)
   return children
 }
 
-const PARENTS_BY_TREE = new WeakMap<Tree, Map<number, Node | null>>()
-
-function parentsIn(tree: Tree): Map<number, Node | null> {
-  let parents = PARENTS_BY_TREE.get(tree)
-  if (parents === undefined) {
-    parents = new Map()
-    PARENTS_BY_TREE.set(tree, parents)
+/**
+ * Finds the nearest node above another that `stops` the climb, which is handed the child the climb
+ * came from. Every node the climb passes keeps the answer: climbs from many places of a deep tree
+ * would each cost its depth.
+ */
+export function nearestAbove(
+  stops: (node: Node, child: Node) => boolean,
+): (from: Node) => Node | null {
+  const answers = perTree(() => new Map<number, Node | null>())
+  return (from) => {
+    const known = answers(from.tree)
+    const passed: number[] = []
+    let child = from
+    let found = known.get(child.id)
+    while (found === undefined) {
+      passed.push(child.id)
+      const node = parentOf(child)
+      if (node === null || stops(node, child)) {
+        found = node
+      } else {
+        child = node
+        found = known.get(child.id)
+      }
+    }
+    for (const id of passed) known.set(id, found)
+    return found
   }
-  return parents
 }
+
+const parentsIn = perTree(() => new Map<number, Node | null>())

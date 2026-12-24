@@ -1,5 +1,5 @@
 import { unwrapValue } from "@aburi/core"
-import { Unread } from "@aburi/tree-sitter-support"
+import { childrenBelow, Unread } from "@aburi/tree-sitter-support"
 import type { ExtractionContext, SymbolCandidate, WrittenSourceRange } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { writtenEndRow } from "./component-scripts"
@@ -198,7 +198,7 @@ export function* walkDescendants(root: Node, options: WalkOptions = {}): Iterabl
   for (const node of unread) {
     yield node
     if (descend === undefined || descend(node)) {
-      unread.add(anonymous ? node.children : node.namedChildren)
+      unread.add(anonymous ? node.children : childrenBelow(node))
     }
   }
 }

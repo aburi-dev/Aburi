@@ -127,7 +127,7 @@ function buildScopes(root: Node): Scopes {
       const typeParameters = FUNCTION_TYPES.has(node.type)
         ? new Set([...around, ...declaredTypeParameters(node)])
         : around
-      const opening = { node, parent: scope, bindings: new Map(), typeParameters }
+      const opening: OpenedScope = { node, parent: scope, bindings: new Map(), typeParameters }
       opened.push(opening)
       current = opening
       if (FUNCTION_TYPES.has(node.type)) declareSignature(node, current)

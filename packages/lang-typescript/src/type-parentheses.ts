@@ -142,13 +142,17 @@ function closesBeforeQuestion(held: Node): boolean {
 
 function returnedType(type: Node): Node | null {
   if (!FUNCTION_TYPES.has(type.type)) return null
-  let returned = type.childForFieldName("return_type") ?? type.childForFieldName("type")
-  while (returned !== null) {
-    const held = redundantTypeParentheses(returned)
-    if (held === null) return FUNCTION_TYPES.has(returned.type) ? returnedType(returned) : returned
+  let returned = type
+  for (;;) {
+    const isFunction = FUNCTION_TYPES.has(returned.type)
+    const held = isFunction ? writtenReturnType(returned) : redundantTypeParentheses(returned)
+    if (held === null) return isFunction ? null : returned
     returned = held
   }
-  return null
+}
+
+function writtenReturnType(type: Node): Node | null {
+  return type.childForFieldName("return_type") ?? type.childForFieldName("type")
 }
 
 const FUNCTION_TYPES: ReadonlySet<string> = new Set(["function_type", "constructor_type"])

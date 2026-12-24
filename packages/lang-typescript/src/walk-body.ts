@@ -315,10 +315,10 @@ function recordCall(node: Node, calls: CallCandidate[]): void {
 }
 
 function recordCallsInside(node: Node, calls: CallCandidate[]): void {
-  const unread = new Unread(node.namedChildren)
+  const unread = new Unread(childrenBelow(node))
   for (const part of unread) {
     if (isCallSite(part)) recordCall(part, calls)
-    unread.add(part.namedChildren)
+    unread.add(childrenBelow(part))
   }
 }
 

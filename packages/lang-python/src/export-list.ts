@@ -1,9 +1,5 @@
-import {
-  type Descent,
-  descend,
-  throughParentheses,
-  writtenChildren,
-} from "@aburi/tree-sitter-support"
+import { type Descent, descend } from "@aburi/core"
+import { throughParentheses, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { assignmentOf, blocksOf, EXPORT_LIST, exportListEdit } from "./declarations"
 import { stringValueOf } from "./strings"

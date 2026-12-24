@@ -1,12 +1,5 @@
-import { compareBy, makeLanguageId, makeSymbolId } from "@aburi/core"
-import {
-  type Descent,
-  descend,
-  sourceRange,
-  Unread,
-  walkDescendants,
-  writtenChildren,
-} from "@aburi/tree-sitter-support"
+import { compareBy, type Descent, descend, makeLanguageId, makeSymbolId } from "@aburi/core"
+import { sourceRange, Unread, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   AMBIENT_DECLARATION_DERIVED_BY,
@@ -359,27 +352,23 @@ function addForeign(block: Node, modules: readonly string[], reading: Reading): 
 // `impl Display for User` in the file that declares `User`: what dispatch through the trait reaches.
 function traitsImplementedIn(root: Node): Map<string, string[]> {
   const traits = new Map<string, string[]>()
-  const unread = new Unread<{ holder: Node; modules: readonly string[] }>([
-    { holder: root, modules: [] },
-  ])
-  for (const { holder, modules } of unread) {
-    for (const item of writtenChildren(holder)) {
-      if (item.type === "mod_item") {
-        const name = nameIn(item)
-        const body = item.childForFieldName("body")
-        if (name !== undefined && body !== null) {
-          unread.add([{ holder: body, modules: [...modules, name] }])
-        }
-        continue
-      }
-      if (item.type !== "impl_item") continue
-      const owner = implOwnerName(item, modules)
-      const trait = implTraitName(item, modules)
-      if (owner === null || trait === null) continue
-      const known = traits.get(owner)
-      if (known === undefined) traits.set(owner, [trait])
-      else if (!known.includes(trait)) known.push(trait)
+  const itemsOf = (holder: Node, modules: readonly string[]) =>
+    writtenChildren(holder).map((item) => ({ item, modules }))
+  const unread = new Unread(itemsOf(root, []))
+  for (const { item, modules } of unread) {
+    if (item.type === "mod_item") {
+      const name = nameIn(item)
+      const body = item.childForFieldName("body")
+      if (name !== undefined && body !== null) unread.add(itemsOf(body, [...modules, name]))
+      continue
     }
+    if (item.type !== "impl_item") continue
+    const owner = implOwnerName(item, modules)
+    const trait = implTraitName(item, modules)
+    if (owner === null || trait === null) continue
+    const known = traits.get(owner)
+    if (known === undefined) traits.set(owner, [trait])
+    else if (!known.includes(trait)) known.push(trait)
   }
   return traits
 }

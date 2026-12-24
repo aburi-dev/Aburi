@@ -1,11 +1,5 @@
-import { makeRule } from "@aburi/core"
-import {
-  type Descent,
-  descend,
-  throughParentheses,
-  Unread,
-  writtenChildren,
-} from "@aburi/tree-sitter-support"
+import { type Descent, descend, makeRule } from "@aburi/core"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type {
   BodyExtraction,
   CallCandidate,

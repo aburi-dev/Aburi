@@ -120,27 +120,21 @@ function memberName(member: Node): string {
 
 function aliasValueMembers(written: Node | null): ShapeMember[] {
   if (written === null) return []
-  const value = ungrouped(written, null)
+  const value = aliasedValue(written)
   switch (value.type) {
-    case "union_type": {
-      const parts = constituents(value)
-      if (parts.length === 1) return aliasValueMembers(parts[0] ?? null)
-      return parts.map((constituent) => {
+    case "union_type":
+      return constituents(value).map((constituent) => {
         const text = canonicalPlacedText(constituent)
         return { name: text, text: `| ${text}` }
       })
-    }
     case "object_type":
       return bodyMembers(value)
-    case "intersection_type": {
-      const parts = constituents(value)
-      if (parts.length === 1) return aliasValueMembers(parts[0] ?? null)
-      return parts.flatMap((constituent) =>
+    case "intersection_type":
+      return constituents(value).flatMap((constituent) =>
         constituent.type === "object_type"
           ? bodyMembers(constituent)
           : [{ name: "&", text: `& ${canonicalPlacedText(constituent)}` }],
       )
-    }
     default:
       return [{ name: "=", text: `= ${canonicalPlacedText(value)}` }]
   }
@@ -159,6 +153,17 @@ function constituents(composite: Node): Node[] {
     else members.push(child)
   }
   return members
+}
+
+// A leading `|` or `&` gives its one constituent a level of its own.
+function aliasedValue(written: Node): Node {
+  let value = ungrouped(written, null)
+  while (value.type === "union_type" || value.type === "intersection_type") {
+    const [only, ...more] = constituents(value)
+    if (only === undefined || more.length > 0) return value
+    value = ungrouped(only, null)
+  }
+  return value
 }
 
 // `("a" | "b")` as the whole value, `A | (B | C)`, `A | (B & C)` and `Base & ({ y: U })` read as the

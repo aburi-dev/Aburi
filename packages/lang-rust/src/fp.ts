@@ -1,4 +1,5 @@
-import { type Descent, descend, resultOf, writtenChildren } from "@aburi/tree-sitter-support"
+import { type Descent, descend, resultOf } from "@aburi/core"
+import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { ExtKind } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { expressionOf, statementsOf } from "./ast"
@@ -95,12 +96,12 @@ function* effectOfType(written: Node | null): Descent<string | null> {
         node = node.childForFieldName("trait")
         continue
       case "bounded_type":
-        return yield* firstEffect(writtenChildren(node))
+        return yield* resultOf(firstEffect(writtenChildren(node)))
       case "generic_type": {
         const name = pathSegments(node.childForFieldName("type"))?.at(-1) ?? null
         if (name !== null && WRAPPERS.has(name)) {
           const args = node.childForFieldName("type_arguments")
-          return yield* firstEffect(args === null ? [] : writtenChildren(args))
+          return yield* resultOf(firstEffect(args === null ? [] : writtenChildren(args)))
         }
         return name === null ? null : (EFFECT_OF_TRAIT.get(name) ?? null)
       }

@@ -1,8 +1,17 @@
-import { GENERATED_DEPTH, generatedRun, symbolById, useScratchWorkspace } from "@aburi/test-support"
+import {
+  GENERATED_DEPTH,
+  GENERATED_SOURCE_CONFIG,
+  generatedRun,
+  symbolById,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { scanWithoutWarnings } from "./fixtures/scan"
 
 const workspace = useScratchWorkspace("typescript-deep-nesting")
+
+/** A target spells every call before its own, so what a chain's calls hold grows with its square. */
+const CHAINED_CALLS = 2_000
 
 describe("a file that nests as deep as generated code does", () => {
   it.each([
@@ -58,9 +67,30 @@ describe("a file that nests as deep as generated code does", () => {
       source: `export const deep = () => ${"<a>".repeat(GENERATED_DEPTH)}${"</a>".repeat(GENERATED_DEPTH)}`,
       rules: ["return"],
     },
+    {
+      what: "a chain of calls",
+      source: `export function deep(b) { return b${generatedRun("", (i) => `.a(${i})`, CHAINED_CALLS)} }`,
+      calls: CHAINED_CALLS,
+    },
+    {
+      what: "a frozen object of nested objects",
+      source: `export const deep = Object.freeze(${"{ a: ".repeat(GENERATED_DEPTH)}1${" }".repeat(GENERATED_DEPTH)})`,
+      calls: 1,
+      rules: ["value"],
+    },
+    {
+      what: "a value frozen over and over",
+      source: `export const deep = ${"Object.freeze(".repeat(GENERATED_DEPTH)}[1]${")".repeat(GENERATED_DEPTH)}`,
+      calls: GENERATED_DEPTH,
+      rules: ["value"],
+    },
+    {
+      what: "a curried function type",
+      source: `export type deep = A | (${generatedRun(" => ", (i) => `(a${i}: A)`)} => A)`,
+    },
   ])("reads $what", async ({ source, calls = 0, rules = [] }) => {
     await workspace.writeSource("src/a.tsx", `${source}\nexport function after() {}\n`)
-    const ir = await scanWithoutWarnings(workspace.root)
+    const ir = await scanWithoutWarnings(workspace.root, GENERATED_SOURCE_CONFIG)
 
     expect(ir.symbols.map((symbol) => symbol.name).sort()).toEqual(["after", "deep"])
     const deep = symbolById({ ir }, "ts:src/a.tsx#deep")

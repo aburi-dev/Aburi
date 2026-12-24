@@ -9,6 +9,7 @@ import {
 import { buildDiff } from "@aburi/diff"
 import { VocabRegistry } from "@aburi/plugin-registry"
 import {
+  type MemberRead,
   noopRegistry,
   readingMembersOf,
   recordingLogger,
@@ -37,8 +38,6 @@ export interface PluginLineup {
   effects?: readonly EffectPlugin[]
 }
 
-const PARSE_TIMEOUT_MS = 60_000
-
 /** The parts of `ScanInput` a suite occasionally sets beyond plugins and config. */
 export type ScanExtras = Pick<
   ScanInput,
@@ -46,9 +45,9 @@ export type ScanExtras = Pick<
 >
 
 /**
- * `scan` over `workspaceRoot` with `lineup`, every plugin's manifest registered first. Unless
- * `config` sets them, the time budgets are ones no slow CI runner overruns: the defaults are, by the
- * first classification in a process and by a file of ten thousand branches, and the IR says so.
+ * `scan` over `workspaceRoot` with `lineup`, every plugin's manifest registered first. Classification
+ * gets the ceiling budget unless `config` sets one: on a slow CI runner the 50 ms default is
+ * overrun by the first classification in a process, and `stats.effectClassifyTimeouts` lists it.
  */
 export async function scanWith(
   workspaceRoot: string,
@@ -67,7 +66,6 @@ export async function scanWith(
     workspaceRoot,
     config: {
       classifyTimeoutMs: CLASSIFY_TIMEOUT_MAX_MS,
-      parseTimeoutMs: PARSE_TIMEOUT_MS,
       ...config,
     },
     languages,
@@ -262,6 +260,32 @@ export function classifyInputsAround(
   const before = structuredClone({ call, file: ctx.file, owner: ctx.owner })
   classify(call, ctx)
   return { before, after: { call, file: ctx.file, owner: ctx.owner } }
+}
+
+/** `readingMembersOf` the syntax nodes of `language`, for the work `run` does on its trees. */
+export async function readingNodes<TNode extends object, T>(
+  language: LanguagePlugin<{ readonly rootNode: TNode }, TNode>,
+  onRead: MemberRead<TNode>,
+  run: () => Promise<T>,
+): Promise<T> {
+  const path = toDocumentPath(`empty${language.fileExtensions[0]}`)
+  const { tree } = await language.parseFile({ path, content: "" })
+  if (tree === null) throw new Error("the parse built no tree")
+  return readingMembersOf(Object.getPrototypeOf(tree.rootNode) as TNode, onRead, run)
+}
+
+/** How many members `run` reads off the syntax nodes of `language`: all of them, or those `counted` takes. */
+export async function nodeReads<TNode extends object>(
+  language: LanguagePlugin<{ readonly rootNode: TNode }, TNode>,
+  run: () => Promise<unknown>,
+  counted: (member: string) => boolean = () => true,
+): Promise<number> {
+  let reads = 0
+  const count = (_node: TNode, member: string) => {
+    if (counted(member)) reads += 1
+  }
+  await readingNodes(language, count, run)
+  return reads
 }
 
 const FEW_DECLARATIONS = 10

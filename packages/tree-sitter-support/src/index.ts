@@ -8,10 +8,10 @@ export {
   walkDescendants,
   writtenChildren,
 } from "./ast"
-export { type Descent, descend, resultOf } from "./descent"
 export { describeError, isMissing, readText, settledValue } from "./files"
 export { type ParsedFileReading, syntaxErrorsOf, VendoredGrammar } from "./grammar"
-export { childrenBelow, parentOf, passedFrom } from "./parents"
+export { oncePerNode, perTree, walkedOnce } from "./once"
+export { childBelow, childrenBelow, childrenBelowWhere, nearestAbove, parentOf } from "./parents"
 export {
   BACKSPACE_AND_FORM_FEED,
   type CharacterEscape,

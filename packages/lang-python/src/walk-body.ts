@@ -1,8 +1,6 @@
-import { MODULE_SCOPE_QNAME, makeRule } from "@aburi/core"
+import { type Descent, descend, MODULE_SCOPE_QNAME, makeRule } from "@aburi/core"
 import {
   childrenBelow,
-  type Descent,
-  descend,
   throughParentheses,
   Unread,
   writtenChildren,

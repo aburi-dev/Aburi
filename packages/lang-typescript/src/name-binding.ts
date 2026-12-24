@@ -90,7 +90,7 @@ function lookupsAt(
   const local: LocalLookup[] = []
   const inParameterDecorator =
     step.inParameterDecorator ||
-    (type === "decorator" && PARAMETER_TYPES.has(node.parent?.type ?? ""))
+    (type === "decorator" && PARAMETER_TYPES.has(parentOf(node)?.type ?? ""))
   const arrow = arrowAround(node, step.child)
   if (arrow !== null) addBindings(local, arrow)
   if (!seesScopeOf(node, type, step.child)) return { local, inParameterDecorator }
@@ -142,7 +142,7 @@ export function isModuleDeclaration(binding: NameBinding, name: string): boolean
 // module's. Its `var` is bound by the namespace, the rest by its body.
 function isNamespaceBody(scope: Node): boolean {
   if (NAMESPACE_SCOPES.has(scope.type)) return true
-  return scope.type === "statement_block" && NAMESPACE_SCOPES.has(scope.parent?.type ?? "")
+  return scope.type === "statement_block" && NAMESPACE_SCOPES.has(parentOf(scope)?.type ?? "")
 }
 
 const CLASS_DECLARATION_SCOPES: ReadonlySet<string> = new Set([
@@ -164,7 +164,7 @@ function declarationNaming(binding: NameBinding, name: string): Node | null {
   if (scope.childForFieldName("name")?.text !== name) return null
   if (CLASS_DECLARATION_SCOPES.has(scope.type)) return scope
   if (!NAMED_EXPRESSION_SCOPES.has(scope.type)) return null
-  const declarator = scope.parent
+  const declarator = parentOf(scope)
   return declarator?.type === "variable_declarator" &&
     declarator.childForFieldName("value")?.id === scope.id &&
     declarator.childForFieldName("name")?.text === name

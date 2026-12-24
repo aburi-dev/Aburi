@@ -5,6 +5,7 @@ import {
   TYPED_CALLEE_PREFIX_TYPES,
   unwrapValue,
 } from "@aburi/core"
+import { childBelow, parentOf } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 
 /**
@@ -434,7 +435,7 @@ interface PrefixedChain {
 }
 
 function prefixedChainOf(prefix: Node): PrefixedChain | null {
-  const call = prefix.parent
+  const call = parentOf(prefix)
   const bound = call === null ? null : prefixBoundToCallee(call)
   if (call === null || bound === null || !bound.equals(prefix)) return null
   let nearest = prefix
@@ -476,16 +477,16 @@ export function prefixedChainHead(link: Node): Node | null {
  * its callee is written.
  */
 export function writtenCallee(call: Node): Node | null {
-  return call.childForFieldName("function") === null ? call.namedChild(0) : calledNode(call)
+  return childBelow(call, "function") === null ? call.namedChild(0) : calledNode(call)
 }
 
 /** The call that calls `callee`, read past any `await` or prefix operator bound between them. */
 export function callOfCallee(callee: Node): Node | null {
   let below = callee
-  let at = callee.parent
+  let at = parentOf(callee)
   while (at !== null && prefixOperand(at)?.equals(below) === true) {
     below = at
-    at = at.parent
+    at = parentOf(at)
   }
   return at?.type === "call_expression" && writtenCallee(at)?.equals(callee) === true ? at : null
 }
@@ -538,7 +539,7 @@ function typeArgumentsOpening(template: Node): Node | null {
 // Where the grammar read the type arguments as types, in an instantiation it completed with a `!`
 // or ended a concise arrow's body with, their list is its own.
 function instantiationOpening(template: Node): Node | null {
-  const call = template.parent
+  const call = parentOf(template)
   const callee = call === null ? null : calleeCalledWith(call, template)
   const instantiation =
     callee?.type === "arrow_function"

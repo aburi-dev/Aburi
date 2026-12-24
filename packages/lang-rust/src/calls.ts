@@ -1,9 +1,9 @@
+import { type Descent, descend, resultOf } from "@aburi/core"
 import {
-  type Descent,
-  descend,
   line,
-  resultOf,
+  oncePerNode,
   throughParentheses,
+  walkedOnce,
   writtenChildren,
 } from "@aburi/tree-sitter-support"
 import {
@@ -106,7 +106,9 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   return reading === null ? null : { target: reading.segments.join("."), line: line(call) }
 }
 
-function* readExpression(written: Node): Descent<CalleeReading> {
+const readExpression = walkedOnce(expressionReading)
+
+function* expressionReading(written: Node): Descent<CalleeReading> {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
@@ -408,19 +410,26 @@ export function fieldTypeOf(scopes: Scopes, at: Node, owner: string, field: stri
 
 function chainedCallsOf(call: Node): Pick<CallCandidate, "chainedCalls"> {
   const names: string[] = []
-  let current = call
-  for (;;) {
-    const member = parentThroughTransparent(current)
-    if (member?.type !== "field_expression") break
-    const next = parentThroughParentheses(member)
-    const field = member.childForFieldName("field")
-    if (next?.type !== "call_expression" || field === null) break
-    if (next.childForFieldName("function")?.id !== member.id) break
-    names.push(identifierName(field))
-    current = next
+  for (let link = chainLinkOf(call); link !== null; link = chainLinkOf(link.next)) {
+    names.push(link.name)
   }
   return names.length === 0 ? {} : { chainedCalls: names }
 }
+
+interface ChainLink {
+  readonly name: string
+  readonly next: Node
+}
+
+const chainLinkOf = oncePerNode((call): ChainLink | null => {
+  const member = parentThroughTransparent(call)
+  if (member?.type !== "field_expression") return null
+  const next = parentThroughParentheses(member)
+  const field = member.childForFieldName("field")
+  if (next?.type !== "call_expression" || field === null) return null
+  if (next.childForFieldName("function")?.id !== member.id) return null
+  return { name: identifierName(field), next }
+})
 
 function parentThroughTransparent(node: Node): Node | null {
   let parent = parentThroughParentheses(node)

@@ -1,8 +1,17 @@
-import { GENERATED_DEPTH, generatedRun, symbolById, useScratchWorkspace } from "@aburi/test-support"
+import {
+  GENERATED_DEPTH,
+  GENERATED_SOURCE_CONFIG,
+  generatedRun,
+  symbolById,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { scanWithoutWarnings } from "./fixtures/rust"
 
 const workspace = useScratchWorkspace("rust-deep-nesting")
+
+/** A target spells every call before its own, so what a chain's calls hold grows with its square. */
+const CHAINED_CALLS = 2_000
 
 describe("a file that nests as deep as generated code does", () => {
   it.each([
@@ -39,9 +48,14 @@ describe("a file that nests as deep as generated code does", () => {
       source: `pub fn deep() { ${"{".repeat(GENERATED_DEPTH)} f(); ${"}".repeat(GENERATED_DEPTH)} }`,
       calls: 1,
     },
+    {
+      what: "a chain of calls",
+      source: `pub fn deep(b: B) -> u32 { b${generatedRun("", (i) => `.a(${i})`, CHAINED_CALLS)} }`,
+      calls: CHAINED_CALLS,
+    },
   ])("reads $what", async ({ source, calls = 0, rules = [] }) => {
     await workspace.writeSource("src/lib.rs", `${source}\npub fn after() {}\n`)
-    const ir = await scanWithoutWarnings(workspace.root)
+    const ir = await scanWithoutWarnings(workspace.root, GENERATED_SOURCE_CONFIG)
 
     expect(ir.symbols.map((symbol) => symbol.name).sort()).toEqual(["after", "deep"])
     const deep = symbolById({ ir }, "rs:src/lib.rs#deep")

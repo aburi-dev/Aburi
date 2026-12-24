@@ -77,6 +77,15 @@ describe("a name that opens a line with `in` or `instanceof`, below a line with 
       lines("export class x {", "  held = key", "    in (table)", "}"),
     ],
     ["a mapped type's `in`", lines("export type x = {", "  [K", "  in Keys]: string", "}")],
+    ["an `in` after a comment within the line", lines("export const x = key /* c */ in table")],
+    [
+      "a loop's `in` on a line of its own",
+      lines("export function x(obj) {", "  for (const k", "    in obj) use(k)", "}"),
+    ],
+    [
+      "a variance annotation on a line of its own",
+      lines("export interface x<", "  in T", "> {", "  put(value: T): void", "}"),
+    ],
     ["text in a template", lines("export const x = `", "in_flight", "in: a", "`")],
   ])("leaves %s as it parses, in a file the repair is made in", async (_label, source) => {
     const id = "ts:src/a.ts#x"
@@ -84,5 +93,21 @@ describe("a name that opens a line with `in` or `instanceof`, below a line with 
     const repaired = `${source}let a = b\nin_flight.add(a)\n`
     expect(await parseErrorsOf(repaired)).toEqual([])
     expect(await normalizedOf(repaired, id)).toBe(await normalizedOf(source, id))
+  })
+  it("leaves JSX text that opens a line with `in` as it parses", async () => {
+    const source = lines(
+      "export const x = () => (",
+      "  <p>",
+      "    in_flight",
+      "    in a",
+      "  </p>",
+      ")",
+    )
+    const repaired = `${source}let a = b\nin_flight.add(a)\n`
+    expect(await parseErrorsOf(repaired, "src/a.tsx")).toEqual([])
+    const id = "ts:src/a.tsx#x"
+    expect(await normalizedOf(repaired, id, "src/a.tsx")).toBe(
+      await normalizedOf(source, id, "src/a.tsx"),
+    )
   })
 })

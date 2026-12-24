@@ -30,7 +30,8 @@ export function lineOpeningNamePatches(tree: Tree, source: string): Patch[] {
 
 const OPERATORS: ReadonlySet<string> = new Set(["in", "instanceof"])
 
-// Only blanks and comments stand between the line's start and the name.
+// A name after a comment is taken wherever the comment opens, one within a line included: the reparse
+// withdraws the patch of a word that is no name.
 const OPERATOR_LED_NAME =
   /(?<=(?:^|\*\/)[^\S\n]*)(?:instanceof|in)(?!\p{L})[\p{ID_Continue}$\u200c\u200d]*/gmu
 

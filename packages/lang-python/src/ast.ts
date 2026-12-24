@@ -1,4 +1,4 @@
-import { writtenChildren } from "@aburi/tree-sitter-support"
+import { throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /** A definition with the decorators written above it, as one node. */
@@ -67,6 +67,18 @@ export function dottedName(node: Node): string | null {
   }
   const head = at.type === "identifier" ? [at.text] : at.type === "dotted_name" ? partsOf(at) : []
   return head.length === 0 ? null : [...head, ...members.reverse()].join(".")
+}
+
+/** What `target` unpacks a value into, through the patterns `patterns` names, or `target` itself. */
+export function targetsWithin(target: Node, patterns: ReadonlySet<string>): Node[] {
+  const targets: Node[] = []
+  const unread = new Unread([target])
+  for (const at of unread) {
+    const written = throughParentheses(at)
+    if (patterns.has(written.type)) unread.add(writtenChildren(written))
+    else targets.push(written)
+  }
+  return targets
 }
 
 function partsOf(name: Node): string[] {

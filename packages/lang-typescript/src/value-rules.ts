@@ -1,5 +1,5 @@
 import { DEFAULT_EXPORT_QNAME, lastQnameSegment, makeRule, unwrapValue } from "@aburi/core"
-import { writtenChildren } from "@aburi/tree-sitter-support"
+import { Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Rule, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { findChild, heldValueOf, objectLiteralOf, walkDescendants } from "./ast-helpers"
@@ -36,21 +36,32 @@ function initializerRules(initializer: Node): Rule[] {
 
 // The entries of an object no binding holds directly, whose functions are no Symbols.
 function entryRules(object: Node): Rule[] {
-  return object.namedChildren.flatMap((entry) => {
-    const read = entry === null ? null : objectEntryOf(entry)
-    if (entry === null || read?.fn) return []
-    return read === null ? objectEntryValueRules(entry) : entryRules(read.object)
-  })
+  const rules: Rule[] = []
+  const unread = new Unread(writtenChildren(object))
+  for (const entry of unread) {
+    const held = objectEntryOf(entry)?.object ?? frozenObjectOf(entry)
+    if (held === null) rules.push(...entryRule(entry))
+    else unread.add(writtenChildren(held))
+  }
+  return rules
 }
 
 export function objectEntryValueRules(entry: Node): Rule[] {
+  const held = frozenObjectOf(entry)
+  return held === null ? entryRule(entry) : entryRules(held)
+}
+
+function entryRule(entry: Node): Rule[] {
   if (entry.type !== "pair") return dataRule(entry)
   const value = entry.childForFieldName("value")
-  if (value === null) return []
+  return value !== null && holdsData(value) ? [valueRule(entry)] : []
+}
+
+function frozenObjectOf(entry: Node): Node | null {
+  const value = entry.type === "pair" ? entry.childForFieldName("value") : null
+  if (value === null) return null
   const held = unfrozen(value)
-  const object = held === value ? null : objectLiteralOf(held)
-  if (object !== null) return entryRules(object)
-  return holdsData(value) ? [valueRule(entry)] : []
+  return held === value ? null : objectLiteralOf(held)
 }
 
 function dataRule(node: Node | null): Rule[] {
@@ -108,10 +119,7 @@ export function holdsValue(value: Node): boolean {
 
 // A call that only holds the literal it is handed is walked as a call, and what it holds is data.
 function holdsData(value: Node): boolean {
-  return isMadeOf(
-    value,
-    (node) => collectionLiteralOf(node) !== null || frozenLiteralOf(node) !== null,
-  )
+  return isMadeOf(value, (node) => collectionLiteralOf(node) !== null || unfrozen(node) !== node)
 }
 
 function isMadeOf(value: Node, holdsLiteral: (node: Node) => boolean): boolean {
@@ -133,28 +141,26 @@ function collectionLiteralOf(node: Node): Node | null {
   return literal?.type === "array" || literal?.type === "string" ? literal : null
 }
 
-/** What `Object.freeze` is handed, where that is a literal or a collection built from one. */
-function frozenLiteralOf(node: Node): Node | null {
-  if (node.type !== "call_expression") return null
-  if (node.childForFieldName("function")?.text !== "Object.freeze") return null
-  const held = soleArgumentOf(node)
-  if (held === null) return null
-  const literal = unwrapValue(held)
-  const holds =
-    literal.type === "array" ||
-    literal.type === "object" ||
-    collectionLiteralOf(literal) !== null ||
-    frozenLiteralOf(literal) !== null
-  return holds ? held : null
-}
-
+/**
+ * What the calls of `Object.freeze` around `value` are handed in the end, where that is a literal or
+ * a collection built from one; `value` itself otherwise.
+ */
 function unfrozen(value: Node): Node {
   let held = value
-  for (let inner = frozenLiteralOf(unwrapValue(held)); inner !== null; ) {
-    held = inner
-    inner = frozenLiteralOf(unwrapValue(held))
+  for (;;) {
+    const written = unwrapValue(held)
+    if (LITERALS.has(written.type) || collectionLiteralOf(written) !== null) return held
+    const argument = frozenArgumentOf(written)
+    if (argument === null) return value
+    held = argument
   }
-  return held
+}
+
+const LITERALS: ReadonlySet<string> = new Set(["array", "object"])
+
+function frozenArgumentOf(node: Node): Node | null {
+  if (node.type !== "call_expression") return null
+  return node.childForFieldName("function")?.text === "Object.freeze" ? soleArgumentOf(node) : null
 }
 
 function soleArgumentOf(call: Node): Node | null {

@@ -84,6 +84,31 @@ describe("the rules a body states", () => {
       ],
     ],
     [
+      "a guard whose loop returns from inside what it breaks with",
+      [
+        "if x > 1 {",
+        "  loop {",
+        "    break match o { Some(n) => n, None => return 1 };",
+        "  };",
+        "}",
+      ],
+      [
+        ["guard", "x > 1"],
+        ["loop while", null],
+        ["match", "o"],
+        ["case", "None"],
+        ["case", "Some(n)"],
+      ],
+    ],
+    [
+      "a branch whose loop only breaks",
+      ["if x > 1 {", "  loop {", "    break 1;", "  };", "}"],
+      [
+        ["branch", "x > 1"],
+        ["loop while", null],
+      ],
+    ],
+    [
       "a branch, its else if and its else",
       ["if x > 1 {", "  go1();", "} else if x < 0 {", "  go2();", "} else {", "  go3();", "}"],
       [

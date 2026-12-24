@@ -34,6 +34,11 @@ export interface SymbolTable {
   /** Every Symbol, dropped or kept, by module and qualified name. */
   byQualifiedName: ReadonlyMap<ModuleKey, ByName>
   /**
+   * By module, how many segments the deepest of its qualified names has. A long chain of calls is a
+   * target of as many segments, which no search by its prefixes has to go through past this many.
+   */
+  nameDepthByModule: ReadonlyMap<ModuleKey, number>
+  /**
    * By module, then by each name an export token gives — a declaration's own, an export clause's,
    * `default` and `export=` — what it exports under that name, dropped ones included: a top-level
    * declaration, or a value assigned to a member of `exports`.
@@ -90,6 +95,9 @@ export function buildSymbolTable(input: SymbolTableInput): SymbolTable {
       (owners) => new Set(owners.map((symbol) => symbol.name)),
     ),
     byQualifiedName: mapValues(perModule(symbols), byName),
+    nameDepthByModule: mapValues(perModule(symbols), (declared) =>
+      declared.reduce((deepest, { name }) => Math.max(deepest, name.split(SEPARATOR).length), 0),
+    ),
     // What a module exports is what it writes, whatever a drop rule removed.
     exportsByModule: mapValues(exportingPerModule, clauseExportsOf),
     filesByLanguage,
@@ -123,9 +131,11 @@ function isNamedByExports(symbol: IRSymbol): boolean {
   return isAssignedMember(symbol) && pathWithinExports(symbol.name.split(".")) !== null
 }
 
+const SEPARATOR = /\.|::/g
+
 /** `a.B::c` and each name it is a member of: `a.B` and `a`. */
 function pathsTo(qualifiedName: string): string[] {
-  const separators = [...qualifiedName.matchAll(/\.|::/g)]
+  const separators = [...qualifiedName.matchAll(SEPARATOR)]
   return [qualifiedName, ...separators.map(({ index }) => qualifiedName.slice(0, index))]
 }
 

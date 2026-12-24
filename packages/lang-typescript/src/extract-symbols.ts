@@ -1,5 +1,4 @@
-import { compareBy, DEFAULT_EXPORT_QNAME, unwrapValue } from "@aburi/core"
-import { type Descent, descend } from "@aburi/tree-sitter-support"
+import { compareBy, DEFAULT_EXPORT_QNAME, type Descent, descend, unwrapValue } from "@aburi/core"
 import {
   AMBIENT_DECLARATION_DERIVED_BY,
   EXPORT_DEFAULT_DERIVED_BY,

@@ -1,10 +1,5 @@
-import {
-  type Descent,
-  descend,
-  parentOf,
-  resultOf,
-  writtenChildren,
-} from "@aburi/tree-sitter-support"
+import { type Descent, descend, resultOf } from "@aburi/core"
+import { nearestAbove, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { identifierName, nameIn } from "./ast"
 
@@ -300,29 +295,33 @@ export function boundTraitNames(bounds: Node | null, context: TypeReading): stri
 /** The type parameters an item declares, with those of the `impl` or the trait it is written in. */
 export function typeParametersAround(item: Node): Set<string> {
   const names = new Set<string>()
-  for (let at: Node | null = item; at !== null; at = parentOf(at)) {
+  for (let at: Node | null = item; at !== null; at = parameterizedAbove(at)) {
     for (const name of typeParameterNames(at.childForFieldName("type_parameters"))) names.add(name)
-    if (at.type === "source_file") break
   }
   return names
 }
+
+const parameterizedAbove = nearestAbove(
+  (node) => node.childForFieldName("type_parameters") !== null,
+)
 
 /** The `impl` or the trait an item is written directly in. */
 export function ownerOf(item: Node): Node | null {
   const list = item.parent
   if (list?.type !== "declaration_list") return null
   const owner = list.parent
-  return owner?.type === "impl_item" || owner?.type === "trait_item" ? owner : null
+  return owner !== null && OWNERS.has(owner.type) ? owner : null
 }
 
 /** The type `Self` names in an item: its `impl`'s type, or its trait. */
 export function selfTypeOf(item: Node): string | null {
-  for (let at: Node | null = item; at !== null; at = parentOf(at)) {
-    if (at.type === "impl_item") return implTypeName(at)
-    if (at.type === "trait_item") return nameIn(at) ?? null
-  }
-  return null
+  const owner = OWNERS.has(item.type) ? item : ownerAbove(item)
+  if (owner === null) return null
+  return owner.type === "impl_item" ? implTypeName(owner) : (nameIn(owner) ?? null)
 }
+
+const OWNERS: ReadonlySet<string> = new Set(["impl_item", "trait_item"])
+const ownerAbove = nearestAbove((node) => OWNERS.has(node.type))
 
 export function typeContextOf(item: Node): TypeReading {
   return { typeParameters: typeParametersAround(item), self: selfTypeOf(item) }

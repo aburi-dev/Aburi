@@ -1,9 +1,9 @@
+import { type Descent, descend, resultOf } from "@aburi/core"
 import {
-  type Descent,
-  descend,
   line,
-  resultOf,
+  oncePerNode,
   throughParentheses,
+  walkedOnce,
   writtenChildren,
 } from "@aburi/tree-sitter-support"
 import {
@@ -141,12 +141,14 @@ function instantiated(callee: Node): Node | null {
 }
 
 function mayNameType(written: Node): boolean {
-  const node = throughParentheses(written)
-  if (node.type === "identifier" || node.type === "selector_expression") return !namesValue(node)
-  const operand = node.type === "unary_expression" ? node.childForFieldName("operand") : null
-  return node.childForFieldName("operator")?.type === "*" && operand !== null
-    ? mayNameType(operand)
-    : false
+  let node = throughParentheses(written)
+  while (node.type === "unary_expression" && node.childForFieldName("operator")?.type === "*") {
+    const operand = node.childForFieldName("operand")
+    if (operand === null) return false
+    node = throughParentheses(operand)
+  }
+  const named = node.type === "identifier" || node.type === "selector_expression"
+  return named && !namesValue(node)
 }
 
 // `new(T)` with the builtin `new`: the `T` it allocates.
@@ -211,7 +213,9 @@ export function callSiteOf(call: Node): CallSiteRef | null {
   return reading === null ? null : { target: reading.segments.join("."), line: line(call) }
 }
 
-function* readExpression(written: Node): Descent<CalleeReading> {
+const readExpression = walkedOnce(expressionReading)
+
+function* expressionReading(written: Node): Descent<CalleeReading> {
   const node = throughParentheses(written)
   switch (node.type) {
     case "identifier":
@@ -460,22 +464,29 @@ function heldCallOf(found: NameLookup): Node | null {
 
 function chainedCallsOf(call: Node): Pick<CallCandidate, "chainedCalls"> {
   const names: string[] = []
-  let current = call
-  for (;;) {
-    const member = parentThroughParentheses(current)
-    if (member?.type !== "selector_expression") break
-    const operand = member.childForFieldName("operand")
-    if (operand === null || throughParentheses(operand).id !== current.id) break
-    const next = parentThroughParentheses(member)
-    const callee = next?.childForFieldName("function")
-    const field = member.childForFieldName("field")
-    if (next?.type !== "call_expression" || callee === null || callee === undefined) break
-    if (field === null || throughParentheses(callee).id !== member.id) break
-    names.push(field.text)
-    current = next
+  for (let link = chainLinkOf(call); link !== null; link = chainLinkOf(link.next)) {
+    names.push(link.name)
   }
   return names.length === 0 ? {} : { chainedCalls: names }
 }
+
+interface ChainLink {
+  readonly name: string
+  readonly next: Node
+}
+
+const chainLinkOf = oncePerNode((call): ChainLink | null => {
+  const member = parentThroughParentheses(call)
+  if (member?.type !== "selector_expression") return null
+  const operand = member.childForFieldName("operand")
+  if (operand === null || throughParentheses(operand).id !== call.id) return null
+  const next = parentThroughParentheses(member)
+  const callee = next?.childForFieldName("function")
+  const field = member.childForFieldName("field")
+  if (next?.type !== "call_expression" || callee === null || callee === undefined) return null
+  if (field === null || throughParentheses(callee).id !== member.id) return null
+  return { name: field.text, next }
+})
 
 function argumentsOf(call: Node): Node[] {
   if (call.type === "type_conversion_expression") {

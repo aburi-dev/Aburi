@@ -1,6 +1,5 @@
+import { type Descent, descend } from "@aburi/core"
 import {
-  type Descent,
-  descend,
   isComment,
   operandToken,
   type Token,

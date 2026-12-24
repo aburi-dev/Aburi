@@ -1,4 +1,5 @@
-import { type Descent, descend, passedFrom, resultOf, Unread } from "@aburi/tree-sitter-support"
+import { type Descent, descend, resultOf } from "@aburi/core"
+import { childrenBelowWhere, Unread } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 import { isIdleStatement, leadingOperatorOperand, listsStatements } from "./ast-helpers"
 import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
@@ -162,11 +163,9 @@ function isSplitByTypeArguments(node: Node): boolean {
 
 function childrenOf(node: Node, range: Range, around: Place): (Placed | Token)[] {
   const repaired = around.repaired || node.type === ERROR_TYPE
-  const children = passedFrom(
+  const children = childrenBelowWhere(
     node,
-    node.children.filter(
-      (child) => !child.isMissing && child.type !== "comment" && (range.parked || !child.isExtra),
-    ),
+    (child) => !child.isMissing && child.type !== "comment" && (range.parked || !child.isExtra),
   )
   const statements = listsStatements(node) ? statementIds(node, children) : null
   const members = MEMBER_CONTAINERS.has(node.type)

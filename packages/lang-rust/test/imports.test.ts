@@ -46,6 +46,19 @@ describe("the import edges a `use` writes", () => {
     ])
   })
 
+  it("reads each name of nested groups from the path written around it, in order", async () => {
+    const edges = await edgesOf("use a::{b::{C, d::{E, f::G}}, h::I};")
+
+    expect(
+      edges.filter(({ symbols }) => symbols !== "*").map((e) => [e.source, e.symbols]),
+    ).toEqual([
+      ["a::b", ["C"]],
+      ["a::b::d", ["E"]],
+      ["a::b::d::f", ["G"]],
+      ["a::h", ["I"]],
+    ])
+  })
+
   it("binds no name for a glob or `as _`", async () => {
     expect(await edgesOf("use crate::models::*;", "use serde::Serialize as _;")).toEqual([
       { source: "crate::models", symbols: [], line: 1, dynamic: false },
