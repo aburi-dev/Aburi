@@ -1,3 +1,4 @@
+import { rename, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { makeLanguageId } from "@aburi/core"
 import {
@@ -199,6 +200,52 @@ describe("aburi doctor on the config", () => {
       expect.stringMatching(/^warn: Config .* sits below the workspace root /),
     ])
   })
+})
+
+describe("aburi doctor on two configs in one directory", () => {
+  it("warns of the one discovery never reads", async () => {
+    await repositoryWith({})
+    await writeConfig(workspace.root, TYPESCRIPT, "aburi.jsonc")
+
+    const { results } = await doctor(workspace.root)
+
+    expect(of(results, "config")).toEqual([
+      `pass: ${join(workspace.root, "aburi.jsonc")}`,
+      `warn: Discovery never reads ${join(workspace.root, "aburi.json")}, since it reads aburi.jsonc beside it first.`,
+    ])
+  })
+
+  it.each([
+    ["aburi.json", "the one discovery passes over"],
+    ["alt.json", "one discovery never looks for"],
+  ])("warns of none where --config names %s, %s", async (name) => {
+    await repositoryWith(TYPESCRIPT)
+    await writeConfig(workspace.root, TYPESCRIPT, "aburi.jsonc")
+    await writeConfig(workspace.root, TYPESCRIPT, "alt.json")
+
+    const { results } = await doctor(workspace.root, ["--config", name])
+
+    expect(of(results, "config")).toEqual([`pass: ${join(workspace.root, name)}`])
+  })
+
+  it.skipIf(process.platform === "win32")(
+    "warns, and runs the other checks, where it cannot tell whether there is a second",
+    async () => {
+      await repositoryWith(TYPESCRIPT)
+      const second = join(workspace.root, "aburi.json")
+      await rename(second, join(workspace.root, "aburi.jsonc"))
+      await symlink("aburi.json", second)
+
+      const { code, results } = await doctor(workspace.root)
+
+      expect(of(results, "config")).toEqual([
+        `pass: ${join(workspace.root, "aburi.jsonc")}`,
+        expect.stringMatching(/^warn: Whether a config .* could not be told: .*ELOOP/),
+      ])
+      expect(statuses(results)).toContain("pass plugin")
+      expect(code).toBe(EXIT.SUCCESS)
+    },
+  )
 })
 
 describe("aburi doctor on the plugins", () => {

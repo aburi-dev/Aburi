@@ -69,6 +69,8 @@ The declarations of one name in one scope are one Symbol (lang-plugin.md §4.3.1
 2. otherwise the last declaration that is not an `@overload` stub, which is the one the name ends up bound to;
 3. otherwise the last.
 
+The signatures of the `@overload` stubs beside the lead are its `signature.overloads`, in source order (ir-schema.md §7). A property's setter and a redefinition are no overloads.
+
 ### 3.3 Visibility
 
 | Where | Rule |
@@ -88,7 +90,7 @@ The statements are read in order, those under `if`, `try`, `with` and loops at m
 
 ### 3.5 Module-level assignments
 
-A variable's `bodyNode` is its value when the value holds a call, a lambda, an `await` or a `yield`, so the calls it makes at import are the variable's. Otherwise it has no body, and its value is a `value` rule (§5).
+A variable's `bodyNode` is its value when the value holds a call, a lambda, an `await` or a `yield`, so the calls it makes at import are the variable's. Otherwise it has no body. What it holds as data is a `value` rule either way (§5.2).
 
 `valueType` is the annotation's type, read through `Optional[...]`, `Annotated[...]`, `Final[...]`, `ClassVar[...]` and `X | None`, or the class a CapWords call constructs (`repo = Repository()`). An annotation that names no type, a bare `Final` or `typing.ClassVar`, leaves it to the value, so `repo: Final = Repository()` is a `Repository`. `valueCall` is the call a value holds that constructs nothing. `returns` names the value when it is a name.
 
@@ -166,7 +168,8 @@ The calls of a parameter's default are the function's, since they run when it is
 | `try:` | `try`; an `except` block's rules are withheld, its calls kept |
 | `match s:` / `case p if g:` | `match` on `s`; `case` on `p if g` |
 | `assert c` | `guard` on `assert c` |
-| a module variable or constant without a body | `value` on its value |
+| a module variable or constant whose value is data: it holds no call, lambda, `await` or `yield` but a call that only holds a literal | `value` on its value |
+| a module variable or constant holding `frozenset`, `set`, `list`, `tuple`, `dict`, `deque`, `OrderedDict` or `MappingProxyType` of a list, tuple, set or dictionary display, of a string, or of another such call, and `dict(a=1)` or `OrderedDict(a=1)`; the name alone or on the module that holds it (`collections.deque`, `types.MappingProxyType`, `builtins.set`), as another receiver's is a method of its own (`settings.dict(exclude_none=True)`) | `value` on each element, entry or keyword that is data |
 | an enum member | `value` on the member's statement |
 
 A definition inside a block runs nothing, so a `raise` in a nested function does not make its `if` a guard.
@@ -221,7 +224,7 @@ The suites under `packages/lang-python/test` pin each row.
 | ID | Input | Expected |
 |---|---|---|
 | PY1 | each row of §3.1's table | the `kind`, qualified name and `derivedBy` it gives; nested functions and classes are no Symbols |
-| PY2 | an overload set, a property's getter and setter, two plain definitions | one Symbol each, led as §3.2 says, carrying `python:declaration-merged` |
+| PY2 | an overload set, a property's getter and setter, two plain definitions | one Symbol each, led as §3.2 says, carrying `python:declaration-merged`, and the overload set's `signature.overloads` |
 | PY3 | §3.3's visibility cases, `__all__` read through `+=`, `.extend`, `.append` and `.remove`, written as a bare tuple, edited under `try` and `if`, and edited by a call it cannot read | the visibility §3.3 gives, and no `<module>` Symbol for an edit |
 | PY4 | `class A(Base, Mixin, Generic[T])`, one whose base only a function binds, one whose base a class body around it binds, and fields in the body and assigned or annotated on `self` | §3.4's `superclass`, `interfaces`, `instanceMembers` and `fields` |
 | PY5 | §5.1's call shapes, receivers, flags and arguments | the targets and fields §5.1 gives |

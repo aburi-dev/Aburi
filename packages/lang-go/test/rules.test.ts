@@ -208,6 +208,26 @@ describe("the rules a body states", () => {
     expect(rows(await rulesOf(source, "f"))).toEqual([["branch", "x == 0"]])
   })
 
+  it.each([
+    ["a run of spaces", '"a   b"', String.raw`"a \u0020\u0020b"`],
+    ["a run of spaces in a raw string", "`a  b`", String.raw`"a \u0020b"`],
+    [
+      "a run of spaces after a line break it escapes",
+      String.raw`"a\n  b"`,
+      String.raw`"a\n \u0020b"`,
+    ],
+    [
+      "characters no reader can see",
+      String.raw`"\u00A0\u200B\U000E0001\b"`,
+      String.raw`"\u00a0\u200b\U000e0001\b"`,
+    ],
+    ["the lines it is laid out over", "`a\n    b  c\n`", String.raw`"a\n b \u0020c\n"`],
+  ])("writes in one spelling %s of a literal", async (_label, literal, spelled) => {
+    expect(await rulesIn(`if v == ${literal} {`, "\treturn 1", "}")).toEqual([
+      ["guard", `v == ${spelled}`],
+    ])
+  })
+
   it("states a branch for an if whose return sits in a function literal it only builds", async () => {
     expect(
       await rulesIn("if x > 0 {", "\tlater := func() int { return 1 }", "\t_ = later", "}"),

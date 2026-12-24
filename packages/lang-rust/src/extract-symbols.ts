@@ -294,7 +294,7 @@ export function holdsCode(value: Node): boolean {
   return false
 }
 
-function runsCode(node: Node): boolean {
+export function runsCode(node: Node): boolean {
   return (
     isRecordedCall(node) ||
     node.type === "closure_expression" ||

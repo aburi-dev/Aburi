@@ -152,10 +152,6 @@ factory is handed gets no call of its own: `asyncHandler(listUsers)` links
 
 Not classified today (documented for completeness):
 
-- A method added after a `.route(path)` chain's last, or its last dropped:
-  `@aburi/lang-typescript` names the chain's Symbol after its outermost call,
-  so `.get(getUser).put(requireAdmin, updateUser)` gaining `.delete(deleteUser)`
-  is one Symbol removed and one added, which `--fail-on removed` counts.
 - A `.route()` chain whose path is not a literal starting with `/`
   (`app.route(USERS_PATH).get(requireUser, listUsers)`): `route` is shared
   vocabulary (`db.route("users")`), so each method is read as a plain

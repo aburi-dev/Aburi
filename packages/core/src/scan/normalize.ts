@@ -218,7 +218,11 @@ function normalizeSignatureStrings<T extends SymbolCandidate<OpaqueAstNode>["sig
     const bindings = mapPreservingIdentity(written, toNfc)
     return name === input.name && bindings === written ? input : { ...input, name, bindings }
   })
-  return inputs === signature.inputs ? signature : ({ ...signature, inputs } as T)
+  const written = signature.overloads
+  const overloads =
+    written === undefined ? written : mapPreservingIdentity(written, normalizeSignatureStrings)
+  if (inputs === signature.inputs && overloads === written) return signature
+  return { ...signature, inputs, ...(overloads === undefined ? {} : { overloads }) } as T
 }
 
 export interface ImportEdgeFault {
