@@ -109,28 +109,36 @@ describe("a directory the scan cannot list", () => {
     const { code, stderr } = await runCliIn(workspace.root, ["scan", "--format", "json"])
 
     expect(code, stderr).toBe(EXIT.SUCCESS)
-    expect(faults.refused).toContain(locked)
+    expect(faults.refused).not.toContain(locked)
     const ir = JSON.parse(
       await readFile(defaultOutput(workspace.root, IR_JSON_FILENAME), "utf8"),
     ) as IR
     expect(ir.symbols.map((symbol) => symbol.id)).toEqual(["ts:src/a.ts#a"])
   })
 
-  it.each([
-    ["honoured", [], EXIT.SUCCESS],
-    ["not honoured", ["--no-respect-gitignore"], EXIT.RUNTIME],
-  ])("in the nx search alone, git-ignored, exits as .gitignore is %s", async (_, flags, exit) => {
-    await workspace.writeSource("src/a.ts", "export function a() { return 1 }\n")
-    await workspace.writeSource("nx.json", "{}")
-    await workspace.writeSource("build/project.json", "{}")
-    await workspace.writeSource(".gitignore", "build/\n")
-    await writeConfig(workspace.root, { ...TYPESCRIPT, ...DECLARED })
-    const build = join(workspace.root, "build")
-    faults.codes.set(build, "EACCES")
+  it.each<[string, readonly string[], number, boolean]>([
+    ["honoured", [], EXIT.SUCCESS, false],
+    ["not honoured", ["--no-respect-gitignore"], EXIT.RUNTIME, true],
+  ])(
+    "in the nx search alone, git-ignored, exits as .gitignore is %s",
+    async (_, flags, exit, listed) => {
+      await workspace.writeSource("src/a.ts", "export function a() { return 1 }\n")
+      await workspace.writeSource("nx.json", "{}")
+      await workspace.writeSource(".next/project.json", "{}")
+      await workspace.writeSource(".gitignore", ".next/\n")
+      await writeConfig(workspace.root, { ...TYPESCRIPT, ...DECLARED })
+      const next = join(workspace.root, ".next")
+      faults.codes.set(next, "EACCES")
 
-    const { code, stderr } = await runCliIn(workspace.root, ["scan", "--format", "json", ...flags])
+      const { code, stderr } = await runCliIn(workspace.root, [
+        "scan",
+        "--format",
+        "json",
+        ...flags,
+      ])
 
-    expect(code, stderr).toBe(exit)
-    expect(faults.refused).toContain(build)
-  })
+      expect(code, stderr).toBe(exit)
+      expect(faults.refused.has(next)).toBe(listed)
+    },
+  )
 })

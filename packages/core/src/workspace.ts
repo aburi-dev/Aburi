@@ -44,7 +44,7 @@ export type WorkspaceDetectingPlugin = Pick<LanguagePlugin, "manifest" | "detect
 export interface DetectManagersOptions {
   /**
    * Whether `.gitignore` is honoured, default `true`. The nx search honours it as nx does: a
-   * `project.json` it excludes is no project, and a directory it excludes may go unlisted.
+   * `project.json` it excludes is no project, and a directory it excludes is not listed.
    * Declared package patterns never read it, as pnpm and npm do not.
    */
   respectGitignore?: boolean | undefined
@@ -546,11 +546,7 @@ export async function findWorkspaceManifests(
   })
   const members: WorkspaceMember[] = []
   for (const manifestPath of manifests.sort(compareCodeUnit)) {
-    if (
-      gitignore !== null &&
-      (await gitignore.ignores(toRelativePosix(workspaceRoot, manifestPath)))
-    )
-      continue
+    if (gitignore?.ignores(toRelativePosix(workspaceRoot, manifestPath)) === true) continue
     members.push(memberAt(workspaceRoot, manifestPath))
   }
   return members

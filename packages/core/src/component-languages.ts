@@ -114,7 +114,7 @@ async function sourceFiles(
   for (const file of files) {
     const language = languageOfExtension(file)
     if (language === null || droppedByLanguage(file)) continue
-    if (gitignore !== null && (await gitignore.ignores(file))) continue
+    if (gitignore?.ignores(file) === true) continue
     found.push({ file: toNfc(file), language })
   }
   return found

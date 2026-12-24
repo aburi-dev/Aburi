@@ -30,7 +30,7 @@ The plugin parses in process with tree-sitter rather than through `rustc` or `ca
 
 ## 2. Files and parsing
 
-The plugin claims `.rs`. Cargo's build output is dropped whole (`fileDropPatterns`: anything under a `target` directory). An integration test under `tests/` and a benchmark under `benches/` are read, and the default `testFiles` marks their Symbols as test code ([config.md](./config.md) §4.1); a `#[cfg(test)]` module written in a source file is that file's code (§9).
+The plugin claims `.rs` and drops none of them by name. Cargo's build output is left out by `.gitignore`, where `cargo new` writes `/target`; a `target` module of the crate's own (`src/target/mod.rs`) is source ([drop-list.md](./drop-list.md) §10.7). An integration test under `tests/` and a benchmark under `benches/` are read, and the default `testFiles` marks their Symbols as test code ([config.md](./config.md) §4.1); a `#[cfg(test)]` module written in a source file is that file's code (§9).
 
 A syntax error is reported where tree-sitter placed it, recoverable, so the file's other items are still read. The grammar is vendored into the package's `wasm/` by its build, byte for byte as `@vscode/tree-sitter-wasm` ships it, beside a NOTICE naming that package's version and the upstream grammar's commit; `grammarRevision` records the same version.
 
@@ -267,4 +267,4 @@ The suites under `packages/lang-rust/test` pin each row.
 | RS15 | §7's declarations | the drop hint and shape §7 gives |
 | RS16 | fingerprint.md §7.7.1's rows in Rust, and §8's | syntax unchanged or changed as each says |
 | RS17 | a formatter's rewrite, rustfmt's vertical layout of a guard, a scrutinee, match arms, an attribute and a `where` clause, a comment reworded, a variant added to a private enum, a match arm added, two unordered arms swapped, two arms naming one variant two ways swapped, a one-element tuple made its element, a match made exhaustive, an `fn` made `async`, a guard's condition, a parameter retyped and a struct field added | no change; then the axes each moves, as fingerprint.md §3–§6 and fp-extension-impl.md §8 assign them |
-| RS18 | the manifest, the vendored grammar, a checkout without it, `releaseTree`, the dropped files and a parse error | `languageId` `rs`, `grammarRevision` the installed `@vscode/tree-sitter-wasm`, the grammar copied byte for byte with its NOTICE, a load error naming the build, a freed tree, the files dropped, and a recoverable error at its line |
+| RS18 | the manifest, the vendored grammar, a checkout without it, `releaseTree`, a git-ignored `target/` beside a `src/target/mod.rs`, and a parse error | `languageId` `rs`, `grammarRevision` the installed `@vscode/tree-sitter-wasm`, the grammar copied byte for byte with its NOTICE, a load error naming the build, a freed tree, the module read and Cargo's output not, and a recoverable error at its line |

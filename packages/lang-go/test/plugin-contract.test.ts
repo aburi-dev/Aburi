@@ -70,8 +70,12 @@ describe("the files this plugin claims", () => {
     expect(langGoPlugin.moduleLayout).toEqual({ extensions: ["go"], directoryPackage: true })
   })
 
-  it("drops test data and the files and directories the go tool skips by name", async () => {
+  it("drops test data, vendored modules and the files and directories the go tool skips by name", async () => {
     await workspace.writeSource("pkg/testdata/fixture.go", go("func Alpha() int { return 1 }"))
+    await workspace.writeSource(
+      "vendor/github.com/acme/kit/kit.go",
+      go("func Eta() int { return 1 }"),
+    )
     await workspace.writeSource("pkg/_scratch.go", go("func Beta() int { return 1 }"))
     await workspace.writeSource("pkg/.hidden.go", go("func Gamma() int { return 1 }"))
     await workspace.writeSource("_examples/basic/main.go", go("func Epsilon() int { return 1 }"))

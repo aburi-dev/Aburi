@@ -79,6 +79,20 @@ describe("discoverFiles", () => {
     expect(result.skipped).toEqual([])
   })
 
+  it("lists source under a directory named after what a build, a report or a vendoring tool writes", async () => {
+    const files = [
+      "build/release.ts",
+      "src/build/index.ts",
+      "src/coverage/collect.ts",
+      "src/out/emit.ts",
+      "src/target/triple.ts",
+      "src/vendor/index.ts",
+    ]
+    const result = await discover(files)
+
+    expect(result.files.map((f) => f.path)).toEqual(files)
+  })
+
   it("lists files under a dot directory and files whose name starts with a dot", async () => {
     const result = await discover([
       "src/a.ts",

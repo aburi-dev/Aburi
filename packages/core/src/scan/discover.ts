@@ -19,15 +19,11 @@ export const CORE_IGNORE_PATTERNS: readonly string[] = [
   "**/.pnp.cjs",
   "**/.pnp.loader.mjs",
   "**/dist/**",
-  "**/build/**",
-  "**/out/**",
-  "**/target/**",
   "**/.next/**",
   "**/.nuxt/**",
   "**/.svelte-kit/**",
   "**/.output/**",
   "**/.vitepress/cache/**",
-  "**/coverage/**",
   "**/__snapshots__/**",
   "**/*.snap",
   "**/*.d.ts",
@@ -43,7 +39,6 @@ export const CORE_IGNORE_PATTERNS: readonly string[] = [
   "**/.venv/**",
   "**/venv/**",
   "**/site-packages/**",
-  "**/vendor/**",
   "**/Cargo.lock",
   "**/go.sum",
 ]
@@ -144,7 +139,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
   const projectFiles = matches.filter((path) => PROJECT_FILE.test(path)).sort(compareCodeUnit)
 
   for (const rawPath of matches) {
-    if (isPackageManifest(rawPath) && (gitignore === null || !(await gitignore.ignores(rawPath)))) {
+    if (isPackageManifest(rawPath) && gitignore?.ignores(rawPath) !== true) {
       packageManifests.push({ root: directoryOf(rawPath), fsPath: rawPath })
     }
     const claimed = extensions.size === 0 || hasKnownExtension(rawPath, extensions)
@@ -152,7 +147,7 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
     if (!claimed && unclaimedLanguage === null) continue
     if (claimed && droppedByLanguage(rawPath)) continue
 
-    if (gitignore !== null && (await gitignore.ignores(rawPath))) continue
+    if (gitignore?.ignores(rawPath) === true) continue
 
     if (unclaimedLanguage !== null) {
       unclaimedFiles.push({ path: toNfc(rawPath), language: unclaimedLanguage })

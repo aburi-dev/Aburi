@@ -1,6 +1,6 @@
 import type { BigIntStats, Stats } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { type ScanProgress, workspaceFilter } from "@aburi/core"
+import { type ScanProgress, type WorkspaceFilter, workspaceFilter } from "@aburi/core"
 import { buildDiff, DiffError } from "@aburi/diff"
 import { projectDiffSummaryLine } from "@aburi/markdown-projection"
 import type { IR } from "@aburi/types"
@@ -14,6 +14,7 @@ import { requireWorkerCount } from "../parser-concurrency"
 import type { WarnFn } from "../warn"
 import {
   ChangeBatches,
+  changesIgnoreRules,
   DEFAULT_CHANGE_DELAY_MS,
   isWritten,
   readShape,
@@ -110,11 +111,11 @@ export async function runWatch(options: WatchOptions): Promise<void> {
       while (changed.length === 0) {
         const batch = await changes.next()
         if (batch === null) return
-        changed = await relevantChanges(batch, shape)
+        changed = relevantChanges(batch, shape)
       }
       options.onChange?.(changed)
       const next = await readShape(cwd, root, options, shape)
-      if (!sameShape(next, shape)) {
+      if (!sameShape(next, shape) || changesIgnoreRules(changed, shape)) {
         // Ready before the scan reads, as the first watchers are; the replaced ones watch meanwhile.
         const replaced = watchers
         watchers = await openWatchers(next, changes)
@@ -218,16 +219,16 @@ interface Watchers {
 }
 
 async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Promise<Watchers> {
-  const passesOver = workspaceFilter({
+  const filter = workspaceFilter({
     workspaceRoot: shape.root,
     ignore: shape.ignore,
-    respectGitignore: false,
-  }).passesOver
+    respectGitignore: shape.respectGitignore,
+  })
   const configInRoot = shape.configFile === null ? null : relativeTo(shape.root, shape.configFile)
-  // The root's watch reaches nothing outside the root, nor below a directory the walk passes over.
+  // The root's watch reaches nothing outside the root, nor below a directory the walk leaves out.
   const configAlone =
-    shape.configFile !== null && (configInRoot === null || passesOver(configInRoot))
-  const opened = [await openRootWatcher(shape, passesOver, configAlone, changes)]
+    shape.configFile !== null && (configInRoot === null || filter.neverReaches(configInRoot))
+  const opened = [await openRootWatcher(shape, filter, configAlone, changes)]
   try {
     if (configAlone && shape.configFile !== null) {
       opened.push(await openConfigWatcher(shape.configFile, changes))
@@ -245,7 +246,7 @@ async function openWatchers(shape: WorkspaceShape, changes: ChangeBatches): Prom
 
 async function openRootWatcher(
   shape: WorkspaceShape,
-  passesOver: (path: string) => boolean,
+  filter: WorkspaceFilter,
   configAlone: boolean,
   changes: ChangeBatches,
 ): Promise<FSWatcher> {
@@ -258,7 +259,7 @@ async function openRootWatcher(
         const inRoot = relativeTo(shape.root, path)
         // Above the root: watched for what lies below alone.
         if (inRoot === null) return !within(path, shape.root)
-        return inRoot !== "" && passesOver(inRoot)
+        return inRoot !== "" && filter.neverReaches(inRoot) && !filter.isRuleFile(inRoot)
       }),
     }),
     shape.root,
