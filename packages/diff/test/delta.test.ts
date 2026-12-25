@@ -13,6 +13,7 @@ import {
   zeroFp,
 } from "@aburi/test-support"
 import type {
+  ArrayDelta,
   Decorator,
   Effect,
   Symbol as IRSymbol,
@@ -58,9 +59,12 @@ describe("lineFuzz", () => {
     expect(() => computeSymbolDelta(foo, foo, { lineFuzz })).not.toThrow()
   })
 
-  it("is checked when buildDiff passes it through", async () => {
+  it.each([
+    ["changed", symbolWith({}, "b")],
+    ["left as it was", foo],
+  ])("is checked by buildDiff when the only pair %s", async (_, head) => {
     const error = await errorFrom(DiffError, () =>
-      diffSymbols([foo], [symbolWith({}, "b")], { delta: { lineFuzz: 999 } }),
+      diffSymbols([foo], [head], { delta: { lineFuzz: 999 } }),
     )
     expect(error.code).toBe("invalid-line-fuzz")
   })
@@ -685,14 +689,30 @@ describe("signature", () => {
     ).toEqual(NOTHING)
   })
 
-  it("identifies an input by its position, so one that moved is removed and added", () => {
-    const a = { name: "a", type: "string" }
-    const b = { name: "b", type: "number" }
-    expect(signatureDelta(sig({ inputs: [a, b] }), sig({ inputs: [b] }))?.inputs).toEqual({
-      added: [b],
-      removed: [a, b],
-      modified: [],
-    })
+  const a = { name: "a", type: "string" }
+  const b = { name: "b", type: "number" }
+  const c = { name: "c", type: "Date" }
+  const retyped = { ...b, type: "bigint" }
+
+  it.each<[string, SignatureInput[], SignatureInput[], ArrayDelta]>([
+    ["put in front of the others", [b, c], [a, b, c], { ...NOTHING, added: [a] }],
+    ["taken from in front of the others", [a, b, c], [b, c], { ...NOTHING, removed: [a] }],
+    [
+      "put in front of one that was retyped",
+      [b],
+      [a, retyped],
+      { added: [a], removed: [], modified: [retyped], modifiedFrom: [b] },
+    ],
+    ["moved past another", [a, b, c], [b, a, c], { added: [a], removed: [a], modified: [] }],
+    ["renamed in place", [a, b], [c, b], { added: [c], removed: [a], modified: [] }],
+    [
+      "taken from between two of one name, which keep the types they had",
+      [{ name: "_", type: "Req" }, b, { name: "_", type: "Res" }],
+      [{ name: "_", type: "Res" }],
+      { added: [], removed: [{ name: "_", type: "Req" }, b], modified: [] },
+    ],
+  ])("names only the input that was %s", (_, base, head, inputs) => {
+    expect(signatureDelta(sig({ inputs: base }), sig({ inputs: head }))?.inputs).toEqual(inputs)
   })
 
   it("compares throws as a set", () => {

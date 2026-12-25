@@ -14,7 +14,7 @@ export function changeSummary(change: SymbolChange): string {
     case "removed":
       return `removed ${surface(change.symbol)}`
     case "moved":
-      return "moved"
+      return change.componentChanged === true ? "moved; component changed" : "moved"
     case "moved+changed":
       return `moved; ${deltaAxisSummary(change.delta)}`
     case "changed":

@@ -234,6 +234,42 @@ describe("projectDiff — folded sections", () => {
     ])
   })
 
+  it("keeps the moves into another Component out of the fold, under the two Components", () => {
+    const between = (name: string, before: string | null, after: string | null) => {
+      const move = movedFromOld(name)
+      return {
+        ...move,
+        before: makeSymbol({ ...move.before, component: before }),
+        after: makeSymbol({ ...move.after, component: after }),
+        componentChanged: before !== after,
+      }
+    }
+    const taxes = [between("TaxA", "billing", "pricing"), between("TaxB", "billing", "pricing")]
+    const orphan = between("Orphan", null, "pricing")
+    const stayed = between("Stayed", "billing", "billing")
+
+    expect(sectionOf(projectChanges([...taxes, orphan, stayed]), "## 🔀 Moved")).toEqual([
+      "## 🔀 Moved",
+      "",
+      "**From no Component to Component `pricing`**",
+      "",
+      "- `Orphan`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
+      "",
+      "**From Component `billing` to Component `pricing`**",
+      "",
+      "- `TaxA`, `TaxB`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
+      "",
+      "<details>",
+      "<summary>1 moved (no semantic change)</summary>",
+      "",
+      "- `Stayed`: from `src/old.ts` to `src/new.ts` (`git-rename`)",
+      "",
+      "</details>",
+      "",
+    ])
+    expect(sectionOf(projectChanges(taxes), "## 🔀 Moved")).not.toContain("<details>")
+  })
+
   it("keeps a row of its own for a move along another route, and for a rename", () => {
     const renamed = moved(
       makeSymbol({ id: "ts:src/old.ts#Before", name: "Before" }),

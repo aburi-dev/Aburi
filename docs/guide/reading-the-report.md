@@ -63,7 +63,7 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
 | 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
-| 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
+| 🔀 Moved | Relocated, behaviour identical. A move into another component is listed outside the fold, under the component it left and the one it entered. | Check that the code belongs where it went, and skim the rest. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
@@ -144,6 +144,9 @@ rule that only moved, such as one guard put above another, is shown at both
 places and marked `# order`. A line marked `# changed` stands alone, without the
 old one: the two would read the same, or the `diff.json` was written by a
 version that did not record which old element became which new one.
+
+A `param` line marked `# before customerId` is a parameter added or removed in front of that one,
+which moves it and every one after it: check the callers that pass arguments by position.
 
 Line numbers are the head's, unless they say otherwise. A `-` line's is the base
 revision's, so it reads `base L21`, and a removed symbol's file reads

@@ -216,7 +216,11 @@ function appendSignatureDelta(
     for (const thrown of strings(sig.throws.added)) lines.push(line("+", "throws", thrown))
   })
   explaining(API_AND_SYNTAX, () => {
-    appendElements(lines, sig.inputs, INPUTS)
+    appendElements(
+      lines,
+      sig.inputs,
+      inputsIn(sig.inputs, before?.inputs ?? [], after?.inputs ?? []),
+    )
     appendOverloadsDelta(lines, sig.overloads, [before?.overloads ?? [], after?.overloads ?? []])
   })
   explaining(API, () => {
@@ -478,6 +482,55 @@ interface InputLike {
 const INPUTS: DeltaElements<InputLike> = {
   read: asInputLike,
   line: (sign, i) => line(sign, "param", i.written),
+}
+
+/**
+ * `INPUTS`, with an added or removed input that shifts the ones after it naming the one it stands
+ * before: a caller that passes its arguments in order has to follow.
+ */
+function inputsIn(
+  delta: ArrayDelta,
+  before: Signature["inputs"],
+  after: Signature["inputs"],
+): DeltaElements<InputLike> {
+  const was = placesOf(before, readAll(delta.removed, INPUTS))
+  const now = placesOf(after, readAll(delta.added, INPUTS))
+  const shifted = (paired: number): boolean => was.paired[paired] !== now.paired[paired]
+  return {
+    ...INPUTS,
+    line: (sign, input) => {
+      const { inputs, paired, unpaired } = sign === "-" ? was : now
+      const at = unpaired.get(input.written)
+      const next = at === undefined ? -1 : paired.findIndex((index) => index > at)
+      const follower = next !== -1 && shifted(next) ? inputs[paired[next] ?? -1] : undefined
+      const comment = follower === undefined ? null : `before ${follower.name}`
+      return line(sign, "param", input.written, { comment })
+    },
+  }
+}
+
+interface InputPlaces {
+  readonly inputs: Signature["inputs"]
+  /** The positions of the inputs both sides hold, which pair in order. */
+  readonly paired: readonly number[]
+  readonly unpaired: ReadonlyMap<string, number>
+}
+
+/** `onlyHere` lists the inputs the other side does not hold, in the order `inputs` has them. */
+function placesOf(inputs: Signature["inputs"], onlyHere: readonly InputLike[]): InputPlaces {
+  const paired: number[] = []
+  const unpaired = new Map<string, number>()
+  let next = 0
+  for (const [index, input] of inputs.entries()) {
+    const written = formatInput(input)
+    if (written !== onlyHere[next]?.written) {
+      paired.push(index)
+      continue
+    }
+    unpaired.set(written, index)
+    next++
+  }
+  return { inputs, paired, unpaired }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

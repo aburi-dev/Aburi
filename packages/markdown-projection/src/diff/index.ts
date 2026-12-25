@@ -25,6 +25,7 @@ import {
   renderDroppedToggled,
   renderMoved,
   renderNotCompared,
+  renderRelocated,
   renderRemoved,
   renderRenamedOnly,
   renderSyntaxOnly,
@@ -55,6 +56,7 @@ import { type Buckets, type ChangedEntry, partition } from "./partition"
 import {
   assemble,
   foldedSection,
+  partlyFoldedSection,
   plainSection,
   relyingSection,
   type Section,
@@ -145,6 +147,8 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const names = sectionNames(options.emoji ?? true)
   const context = { notes: calleeNotesOf(diff.symbols), impactOf, typeImpactOf, locate }
   const moves = movedChangedPlacement(buckets, names)
+  const relocated = buckets.moved.filter((entry) => entry.componentChanged === true)
+  const movedWithin = buckets.moved.filter((entry) => entry.componentChanged !== true)
   const slices = drawnSlices(diff, shown.authored, buckets.shapeOnly)
   // The sections whose entries write the calls Dependency changes leaves out.
   const entries = {
@@ -231,10 +235,11 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     ),
     plainSection(names.title("notCompared"), renderNotCompared(diff.notCompared ?? [])),
     entries.movedChanged,
-    foldedSection(
+    partlyFoldedSection(
       names.title("moved"),
-      renderMoved(buckets.moved, locate),
-      `${buckets.moved.length} moved (no semantic change)`,
+      renderRelocated(relocated, locate),
+      renderMoved(movedWithin, locate),
+      `${movedWithin.length} moved (no semantic change)`,
     ),
     plainSection(names.title("components"), renderComponentChanges(diff)),
     relyingSection(
@@ -341,7 +346,7 @@ function drawnSlices(
       .map((change) => representativeSymbol(change).id),
   )
   // A Slice with no members, or with one no change names, is left for the Slice View to refuse.
-  return diff.slices.filter(
+  return (diff.slices ?? []).filter(
     ({ members }) => members.length === 0 || members.some((id) => !unsliced.has(id)),
   )
 }

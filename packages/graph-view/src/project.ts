@@ -367,7 +367,7 @@ function changeOverlay(diff: DiffResult): ChangeOverlay {
         droppedToggled: summary.droppedToggled,
         unknown: summary.unknown ?? 0,
       },
-      slices: diff.slices.map(({ id, members }) => ({ id, members })),
+      slices: (diff.slices ?? []).map(({ id, members }) => ({ id, members })),
       absent: absent.sort((a, b) => compareStrings(a.id, b.id)),
       notCompared: diff.notCompared?.length ?? 0,
     },

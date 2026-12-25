@@ -71,6 +71,7 @@ describe("ServedDocument — the Symbol under the cursor", () => {
 
 describe("diagnosticsOf — which changes since HEAD an editor is told of", () => {
   const before = declared("place", 2, 8)
+  const movedHere = moved(makeSymbol({ id: "ts:src/old.ts#place", name: "place" }), before)
   it.each<[string, SymbolChange, string | null]>([
     ["an added Symbol", added(before), "added"],
     ["an API change", changed(before, { apiChanged: true }), "changed"],
@@ -85,7 +86,8 @@ describe("diagnosticsOf — which changes since HEAD an editor is told of", () =
       }),
       null,
     ],
-    ["a move alone", moved(makeSymbol({ id: "ts:src/old.ts#place", name: "place" }), before), null],
+    ["a move alone", movedHere, null],
+    ["a move into another Component", { ...movedHere, componentChanged: true }, "moved"],
     [
       "a Symbol now dropped",
       {

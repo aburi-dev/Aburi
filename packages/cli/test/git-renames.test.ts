@@ -108,7 +108,7 @@ describe("collectRenames — when git gives no usable hints", () => {
       answering(() => {
         throw new Error("no such ref pair")
       }),
-      ["Failed to collect git renames (no such ref pair)", "removed + added"],
+      ["Failed to collect git renames (no such ref pair)", "paired by its name and body instead"],
     ],
     [
       "the record stream is unreadable",
@@ -180,7 +180,7 @@ describe("collectRenames — what git says while reading the working tree", () =
       "a directory the add could not read",
       { add: "warning: could not open directory 'secret/': Permission denied\n" },
       [
-        "Rename detection for main against the working tree may be missing files git does not track: warning: could not open directory 'secret/': Permission denied. A move of one without `git mv` is reported as removed + added",
+        "Rename detection for main against the working tree may be missing files git does not track: warning: could not open directory 'secret/': Permission denied. Where `git mv` did not stage the move of one, a Symbol that moved is paired by its name and body instead",
       ],
     ],
   ])("passes on all but the line-ending notes, given %s", async (_, stderr, fragments) => {

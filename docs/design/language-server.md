@@ -194,10 +194,10 @@ its Symbol is gone.
 After each scan the server publishes, for each file, a diagnostic on the first line of each Symbol
 the working tree holds whose change since the base is one a reviewer reads: added, `changed` or
 `moved+changed` on an axis other than syntax — API, logic, members, Component, visibility or
-confidence — a drop toggled, or unknown because one scan skipped its file. A reformat, a move
-alone, and a logic change that renames alone account for are left out, as are removed Symbols,
-which have no line to mark. Each is an Information, `source` `aburi`, its `code` the change's
-status, and its message the Symbol's name and the words of §4.1, then the `diff` block's lines:
+confidence — moved into another Component, a drop toggled, or unknown because one scan skipped its
+file. A reformat, a move within a Component, and a logic change that renames alone account for are
+left out, as are removed Symbols, which have no line to mark. Each is an Information, `source`
+`aburi`, its `code` the change's status, and its message the Symbol's name and the words of §4.1, then the `diff` block's lines:
 
 ```
 cancelOrder: new function with network.http
@@ -235,7 +235,7 @@ the client can no longer take is dropped, and changes nothing the server does ne
 | SV3 | Incoming calls of a function another calls, outgoing calls of the caller, a caller calling twice | The caller with the line of its call; the callee with its URI; one entry per caller with both lines |
 | SV4 | A hover in a file outside the workspace root, and on a URI that is not a file | `null` |
 | SV5 | A function added and saved, then the file restored and reported changed as a watched file | A diagnostic on its first line, `added`, `cancelOrder: new function with network.http` then its `diff` lines; a hover with `## Since HEAD`, the diff block and `**Slice**: this Symbol alone`; after the restore, the file's diagnostics empty |
-| SV6 | Changes since the base of each kind | Diagnostics for an addition, an API change, a logic change, a drop toggled and an unknown; none for a reformat, a logic change renames alone account for, a move alone, or a removal; a file's ordered by line |
+| SV6 | Changes since the base of each kind | Diagnostics for an addition, an API change, a logic change, a move into another Component, a drop toggled and an unknown; none for a reformat, a logic change renames alone account for, a move within a Component, or a removal; a file's ordered by line |
 | SV7 | `--base HEAD~1` after a commit that added a function; `--base` naming no commit | The function's diagnostic and `## Since HEAD~1`; one Info message, `Aburi compares nothing with no-such-branch: Base ref …`, and hovers answered |
 | SV8 | A workspace in no repository, and one in a repository with no commit, each scanned twice; a repository whose `.git/config` does not parse | One Info message each, `Aburi compares nothing with HEAD: the workspace is not in a git repository.` and `… the workspace has no git commit checked out.`; hovers answered, no diagnostics; `git cannot read the workspace's repository: fatal: bad config line <n> in file .git/config` |
 | SV9 | `aburi.json` made unparseable, then saved | The scan's progress ends `failed`; one Error message, `Aburi's scan failed, so its answers are the last scan's: …`; hovers answered from the scan before |
