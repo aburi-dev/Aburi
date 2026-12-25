@@ -2,11 +2,13 @@ import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { scanWithoutWarnings } from "@aburi/test-harness"
 import {
   classifiedIn as classifiedInFile,
+  GENERATED_SOURCE_CONFIG,
+  GENERATED_SOURCE_TEST,
   generatedRun,
   symbolById,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { IR, Symbol as IRSymbol } from "@aburi/types"
+import type { Config, IR, Symbol as IRSymbol } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { honoFrameworkPlugin } from "../src/index"
 
@@ -17,9 +19,9 @@ const lineup = { languages: [langTypescriptPlugin], frameworks: [honoFrameworkPl
 const classifiedIn = (ir: IR, path: string, kind?: IRSymbol["kind"]) =>
   classifiedInFile(ir, path, "framework:hono:", kind)
 
-async function scanOf(source: string, path = "src/app.ts"): Promise<IR> {
+async function scanOf(source: string, path = "src/app.ts", config: Config = {}): Promise<IR> {
   await workspace.writeSource(path, source)
-  return scanWithoutWarnings(workspace.root, lineup)
+  return scanWithoutWarnings(workspace.root, lineup, config)
 }
 
 const APP = [
@@ -441,7 +443,7 @@ describe("scan — what is not Hono's", () => {
 })
 
 describe("scan — an app beside a string joined from as many lines as generated code writes", () => {
-  it("classifies the route", async () => {
+  it("classifies the route", GENERATED_SOURCE_TEST, async () => {
     const ir = await scanOf(
       [
         `import { Hono } from "hono"`,
@@ -449,6 +451,8 @@ describe("scan — an app beside a string joined from as many lines as generated
         `const app = new Hono()`,
         `app.get("/schema", show)`,
       ].join("\n"),
+      "src/app.ts",
+      GENERATED_SOURCE_CONFIG,
     )
 
     expect(classifiedIn(ir, "src/app.ts", "call")).toHaveLength(1)
