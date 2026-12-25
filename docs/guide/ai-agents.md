@@ -71,7 +71,9 @@ members.
 
 The server writes only in a temporary directory of its own, removed when the agent disconnects,
 so no `.aburi/` appears in the workspace. Its scans share one extraction cache there, so a scan
-after an edit extracts only the files the edit reaches. It runs one question at a time, and a
+after an edit extracts only the files the edit reaches. It holds ten scans: past that the least
+recently used goes, first of all those a question made for itself and no later one named, and a
+question naming a removed scan is told so. It runs one question at a time, and a
 question the agent cancels ends the run answering it.
 
 The [design document](../design/mcp-server.md) has the full contract.

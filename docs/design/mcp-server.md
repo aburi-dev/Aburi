@@ -70,9 +70,10 @@ upward from that directory on every run (`module.findPackageJSON`, which neither
 `exports`), and follows a link to the directory behind it: a CLI removed since the last run gives
 way to the server's own, and one relinked to another directory runs from that directory. The
 first `node_modules/@aburi/cli` on that walk is the workspace's CLI whatever it holds: a directory
-with no `package.json`, a `package.json` that does not parse or cannot be read, a file, a link to
-a directory that is gone, or an entry that cannot be read fails the call, where Node would pass
-over the last three. A Yarn PnP project has no `node_modules` to walk: where a PnP runtime covers
+with no `package.json`, a `package.json` that does not parse or cannot be read, one whose `bin`
+names a file that is not there, a file, a link to a directory that is gone, or an entry that cannot
+be read fails the call, where Node would pass over the last three. A missing bin is the state of a
+monorepo that has not built its CLI, so that failure says what a bin is: build output. A Yarn PnP project has no `node_modules` to walk: where a PnP runtime covers
 the directory (`module.findPnpApi`), the server asks it for the package's directory on every run
 (`resolveToUnqualified`), and a package its map lacks is one that does not resolve. So a server
 fetched by `npx` answers about the workspace as the `aburi scan` the workspace pinned would.
@@ -95,8 +96,8 @@ directory, never in the workspace: no `.aburi/`, no `aburi.ir.json` an `aburi ex
 read. Each run is given a directory inside it as its system temp dir (`TMPDIR`, `TEMP` and `TMP`),
 so the base worktree of an `aburi diff` is made there too. When the run ends, whatever it left
 there is removed, a worktree unregistered from the repository first. The server's directory is
-removed when the connection closes, and with it every scan the server made; a scan that wrote no
-answer is removed at once. What the server cannot remove is reported on its stderr, and never
+removed when the connection closes, and with it every scan the server holds; a scan that wrote no
+answer is removed at once, and one past the ten the server keeps when the next is made (MC-6). What the server cannot remove is reported on its stderr, and never
 replaces the answer.
 
 The runs share one extraction cache ([`performance.md`](./performance.md) §12a), `cache/` in the
@@ -172,6 +173,15 @@ an `explain` with several candidates (`2`). A `scan` or a `component` the call n
 that does not exist fails too, listing the ones that do; a `diff` `symbol` no Slice holds fails
 naming that Symbol alone.
 
+Rule MC-6: the server **keeps ten scans**. A scan is an IR and its pages, tens of megabytes on a
+large workspace, and every question that names none makes one, so a session of hours would
+otherwise fill the temporary directory in proportion to its questions. Making an eleventh removes
+one of the others: the least recently used of those a question made for itself and no call has named
+since, which nobody holds on to, and only when there is none the least recently used of the rest. So
+the scan an agent takes before it edits, to `diff` against afterwards, outlives any number of
+`explain`s in between. An id is never given to a second scan, and a call naming a removed one is told
+so, and which ones the server still holds.
+
 ## 4. Verifiable Properties
 
 | ID | Input | Expected |
@@ -192,7 +202,7 @@ naming that Symbol alone.
 | MC14 | A `scan` the client cancels while a plugin that holds `SIGTERM` is loading, then another call | The run's process has exited before the next call is answered, and the cancelled scan is given no id |
 | MC15 | A workspace whose `node_modules` holds an `@aburi/cli` | Every run starts that CLI, and each run names its bin |
 | MC15a | A `scan` after each step: the workspace's `@aburi/cli` linked to a directory, linked to another, then removed; the same mapped by a PnP runtime, then dropped from its map; the same linked under a PnP runtime of another project | Each scan starts the first CLI, the second, then the server's own |
-| MC15b | A workspace whose `@aburi/cli` has a `package.json` that does not parse, has none, has one that is a directory, is a file, or links to a directory since removed | Each `scan` fails before any run, saying the workspace's `@aburi/cli` cannot be run, naming the path and what is wrong with it |
+| MC15b | A workspace whose `@aburi/cli` has a `package.json` that does not parse, has none, has one that is a directory, declares a `bin` file that is not there, is a file, or links to a directory since removed | Each `scan` fails before any run, saying the workspace's `@aburi/cli` cannot be run, naming the path and what is wrong with it |
 | MC16 | `explain` with a `target` of `--output`, `--config` or `-x`; `diff` with a `refspec` of `--config=<path>` | Each read as the target or the refspec: no matches, and not a valid ref spec; nothing written in the workspace |
 | MC17 | `explain` naming a scan after the tree was edited | That scan's answer, from one run |
 | MC18 | A scan that exits `1` after writing its IR, one that writes an IR cut short, and one that writes no `workspace.md` | Each call fails saying what the run lacks; the first two are given no id |
@@ -210,6 +220,9 @@ naming that Symbol alone.
 | MC29 | `scan`, then `workspace` naming it, then `diff` of the working tree in each format, over a workspace whose config sets `output.format` to `json`, and to `md` | Each scan answers with its Components, `workspace` with the scan's `workspace.md`, and `diff` with `diff.md` and with `diff.json` |
 | MC30 | `explain` of `*` with no `maxBytes`, and with `maxBytes: 300`; `explain` of `*` where the workspace's CLI refuses `--max-bytes` | The run given `--max-bytes 65536`; the stdout of `aburi explain '*' --ir <the scan's IR> --max-bytes 300`, opening with `> ⚠ **The first`; the stdout of the run made again without it, uncapped, after the refused one |
 | MC31 | `diff` of `HEAD..HEAD` with `baseConfig: "base"` and `format: "json"`, where the committed config ignores a package the working tree's does not | The run is given `--base-config base`; the answer names `HEAD:aburi.json` and `aburi.json` under `base.config` and `head.config`, and counts the package's Symbols as added |
+
+| MC32 | A `scan`, then ten `workspace` calls naming none, then `workspace` naming `scan-2`; `workspace` naming `scan-3`, then one more naming none | The server's directory holds `scan-1` and `scan-3` to `scan-11`; the call fails, saying `scan-2` was removed to save space and naming those it holds. `scan-12` is made and `scan-4` removed |
+| MC33 | Eleven `scan` calls, `scan-1` named by a `workspace` before the last | `scan-2` is removed, and `scan-1` kept |
 
 ## 5. Design Decisions
 

@@ -173,6 +173,15 @@ if (process.argv[2] === "explain") {
       (installed) => [`${join(installed, "package.json")} cannot be read: EISDIR`],
     ],
     [
+      "declares a bin that is not there",
+      async (installed) => {
+        await rm(await writeCli(installed, ECHOING_CLI))
+      },
+      (installed) => [
+        `${join(installed, "bin.mjs")} does not exist (it is build output; build the workspace, or install a published @aburi/cli).`,
+      ],
+    ],
+    [
       "is a file",
       async (installed) => {
         await rm(installed, { recursive: true })

@@ -56,6 +56,8 @@ the MCP client started the server in.
 
 - `workspace`, `component` and `explain` scan the working tree first unless `scan` names an
   earlier scan, since the agent is the one editing the tree between calls.
+- The server keeps ten scans and removes the least recently used beyond them, those a question made
+  for itself before one a call asked for or named. A call naming a removed scan fails and says so.
 - `refspec` is `<base>..<head>`, or `<base>...<head>` to compare the head with the merge base of
   the two, as a GitHub compare URL does. A head that names the commit checked out is read from the
   working tree, so `HEAD..HEAD` is what the uncommitted edits did; any other head is read as
