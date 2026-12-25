@@ -1,5 +1,5 @@
 import { compareCodeUnit } from "@aburi/core"
-import { parentOf } from "@aburi/tree-sitter-support"
+import { parentOf, positionalTypesOf } from "@aburi/tree-sitter-support"
 import type { Signature } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import {
@@ -14,6 +14,7 @@ import { canonicalPlacedText } from "./canonical-text"
 import { decoratorNodes } from "./decorators"
 import { bindingOf } from "./name-binding"
 import { collectPatternBindings, isRepairedPattern } from "./pattern-bindings"
+import { ownParameterPositions, positionalType } from "./positional-types"
 
 export function buildSignature(declaration: Node, jsDocText: string | null): Signature {
   const async = detectAsync(declaration)
@@ -22,7 +23,15 @@ export function buildSignature(declaration: Node, jsDocText: string | null): Sig
   const inputs = readParameters(declaration)
   const outputs = readReturnType(declaration)
   const throws = readThrows(declaration, jsDocText)
-  return { async, generator, inputs, outputs, throws, typeParameters }
+  return {
+    async,
+    generator,
+    inputs,
+    outputs,
+    throws,
+    typeParameters,
+    ...readPositionalTypes(declaration),
+  }
 }
 
 function detectAsync(node: Node): boolean {
@@ -39,28 +48,45 @@ function detectGenerator(node: Node): boolean {
   return false
 }
 
+function readPositionalTypes(node: Node): Pick<Signature, "positionalTypes"> {
+  const list = parameterListOf(node)
+  const own = ownParameterPositions(list)
+  const types = [
+    ...typeParametersOf(node),
+    ...parametersIn(list).map(parameterTypeOf),
+    returnTypeOf(node),
+  ]
+  return positionalTypesOf(
+    types.flatMap((type) => (type === null ? [] : [positionalType(type, own)])),
+  )
+}
+
 function readTypeParameters(node: Node): string[] {
+  return typeParametersOf(node).map(typeText)
+}
+
+function typeParametersOf(node: Node): Node[] {
   const params = node.childForFieldName("type_parameters") ?? findChild(node, "type_parameters")
-  if (params === null) return []
-  const out: string[] = []
-  for (const child of params.namedChildren) {
-    if (child === null || child.type !== "type_parameter") continue
-    out.push(typeText(child))
-  }
-  return out
+  return (params?.namedChildren ?? []).filter(
+    (child): child is Node => child !== null && child.type === "type_parameter",
+  )
 }
 
 function readParameters(node: Node): Signature["inputs"] {
-  const params = node.childForFieldName("parameters") ?? findChild(node, "formal_parameters")
-  if (params === null) return readBareParameter(node)
-  const out: Signature["inputs"] = []
-  for (const child of params.namedChildren) {
-    if (child === null) continue
-    if (child.type === "required_parameter" || child.type === "optional_parameter") {
-      out.push(readParameter(child))
-    }
-  }
-  return out
+  const list = parameterListOf(node)
+  return list === null ? readBareParameter(node) : parametersIn(list).map(readParameter)
+}
+
+function parameterListOf(node: Node): Node | null {
+  return node.childForFieldName("parameters") ?? findChild(node, "formal_parameters")
+}
+
+function parametersIn(list: Node | null): Node[] {
+  return (list?.namedChildren ?? []).filter(
+    (child): child is Node =>
+      child !== null &&
+      (child.type === "required_parameter" || child.type === "optional_parameter"),
+  )
 }
 
 function readBareParameter(node: Node): Signature["inputs"] {
@@ -142,18 +168,36 @@ function readPatternBindings(binding: Node | null): string[] {
 }
 
 function extractParamType(param: Node): string {
-  const typeAnn = param.childForFieldName("type") ?? findChild(param, "type_annotation")
-  if (typeAnn === null) return ""
-  const inner = firstNonCommentChild(typeAnn)
-  return inner !== null ? typeText(inner) : typeAnn.text.replace(/^:\s*/, "").trim()
+  return annotationText(parameterAnnotationOf(param))
 }
 
 function readReturnType(node: Node): string[] {
-  const returnType = node.childForFieldName("return_type") ?? findChild(node, "type_annotation")
-  if (returnType === null) return []
-  const inner = firstNonCommentChild(returnType)
-  const text = inner !== null ? typeText(inner) : returnType.text.replace(/^:\s*/, "").trim()
+  const text = annotationText(returnAnnotationOf(node))
   return text.length > 0 ? [text] : []
+}
+
+function annotationText(annotation: Node | null): string {
+  if (annotation === null) return ""
+  const type = firstNonCommentChild(annotation)
+  return type !== null ? typeText(type) : annotation.text.replace(/^:\s*/, "").trim()
+}
+
+function parameterTypeOf(param: Node): Node | null {
+  const annotation = parameterAnnotationOf(param)
+  return annotation === null ? null : firstNonCommentChild(annotation)
+}
+
+function returnTypeOf(node: Node): Node | null {
+  const annotation = returnAnnotationOf(node)
+  return annotation === null ? null : firstNonCommentChild(annotation)
+}
+
+function parameterAnnotationOf(param: Node): Node | null {
+  return param.childForFieldName("type") ?? findChild(param, "type_annotation")
+}
+
+function returnAnnotationOf(node: Node): Node | null {
+  return node.childForFieldName("return_type") ?? findChild(node, "type_annotation")
 }
 
 function typeText(type: Node): string {

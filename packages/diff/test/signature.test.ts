@@ -24,6 +24,29 @@ describe("signatureSimilarity", () => {
       1,
     ],
     [
+      "types that differ in the names of a callback's parameters as the same",
+      sig({
+        inputs: [input("(a: A) => B")],
+        outputs: ["(a: A) => B"],
+        positionalTypes: [{ type: "(a: A) => B", positional: "(#1.0: A) => B" }],
+      }),
+      sig({
+        inputs: [input("(x: A) => B")],
+        outputs: ["(x: A) => B"],
+        positionalTypes: [{ type: "(x: A) => B", positional: "(#1.0: A) => B" }],
+      }),
+      1,
+    ],
+    [
+      "equal types as the same where one document says nothing of the names in them",
+      sig({ inputs: [input("(a: A) => B")] }),
+      sig({
+        inputs: [input("(a: A) => B")],
+        positionalTypes: [{ type: "(a: A) => B", positional: "(#1.0: A) => B" }],
+      }),
+      1,
+    ],
+    [
       "inputs by the share of positions whose type agrees",
       sig({ inputs: [input("string"), input("number")] }),
       sig({ inputs: [input("string"), input("string")] }),

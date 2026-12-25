@@ -290,6 +290,9 @@ function cloneSignature(
     ...(signature.overloads === undefined
       ? {}
       : { overloads: signature.overloads.map(cloneSignature) }),
+    ...(signature.positionalTypes === undefined
+      ? {}
+      : { positionalTypes: signature.positionalTypes.map((entry) => ({ ...entry })) }),
   }
 }
 

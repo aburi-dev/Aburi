@@ -189,20 +189,27 @@ describe("checkIRIntegrity — documents that are not shaped like a Document", (
   it.each([
     [
       "an empty list of overloads",
-      [],
+      { overloads: [] },
       "symbols[0].signature",
       '"overloads" is empty, not left out',
       "/symbols/0/signature/overloads must NOT have fewer than 1 items",
     ],
     [
       "an overload with overloads of its own",
-      [{ ...sig(), overloads: [sig()] }],
+      { overloads: [{ ...sig(), overloads: [sig()] }] },
       "symbols[0].signature.overloads[0]",
       '"overloads" is written where no record holds one',
       "/symbols/0/signature/overloads/0 must NOT be valid",
     ],
-  ])("refuses %s", (_label, overloads, subject, message, violation) => {
-    const symbol = { ...makeSymbol("ts:src/a.ts#foo"), signature: { ...sig(), overloads } }
+    [
+      "a type read without its names that does not say how",
+      { positionalTypes: [{ type: "(x: A) => B" }] },
+      "symbols[0].signature.positionalTypes[0]",
+      '"positional" is absent, not a string',
+      "/symbols/0/signature/positionalTypes/0 must have required property 'positional'",
+    ],
+  ])("refuses %s", (_label, written, subject, message, violation) => {
+    const symbol = { ...makeSymbol("ts:src/a.ts#foo"), signature: { ...sig(), ...written } }
     const document = withField("symbols", [symbol])
 
     expect(shapeViolations(document)).toMatchObject([{ subject, message }])

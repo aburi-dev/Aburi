@@ -8,21 +8,41 @@ export type CharacterEscape = (codePoint: number) => string
  * `laidOut` over lines keeps its indentation as spaces, left to that collapse, to stay readable.
  */
 export function quotedText(value: string, escaped: CharacterEscape, laidOut: boolean): string {
-  const lines = value.split("\n").map((line, index) => {
+  const text = value.replace(/["\\]/g, (each) => `\\${each}`)
+  return `"${visibleText(text, escaped, laidOut)}"`
+}
+
+/**
+ * The text of a literal as it is written, its escapes kept, with what `quotedText` escapes in a
+ * value written as it writes it. A backslash before such a character is left out, since the escape
+ * says the same without it, and so is one that continues a line, with the line break.
+ */
+export function writtenText(written: string, escaped: CharacterEscape, laidOut: boolean): string {
+  const text = written.replace(/\\(.)/gsu, (pair, character: string) => {
+    if (character === "\n") return ""
+    return isInvisible(character) ? character : pair
+  })
+  return visibleText(text, escaped, laidOut)
+}
+
+function visibleText(text: string, escaped: CharacterEscape, laidOut: boolean): string {
+  const lines = text.split("\n").map((line, index) => {
     const indentation = laidOut && index > 0 ? (/^ +/.exec(line)?.[0] ?? "") : ""
     const written = line
       .slice(indentation.length)
       .replace(ESCAPED, (each) => EVERYWHERE.get(each) ?? escaped(each.codePointAt(0) ?? 0))
     return indentation + written
   })
-  return `"${lines.join(String.raw`\n`)}"`
+  return lines.join(String.raw`\n`)
 }
 
-const ESCAPED = /["\\]|(?<= ) |(?! )[\p{Z}\p{Cc}\p{Cf}\p{Cs}]/gu
+function isInvisible(character: string): boolean {
+  return /^(?! )[\p{Z}\p{Cc}\p{Cf}\p{Cs}]$/u.test(character)
+}
+
+const ESCAPED = /(?<= ) |(?! )[\p{Z}\p{Cc}\p{Cf}\p{Cs}]/gu
 
 const EVERYWHERE: ReadonlyMap<string, string> = new Map([
-  ['"', String.raw`\"`],
-  ["\\", String.raw`\\`],
   ["\r", String.raw`\r`],
   ["\t", String.raw`\t`],
 ])

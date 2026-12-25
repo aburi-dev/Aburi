@@ -331,10 +331,42 @@ describe("an edit to the whitespace a literal holds", () => {
       false,
       true,
     ],
+    ["a template's run of spaces", guard("`x  y`"), guard("`x y`"), false, true],
+    ["a template's ideographic space", guard("`x\u3000y`"), guard("`x y`"), false, true],
+    ["a template's line break", guard("`x\ny`"), guard("`x y`"), false, true],
+    ["a regex's run of spaces", guard("a.match(/x  y/)"), guard("a.match(/x y/)"), false, true],
+    [
+      "a regex's no-break space",
+      guard("a.match(/x\u00a0y/)"),
+      guard("a.match(/x y/)"),
+      false,
+      true,
+    ],
+    [
+      "an ideographic space between JSX tags",
+      guard("<p>x\u3000y</p>"),
+      guard("<p>x y</p>"),
+      false,
+      true,
+    ],
+    [
+      "an ideographic space in a JSX attribute",
+      guard('<p title="x\u3000y" />'),
+      guard('<p title="x y" />'),
+      false,
+      true,
+    ],
   ])("moves its axis for %s", async (_label, before, after, apiChanged, logicChanged) => {
-    const diff = await diffOfEdit(workspace, "src/a.ts", before, after)
+    const diff = await diffOfEdit(workspace, "src/a.tsx", before, after)
 
     expect(changedSymbols(diff)).toMatchObject([{ apiChanged, logicChanged, syntaxChanged: true }])
+  })
+
+  it("leaves the indentation of a template laid out over lines to `syntax`", async () => {
+    const query = (indent: string) => guard(`\`SELECT id\n${indent}FROM users\``)
+    const diff = await diffOfEdit(workspace, "src/a.ts", query("  "), query("    "))
+
+    expect(changedSymbols(diff)).toMatchObject([{ logicChanged: false, syntaxChanged: true }])
   })
 
   it("reaches a decorator's argument and a dropped type's member", async () => {
@@ -474,7 +506,14 @@ describe("the one spelling the IR records", () => {
     ["'a   b c'", String.raw`"a \u0020\u0020b c"`],
     ["'  a '", String.raw`" \u0020a "`],
     [String.raw`'a:\n   b  c'`, String.raw`"a:\n \u0020\u0020b \u0020c"`],
-  ])("writes the string %s as %s", async (written, recorded) => {
+    ["'\\1\u00a0  b'", String.raw`'\1\u00a0 \u0020b'`],
+    ["`a\u00a0b\u200b  c`", "`a\\u00a0b\\u200b \\u0020c`"],
+    [`\`a\n   b  \${c}  d\``, `\`a\\n b \\u0020\${c} \\u0020d\``],
+    ["`a\\\n  b\\\u00a0`", "`a \\u0020b\\u00a0`"],
+    ['`it\'s "x" \\` \\\\`', '`it\'s "x" \\` \\\\`'],
+    ["/a  b\u3000[\\ \u00a0]\\\u00a0/u", String.raw`/a \u0020b\u3000[\ \u00a0]\u00a0/u`],
+    ["/\u{e0001}\t/", String.raw`/\udb40\udc01\t/`],
+  ])("writes the literal %j as %s", async (written, recorded) => {
     const { rules } = await walkOf(
       `export function f(a: any) {\n  if (eq(a, ${written})) return\n}`,
       "ts:src/a.ts#f",
@@ -531,6 +570,11 @@ describe("the one spelling the IR records", () => {
     ["a line break written as CRLF", "<p>a\r\n      b</p>", "<p>a b</p>"],
     ["a character reference before a line break", "<p>a&nbsp;\n      b</p>", "<p>a&nbsp; b</p>"],
     ["a character reference inside a line", "<p>a&nbsp;b</p>", "<p>a&nbsp;b</p>"],
+    [
+      "characters no reader can see",
+      '<p title="a\u3000b">c\u00a0d</p>',
+      '<p title="a&#x3000;b">c&#xa0;d</p>',
+    ],
     [
       'the `{" "}` at a line break',
       '<p>\n      a{" "}\n      <b>b</b>\n    </p>',

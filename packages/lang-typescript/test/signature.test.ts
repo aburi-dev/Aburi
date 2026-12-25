@@ -100,6 +100,70 @@ describe("a type is recorded as it reads on one line", () => {
   })
 })
 
+describe("how a type reads without the parameter names TypeScript does not compare", () => {
+  it.each([
+    [
+      "a function type",
+      "(cb: (x: string, y?: number) => void) {}",
+      "(#1.0: string, #1.1?: number) => void",
+    ],
+    [
+      "a constructor type",
+      "(c: new (x: A, ...ys: B[]) => C) {}",
+      "new (#1.0: A, ...#1.1: B[]) => C",
+    ],
+    ["a pattern", "(cb: ({ a }: P) => void) {}", "(#1.0: P) => void"],
+    [
+      "a `this`, which names nothing",
+      "(cb: (this: W, e: E) => void) {}",
+      "(this: W, #1.1: E) => void",
+    ],
+    [
+      "a function type in another, which reads a parameter of the outer one",
+      "(cb: (x: A) => (y: typeof x.b) => y is C) {}",
+      "(#1.0: A) => (#2.0: typeof #1.0.b) => #2.0 is C",
+    ],
+    [
+      "an object type's methods, call and construct signatures and index",
+      "(o: { m(a: A): B; (c: C): D; new (e: E): F; [key: string]: G }) {}",
+      "{ m(#1.0: A): B; (#1.0: C): D; new (#1.0: E): F; [#1.0: string]: G }",
+    ],
+    [
+      "a tuple's labels",
+      "(t: [from: A, to?: B, ...rest: C[]]) {}",
+      "[#1.0: A, #1.1?: B, ...#1.2: C[]]",
+    ],
+    ["a type parameter's constraint", "<F extends (x: A) => B>() {}", "F extends (#1.0: A) => B"],
+    ["a predicate on the function's own parameter", "(a: A, b: unknown): b is B {}", "#0.1 is B"],
+    ["an assertion on one", "(a: unknown): asserts a {}", "asserts #0.0"],
+    ["a `typeof` of one", "(a: A): Promise<typeof a.b<C>> {}", "Promise<typeof #0.0.b<C>>"],
+  ])("writes %s by position", async (_label, written, positional) => {
+    const signature = await signatureOf(`export function f${written}`)
+
+    expect(signature?.positionalTypes?.map((entry) => entry.positional)).toEqual([positional])
+  })
+
+  it.each([
+    ["a type that names no parameter", "(a: Map<A, B>, [b]: [A, B]): Promise<() => void> {}"],
+    ["a mapped type, whose key is a type", "(a: { [K in Keys]: A[K] }) {}"],
+    ["a `typeof` of a name the module binds", "(a: typeof config): value is A {}"],
+    ["a type that shares a parameter's name", "(A: A): ns.A {}"],
+  ])("says nothing of %s", async (_label, written) => {
+    expect(await signatureOf(`export function f${written}`)).not.toHaveProperty("positionalTypes")
+  })
+
+  it("lists each text once, beside the type as the signature records it", async () => {
+    const signature = await signatureOf(
+      "export function f(a: (x: A) => B, b: (x: A) => B): (y: A) => B {}",
+    )
+
+    expect(signature?.positionalTypes).toEqual([
+      { type: "(x: A) => B", positional: "(#1.0: A) => B" },
+      { type: "(y: A) => B", positional: "(#1.0: A) => B" },
+    ])
+  })
+})
+
 describe("what a function throws", () => {
   it.each([
     ["the constructor of `throw new`", "throw new MyError()", ["MyError"]],

@@ -6,13 +6,15 @@ import { clarifiedOperand, redundantlyParenthesized } from "./parentheses"
 import {
   canonicalJsxAttributeString,
   canonicalNumber,
+  canonicalRegex,
   canonicalString,
+  canonicalTemplateText,
   holdsKeys,
   isBareNew,
   isKeyPosition,
   JsxTextRun,
-  templateTypeText,
   unquotedKey,
+  visibleJsxText,
 } from "./spelling"
 import { inSplitTypeArguments } from "./typed-tag"
 
@@ -38,17 +40,23 @@ const UNBOUNDED = Number.POSITIVE_INFINITY
 /**
  * `canonicalText` of the tokens the grammar placed, without what recovery parked beside them: a
  * signature reads its types and its parameters' decorators so, and the syntax axis takes what was
- * parked in a head.
+ * parked in a head. `respelled` gives, by node id, a name to write in place of the one written.
  */
-export function canonicalPlacedText(node: Node): string {
+export function canonicalPlacedText(
+  node: Node,
+  respelled: ReadonlyMap<number, string> = AS_WRITTEN,
+): string {
   const range = {
     from: node.startIndex,
     to: node.endIndex,
     parked: false,
     budget: { left: UNBOUNDED },
+    respelled,
   }
   return descend(textWithin(node, range))
 }
+
+const AS_WRITTEN: ReadonlyMap<number, string> = new Map()
 
 interface Token extends Place {
   readonly text: string
@@ -63,6 +71,7 @@ interface Range {
   /** Whether an extra the grammar repaired, parked beside the tokens it could place, is read. */
   readonly parked: boolean
   readonly budget: { left: number }
+  readonly respelled?: ReadonlyMap<number, string>
 }
 
 interface Place {
@@ -92,6 +101,11 @@ function* textWithin(root: Node, range: Range): Descent<string> {
     const { node, place } = part
     if (range.budget.left <= 0 || node.isMissing || node.type === "comment") continue
     if (node.endIndex <= range.from || node.startIndex >= range.to) continue
+    const name = range.respelled?.get(node.id)
+    if (name !== undefined) {
+      emit({ ...tokenOf(node, name, place), type: "identifier" }, range, tokens)
+      continue
+    }
     const whole = within(node, range)
     const verbatim = whole ? verbatimText(node, place.parent, range.budget.left) : null
     if (verbatim !== null) {
@@ -286,7 +300,7 @@ function verbatimText(node: Node, parent: string, enough: number): string | Desc
     case "template_literal_type":
       return templateText(node)
     case "regex":
-      return node.text
+      return canonicalRegex(node.text)
     case "jsx_element":
     case "jsx_self_closing_element":
       return jsxText(node, enough)
@@ -295,24 +309,20 @@ function verbatimText(node: Node, parent: string, enough: number): string | Desc
   }
 }
 
-// A template's text is content, character for character; only what `${}` holds is code. A template
-// in an expression often lays its text out over lines, which the collapse of whitespace joins.
+// A template's text is content, character for character; only what `${}` holds is code.
 function* templateText(node: Node): Descent<string> {
-  const textOf = node.type === "template_literal_type" ? templateTypeText : String
+  const isType = node.type === "template_literal_type"
   const text = node.text
   let out = ""
   let at = node.startIndex
+  const readTo = (end: number): string =>
+    canonicalTemplateText(text.slice(at - node.startIndex, end - node.startIndex), isType)
   for (const child of node.children) {
-    if (child === null) continue
-    out += textOf(text.slice(at - node.startIndex, child.startIndex - node.startIndex))
-    if (child.type === "template_substitution" || child.type === "template_type") {
-      out += `\${${yield* resultOf(spacedTexts(named(child), UNBOUNDED))}}`
-    } else {
-      out += textOf(child.text)
-    }
+    if (child?.type !== "template_substitution" && child?.type !== "template_type") continue
+    out += `${readTo(child.startIndex)}\${${yield* resultOf(spacedTexts(named(child), UNBOUNDED))}}`
     at = child.endIndex
   }
-  return out + textOf(text.slice(at - node.startIndex))
+  return out + readTo(node.endIndex)
 }
 
 function* spacedTexts(nodes: readonly Node[], enough: number): Descent<string> {
@@ -458,10 +468,10 @@ function* jsxText(node: Node, enough: number): Descent<string> {
   for (const child of named(node)) {
     if (written >= enough) break
     if (text.takes(child)) continue
-    write(text.flush())
+    write(visibleJsxText(text.flush()))
     write(yield* resultOf(jsxChild(child, enough - written)))
   }
-  write(text.flush())
+  write(visibleJsxText(text.flush()))
   return out
 }
 

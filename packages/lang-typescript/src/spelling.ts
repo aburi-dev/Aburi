@@ -1,5 +1,5 @@
 import { decodeStringLiteral, isQnameSegment } from "@aburi/core"
-import { BACKSPACE_AND_FORM_FEED, quotedText } from "@aburi/tree-sitter-support"
+import { BACKSPACE_AND_FORM_FEED, quotedText, writtenText } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /**
@@ -70,14 +70,28 @@ export function cleanJsxText(text: string): string {
  */
 export function canonicalString(node: Node): string {
   const value = stringValueOf(node)
-  return value === null ? node.text : quotedText(value, escapeSequence, false)
+  return value === null
+    ? writtenText(node.text, escapeSequence, false)
+    : quotedText(value, escapeSequence, false)
 }
 
 /** A JSX attribute's string, which holds no escapes: quoted with `"` unless its content has one. */
-export function canonicalJsxAttributeString(text: string): string {
+export function canonicalJsxAttributeString(written: string): string {
+  const text = visibleJsxText(written)
   if (text.length < 2 || !text.startsWith("'") || !text.endsWith("'")) return text
   const content = text.slice(1, -1)
   return content.includes('"') ? text : `"${content}"`
+}
+
+/**
+ * JSX's own text with what a reader cannot see as the character reference JSX writes it with. The
+ * spaces, tabs and line breaks a formatter lays JSX out with are left to the collapse of whitespace.
+ */
+export function visibleJsxText(text: string): string {
+  return text.replace(
+    /(?![ \t\n\r])[\p{Z}\p{Cc}\p{Cf}\p{Cs}]/gu,
+    (character) => `&#x${(character.codePointAt(0) ?? 0).toString(16)};`,
+  )
 }
 
 /** What a string literal holds, or null where `canonicalString` keeps the literal as written. */
@@ -97,11 +111,25 @@ function hasValue(sequence: string): boolean {
 }
 
 /**
- * The text of a template literal type between its substitutions, as written but for the whitespace
- * the collapse of whitespace would merge, which is part of the type.
+ * The text of a template between its substitutions, as written but for what a string escapes. A
+ * template in an expression is often laid out over lines, whose indentation is left to the collapse
+ * of whitespace; in a type it is part of the type.
  */
-export function templateTypeText(written: string): string {
-  return written.replace(/(?<= ) |[^\S ]/g, (space) => escapeSequence(space.charCodeAt(0)))
+export function canonicalTemplateText(written: string, isType: boolean): string {
+  return writtenText(written, escapeSequence, !isType)
+}
+
+/** A regular expression as written but for what a string escapes, which matches the same escaped. */
+export function canonicalRegex(written: string): string {
+  return writtenText(written, codeUnitEscapes, false)
+}
+
+// `\b` is a word boundary in a regular expression, and `\u{…}` a code point only under a flag.
+function codeUnitEscapes(codePoint: number): string {
+  return String.fromCodePoint(codePoint)
+    .split("")
+    .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .join("")
 }
 
 function escapeSequence(codePoint: number): string {
