@@ -1,5 +1,10 @@
 import { decodeStringLiteral, isQnameSegment } from "@aburi/core"
-import { BACKSPACE_AND_FORM_FEED, quotedText, writtenText } from "@aburi/tree-sitter-support"
+import {
+  BACKSPACE_AND_FORM_FEED,
+  quotedText,
+  visibleText,
+  writtenText,
+} from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
 
 /**
@@ -112,12 +117,15 @@ function hasValue(sequence: string): boolean {
 
 /**
  * The text of a template between its substitutions, as written but for what a string escapes. A
- * template in an expression is often laid out over lines, whose indentation is left to the collapse
- * of whitespace; in a type it is part of the type.
+ * template in an expression is often laid out over lines, whose indentation a formatter or a move
+ * into a block changes; in a type it is part of the type. A tag may read the backslashes themselves.
  */
-export function canonicalTemplateText(written: string, isType: boolean): string {
-  return writtenText(written, escapeSequence, !isType)
+export function canonicalTemplateText(written: string, role: TemplateRole): string {
+  const text = role === "tagged" ? visibleText : writtenText
+  return text(written, escapeSequence, role !== "type")
 }
+
+export type TemplateRole = "tagged" | "type" | "untagged"
 
 /** A regular expression as written but for what a string escapes, which matches the same escaped. */
 export function canonicalRegex(written: string): string {

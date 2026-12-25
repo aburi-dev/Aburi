@@ -334,6 +334,13 @@ describe("an edit to the whitespace a literal holds", () => {
     ["a template's run of spaces", guard("`x  y`"), guard("`x y`"), false, true],
     ["a template's ideographic space", guard("`x\u3000y`"), guard("`x y`"), false, true],
     ["a template's line break", guard("`x\ny`"), guard("`x y`"), false, true],
+    [
+      "a line break continued in a tagged template, which may read the backslash",
+      guard("String.raw`x\\\ny`"),
+      guard("String.raw`xy`"),
+      false,
+      true,
+    ],
     ["a regex's run of spaces", guard("a.match(/x  y/)"), guard("a.match(/x y/)"), false, true],
     [
       "a regex's no-break space",
@@ -362,9 +369,14 @@ describe("an edit to the whitespace a literal holds", () => {
     expect(changedSymbols(diff)).toMatchObject([{ apiChanged, logicChanged, syntaxChanged: true }])
   })
 
-  it("leaves the indentation of a template laid out over lines to `syntax`", async () => {
+  it.each([
+    ["deeper", "  ", "    "],
+    ["from none", "", "  "],
+    ["with tabs, deeper", "\t", "\t\t"],
+    ["from tabs to spaces", "\t", "  "],
+  ])("leaves a template's indentation, %s, to `syntax`", async (_label, from, to) => {
     const query = (indent: string) => guard(`\`SELECT id\n${indent}FROM users\``)
-    const diff = await diffOfEdit(workspace, "src/a.ts", query("  "), query("    "))
+    const diff = await diffOfEdit(workspace, "src/a.ts", query(from), query(to))
 
     expect(changedSymbols(diff)).toMatchObject([{ logicChanged: false, syntaxChanged: true }])
   })
@@ -510,6 +522,8 @@ describe("the one spelling the IR records", () => {
     ["`a\u00a0b\u200b  c`", "`a\\u00a0b\\u200b \\u0020c`"],
     [`\`a\n   b  \${c}  d\``, `\`a\\n b \\u0020\${c} \\u0020d\``],
     ["`a\\\n  b\\\u00a0`", "`a \\u0020b\\u00a0`"],
+    ["tag`a\\\n  b\\\u00a0`", "tag `a\\\\n b\\\\u00a0`"],
+    ["tag<T>`a\\\n  b`", "tag<T> `a\\\\n b`"],
     ['`it\'s "x" \\` \\\\`', '`it\'s "x" \\` \\\\`'],
     ["/a  b\u3000[\\ \u00a0]\\\u00a0/u", String.raw`/a \u0020b\u3000[\ \u00a0]\u00a0/u`],
     ["/\u{e0001}\t/", String.raw`/\udb40\udc01\t/`],

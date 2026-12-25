@@ -137,6 +137,26 @@ describe("how a type reads without the parameter names TypeScript does not compa
     ["a predicate on the function's own parameter", "(a: A, b: unknown): b is B {}", "#0.1 is B"],
     ["an assertion on one", "(a: unknown): asserts a {}", "asserts #0.0"],
     ["a `typeof` of one", "(a: A): Promise<typeof a.b<C>> {}", "Promise<typeof #0.0.b<C>>"],
+    [
+      "a `typeof` beside a tuple's label of the same name",
+      "(t: [k: number, v: typeof k]) {}",
+      "[#1.0: number, #1.1: typeof k]",
+    ],
+    [
+      "a `typeof` in the constraint of a function type's own type parameter",
+      "(p: A, cb: <K extends keyof typeof p>(p: B, k: K) => void) {}",
+      "<K extends keyof typeof #0.0>(#1.0: B, #1.1: K) => void",
+    ],
+    [
+      "a `typeof` of what a pattern takes, not of an outer parameter it hides",
+      "(a: A, cb: ({ a, b: [, c], ...d }: P) => [typeof a, typeof c, typeof d]) {}",
+      "(#1.0: P) => [typeof #1.0.a, typeof #1.0.b[1], typeof #1.0...]",
+    ],
+    [
+      "a `typeof` of what the function's own pattern takes",
+      "({ a: { 'b': c } }: A): typeof c {}",
+      "typeof #0.0.a.b",
+    ],
   ])("writes %s by position", async (_label, written, positional) => {
     const signature = await signatureOf(`export function f${written}`)
 
@@ -148,6 +168,10 @@ describe("how a type reads without the parameter names TypeScript does not compa
     ["a mapped type, whose key is a type", "(a: { [K in Keys]: A[K] }) {}"],
     ["a `typeof` of a name the module binds", "(a: typeof config): value is A {}"],
     ["a type that shares a parameter's name", "(A: A): ns.A {}"],
+    [
+      "a type parameter's constraint that reads the module's name a parameter shares",
+      "<K extends keyof typeof conf>(conf: A, k: K) {}",
+    ],
   ])("says nothing of %s", async (_label, written) => {
     expect(await signatureOf(`export function f${written}`)).not.toHaveProperty("positionalTypes")
   })

@@ -19,6 +19,7 @@ export {
   quotedBytes,
   quotedText,
   shortOrLongEscape,
+  visibleText,
   writtenText,
 } from "./quoted-text"
 export { levelOf, type SyntaxLevel, type SyntaxReading, sExpression } from "./s-expression"
