@@ -879,6 +879,32 @@ describe("scan — what a use hands over", () => {
   })
 })
 
+describe("scan — a use handed names in an array", () => {
+  it.each([
+    [
+      "a library's own plugins, in a file that imports no express",
+      `import * as echarts from "echarts/core"\necharts.use([BarChart, CanvasRenderer])`,
+      [],
+    ],
+    [
+      "handlers, on a Router the module binds",
+      `import { Router } from "./web"\nconst api = Router()\napi.use([requireAuth, audit])`,
+      ["framework:express:middleware"],
+    ],
+    [
+      "handlers, in a file that imports express",
+      `import type { Express } from "express"\nimport { app } from "./app"\napp.use([requireAuth, audit])`,
+      ["framework:express:middleware"],
+    ],
+  ])("classifies %s", async (_label, source, kinds) => {
+    await workspace.writeSource("src/setup.ts", source)
+
+    const { symbols } = await scanWorkspace()
+    const uses = symbols.filter(({ kind, name }) => kind === "call" && name.includes("__use__"))
+    expect(uses.flatMap(({ extKind }) => extKind ?? [])).toEqual(kinds)
+  })
+})
+
 describe("scan — a registration written with type arguments behind an `await` or a `void`", () => {
   const read = async (statement: string) => {
     const call = await oneCallIn(inExpressApp(statement))

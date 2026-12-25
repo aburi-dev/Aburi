@@ -34,14 +34,20 @@ export function leadsBoundIn({
   }
 }
 
-/** The arguments of a `use` as Express reads them: what leads, and every handler, flattened. */
-export function readUse(
-  args: readonly SyntaxNode[],
-  leadNamed: LeadNamed,
-): { readonly lead: UseLead; readonly handlers: readonly SyntaxNode[] } {
+export interface UseArguments {
+  readonly lead: UseLead
+  /** Every argument after the path, as it is written. */
+  readonly written: readonly SyntaxNode[]
+  /** Those with each array flattened to the handlers it lists. */
+  readonly handlers: readonly SyntaxNode[]
+}
+
+/** The arguments of a `use` as Express reads them. */
+export function readUse(args: readonly SyntaxNode[], leadNamed: LeadNamed): UseArguments {
   // Express takes a lone argument for a handler, as a path would leave nothing to mount.
   const lead = args.length === 1 ? HANDLER_LEAD : leadOf(args[0], leadNamed)
-  return { lead, handlers: (lead.kind === "path" ? args.slice(1) : args).flatMap(flattened) }
+  const written = lead.kind === "path" ? args.slice(1) : args
+  return { lead, written: written.map(unwrapValue), handlers: written.flatMap(flattened) }
 }
 
 function leadOf(first: SyntaxNode | undefined, leadNamed: LeadNamed): UseLead {

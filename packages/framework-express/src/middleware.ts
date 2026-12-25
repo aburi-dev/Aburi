@@ -43,10 +43,15 @@ const NOTHING_BOUND: UseBindings = {
   apps: new Set(),
 }
 
-/** `bindings` is what the module of the call binds; without it, no name is known for what it holds. */
+/**
+ * `bindings` is what the module of the call binds; without it, no name is known for what it holds.
+ * `listsHandlers` says whether an array hands over the handlers in it, as Express reads one: the
+ * `use` of another library, `echarts.use([BarChart])`, lists its own plugins there.
+ */
 export function analyzeUseArguments(
   callExpression: unknown,
   bindings: UseBindings = NOTHING_BOUND,
+  listsHandlers = true,
 ): UseArgumentShape | null {
   const node = asSyntaxNode(callExpression)
   if (node === null) return null
@@ -54,7 +59,9 @@ export function analyzeUseArguments(
   if (argsNode === null) return null
 
   const args = writtenChildren(argsNode)
-  const { lead, handlers } = readUse(args, leadsBoundIn(bindings))
+  const use = readUse(args, leadsBoundIn(bindings))
+  const { lead } = use
+  const handlers = listsHandlers ? use.handlers : use.written
 
   let hasErrorHandler = false
   let hasRegularHandler = false

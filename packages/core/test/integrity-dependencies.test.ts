@@ -125,6 +125,15 @@ describe("checkIRIntegrity — requests and routes", () => {
       [served(SERVER, ROUTES, { inTestFile: true }), { ...sender([SERVER]), inTestFile: true }],
       [httpEdge()],
     ],
+    [
+      "a catch-all listed beside the route it also matches, as an earlier version did",
+      [
+        served(LOOSE, [{ protocol: "http", method: "POST", path: "/api/invoices/{slug...}" }]),
+        served(),
+        sender([LOOSE, SERVER]),
+      ],
+      [httpEdge(LOOSE), httpEdge()],
+    ],
   ])("accepts %s", (_what, symbols, dependencies) => {
     expect(checkIRIntegrity(makeIR({ symbols, dependencies }))).toEqual([])
   })

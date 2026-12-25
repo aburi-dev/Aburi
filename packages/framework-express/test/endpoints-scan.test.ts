@@ -239,6 +239,11 @@ describe("scan — where Express serves a router it mounts", () => {
         [`var users = require("./routes/users")`, `app.use("/users", users)`],
       ],
       [
+        "a module that binds it again as it exports it",
+        "const api = module.exports = router",
+        [`var users = require("./routes/users")`, `app.use("/users", users)`],
+      ],
+      [
         "a module that exports it whole, required in place",
         "module.exports = router",
         [`app.use("/users", require("./routes/users"))`],

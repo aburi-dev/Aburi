@@ -11,6 +11,10 @@ function nearestPackage(root: string): FilePackage {
   return { root: relativePath(root), frameworks: [] }
 }
 
+function formatOnly(root: string, frameworks: string[], from: string): FilePackage {
+  return { root: relativePath(root), frameworks, frameworksFrom: relativePath(from) }
+}
+
 describe("projectRoot", () => {
   it.each<[string, FileComponent | null, FilePackage | null, string]>([
     ["neither", null, null, "."],
@@ -43,6 +47,19 @@ describe("projectRoot", () => {
     ],
     ["a Component inside a convention directory", component("app"), nearestPackage("."), "."],
     ["a Component deep inside one", component("web/app/routes"), nearestPackage("web"), "web"],
+    [
+      "a package that only sets the module format, below the Component",
+      component("apps/web"),
+      formatOnly("apps/web/server", ["nextjs"], "apps/web"),
+      "apps/web",
+    ],
+    [
+      "the same where no Component holds the file",
+      null,
+      formatOnly("server", ["nextjs"], "."),
+      ".",
+    ],
+    ["a package under none that records a framework", null, formatOnly("lib", [], "."), "lib"],
     ["a directory merely named like one", component("apps/app"), nearestPackage("."), "apps/app"],
   ])("reads the project of %s", (_, held, under, expected) => {
     expect(projectRoot(held, under, ["app", "src"])).toBe(expected)

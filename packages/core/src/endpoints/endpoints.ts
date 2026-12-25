@@ -19,6 +19,7 @@ import {
 import { compareCodeUnit } from "../order"
 import {
   compareMatchScores,
+  compareSegmentsMatched,
   httpMatchScore,
   type MatchScore,
   type ReadRoute,
@@ -158,6 +159,7 @@ function composeRoutes({
     return scopes.has(scopeKey(declaration.protocol, scope)) ? scope : null
   }
 
+  const inTestFile = testSymbols(symbols)
   const mounts = new Map<string, Mount[]>()
   const endpoints: Endpoint[] = []
   for (const { symbol, declared } of declaring) {
@@ -181,6 +183,8 @@ function composeRoutes({
       }
       const reached = references.get(symbol.id)?.get(referenceKey(mountedBy(declaration)))
       if (reached === undefined) continue
+      // A test that mounts the application's router says nothing of where the application does.
+      if (inTestFile.has(symbol.id) && !inTestFile.has(reached)) continue
       const key = scopeKey(declaration.protocol, reached)
       const into = mounts.get(key) ?? []
       into.push({ from: scope, path: declaration.path })
@@ -318,13 +322,17 @@ interface ServedRoute {
   readonly inTestFile: boolean
 }
 
+function testSymbols(symbols: readonly IRSymbol[]): ReadonlySet<SymbolId> {
+  return new Set(symbols.flatMap((symbol) => (symbol.inTestFile === true ? [symbol.id] : [])))
+}
+
 type EndpointIndex = ReadonlyMap<string, readonly ServedRoute[]>
 
 function indexEndpoints(
   served: ReadonlyMap<SymbolId, readonly Route[]>,
   symbols: readonly IRSymbol[],
 ): EndpointIndex {
-  const inTestFile = new Set(symbols.flatMap((s) => (s.inTestFile === true ? [s.id] : [])))
+  const inTestFile = testSymbols(symbols)
   const index = new Map<string, ServedRoute[]>()
   for (const [server, routes] of served) {
     for (const { protocol, method, path } of routes) {
@@ -338,16 +346,26 @@ function indexEndpoints(
   return index
 }
 
-/** The Symbols serving a request, as the scan matches it against the routes a Document records. */
-export function recordedRouteMatcher(
-  symbols: readonly IRSymbol[],
-): (request: EndpointRequest, sender: IRSymbol) => SymbolId[] {
+type Servers = (request: EndpointRequest, sender: IRSymbol) => SymbolId[]
+
+export interface RecordedRouteMatcher {
+  /** The Symbols serving a request, as the scan matches it against the routes a Document records. */
+  readonly serversOf: Servers
+  /** Those and the catch-alls beside them, which a Document of an earlier version lists as well. */
+  readonly serversOrCatchAllsOf: Servers
+}
+
+export function recordedRouteMatcher(symbols: readonly IRSymbol[]): RecordedRouteMatcher {
   const served = new Map<SymbolId, readonly Route[]>()
   for (const symbol of symbols) {
     if (!symbol.dropped && symbol.routes !== undefined) served.set(symbol.id, symbol.routes)
   }
   const endpoints = indexEndpoints(served, symbols)
-  return (request, sender) => serversOf(request, sender, endpoints)
+  return {
+    serversOf: (request, sender) => serversOf(request, sender, endpoints),
+    serversOrCatchAllsOf: (request, sender) =>
+      serversOf(request, sender, endpoints, compareSegmentsMatched),
+  }
 }
 
 function withServers(symbol: IRSymbol, endpoints: EndpointIndex): Effect[] {
@@ -371,6 +389,7 @@ function serversOf(
   request: EndpointRequest,
   sender: IRSymbol,
   endpoints: EndpointIndex,
+  compare: (a: MatchScore, b: MatchScore) => number = compareMatchScores,
 ): SymbolId[] {
   const fromTest = sender.inTestFile === true
   const candidates = (endpoints.get(request.protocol) ?? []).filter(
@@ -386,7 +405,7 @@ function serversOf(
     for (const { server, read } of candidates) {
       const score = read === null ? null : httpMatchScore(path, read)
       if (score === null) continue
-      const compared = best === null ? 1 : compareMatchScores(score, best)
+      const compared = best === null ? 1 : compare(score, best)
       if (compared < 0) continue
       if (compared > 0) servers.clear()
       best = score

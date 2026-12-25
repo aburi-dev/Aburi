@@ -34,9 +34,12 @@ export interface MatchScore {
 }
 
 export function compareMatchScores(a: MatchScore, b: MatchScore): number {
-  return (
-    a.exact - b.exact || a.partial - b.partial || a.parameters - b.parameters || a.closed - b.closed
-  )
+  return compareSegmentsMatched(a, b) || a.closed - b.closed
+}
+
+/** `compareMatchScores` as it was before a catch-all gave way to the route it also serves. */
+export function compareSegmentsMatched(a: MatchScore, b: MatchScore): number {
+  return a.exact - b.exact || a.partial - b.partial || a.parameters - b.parameters
 }
 
 /**

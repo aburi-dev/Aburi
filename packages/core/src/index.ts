@@ -159,7 +159,7 @@ export {
 } from "./lsp"
 export { middlewareNames } from "./middleware-names"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
-export { projectRoot } from "./project-root"
+export { packageDirectory, projectRoot } from "./project-root"
 export {
   type PropagateInput,
   type PropagateResult,

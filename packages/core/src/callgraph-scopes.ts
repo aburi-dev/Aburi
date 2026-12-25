@@ -730,12 +730,6 @@ function resolveInImportScope(
     const id = memberId(ctx, file, name, rest, trace)
     if (id !== null) candidates.set(id, guessed && candidates.get(id) !== false)
   }
-  if (candidates.size === 0) {
-    for (const entry of imported.names) {
-      const id = declaredBesideAssignment(ctx, entry, trace)
-      if (id !== null) candidates.set(id, true)
-    }
-  }
   const [only, ...others] = candidates.keys()
   if (only !== undefined && others.length === 0) {
     return { hit: { id: only, confidence: candidates.get(only) === true ? "medium" : "high" } }
@@ -750,24 +744,6 @@ function resolveInImportScope(
   // name, so the import binds the head even where the module does not declare it.
   const bound = renamed || names.some(({ file, name }) => ownsMembers(ctx, file, name))
   return bound ? NO_MEMBER : null
-}
-
-// What a CommonJS module hangs on the value it exports, as `const api = { list }` and
-// `create.open = open` do, is no Symbol under that value, so the name leads to the declaration.
-function declaredBesideAssignment(
-  ctx: ResolveTargetContext,
-  { file, name, rest }: ImportedName,
-  trace: ResolutionTrace,
-): SymbolId | null {
-  const [member, ...more] = rest
-  if (member === undefined) return null
-  if (name !== EXPORT_ASSIGNMENT_NAME && name !== DEFAULT_EXPORT_NAME) return null
-  const { table } = ctx.run
-  const module = table.moduleOf(file)
-  const assigned = table.exportsByModule.get(module)?.get(EXPORT_ASSIGNMENT_NAME) ?? []
-  const declared = table.declaredByModule.get(module)
-  const byAssignment = assigned.some((each) => declared?.get(each)?.some(isAssignedMember) === true)
-  return byAssignment ? memberId(ctx, file, member, more, trace) : null
 }
 
 interface ImportedName {

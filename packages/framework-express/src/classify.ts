@@ -226,7 +226,9 @@ function classifyUseCall(
   importAnchored: boolean,
   bindings: ModuleBindings,
 ): ExpressClassification | null {
-  const shape = analyzeUseArguments(symbol.fullNode, bindings)
+  const receiver = name.slice(0, name.lastIndexOf("."))
+  const onExpress = importAnchored || bindings.apps.has(receiver) || bindings.routers.has(receiver)
+  const shape = analyzeUseArguments(symbol.fullNode, bindings, onExpress)
   if (shape === null) return null
 
   if (shape.hasErrorHandler) {

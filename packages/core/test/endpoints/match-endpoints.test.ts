@@ -163,6 +163,33 @@ describe("matchEndpoints: composing routes", () => {
     expect(result.pathsOf(USERS_MODULE)).toEqual(["/api/users/{id}"])
   })
 
+  it.each([
+    ["the application's router, which it serves where the application does", false, ["/api/{id}"]],
+    ["a router of the tests", true, ["/api/{id}", "/{id}"]],
+  ])("reads a mount a test file writes of %s", (_, inTestFile, paths) => {
+    const TEST = "ts:test/users.test.ts#app"
+    const TEST_MODULE = "ts:test/users.test.ts#<module>"
+    const result = run(
+      [
+        server(APP),
+        server(APP_MODULE),
+        server(USERS, { inTestFile }),
+        server(USERS_MODULE, { inTestFile }),
+        server(TEST, { inTestFile: true }),
+        server(TEST_MODULE, { inTestFile: true }),
+      ],
+      {
+        ...appRoot,
+        ...usersRouter,
+        [APP_MODULE]: [mount("users", "/api", "app")],
+        [TEST]: [scope({ root: true })],
+        [TEST_MODULE]: [mount("users", "/", "app")],
+      },
+      { ...bound, [TEST_MODULE]: { app: TEST, users: USERS } },
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(paths)
+  })
+
   it.each<[string, RouteDeclaration[], References]>([
     ["no mount reaches", [], {}],
     ["a mount reaches through a name that binds nothing", [mount("users", "/api", "app")], {}],

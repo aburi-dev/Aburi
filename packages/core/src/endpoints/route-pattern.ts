@@ -72,8 +72,29 @@ function writtenOut(pattern: string): string[] | null {
   const group = writtenOut(pattern.slice(open + 1, close))
   const after = writtenOut(pattern.slice(close + 1))
   if (before.includes("}") || group === null || after === null) return null
-  return [...group, ""].flatMap((inner) => after.map((tail) => `${before}${inner}${tail}`))
+  const written: string[] = []
+  for (const inner of [...group, ""]) {
+    for (const tail of after) {
+      const text = joined([before, inner, tail])
+      if (text === null) return null
+      written.push(text)
+    }
+  }
+  return written
 }
+
+/** The pieces as one text; `null` where a group's edge ends a name that the text past it goes on. */
+function joined(pieces: readonly string[]): string | null {
+  let text = ""
+  for (const piece of pieces) {
+    if (NAMED_AT_END.test(text) && NAME_CHARACTER.test(piece)) return null
+    text += piece
+  }
+  return text
+}
+
+const NAMED_AT_END = /[:*][\w$]+$/
+const NAME_CHARACTER = /^[\w$]/
 
 function closingBrace(pattern: string, open: number): number | null {
   let depth = 0

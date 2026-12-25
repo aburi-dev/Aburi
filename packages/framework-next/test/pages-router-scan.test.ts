@@ -271,6 +271,17 @@ describe("scan — which pages/ directory is Next.js's", () => {
       "ts:packages/docs/pages/index.ts#render",
       null,
     ],
+    [
+      "the pages/ of a directory whose package.json only sets the module format",
+      {
+        "package.json": NEXT_PACKAGE,
+        "app/page.tsx": "export default function Home() { return null }\n",
+        "server/package.json": JSON.stringify({ type: "commonjs" }),
+        "server/pages/api/x.ts": "export default function handler() { return go() }\n",
+      },
+      "ts:server/pages/api/x.ts#handler",
+      null,
+    ],
   ])("reads %s", async (_label, files, id, extKind) => {
     await writeFiles(files)
 

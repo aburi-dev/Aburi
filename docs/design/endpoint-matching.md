@@ -63,6 +63,8 @@ registered on and what mounts reach. With `root`, it is served from the root whe
 reaches it, as an application is (an `express()` app, a Next.js route handler, the tRPC router a
 server is built from). With `at`, it is served at each of those paths whether or not a mount
 reaches it, as a NestJS controller is served where its `@Controller` says.
+A mount a test file declares of a scope outside the test files is left out: a test that hands the
+application's router to an app of its own does not serve it anywhere the application does.
 
 An **endpoint** is one the Symbol serves at `path`, relative to a scope: the Symbol's own, or, with
 `on`, the Symbol the name binds where the declaring Symbol is written (`router` in
@@ -386,10 +388,12 @@ The other framework plugins declare no routes yet.
 | EM22 | `@Get("a")` stacked over `@Post("b")` on a NestJS method | `routes` holds `GET */…/a` alone |
 | EM23 | `export function registerRoutes(app: Express) { app.delete("/users/:id", h) }`: with `registerRoutes(app)` beside `const app = express()` in another module; with `registerRoutes(api)`, `api` a `Router()` mounted at `/api`; called only inside `function createApp()`; a function handing `app` on to it, itself handed the app, its parameter typed `Express` or with no type and named `app` | `DELETE /users/{id}`; `DELETE /api/users/{id}`; `DELETE */users/{id}`; `DELETE /users/{id}` |
 | EM24 | `function mount(app: Express) { app.use("/users", users) }` with `mount(app)` beside `const app = express()`, `users` a router another module exports; then with `const users = Router()` in the function | The router's routes are served under `/users`; under `*/`, the name being the function's own |
-| EM25 | `app.get("/items/:id?", h)` and `app.get("/users{/:id}/posts", h)`; `app.get("/:id(\\d+)", h)`, `app.get("/:id+", h)` and a path of five optional parts | `GET /items` and `GET /items/{id}`; `GET /users/posts` and `GET /users/{id}/posts`; no route |
+| EM25 | `app.get("/items/:id?", h)` and `app.get("/users{/:id}/posts", h)`; `app.get("/:id(\\d+)", h)`, `app.get("/:id+", h)`, `app.get("/{:tenant}api", h)`, where a group ends in a name the text past it goes on, and a path of five optional parts | `GET /items` and `GET /items/{id}`; `GET /users/posts` and `GET /users/{id}/posts`; no route |
 | EM26 | `const ITEMS = "/api/items"` beside `app.get(ITEMS, h)` and `app.get([ITEMS, "/b"], h)`; `ITEMS` imported, and declared with `let` | `GET /api/items`; that and `GET /b`; no route |
 | EM27 | `abstract class BaseCrud { @Get("list") list() {} }` in one file, `@Controller("birds") class Birds extends BaseCrud {}` and `@Controller("cats") class Cats extends BaseCrud {}` in others; `Cats` overriding `list` under `@Get("all")`, and under no decorator | `BaseCrud.list` serves `GET */birds/list` and `GET */cats/list`; then `GET */birds/list` alone, beside `GET */cats/all` on the override, or nothing on it |
 | EM28 | `app.use("/users", require("./users"))` and `app.use("/v2", require("./users").router)`, where `./users` writes `module.exports = router`, and `exports.router = router` beside `const router = express.Router()` | The router's routes are served under `/users`; under `/v2` |
+| EM29 | `app.use("/users", users)` in `app.js`, and `app.use(users)` on an app a test file makes | The router's routes are served under `/users` alone |
+| EM30 | A Document whose request to `/docs` lists the Symbol serving `/docs` and the one serving `/docs/{slug...}`, as 0.11.0 wrote it | Read without a violation |
 
 ## 11. Design Decisions
 

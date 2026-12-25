@@ -145,7 +145,7 @@ function collectionLiteralOf(node: Node): Node | null {
  * What the calls of `Object.freeze` around `value` are handed in the end, where that is a literal or
  * a collection built from one; `value` itself otherwise.
  */
-function unfrozen(value: Node): Node {
+export function unfrozen(value: Node): Node {
   let held = value
   for (;;) {
     const written = unwrapValue(held)
