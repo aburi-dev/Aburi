@@ -1149,11 +1149,38 @@ describe("scan — what an imported name holds, as an effect plugin reads it", (
       [["./api.stub", null]],
     ],
     [
-      "nothing for a call that reads no member of the import",
+      "a name a call calls, by itself or as the member of a namespace import",
+      {
+        [CONSUMER]: {
+          imports: [named("./api.stub", "api"), wholeModule("./api.stub", "lib")],
+          calls: [makeCall({ target: "api" }), makeCall({ target: "lib.api" })],
+        },
+        "src/api.stub": {
+          imports: [named("@vendor/http", "default as http")],
+          values: [{ name: "api", call: "http.create" }],
+        },
+      },
+      [
+        [
+          "./api.stub",
+          {
+            api: { call: { written: "http.create", source: "@vendor/http", imported: "default" } },
+          },
+        ],
+        [
+          "./api.stub",
+          {
+            api: { call: { written: "http.create", source: "@vendor/http", imported: "default" } },
+          },
+        ],
+      ],
+    ],
+    [
+      "nothing for a call of a name a scope declares over the import, or through one that may be",
       {
         [CONSUMER]: {
           imports: [named("./api.stub", "api")],
-          calls: [makeCall({ target: "api" }), makeCall({ target: "api.get" })],
+          calls: [makeCall({ target: "api", localHead: true }), makeCall({ target: "api.get" })],
         },
         "src/api.stub": {
           imports: [named("@vendor/http", "default as http")],

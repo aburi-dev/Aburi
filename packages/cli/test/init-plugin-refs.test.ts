@@ -200,6 +200,29 @@ describe("aburi init — the plugins it writes", () => {
     },
   )
 
+  it.each<[string, Record<string, string>, string[]]>([
+    ["Next.js", { next: "^15.0.0", react: "^19.0.0" }, ["effects-fetch"]],
+    ["React Router", { "@react-router/dev": "^7.0.0", react: "^19.0.0" }, ["effects-fetch"]],
+    ["Remix", { "@remix-run/dev": "^2.0.0", react: "^18.0.0" }, ["effects-fetch"]],
+    ["Nuxt", { nuxt: "^4.0.0" }, ["effects-fetch"]],
+    ["Nitro", { nitropack: "^2.0.0" }, ["effects-fetch"]],
+    ["SvelteKit", { "@sveltejs/kit": "^2.40.0" }, ["effects-fetch"]],
+    [
+      "Next.js beside a fetch client and another library",
+      { next: "^15.0.0", undici: "^7.0.0", "@prisma/client": "^5.0.0" },
+      ["effects-fetch", "effects-prisma"],
+    ],
+    ["React alone", { react: "^19.0.0" }, []],
+    ["Hono", { hono: "^4.6.0" }, []],
+  ])(
+    "writes effects-fetch for a framework whose server code calls the runtime's fetch: %s",
+    async (_case, dependencies, plugins) => {
+      const { config } = await initWithDependencies(dependencies)
+
+      expect(config.effects).toEqual(plugins)
+    },
+  )
+
   it.each(["devDependencies", "peerDependencies", "optionalDependencies"])(
     "reads a dependency declared in %s",
     async (field) => {

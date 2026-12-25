@@ -209,4 +209,68 @@ describe("scan — axios", () => {
       calls: ["firstValueFrom"],
     })
   })
+
+  it("records a call of an instance as the config it is handed asks", async () => {
+    await workspace.writeSources({
+      "src/lib/api.ts": [
+        'import axios from "axios"',
+        "",
+        "export const api = axios.create()",
+        "export const cached = memoize(axios)",
+      ],
+      "src/orders.ts": [
+        'import axios, { type AxiosInstance } from "axios"',
+        'import { api, cached } from "./lib/api"',
+        "",
+        "const billing = axios.create()",
+        "",
+        "export class Orders {",
+        "  constructor(private readonly client: AxiosInstance) {}",
+        "",
+        "  async sync(crm: AxiosInstance, id: string) {",
+        '    await this.client({ url: "/orders", method: "post" })',
+        `    await crm(\`/contacts/\${id}\`, { method: "delete" })`,
+        '    await billing({ url: "/invoices" })',
+        '    await api({ url: "/stock", method: "put" })',
+        '    await cached({ url: "/rates" })',
+        "  }",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/orders.ts#Orders.sync")).toEqual({
+      effects: [
+        "this.client effects-plugin:axios:POST:/orders",
+        "crm effects-plugin:axios:DELETE:/contacts/*",
+        "billing effects-plugin:axios:GET:/invoices",
+        "api effects-plugin:axios:PUT:/stock",
+      ],
+      calls: ["cached"],
+    })
+  })
+
+  it("records a request through the instance HttpService hands on as axiosRef", async () => {
+    await workspace.writeSources({
+      "src/cats.service.ts": [
+        'import { HttpService } from "@nestjs/axios"',
+        "",
+        "export class CatsService {",
+        "  constructor(private readonly httpService: HttpService) {}",
+        "",
+        "  async all() {",
+        '    const { data } = await this.httpService.axiosRef.get("/cats")',
+        '    await this.httpService.axiosRef({ url: "/cats/seen", method: "post" })',
+        "    this.httpService.axiosRef.interceptors.request.use((config) => config)",
+        "    return data",
+        "  }",
+        "}",
+      ],
+    })
+    expect(await effectsAndCalls("ts:src/cats.service.ts#CatsService.all")).toEqual({
+      effects: [
+        "this.httpService.axiosRef.get effects-plugin:axios:GET:/cats",
+        "this.httpService.axiosRef effects-plugin:axios:POST:/cats/seen",
+      ],
+      calls: ["this.httpService.axiosRef.interceptors.request.use"],
+    })
+  })
 })

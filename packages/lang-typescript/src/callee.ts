@@ -16,6 +16,8 @@ import { findChild, firstNonCommentChild, hasErrorChild, throughParentheses } fr
 import { bindingOf, isModuleDeclaration } from "./name-binding"
 import { outermostParameterOf } from "./parameter-read"
 import {
+  calleeTypeOf,
+  constructedName,
   initializingCall,
   isImportedReceiver,
   receiverRootOf,
@@ -132,6 +134,8 @@ export function readCall(node: Node): CallCandidate | null {
   const called = withoutNonNullAssertion(callee) ?? callee
   const receiverType = receiverTypeOf(called)
   const receiverCall = receiverType === null ? receiverCallOf(called) : null
+  const calleeType = calleeTypeOf(called)
+  const calleeCall = calleeType === null ? givingCallOf(called) : null
   const root = receiverRootOf(called)
   const thisBinding = THIS_RECEIVERS.has(receiverHead(shape.target) ?? "")
     ? thisBindingAt(node)
@@ -149,6 +153,8 @@ export function readCall(node: Node): CallCandidate | null {
     ...(isImportedReceiver(called) ? { importedReceiver: true } : {}),
     ...(receiverCall === null ? {} : { receiverCall }),
     ...(root === null ? {} : rootReadings(root)),
+    ...(calleeType === null ? {} : { calleeType }),
+    ...(calleeCall === null ? {} : { calleeCall }),
     ...chainedCallsOf(parts.result),
     ...headBindingFlags(callee),
     ...(thisBinding === null ? {} : { thisBinding }),
@@ -159,14 +165,18 @@ const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
 function receiverCallOf(callee: Node): CallSiteRef | null {
   if (callee.type !== "member_expression") return null
-  const written = withoutNonNullAssertion(callee.childForFieldName("object"))
-  const receiver = withoutNonNullAssertion(
+  return givingCallOf(withoutNonNullAssertion(callee.childForFieldName("object")))
+}
+
+/** The call a value is written as, or the one that initializes the `const` it names. */
+function givingCallOf(written: Node | null): CallSiteRef | null {
+  const value = withoutNonNullAssertion(
     written === null ? null : (typedTagSplitReading(written) ?? written),
   )
-  if (receiver?.type === "call_expression" || receiver?.type === "template_string") {
-    return callSiteOf(receiver)
+  if (value?.type === "call_expression" || value?.type === "template_string") {
+    return callSiteOf(value)
   }
-  const call = receiver?.type === "identifier" ? initializingCall(receiver) : null
+  const call = value?.type === "identifier" ? initializingCall(value) : null
   return call === null ? null : callSiteOf(call)
 }
 
@@ -360,10 +370,11 @@ function writtenArguments(argsNode: Node | null): Node[] {
 
 function argumentReadings(
   args: readonly Node[],
-): Pick<CallCandidate, "templateArgs" | "objectArgs" | "objectTemplateArgs"> {
+): Pick<CallCandidate, "templateArgs" | "objectArgs" | "objectTemplateArgs" | "constructedArgs"> {
   const templates = args.map((arg) => readTemplatePieces(unwrapValue(arg)))
   const objects = args.map((arg) => objectMembersOf(unwrapValue(arg)))
   const memberTemplates = objects.map((object) => object?.templates ?? null)
+  const classes = args.map((arg) => constructedName(unwrapValue(arg)))
   return {
     ...(templates.some((pieces) => pieces !== null) ? { templateArgs: templates } : {}),
     ...(objects.some((object) => object !== null)
@@ -372,6 +383,7 @@ function argumentReadings(
     ...(memberTemplates.some((members) => members !== null)
       ? { objectTemplateArgs: memberTemplates }
       : {}),
+    ...(classes.some((name) => name !== null) ? { constructedArgs: classes } : {}),
   }
 }
 

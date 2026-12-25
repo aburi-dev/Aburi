@@ -115,8 +115,10 @@ Or by name in `aburi.json`:
 ```
 
 `aburi init` lists it for a workspace that depends on `undici`, `node-fetch` or
-`cross-fetch`. The global `fetch` is the runtime's, which no manifest declares,
-so a workspace that calls only it adds the plugin itself.
+`cross-fetch`, and for one on Next.js, Nuxt, Nitro, SvelteKit, Remix or React
+Router's framework mode, whose server code calls the global `fetch`. That
+`fetch` is the runtime's, which no manifest declares, so any other workspace
+that calls only it adds the plugin itself.
 
 ## See also
 

@@ -111,6 +111,17 @@ export const DEPENDENCY_TO_EFFECTS_PLUGIN: ReadonlyMap<string, string> = new Map
   ["@opentelemetry/api-logs", "effects-otel"],
 ])
 
+/**
+ * The framework plugins of the stacks whose server code requests other services through the
+ * runtime's own `fetch`, which no manifest declares.
+ */
+export const FETCHING_FRAMEWORK_PLUGINS: ReadonlySet<string> = new Set([
+  "framework-next",
+  "framework-nitro",
+  "framework-react-router",
+  "framework-sveltekit",
+])
+
 export function pluginForDetectorId(
   field: "languages" | "frameworks",
   id: string,

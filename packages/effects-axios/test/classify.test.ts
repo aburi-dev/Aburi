@@ -115,6 +115,62 @@ describe("classifyAxiosCall — which calls are axios requests", () => {
         }),
       ],
     ],
+    [
+      "a call of a field declared as AxiosInstance, whose receiver is the class",
+      makeCall({ target: "this.api", receiverType: "Orders", calleeType: "AxiosInstance" }),
+      [importEdge({ source: "axios", symbols: ["AxiosInstance"] })],
+    ],
+    [
+      "a call of an instance named as one of its methods",
+      makeCall({ target: "this.request", receiverType: "Orders", calleeType: "AxiosInstance" }),
+      [importEdge({ source: "axios", symbols: ["AxiosInstance"] })],
+    ],
+    [
+      "a call of an instance a const holds",
+      makeCall({ target: "api", calleeCall: { target: "axios.create", line: 1 } }),
+      [AXIOS_DEFAULT],
+    ],
+    [
+      "a call of an instance another module makes",
+      makeCall({ target: "api" }),
+      [importedApi(MADE_BY_CREATE)],
+    ],
+    [
+      "a call of an instance read off a namespace import of the module that makes it",
+      makeCall({ target: "lib.api", importedReceiver: true }),
+      [
+        importEdge({
+          source: "./api",
+          symbols: "*",
+          namespaceBinding: "lib",
+          values: new Map([["api", MADE_BY_CREATE]]),
+        }),
+      ],
+    ],
+    [
+      "a method of the instance HttpService hands on, through a field",
+      makeCall({ target: "this.http.axiosRef.get", receiverRootType: "HttpService" }),
+      [NEST_HTTP],
+    ],
+    [
+      "a method of the instance HttpService hands on, through a parameter",
+      makeCall({ target: "http.axiosRef.get", receiverRootType: "HttpService", localHead: true }),
+      [NEST_HTTP],
+    ],
+    [
+      "a call of the instance HttpService hands on",
+      makeCall({ target: "this.http.axiosRef", receiverType: "HttpService" }),
+      [NEST_HTTP],
+    ],
+    [
+      "a method of the instance a service another module declares hands on",
+      makeCall({ target: "api.axiosRef.get", importedReceiver: true }),
+      [
+        importedApi({
+          type: { written: "HttpService", source: "@nestjs/axios", imported: "HttpService" },
+        }),
+      ],
+    ],
   ])("classifies %s as network.http at high", (_, call, imports) => {
     expect(classify(call, imports)).toMatchObject({ effectId: "network.http", confidence: "high" })
   })
@@ -181,9 +237,34 @@ describe("classifyAxiosCall — which calls are axios requests", () => {
       [importedApi(MADE_BY_CREATE)],
     ],
     [
-      "a call of an instance, which is no request",
-      makeCall({ target: "api" }),
+      "a call of a name a scope declares over an imported instance",
+      makeCall({ target: "api", localHead: true }),
       [importedApi(MADE_BY_CREATE)],
+    ],
+    [
+      "a call of HttpService, which is not callable",
+      makeCall({ target: "this.http", receiverType: "Orders", calleeType: "HttpService" }),
+      [NEST_HTTP],
+    ],
+    [
+      "a call of a const holding what another call made",
+      makeCall({ target: "send", calleeCall: { target: "makeSender", line: 1 } }),
+      [AXIOS_DEFAULT],
+    ],
+    [
+      "another member of HttpService",
+      makeCall({ target: "this.http.interceptors.get", receiverRootType: "HttpService" }),
+      [NEST_HTTP],
+    ],
+    [
+      "a member of the instance HttpService hands on",
+      makeCall({ target: "this.http.axiosRef.defaults.get", receiverRootType: "HttpService" }),
+      [NEST_HTTP],
+    ],
+    [
+      "a member named axiosRef of another type",
+      makeCall({ target: "this.api.axiosRef.get", receiverRootType: "AxiosInstance" }),
+      [importEdge({ source: "axios", symbols: ["AxiosInstance"] })],
     ],
     [
       "a method no request goes through",

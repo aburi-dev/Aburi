@@ -128,11 +128,11 @@ export interface ImportEdge {
   /**
    * Set by the scan, never by the language plugin, and only where a loaded effect plugin reads
    * them (`EffectPlugin.readsImportedValues`): on the edges an effect plugin is handed with a call
-   * through a member of a name the edge binds (`CallCandidate.importedReceiver`), or with a call
-   * whose receiver is declared with such a name (`CallCandidate.receiverType`), for an edge whose
-   * module is a workspace file. Keyed by that name as the edge's module exports it, or for a
-   * namespace import by the member the call reads off it (`api` for `lib.api.get()`, `Post` for a
-   * receiver declared as `posts.Post`): what the workspace module declaring the name, at the end of
+   * of a name the edge binds or through a member of one (`CallCandidate.importedReceiver`), or with
+   * a call whose receiver is declared with such a name (`CallCandidate.receiverType`), for an edge
+   * whose module is a workspace file. Keyed by that name as the edge's module exports it, or for a
+   * namespace import by the member the call reads off it (`api` for `lib.api.get()` and
+   * `lib.api()`, `Post` for a receiver declared as `posts.Post`): what the workspace module declaring the name, at the end of
    * its re-exports, declares it to hold, where an import of a package names it. A name has no key
    * where its declaration says neither.
    */
@@ -320,6 +320,12 @@ export interface CallCandidate {
    * other argument. Absent when no argument has such a member.
    */
   objectTemplateArgs?: (Readonly<Record<string, readonly string[]>> | null)[]
+  /**
+   * Per argument, the class a `new` expression constructs, as the source writes its name:
+   * `OrderCreated` for `bus.publish(new OrderCreated(id))`. Null for any other argument. Absent when
+   * no argument is one.
+   */
+  constructedArgs?: (string | null)[]
   dynamicReceiver?: boolean
   /**
    * The named type the receiver is declared with, type arguments aside, e.g. `EventEmitter2`: for
@@ -348,6 +354,18 @@ export interface CallCandidate {
    * `trpc.post.byId.queryOptions()` beside `const trpc = useTRPC()`.
    */
   receiverRootCall?: CallSiteRef
+  /**
+   * Where the callee is itself a name or a field of `this`, the named type it is declared with, as
+   * `receiverType` reads a receiver's: `AxiosInstance` for `this.api(config)` beside
+   * `constructor(private api: AxiosInstance)`, whose `receiverType` is the class `this` is.
+   */
+  calleeType?: string
+  /**
+   * The call whose result is called: the call the callee is written as, or the one that initializes
+   * the `const` the callee names, as `receiverCall` reads a receiver's: `axios.create` for
+   * `api(config)` beside `const api = axios.create()`.
+   */
+  calleeCall?: CallSiteRef
   /**
    * The members called in place, one after another, on what the call gives back:
    * `["sort", "countDocuments"]` for `User.find(filter).sort(s).countDocuments()`. Absent where
@@ -871,7 +889,7 @@ export interface EffectPlugin {
 
   /**
    * `true` for a plugin that reads `ImportEdge.values`. Reading them parses each workspace module a
-   * call's receiver is imported from, so the scan sets them only where a loaded plugin asks.
+   * callee or a receiver is imported from, so the scan sets them only where a loaded plugin asks.
    */
   readsImportedValues?: boolean
 }

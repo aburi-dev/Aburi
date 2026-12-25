@@ -444,9 +444,9 @@ export class ImportOrigins {
   }
 
   /**
-   * The edges with `values` set on each that binds the leading name of a call through a member of
-   * an import (`importedReceiver`), or of the type a call's receiver is declared with
-   * (`receiverType`): what the workspace module declaring the name holds in it, where an import of
+   * The edges with `values` set on each that binds a name a call calls, the leading name of a call
+   * through a member of an import (`importedReceiver`), or that of the type a call's receiver is
+   * declared with (`receiverType`): what the workspace module declaring the name holds in it, where an import of
    * a package names that. A namespace import is keyed by the member the call reads off it.
    */
   async attachValues(
@@ -458,6 +458,7 @@ export class ImportOrigins {
     for (const call of calls) {
       const reached = [
         call.importedReceiver === true ? exportReadBy(imports, toNfc(call.target)) : null,
+        call.localHead === true ? null : exportCalledBy(imports, toNfc(call.target)),
         call.receiverType === undefined ? null : exportNamedBy(imports, toNfc(call.receiverType)),
       ]
       for (const read of reached) {
@@ -1457,6 +1458,18 @@ function exportNamedBy(
   if (bound === undefined || bound.imported !== NAMESPACE) return bound ?? null
   const [member] = bound.past
   return member === undefined ? null : { edge: bound.edge, imported: member }
+}
+
+// The export a call calls itself, rather than a member of it: an imported name, or a namespace's member.
+function exportCalledBy(
+  edges: readonly ImportEdge[],
+  target: string,
+): { readonly edge: ImportEdge; readonly imported: string } | null {
+  const [bound] = readingsOfPath(edges, target.split("."))
+  if (bound === undefined) return null
+  const { edge, imported, past } = bound
+  const [name, ...rest] = imported === NAMESPACE ? past : [imported, ...past]
+  return name === undefined || rest.length > 0 ? null : { edge, imported: name }
 }
 
 /** The names an edge binds in the importing module, as the edge's module exports them. */

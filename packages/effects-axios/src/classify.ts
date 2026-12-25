@@ -10,8 +10,14 @@ import {
   packagePathOfReference,
   spelledArgument,
 } from "@aburi/plugin-registry/plugin-input"
-import type { CallCandidate, ClassifyContext, EffectClassification, ImportEdge } from "@aburi/types"
-import { type AxiosRole, axiosRoleOf } from "./clients"
+import type {
+  CallCandidate,
+  CallSiteRef,
+  ClassifyContext,
+  EffectClassification,
+  ImportEdge,
+} from "@aburi/types"
+import { type AxiosRole, axiosRoleOf, SERVICE_INSTANCE_MEMBER } from "./clients"
 import { EFFECTS_AXIOS_DERIVED_BY_PREFIX, EFFECTS_AXIOS_PLUGIN_NAME } from "./constants"
 import { callShape, REQUEST_METHODS, type RequestShape } from "./methods"
 import { describeRequest } from "./request"
@@ -40,14 +46,13 @@ function requestShapeOf(
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
 ): RequestShape | null {
-  const verb = segments.length > 1 ? segments[segments.length - 1] : undefined
-  if (verb === undefined) {
-    if (!headMayBeImported(call) || roleOf(imports, segments[0], origin) !== "client") return null
+  if (holdsOf(calleeOf(call, segments), call, imports, origin) === "instance") {
     return callShape(firstArgumentOf(call))
   }
-  const shape = REQUEST_METHODS.get(verb)
-  if (shape === undefined) return null
-  return isInstance(call, segments, imports, origin) ? shape : null
+  const receiver = receiverOf(call, segments)
+  const shape = REQUEST_METHODS.get(segments[segments.length - 1] ?? "")
+  if (receiver === null || shape === undefined) return null
+  return holdsOf(receiver, call, imports, origin) === null ? null : shape
 }
 
 function firstArgumentOf(call: CallCandidate): "url" | "config" | "unread" {
@@ -57,31 +62,81 @@ function firstArgumentOf(call: CallCandidate): "url" | "config" | "unread" {
   return call.argumentCount > 1 ? "url" : "unread"
 }
 
-// A type the source declares the receiver with decides alone. Otherwise the import that binds the
-// leading name, which a `require` is too, or the call the receiver is the result of, places it.
-function isInstance(
-  call: CallCandidate,
-  segments: NonEmptySegments,
-  imports: readonly ImportEdge[],
-  origin: PluginInputOrigin,
-): boolean {
-  if (call.receiverType !== undefined) {
-    return roleOf(imports, call.receiverType, origin) === "instance"
-  }
-  if (headMayBeImported(call) && importedInstance(segments, imports, origin)) return true
-  return (
-    call.receiverCall !== undefined &&
-    roleOf(imports, call.receiverCall.target, origin) === "factory"
-  )
+/** What the source says of a value a call goes through: of its callee, or of its receiver. */
+interface WrittenValue {
+  /** The value as the target spells it. */
+  readonly path: NonEmptySegments
+  /** The type a value on the path is declared with, and the members read off that value. */
+  readonly declared: { readonly type: string; readonly members: readonly string[] } | null
+  /** The call the value is the result of. */
+  readonly givenBy: CallSiteRef | undefined
 }
 
-function importedInstance(
-  segments: NonEmptySegments,
+function calleeOf(call: CallCandidate, segments: NonEmptySegments): WrittenValue {
+  const { calleeType: type, calleeCall: givenBy } = call
+  if (type !== undefined) return { path: segments, declared: { type, members: [] }, givenBy }
+  const receiver = receiverOf(call, segments)
+  const declared = receiver?.declared ?? null
+  if (declared === null) return { path: segments, declared, givenBy }
+  const members = [...declared.members, ...segments.slice(-1)]
+  return { path: segments, declared: { type: declared.type, members }, givenBy }
+}
+
+function receiverOf(call: CallCandidate, segments: NonEmptySegments): WrittenValue | null {
+  const [head, ...rest] = segments
+  if (rest.length === 0) return null
+  const path: NonEmptySegments = [head, ...rest.slice(0, -1)]
+  const { receiverType, receiverRootType, receiverCall: givenBy } = call
+  if (receiverType !== undefined) {
+    return { path, declared: { type: receiverType, members: [] }, givenBy }
+  }
+  if (receiverRootType === undefined) return { path, declared: null, givenBy }
+  // The root is a name, or a field of `this`.
+  const members = path.slice(head === "this" ? 2 : 1)
+  return { path, declared: { type: receiverRootType, members }, givenBy }
+}
+
+// A type the source declares decides alone. Otherwise the import that binds the leading name, which
+// a `require` is too, or the call the value is the result of, places it.
+function holdsOf(
+  { path, declared, givenBy }: WrittenValue,
+  call: CallCandidate,
   imports: readonly ImportEdge[],
   origin: PluginInputOrigin,
-): boolean {
-  if (roleOf(imports, segments.slice(0, -1).join("."), origin) === "client") return true
-  return madeByAxios(importedReceiverOf(imports, segments, origin))
+): Holder | null {
+  if (declared !== null) {
+    return holderThrough(roleOf(imports, declared.type, origin), declared.members)
+  }
+  if (headMayBeImported(call)) {
+    if (roleOf(imports, path.join("."), origin) === "client") return "instance"
+    const imported = holderImported(importedReceiverOf(imports, path, origin))
+    if (imported !== null) return imported
+  }
+  if (givenBy === undefined) return null
+  return roleOf(imports, givenBy.target, origin) === "factory" ? "instance" : null
+}
+
+/** What sends a request: an axios instance, or NestJS's service around one. */
+type Holder = Extract<AxiosRole, "instance" | "service">
+
+// What `members` read off a value of a type of `role`.
+function holderThrough(role: AxiosRole | null, members: readonly string[]): Holder | null {
+  if (role !== "instance" && role !== "service") return null
+  if (members.length === 0) return role
+  const [member, ...rest] = members
+  const readsInstance =
+    role === "service" && member === SERVICE_INSTANCE_MEMBER && rest.length === 0
+  return readsInstance ? "instance" : null
+}
+
+function holderImported(imported: ImportedReceiver | null): Holder | null {
+  if (imported === null) return null
+  const { value, members } = imported
+  if (value.type !== undefined) {
+    return holderThrough(axiosRoleOf(packagePathOfReference(value.type)), members)
+  }
+  const made = axiosRoleOf(packagePathOfReference(value.call)) === "factory"
+  return made && members.length === 0 ? "instance" : null
 }
 
 function roleOf(
@@ -91,12 +146,4 @@ function roleOf(
 ): AxiosRole | null {
   const path = packagePathOf(imports, written, origin)
   return path === null ? null : axiosRoleOf(path)
-}
-
-function madeByAxios(imported: ImportedReceiver | null): boolean {
-  if (imported === null || imported.members.length !== 1) return false
-  const { value } = imported
-  return value.type === undefined
-    ? axiosRoleOf(packagePathOfReference(value.call)) === "factory"
-    : axiosRoleOf(packagePathOfReference(value.type)) === "instance"
 }
