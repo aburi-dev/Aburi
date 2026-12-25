@@ -152,9 +152,10 @@ function specifierName(written: Node): string | null {
 }
 
 // An edge writes a binding as `imported as local`, and a string can name an export that does not
-// read back from that: an empty name, one a blank opens or ends, one that holds ` as `.
+// read back from that: an empty name, one a blank opens or ends, one that holds ` as `, and `*`,
+// which an edge writes for the whole module.
 function edgeName(name: string | null): string | null {
-  if (name === null || name === "") return null
+  if (name === null || name === "" || name === "*") return null
   return splitAliasedImportName(`${name} as local`).imported === name ? name : null
 }
 

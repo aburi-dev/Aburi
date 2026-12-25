@@ -196,6 +196,8 @@ describe("discoverFiles", () => {
     [["/gen/*"], ["gen/d.ts", "gen/sub/e.ts", "gen/sub/deep/f.ts"]],
     [["/deep", "/"], []],
     [["/!odd"], ["!odd/l.ts"]],
+    [["/!(src)/**"], PATTERN_TREE.filter((file) => file !== "src/a.ts")],
+    [["!(src)/**", "/legacy"], PATTERN_TREE.filter((file) => file !== "src/a.ts")],
   ])(
     "leaves out the same files under %j whether config.ignore or a language claiming them holds it",
     async (patterns, dropped) => {
@@ -211,10 +213,30 @@ describe("discoverFiles", () => {
     },
   )
 
-  it("still reads an ignore entry that is the absolute path of a directory of the workspace", async () => {
-    const legacy = `${workspace.root.replaceAll("\\", "/")}/legacy`
+  it.each<[string, (root: string) => string[], string[]]>([
+    ["a directory of the workspace", (root) => [`${root}/legacy`, `${root}/!odd/**`], ["src/a.ts"]],
+    ["the workspace itself", (root) => [`${root}/**`], ["!odd/l.ts", "legacy/b.ts", "src/a.ts"]],
+  ])("reads an ignore entry that is the absolute path of %s", async (_, ignore, kept) => {
+    const root = workspace.root.replaceAll("\\", "/")
 
-    const result = await discover(["legacy/b.ts", "src/a.ts"], { ignore: [legacy, `${legacy}/**`] })
+    const result = await discover(["legacy/b.ts", "src/a.ts", "!odd/l.ts"], {
+      ignore: ignore(root),
+    })
+
+    expect(result.files.map((f) => f.path)).toEqual(kept)
+  })
+
+  it("reads an ignore entry that opens with a slash in a workspace inside another repository", async () => {
+    await makeGitDirectory(join(workspace.root, ".git"))
+    for (const file of ["src/a.ts", "fixtures/b.ts"]) {
+      await workspace.writeSource(`nested/${file}`, "1")
+    }
+
+    const result = await discoverFiles({
+      workspaceRoot: join(workspace.root, "nested"),
+      languageExtensions: [".ts"],
+      ignore: ["/fixtures/**"],
+    })
 
     expect(result.files.map((f) => f.path)).toEqual(["src/a.ts"])
   })

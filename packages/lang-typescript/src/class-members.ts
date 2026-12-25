@@ -165,11 +165,6 @@ function isTypeOnlyField(member: Node): boolean {
   )
 }
 
-/** Whether a constructor declares a field through one of its parameters. */
-export function declaresParameterProperty(construction: Node): boolean {
-  return parameterProperties(construction).length > 0
-}
-
 function parameterPropertyNames(construction: Node): string[] {
   return parameterProperties(construction).map(({ name }) => name)
 }

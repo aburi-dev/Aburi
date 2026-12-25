@@ -1,5 +1,6 @@
-import { posix } from "node:path"
+import { posix, sep } from "node:path"
 import picomatch from "picomatch"
+import { escapePath } from "tinyglobby"
 import { toNfc } from "../codepoints"
 
 /** The walk skips a `!` entry of `ignore`; an extglob's `!(` is a pattern like any other. */
@@ -11,16 +12,30 @@ export function isNegated(pattern: string): boolean {
 // `.gitignore` does. Past the `/`, a `!` is the first character of a name and negates nothing.
 function anchoredAtTheRoot(pattern: string): string {
   const anchored = pattern.replace(/^\/+(?=[^/])/, "")
-  return anchored !== pattern && isNegated(anchored) ? `\\${anchored}` : anchored
+  return anchored === pattern ? pattern : asName(anchored)
+}
+
+function asName(pattern: string): string {
+  return isNegated(pattern) ? `\\${pattern}` : pattern
 }
 
 /**
- * `ignore` entries as the walk's glob takes them. It reads one that opens with `/` from the root of
- * the filesystem, where the absolute path of a directory of the workspace still names it, so that
- * reading stays beside the anchored one.
+ * `ignore` entries as patterns from the workspace root, none of which opens with `/`: the glob would
+ * read that one from the root of the filesystem, and walk every directory between the two. An
+ * absolute path of something in the workspace names it too, beside what the entry names as anchored.
  */
-export function walkIgnores(patterns: readonly string[]): string[] {
-  return patterns.flatMap((pattern) => [...new Set([pattern, anchoredAtTheRoot(pattern)])])
+export function ignoresFromRoot(patterns: readonly string[], workspaceRoot: string): string[] {
+  const root = toNfc(workspaceRoot.split(sep).join("/")).replace(/\/+$/, "")
+  const spellings = root === "" ? [] : [root, escapePath(root)]
+  return patterns.flatMap((pattern) => {
+    if (/^\/+$/.test(pattern)) return []
+    const anchored = anchoredAtTheRoot(pattern)
+    const spelled = spellings.find((spelling) => toNfc(pattern).startsWith(`${spelling}/`))
+    if (spelled === undefined) return [anchored]
+    const below = toNfc(pattern).slice(spelled.length).replace(/^\/+/, "")
+    // `/app/**` in a workspace at `/app` is its `app/`, not all of it.
+    return /^\**(?:\/|$)/.test(below) ? [anchored] : [anchored, asName(below)]
+  })
 }
 
 /** The walk reads an `ignore` entry that does not end in `*` as a directory too; the IR spells every path in NFC. */

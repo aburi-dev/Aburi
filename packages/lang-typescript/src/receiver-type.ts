@@ -203,9 +203,14 @@ export function isImportedReceiver(callee: Node): boolean {
 }
 
 export function superclassOf(classNode: Node): string | null {
+  return moduleClassName(extendedValueOf(classNode))
+}
+
+/** What a class's `extends` names, which any expression may. */
+export function extendedValueOf(classNode: Node): Node | null {
   const heritage = classNode.namedChildren.find((child) => child?.type === "class_heritage")
   const clause = heritage?.namedChildren.find((child) => child?.type === "extends_clause")
-  return moduleClassName(clause?.childForFieldName("value") ?? null)
+  return clause?.childForFieldName("value") ?? null
 }
 
 // A type the clause writes as anything but a name, or one a scope between the declaration and the

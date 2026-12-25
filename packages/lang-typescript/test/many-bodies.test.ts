@@ -47,6 +47,11 @@ describe("a function that nests one level per term", () => {
       (count: number) => `return ${"x.f(".repeat(count)}1${")".repeat(count)}`,
     ],
     [
+      "asserted chains nested as arguments",
+      (count: number) => `return ${"<T>new A(".repeat(count)}1${").m()".repeat(count)}`,
+    ],
+    ["an asserted chain of calls", (count: number) => `return <T>new A()${".m()".repeat(count)}`],
+    [
       "an else-if chain",
       (count: number) =>
         Array.from({ length: count }, (_, i) => `if (n === ${i}) { x.f(${i}) }`).join(" else "),

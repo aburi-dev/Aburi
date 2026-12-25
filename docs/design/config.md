@@ -113,7 +113,7 @@ Array of glob patterns appended to drop-list Category A.
 ```
 
 - POSIX globs (forward slashes)
-- Relative to the workspace root. A leading `/` says so and changes nothing: `/docs/**` is `docs/**`, as a line of the root's `.gitignore` is anchored by one. Read as a path of the filesystem, it would match nothing and leave the files in with no sign of it
+- Relative to the workspace root. A leading `/` says so and changes nothing: `/docs/**` is `docs/**`, as a line of the root's `.gitignore` is anchored by one. Read as a path of the filesystem, it would match nothing and leave the files in with no sign of it. The absolute path of something inside the workspace (`/home/me/app/fixtures/**` in `/home/me/app`) names it too
 - micromatch-compatible, except that `*` and `**` match a name that starts with a dot, as git's globs do: `docs/**` covers `docs/.vitepress/` (drop-list.md §3)
 
 These are **appended** to the core standard patterns of drop-list §3.1 (existing patterns are not replaced).

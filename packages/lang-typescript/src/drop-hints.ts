@@ -1,7 +1,8 @@
 import type { DropHint, ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { bodyNodesOf } from "./ast-helpers"
-import { declaresParameterProperty, fieldHoldsAFunction } from "./class-members"
+import { bodyNodesOf, firstNonCommentChild } from "./ast-helpers"
+import { fieldHoldsAFunction } from "./class-members"
+import { extendedValueOf } from "./receiver-type"
 import { parameterDefaultsRecordAnything } from "./walk-body"
 
 export const TYPESCRIPT_FILE_DROP_PATTERNS: readonly string[] = [
@@ -108,13 +109,19 @@ function classifyFunctionBody(symbol: SymbolCandidate<Node>): DropHint | null {
   return { reason: "empty body", category: "B" }
 }
 
-// Of an empty constructor, a parameter property still declares a field, and `private` or
-// `protected` still says who may construct the class.
+// An empty constructor does what a class without one does only where any caller may call it with
+// nothing, and where it stands in for no inherited one.
 function classifyConstructorBody(symbol: SymbolCandidate<Node>): DropHint | null {
   if (symbol.visibility !== "public") return null
   const declarations = [symbol, ...(symbol.mergedDeclarations ?? [])]
-  if (declarations.some(({ fullNode }) => declaresParameterProperty(fullNode))) return null
-  return classifyFunctionBody(symbol)
+  if (declarations.some(({ fullNode }) => declaresParameter(fullNode))) return null
+  const classNode = symbol.fullNode.parent?.parent
+  return classNode && extendedValueOf(classNode) !== null ? null : classifyFunctionBody(symbol)
+}
+
+function declaresParameter(construction: Node): boolean {
+  const parameters = construction.childForFieldName("parameters")
+  return parameters !== null && firstNonCommentChild(parameters) !== null
 }
 
 // A parameter default runs on every call that omits its argument, and the walk reads it on the

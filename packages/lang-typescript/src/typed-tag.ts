@@ -5,7 +5,7 @@ import {
   TYPED_CALLEE_PREFIX_TYPES,
   unwrapValue,
 } from "@aburi/core"
-import { childBelow, parentOf } from "@aburi/tree-sitter-support"
+import { childBelow, childrenBelow, parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 
 /**
@@ -193,10 +193,13 @@ function readingsOf(tree: Tree): Readings {
   const byEnd = new Map<number, Node>()
   const operands = new Map<number, Node>()
   const assertedChainTops = new Set<number>()
-  for (const assertion of assertions) {
-    if (parentOf(assertion)?.type === "type_assertion") continue
+  const constructions = assertions.flatMap((assertion) => {
     const written = assertedConstruction(assertion)
-    if (written === null) continue
+    return written === null ? [] : [{ assertion, written }]
+  })
+  if (constructions.length > 0) learnParents(tree.rootNode)
+  for (const { assertion, written } of constructions) {
+    if (parentOf(assertion)?.type === "type_assertion") continue
     const chain = chainFrom(assertion, assertion.startIndex)
     // The rest of a typed tag's or an instantiation's chain is written past type arguments.
     if (chain.end.equals(assertion) || tags.has(chain.end.id)) continue
@@ -229,6 +232,13 @@ function readingsOf(tree: Tree): Readings {
   return readings
 }
 
+// Chains nested in one another's arguments each climb from where they start, so `parentOf` is given
+// every parent on one walk down rather than asked to find each from the root.
+function learnParents(root: Node): void {
+  const unread = new Unread([root])
+  for (const node of unread) unread.add(childrenBelow(node))
+}
+
 // The `new` an assertion is written before, and each assertion on the way to it with its operand.
 function assertedConstruction(assertion: Node): {
   readonly construction: Node
@@ -237,14 +247,19 @@ function assertedConstruction(assertion: Node): {
   const assertions: { outer: Node; operand: Node }[] = []
   let construction = assertion
   while (construction.type === "type_assertion") {
-    const [types, operand, ...parked] = construction.namedChildren.filter(
-      (child) => child !== null && child.type !== "comment",
-    )
-    if (types?.type !== "type_arguments" || !operand || parked.length > 0) return null
+    const operand = assertedOperand(construction)
+    if (operand === null) return null
     assertions.push({ outer: construction, operand })
     construction = operand
   }
   return construction.type === "new_expression" ? { construction, assertions } : null
+}
+
+function assertedOperand(assertion: Node): Node | null {
+  const [types, operand, ...parked] = assertion.namedChildren.filter(
+    (child) => child !== null && child.type !== "comment",
+  )
+  return types?.type === "type_arguments" && parked.length === 0 ? (operand ?? null) : null
 }
 
 export function typedTagOf(template: Node): TypedTag | null {
@@ -358,7 +373,11 @@ function chainFrom(result: Node, start: number): Chain {
   // A `,` binds looser than `as` and `satisfies`, so the grammar puts one written after the template
   // inside the sequence it split `<A, B>` into, where it asserts the call and ends the chain.
   let assertion: Node | null = null
-  for (let node = end, parent = node.parent; parent !== null; node = parent, parent = node.parent) {
+  for (
+    let node = end, parent = parentOf(node);
+    parent !== null;
+    node = parent, parent = parentOf(node)
+  ) {
     if (
       assertion === null &&
       ASSERTIONS.has(parent.type) &&
@@ -389,9 +408,29 @@ const ASSERTIONS: ReadonlySet<string> = new Set(["as_expression", "satisfies_exp
  * one on a `new` it bound a `<T>` to.
  */
 export function callOf(value: Node): Node | null {
+  return endsAssertedChain(value) ? null : callEndingAt(value)
+}
+
+/** The call `value` holds, as `callOf` reads it, past every assertion written around it. */
+export function callPastAssertions(value: Node): Node | null {
+  return callEndingAt(valuePastAssertions(value))
+}
+
+/** What `value` holds past the parentheses and the assertions around it, `<T>x` as `x as T`. */
+export function valuePastAssertions(value: Node): Node {
+  let held = unwrapValue(value)
+  while (held.type === "type_assertion") {
+    const operand = assertedOperand(held)
+    if (operand === null) break
+    held = unwrapValue(operand)
+  }
+  return held
+}
+
+function callEndingAt(value: Node): Node | null {
   if (arrowReadingOf(value) !== null) return null
   const readings = readingsOf(value.tree)
-  if (readings.prefixedChains.has(value.id) || endsAssertedChain(value)) return null
+  if (readings.prefixedChains.has(value.id)) return null
   const typed = typedTagBelow(value)
   if (typed === null) return value.type === "call_expression" ? value : null
   return spans(value, typed) && tagAwait(typed) === null ? lastCall(typed) : null
@@ -404,7 +443,7 @@ export function callOf(value: Node): Node | null {
 export function awaitedCallOf(value: Node): Node | null {
   if (value.type === "await_expression") {
     const operand = firstWrittenChild(value)
-    return operand === null ? null : callOf(unwrapValue(operand))
+    return operand === null ? null : callPastAssertions(operand)
   }
   const prefixed = readingsOf(value.tree).prefixedChains.get(value.id)
   if (prefixed !== undefined) {

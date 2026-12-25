@@ -6,7 +6,7 @@ import { NPM_MANIFEST } from "../component-manifest"
 import { symbolIdSeparatorSite, toDocumentPath, type UnnameableSite, unnameableSite } from "../id"
 import { languageOfExtension } from "../language-extensions"
 import { compareBy, compareCodeUnit } from "../order"
-import { walkIgnores } from "./drop-patterns"
+import { ignoresFromRoot } from "./drop-patterns"
 import { describeThrown, isVanishedFile } from "./faults"
 import { openGitignoreTree } from "./gitignore"
 import { type LanguageFileDrops, languageDropMatcher } from "./language-drops"
@@ -111,7 +111,10 @@ export async function discoverFiles(options: DiscoverOptions): Promise<DiscoverR
   const maxSize = options.maxFileSizeBytes ?? DEFAULT_MAX_FILE_SIZE_BYTES
   const respectGitignore = options.respectGitignore ?? true
 
-  const dropGlobs = walkIgnores([...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])])
+  const dropGlobs = ignoresFromRoot(
+    [...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])],
+    workspaceRoot,
+  )
   const droppedByLanguage = languageDropMatcher(options.languageDrops ?? [])
 
   const gitignore = respectGitignore ? openGitignoreTree(workspaceRoot) : null

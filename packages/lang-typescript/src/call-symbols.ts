@@ -28,8 +28,9 @@ import {
   awaitedCallOf,
   boundAlone,
   boundBeforeTypedChain,
-  callOf,
+  callPastAssertions,
   endsAssertedChain,
+  valuePastAssertions,
   writtenCallee,
 } from "./typed-tag"
 
@@ -173,10 +174,9 @@ export function handedFunctions(value: Node): Node[] {
   return call === null ? [] : inlineHandlers(call)
 }
 
-// A `<T>` is not read through, wherever the grammar puts it.
 function calledIn(value: Node): Node | null {
-  const call = unwrapValue(value)
-  return call.type === "call_expression" && !endsAssertedChain(call) ? call : null
+  const call = valuePastAssertions(value)
+  return call.type === "call_expression" ? call : null
 }
 
 export interface CallBodies {
@@ -187,9 +187,8 @@ export interface CallBodies {
 // The holder leads because the call runs where it is written; the functions follow so each is
 // walked as a function of its own.
 export function callBodies(value: Node, holder: Node): CallBodies {
-  const unwrapped = unwrapValue(value)
-  const awaitedCall = awaitedCallOf(unwrapped)
-  const call = awaitedCall ?? callOf(unwrapped)
+  const awaitedCall = awaitedCallOf(valuePastAssertions(value))
+  const call = awaitedCall ?? callPastAssertions(value)
   if (call === null) return { bodies: [], evidence: [] }
   // An invoked function runs whether or not its result is awaited. An awaited call's value is what
   // it resolves to, not a function wrapping the ones it is handed, so the functions it is handed are

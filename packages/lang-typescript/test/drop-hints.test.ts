@@ -149,9 +149,10 @@ describe("an empty constructor", () => {
   it.each([
     ["of no parameters", "constructor() { }", B("empty body")],
     ["of a comment", "constructor() { /* nothing yet */ }", B("empty body")],
-    ["of a plain parameter", "constructor(name: string) {}", B("empty body")],
     ["written `public`", "public constructor() {}", B("empty body")],
-    ["of overloads", "constructor(); constructor(name?: string) {}", B("empty body")],
+    ["of a plain parameter", "constructor(name: string) {}", null],
+    ["of an optional parameter", "constructor(name?: string) {}", null],
+    ["of overloads", "constructor(); constructor(name?: string) {}", null],
     ["of a public parameter property", "constructor(public x: number) {}", null],
     ["of a readonly parameter property", "constructor(name: string, readonly x = 1) {}", null],
     ["of an overriding parameter property", "constructor(override x: number) {}", null],
@@ -167,6 +168,14 @@ describe("an empty constructor", () => {
     const source = classOf(`  ${member}`)
 
     expect(await parseErrorsOf(source)).toEqual([])
+    expect(await hintOf(source, "ts:src/a.ts#C.constructor")).toEqual(hint)
+  })
+
+  it.each([
+    ["extends another", "class C extends Base { constructor() {} }", null],
+    ["extends what a call gives", "class C extends mixin(Base) { constructor() {} }", null],
+    ["implements an interface", "class C implements I { constructor() {} }", B("empty body")],
+  ])("of a class that %s", async (_label, source, hint) => {
     expect(await hintOf(source, "ts:src/a.ts#C.constructor")).toEqual(hint)
   })
 })

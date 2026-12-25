@@ -67,7 +67,7 @@ describe("the edge an import statement makes", () => {
     ],
     [
       "names an edge cannot spell, as an import that binds nothing",
-      `import { "" as a, " b" as b, "c as d" as e } from './y'`,
+      `import { "" as a, " b" as b, "c as d" as e, "*" as f } from './y'`,
       [{ source: "./y", symbols: "*" }],
     ],
     [
@@ -142,8 +142,8 @@ describe("what a module exports through an edge", () => {
     ],
     [
       "nothing for a re-export of a name an edge cannot spell",
-      `export { "a as b" as c, "" as d, A } from './m'`,
-      [{ source: "./m", symbols: ["A"], reexports: [reexport("A")] }],
+      `export { "a as b" as c, "" as d, "*" as e, B as "*", A } from './m'`,
+      [{ source: "./m", symbols: ["B", "A"], reexports: [reexport("A")] }],
     ],
     [
       "a namespace re-export under a string name",

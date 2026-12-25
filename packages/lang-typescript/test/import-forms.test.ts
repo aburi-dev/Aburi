@@ -209,6 +209,7 @@ describe("a CommonJS require()", () => {
     ["an empty key", 'const X = require("./m")[""]'],
     ["a blank key", 'const X = require("./m")[" "]'],
     ["a key that spells an alias", 'const X = require("./m")["a as b"]'],
+    ["a key that spells the whole module", 'const X = require("./m")["*"]'],
     ["a key a variable holds", 'const X = require("./m")[name]'],
   ])("binds no name for a property an edge cannot spell: %s", async (_label, source) => {
     const { imports, errors } = await importsOf(source, "src/a.js")
@@ -219,7 +220,7 @@ describe("a CommonJS require()", () => {
 
   it("leaves out a destructured key an edge cannot spell", async () => {
     const { imports } = await importsOf(
-      'const { "": a, " ": b, "a as b": c, [name]: d, ok } = require("./m")',
+      'const { "": a, " ": b, "a as b": c, "*": e, [name]: d, ok } = require("./m")',
       "src/a.js",
     )
 

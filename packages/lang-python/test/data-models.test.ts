@@ -48,6 +48,12 @@ describe("the declarations a scan drops", () => {
       "A.__init__",
       "empty body",
     ],
+    [
+      "one of a class whose only base is `object`",
+      py("class A(object, metaclass=Meta):", "    def __init__(self): ..."),
+      "A.__init__",
+      "empty body",
+    ],
   ])("%s", async (_label, source, qname, reason) => {
     expect((await hintOf(source, qname))?.reason).toBe(reason)
   })
@@ -63,6 +69,21 @@ describe("the declarations a scan drops", () => {
     [
       "a constructor that assigns",
       py("class A:", "    def __init__(self, id):", "        self.id = id"),
+      "A.__init__",
+    ],
+    [
+      "an empty constructor that takes an argument",
+      py("class A:", "    def __init__(self, id): pass"),
+      "A.__init__",
+    ],
+    [
+      "an empty constructor that stands in for an inherited one",
+      py("class A(Base):", "    def __init__(self): pass"),
+      "A.__init__",
+    ],
+    [
+      "one standing in for what a call gives, under a condition",
+      py("class A(base_of(1)):", "    if FAST:", "        def __init__(self): pass"),
       "A.__init__",
     ],
   ])("keeps %s", async (_label, source, qname) => {

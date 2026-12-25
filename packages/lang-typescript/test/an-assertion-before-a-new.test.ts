@@ -92,6 +92,37 @@ describe("a `<T>` before a chain written on a `new` asserts what the chain ends 
     expect(await everythingOf(`${bare}\n`)).toEqual(await everythingOf(`${parenthesized}\n`))
   })
 
+  const REGISTERED = ["<computed>.get", "Hono"]
+  const HANDLED = ["c.text", "load"]
+  it.each([
+    ["a const", "export const routes = $", { routes: [...REGISTERED, ...HANDLED] }],
+    ["an awaited const", "export const routes = await $", { routes: [...REGISTERED, ...HANDLED] }],
+    ["a default export", "export default $", { "<default>": [...REGISTERED, ...HANDLED] }],
+    [
+      "a static field",
+      "export class K {\n  static routes = $\n}",
+      { K: REGISTERED, "K::routes": HANDLED },
+    ],
+  ])(
+    "keeps the calls of %s whose value it asserts, as an `as` does",
+    async (_label, holder, expected) => {
+      const chain = 'new Hono().get("/users", (c) => c.text(load()))'
+      for (const value of [
+        `<Hono>${chain}`,
+        `<Hono>(${chain})`,
+        `<Hono><unknown>${chain}`,
+        `(${chain} as Hono)`,
+      ]) {
+        const walks = await walksOf(holder.replace("$", () => value))
+        const targets = [...walks].map(([id, walk]) => [
+          id.slice(id.indexOf("#") + 1),
+          walk.calls.map(({ target }) => target),
+        ])
+        expect(Object.fromEntries(targets), value).toEqual(expected)
+      }
+    },
+  )
+
   it("keeps the `return` rule and names the class the chain starts from", async () => {
     const { calls, rules } = await walkFirstSymbol(bodyOf("return <Q>new A(s).m(s)"))
     expect(rules).toMatchObject([{ type: "return", expr: "<Q> new A(s).m(s)" }])
