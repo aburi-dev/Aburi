@@ -164,6 +164,7 @@ export function scanInThread(
       for (const pid of servers) kill(pid)
       if (settled) return
       settled = true
+      signal?.removeEventListener("abort", aborted)
       reject(
         new CliError(
           hinted(

@@ -85,8 +85,51 @@ describe("ServedDocument — the Symbol under the cursor", () => {
       expect(document.symbolAt(FILE, at)?.name).toBe(name)
     })
 
-    it("answers by the line where no Symbol's columns hold the place", () => {
-      expect(withColumns.symbolAt(FILE, { line: 3, column: line.length + 5 })?.name).toBe("Svc.go")
+    it("finds the Symbol nearest to a place outside every one", () => {
+      const beside = served([written(go, "go() {}"), written(run, "run() { return this.go() }")])
+      expect(beside.symbolAt(FILE, { line: 3, column: 1 })?.name).toBe("Svc.run")
+      expect(beside.symbolAt(FILE, { line: 3, column: line.length + 5 })?.name).toBe("Svc.go")
+    })
+  })
+
+  describe("in a class written over several lines, by its columns", () => {
+    const source = [
+      "class Orders { first() {",
+      "    return 1",
+      "  }",
+      "  one() { return 1 }",
+      "  two() {",
+      "  } three() {",
+      "  }",
+      "}",
+    ]
+    const spanning = (name: string, start: [number, string], end: [number, string]): IRSymbol => {
+      const [startLine, opening] = start
+      const [endLine, closing] = end
+      const symbol = declared(name, startLine, endLine, name.includes(".") ? "method" : "class")
+      const startColumn = (source[startLine - 1]?.indexOf(opening) ?? 0) + 1
+      const endColumn = (source[endLine - 1]?.indexOf(closing) ?? 0) + closing.length + 1
+      return { ...symbol, source: { ...symbol.source, startColumn, endColumn } }
+    }
+    const document = served([
+      spanning("Orders", [1, "class"], [8, "}"]),
+      spanning("Orders.first", [1, "first"], [3, "}"]),
+      spanning("Orders.one", [4, "one"], [4, "}"]),
+      spanning("Orders.two", [5, "two"], [6, "}"]),
+      spanning("Orders.three", [6, "three"], [7, "}"]),
+    ])
+
+    it.each([
+      ["the class's name, before a method on its line", 1, "class Ord", "Orders"],
+      ["the method after it", 1, "class Orders { fir", "Orders.first"],
+      ["the caret right after a method's last brace", 3, "  }", "Orders.first"],
+      ["the caret right after a method of one line", 4, "  one() { return 1 }", "Orders.one"],
+      ["the indentation before a method", 4, " ", "Orders.one"],
+      ["the brace that ends a method where another starts", 6, "  }", "Orders.two"],
+      ["the method that starts there", 6, "  } thr", "Orders.three"],
+      ["the class's last brace", 8, "}", "Orders"],
+    ])("finds the Symbol at %s", (_, line, before, name) => {
+      expect(document.symbolAt(FILE, { line, column: before.length + 1 })?.name).toBe(name)
     })
   })
 

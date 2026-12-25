@@ -84,18 +84,23 @@ export class ServedDocument {
   }
 
   /**
-   * The innermost Symbol of `file` that holds `at`; null when none does. Where the IR records no
-   * column, or no Symbol's columns hold `at`, its line decides.
+   * The innermost Symbol of `file` whose lines hold `at`; null when none does. Of those that start
+   * or end on the line itself, which it cannot tell apart, the one nearest by the columns the IR
+   * records: a class written on one line, a member of it, or a method that ends where another starts.
    */
   symbolAt(file: string, at: SourcePosition): IRSymbol | null {
     const onLine = this.symbolsIn(file).filter(
       ({ source }) => source.startLine <= at.line && at.line <= source.endLine,
     )
-    const around = onLine.filter((symbol) => columnsHold(symbol, at))
-    return (around.length > 0 ? around : onLine).reduce<IRSymbol | null>(
-      (found, symbol) => (found === null || isInside(symbol, found) ? symbol : found),
-      null,
-    )
+    const [first, ...others] = onLine
+    if (first === undefined) return null
+    const innermost = others.reduce((found, next) => (isInside(next, found) ? next : found), first)
+    return onLine
+      .filter(({ source }) => source.startLine === at.line || source.endLine === at.line)
+      .reduce((found, symbol) => {
+        const farther = columnsAway(symbol, at) - columnsAway(found, at)
+        return farther < 0 || (farther === 0 && isInside(symbol, found)) ? symbol : found
+      }, innermost)
   }
 
   byId(id: string): IRSymbol | undefined {
@@ -149,12 +154,15 @@ export class ServedDocument {
   }
 }
 
-/** Whether `symbol`, whose lines hold `at`, holds its column too, as far as the IR records columns. */
-function columnsHold({ source }: IRSymbol, at: SourcePosition): boolean {
+/**
+ * How far `at` is from `symbol`, whose lines hold it, as far as the IR records columns: 0 inside it
+ * and right after its last character, where a caret still is at the Symbol.
+ */
+function columnsAway({ source }: IRSymbol, at: SourcePosition): number {
   const { startColumn = null, endColumn = null } = source
-  const starts = at.line > source.startLine || startColumn === null || startColumn <= at.column
-  const ends = at.line < source.endLine || endColumn === null || at.column < endColumn
-  return starts && ends
+  const before = at.line === source.startLine && startColumn !== null ? startColumn - at.column : 0
+  const after = at.line === source.endLine && endColumn !== null ? at.column - endColumn : 0
+  return Math.max(before, after, 0)
 }
 
 /**

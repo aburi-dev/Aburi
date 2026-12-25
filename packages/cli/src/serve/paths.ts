@@ -50,7 +50,7 @@ function entriesOf(directory: string): string[] {
  */
 export class WorkspacePaths {
   #spelling: string
-  /** By IR path, the name the client last used for a file, in native separators. */
+  /** By IR path, the name of the document the client last had of a file, in native separators. */
   readonly #named = new Map<string, string>()
 
   constructor(readonly root: string) {
@@ -103,7 +103,16 @@ export class WorkspacePaths {
     }
   }
 
-  /** The URI of an IR path, under the name the client uses for the file, or else the disk does. */
+  /** Names the file `uri` names as `uri` does from here on: the client has a document of that URI. */
+  adoptDocument(uri: string): void {
+    const path = pathOfUri(uri)
+    const within = path === null ? null : this.#withinRoot(path)
+    if (within !== null && MAY_BE_SPELLED_OTHERWISE.test(within)) {
+      this.#named.set(within.split(sep).join("/").normalize("NFC"), within)
+    }
+  }
+
+  /** The URI of an IR path, under the name of the client's document of it, or else the disk's. */
   uriOf(file: string): string {
     const named = this.#named.get(file)
     const spelled =
@@ -114,11 +123,7 @@ export class WorkspacePaths {
   }
 
   #withinRoot(path: string): string | null {
-    const within = below(this.#spelling, path) ?? below(this.root, path)
-    if (within !== null && MAY_BE_SPELLED_OTHERWISE.test(within)) {
-      this.#named.set(within.split(sep).join("/").normalize("NFC"), within)
-    }
-    return within
+    return below(this.#spelling, path) ?? below(this.root, path)
   }
 }
 

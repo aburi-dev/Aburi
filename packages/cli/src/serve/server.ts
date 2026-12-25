@@ -27,6 +27,7 @@ import {
   ShutdownRequest,
   StreamMessageReader,
   StreamMessageWriter,
+  type TextDocumentIdentifier,
   TextDocumentSyncKind,
   WorkDoneProgress,
   WorkDoneProgressCreateRequest,
@@ -62,6 +63,11 @@ export interface LanguageServerOptions {
   readonly delayMs?: number
 }
 
+interface FileDiagnostics {
+  readonly uri: string
+  readonly diagnostics: Diagnostic[]
+}
+
 /** Speaks LSP on `input` and `output` until the client ends the session, and says how it ended. */
 export function serveLanguageServer(options: LanguageServerOptions): Promise<ExitCode> {
   const { scanner, watched, logger } = options
@@ -75,8 +81,8 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
   let document: ServedDocument | null = null
   let uncomparedSaid: string | null = null
   let failureSaid: string | null = null
-  /** The URIs the last scan published diagnostics for. */
-  let withDiagnostics: ReadonlySet<string> = new Set()
+  /** By IR path, what the client was last told of a file, and the URI it was told under. */
+  let published: ReadonlyMap<string, FileDiagnostics> = new Map()
   // Set once the session ends: the client hears nothing more.
   let closed = false
   // Shutdown, exit or a closed connection: no scan starts after it.
@@ -106,19 +112,36 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
     send(() => connection.sendNotification(ShowMessageNotification.type, { type, message }))
   }
 
-  const publish = (next: ServedDocument): void => {
-    const byUri = new Map(
-      [...diagnosticsOf(next)].map(([file, diagnostics]) => [paths.uriOf(file), diagnostics]),
+  const sendDiagnostics = ({ uri, diagnostics }: FileDiagnostics): void =>
+    send(() =>
+      connection.sendNotification(PublishDiagnosticsNotification.type, { uri, diagnostics }),
     )
-    const sent = (uri: string, diagnostics: Diagnostic[]): void =>
-      send(() =>
-        connection.sendNotification(PublishDiagnosticsNotification.type, { uri, diagnostics }),
-      )
-    for (const uri of withDiagnostics) {
-      if (!byUri.has(uri)) sent(uri, [])
+
+  const publish = (next: ServedDocument): void => {
+    const last = published
+    published = new Map(
+      [...diagnosticsOf(next)].map(([file, diagnostics]) => [
+        file,
+        { uri: paths.uriOf(file), diagnostics },
+      ]),
+    )
+    for (const [file, { uri }] of last) {
+      if (published.get(file)?.uri !== uri) sendDiagnostics({ uri, diagnostics: [] })
     }
-    withDiagnostics = new Set(byUri.keys())
-    for (const [uri, diagnostics] of byUri) sent(uri, diagnostics)
+    for (const told of published.values()) sendDiagnostics(told)
+  }
+
+  /** Heeds the name a client's document gives its file, moving the file's diagnostics to it. */
+  const documentNamed = (uri: string): void => {
+    paths.adoptDocument(uri)
+    const file = paths.fileOf(uri)
+    const told = file === null ? undefined : published.get(file)
+    if (file === null || told === undefined) return
+    const named = { uri: paths.uriOf(file), diagnostics: told.diagnostics }
+    if (named.uri === told.uri) return
+    published = new Map(published).set(file, named)
+    sendDiagnostics({ uri: told.uri, diagnostics: [] })
+    sendDiagnostics(named)
   }
 
   let progressTokens = 0
@@ -215,6 +238,22 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
       return document === null ? null : answer(document, params)
     }
 
+  /** Answers a request about a document of the client's; `outside` for one of no workspace file. */
+  const answeringOf = <P extends { readonly textDocument: TextDocumentIdentifier }, T>(
+    answer: (served: ServedDocument, file: string, params: P) => T,
+    outside: T,
+  ): ((params: P) => Promise<T | null | ResponseError<void>>) => {
+    const answered = answering((served, params: P) => {
+      const file = paths.fileOf(params.textDocument.uri)
+      return file === null ? outside : answer(served, file, params)
+    })
+    return (params) => {
+      // Before the first scan is waited for, whose diagnostics go under the name given here.
+      if (phase === "serving") documentNamed(params.textDocument.uri)
+      return answered(params)
+    }
+  }
+
   /** Heeds a notification, but before `initialize` and after `shutdown`, when the protocol drops it. */
   const heeding =
     <P>(heed: (params: P) => void) =>
@@ -298,7 +337,10 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
 
   connection.onNotification(
     DidSaveTextDocumentNotification.type,
-    heeding(({ textDocument }) => reported(textDocument.uri)),
+    heeding(({ textDocument }) => {
+      documentNamed(textDocument.uri)
+      reported(textDocument.uri)
+    }),
   )
   connection.onNotification(
     DidChangeWatchedFilesNotification.type,
@@ -309,26 +351,22 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
 
   connection.onRequest(
     HoverRequest.type,
-    answering((served, { textDocument, position }) => {
-      const file = paths.fileOf(textDocument.uri)
-      return file === null ? null : hoverAt(served, file, sourcePosition(position))
-    }),
+    answeringOf(
+      (served, file, { position }) => hoverAt(served, file, sourcePosition(position)),
+      null,
+    ),
   )
   connection.onRequest(
     CodeLensRequest.type,
-    answering((served, { textDocument }) => {
-      const file = paths.fileOf(textDocument.uri)
-      return file === null ? [] : codeLensesIn(served, file)
-    }),
+    answeringOf((served, file) => codeLensesIn(served, file), []),
   )
   connection.onRequest(
     CallHierarchyPrepareRequest.type,
-    answering((served, { textDocument, position }) => {
-      const file = paths.fileOf(textDocument.uri)
-      return file === null
-        ? null
-        : prepareCallHierarchy(paths, served, file, sourcePosition(position))
-    }),
+    answeringOf(
+      (served, file, { position }) =>
+        prepareCallHierarchy(paths, served, file, sourcePosition(position)),
+      null,
+    ),
   )
   connection.onRequest(
     CallHierarchyIncomingCallsRequest.type,

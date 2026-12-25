@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -100,8 +101,10 @@ describe("scanInThread — the language server of a scan that is stopped", () =>
 
   it("ends the server a thread leaves running when it exits in the middle of the scan", async () => {
     const asksLog = JSON.stringify(join(workspace.root, ASKED))
+    const session = new AbortController()
     const scan = threadedScan({
       unanswered: [DOCUMENT_SYMBOL],
+      signal: session.signal,
       plugin: stubPluginRunning({
         init: `    const { existsSync, readFileSync } = await import("node:fs")
     const inTheMiddle = () =>
@@ -112,5 +115,7 @@ describe("scanInThread — the language server of a scan that is stopped", () =>
 
     await expect(scan).rejects.toThrow("ended its worker thread with exit code 7")
     expect(await serverRuns()).toBe(false)
+    // One left there would wait on the dead thread when the session ends, holding the process open.
+    expect(getEventListeners(session.signal, "abort")).toEqual([])
   })
 })

@@ -15,6 +15,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type ClientCapabilities,
+  CodeLensRequest,
   createProtocolConnection,
   DidChangeWatchedFilesNotification,
   DidSaveTextDocumentNotification,
@@ -416,25 +417,59 @@ describe("serveLanguageServer — messages out of turn", () => {
 })
 
 describe("serveLanguageServer — diagnostics", () => {
-  it("publishes them under the file's name on disk, and clears them under a name it no longer has", async () => {
-    const composed = "src/caf\u00e9.ts"
-    const decomposed = composed.normalize("NFD")
+  const composed = "src/caf\u00e9.ts"
+  const decomposed = composed.normalize("NFD")
+  const symbol = symbolAt(composed, "brew", 1)
+  const brewed = (): ServedScan => ({
+    document: new ServedDocument(
+      makeIR({ symbols: [symbol] }),
+      makeDiff({ symbols: [added(symbol)] }),
+    ),
+    uncompared: null,
+  })
+
+  /** A session over a repository that holds `files`, and each URI it publishes with its count. */
+  async function publishing(...files: string[]) {
     const root = await repository()
-    await writeFileAt(root, decomposed, "")
-    const { client, scanner } = await session({ root })
+    for (const file of files) await writeFileAt(root, file, "")
+    const { client, scanner, settled } = await session({ root })
     const published: [string, number][] = []
     client.onNotification(PublishDiagnosticsNotification.type, ({ uri, diagnostics }) => {
       published.push([uri, diagnostics.length])
     })
-    const symbol = symbolAt(composed, "brew", 1)
-    const brewed = (): ServedScan => ({
-      document: new ServedDocument(
-        makeIR({ symbols: [symbol] }),
-        makeDiff({ symbols: [added(symbol)] }),
-      ),
-      uncompared: null,
-    })
     const under = (file: string): string => pathToFileURL(join(root, file)).href
+    const lenses = (file: string): Promise<unknown> =>
+      client.sendRequest(CodeLensRequest.type, { textDocument: { uri: under(file) } })
+    return { root, client, scanner, settled, published, under, lenses }
+  }
+
+  it("publishes them under the name a request during the first scan gives the file", async () => {
+    const { scanner, published, under, lenses } = await publishing(composed, decomposed)
+    const first = await scanner.nth(1)
+    const answered = lenses(decomposed)
+    await new Promise((resolve) => setTimeout(resolve, DELAY_MS))
+    first.resolve(brewed())
+
+    await answered
+    expect(published).toEqual([[under(decomposed), 1]])
+  })
+
+  it("moves them to the name the client's document gives the file after a scan", async () => {
+    const { scanner, published, under, lenses } = await publishing(composed, decomposed)
+    ;(await scanner.nth(1)).resolve(brewed())
+    await vi.waitFor(() => expect(published).toEqual([[under(composed), 1]]))
+
+    await lenses(decomposed)
+    await lenses(decomposed)
+
+    expect(published.slice(1)).toEqual([
+      [under(composed), 0],
+      [under(decomposed), 1],
+    ])
+  })
+
+  it("publishes them under the file's name on disk, and clears them under a name it no longer has", async () => {
+    const { root, client, scanner, published, under } = await publishing(decomposed)
 
     ;(await scanner.nth(1)).resolve(brewed())
     await vi.waitFor(() => expect(published).toEqual([[under(decomposed), 1]]))
