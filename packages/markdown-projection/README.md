@@ -15,14 +15,11 @@ snapshot-test outputs without stubbing side effects.
 | `projectDiff(diff, { maxBytes?, fullReportLocation?, statuses?, head?, sourceUrl?, emoji? })` | Review-facing PR summary (added / removed / changed / moved with confidence badges), each changed entry a `diff` block, optionally capped to a byte budget; `head` is the head revision's call graph (a `CallGraph`: its `symbols` and `dependencies`, so the head IR itself will do), from which each changed entry says who calls it and which entry points that leads up to, and a report of three or more API, logic or confidence changes opens with an overview table of them; `fullReportLocation` names where the uncapped report is, for the note a capped one carries; `statuses` lists only the Symbol changes of those statuses, with a note saying how many it left out, and throws `RangeError` for an empty list or a value that is no status; `sourceUrl` maps each `file:line` location to a link (`null` leaves one plain), and the links are the first thing a cap gives up; `emoji: false` names every section in words alone, its heading and wherever the report refers to it (the config's `output.emoji`) | `.aburi/diff.md`, PR comment |
 | `projectSymbolExplain(symbol)` | Per-Symbol detail (rules / effects / calls / dropped fold-out) | `aburi explain` stdout |
 
-Also exports a small gate over a diff's `summary` counts: a `FailOnClause` is a
-status, bare (any at all) or with a `>` / `>=` / `==` / `<=` threshold
-(written `changed:>=3`); `evaluateFailOn(clause, summary, droppedToggledBreakdown?)`
-evaluates one, and `formatFailOnClause` / `formatFailOnTriggered` word it. It is
-not the CLI's `--fail-on`, which `@aburi/cli` parses and evaluates itself
-(`evaluateFailOn` and `formatTriggered` there): that grammar takes `>N`
-thresholds only, adds the delta axes (`api-changed`, `logic-changed`, …) and
-`--fail-on-scope`, and counts the diff's Symbol entries rather than the summary.
+Its `evaluateFailOn`, `formatFailOnClause`, `formatFailOnTriggered` and the names
+that go with them (`FAIL_ON_STATUSES`, `FailOnClause`, …) are deprecated and will be
+removed in the next major version. They are not the gate `aburi diff --fail-on` runs,
+and can disagree with it: use `parseFailOn`, `evaluateFailOn` and
+`formatFailOnMessage` of `@aburi/cli`.
 
 ## Install
 
