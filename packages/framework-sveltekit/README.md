@@ -51,8 +51,8 @@ which separates `derivedBy` entries, is written `%3B` there and in an action's n
 
 A `+server` handler also declares the endpoint it serves for each method it is exported as,
 `DELETE /api/orders/{id}` for `DELETE` in `src/routes/api/orders/[id]/+server.ts` and any method for
-`fallback`, which the scan writes to its `routes`. A request the app sends is matched to it, and a
-directory moved to another path is an API change of the handler in `aburi diff`. An optional
+`fallback`, which the scan writes to its `routes`. A request the app sends is matched to it,
+`fallback` only where the module exports no handler for the request's method, and a directory moved to another path is an API change of the handler in `aburi diff`. An optional
 parameter gives two paths, with it and without, and a matcher is left out: `[page=fruit]` is
 `{page}`. A segment holding a parameter beside text (`post-[id]`) and a rest parameter before the
 last segment declare none. Pages, layouts and form actions declare none either, so `aburi diff`

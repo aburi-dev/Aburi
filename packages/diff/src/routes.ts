@@ -1,15 +1,5 @@
-import { UNKNOWN_HTTP_PREFIX } from "@aburi/core"
+import { routePattern, UNKNOWN_HTTP_PREFIX } from "@aburi/core"
 import type { Symbol as IRSymbol, Route } from "@aburi/types"
-
-/** A path as the router matches it: a parameter's name is the handler's own. */
-export function routePattern(path: string): string {
-  return path.split("/").map(withoutParameterName).join("/")
-}
-
-function withoutParameterName(segment: string): string {
-  if (!segment.startsWith("{")) return segment
-  return segment.endsWith("...}") ? "{...}" : "{}"
-}
 
 /** Whether a request that reached the base Symbol no longer reaches the head one, or the reverse. */
 export function servesOtherRoutes(base: IRSymbol, head: IRSymbol): boolean {
@@ -17,7 +7,10 @@ export function servesOtherRoutes(base: IRSymbol, head: IRSymbol): boolean {
   const now = head.routes ?? []
   // A base that lists none may be one whose scan read no routes, which says nothing about them.
   if (was.length === 0) return false
-  return !(servesAll(was, now) && servesAll(now, was))
+  // A side with an endpoint its scan placed nowhere may serve there what it does not list.
+  const lost = head.unplacedRoutes !== true && !servesAll(was, now)
+  const gained = base.unplacedRoutes !== true && !servesAll(now, was)
+  return lost || gained
 }
 
 function servesAll(routes: readonly Route[], served: readonly Route[]): boolean {

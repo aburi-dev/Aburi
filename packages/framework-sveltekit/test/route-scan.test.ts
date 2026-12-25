@@ -44,7 +44,10 @@ async function scanned(files: Record<string, string>) {
         ir.symbols
           .filter((symbol) => symbol.source.file === file)
           .flatMap(({ name, routes }) =>
-            (routes ?? []).map(({ method, path }) => `${name}: ${method} ${path}`),
+            (routes ?? []).map(
+              ({ method, path, fallback }) =>
+                `${name}: ${method} ${path}${fallback === true ? " (fallback)" : ""}`,
+            ),
           ),
     },
   )
@@ -135,7 +138,7 @@ describe("scan — the modules of a SvelteKit app", () => {
     expect(read.serves(file)).toEqual([
       "GET: GET /api/items/{id}",
       "POST: POST /api/items/{id}",
-      "fallback: * /api/items/{id}",
+      "fallback: * /api/items/{id} (fallback)",
       "remove: DELETE /api/items/{id}",
       "remove: PATCH /api/items/{id}",
     ])

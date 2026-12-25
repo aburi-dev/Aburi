@@ -41,7 +41,10 @@ async function scanned(files: Record<string, string>) {
       serves: (file: string) =>
         ir.symbols
           .filter((symbol) => symbol.source.file === file)
-          .flatMap(({ routes }) => routes?.map(({ method, path }) => `${method} ${path}`) ?? []),
+          .flatMap(({ routes }) => routes ?? [])
+          .map(({ method, path, fallback }) =>
+            [method, path, ...(fallback === true ? ["(fallback)"] : [])].join(" "),
+          ),
     },
   )
 }
@@ -120,13 +123,18 @@ describe("a Nuxt app's server routes", () => {
   it.each([
     ["server/api/invoices/[id].post.ts", ["POST /api/invoices/{id}"]],
     ["server/api/invoices/index.get.ts", ["GET /api/invoices"]],
-    ["server/routes/index.ts", ["* /"]],
+    ["server/routes/index.ts", ["* / (fallback)"]],
     ["server/routes/files/[...path].get.ts", ["GET /files/{path...}"]],
-    ["server/routes/[...].ts", ["* /{...}"]],
+    ["server/routes/[...].ts", ["* /{...} (fallback)"]],
     ["server/api/(admin)/users.get.prod.ts", ["GET /api/users"]],
     ["server/api/debug.get.dev.ts", []],
     ["server/routes/sitemap.prerender.ts", []],
+    ["server/api/[my-id].get.ts", ["GET /api/{my-id}"]],
     ["server/api/v[version]/users.get.ts", []],
+    ["server/api/[my]-id.get.ts", []],
+    ["server/routes/[slug].xml.ts", []],
+    ["server/routes/[...path].json.ts", []],
+    ["server/routes/[from]-[to].ts", []],
     ["server/routes/[...path]/raw.get.ts", []],
     ["server/middleware/auth.ts", []],
   ])("%s serves %j", async (file, routes) => {

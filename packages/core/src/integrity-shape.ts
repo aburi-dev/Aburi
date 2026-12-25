@@ -155,7 +155,10 @@ const SYMBOL: RecordSpec = {
   dropReason: nullable(str),
   shape: optional(recordArray(SHAPE_MEMBER)),
   fields: optional(recordArray(FIELD_MEMBER)),
-  routes: optional(recordArray({ protocol: str, method: str, path: str })),
+  routes: optional(
+    recordArray({ protocol: str, method: str, path: str, fallback: optional(bool) }),
+  ),
+  unplacedRoutes: optional(bool),
   inTestFile: optional(bool),
   inGeneratedFile: optional(bool),
 }

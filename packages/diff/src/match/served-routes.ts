@@ -1,7 +1,6 @@
-import { UNKNOWN_HTTP_PREFIX } from "@aburi/core"
+import { routePattern, UNKNOWN_HTTP_PREFIX } from "@aburi/core"
 import type { Symbol as IRSymbol, Route } from "@aburi/types"
 import { appendTo } from "../collections"
-import { routePattern } from "../routes"
 import { ownerPart } from "../similarity"
 import type { GitRenameMap } from "./git-rename"
 import { languageAndKind, type StageResult, type SymbolPair, stageResult } from "./pairing"

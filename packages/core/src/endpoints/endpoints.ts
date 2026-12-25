@@ -22,6 +22,7 @@ import {
   ANY,
   joinHttpPaths,
   joinTrpcPaths,
+  routePattern,
   splitHttpPath,
   UNKNOWN_HTTP_PREFIX,
 } from "./endpoint-path"
@@ -45,14 +46,25 @@ export interface MatchEndpointsResult {
 }
 
 export function matchEndpoints(input: MatchEndpointsInput): MatchEndpointsResult {
-  const served = composeRoutes(input.symbols, input.routeDeclarations, input.references)
+  const { served, unplaced } = composeRoutes(
+    input.symbols,
+    input.routeDeclarations,
+    input.references,
+  )
   const endpoints = input.match ? indexEndpoints(served, input.symbols) : null
   const symbols = input.symbols.map((symbol) => {
     if (symbol.dropped) return symbol
     const routes = served.get(symbol.id)
     const effects = endpoints === null ? symbol.effects : withServers(symbol, endpoints)
-    if (routes === undefined && effects === symbol.effects) return symbol
-    return { ...symbol, effects, ...(routes === undefined ? {} : { routes }) }
+    if (routes === undefined && !unplaced.has(symbol.id) && effects === symbol.effects) {
+      return symbol
+    }
+    return {
+      ...symbol,
+      effects,
+      ...(routes === undefined ? {} : { routes }),
+      ...(unplaced.has(symbol.id) ? { unplacedRoutes: true as const } : {}),
+    }
   })
   return { symbols, dependencies: requestDependencies(symbols) }
 }
@@ -84,14 +96,21 @@ interface Endpoint {
   readonly protocol: DeclaredProtocol
   readonly method: string
   readonly path: string
+  readonly fallback: boolean
 }
 
-/** Each kept Symbol's routes, every prefix the scopes it is served in are mounted under applied. */
+interface ComposedRoutes {
+  /** Each kept Symbol's routes, every prefix its scopes are mounted under applied. */
+  readonly served: ReadonlyMap<SymbolId, Route[]>
+  /** The kept Symbols a plugin declares an endpoint for that no path was found for. */
+  readonly unplaced: ReadonlySet<SymbolId>
+}
+
 function composeRoutes(
   symbols: readonly IRSymbol[],
   declarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>,
   references: ResolvedReferences,
-): Map<SymbolId, Route[]> {
+): ComposedRoutes {
   const declaring = symbols.flatMap((symbol) => {
     const declared = symbol.dropped ? undefined : declarations.get(symbol.id)
     return declared === undefined ? [] : [{ symbol, declared }]
@@ -121,14 +140,19 @@ function composeRoutes(
 
   const mounts = new Map<string, Mount[]>()
   const endpoints: Endpoint[] = []
+  const unplaced = new Set<SymbolId>()
   for (const { symbol, declared } of declaring) {
     for (const declaration of declared) {
       if (declaration.kind === "scope") continue
       const scope = scopeOf(symbol, declaration)
-      if (scope === null) continue
+      if (scope === null) {
+        if (declaration.kind === "endpoint") unplaced.add(symbol.id)
+        continue
+      }
       if (declaration.kind === "endpoint") {
         const { protocol, method, path } = declaration
-        endpoints.push({ server: symbol.id, scope, protocol, method, path })
+        const fallback = protocol === "http" && declaration.fallback === true
+        endpoints.push({ server: symbol.id, scope, protocol, method, path, fallback })
         continue
       }
       const reached = references.get(symbol.id)?.get(declaration.name)
@@ -142,19 +166,29 @@ function composeRoutes(
 
   const prefixes = new ScopePrefixes(mounts, roots)
   const routes = new Map<SymbolId, Map<string, Route>>()
-  for (const { server, scope, protocol, method, path } of endpoints) {
-    for (const prefix of prefixes.of(protocol, scope)) {
-      const joined = joinedPath(protocol, prefix, path)
-      if (joined === null) continue
-      const written: Route = { protocol, method, path: joined }
+  for (const { server, scope, protocol, method, path, fallback } of endpoints) {
+    const placed = prefixes
+      .of(protocol, scope)
+      .map((prefix) => joinedPath(protocol, prefix, path))
+      .filter((joined) => joined !== null)
+    if (placed.length === 0) unplaced.add(server)
+    for (const joined of placed) {
+      const written: Route = {
+        protocol,
+        method,
+        path: joined,
+        ...(fallback ? { fallback: true as const } : {}),
+      }
       const own = routes.get(server) ?? new Map<string, Route>()
-      own.set(routeKey(written), written)
+      // Registered both ways at one path, the Symbol answers there whatever else does.
+      if (!(fallback && own.has(routeKey(written)))) own.set(routeKey(written), written)
       routes.set(server, own)
     }
   }
-  return new Map(
+  const served = new Map(
     [...routes].map(([server, own]) => [server, [...own.values()].sort(compareRoutes)]),
   )
+  return { served, unplaced }
 }
 
 function scopeKey(protocol: DeclaredProtocol, scope: SymbolId): string {
@@ -255,6 +289,7 @@ interface ServedRoute {
   readonly server: SymbolId
   readonly method: string
   readonly path: string
+  readonly fallback: boolean
   readonly read: ReadRoute | null
   readonly inTestFile: boolean
 }
@@ -268,11 +303,18 @@ function indexEndpoints(
   const inTestFile = new Set(symbols.flatMap((s) => (s.inTestFile === true ? [s.id] : [])))
   const index = new Map<string, ServedRoute[]>()
   for (const [server, routes] of served) {
-    for (const { protocol, method, path } of routes) {
+    for (const { protocol, method, path, fallback } of routes) {
       const read = protocol === "http" ? readRoutePath(path) : null
       if (protocol === "http" && read === null) continue
       const list = index.get(protocol) ?? []
-      list.push({ server, method, path, read, inTestFile: inTestFile.has(server) })
+      list.push({
+        server,
+        method,
+        path,
+        fallback: fallback === true,
+        read,
+        inTestFile: inTestFile.has(server),
+      })
       index.set(protocol, list)
     }
   }
@@ -306,7 +348,8 @@ function withServers(symbol: IRSymbol, endpoints: EndpointIndex): Effect[] {
 /**
  * The Symbols serving the routes the request matches most closely, the sender aside: a request to
  * a route the sender serves itself is to the sender, and joins no other Symbol's looser route. A
- * route a test file registers serves only a request a test file sends.
+ * route a test file registers serves only a request a test file sends, and a fallback only one whose
+ * method no other of the closest routes at its path names.
  */
 function serversOf(
   request: EndpointRequest,
@@ -324,14 +367,20 @@ function serversOf(
     const path = splitHttpPath(request.path)
     if (path === null) return []
     let best: MatchScore | null = null
-    for (const { server, read } of candidates) {
-      const score = read === null ? null : httpMatchScore(path, read)
+    let closest: ServedRoute[] = []
+    for (const candidate of candidates) {
+      const score = candidate.read === null ? null : httpMatchScore(path, candidate.read)
       if (score === null) continue
       const compared = best === null ? 1 : compareMatchScores(score, best)
       if (compared < 0) continue
-      if (compared > 0) servers.clear()
+      if (compared > 0) closest = []
       best = score
-      servers.add(server)
+      closest.push(candidate)
+    }
+    const named = closest.filter((route) => !route.fallback && route.method === request.method)
+    const answered = new Set(named.map((route) => routePattern(route.path)))
+    for (const route of closest) {
+      if (!(route.fallback && answered.has(routePattern(route.path)))) servers.add(route.server)
     }
   }
   servers.delete(sender.id)

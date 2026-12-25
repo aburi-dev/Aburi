@@ -88,6 +88,7 @@ export function makeSymbol(
     calls: overrides.calls ?? [],
     ...(overrides.middleware === undefined ? {} : { middleware: overrides.middleware }),
     ...(overrides.routes === undefined ? {} : { routes: overrides.routes }),
+    ...(overrides.unplacedRoutes === undefined ? {} : { unplacedRoutes: overrides.unplacedRoutes }),
     source:
       overrides.source === undefined
         ? {

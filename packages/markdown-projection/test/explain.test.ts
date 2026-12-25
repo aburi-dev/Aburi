@@ -147,6 +147,38 @@ describe("projectSymbolExplain — calls", () => {
   })
 })
 
+describe("projectSymbolExplain — a call target other pages shorten", () => {
+  const chained = `program.command${".option".repeat(21)}.action`
+  const longer = (middle: string) => `first.${middle.repeat(30)}.build`
+  const symbol = makeSymbol({
+    id: "ts:src/cli.ts#build",
+    name: "build",
+    calls: [chained, longer("middle"), longer("centre")].map((target, i) =>
+      call({ target, line: i + 3 }),
+    ),
+  })
+
+  it("is written whole under Calls and Declined effects, two long ones on a row each", () => {
+    const declined: DeclinedCall = {
+      symbolId: symbol.id,
+      target: chained,
+      line: 3,
+      plugin: "effects-trpc",
+      reason: "receiver not modelled",
+    }
+    const md = projectSymbolExplain(symbol, { declinedCalls: [declined] })
+
+    expect(sectionOf(md, "## Calls").filter((line) => line.startsWith("- "))).toEqual([
+      `- \`${chained}\` (L3)`,
+      `- \`${longer("middle")}\` (L4)`,
+      `- \`${longer("centre")}\` (L5)`,
+    ])
+    expect(sectionOf(md, "## Declined effects")).toContain(
+      `- \`${chained}\` (L3) [effects-trpc]: \`receiver not modelled\``,
+    )
+  })
+})
+
 describe("projectSymbolExplain — a dropped Symbol", () => {
   const preamble = [
     "# `Dto` *(class)* — dropped",

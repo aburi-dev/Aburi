@@ -22,6 +22,7 @@ import {
   symbolTitle,
   tableHeader,
   tableRow,
+  wholeTarget,
 } from "./format"
 
 export interface ProjectSymbolExplainContext {
@@ -117,7 +118,7 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
     lines.push("## Declined effects")
     lines.push("")
     for (const d of declined) {
-      lines.push(`- ${callRowText(d)} [${d.plugin}]: ${inlineCode(d.reason)}`)
+      lines.push(`- ${callRowText(d, wholeTarget)} [${d.plugin}]: ${inlineCode(d.reason)}`)
     }
     lines.push("")
   }
@@ -125,7 +126,7 @@ function renderKeptExplain(symbol: IRSymbol, context: ProjectSymbolExplainContex
   if (symbol.calls.length > 0) {
     lines.push("## Calls")
     lines.push("")
-    lines.push(...groupedCallRows(symbol.calls))
+    lines.push(...groupedCallRows(symbol.calls, "head", wholeTarget))
     lines.push("")
   }
 

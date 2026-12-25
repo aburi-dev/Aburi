@@ -74,9 +74,14 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
   if (method === null || !isEndpointMethod(protocol, method)) {
     return { refused: `its method is outside the ${protocol} grammar` }
   }
-  return protocol === "http"
-    ? { kind: "endpoint", protocol, method, path, ...scope }
-    : { kind: "endpoint", protocol, method: method as TrpcMethod, path, ...scope }
+  if (protocol === "trpc") {
+    return { kind: "endpoint", protocol, method: method as TrpcMethod, path, ...scope }
+  }
+  if (declared.fallback !== undefined && typeof declared.fallback !== "boolean") {
+    return { refused: "its fallback is not a boolean" }
+  }
+  const fallback = declared.fallback === true ? { fallback: true } : {}
+  return { kind: "endpoint", protocol, method, path, ...scope, ...fallback }
 }
 
 function routePathOf(protocol: DeclaredProtocol, declared: unknown): string | null {

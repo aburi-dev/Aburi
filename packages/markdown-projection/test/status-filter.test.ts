@@ -11,7 +11,12 @@ import {
   symbolAt,
   withCallsTo,
 } from "@aburi/test-support"
-import type { DiffResult, SymbolChangeStatus } from "@aburi/types"
+import type {
+  DependencyUnknown,
+  DiffResult,
+  Symbol as IRSymbol,
+  SymbolChangeStatus,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { ProjectionInvariantError, projectDiff } from "../src"
 import { bytes } from "./markdown"
@@ -196,6 +201,48 @@ describe("projectDiff — a status filter", () => {
     const dependencyChanges = sectionOf(report, "## 🔗 Dependency changes").join("\n")
     expect(dependencyChanges).toContain("`legacy` calls `checkout`")
     expect(dependencyChanges).not.toContain("`total`")
+  })
+
+  it("leaves out the edges only one revision read where the change that makes them is left out", () => {
+    const lost = symbolAt("src/big.ts", "lost", 1)
+    const unknownEdge = (
+      from: IRSymbol,
+      absentFrom: "base" | "head",
+      path: string,
+    ): DependencyUnknown => ({
+      dependency: dependency({ from: from.id, to: total.id, via: "call" }),
+      absentFrom,
+      lostFiles: [{ path, reason: "over-size" }],
+    })
+    const twin = { ...legacy, kind: "class" as const, signature: null }
+    const report = projectDiff(
+      makeDiff({
+        symbols: [
+          removed(legacy),
+          added(twin),
+          { status: "unknown", symbol: lost, absentFrom: "head", reason: "over-size" },
+        ],
+        dependencies: {
+          added: [],
+          removed: [],
+          unknown: [
+            unknownEdge(lost, "head", "src/big.ts"),
+            unknownEdge(legacy, "head", "src/kept.ts"),
+            unknownEdge(twin, "base", "src/of-the-twin.ts"),
+          ],
+        },
+      }),
+      { statuses: ["removed"] },
+    )
+
+    expect(
+      sectionOf(report, "## 🔗 Dependency changes").filter((line) => line.startsWith("- ")),
+    ).toEqual([
+      "- `legacy` in `src/legacy.ts` calls `total` in `src/total.ts` — the head scan skipped `src/kept.ts` (over-size)",
+    ])
+    expect(report).toContain(
+      "2 other Symbol changes and 2 dependency changes they make are left out",
+    )
   })
 
   it("caps the filtered report, its note counted against the budget", () => {

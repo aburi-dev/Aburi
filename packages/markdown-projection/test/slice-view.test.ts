@@ -755,6 +755,42 @@ describe("projectDiff — test code in the Slice View", () => {
         "  - 2 test symbols in `test/svc.test.ts` no longer reach this",
       ],
     ],
+    [
+      "through two helpers, or through one and by themselves, each test once",
+      [
+        added(inTest("setUp", "test/set-up.ts", [svc, 3])),
+        added(inTest("serve", "test/serve.ts", [svc, 3])),
+        added(inTest("reads", undefined, [inTest("setUp", "test/set-up.ts"), 10])),
+        added(
+          inTest(
+            "saves",
+            undefined,
+            [inTest("setUp", "test/set-up.ts"), 10],
+            [inTest("serve", "test/serve.ts"), 11],
+          ),
+        ),
+        added(inTest("refuses", "test/a.test.ts", [svc, 9], [inTest("serve", "test/serve.ts"), 8])),
+      ],
+      [
+        "  - 5 test symbols in `test/a.test.ts`, `test/serve.ts`, `test/set-up.ts` and 1 more reach this",
+      ],
+    ],
+    [
+      "no longer through a helper, unless they reach it some other way",
+      [
+        added(inTest("setUp", undefined, [svc, 3])),
+        { status: "removed", symbol: inTest("saves", "test/old.test.ts", [inTest("setUp"), 10]) },
+        changed(
+          inTest("reads", undefined, [svc, 10]),
+          { logicChanged: true },
+          { calls: withCallsTo(inTest("reads"), [inTest("setUp"), 10]).calls },
+        ),
+      ],
+      [
+        "  - 2 test symbols in `test/svc.test.ts` reach this",
+        "  - 1 test symbol in `test/old.test.ts` no longer reaches this",
+      ],
+    ],
     ["not at all, calling only one another", [added(inTest("idle"))], []],
   ])("counts the tests that reach a member %s", (_, tests, rows) => {
     const symbols = tests.map((change) => ("symbol" in change ? change.symbol : change.after))

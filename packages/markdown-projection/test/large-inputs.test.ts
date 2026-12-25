@@ -10,7 +10,7 @@ import {
   symbolId,
   zeroFp,
 } from "@aburi/test-support"
-import type { IR, SymbolChange } from "@aburi/types"
+import { type IR, representativeSymbol, type SymbolChange, type SymbolId } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { projectComponent, projectDiff, projectWorkspace } from "../src"
 
@@ -105,6 +105,36 @@ describe("projections of workspace-sized lists", { timeout: 120_000 }, () => {
 
     expect(section).toContain(line)
     expectPastSpreadLimit(section)
+  })
+
+  it("renders a Slice of 20,000 members that one test helper calls, for 20,000 tests", () => {
+    const COUNT = 20_000
+    const id = (file: string, name: string) => symbolId(`ts:${file}#${name}`)
+    const calling = (file: string, name: string, ...callees: SymbolId[]): SymbolChange => ({
+      status: "added",
+      symbol: makeSymbol({
+        id: id(file, name),
+        name,
+        fingerprint: zeroFp(),
+        ...(file.startsWith("test/") ? { inTestFile: true } : {}),
+        calls: callees.map((resolved, line) => ({ target: resolved, line: line + 1, resolved })),
+      }),
+    })
+    const served = Array.from({ length: COUNT }, (_, i) => id("src/a.ts", `f${i}`))
+    const helper = id("test/set-up.ts", "setUp")
+    const changes = [
+      ...served.map((_, i) => calling("src/a.ts", `f${i}`)),
+      calling("test/set-up.ts", "setUp", ...served),
+      ...served.map((own, i) => calling(`test/t${i}.test.ts`, "test", helper, own)),
+    ]
+    const members = changes.map((change) => representativeSymbol(change).id)
+    const md = projectDiff(
+      makeDiff({ symbols: changes, slices: [{ id: sliceId("slice:ts:src/a.ts#f0"), members }] }),
+    )
+
+    const reached = `  - ${COUNT + 1} test symbols in \`test/set-up.ts\`, \`test/t0.test.ts\`, \`test/t1.test.ts\` and ${COUNT - 2} more reach this`
+    const rows = sectionOf(md, "## 🧵 Slice View").filter((line) => line === reached)
+    expect(rows).toHaveLength(COUNT)
   })
 
   it.each<[string, (i: number) => number | null]>([

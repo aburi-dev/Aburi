@@ -595,7 +595,11 @@ export type RequestDeclaration =
  */
 export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDeclaration
 
-/** An endpoint served at `path` within the scope of the Symbol, or of the one `on` names. */
+/**
+ * An endpoint served at `path` within the scope of the Symbol, or of the one `on` names. A
+ * `fallback` answers there only the methods no other handler of the path is written for, as
+ * SvelteKit's export of that name does; a handler that runs beside the others is none.
+ */
 export type EndpointDeclaration =
   | {
       readonly kind: "endpoint"
@@ -603,6 +607,7 @@ export type EndpointDeclaration =
       readonly method: string
       readonly path: string
       readonly on?: string
+      readonly fallback?: boolean
     }
   | {
       readonly kind: "endpoint"

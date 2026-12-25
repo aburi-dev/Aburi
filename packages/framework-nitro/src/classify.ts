@@ -8,7 +8,6 @@ import type {
   SymbolKind,
 } from "@aburi/types"
 import {
-  declaredPath,
   type NitroFile,
   type NitroLayout,
   type NitroRoute,
@@ -60,12 +59,13 @@ function classified(file: NitroFile, handler: HandlerReading): SymbolClassificat
 }
 
 /** What a request reaches in production, where neither a `.dev` nor a `.prerender` handler is built. */
-function servedRoutes({ path, method, websocket, env }: NitroRoute): RouteDeclaration[] {
-  const declared = declaredPath(path)
+function servedRoutes({ declared, method, websocket, env }: NitroRoute): RouteDeclaration[] {
   if (declared === null || websocket || (env !== null && env !== "prod")) return []
   return [
     { kind: "scope", protocol: "http", root: true },
-    { kind: "endpoint", protocol: "http", method: method ?? "*", path: declared },
+    method === null
+      ? { kind: "endpoint", protocol: "http", method: "*", path: declared, fallback: true }
+      : { kind: "endpoint", protocol: "http", method, path: declared },
   ]
 }
 

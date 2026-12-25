@@ -427,17 +427,25 @@ export function callRow(call: Call): string {
   return `- ${callRowText(call)}`
 }
 
-export function callRowText(call: { readonly target: string; readonly line: number }): string {
-  return `${inlineCode(targetText(call.target))} (${lineNumber(call.line)})`
-}
-
 type CallSite = { readonly target: string; readonly line: number }
 
+/** How a page writes a target: as `targetText` shortens it, or whole. */
+export type WriteTarget = (target: string) => string
+
+export const wholeTarget: WriteTarget = (target) => target
+
+export function callRowText(call: CallSite, writeTarget: WriteTarget = targetText): string {
+  return `${inlineCode(writeTarget(call.target))} (${lineNumber(call.line)})`
+}
+
 /** Each target with the lines it is called on, in the order of the first. */
-function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
+function linesByTarget(
+  calls: readonly CallSite[],
+  writeTarget: WriteTarget,
+): Map<string, number[]> {
   const grouped = new Map<string, number[]>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const target = targetText(call.target)
+    const target = writeTarget(call.target)
     const lines = grouped.get(target) ?? []
     lines.push(call.line)
     grouped.set(target, lines)
@@ -446,8 +454,12 @@ function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
 }
 
 /** A body that logs ten times would otherwise list `log` ten times, a line apart. */
-export function groupedCallRows(calls: readonly Call[], revision: Revision = "head"): string[] {
-  return [...linesByTarget(calls)].map(
+export function groupedCallRows(
+  calls: readonly Call[],
+  revision: Revision = "head",
+  writeTarget: WriteTarget = targetText,
+): string[] {
+  return [...linesByTarget(calls, writeTarget)].map(
     ([target, lines]) =>
       `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => lineNumber(line, revision)).join(", ")})`,
   )
@@ -455,7 +467,7 @@ export function groupedCallRows(calls: readonly Call[], revision: Revision = "he
 
 /** A change is read beside the source diff, which has the lines; the targets are what it adds. */
 export function callTargetsInline(calls: readonly CallSite[]): string {
-  return [...linesByTarget(calls)]
+  return [...linesByTarget(calls, targetText)]
     .map(([target, lines]) =>
       lines.length === 1 ? inlineCode(target) : `${inlineCode(target)} ×${lines.length}`,
     )

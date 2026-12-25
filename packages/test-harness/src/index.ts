@@ -131,18 +131,24 @@ export async function diffOfEditWith(
   return { base, head, diff: diffIRs(base.ir, head.ir) }
 }
 
-/** Scan with `source` at `from`, move the file to `to`, scan again, and diff as git reports a rename. */
+/**
+ * Scan with `source` at `from`, move the file to `to`, write `rewritten` over the moved workspace, scan
+ * again, and diff as git reports a rename.
+ */
 export async function diffOfMoveWith(
   workspace: ScratchWorkspace,
   lineup: PluginLineup,
   from: string,
   to: string,
   source: string,
+  rewritten: Readonly<Record<string, string>> = {},
 ): Promise<EditDiff> {
   await workspace.writeSource(from, source)
   const base = await scanWith(workspace.root, lineup)
   await rm(join(workspace.root, from))
   await workspace.writeSource(to, source)
+  for (const [file, content] of Object.entries(rewritten))
+    await workspace.writeSource(file, content)
   const head = await scanWith(workspace.root, lineup)
   return { base, head, diff: diffIRs(base.ir, head.ir, new Map([[from, to]])) }
 }

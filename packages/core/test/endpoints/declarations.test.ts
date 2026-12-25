@@ -13,6 +13,16 @@ describe("writtenRouteDeclaration", () => {
       { kind: "endpoint", protocol: "http", method: "GET", path: "/api/users" },
     ],
     [
+      "one that answers what no other handler does",
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: true },
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: true },
+    ],
+    [
+      "one that is no fallback",
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: false },
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x" },
+    ],
+    [
       "one registered on a name",
       { kind: "endpoint", protocol: "http", method: "*", path: "/x", on: "router" },
       { kind: "endpoint", protocol: "http", method: "*", path: "/x", on: "router" },
@@ -97,6 +107,11 @@ describe("writtenRouteDeclaration", () => {
       "an empty mount",
       { kind: "mount", protocol: "http", path: "/x", name: " " },
       "it names nothing to mount",
+    ],
+    [
+      "a fallback that is no boolean",
+      { kind: "endpoint", protocol: "http", method: "*", path: "/x", fallback: "yes" },
+      "its fallback is not a boolean",
     ],
     [
       "a root that is no boolean",

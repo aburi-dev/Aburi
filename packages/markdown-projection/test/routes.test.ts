@@ -91,6 +91,19 @@ describe("a pair whose routes changed", () => {
     ])
   })
 
+  it.each<[string, Partial<IRSymbol>, Partial<IRSymbol>, string[]]>([
+    ["head", {}, { unplacedRoutes: true }, ["+ route      HTTP GET /b"]],
+    ["base", { unplacedRoutes: true }, {}, ["- route      HTTP GET /a"]],
+  ])(
+    "gets none for a route missing where the %s's scan placed one nowhere",
+    (_, base, head, lines) => {
+      const [was, now] = [httpRoute("GET", "/a"), httpRoute("GET", "/b")]
+      expect(
+        linesOf({ ...registration("app", was), ...base }, { ...registration("app", now), ...head }),
+      ).toEqual(lines)
+    },
+  )
+
   it("gets none where the base serves none, as an IR older than routes does", () => {
     expect(linesOf(symbolAt("src/routes.ts", "handler", 6), after)).toEqual([])
   })

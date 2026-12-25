@@ -100,12 +100,10 @@ function servedRoutes(paths: readonly string[], names: readonly string[]): Route
     { kind: "scope", protocol: "http", root: true },
     ...paths.flatMap((path) =>
       names.map(
-        (name): RouteDeclaration => ({
-          kind: "endpoint",
-          protocol: "http",
-          method: name === "fallback" ? "*" : name,
-          path,
-        }),
+        (name): RouteDeclaration =>
+          name === "fallback"
+            ? { kind: "endpoint", protocol: "http", method: "*", path, fallback: true }
+            : { kind: "endpoint", protocol: "http", method: name, path },
       ),
     ),
   ]

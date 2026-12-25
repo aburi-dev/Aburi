@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { type NitroFile, recognizeNitroFile } from "../src/index"
 
-const route = (path: string, more: Partial<NitroFile & { kind: "route" }> = {}): NitroFile => ({
+type RouteReading = Omit<NitroFile & { kind: "route" }, "declared">
+type Reading = RouteReading | (NitroFile & { kind: "middleware" })
+
+const route = (path: string, more: Partial<RouteReading> = {}): Reading => ({
   kind: "route",
   path,
   method: null,
@@ -10,10 +13,10 @@ const route = (path: string, more: Partial<NitroFile & { kind: "route" }> = {}):
   ...more,
 })
 
-const MIDDLEWARE: NitroFile = { kind: "middleware" }
+const MIDDLEWARE: Reading = { kind: "middleware" }
 
 describe("recognizeNitroFile", () => {
-  it.each<[string, NitroFile]>([
+  it.each<[string, Reading]>([
     ["server/api/hello.ts", route("/api/hello")],
     ["server/api/invoices/[id].post.ts", route("/api/invoices/:id", { method: "POST" })],
     ["server/api/foo/index.get.ts", route("/api/foo", { method: "GET" })],
@@ -38,7 +41,7 @@ describe("recognizeNitroFile", () => {
     ["server/middleware/01.nested/log.cjs", MIDDLEWARE],
     ["layers/billing/server/api/pay.post.ts", route("/api/pay", { method: "POST" })],
   ])("reads %s of a Nuxt app", (path, file) => {
-    expect(recognizeNitroFile(path, ".", "nuxt")).toEqual(file)
+    expect(recognizeNitroFile(path, ".", "nuxt")).toMatchObject(file)
   })
 
   it.each([
@@ -59,7 +62,7 @@ describe("recognizeNitroFile", () => {
     expect(recognizeNitroFile(path, ".", "nuxt")).toBeNull()
   })
 
-  it.each<[string, NitroFile | null]>([
+  it.each<[string, Reading]>([
     ["routes/hello.get.ts", route("/hello", { method: "GET" })],
     ["routes/report.query.ts", route("/report", { method: "QUERY" })],
     ["routes/_ws.ws.ts", route("/_ws", { websocket: true })],
@@ -67,20 +70,28 @@ describe("recognizeNitroFile", () => {
     ["middleware/auth.ts", MIDDLEWARE],
     ["server/routes/a.ts", route("/a")],
     ["server/middleware/a.ts", MIDDLEWARE],
-    ["layers/billing/server/api/pay.ts", null],
-    ["plugins/a.ts", null],
-    ["server/utils/a.ts", null],
   ])("reads %s of a Nitro project, scanned at its root or its server/", (path, file) => {
-    expect(recognizeNitroFile(path, ".", "nitro")).toEqual(file)
+    expect(recognizeNitroFile(path, ".", "nitro")).toMatchObject(file)
   })
 
-  it.each<[string, NitroFile | null]>([
+  it.each(["layers/billing/server/api/pay.ts", "plugins/a.ts", "server/utils/a.ts"])(
+    "leaves %s of a Nitro project alone",
+    (path) => {
+      expect(recognizeNitroFile(path, ".", "nitro")).toBeNull()
+    },
+  )
+
+  it.each<[string, Reading]>([
     ["apps/web/server/api/a.ts", route("/api/a")],
     ["apps/web/layers/x/server/routes/b.ts", route("/b")],
-    ["apps/other/server/api/a.ts", null],
-    ["server/api/a.ts", null],
-    ["apps/web", null],
   ])("reads %s against the project at apps/web", (path, file) => {
-    expect(recognizeNitroFile(path, "apps/web", "nuxt")).toEqual(file)
+    expect(recognizeNitroFile(path, "apps/web", "nuxt")).toMatchObject(file)
   })
+
+  it.each(["apps/other/server/api/a.ts", "server/api/a.ts", "apps/web"])(
+    "leaves %s alone, outside the project at apps/web",
+    (path) => {
+      expect(recognizeNitroFile(path, "apps/web", "nuxt")).toBeNull()
+    },
+  )
 })

@@ -31,7 +31,7 @@ import {
   renderTypeChangeList,
   renderUnknown,
 } from "./entries"
-import { type FoldedDependencies, splitDependencies } from "./folded-dependencies"
+import { filterDependencies, splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type SectionNames, sectionNames } from "./headings"
 import { type CallGraph, headIdsOf, impactIndex, typeImpactIndex } from "./impact"
@@ -125,8 +125,8 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const shown = byOrigin(listed)
   const kept = new Set(listed)
   const leftOut = diff.symbols.filter((change) => !kept.has(change))
-  const fromLeftOut = splitDependencies(diff.dependencies, leftOut)
-  const fromGenerated = splitDependencies(fromLeftOut.kept, shown.generated)
+  const filtered = filterDependencies(diff.dependencies, leftOut)
+  const fromGenerated = splitDependencies(filtered.kept, shown.generated)
   const fromTests = splitDependencies(fromGenerated.kept, shown.test)
   const heading = [
     `# Aburi diff: ${diffSideName(diff.base, titleRef)}..${diffSideName(diff.head, titleRef)}`,
@@ -135,7 +135,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     "",
     ...configNote(diff),
     ...matchingNote(diff),
-    ...filterNote(options.statuses, leftOut.length, fromLeftOut.folded),
+    ...filterNote(options.statuses, leftOut.length, filtered.omitted),
   ]
   const buckets = partition(shown.authored, internalEntries(options.head))
   const calls = splitListedCalls(fromTests.kept, buckets)
@@ -390,13 +390,12 @@ function matchingNote(diff: DiffResult): string[] {
 function filterNote(
   statuses: readonly SymbolChangeStatus[] | undefined,
   leftOut: number,
-  { added, removed }: FoldedDependencies,
+  edges: number,
 ): string[] {
   if (statuses === undefined || leftOut === 0) return []
   const names = SYMBOL_CHANGE_STATUSES.filter((status) => statuses.includes(status)).map(inlineCode)
   const listed = joinWithAnd(names)
   const changes = counted(leftOut, "other Symbol change", "other Symbol changes")
-  const edges = added.length + removed.length
   const omitted =
     edges === 0
       ? `${changes} ${leftOut === 1 ? "is" : "are"} left out of this report; the Summary counts ${leftOut === 1 ? "it" : "them"}.`

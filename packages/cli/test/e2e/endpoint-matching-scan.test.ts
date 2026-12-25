@@ -153,6 +153,62 @@ describe("e2e — requests matched to the routes that serve them", () => {
     expect(irSchemaViolations(result.ir)).toEqual([])
   })
 
+  it("asks a handler written for what no other handler of its path answers only for that", async () => {
+    const handler = "export default defineEventHandler(() => 1)\n"
+    await workspace.writeSource("nuxt/server/api/orders/[id].get.ts", handler)
+    await workspace.writeSource("nuxt/server/api/orders/[slug].ts", handler)
+    await workspace.writeSource(
+      "kit/src/routes/api/items/[id]/+server.ts",
+      [
+        `export async function GET() { return new Response() }`,
+        `export async function fallback() { return new Response(null, { status: 405 }) }`,
+        ``,
+      ].join("\n"),
+    )
+    await workspace.writeSource(
+      "server/carts.ts",
+      [
+        `import express from "express"`,
+        `const app = express()`,
+        `app.all("/api/carts/:id", (req, res) => res.end())`,
+        `app.get("/api/carts/:id", (req, res) => res.json({}))`,
+        ``,
+      ].join("\n"),
+    )
+    await workspace.writeSource(
+      CLIENT,
+      ["orders", "items", "carts"]
+        .flatMap((resource) =>
+          ["GET", "PUT"].map(
+            (method) =>
+              `export async function ${method}_${resource}(id: string) { return fetch(\`/api/${resource}/\${id}\`, { method: "${method}" }) }`,
+          ),
+        )
+        .join("\n"),
+    )
+
+    const { ir } = await scanWorkspace()
+
+    const servedBy = ir.symbols
+      .filter((symbol) => symbol.source.file === CLIENT)
+      .map((symbol) => [
+        symbol.name,
+        symbol.effects.flatMap((effect) => effect.request?.servedBy ?? []),
+      ])
+    expect(Object.fromEntries(servedBy)).toEqual({
+      GET_orders: ["ts:nuxt/server/api/orders/[id].get.ts#<default>"],
+      PUT_orders: ["ts:nuxt/server/api/orders/[slug].ts#<default>"],
+      GET_items: ["ts:kit/src/routes/api/items/[id]/+server.ts#GET"],
+      PUT_items: ["ts:kit/src/routes/api/items/[id]/+server.ts#fallback"],
+      GET_carts: [
+        "ts:server/carts.ts#app__all__$api$carts$Zid__d0",
+        "ts:server/carts.ts#app__get__$api$carts$Zid__d0",
+      ],
+      PUT_carts: ["ts:server/carts.ts#app__all__$api$carts$Zid__d0"],
+    })
+    expect(irSchemaViolations(ir)).toEqual([])
+  })
+
   it("records routes and requests but matches none with matchEndpoints off", async () => {
     const result = await scanWorkspace({ matchEndpoints: false })
 
