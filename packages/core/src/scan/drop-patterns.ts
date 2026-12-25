@@ -1,4 +1,4 @@
-import { posix, sep } from "node:path"
+import { isAbsolute, posix, sep } from "node:path"
 import picomatch from "picomatch"
 import { escapePath } from "tinyglobby"
 import { toNfc } from "../codepoints"
@@ -20,21 +20,22 @@ function asName(pattern: string): string {
 }
 
 /**
- * `ignore` entries as patterns from the workspace root, none of which opens with `/`: the glob would
- * read that one from the root of the filesystem, and walk every directory between the two. An
- * absolute path of something in the workspace names it too, beside what the entry names as anchored.
+ * `ignore` entries as patterns from the workspace root, none of them absolute: the glob would read
+ * that one from the root of the filesystem, and walk every directory between the two. An absolute
+ * path of something in the workspace names it too, beside what one that opens with `/` names there.
  */
 export function ignoresFromRoot(patterns: readonly string[], workspaceRoot: string): string[] {
   const root = toNfc(workspaceRoot.split(sep).join("/")).replace(/\/+$/, "")
   const spellings = root === "" ? [] : [root, escapePath(root)]
   return patterns.flatMap((pattern) => {
     if (/^\/+$/.test(pattern)) return []
-    const anchored = anchoredAtTheRoot(pattern)
+    const onADrive = isAbsolute(pattern) && !pattern.startsWith("/")
+    const anchored = onADrive ? [] : [anchoredAtTheRoot(pattern)]
     const spelled = spellings.find((spelling) => toNfc(pattern).startsWith(`${spelling}/`))
-    if (spelled === undefined) return [anchored]
+    if (spelled === undefined) return anchored
     const below = toNfc(pattern).slice(spelled.length).replace(/^\/+/, "")
     // `/app/**` in a workspace at `/app` is its `app/`, not all of it.
-    return /^\**(?:\/|$)/.test(below) ? [anchored] : [anchored, asName(below)]
+    return /^\**(?:\/|$)/.test(below) ? anchored : [...anchored, asName(below)]
   })
 }
 
