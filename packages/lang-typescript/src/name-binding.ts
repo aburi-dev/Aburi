@@ -2,6 +2,7 @@ import { DEFAULT_EXPORT_NAME, readStaticString } from "@aburi/core"
 import { parentOf } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { findChild, firstNonCommentChild, nameFieldText, walkDescendants } from "./ast-helpers"
+import { blocksSeenIn, exportsAmong, oncePerNamespace } from "./namespace-blocks"
 import { collectPatternBindings } from "./pattern-bindings"
 import { arrowAround } from "./typed-tag"
 
@@ -99,6 +100,7 @@ function lookupsAt(
     return { local, inParameterDecorator: false }
   }
   addBindings(local, node)
+  if (NAMESPACE_SCOPES.has(type)) addNamespaceExports(local, node)
   const ownName = ownNameOf(node, type)
   if (ownName !== null) local.push({ scope: node, bindings: EMPTY_BINDINGS, ownName: ownName.text })
   return { local, inParameterDecorator }
@@ -108,6 +110,25 @@ function addBindings(local: LocalLookup[], scope: Node): void {
   const bindings = scopeBindings(scope)
   if (bindings.size > 0) local.push({ scope, bindings, ownName: null })
 }
+
+// A block of a namespace sees what the namespace's other blocks export, past what it declares.
+function addNamespaceExports(local: LocalLookup[], namespace: Node): void {
+  for (const blocks of blocksSeenIn(namespace)) {
+    const [scope] = blocks
+    const bindings = namespaceExports(blocks)
+    if (scope !== undefined && bindings.size > 0) local.push({ scope, bindings, ownName: null })
+  }
+}
+
+const namespaceExports = oncePerNamespace((blocks) =>
+  collectBindings((bind) => {
+    for (const statement of exportsAmong(blocks)) {
+      const declaration = statement.childForFieldName("declaration")
+      if (declaration?.type === "variable_declaration") bindDeclarators(declaration, bind)
+      else bindStatement(statement, bind)
+    }
+  }),
+)
 
 /**
  * The name a function or class expression `export =` makes the module's value goes by: its own,
@@ -291,18 +312,22 @@ function scopeBindings(scope: Node): ScopeBindings {
   }
   const cached = byScope.get(scope.id)
   if (cached !== undefined) return cached
-  const found = collectScopeBindings(scope)
+  const found = collectBindings((bind) => bindScope(scope, bind))
   byScope.set(scope.id, found)
   return found
 }
 
-function collectScopeBindings(scope: Node): ScopeBindings {
+function collectBindings(collect: (bind: Bind) => void): ScopeBindings {
   const out = new Map<string, Node[]>()
-  const bind = (name: Node, declaration: Node): void => {
+  collect((name, declaration) => {
     const list = out.get(name.text)
     if (list === undefined) out.set(name.text, [declaration])
     else list.push(declaration)
-  }
+  })
+  return out.size === 0 ? EMPTY_BINDINGS : out
+}
+
+function bindScope(scope: Node, bind: Bind): void {
   switch (scope.type) {
     case "program":
       for (const statement of scope.namedChildren) if (statement) bindStatement(statement, bind)
@@ -325,9 +350,9 @@ function collectScopeBindings(scope: Node): ScopeBindings {
     }
     case "for_in_statement": {
       const left = scope.childForFieldName("left")
-      if (left !== null && scope.childForFieldName("kind")?.type !== "var") {
-        bindPattern(left, scope, bind)
-      }
+      const kind = scope.childForFieldName("kind")
+      // A head with no keyword assigns what the code around the loop declares.
+      if (left !== null && kind !== null && kind.type !== "var") bindPattern(left, scope, bind)
       break
     }
     case "catch_clause": {
@@ -354,7 +379,6 @@ function collectScopeBindings(scope: Node): ScopeBindings {
     default:
       if (FUNCTION_SCOPES.has(scope.type)) bindFunction(scope, bind)
   }
-  return out.size === 0 ? EMPTY_BINDINGS : out
 }
 
 type Bind = (name: Node, declaration: Node) => void

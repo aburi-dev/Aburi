@@ -105,7 +105,7 @@ export function classifyPrismaCall(
     !typed &&
     modelSegment !== undefined &&
     !(clientSegment !== undefined && namesPrismaClient(clientSegment)) &&
-    (isClientBindingWord(modelSegment) || namedForTypeorm(ctx.file.imports, call, segments, origin))
+    (isClientBindingWord(modelSegment) || namedForTypeorm(ctx.file.imports, segments, origin))
   ) {
     return null
   }

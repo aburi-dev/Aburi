@@ -56,6 +56,7 @@ import {
   type ModuleDeclarations,
   moduleDeclarations,
   type ReceiverClasses,
+  type ReceiverTypeDeclarations,
   type SpecifierPaths,
 } from "./import-origins"
 import {
@@ -365,6 +366,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
       if (ruleFault !== null) return faultedFile(ruleFault)
       let receiverClasses: ReceiverClasses = NO_RECEIVER_CLASSES
       let receiverTypeValues: ReadonlyMap<CallCandidate, ImportedValue> = new Map()
+      let receiverTypeDeclarations: ReadonlyMap<CallCandidate, ReceiverTypeDeclarations> = new Map()
       let classifyImports = importsSeenBy(effectImports ?? imports, candidate.name)
       if (origins !== undefined && declarations !== null && body.calls.length > 0) {
         settledImports ??= await deadline.excluding(() =>
@@ -375,6 +377,9 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         // First, so a module a receiver's class is read from is parsed once for both.
         receiverClasses = await deadline.excluding(() =>
           origins.receiverClasses(file.path, seen, declarations.classes, body.calls),
+        )
+        receiverTypeDeclarations = await deadline.excluding(() =>
+          origins.receiverTypeDeclarations(file.path, seen, declarations.types, body.calls),
         )
         effectImports ??= await deadline.excluding(() => origins.attachUpstream(file.path, settled))
         const upstream = importsSeenBy(effectImports, candidate.name)
@@ -403,6 +408,7 @@ export async function runFilePipeline(input: FilePipelineInput): Promise<FilePip
         memberCalls: receiverClasses.members,
         inherited: receiverClasses.inherited,
         receiverTypeValues,
+        receiverTypeDeclarations,
         dropCFilter,
         timeoutEvents,
         classifyFailures,

@@ -26,7 +26,10 @@ name only where nothing before it does.
 
 A name places the receiver at `medium`; everything else is `high`, and `medium`
 through a computed member or with more arguments than the method takes in any
-of Mongoose 6 to 9.
+of Mongoose 6 to 9. A name also places an instance of a model whose value the
+scan cannot read: `doc.save()` beside `let doc = new Cat(input)`, where `Cat` is
+a `var`, `mongoose.models.Cat || mongoose.model("Cat", schema)`, a model a
+connection of the file's makes, or what a CommonJS module assigns its exports.
 
 A call that gives back another receiver carries the role on, along the chain and
 along the `const` that holds its result: a model's `find`, `where` and the other
@@ -43,7 +46,9 @@ const total = await this.catModel.find({ owner }).countDocuments()
 ```
 
 A receiver its type places as anything else is left alone, whatever it is
-called: `this.cache.delete(key)` beside `cache: Map<…>` is not a document. A
+called: `this.cache.delete(key)` beside `cache: Map<…>` is not a document, and
+neither is `doc` beside `let doc = new Report()` and a class `Report` of your own
+or another package's. A
 `session` imported from another package is not a Mongoose session, a plural
 (`cats.find((cat) => …)`) is an array, not a `Cat` document, and
 `catsService.remove(id)` beside an import of `CatsService` is a service's. A file

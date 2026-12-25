@@ -600,6 +600,16 @@ describe("a call through a name carries the type the name is declared with", () 
       "EventEmitter2.m",
     ],
     [
+      "a class constructed behind a proxy",
+      "const events = new Proxy(new Proxy(new EventEmitter2(), {}), {})\nexport function f() { events.emit() }",
+      "f",
+    ],
+    [
+      "a `let` a loop's head assigns, in the loop",
+      "export function f(all: EventEmitter2[]) { let events = new EventEmitter2(); for (events of all) events.emit() }",
+      "f",
+    ],
+    [
       "a class constructed through a namespace, type arguments aside",
       "export function f() { const events = new ee.EventEmitter2<Payload>(); events.emit() }",
       "f",
@@ -683,9 +693,63 @@ describe("a call through a name carries the type the name is declared with", () 
       "a class a parameter around the `new` names, which shadows the class the module binds",
       "export function f(EventEmitter2: any) { const events = new EventEmitter2(); events.emit() }",
     ],
+    [
+      "a proxy of what a name holds",
+      "const events = new Proxy(target, {})\nexport function f() { events.emit() }",
+    ],
+    [
+      "a class of the module's own named `Proxy`",
+      "class Proxy {}\nconst events = new Proxy(new EventEmitter2(), {})\nexport function f(events = new Proxy(new EventEmitter2(), {})) { events.emit() }",
+    ],
     ["a member of a name", "export function f(deps: Deps) { deps.events.emit() }"],
   ])("reads nothing from %s", async (_label, source) => {
     expect(await emitReceiverType(source, "f")).toBeUndefined()
+  })
+})
+
+describe("a block of a namespace sees what the namespace's other blocks export", () => {
+  const call = "export function f(events: EventEmitter2) { events.emit() }"
+  const made = "export function f() { const events = new EventEmitter2(); events.emit() }"
+  const typed = "export function f() { events.emit() }"
+
+  it.each([
+    ["a class a parameter is typed with", "export class EventEmitter2 {}", call],
+    ["an interface", "export interface EventEmitter2 {}", call],
+    ["a class a `const` constructs", "export class EventEmitter2 {}", made],
+    ["a variable the call goes through", "export const events = make()", typed],
+  ])("which hides %s from the module", async (_label, exported, calling) => {
+    const module = "const events = new EventEmitter2()"
+    const source = `${module}\nnamespace N { ${exported} }\nnamespace N { ${calling} }`
+    expect(await emitReceiverType(source, "N.f")).toBeUndefined()
+  })
+
+  it.each([
+    ["what another block keeps to itself", "namespace N { class EventEmitter2 {} }", "N"],
+    ["what another namespace exports", "namespace M { export class EventEmitter2 {} }", "N"],
+    [
+      "what a namespace of the same name in another one exports",
+      "namespace M { namespace N { export class EventEmitter2 {} } }",
+      "N",
+    ],
+    [
+      "what the inner of a dotted name exports",
+      "namespace N.M { export class EventEmitter2 {} }",
+      "N",
+    ],
+  ])("but not %s", async (_label, other, name) => {
+    expect(await emitReceiverType(`${other}\nnamespace ${name} { ${made} }`, `${name}.f`)).toBe(
+      "EventEmitter2",
+    )
+  })
+
+  it("nor past the outer of a dotted name, which it sees", async () => {
+    const outer = "namespace N { export class EventEmitter2 {} }"
+    expect(await emitReceiverType(`${outer}\nnamespace N.M { ${made} }`, "N.M.f")).toBeUndefined()
+  })
+
+  it("reads the type another block's variable is declared with", async () => {
+    const source = `namespace N { export const events = new EventEmitter2() }\nnamespace N { ${typed} }`
+    expect(await emitReceiverType(source, "N.f")).toBe("EventEmitter2")
   })
 })
 
@@ -767,6 +831,25 @@ describe("JavaScript holds what it assigns to no type", () => {
       "export function f() { const events = new EventEmitter2(); events.emit() }\nlet events\nevents = make()",
       "f",
     ],
+    [
+      "a private field of a class that copies its options onto itself",
+      classOf(
+        "  #events = new EventEmitter2()",
+        "  constructor(options) { Object.assign(this, options) }",
+        "  m() { this.#events.emit() }",
+      ),
+      "C.m",
+    ],
+    [
+      "a field whose class copies onto another object",
+      field("  open(options) { Object.assign(options, this); this.on[key] = options }"),
+      "C.m",
+    ],
+    [
+      "a field another class constructs from the same class",
+      `${field()}\nexport class D { events = new EventEmitter2() }\nexport class E { events }`,
+      "C.m",
+    ],
   ])("reads the class %s is constructed from", async (_label, source, id) => {
     expect(await emitReceiverType(source, id, "src/a.js")).toBe("EventEmitter2")
   })
@@ -783,11 +866,76 @@ describe("JavaScript holds what it assigns to no type", () => {
       "C.m",
     ],
     ["a field a pattern assigns", field("  open() { [this.events] = connect() }"), "C.m"],
+    ["a field a string literal names", field('  open() { this["events"] = connect() }'), "C.m"],
+    [
+      "a field `Object.assign` may copy an option onto",
+      field("  constructor(options) { Object.assign(this, options) }"),
+      "C.m",
+    ],
+    [
+      "a field lodash may give a default",
+      field("  constructor(options) { _.defaults(/* own */ this, options) }"),
+      "C.m",
+    ],
+    [
+      "a field a loop over the options may assign",
+      field("  constructor(options) { for (const key in options) this[key] = options[key] }"),
+      "C.m",
+    ],
+    ["a field the class writes twice", field("  events = new Bus()"), "C.m"],
+    [
+      "a field a subclass gives another value",
+      `${field()}\nexport class D extends C { events = connect() }`,
+      "C.m",
+    ],
     ["a variable assigned again", variable("events = connect()"), "f"],
     ["a variable a pattern assigns", variable("({ events } = connect())"), "f"],
     ["a variable a loop assigns", variable("for (events of all) go()"), "f"],
+    [
+      "a variable a pattern assigns beside a parenthesized target",
+      variable("({ a: (other), b: (events) } = connect())"),
+      "f",
+    ],
+    [
+      "a variable a nested pattern assigns past its default",
+      variable("({ a: [{ events } = {}] = [] } = connect())"),
+      "f",
+    ],
+    [
+      "a `var` the module declares twice",
+      "var events = new EventEmitter2()\nvar events = new Bus()\nexport function f() { events.emit() }",
+      "f",
+    ],
   ])("reads nothing from %s", async (_label, source, id) => {
     expect(await emitReceiverType(source, id, "src/a.js")).toBeUndefined()
+  })
+})
+
+describe("a component's markup, or its parent, may assign what its JavaScript declares", () => {
+  const svelte = (declaration: string, attributes = "") =>
+    `<script${attributes}>\n${declaration}\nexport function f() { events.emit() }\n</script>\n`
+
+  it.each([
+    ["a prop", svelte("export let events = new EventEmitter2()"), undefined],
+    [
+      "a prop an export clause names",
+      svelte("let events = new EventEmitter2()\nexport { events }"),
+      undefined,
+    ],
+    ["a `const`", svelte("const events = new EventEmitter2()"), "EventEmitter2"],
+    [
+      "a prop in TypeScript",
+      svelte("export let events = new EventEmitter2()", ' lang="ts"'),
+      "EventEmitter2",
+    ],
+  ])("reads %s", async (_label, source, type) => {
+    expect(await emitReceiverType(source, "f", "src/Panel.svelte")).toBe(type)
+  })
+
+  it("reads a variable of a function, which neither can reach", async () => {
+    const source =
+      "<script>\nexport function f() { let events = new EventEmitter2(); events.emit() }\n</script>\n"
+    expect(await emitReceiverType(source, "f", "src/Panel.svelte")).toBe("EventEmitter2")
   })
 })
 

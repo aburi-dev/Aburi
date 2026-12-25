@@ -340,7 +340,7 @@ describe("scan — a call of a member a CommonJS module assigns", () => {
   })
 })
 
-describe("scan — a call through a CommonJS require()", () => {
+describe("scan — a call through a declaration that writes an import", () => {
   const USERS = {
     "src/users.js":
       "function createUser(email) {\n  return email\n}\nmodule.exports = { createUser }\n",
@@ -360,6 +360,27 @@ describe("scan — a call through a CommonJS require()", () => {
   ])("reaches the function the module declares, through %s", async (_label, head, target) => {
     expect(await callsFromMain(USERS, [head], [`${target}("a@b.c")`], "src/use.js")).toEqual({
       resolved: [[target, "ts:src/users.js#createUser"]],
+      unresolved: [],
+    })
+  })
+
+  it.each([
+    [
+      "taken off an imported module object",
+      ['import * as users from "./users"', "const { createUser } = users"],
+    ],
+    [
+      "read off an imported module object",
+      ['import * as users from "./users"', "const createUser = users.createUser"],
+    ],
+    [
+      "taken off a module the file awaits",
+      ['const { createUser } = await import("./users")', "export {}"],
+    ],
+  ])("reaches the function the module declares through a name %s", async (_label, head) => {
+    const modules = { "src/users.ts": "export const createUser = (email: string) => email\n" }
+    expect(await callsFromMain(modules, head, ['createUser("a@b.c")'])).toEqual({
+      resolved: [["createUser", "ts:src/users.ts#createUser"]],
       unresolved: [],
     })
   })

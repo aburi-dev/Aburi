@@ -1,6 +1,8 @@
 import { oncePerNode } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { nameFieldText, walkDescendants } from "./ast-helpers"
+import { firstNonCommentChild, nameFieldText } from "./ast-helpers"
+import { subscriptSegment } from "./member-path"
+import { assignedTargets } from "./pattern-bindings"
 
 /**
  * Whether the file assigns a variable of the name `declaration` gives one, or a member of the name
@@ -9,41 +11,62 @@ import { nameFieldText, walkDescendants } from "./ast-helpers"
 export function isAssigned(declaration: Node): boolean {
   const name = nameFieldText(declaration)
   if (name === null) return true
-  const { variables, members } = assignedNamesIn(declaration.tree.rootNode)
-  return (declaration.type === "variable_declarator" ? variables : members).has(name)
+  const { variables, members, membersOfThis } = assignedNamesIn(declaration.tree.rootNode)
+  if (declaration.type === "variable_declarator") return variables.has(name)
+  return members.has(name) || (membersOfThis && !name.startsWith("#"))
+}
+
+/** Whether the file of `node` assigns a variable of that name, whichever scope declares it. */
+export function assignsVariable(node: Node, name: string): boolean {
+  return assignedNamesIn(node.tree.rootNode).variables.has(name)
 }
 
 interface AssignedNames {
   readonly variables: ReadonlySet<string>
   readonly members: ReadonlySet<string>
+  /** Whether members of `this` are assigned under names the source does not spell. */
+  readonly membersOfThis: boolean
 }
 
 const ASSIGNING = ["assignment_expression", "augmented_assignment_expression", "for_in_statement"]
 
-const VARIABLE_NAMES: ReadonlySet<string> = new Set([
-  "identifier",
-  "shorthand_property_identifier_pattern",
-])
-
-const MEMBER_READS: ReadonlySet<string> = new Set(["member_expression", "subscript_expression"])
-
 const assignedNamesIn = oncePerNode((root): AssignedNames => {
   const variables = new Set<string>()
   const members = new Set<string>()
-  for (const target of assignedTargets(root)) {
-    for (const node of walkDescendants(target, { descend: (at) => !MEMBER_READS.has(at.type) })) {
-      const member = node.type === "member_expression" ? node.childForFieldName("property") : null
-      if (member !== null) members.add(member.text)
-      else if (VARIABLE_NAMES.has(node.type)) variables.add(node.text)
+  let membersOfThis = root.descendantsOfType("call_expression").some(copiesOntoThis)
+  for (const node of root.descendantsOfType(ASSIGNING)) {
+    // The head of `for (const x of xs)` declares its names.
+    const left = node?.childForFieldName("kind") ? null : node?.childForFieldName("left")
+    for (const target of left ? assignedTargets(left) : []) {
+      if (!MEMBERS.has(target.type)) {
+        variables.add(target.text)
+        continue
+      }
+      const member = memberNameOf(target)
+      if (member !== null) members.add(member)
+      else if (target.childForFieldName("object")?.type === "this") membersOfThis = true
     }
   }
-  return { variables, members }
+  return { variables, members, membersOfThis }
 })
 
-function assignedTargets(root: Node): Node[] {
-  return root.descendantsOfType(ASSIGNING).flatMap((node) => {
-    // The head of `for (const x of xs)` declares its names.
-    const target = node?.childForFieldName("kind") ? null : node?.childForFieldName("left")
-    return target ? [target] : []
-  })
+const MEMBERS: ReadonlySet<string> = new Set(["member_expression", "subscript_expression"])
+
+function memberNameOf(target: Node): string | null {
+  return target.type === "subscript_expression"
+    ? subscriptSegment(target)
+    : (target.childForFieldName("property")?.text ?? null)
+}
+
+// `Object.assign`, and what lodash, Underscore and jQuery name the same copy.
+const COPIERS: ReadonlySet<string> = new Set(["assign", "defaults", "extend", "merge"])
+
+function copiesOntoThis(call: Node | null): boolean {
+  const callee = call?.childForFieldName("function")
+  const args = call?.childForFieldName("arguments")
+  if (callee?.type !== "member_expression" || args?.type !== "arguments") return false
+  return (
+    COPIERS.has(callee.childForFieldName("property")?.text ?? "") &&
+    firstNonCommentChild(args)?.type === "this"
+  )
 }

@@ -2,9 +2,17 @@ import { nearestAbove, oncePerNode, parentOf, Unread } from "@aburi/tree-sitter-
 import type { ReturnedValue, ThisBinding } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { isAssigned } from "./assigned-names"
-import { firstNonCommentChild, hasChildOfType, heldValueOf, nameFieldText } from "./ast-helpers"
+import {
+  dottedName,
+  firstNonCommentChild,
+  hasChildOfType,
+  heldValueOf,
+  nameFieldText,
+} from "./ast-helpers"
 import { isParameterProperty } from "./class-members"
+import { componentOf } from "./component-scripts"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
+import { blocksSeenIn, exportsAmong, oncePerNamespace } from "./namespace-blocks"
 import { callOf, isJavaScript } from "./typed-tag"
 
 const THIS_REBINDING_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -104,8 +112,10 @@ export function nameTypeOf(name: Node): string | null {
 }
 
 export function heldTypeOf(declarator: Node): string | null {
-  if (declarator.childForFieldName("name")?.type !== "identifier") return null
-  return declaredTypeOf(declarator)
+  const name = declarator.childForFieldName("name")
+  if (name?.type !== "identifier") return null
+  const declarations = bindingOf(name, name.text)?.declarations ?? []
+  return declarations.length > 1 ? null : declaredTypeOf(declarator)
 }
 
 // TypeScript takes a variable's or a field's type from its initializer where nothing annotates it,
@@ -114,8 +124,33 @@ function declaredTypeOf(declaration: Node): string | null {
   if (declaration.childForFieldName("type") !== null) return annotatedType(declaration)
   const type = constructedClass(heldValueOf(declaration))
   if (type === null || isConst(declaration) || !isJavaScript(declaration.tree)) return type
-  return isAssigned(declaration) ? null : type
+  return isAssigned(declaration) || isGivenElsewhere(declaration) ? null : type
 }
+
+// A component's markup, or the parent that sets a Svelte prop, can assign what its scripts declare,
+// and another field of the name, a subclass's or a second one of the class, is the one that stands.
+function isGivenElsewhere(declaration: Node): boolean {
+  const name = declaration.childForFieldName("name")
+  if (name === null) return false
+  if (declaration.type !== "variable_declarator") {
+    return (fieldClassesIn(declaration.tree.rootNode).get(name.text)?.size ?? 0) > 1
+  }
+  const binding = componentOf(declaration.tree) === null ? null : bindingOf(name, name.text)
+  return binding !== null && isModuleBinding(binding)
+}
+
+/** By name, the classes the file's fields are constructed from, `null` for any other value. */
+const fieldClassesIn = oncePerNode((root): ReadonlyMap<string, ReadonlySet<string | null>> => {
+  const classes = new Map<string, Set<string | null>>()
+  for (const field of root.descendantsOfType("public_field_definition")) {
+    const name = field === null ? null : nameFieldText(field)
+    const value = field === null ? null : heldValueOf(field)
+    if (name === null || value === null) continue
+    const held = classes.get(name) ?? new Set()
+    classes.set(name, held.add(constructedClass(value)))
+  }
+  return classes
+})
 
 // A `const` with no type of its own holds what its initializer's call gave back.
 export function initializingCall(name: Node): Node | null {
@@ -176,8 +211,20 @@ function isConst(declarator: Node): boolean {
 }
 
 export function constructedClass(value: Node | null): string | null {
-  if (value?.type !== "new_expression") return null
-  return moduleClassName(value.childForFieldName("constructor"))
+  let made = value
+  // A proxy is called as what it stands before.
+  while (made !== null && constructsProxy(made)) {
+    const args = made.childForFieldName("arguments")
+    made = args === null ? null : firstNonCommentChild(args)
+  }
+  if (made?.type !== "new_expression") return null
+  return moduleClassName(made.childForFieldName("constructor"))
+}
+
+function constructsProxy(value: Node): boolean {
+  if (value.type !== "new_expression") return false
+  const name = value.childForFieldName("constructor")
+  return name?.type === "identifier" && name.text === "Proxy" && bindingOf(name, "Proxy") === null
 }
 
 // A callback's parameter, a block's `const` or a `catch` clause named after an import hides it.
@@ -352,6 +399,10 @@ const typeScopeAbove = nearestAbove((node) => typeNamesOf(node).size > 0)
 
 /** The names of the types `node` binds for what it holds, short of the module's own. */
 const typeNamesOf = oncePerNode((node): ReadonlySet<string> => {
+  if (NAMESPACES.has(node.type)) {
+    const [own = new Set<string>(), ...outer] = blocksSeenIn(node).map(exportedTypeNames)
+    return outer.length === 0 ? own : new Set([own, ...outer].flatMap((names) => [...names]))
+  }
   const parameters = node.childForFieldName("type_parameters")?.namedChildren ?? []
   const own = node.type === "class" ? [nameFieldText(node)] : []
   const declared = SCOPE_BLOCKS.has(node.type) ? node.namedChildren : []
@@ -362,6 +413,13 @@ const typeNamesOf = oncePerNode((node): ReadonlySet<string> => {
       ...declared.map((child) => (child === null ? null : declaredTypeName(child))),
     ].filter((name) => name !== null),
   )
+})
+
+const NAMESPACES: ReadonlySet<string> = new Set(["internal_module", "module"])
+
+const exportedTypeNames = oncePerNamespace((blocks): ReadonlySet<string> => {
+  const names = exportsAmong(blocks).map(declaredTypeName)
+  return new Set(names.filter((name) => name !== null))
 })
 
 const SCOPE_BLOCKS: ReadonlySet<string> = new Set(["statement_block", "switch_case"])
@@ -447,31 +505,4 @@ function typeName(type: Node): string | null {
   let at: Node | null = type
   while (at?.type === "generic_type") at = at.childForFieldName("name")
   return dottedName(at)
-}
-
-const NAME_TYPES: ReadonlySet<string> = new Set([
-  "identifier",
-  "type_identifier",
-  "property_identifier",
-])
-
-const DOTTED_NAME_FIELDS: ReadonlyMap<string, { qualifier: string; name: string }> = new Map([
-  ["nested_identifier", { qualifier: "object", name: "property" }],
-  ["nested_type_identifier", { qualifier: "module", name: "name" }],
-  ["member_expression", { qualifier: "object", name: "property" }],
-])
-
-// Read off the name's parts rather than its text, which keeps the spaces and comments around a `.`.
-function dottedName(node: Node | null): string | null {
-  const names: string[] = []
-  let at = node
-  while (at !== null && !NAME_TYPES.has(at.type)) {
-    const fields = DOTTED_NAME_FIELDS.get(at.type)
-    if (fields === undefined) return null
-    const name = at.childForFieldName(fields.name)
-    if (name === null || !NAME_TYPES.has(name.type)) return null
-    names.push(name.text)
-    at = at.childForFieldName(fields.qualifier)
-  }
-  return at === null ? null : [at.text, ...names.reverse()].join(".")
 }

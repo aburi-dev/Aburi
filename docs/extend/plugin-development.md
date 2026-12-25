@@ -880,7 +880,11 @@ Contracts:
   `packagePathOfReference` puts that in the shape `packagePathOf` gives. The
   scan sets `values` only where a loaded plugin sets `readsImportedValues: true`
   on its `EffectPlugin`, since reading them parses each module a receiver is
-  imported from. For a request's arguments, `spelledArgument(call, index)` and
+  imported from. `call.receiverTypeDeclaration` says what the workspace declares
+  the name in `receiverType` as: a `class`, whose instances are the workspace's
+  own whatever its module imports, another `type`, or a `value`, whose instances
+  are of whatever class the variable holds; `receiverRootTypeDeclaration` says
+  it of `receiverRootType`. For a request's arguments, `spelledArgument(call, index)` and
   `spelledMember(call, index, name)` spell an argument, or a member of an object
   literal argument, as the source writes it, each run of a template's
   substitutions one `UNSPELLED` (`*`), cut by `capSpelling` to 120 code points.
@@ -888,7 +892,7 @@ Contracts:
   same module rather than copying it, so the two cannot drift apart:
   `namesPrismaClient` for Prisma's client names, and for TypeORM
   `declaredByTypeorm` (a receiver its classes declare), `namedForTypeorm` (one
-  `effects-typeorm` places by name) and `typeormRoleNamed`.
+  that goes by a name `effects-typeorm` places) and `typeormRoleNamed`.
 
   Import the dedicated `/plugin-input` subpath rather than the package root,
   which would pull the manifest validator and its schema compilation into your
