@@ -13,6 +13,7 @@ import {
   findCommand,
   type LanguageFileCount,
   languagesInNoComponent,
+  probeLspServer,
   serverCommandSearch,
   type UnnameableRoot,
   type UnresolvedDeclaration,
@@ -26,7 +27,7 @@ import {
 import type { LogLevel } from "../env"
 import { CliError, errorMessage } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
-import { pathKind, samePlace } from "../fs-probe"
+import { pathKind, samePlace, within } from "../fs-probe"
 import { createLogger, type LogWrite } from "../logger"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
 import {
@@ -47,7 +48,10 @@ const CONFIG_ARTEFACT = "the config"
 export interface InitOptions {
   respectGitignore?: boolean
   cwd?: string
-  /** Default: the config that stands in the working directory, or `aburi.json` where none does. */
+  /**
+   * Default: the config discovery reads from the working directory up to the workspace root, or
+   * `aburi.json` at that root where it reads none.
+   */
   output?: string
   force?: boolean
   withSuggestions?: boolean
@@ -68,6 +72,11 @@ export interface DetectedLanguageServer {
   language: string
   command: string
   found: boolean
+  /**
+   * Why the command found is no server to turn on, said of one an earlier release of its package
+   * installs without the server; `null` for any other.
+   */
+  refusal: string | null
 }
 
 export interface InitReport {
@@ -75,6 +84,8 @@ export interface InitReport {
   workspaceRoot: string
   detectedManagers: string[]
   detectedLanguages: string[]
+  /** Those of `detectedLanguages` no file is written in: the default of a Component without one. */
+  defaultedLanguages: string[]
   detectedFrameworks: string[]
   /** The effects plugins written to `effects`, for the dependencies the workspace's manifests name. */
   effectsPlugins: string[]
@@ -90,7 +101,7 @@ export interface InitReport {
   languageServers: readonly DetectedLanguageServer[]
   /**
    * Under `withSuggestions`, the command that installs the package of each server whose command was
-   * not found, or `null` when every one was.
+   * not found or serves nothing, or `null` when there is no such server.
    */
   languageServerInstallCommand: string | null
   unmappedLanguages: readonly string[]
@@ -112,7 +123,7 @@ export interface InitReport {
 export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   const cwd = options.cwd ?? process.cwd()
   const workspaceRoot = await resolveWorkspaceRoot(cwd)
-  const { outputPath, hidden } = await configToWrite(cwd, options)
+  const { outputPath, hidden } = await configToWrite(cwd, workspaceRoot, options)
 
   const existing = await pathKind(outputPath)
   if (existing === "directory") {
@@ -140,7 +151,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
   })
   // No framework plugin is loaded here, so Aburi's own table is all detection reads.
   const { passOver, passesOverDirectory } = graphViewsPassedOver(logger.warn)
-  const { components, dependencyNames } = await detectComponents({
+  const { components, dependencyNames, withoutLanguage } = await detectComponents({
     workspaceRoot,
     ignore: passOver,
     passesOverDirectory,
@@ -159,10 +170,15 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     throw detectionFailure(error)
   })
 
-  const languageSet = new Set<string>(outsideLanguages.map(({ language }) => language))
+  const heldLanguages = new Set<string>(outsideLanguages.map(({ language }) => language))
+  const languageSet = new Set(heldLanguages)
   const frameworkSet = new Set<string>()
+  const languageless = new Set(withoutLanguage)
   for (const component of components) {
-    for (const language of component.languages) languageSet.add(language)
+    for (const language of component.languages) {
+      languageSet.add(language)
+      if (!languageless.has(component.id)) heldLanguages.add(language)
+    }
     for (const framework of component.frameworks ?? []) frameworkSet.add(framework)
   }
 
@@ -181,14 +197,21 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
       ? null
       : await installCommand(workspaceRoot, suggestions, yarnWorkspace)
   const servers = serversFor(languages, workspaceRoot)
-  const detectedServers = detectServers(
+  const detectedServers = await detectServers(
     servers,
-    serverCommandSearch(workspaceRoot, options.commandSearch ?? commandSearchOf(process.env)),
+    workspaceRoot,
+    options.commandSearch ?? commandSearchOf(process.env),
   )
   // A package that is installed but whose command was not found is named all the same: its
   // install is what is missing the command.
   const serverPackages = options.withSuggestions
-    ? [...new Set(detectedServers.flatMap((server) => (server.found ? [] : [server.package])))]
+    ? [
+        ...new Set(
+          detectedServers.flatMap((server) =>
+            server.found && server.refusal === null ? [] : [server.package],
+          ),
+        ),
+      ]
     : []
   const serverCommand =
     serverPackages.length === 0
@@ -217,6 +240,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     workspaceRoot,
     detectedManagers: managers.managers.map((manager) => manager.tool),
     detectedLanguages: [...languageSet].sort(),
+    defaultedLanguages: [...languageSet].filter((id) => !heldLanguages.has(id)).sort(),
     detectedFrameworks: [...frameworkSet].sort(),
     effectsPlugins: effects,
     componentCount: components.length,
@@ -229,10 +253,11 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
     ),
     suggestedPlugins: suggestions,
     installCommand: command,
-    languageServers: detectedServers.map(({ language, command, found }) => ({
+    languageServers: detectedServers.map(({ language, command, found, refusal }) => ({
       language,
       command,
       found,
+      refusal,
     })),
     languageServerInstallCommand: serverCommand,
     unmappedLanguages: unmappedIds(languageSet, LANGUAGE_TO_PLUGIN),
@@ -249,22 +274,22 @@ export async function runInit(options: InitOptions = {}): Promise<InitReport> {
 
 async function configToWrite(
   cwd: string,
+  workspaceRoot: string,
   { output, force }: Pick<InitOptions, "output" | "force">,
 ): Promise<Pick<InitReport, "outputPath" | "hidden">> {
-  const outputPath = resolve(cwd, output ?? "aburi.json")
-  const directory = dirname(outputPath)
+  if (output === undefined) {
+    for (const directory of directoriesUpTo(workspaceRoot, resolve(cwd))) {
+      const read = await configReadIn(directory)
+      if (read !== null) return { outputPath: read, hidden: null }
+    }
+    return { outputPath: join(workspaceRoot, "aburi.json"), hidden: null }
+  }
+  const outputPath = resolve(cwd, output)
   const name = basename(outputPath)
   const place = CONFIG_FILENAMES.indexOf(name.toLowerCase())
   if (place === -1) return { outputPath, hidden: null }
-  const [read] = await configsIn(directory).catch((error: unknown) => {
-    throw new CliError(
-      `aburi init could not tell whether a config already stands in ${directory}: ${errorMessage(error)}`,
-      "runtime-error",
-      { cause: error },
-    )
-  })
-  if (read === undefined) return { outputPath, hidden: null }
-  if (output === undefined) return { outputPath: read, hidden: null }
+  const read = await configReadIn(dirname(outputPath))
+  if (read === null) return { outputPath, hidden: null }
   if (!CONFIG_FILENAMES.includes(name) && !(await ignoresCase(read))) {
     return { outputPath, hidden: null }
   }
@@ -283,6 +308,30 @@ async function configToWrite(
     )
   }
   return { outputPath, hidden: read }
+}
+
+/** Where discovery looks from `cwd` as far as the workspace root, a root reached another way included. */
+function directoriesUpTo(workspaceRoot: string, cwd: string): string[] {
+  if (!within(workspaceRoot, cwd)) return [cwd, workspaceRoot]
+  const directories = [cwd]
+  for (let directory = cwd; directory !== workspaceRoot; ) {
+    directory = dirname(directory)
+    directories.push(directory)
+  }
+  return directories
+}
+
+/** The config discovery reads in the directory, `null` for none. */
+async function configReadIn(directory: string): Promise<string | null> {
+  try {
+    return (await configsIn(directory))[0] ?? null
+  } catch (error) {
+    throw new CliError(
+      `aburi init could not tell whether a config already stands in ${directory}: ${errorMessage(error)}`,
+      "runtime-error",
+      { cause: error },
+    )
+  }
 }
 
 /** Whether the directory of `path`, a config that stands there, answers to its name in any case. */
@@ -368,12 +417,18 @@ function shipsTsserver(workspaceRoot: string): boolean {
 
 function detectServers(
   servers: readonly LanguageServer[],
+  workspaceRoot: string,
   search: CommandSearch,
-): (LanguageServer & { readonly found: boolean })[] {
-  return servers.map((server) => ({
-    ...server,
-    found: findCommand(server.command, search) !== null,
-  }))
+): Promise<(LanguageServer & Pick<DetectedLanguageServer, "found" | "refusal">)[]> {
+  return Promise.all(
+    servers.map(async (server) => {
+      const { command, args } = server
+      const found = findCommand(command, serverCommandSearch(workspaceRoot, search)) !== null
+      if (!found || !server.commandPredatesServer) return { ...server, found, refusal: null }
+      const probe = await probeLspServer({ command, args: [...args] }, workspaceRoot, search)
+      return { ...server, found, refusal: probe.answered ? null : probe.reason }
+    }),
+  )
 }
 
 function suggestPluginsFor(

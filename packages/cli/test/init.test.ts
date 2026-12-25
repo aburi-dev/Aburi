@@ -1,6 +1,11 @@
 import { chmod, mkdir, readFile, symlink } from "node:fs/promises"
 import { resolve } from "node:path"
-import { errorFrom, makeGitDirectory, useScratchWorkspace } from "@aburi/test-support"
+import {
+  errorFrom,
+  fakeLanguageServer,
+  makeGitDirectory,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { CONFIG_SCHEMA_URL, type LangManifest } from "@aburi/types"
 import { beforeEach, describe, expect, it } from "vitest"
 import { CliError, EXIT, runInit } from "../src"
@@ -192,7 +197,9 @@ describe("aburi init — the config it writes", () => {
       const { code, stdout, stderr } = await runCliIn(workspace.root, ["init"])
 
       expect(code).toBe(EXIT.SUCCESS)
-      expect(stdout).toContain("  languages: go, rb, ts\n")
+      expect(stdout).toContain(
+        "  languages: go, rb, ts (ts not detected; the default of a component without source)\n",
+      )
       expect(stderr).toBe(
         `⚠ No component written holds these files: 10 go, 10 rb. Add their directories to components${detecting}.\n` +
           "⚠ No language plugin ships for: rb. No scan reads those files until a plugin that does is added to languages.\n",
@@ -202,6 +209,22 @@ describe("aburi init — the config it writes", () => {
       expect(written.components).toMatchObject([{ id: "api" }])
     },
   )
+
+  it.each<[string, string | null, string]>([
+    ["says that ts is a default where no source is found", null, "ts (none detected; the default)"],
+    ["says nothing more of a language one file is written in", "src/a.ts", "ts"],
+  ])("%s", async (_, source, languages) => {
+    await writePackageJson(workspace.root, { name: "app" })
+    if (source !== null) await workspace.writeSource(source, "")
+
+    const { stdout } = await runCliIn(workspace.root, ["init"])
+
+    expect(stdout).toContain(`  languages: ${languages}\n`)
+    expect(await writtenConfig(resolve(workspace.root, "aburi.json"))).toMatchObject({
+      languages: ["lang-typescript"],
+      components: [{ languages: ["ts"] }],
+    })
+  })
 
   it("says a scan has nothing to parse with where no plugin ships for any language", async () => {
     await writePackageJson(workspace.root, { name: "scripts" })
@@ -224,11 +247,21 @@ describe("aburi init — the config it writes", () => {
   })
 })
 
-/** An empty file in `directory` that runs as `command`, spelled as this platform finds one. */
-async function writeCommand(directory: string, command: string, mode = 0o755): Promise<void> {
-  const name = process.platform === "win32" ? `${command}.cmd` : command
-  await writeFileAt(directory, name, "")
+/** A file in `directory` that runs `line` as `command`, spelled as this platform finds one. */
+async function writeCommand(
+  directory: string,
+  command: string,
+  { mode = 0o755, line = "exit 0" }: { mode?: number; line?: string } = {},
+): Promise<void> {
+  const windows = process.platform === "win32"
+  const name = windows ? `${command}.cmd` : command
+  await writeFileAt(directory, name, windows ? `@${line}\r\n` : `#!/bin/sh\n${line}\n`)
   await chmod(resolve(directory, name), mode)
+}
+
+function serverLine(): string {
+  const { command, args } = fakeLanguageServer("answers")
+  return [command, ...args].map((word) => `"${word}"`).join(" ")
 }
 
 const TS_SERVER = "typescript-language-server"
@@ -263,7 +296,7 @@ describe("aburi init — the lsp block", () => {
     }
   }
 
-  it.each<[string, 6 | 7, string, () => string, object]>([
+  it.each<[string, 6 | 7 | null, string, () => string, object]>([
     [
       "typescript-language-server on PATH, beside TypeScript 6",
       6,
@@ -285,11 +318,18 @@ describe("aburi init — the lsp block", () => {
       installed,
       NATIVE_SERVER_OFF,
     ],
+    [
+      "TypeScript 7's own server on PATH, in a workspace that holds none,",
+      null,
+      "tsc",
+      bin,
+      NATIVE_SERVER_OFF,
+    ],
   ])("writes %s off, and says it was found", async (_, major, command, directory, lsp) => {
     await pnpmWorkspace()
-    await installTypescript(major)
+    if (major !== null) await installTypescript(major)
     await mkdir(bin(), { recursive: true })
-    await writeCommand(directory(), command)
+    await writeCommand(directory(), command, { line: serverLine() })
 
     const { stdout, config } = await init("--with-suggestions")
 
@@ -343,13 +383,78 @@ describe("aburi init — the lsp block", () => {
     },
   )
 
+  it("says why a tsc that serves no language server is none to turn on, and installs one that does", async () => {
+    await pnpmWorkspace()
+    await writeCommand(bin(), "tsc", { line: "exit 1" })
+
+    const { stdout, config } = await init("--with-suggestions")
+
+    expect(config.lsp).toEqual(NATIVE_SERVER_OFF)
+    expect(stdout).toContain(
+      "  lsp: off (ts: tsc, found, but it exited with code 1 before it answered initialize)\n",
+    )
+    expect(stdout).toContain("  lsp install: pnpm add -D -w typescript\n")
+  })
+
   onPosixAsAUser("does not count a file named for the server that it may not run", async () => {
     await pnpmWorkspace()
     await installTypescript(6)
-    await writeCommand(bin(), TS_SERVER, 0o644)
+    await writeCommand(bin(), TS_SERVER, { mode: 0o644 })
 
     expect((await init()).stdout).toContain(`  lsp: off (ts: ${TS_SERVER}, not found)\n`)
   })
+})
+
+describe("aburi init — in a directory below the workspace root", () => {
+  const api = () => resolve(workspace.root, "apps/api")
+  const src = () => resolve(api(), "src")
+
+  beforeEach(async () => {
+    await pnpmWorkspace()
+    await mkdir(src(), { recursive: true })
+  })
+
+  it("writes the config at the root, where every command below it finds it", async () => {
+    const { code, stdout, stderr } = await runCliIn(src(), ["init"])
+
+    expect(code).toBe(EXIT.SUCCESS)
+    expect(stdout).toContain(`✓ Wrote ${resolve(workspace.root, "aburi.json")}\n`)
+    expect(stderr).toBe("")
+    expect(await pathExists(resolve(src(), "aburi.json"))).toBe(false)
+    expect(await pinConfig(src(), undefined)).toMatchObject({
+      path: resolve(workspace.root, "aburi.json"),
+    })
+  })
+
+  it.each([".", "apps/api", "apps/api/src"])(
+    "refuses while a config discovery reads from there stands in %s, naming it",
+    async (directory) => {
+      const standing = resolve(workspace.root, directory, "aburi.jsonc")
+      await writeFileAt(resolve(workspace.root, directory), "aburi.jsonc", "{}")
+
+      const { code, stderr } = await runCliIn(src(), ["init"])
+
+      expect(code).toBe(EXIT.INPUT_ERROR)
+      expect(stderr).toContain(`${standing} already exists. Use --force to overwrite`)
+    },
+  )
+
+  it.each<[string, string[], string]>([
+    ["--output names one there", ["--output", "aburi.json"], "aburi.json"],
+    ["--force overwrites the one there", ["--force"], "aburi.jsonc"],
+  ])(
+    "warns that the paths of a config below the root are the root's: %s",
+    async (_, flags, name) => {
+      if (flags.includes("--force")) await writeFileAt(api(), "aburi.jsonc", "{}")
+
+      const { code, stderr } = await runCliIn(api(), ["init", ...flags])
+
+      expect(code).toBe(EXIT.SUCCESS)
+      expect(stderr).toContain(
+        `⚠ Config ${resolve(api(), name)} sits below the workspace root ${workspace.root}. Paths inside it`,
+      )
+    },
+  )
 })
 
 describe("aburi init — a config already there", () => {

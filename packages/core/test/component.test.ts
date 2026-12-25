@@ -113,13 +113,15 @@ describe("detectComponents", () => {
     })
   })
 
-  it("lists the Components the language census named no language for, which fell back to ts", async () => {
+  it("lists the Components the language census named no language for, and those of them without one", async () => {
     await tree.writePnpmWorkspace("packages/*")
     await tree.writePackage("packages/api", { name: "api" })
     await tree.writePackage("packages/docs", { name: "docs" })
+    await tree.writePackage("packages/tool", { name: "tool" })
     await tree.writeLanguageFiles("packages/api/src", ".py")
+    await tree.writeSource("packages/tool/main.go", "")
 
-    const { components, languageFallbacks } = await detectComponents({
+    const { components, languageFallbacks, withoutLanguage } = await detectComponents({
       workspaceRoot: tree.root,
       frameworkDetection: CORE_FRAMEWORK_DETECTION,
     })
@@ -127,8 +129,10 @@ describe("detectComponents", () => {
     expect(components.map((c) => [c.id, c.languages])).toEqual([
       ["api", ["py"]],
       ["docs", ["ts"]],
+      ["tool", ["go"]],
     ])
-    expect(languageFallbacks).toEqual(["docs"])
+    expect(languageFallbacks).toEqual(["docs", "tool"])
+    expect(withoutLanguage).toEqual(["docs"])
   })
 
   it("names a root that holds no manifest after its directory, kebab-cased", async () => {

@@ -22,6 +22,7 @@ import { frameworkDetectionTable, type WorkspacePackage } from "../component-man
 import { matchEndpoints, routeReferences } from "../endpoints/endpoints"
 import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
+import { sha256Hex } from "../fingerprint/hash"
 import { assertIRIntegrity } from "../integrity"
 import { silentLogger } from "../logger"
 import { enrichWithLsp, type LspAnswers, type ServerFactory, withHintUsage } from "../lsp"
@@ -159,6 +160,11 @@ export interface ScanResult {
   /** For a later scan's `lspAnswers`; absent where this one kept none. */
   lspAnswers?: LspAnswers
   unreadLanguages: readonly UnreadLanguage[]
+  /**
+   * By path, a hash of the text of each file whose Symbols the IR may hold, which tells a caller
+   * that kept an earlier scan's which file was moved.
+   */
+  contentHashes: ReadonlyMap<string, string>
 }
 
 export async function scan(input: ScanInput): Promise<ScanResult> {
@@ -395,6 +401,9 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     lspAnsweredLanguages: enrichment.answeredLanguages,
     ...(enrichment.answers === undefined ? {} : { lspAnswers: enrichment.answers }),
     unreadLanguages: unreadLanguages(ir.components, discovered.files, discovered.unclaimedFiles),
+    contentHashes: new Map(
+      [...extracted.fileContents].map(([path, { content }]) => [path, sha256Hex(content)]),
+    ),
   }
 }
 
