@@ -7,6 +7,8 @@ import { expressFrameworkPlugin } from "@aburi/framework-express"
 import { honoFrameworkPlugin } from "@aburi/framework-hono"
 import { nestjsFrameworkPlugin } from "@aburi/framework-nestjs"
 import { nextFrameworkPlugin } from "@aburi/framework-next"
+import { nitroFrameworkPlugin } from "@aburi/framework-nitro"
+import { svelteKitFrameworkPlugin } from "@aburi/framework-sveltekit"
 import { trpcFrameworkPlugin } from "@aburi/framework-trpc"
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { projectDiff } from "@aburi/markdown-projection"
@@ -25,6 +27,8 @@ const lineup = {
     expressFrameworkPlugin,
     honoFrameworkPlugin,
     trpcFrameworkPlugin,
+    nitroFrameworkPlugin,
+    svelteKitFrameworkPlugin,
   ],
   effects: [fetchEffectsPlugin, axiosEffectsPlugin, trpcEffectsPlugin],
 }
@@ -41,6 +45,8 @@ const CLIENT_SOURCE = [
   `export async function ping() { return fetch("http://localhost:3000/health") }`,
   `export async function charge() { return fetch("https://api.stripe.com/v1/charges") }`,
   `export async function cancelOrder(id: string) { return fetch(\`/v2/orders/\${id}\`, { method: "DELETE" }) }`,
+  `export async function loadStock(sku: string) { return fetch(\`/api/stock/\${sku}\`) }`,
+  `export async function removeReview(id: string) { return fetch(\`/api/reviews/\${id}\`, { method: "DELETE" }) }`,
   ``,
 ].join("\n")
 
@@ -73,6 +79,18 @@ const SERVERS = {
     `export default app`,
     ``,
   ].join("\n"),
+  "nuxt/package.json": JSON.stringify({ name: "stock", dependencies: { nuxt: "^4.7.0" } }),
+  "nuxt/server/api/stock/[sku].get.ts": "export default defineEventHandler(() => 1)\n",
+  "nuxt/server/api/stock/[sku].put.ts": "export default defineEventHandler(() => 1)\n",
+  "kit/package.json": JSON.stringify({
+    name: "reviews",
+    devDependencies: { "@sveltejs/kit": "^2.40.0" },
+  }),
+  "kit/src/routes/api/reviews/[id]/+server.ts": [
+    `export async function GET() { return new Response() }`,
+    `export async function DELETE() { return new Response() }`,
+    ``,
+  ].join("\n"),
   "server/router.ts": [
     `import { initTRPC } from "@trpc/server"`,
     `const t = initTRPC.create()`,
@@ -95,6 +113,8 @@ const SERVED = {
   "ts:src/client.ts#loadBilling": "ts:api/billing.controller.ts#BillingController.find",
   "ts:src/client.ts#ping": "ts:server/app.ts#app__all__$health__d0",
   "ts:src/client.ts#cancelOrder": "ts:worker/src/index.ts#app__delete__$orders$Zid__d0",
+  "ts:src/client.ts#loadStock": "ts:nuxt/server/api/stock/[sku].get.ts#<default>",
+  "ts:src/client.ts#removeReview": "ts:kit/src/routes/api/reviews/[id]/+server.ts#DELETE",
   "ts:src/post.ts#usePost": "ts:server/router.ts#postRouter",
 }
 
@@ -105,7 +125,7 @@ describe("e2e — requests matched to the routes that serve them", () => {
     await workspace.writeSource(CLIENT, CLIENT_SOURCE)
   })
 
-  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express, Hono and tRPC", async () => {
+  it("joins each request to the Symbol serving it, across Next.js, NestJS, Express, Hono, tRPC, Nitro and SvelteKit", async () => {
     const result = await scanWorkspace()
 
     const servedBy = Object.fromEntries(

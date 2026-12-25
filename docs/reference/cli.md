@@ -43,10 +43,12 @@ stderr, from `aburi scan` and from the scans `aburi diff` and `aburi explain` ru
 `warn`, shows the `warn:` lines; `info` adds a line for each file `aburi scan` removes, `debug`
 a line for every file extracted as well, and `error` shows none of it. Its lines
 name no scan; `aburi diff` writes the base's before the head's. At `debug`, `aburi diff` also
-writes a `diff/stage4:` line for each Symbol, or pair of Symbols, it would not pair by name,
-and for each class, namespace or object whose members paired but which it would not pair through
-them, naming the rule that stopped it. The `⚠` warnings are printed
-whatever the level. Any other value exits `2`. At `debug`, an error that ends the run with exit `1`
+writes a `diff/stage4:` line for what it would not pair by name, saying why: a Symbol whose name
+says too little (`render`) or that has no signature; a pair whose owners do not correspond; a pair
+of one name whose signatures differ too much, with its score and the threshold
+(`they scored 0.9, under 0.95`); and a class, namespace or object whose members paired but which it
+would not pair through them. A removed and an added Symbol of two names that only came close get no
+line. The `⚠` warnings are printed whatever the level. Any other value exits `2`. At `debug`, an error that ends the run with exit `1`
 or `3` is followed by its stack trace and those of its causes.
 
 On a terminal, stderr is coloured (warnings yellow, errors red, the log dim) and a progress line
@@ -330,9 +332,10 @@ the commit your branch started from, or the last `main` commit it merged in.
 On a branch whose `main` has gained commits you have not merged,
 `aburi diff main..HEAD` reports each of their changes as undone by your branch;
 `aburi diff main...HEAD` reports only what your branch did. The head is read as
-with two dots, and the report names the merge base by its commit: `diff.json`
-by its full id, warnings and errors as `merge base <abbreviated id> of "main" and
-"HEAD"`. Refs with no common history exit `2` pointing at the two-dot form; refs
+with two dots, and the report is titled ``merge base of `main` (0123456)..`HEAD` ``:
+`diff.json` holds the commit's full id as `base.ref` and `main` as
+`base.mergeBaseOf`, and warnings and errors name it `merge base <abbreviated id>
+of "main" and "HEAD"`. Refs with no common history exit `2` pointing at the two-dot form; refs
 with more than one merge base (criss-cross merges) exit `2` naming each, so you
 can pick one and compare with two dots.
 
@@ -477,9 +480,9 @@ says how many the filter left out:
 ```
 
 A Slice that holds a change you kept is drawn whole, its other members included, so a call
-path is not cut in two. Component changes, dependency changes and Not compared are listed in
-full, except a dependency change made by test code or by a generated file whose change the
-filter left out: it leaves the report with that change, and the note counts it.
+path is not cut in two. Component changes and Not compared are listed in full. A dependency
+change leaves the report with the change that made it, so `--filter removed` does not list the
+calls an added module makes, and the note counts it. One an unchanged symbol makes stays.
 `diff.json` keeps every change, and so does the glyph line on stdout.
 
 `--fail-on` counts every change too, whatever the filter: a display option does not decide
@@ -561,7 +564,7 @@ Repeating `--fail-on` adds its clauses after the earlier ones, so
 | `added` `removed` `changed` `moved` `moved+changed` `dropped-toggled` `unknown` | Symbols with that status. `removed` leaves out a removed duplicate. |
 | `removed:duplicate` | Removed duplicates: removals whose head revision holds a symbol of the same kind with the same body, as deduplicating two identical helpers into one leaves the other removed. A body with nothing to compare (only calls, or a literal returned) and a symbol a framework plugin classified (a route handler, a React component) are never duplicates. Neither is a removal from your own code whose body survives only in a test file or a generated file; a test helper or generated code still counts as a duplicate of a copy in your own code or in a file of its kind. `removed,removed:duplicate` trips on every removal; a threshold on `removed` counts only the removals that are not duplicates. |
 | `dropped-toggled:to-dropped` `dropped-toggled:to-kept` | One direction of a boilerplate toggle. |
-| `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `logic-changed` leaves out a logic change a rename alone accounts for. |
+| `api-changed` `logic-changed` `syntax-changed` `confidence-changed` | Symbols whose change touched that axis. `api-changed` counts a route handler whose file moved to another path too, its code untouched. `logic-changed` leaves out a logic change a rename alone accounts for. |
 | `logic-changed:renamed` | Logic changes a rename alone accounts for: a class field, a symbol Aburi paired under its new name, or a parameter renamed, with nothing else in the rules, effects or middleware changed. A field's rename otherwise trips `logic-changed` for every method that reads it. `logic-changed,logic-changed:renamed` trips on every logic change. |
 | `shape-changed` | Interfaces, type aliases and classes of fields whose members changed: a field added, removed or made optional. They count under `changed` and `moved+changed` too, so a gate meant for code alone writes `api-changed,logic-changed`. |
 

@@ -1,4 +1,5 @@
 import type {
+  Call,
   CallResolutionStats,
   Confidence,
   ImportEdge,
@@ -40,6 +41,7 @@ import {
   newTrace,
   type ResolutionRun,
   resolveTarget,
+  splitTargetSegments,
 } from "./callgraph-scopes"
 import type { MappedSpecifier, ModuleLayouts } from "./callgraph-specifier"
 import { CoreError } from "./errors"
@@ -208,7 +210,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     }
     totalCalls += symbol.calls.length
     const imports = importsReadBy(run, symbol)
-    const updatedCalls = symbol.calls.map((call) => {
+    const updatedCalls = symbol.calls.map((call): Call => {
       if (call.resolved !== null) {
         resolvedCalls++
         return call
@@ -238,7 +240,8 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
             reachedFiles: () => reachedFrom(symbol),
           }),
         )
-        return call
+        const runsLocal = trace.localShadow && splitTargetSegments(call.target).length === 1
+        return runsLocal ? { ...call, local: true } : call
       }
       resolvedCalls++
       edges.push({

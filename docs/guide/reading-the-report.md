@@ -22,7 +22,7 @@ Each one lands in a single bucket:
 | `removed` | Existed in the base revision and is gone. |
 | `changed` | Same symbol, different behaviour, or Aburi grew more or less sure of it. |
 | `moved` | Same behaviour, different file or name. |
-| `moved+changed` | Both. |
+| `moved+changed` | Both. A route handler whose move gave it another path or method counts, its code untouched: its clients have to follow. |
 | `unknown` | Aburi could not read one side. See [Gaps](#gaps-in-the-report). |
 
 `?N unknown` shows up when that count is non-zero. When you see it, read the
@@ -53,24 +53,24 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | Section | What it tells you | Your next move |
 |---|---|---|
 | 📋 Overview | Every API, logic or confidence change in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
-| ⚠ API changes | A surface other code can reach moved: the signature, throws or decorators of an exported symbol or a route handler, or the names a declaration is exported under, such as a new `DELETE` route handler. | Check every caller. |
+| ⚠ API changes | A surface other code can reach moved: the signature, throws or decorators of an exported symbol or a route handler, or the names a declaration is exported under, such as a new `DELETE` route handler. A route handler whose file moved to another path is here too, with the old route on a `-` line and the new one on a `+` line. | Check every caller, and every client of a route that moved. |
 | 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
 | 🧬 Type changes | An interface, a type alias or a class of fields gained, lost or rewrote a member: a request body's field made optional, a union that took one more value. | Check what each signature that names the type sends or accepts. |
 | 🔩 Internal API changes | The signature or decorators of a TypeScript or JavaScript symbol no other module can name, an unexported function or a private method, moved, and its logic did not. One whose logic changed too is under Logic changes. | Skim: every place that names it is in the same module. |
-| 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. | Read a feature end to end. |
+| 🧵 Slice View | The changed symbols that call one another, grouped into one slice per call chain. The tests that reach a slice are counted under the symbol they call (`3 test symbols in test/svc.test.ts reach this`), not drawn. | Read a feature end to end. |
 | ➕ Added | New symbols, rendered in full. | Read the effects and rules. |
 | ➖ Removed | Symbols that disappeared. A duplicate names the symbol that still holds its body. | Confirm you meant to delete them, and that a duplicate's callers moved to the survivor. |
 | ❔ Unknown | One revision never analysed the file. | Fix the scan, not the code. |
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
 | 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
-| 🔀 Moved | Relocated, behaviour identical. | Skim and move on. |
+| 🔀 Moved | Relocated, behaviour identical. Aburi reads no route off a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router route module), so a page that moved to another URL is here. | Skim and move on; check the links to a page. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
 | 🏷 Rename-only changes | Logic that changed only because something it reads was renamed: a class field, a symbol Aburi paired under its new name, or a parameter. Each row names the renames. A field counts only where its declaration was renamed too, so a method that starts reading another field is still a logic change, as is a local variable's rename. | Check the rename once, where it was made. |
 | 🎨 Syntax-only changes | Edits outside the API, rules, effects and middleware: a reformat or a rename inside a body, but also what Aburi does not weigh, such as an operator outside a rule, which function a call calls, what a constant's call is handed (`createClient({ retries: 3 })`), an `await`, or a `break` taken out of a `switch`. | Skim the names. A behaviour change Aburi cannot read lands here. |
-| 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice that reaches from test code into the code under test still draws its test members. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
+| 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice counts those that reach it. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
 | ⚙ Generated files | Changes to symbols of generated code and the call edges they gained or lost, counted in one line that names each generated file with its changes by status (`+2016 -24`). A change counted here is not listed in the sections above, though a Slice that reaches beyond generated files still draws its generated members. | Check the generator ran, and that a removal it counts is one you expected. |
 
 Learn the split between **API changes** and **Logic changes** first. An API

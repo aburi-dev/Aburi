@@ -344,6 +344,22 @@ describe("projectGraph", () => {
     })
   })
 
+  it("names a merge base by the ref it was taken with", () => {
+    const ir = workspaceIR()
+    const { title, changes } = workspaceOf(
+      filesOf({
+        ir,
+        diff: {
+          ...workspaceDiff(ir),
+          base: { ref: "0123456789".repeat(4), irSchema: "aburi.ir.v1.json", mergeBaseOf: "main" },
+        },
+      }),
+    )
+
+    expect(title).toBe("aburi diff merge base of main (0123456)..HEAD")
+    expect(changes?.base).toBe("merge base of main (0123456)")
+  })
+
   it("puts the title in the page as text", () => {
     const ir = workspaceIR()
     const diff = {

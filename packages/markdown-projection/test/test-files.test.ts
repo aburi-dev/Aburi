@@ -291,13 +291,16 @@ describe("projectDiff — the Slice View, beside test files", () => {
     expect(headings(report)).toEqual([HEADING])
   })
 
-  it("keeps the test code of a Slice that reaches beyond it", () => {
+  it("counts the test code of a Slice that reaches beyond it, its names left to the fold", () => {
     const report = projectDiff(
       makeDiff({
         symbols: [added(withCallsTo(stub, [route, 6])), added(route)],
         slices: [sliceOf(route, stub)],
       }),
     )
-    expect(sectionOf(report, "## 🧵 Slice View").join("\n")).toContain("`stubRepo`")
+    const slices = sectionOf(report, "## 🧵 Slice View").join("\n")
+    expect(slices).toContain("1 test symbol in `src/route.test.ts` reaches this")
+    expect(slices).not.toContain("`stubRepo`")
+    expect(sectionOf(report, "## 🧪 Test files").join("\n")).toContain("`stubRepo`")
   })
 })

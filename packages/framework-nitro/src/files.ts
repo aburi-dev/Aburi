@@ -8,18 +8,18 @@ import type { FrameworkClassifyContext } from "@aburi/types"
  */
 export type NitroLayout = "nuxt" | "nitro"
 
-export type NitroFile =
-  | {
-      readonly kind: "route"
-      /** The route Nitro registers, in Nitro 2's spelling (`/api/users/:id`, `/files/**:path`). */
-      readonly path: string
-      /** The request method a `.get` / `.post` / … suffix restricts the handler to, upper-cased. */
-      readonly method: string | null
-      readonly websocket: boolean
-      /** The build a `.dev`, `.prod` or `.prerender` suffix registers the handler in. */
-      readonly env: string | null
-    }
-  | { readonly kind: "middleware" }
+export interface NitroRoute {
+  readonly kind: "route"
+  /** The route Nitro registers, in Nitro 2's spelling (`/api/users/:id`, `/files/**:path`). */
+  readonly path: string
+  /** The request method a `.get` / `.post` / … suffix restricts the handler to, upper-cased. */
+  readonly method: string | null
+  readonly websocket: boolean
+  /** The build a `.dev`, `.prod` or `.prerender` suffix registers the handler in. */
+  readonly env: string | null
+}
+
+export type NitroFile = NitroRoute | { readonly kind: "middleware" }
 
 const EXTENSIONS: ReadonlySet<string> = new Set([
   "js",
@@ -150,6 +150,26 @@ const LAST_SUFFIX = /(?<=[^/])\.([a-z]+)$/
 
 function lastSuffix(name: string): string | null {
   return LAST_SUFFIX.exec(name)?.[1] ?? null
+}
+
+const PARAMETER = /^:([^:*{}]+)$/
+const CATCH_ALL = /^\*\*(?::([^:*{}]+))?$/
+const NOT_LITERAL = /[:*{}?#[\]]/
+
+/**
+ * `routePath`'s spelling in the one form routes are declared in; null for a path that form cannot
+ * say, as one whose segment holds a parameter beside text or whose catch-all is not the last.
+ */
+export function declaredPath(route: string): string | null {
+  const segments = route.split("/").slice(1)
+  const declared = segments.map((segment, index) => {
+    const parameter = PARAMETER.exec(segment)
+    if (parameter !== null) return `{${parameter[1]}}`
+    const rest = CATCH_ALL.exec(segment)
+    if (rest !== null) return index === segments.length - 1 ? `{${rest[1] ?? ""}...}` : null
+    return NOT_LITERAL.test(segment) || segment === "." || segment === ".." ? null : segment
+  })
+  return declared.includes(null) ? null : `/${declared.join("/")}`
 }
 
 /** Nitro's route for a scanned name: groups dropped, `[...]`, `[...x]` and `[x]` as rou3 writes them. */

@@ -68,9 +68,45 @@ export function routePath(directories: readonly string[]): string {
   return `/${segments.join("/")}`
 }
 
+const REST = /^\[\.{3}([^[\]=]+)(?:=[^[\]]+)?]$/
+const OPTIONAL = /^\[\[([^[\]=]+)(?:=[^[\]]+)?]]$/
+const PARAMETER = /^\[([^[\]=]+)(?:=[^[\]]+)?]$/
+const NOT_LITERAL = /[/{}*?#]/
+
+/**
+ * Each path a request reaches the route module at, in the form routes are declared in: two for an
+ * optional parameter, with it and without. A matcher is left out, `[id=integer]` being `{id}`. None
+ * for a route that form cannot say, as one holding a parameter beside text in one segment.
+ */
+export function servedPaths(path: string, project: string): string[] {
+  const directories = projectRelative(path, project)?.split("/").slice(2, -1) ?? []
+  const routed = directories.filter((directory) => !GROUP.test(directory))
+  let paths = [""]
+  for (const [index, directory] of routed.entries()) {
+    const segment = servedSegment(directory, index === routed.length - 1)
+    if (segment === null) return []
+    const extended = paths.map((path) => `${path}/${segment}`)
+    paths = OPTIONAL.test(directory) ? [...paths, ...extended] : extended
+  }
+  return paths.map((path) => (path === "" ? "/" : path))
+}
+
+function servedSegment(directory: string, last: boolean): string | null {
+  const rest = REST.exec(directory)
+  if (rest !== null) return last ? `{${rest[1]}...}` : null
+  const parameter = OPTIONAL.exec(directory) ?? PARAMETER.exec(directory)
+  if (parameter !== null && !ESCAPED.test(directory)) return `{${parameter[1]}}`
+  if (directory.replace(ESCAPE, "").includes("[")) return null
+  const literal = decodeEscapes(directory)
+  return NOT_LITERAL.test(literal) || literal === "." || literal === ".." ? null : literal
+}
+
 const GROUP = /^\([^)]+\)$/
 
 const ESCAPE = /\[[ux]\+([^\]]+)\]/g
+
+/** A segment that is one escape and nothing else reads as a parameter's brackets do. */
+const ESCAPED = /^\[[ux]\+/
 
 function decodeEscapes(segment: string): string {
   return segment.replace(ESCAPE, (written, codes: string) => {

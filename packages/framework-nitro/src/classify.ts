@@ -2,11 +2,19 @@ import { DEFAULT_EXPORT_NAME, exportNames, recordedFrameworks } from "@aburi/cor
 import type {
   FrameworkClassifyContext,
   OpaqueAstNode,
+  RouteDeclaration,
   SymbolCandidate,
   SymbolClassification,
   SymbolKind,
 } from "@aburi/types"
-import { type NitroFile, type NitroLayout, projectDirectory, recognizeNitroFile } from "./files"
+import {
+  declaredPath,
+  type NitroFile,
+  type NitroLayout,
+  type NitroRoute,
+  projectDirectory,
+  recognizeNitroFile,
+} from "./files"
 import { type HandlerReading, readHandler } from "./handler"
 import { NITRO_DERIVED_BY_PREFIX, type NitroExtKind } from "./manifest"
 
@@ -41,12 +49,24 @@ function importsNitro(ctx: FrameworkClassifyContext): boolean {
 
 function classified(file: NitroFile, handler: HandlerReading): SymbolClassification {
   const role = file.kind === "route" ? "route" : "middleware"
+  const routes = file.kind === "route" ? servedRoutes(file) : []
   return {
     extKind: `${NITRO_DERIVED_BY_PREFIX}:${role}` satisfies NitroExtKind,
     derivedBy: entries(file).join(";"),
+    ...(routes.length > 0 ? { routes } : {}),
     ...(handler.middleware.length > 0 ? { middleware: handler.middleware } : {}),
     ...(handler.calls.length > 0 ? { calls: handler.calls } : {}),
   }
+}
+
+/** What a request reaches in production, where neither a `.dev` nor a `.prerender` handler is built. */
+function servedRoutes({ path, method, websocket, env }: NitroRoute): RouteDeclaration[] {
+  const declared = declaredPath(path)
+  if (declared === null || websocket || (env !== null && env !== "prod")) return []
+  return [
+    { kind: "scope", protocol: "http", root: true },
+    { kind: "endpoint", protocol: "http", method: method ?? "*", path: declared },
+  ]
 }
 
 function entries(file: NitroFile): string[] {

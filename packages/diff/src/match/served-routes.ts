@@ -1,6 +1,7 @@
 import { UNKNOWN_HTTP_PREFIX } from "@aburi/core"
 import type { Symbol as IRSymbol, Route } from "@aburi/types"
 import { appendTo } from "../collections"
+import { routePattern } from "../routes"
 import { ownerPart } from "../similarity"
 import type { GitRenameMap } from "./git-rename"
 import { languageAndKind, type StageResult, type SymbolPair, stageResult } from "./pairing"
@@ -60,10 +61,9 @@ function keysOf(
 function endpointOf({ protocol, method, path }: Route, symbol: IRSymbol): readonly string[] | null {
   if (protocol === "trpc") return [protocol, method, path]
   if (protocol !== "http") return null
-  const pattern = path.split("/").map(withoutParameterName).join("/")
   // Two routers of one file both mounted out of sight write one path and serve two endpoints.
   const registrar = path.startsWith(UNKNOWN_HTTP_PREFIX) ? [registrarOf(symbol)] : []
-  return [protocol, method, pattern, ...registrar]
+  return [protocol, method, routePattern(path), ...registrar]
 }
 
 /** What a route is registered on: a statement's receiver, a method's class, else the Symbol itself. */
@@ -71,11 +71,6 @@ function registrarOf({ derivedBy, name }: IRSymbol): string {
   const statement = derivedBy.find((entry) => entry.startsWith(CALL_STATEMENT))
   if (statement === undefined) return ownerPart(name) || name
   return statement.slice(CALL_STATEMENT.length, statement.lastIndexOf("."))
-}
-
-function withoutParameterName(segment: string): string {
-  if (!segment.startsWith("{")) return segment
-  return segment.endsWith("...}") ? "{...}" : "{}"
 }
 
 function symbolsByKey(

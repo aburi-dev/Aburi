@@ -579,6 +579,9 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 Each ref of the title is in a span (§3.4.2), unless it is a commit SHA, which is written bare: hex
 admits no Markdown, and GitHub links a bare SHA, which it does not inside a span. The GitHub
 Action passes the two SHAs it resolved, so on its default path the title keeps both commit links.
+A base that is a merge base (`base.mergeBaseOf`, [`diff-algorithm.md`](./diff-algorithm.md) §7.1) is
+written by the ref it was taken with and its short id, `` # Aburi diff: merge base of `main` (0123456)..`HEAD` ``,
+since forty digits name nothing the reader typed. The graph view's title and header write it so too.
 
 With `emoji: false` (the config's `output.emoji`, [`config.md`](./config.md) §9) each heading is
 the words alone — `## Overview`, `## API changes`, `## Moved + Changed` — and so is every reference
@@ -603,8 +606,7 @@ change worth reading.
 A change whose Symbol carries `inTestFile` ([`ir-schema.md`](./ir-schema.md) §5.7) — the head's
 for a pair, as the head's file is the one the entry names — is in **Test files** and not in the
 sections above it, and every other change outside generated files is in those sections and not in
-**Test files**, so a pull request that only edits fixtures reads as one. A Slice that reaches beyond test code still draws its
-test members (§6.2). An edge carries no mark, but a Symbol-level edge comes or goes only as its
+**Test files**, so a pull request that only edits fixtures reads as one. A Slice that reaches beyond test code counts its test members rather than drawing them (§6.2). An edge carries no mark, but a Symbol-level edge comes or goes only as its
 caller's calls change, so an added or removed one whose `from` is the Symbol of a change in **Test
 files** — either id, for a pair — is listed there and not in Dependency changes. Every other edge,
 and every Component change, stays where the diff puts it.
@@ -687,7 +689,7 @@ size cap changes leaves it out before any other section shrinks, and the note na
 
 #### ⚠ API changes
 
-Entries with `status: "changed"` or `"moved+changed"` and `delta.apiChanged: true`, whose Symbol code outside its module may name. The rest are read by what else changed: Logic changes, Type changes, or Internal API changes below.
+Entries with `status: "changed"` or `"moved+changed"` and `delta.apiChanged: true`, whose Symbol code outside its module may name, and those with `delta.routesChanged: true`: a handler whose file moved to another path ([`diff-algorithm.md`](./diff-algorithm.md) §4) breaks its callers as a changed signature does, and no internal rule below applies to it, since a client reaches it by the path and not by a name. The rest are read by what else changed: Logic changes, Type changes, or Internal API changes below.
 
 The `api` fingerprint reads the signature of any Symbol, private or not ([`fingerprint.md`](./fingerprint.md) §3), so an unexported helper's edited parameter raises the same flag as an exported function's. This section is the one a reviewer checks every caller for, and the callers of the first are all in the module that was edited. With the head's Symbols (the `head` option of `projectDiff`), an entry is **internal** when all of these hold:
 
@@ -747,7 +749,7 @@ The names the module exports the declaration under ([`diff-algorithm.md`](./diff
 
 A Symbol whose `kind` or `extKind` differs between its sides gets lines for each, after the name lines and before the signature: `- kind function` / `+ kind class`, and an `extKind` line for each side that has one. The diff records neither as a delta field, since both sides carry them, and both are `api` inputs ([`fingerprint.md`](./fingerprint.md) §3.1), so without them a function that stopped being a React component beside a body edit would read as the body edit alone.
 
-A pair whose base serves an endpoint the head does not, or the reverse, gets a line for each route one side alone serves, after the extKind lines: `- route      HTTP DELETE */users/{id}` / `+ route      HTTP DELETE */users/{userId}`. A NestJS method that lost its `@Delete(":id")` serves nothing at the head, so its entry has no **Route** line, and the `- route` lines are where the endpoint its callers lose is named, the controller's prefix included. A pair whose base serves none gets no line: an IR written before `routes` existed records none for any Symbol, the diff holds only the Symbols that changed and so cannot tell such an IR from a workspace that served nothing, and the **Route** line already names what the head serves. These lines explain no flag, since no fingerprint reads `routes`: each is derived from something one does read.
+A pair whose base serves an endpoint the head does not, or the reverse, gets a line for each route one side alone serves, after the extKind lines: `- route      HTTP DELETE */users/{id}` / `+ route      HTTP DELETE */users/{userId}`. A NestJS method that lost its `@Delete(":id")` serves nothing at the head, so its entry has no **Route** line, and the `- route` lines are where the endpoint its callers lose is named, the controller's prefix included. A pair whose base serves none gets no line: an IR written before `routes` existed records none for any Symbol, the diff holds only the Symbols that changed and so cannot tell such an IR from a workspace that served nothing, and the **Route** line already names what the head serves. These lines explain no fingerprint flag, since no fingerprint reads `routes`; they are what `delta.routesChanged` stands for, so an entry that has only that flag needs no note.
 
 A change whose `delta.confidenceChanged` is also true adds `- confidence high` / `+ confidence medium`, in whichever section the entry lands. Each fingerprint flag is explained by the lines of the fields that fingerprint reads, and a flag none of them explains gets a note line, `  API fingerprint changed; no field-level detail was recorded`, unmarked, one per such flag in the order API, logic, syntax, members, at the end of the block. A line explains a flag only where what it records is something that fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.1, §4.1, §5), so that the change alone would have moved it:
 
@@ -798,6 +800,8 @@ the element's text, then where it sits and what it is worth knowing about it:
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | |
 | an overload | `overload`: its signature, `(input: string): number`; `overloads`: every one of a side in its order, joined with `; `, where the ones both sides declare changed places | `# order` on an `overloads` line |
 | anything else | `name`, `kind`, `extKind`, `route`, `decorator`, `export`, `member`, `middleware`, `component`, `visibility`, `confidence`, and `signature`, `boundary` on an Added or Removed entry | |
+
+A call's target is the callee as the source spells it, and a builder's holds its whole chain: a CLI's `new Command().option(…).option(…).action(…)` names `option` twenty times over on one line, and the widest rows of a report were such chains. So every row that names a target writes a segment that repeats in a run of three or more once, with its count, ``<new>.option×21.action``, and a target still longer than 120 characters keeps 120 of them, how it starts and the member it calls, with `...` between. The Slice View's markers and the component page's **Calls** write targets the same way, and calls whose targets are written alike share a row as calls of one target do. `aburi explain`, which a reader opens for one Symbol, writes each target whole.
 
 What the diff did to a callee is the Slice View's member wording (§6.2, Slice View; [`slice-view.md`](./slice-view.md) §12): `new function with db.write`, `logic and syntax changed`, `removed function`, `moved`. That word is why a call line is worth reading: a call to a function this diff added, or to one whose API it changed, is the call a reviewer follows. A call the scan could not resolve says nothing beyond its target, so the unresolved calls of a bucket share one line. A call line gives no line number: the entry already gives the Symbol's `file:line`, and the source diff beside the report shows every call in place. One row per call made the calls the longest part of a large report to scroll past — 118 rows of the 1,262 lines of one pull request's report were the calls of its Added entries — while saying no more than the targets do.
 
@@ -1209,8 +1213,8 @@ functions of one name in two files do, only the edges say which file each is in.
 and is not rendered when nothing else is left. What stays is what no entry says: the
 Component-level edges, every edge that is not a call, and a call edge whose caller's entry does not
 write it — a caller whose code did not change while its callee did (a call that now resolves to a
-Symbol this change added or removed), a **Syntax-only** or **Rename-only** change, each listed by
-name, or a caller the status filter leaves out (§6.5). Most of this section's bytes were such calls, written
+Symbol this change added or removed), or a **Syntax-only** or **Rename-only** change, each listed by
+name. Most of this section's bytes were such calls, written
 once in their callers' entries and again here.
 
 A document the size cap changed may show one of those entries as a name alone, or not at all,
@@ -1331,8 +1335,8 @@ the singular (`1 API change`, `1 added`), and so does the fold's summary (`1 sym
 
 The Slice View leaves out a Slice whose members are all test code, and the singleton of a test
 Symbol, so a fixture that calls a fixture draws no call tree. A Slice that reaches from test code
-into the code under test is drawn whole, test members included: the slice is about the code it
-reaches, and its calls are the reason it is one.
+into the code under test is drawn from the code: its test members are counted in the heading and in
+a line under the member they reach, not drawn as rows ([`slice-view.md`](./slice-view.md) §12.2).
 
 The size cap (§6.4) omits it before any other section but the Overview and Generated files.
 
@@ -1549,12 +1553,15 @@ read as a diff that found nothing. Absent, every change is listed.
   how the kept one is reached. It is the rule test code already follows (§6.1), applied to the
   filter as well. A Slice naming a member no change holds is refused as it is without a filter
   (`ProjectionInvariantError`), rather than read as one whose members were all left out.
-- **Component changes, Dependency changes and Not compared** are not Symbol changes, and are
-  listed in full, save the call edges a listed entry writes (§6.2), which a change the filter
-  leaves out writes nowhere. An edge from a test caller goes with its caller, as §6.1 has it: into Test files
-  when the filter keeps the caller's change, and out of the report when it does not, rather than
-  into Dependency changes. An edge from a caller in a generated file does the same with Generated
-  files. The note counts the edges that leave this way.
+- **Component changes and Not compared** are not Symbol changes, and are listed in full.
+- **Dependency changes** leaves out the edges a left-out change makes. A Symbol-level edge comes or
+  goes as its caller's change does, so with `--filter removed` the added edges of an added module
+  are as much of what the reader asked not to see as the module is. An added edge goes with the
+  change that holds its `from` in the head, and a removed one with the change that holds it in the
+  base: one id can name a Symbol the base lost and another the head gained. What stays is each edge
+  a kept change or an unchanged Symbol makes, and every Component-level one. An edge from a kept
+  test or generated caller goes with its caller, as §6.1 has it. The note counts the edges that
+  leave this way.
 - **The Summary line** counts every change, and so do its `· N in test files` and `· M in generated
   files`: it is the diff's account, and the filter is the reader's view of it.
 
@@ -1564,6 +1571,9 @@ not, after the threshold's note (§6.1) and ahead of the size cap's note when th
 ```md
 > ℹ **Only `added` and `removed` changes are listed.** 12 other Symbol changes are left out of this report; the Summary counts them.
 ```
+
+Where those changes make edges, the note counts them too: ``12 other Symbol changes and 5 dependency
+changes they make are left out of this report; the Summary counts the Symbol changes.``
 
 When it also took out edges from test code or generated files, the note counts them beside the
 Symbol changes, which are what the Summary counts, and says where they came from — `from test code`, `from generated
@@ -1825,6 +1835,9 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17f | diff with a `moved` or `moved+changed` entry carrying `throughMembers` | The route ends ``(`name-signature` through <N> members)``, `1 member` for one, on the **Moved** line and in the folded Moved list, where the owner has a row apart from the members that moved along its route; an entry without the field ends ``(`<rationale>`)`` |
 | MP17g | diff with an added, a removed, a changed and an unknown Symbol serving one route; with an added one serving three and one serving five; with one serving none | ``**Route**: HTTP `DELETE */users/{id}` `` under each entry's **File** or **Why** line; ``**Routes**:`` with the three, and with the first three `and 2 more`; no such line |
 | MP17h | diff with a pair one of whose two routes changed its parameter's name; with one whose head serves none, and one whose base records none; with one carrying `throughRoutes` | `- route` and `+ route` for the changed one alone, after the extKind lines; a `- route` for each of the base's, and no route line; the route of the move ends ``(`name-signature` through <N> routes)``, `1 route` for one |
+| MP17i | diff with a `moved+changed` pair whose `delta.routesChanged` alone is true, its head Symbol `internal`; projected with and without the head IR | An entry under `## ⚠ API changes`, and under no Internal API changes, with a `- route` and a `+ route` line and no note, and its row under 🔀 Moved + Changed ending `· ⚠ API changes`; a callee so changed reads `route changed` on its call line |
+| MP17j | calls to a target that repeats a segment 21 times in a run, to one that repeats it twice, and to one of 190 characters ending `.build` | `option×21` in place of the run; the second as written; its first 115 characters and then `...build`, on a delta block, a Slice marker and a component page alike; the whole target in `aburi explain` |
+| MP16b | A diff whose `base` is `{ ref: <40 hex digits>, mergeBaseOf: "main" }` | The title reads `` merge base of `main` (<first 7 digits>)..<head> ``, as the graph view's does (§6.1) |
 | MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | Each Symbol-level group under `<details>` with `<summary>N edges</summary>`, one group per file pair and `via`: the earlier file's row first, then ``within `<file>`:`` with ``  - `a` calls `b`, `c` `` and ``  - `d` calls `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, ``from `<file>` into `<other>`: `a` extends `e` ``; the Component edge last, `` `billing` imports `b` in `<file>` ``; no Symbol id and no arrow appears. The Test files fold writes its edges in the same rows under a count of edges |
 | MP18a | diff with an Added Symbol calling `helper` and importing it, a Removed one calling `helper`, an API change whose delta adds a call to `tax`, a logic change whose delta adds a call to `notify` and removes one to `charge`, a Moved + Changed pair under two ids whose delta adds a call to `track` and removes one to `post`, a Confidence change whose call to `rate` now resolves, and the call edges each makes; one with a single such edge; an API change whose call now resolves to a Symbol of another name; the same where it now resolves to another `price` of one name, and where two base calls of one target resolved apart; and one call edge each from a caller the diff does not list, a Syntax-only change adding that call, an Added Symbol under `statuses: ["removed"]`, and a logic change whose delta adds another call | `## 🔗 Dependency changes` opens with ``_8 call edges are left out: each caller's entry writes the call. `diff.json` holds every edge._`` and lists the import alone; ``_1 call edge is left out: …_``; the section is not rendered, both of the call's edges written by its entry; it lists both edges, as with no entry; each of the last four edges is listed, with no note. Projected with a size cap that leaves out the Overview alone, the note reads as it does uncapped; with one that also cuts a caller's section to names only, ``_N call edges are left out: each caller's entry writes the call, in the full report if the size cap shortened its section here. `diff.json` holds every edge._`` |
 | MP28 | diff with a changed Symbol whose delta adds `helper`, a function the diff added, `audit`, whose logic it changed, `log` on two lines and `Map`, all but the first two unresolved, and removes `legacy`; an added and a removed Symbol calling `find` on two lines | `- calls legacy  # unresolved`, `+ call helper  # new function`, `+ call audit  # logic and syntax changed`, `+ calls log ×2, Map  # unresolved`, with no line number; the added and removed entries' blocks end `+ calls find ×2  # unresolved` and `- calls find ×2  # unresolved`. Two `save` calls, one resolved to a changed Symbol and one not, give `+ call save  # <its change>` and `+ calls save  # unresolved`; a `get` resolving to two Symbols gets a `call` line for each. An unknown Symbol's entry keeps a `**Calls**:` line, each target once, and the component page lists each target with its lines |
@@ -1852,7 +1865,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
 | MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
 | MP21a | diff whose one pair moved out of a test file, and one whose pair moved into one | The first in `## 🔀 Moved`, the second in `## 🧪 Test files`: the head decides |
-| MP21b | diff with a Slice of two test Symbols, a test singleton, and a Slice from a test Symbol into code under test | No Slice View for the first two; the third drawn with its test member |
+| MP21b | diff with a Slice of two test Symbols, a test singleton, and a Slice from a test Symbol into code under test | No Slice View for the first two; the third drawn from the code under test, its heading ending `, 1 in test files)` and the member the test reaches followed by ``- 1 test symbol in `<file>` reaches this`` |
 | MP21c | diff with one change outside test files and ten inside, projected with a budget that holds the first and the note but not the fold | The note names `🧪 Test files` as the one section omitted |
 | MP21d | diff with an added test Symbol whose call edge was added, a test pair whose id changed with an edge added from its head id and one removed from its base id, and a changed production Symbol with an added edge | The fold ends with `**2 dependencies added**` and `**1 dependency removed**` after its moved group; `## 🔗 Dependency changes` lists only the production edge, and without it is not rendered |
 | MP21e | diff with a change outside generated files and, in two generated files, three changes — an added Symbol with an added call edge and a pair whose base is in an authored file in one, a changed Symbol of a generated test file in the other | `## ⚙ Generated files` is last, reading ``3 Symbol changes and 1 dependency change in 2 generated files: `a.ts` (+1 ↔1), `b.test.ts` (~1)``; no other section lists the three or the edge, `## 🧪 Test files` included; the Summary line ends `· 3 in generated files`, with no `in test files`. A pair moved the other way, out of a generated file into an authored one, is in `## 🔀 Moved` |
@@ -1867,9 +1880,10 @@ All Markdown projection output is **English, with fixed wording**.
 | MP26 | A Symbol's rules, some of them fenced, on a component page | Rendered, one list with an item per rule, each fenced payload inside its own item |
 | MP26a | `aburi explain` of a Symbol with two routes, of one whose effects send a request two Symbols serve and one nothing serves, and of a Symbol two others request | `## Routes` after Middleware, a line per route; `## Requests` after Effects, by line, the served one with `→` and both ids; `## Requested by` listing the two requesters sorted |
 | MP27 | diff with an added Symbol joined by a Slice to a changed one, a removed one, and in test files an added Symbol whose call edge was added and a removed one, projected with `statuses: ["added"]` | The sections list the two added Symbols alone, the test one in `## 🧪 Test files` under `1 symbol in a test file` with its edge, and the Slice is drawn whole; the Summary line counts every change, `· 2 in test files` included, and the note under it reads ``> ℹ **Only `added` changes are listed.** 3 other Symbol changes are left out of this report; the Summary counts them.`` `## 🔗 Dependency changes` lists every edge not from test code that no listed entry writes: the changed Symbol's, and not the added one's |
-| MP27a | the same diff projected with `statuses: ["removed"]` | The added test Symbol's edge is in neither `## 🧪 Test files` nor `## 🔗 Dependency changes`, and the note reads ``… 3 other Symbol changes and 1 dependency change from test code are left out of this report; the Summary counts the Symbol changes.`` |
+| MP27a | the same diff projected with `statuses: ["removed"]` | The added test Symbol's edge is in neither `## 🧪 Test files` nor `## 🔗 Dependency changes`, and the note reads ``… 3 other Symbol changes and 1 dependency change they make are left out of this report; the Summary counts the Symbol changes.`` |
 | MP27b | `statuses` naming every status the diff holds; `statuses` empty, or holding a value that is no status; a Slice naming a member no change holds, under a filter that lists none of its other members | The document written without `statuses`; `RangeError`; `ProjectionInvariantError`, as without a filter |
-| MP27c | diff with a removed change, and an added change in a generated file whose call edge was added, projected with `statuses: ["removed"]`; the same with a test change's edge added beside it | The note reads ``… 1 other Symbol change and 1 dependency change from generated files are left out of this report; the Summary counts the Symbol change.``; for the second, ``… 2 other Symbol changes and 2 dependency changes from test code and generated files …`` |
+| MP27c | diff with a removed change, and an added change in a generated file whose call edge was added, projected with `statuses: ["removed"]`; the same with a test change's edge added beside it | The note reads ``… 1 other Symbol change and 1 dependency change it makes are left out of this report; the Summary counts the Symbol change.``; for the second, ``… 2 other Symbol changes and 2 dependency changes they make …`` |
+| MP27d | diff with an added and a removed Symbol under one id, each making an edge, and an unchanged Symbol whose call now resolves to the added one, projected with `statuses: ["added"]` | `## 🔗 Dependency changes` lists the unchanged Symbol's edge and not the removed one's, which the note counts |
 | MP35 | diff with `matching: { nameSignatureThreshold: 0.7 }`, projected with `statuses: ["added"]`; with a threshold of 0 and of 1; with 0.7 at a `maxBytes` nothing fits | Under the Summary line, ``> ℹ **Renames were paired at a name-and-signature threshold of 0.7**, set by `diff.nameSignatureThreshold` in place of the automatic one.``, then the filter's note; a diff with no `matching` has no such line. `threshold of 0` and `threshold of 1`. Every section dropped and the note kept |
 | MP36 | `projectWorkspace` with `mermaid: false`, over two components with an edge between them, over one with no Component edge, and over 100 components with an edge to an endpoint none declares | `## Component dependencies` holds the bullet list alone; `_No Component edges recorded._` alone; the bullet list alone, with no omission note. None has a Mermaid block or `Fallback list:` |
 | MP37 | `projectDiff` with `emoji: false` over a diff holding every section; over three changes and a moved pair whose syntax alone changed; over moved pairs whose API and logic changed beside one whose syntax did; over a moved Symbol whose confidence alone changed; over a generated file with a removed, a changed and a dropped change; over API changes under a `maxBytes` that shortens them | Every heading without its emoji, in the same order; the Overview's first column reads `API changes`, `Logic changes`, `Moved + Changed`, `Confidence changes`; the pairs written elsewhere are named `· Logic changes`, `· API changes` and, under Confidence changes, `· Moved + Changed`; `(-1 ~1, 1 dropped change)`; the shortened section is still headed `## API changes`, and the note names it `Names only: API changes` and the dropped Overview `Omitted: Overview` |

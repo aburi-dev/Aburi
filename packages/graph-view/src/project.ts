@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto"
-import { compareStrings, ownEffectIds, projectSymbolChanges } from "@aburi/markdown-projection"
+import {
+  compareStrings,
+  diffSideName,
+  ownEffectIds,
+  projectSymbolChanges,
+} from "@aburi/markdown-projection"
 import {
   type DiffResult,
   headSymbolOf,
@@ -177,7 +182,10 @@ export function* projectGraph({
   const workspace: GraphWorkspace = {
     kind: "workspace",
     run,
-    title: diff === null ? "aburi scan" : `aburi diff ${diff.base.ref}..${diff.head.ref}`,
+    title:
+      diff === null
+        ? "aburi scan"
+        : `aburi diff ${diffSideName(diff.base)}..${diffSideName(diff.head)}`,
     generator: `${ir.generator.name} ${ir.generator.version}`,
     writtenAt,
     languages: [...ir.workspace.languages].sort(compareStrings),
@@ -356,8 +364,8 @@ function changeOverlay(diff: DiffResult): ChangeOverlay {
   return {
     byHeadSymbol,
     changes: {
-      base: diff.base.ref,
-      head: diff.head.ref,
+      base: diffSideName(diff.base),
+      head: diffSideName(diff.head),
       counts: {
         added: summary.added,
         removed: summary.removed,

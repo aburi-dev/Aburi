@@ -82,6 +82,7 @@ The reader rule is what carries backward compatibility, and it is the more impor
 | `Signature.inputs[].bindings` | no | B | present iff a destructuring pattern binds at least one name the parser placed; omitted for a parameter that is a single name, and for a pattern that binds none (`{}`); never `[]` (§7) |
 | `Signature.inputs[].modifiers` | no | B | present iff the parameter is written with at least one of `public`, `private`, `protected`, `override` and `readonly`; never `[]` (§7) |
 | `Signature.inputs[].decorators` | no | B | present iff the parameter is written with at least one decorator; never `[]` (§7) |
+| `Call.local` | no | B | present iff `true`: the target is a single name a scope inside the caller declares (schema-enforced by `const: true`, §10) |
 | `Effect.line` | no | B | present iff the entry is locally detected (schema-enforced by the `allOf`'s required/forbidden flip, §9.4) |
 | `Effect.propagated` | no | B | present iff `true`. Convention only — the schema's `if` treats `false` and absent alike, so `propagated: false` validates while violating this rule (§9.4) |
 | `Effect.derivedFrom` | no | B | present iff `propagated` is `true` (schema-enforced by the same flip, §9.4) |
@@ -504,10 +505,11 @@ under two prefixes lists both. The strings are in NFC; the entries are sorted by
 
 The scan matches the requests effects carry (§9.5) to these routes and draws a `via: "http"`
 Dependency between them (§11). No fingerprint reads `routes`: each is derived from what the
-fingerprints already read — a decorator's arguments, a registration's path in its id, a route file's
+Symbol already holds — a decorator's arguments, a registration's path in its id, a route file's
 path and its exports — so a Symbol hashes the same with the key as without it. The diff reads them
 to tell that two Symbols whose ids differ are one endpoint
-([`diff-algorithm.md`](./diff-algorithm.md) §3.2.1).
+([`diff-algorithm.md`](./diff-algorithm.md) §3.2.1), and that a Symbol which moved serves another
+than it did (§4 there): a route file's path is in no fingerprint.
 
 It is **Class B** per §1.1: present on a kept Symbol that serves an endpoint, and omitted, never
 `[]`, otherwise. A dropped Symbol serves none. A Document written before the field existed carries
@@ -718,6 +720,13 @@ A call that does not qualify as an effect.
 ```
 
 `resolved` is filled in by the call-resolution feature (separate document). The key is always present, `null` while unresolved.
+
+`"local": true` marks a call whose target is a single name the caller itself declares: a parameter,
+a nested function, a variable of its body. Such a call runs what that name holds there, so its
+`resolved` is `null` and a Symbol that shares the name is not its callee
+([`call-resolution.md`](./call-resolution.md) §8.1). The key is Class B, absent on every other call;
+one through a local receiver, `repo.save()`, carries none, since the method it reaches may well be a
+Symbol's.
 
 `target` is the callee as the language plugin normalized it ([`lang-plugin.md`](./lang-plugin.md)
 §4.4), and one segment spelling is reserved: **`<computed>`** — exported as

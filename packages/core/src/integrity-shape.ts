@@ -89,7 +89,12 @@ const EFFECT: RecordSpec = {
   request: optional(record({ protocol: str, method: str, path: str, servedBy: optional(strs) })),
 }
 
-const CALL: RecordSpec = { target: str, line: num, resolved: nullable(str) }
+const CALL: RecordSpec = {
+  target: str,
+  line: num,
+  resolved: nullable(str),
+  local: optional(bool),
+}
 
 const SOURCE_RANGE: RecordSpec = {
   file: str,

@@ -38,6 +38,10 @@ async function scanned(files: Record<string, string>) {
     {
       calls: (file: string, name: string) =>
         find(file, name)?.calls.map(({ target, line }) => `${target}@${line}`) ?? [],
+      serves: (file: string) =>
+        ir.symbols
+          .filter((symbol) => symbol.source.file === file)
+          .flatMap(({ routes }) => routes?.map(({ method, path }) => `${method} ${path}`) ?? []),
     },
   )
 }
@@ -111,6 +115,26 @@ describe("a Nuxt app's server routes", () => {
       extKind: null,
       derivedBy: [],
     })
+  })
+
+  it.each([
+    ["server/api/invoices/[id].post.ts", ["POST /api/invoices/{id}"]],
+    ["server/api/invoices/index.get.ts", ["GET /api/invoices"]],
+    ["server/routes/index.ts", ["* /"]],
+    ["server/routes/files/[...path].get.ts", ["GET /files/{path...}"]],
+    ["server/routes/[...].ts", ["* /{...}"]],
+    ["server/api/(admin)/users.get.prod.ts", ["GET /api/users"]],
+    ["server/api/debug.get.dev.ts", []],
+    ["server/routes/sitemap.prerender.ts", []],
+    ["server/api/v[version]/users.get.ts", []],
+    ["server/routes/[...path]/raw.get.ts", []],
+    ["server/middleware/auth.ts", []],
+  ])("%s serves %j", async (file, routes) => {
+    const read = await scanned({
+      "package.json": NUXT_APP,
+      [file]: "export default defineEventHandler(() => 1)",
+    })
+    expect(read.serves(file)).toEqual(routes)
   })
 
   it("adds a call to a handler a definer is handed by name", async () => {

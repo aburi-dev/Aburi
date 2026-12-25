@@ -95,6 +95,30 @@ describe("stage 4 says why it left a Symbol out", () => {
     ])
   })
 
+  it.each<[string, IRSymbol, string[]]>([
+    [
+      "scores a refused pairing of one name, whose first parameter was added",
+      fn("src/b.ts", "getUser", "b", {
+        signature: sig({ inputs: [{ name: "id", type: "string" }] }),
+        rules: guardedBody("!b"),
+      }),
+      [
+        "diff/stage4: ts:src/a.ts#getUser and ts:src/b.ts#getUser are not paired: they scored 0.9, under 0.95",
+      ],
+    ],
+    [
+      "says nothing of two names that scored below their row",
+      fn("src/b.ts", "getUsers", "b", { signature: sig(), rules: guardedBody("!b") }),
+      [],
+    ],
+  ])("%s", (_label, head, lines) => {
+    const base = fn("src/a.ts", "getUser", "a", { signature: sig(), rules: guardedBody("!a") })
+    const traced = tracedBy([base], [head])
+
+    expect(traced.diff.summary).toMatchObject({ added: 1, removed: 1 })
+    expect(traced.lines).toEqual(lines)
+  })
+
   it("names a refused pairing that shares no member token, under a threshold low enough to reach it", () => {
     const traced = tracedBy(
       [

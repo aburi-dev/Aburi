@@ -83,6 +83,11 @@
           "minLength": 1,
           "description": "Git ref, file path, or other identifier of the IR source."
         },
+        "mergeBaseOf": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The base ref the caller named, present only on a base that is its merge base with the head (aburi diff <base>...<head>), whose `ref` is then that commit's full id, since no ref names it."
+        },
         "irSchema": {
           "type": "string",
           "minLength": 1,
@@ -292,6 +297,10 @@
         "shapeChanged": {
           "type": "boolean",
           "description": "Whether the pair's `shape` fingerprint differs: a member of a data shape was added, removed or written otherwise, and the pair is a type change. A side without the fingerprint compares as null. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
+        },
+        "routesChanged": {
+          "type": "boolean",
+          "description": "Whether the pair moved and serves other endpoints for it: a route one side's `routes` lists and the other's does not, by protocol, method and path, a parameter's name aside. True only for a pair whose id or file changed, as for a route handler whose file's path is its URL, and false where the base lists no route. The routes themselves are on `before` and `after`. Optional only so a diff written before it existed stays valid: a current writer always emits it, `false` included."
         },
         "rules":      { "$ref": "#/$defs/ArrayDelta" },
         "rulesMoved": {

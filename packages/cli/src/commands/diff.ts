@@ -194,8 +194,8 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     diff = buildDiff({
       baseIR: compared.baseIR,
       headIR: compared.headIR,
-      base: irRef(compared.baseRef, compared.baseIR, compared.configs?.base),
-      head: irRef(compared.headRef, compared.headIR, compared.configs?.head),
+      base: irRef(compared.base, compared.baseIR, compared.configs?.base),
+      head: irRef(compared.head, compared.headIR, compared.configs?.head),
       generator,
       ...(compared.gitRenames === null ? {} : { gitRenames: compared.gitRenames }),
       nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
@@ -298,8 +298,8 @@ export type BuiltDiff = ReturnType<typeof buildDiff>
 interface ComparedSides {
   baseIR: IR
   headIR: IR
-  baseRef: string
-  headRef: string
+  base: Pick<IRRef, "ref" | "mergeBaseOf">
+  head: Pick<IRRef, "ref">
   gitRenames: GitRenameMap | null
   scans: ScanPair | null
   commits: Record<DiffSide, string> | null
@@ -309,15 +309,19 @@ interface ComparedSides {
 async function readSides(inputs: DiffInputs, context: RevisionScanContext): Promise<ComparedSides> {
   if (inputs.kind === "refs") {
     const scanned = await scanRevisions(inputs.spec, context)
-    // No ref names a merge base, so the report names it by its commit.
-    const baseRef = inputs.spec.mergeBase === true ? scanned.commits.base : inputs.spec.base
-    return { ...scanned, baseRef, headRef: inputs.spec.head }
+    const { base, head, mergeBase } = inputs.spec
+    return {
+      ...scanned,
+      // No ref names a merge base, so its commit does.
+      base: mergeBase === true ? { ref: scanned.commits.base, mergeBaseOf: base } : { ref: base },
+      head: { ref: head },
+    }
   }
   return {
     baseIR: await readIR(resolve(context.cwd, inputs.base)),
     headIR: await readIR(resolve(context.cwd, inputs.head)),
-    baseRef: inputs.base,
-    headRef: inputs.head,
+    base: { ref: inputs.base },
+    head: { ref: inputs.head },
     gitRenames: null,
     scans: null,
     commits: null,
@@ -456,6 +460,10 @@ function headingParts(diff: BuiltDiff, projection: Pick<ProjectDiffOptions, "sta
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
 }
 
-function irRef(refName: string, ir: IR, config: string | undefined): IRRef {
-  return { ref: refName, irSchema: ir.$schema, ...(config === undefined ? {} : { config }) }
+function irRef(
+  side: Pick<IRRef, "ref" | "mergeBaseOf">,
+  ir: IR,
+  config: string | undefined,
+): IRRef {
+  return { ...side, irSchema: ir.$schema, ...(config === undefined ? {} : { config }) }
 }

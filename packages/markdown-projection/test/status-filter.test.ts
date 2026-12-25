@@ -52,15 +52,7 @@ describe("projectDiff — a status filter", () => {
   it("lists the changes of the statuses named, and draws a Slice holding one of them whole", () => {
     const report = filtered(["added"])
 
-    expect(headings(report)).toEqual([
-      "## 🧵 Slice View",
-      "## ➕ Added",
-      "## 🔗 Dependency changes",
-      "## 🧪 Test files",
-    ])
-    const dependencyChanges = sectionOf(report, "## 🔗 Dependency changes").join("\n")
-    expect(dependencyChanges).toContain("`total` calls `legacy`")
-    expect(dependencyChanges).not.toContain("`checkout` calls")
+    expect(headings(report)).toEqual(["## 🧵 Slice View", "## ➕ Added", "## 🧪 Test files"])
     expect(sectionOf(report, "## 🧵 Slice View").join("\n")).toContain("`total`")
     expect(sectionOf(report, "## 🧵 Slice View").join("\n")).not.toContain("`legacy`")
     expect(sectionOf(report, "## ➕ Added").filter((line) => line.startsWith("### "))).toEqual([
@@ -83,7 +75,7 @@ describe("projectDiff — a status filter", () => {
     expect(report.split("\n").slice(4, 8)).toEqual([
       "> ℹ **Renames were paired at a name-and-signature threshold of 0.7**, set by `diff.nameSignatureThreshold` in place of the automatic one.",
       "",
-      "> ℹ **Only `added` changes are listed.** 3 other Symbol changes are left out of this report; the Summary counts them.",
+      "> ℹ **Only `added` changes are listed.** 3 other Symbol changes and 1 dependency change they make are left out of this report; the Summary counts the Symbol changes.",
       "",
     ])
   })
@@ -94,7 +86,7 @@ describe("projectDiff — a status filter", () => {
     expect(report.split("\n").slice(2, 6)).toEqual([
       "**Summary**: +2 added · -2 removed · ~1 changed · 0 moved · 0 moved+changed · 2 in test files",
       "",
-      "> ℹ **Only `added` changes are listed.** 3 other Symbol changes are left out of this report; the Summary counts them.",
+      "> ℹ **Only `added` changes are listed.** 3 other Symbol changes and 1 dependency change they make are left out of this report; the Summary counts the Symbol changes.",
       "",
     ])
     expect(sectionOf(report, "## 🧪 Test files")).toContain(
@@ -105,15 +97,21 @@ describe("projectDiff — a status filter", () => {
   it.each([
     [
       "one Symbol change",
-      mixedDiff(),
-      ["added", "removed"],
+      makeDiff({ symbols: [removed(legacy), added(checkout)] }),
+      ["removed"],
       "1 other Symbol change is left out of this report; the Summary counts it.",
     ],
     [
-      "Symbol changes and a test caller's edge",
+      "Symbol changes",
+      makeDiff({ symbols: [removed(legacy), added(checkout), added(fixture)] }),
+      ["removed"],
+      "2 other Symbol changes are left out of this report; the Summary counts them.",
+    ],
+    [
+      "Symbol changes and their edges, a test caller's among them",
       mixedDiff(),
       ["removed"],
-      "3 other Symbol changes and 1 dependency change from test code are left out of this report; the Summary counts the Symbol changes.",
+      "3 other Symbol changes and 3 dependency changes they make are left out of this report; the Summary counts the Symbol changes.",
     ],
     [
       "one Symbol change and its edge",
@@ -126,7 +124,7 @@ describe("projectDiff — a status filter", () => {
         },
       }),
       ["removed"],
-      "1 other Symbol change and 1 dependency change from test code are left out of this report; the Summary counts the Symbol change.",
+      "1 other Symbol change and 1 dependency change it makes are left out of this report; the Summary counts the Symbol change.",
     ],
   ] as const)("counts %s left out in the note", (_, diff, statuses, leftOut) => {
     expect(projectDiff(diff, { statuses }).split("\n")[4]).toBe(
@@ -138,7 +136,7 @@ describe("projectDiff — a status filter", () => {
     const note = filtered(["unknown", "removed", "added", "removed"]).split("\n")[4]
 
     expect(note).toBe(
-      "> ℹ **Only `added`, `removed` and `unknown` changes are listed.** 1 other Symbol change is left out of this report; the Summary counts it.",
+      "> ℹ **Only `added`, `removed` and `unknown` changes are listed.** 1 other Symbol change and 1 dependency change it makes are left out of this report; the Summary counts the Symbol change.",
     )
   })
 
@@ -146,17 +144,58 @@ describe("projectDiff — a status filter", () => {
     expect(filtered(["added", "removed", "changed"])).toBe(projectDiff(mixedDiff()))
   })
 
-  it("lists every dependency change, but a test caller's edge only with its caller", () => {
+  it("leaves out the edges of each change it leaves out, whichever revision the caller is in", () => {
     const report = filtered(["removed"])
 
-    const dependencyChanges = sectionOf(report, "## 🔗 Dependency changes").join("\n")
-    expect(dependencyChanges).toContain("`checkout`")
-    expect(dependencyChanges).toContain("`legacy`")
-    expect(dependencyChanges).not.toContain("`fixture`")
+    expect(headings(report)).toEqual(["## 🧵 Slice View", "## ➖ Removed", "## 🧪 Test files"])
     expect(sectionOf(report, "## 🧪 Test files").join("\n")).not.toContain("`fixture`")
     expect(sectionOf(report, "## 🧪 Test files")).toContain(
       "<summary>1 symbol in a test file</summary>",
     )
+  })
+
+  it("keeps the edges between Components, and those whose caller did not change or is listed", () => {
+    const steady = symbolAt("src/steady.ts", "steady", 1)
+    const report = projectDiff(
+      makeDiff({
+        symbols: [removed(legacy), added(withCallsTo(checkout, [total, 5]))],
+        dependencies: {
+          added: [
+            dependency({ from: "component:web", to: "component:api", via: "import" }),
+            dependency({ from: checkout.id, to: total.id, via: "call" }),
+            dependency({ from: steady.id, to: total.id, via: "call" }),
+          ],
+          removed: [dependency({ from: legacy.id, to: total.id, via: "call" })],
+        },
+      }),
+      { statuses: ["removed"] },
+    )
+
+    const dependencyChanges = sectionOf(report, "## 🔗 Dependency changes").join("\n")
+    expect(dependencyChanges).toContain("`component:web` imports `component:api`")
+    expect(dependencyChanges).toContain("`steady` calls `total`")
+    expect(dependencyChanges).toContain("`legacy` calls `total`")
+    expect(dependencyChanges).not.toContain("`checkout`")
+  })
+
+  it("tells a Symbol the base lost from one the head gained under its id", () => {
+    const report = projectDiff(
+      makeDiff({
+        symbols: [
+          removed(legacy),
+          added(withCallsTo({ ...legacy, kind: "class", signature: null }, [total, 3])),
+        ],
+        dependencies: {
+          added: [dependency({ from: legacy.id, to: total.id, via: "call" })],
+          removed: [dependency({ from: legacy.id, to: checkout.id, via: "call" })],
+        },
+      }),
+      { statuses: ["removed"] },
+    )
+
+    const dependencyChanges = sectionOf(report, "## 🔗 Dependency changes").join("\n")
+    expect(dependencyChanges).toContain("`legacy` calls `checkout`")
+    expect(dependencyChanges).not.toContain("`total`")
   })
 
   it("caps the filtered report, its note counted against the budget", () => {

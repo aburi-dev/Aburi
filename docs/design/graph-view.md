@@ -261,6 +261,7 @@ a CI run or mailed without sending a name anywhere.
 | GV6 | A route reaching a write through a service and a repository | Trace: route, service, repository, `performs it at L30` |
 | GV7 | Symbols that reach an effect through each other | The trace ends at the Symbol it returns to |
 | GV8 | A diff with a changed, an added and a removed Symbol; one with a Symbol the head's scan did not read, two files neither read, and a moved Symbol | The changed and the added marked in their chunks with their Slice; the removed listed in `workspace.js` and in no chunk. The unread one listed apart from the removed, with its status, and its page saying the head's scan did not read its file; `2 files neither scan read are left out of the comparison`; `Moved from <file>:L<line>` |
+| GV8a | A diff whose base is the merge base `<base>...<head>` found | The title and the header name it `merge base of main (0123456)`, as the report's title does |
 | GV9 | A Component whose name is markup; a ref whose name is markup | Shown as text; escaped in the page's title |
 | GV10 | A chunk that fails to load; one of a Component's two chunks failing | `data/chunks/<n>.js could not be loaded.` where the Symbols would be, and the chunk asked for again by the next view; that message, and the other chunk's Symbols listed |
 | GV11 | `--graph` twice, the first view holding a chunk the second does not write | Only the second view's chunks |

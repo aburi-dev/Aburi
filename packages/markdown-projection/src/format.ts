@@ -1,16 +1,17 @@
-import type {
-  Call,
-  Confidence,
-  Decorator,
-  Dependency,
-  DependencyEndpoint,
-  Effect,
-  EndpointProtocol,
-  EndpointRequest,
-  Fingerprint,
-  Symbol as IRSymbol,
-  Rule,
-  Signature,
+import {
+  type Call,
+  type Confidence,
+  type Decorator,
+  type Dependency,
+  type DependencyEndpoint,
+  type Effect,
+  type EndpointProtocol,
+  type EndpointRequest,
+  type Fingerprint,
+  type Symbol as IRSymbol,
+  lastSegment,
+  type Rule,
+  type Signature,
 } from "@aburi/types"
 
 /** A code fragment longer than this is a fenced block, so PR comments stay compact. */
@@ -403,12 +404,31 @@ function effectOrigin(
   return `(${lineNumber(eff.line, revision)})`
 }
 
+const TARGET_LIMIT = 120
+const REPEATED_SEGMENT = /(?<=^|\.|::)([^.:]+)(?:(?:\.|::)\1){2,}(?=\.|::|$)/g
+
+/**
+ * A call target as a page writes it. Each call of a builder chain is named with every call before
+ * it, so a repeated segment is counted, and a target still too long keeps its start and the member
+ * it calls.
+ */
+export function targetText(target: string): string {
+  const folded = target.replace(
+    REPEATED_SEGMENT,
+    (run, segment: string) => `${segment}×${run.split(/\.|::/).length}`,
+  )
+  const chars = Array.from(folded)
+  if (chars.length <= TARGET_LIMIT) return folded
+  const called = Array.from(lastSegment(folded)).slice(0, TARGET_LIMIT)
+  return [...chars.slice(0, TARGET_LIMIT - called.length), "...", ...called].join("")
+}
+
 export function callRow(call: Call): string {
   return `- ${callRowText(call)}`
 }
 
 export function callRowText(call: { readonly target: string; readonly line: number }): string {
-  return `${inlineCode(call.target)} (${lineNumber(call.line)})`
+  return `${inlineCode(targetText(call.target))} (${lineNumber(call.line)})`
 }
 
 type CallSite = { readonly target: string; readonly line: number }
@@ -417,9 +437,10 @@ type CallSite = { readonly target: string; readonly line: number }
 function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
   const grouped = new Map<string, number[]>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const lines = grouped.get(call.target) ?? []
+    const target = targetText(call.target)
+    const lines = grouped.get(target) ?? []
     lines.push(call.line)
-    grouped.set(call.target, lines)
+    grouped.set(target, lines)
   }
   return grouped
 }

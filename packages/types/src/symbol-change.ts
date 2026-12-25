@@ -57,6 +57,17 @@ export type RenamedLogicDelta = SymbolDelta & {
 }
 
 /**
+ * Whether callers the diff cannot see must follow the change: it moved the API, or the endpoints a
+ * request reaches the Symbol by. The report files the two together and `--fail-on api-changed`
+ * counts both.
+ */
+export function changesApiOrRoutes(
+  delta: Pick<SymbolDelta, "apiChanged" | "routesChanged">,
+): boolean {
+  return delta.apiChanged || delta.routesChanged === true
+}
+
+/**
  * Whether renames alone account for the delta's logic change. The report files such a change apart
  * from the logic changes and `--fail-on logic-changed` leaves it out, so the two read it here.
  */

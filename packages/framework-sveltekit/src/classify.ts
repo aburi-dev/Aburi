@@ -3,12 +3,13 @@ import type {
   FrameworkCall,
   FrameworkClassifyContext,
   OpaqueAstNode,
+  RouteDeclaration,
   SymbolCandidate,
   SymbolClassification,
   SymbolKind,
 } from "@aburi/types"
 import { actionMemberName, readActionsObject } from "./actions"
-import { projectDirectory, recognizeSvelteKitFile, type SvelteKitFile } from "./files"
+import { projectDirectory, recognizeSvelteKitFile, type SvelteKitFile, servedPaths } from "./files"
 import { sequencedHandles } from "./hooks"
 import { SVELTEKIT_DERIVED_BY_PREFIX, type SvelteKitExtKind } from "./manifest"
 import { hooksExportRole, routeExportRole, type SvelteKitRole, VALUE_ROLES } from "./roles"
@@ -38,18 +39,21 @@ export function classifySvelteKitSymbol(
     ...(extra?.calls ?? sequence?.calls ?? []),
     ...(VALUE_ROLES.has(role) ? [] : handedFunction(symbol)),
   ]
+  const names = exported.filter((entry) => entry.role === role).map(({ name }) => name)
+  const routes =
+    role === "endpoint"
+      ? servedRoutes(servedPaths(symbol.source.file, projectDirectory(ctx)), names)
+      : []
   return {
     extKind: `${SVELTEKIT_DERIVED_BY_PREFIX}:${role}` satisfies SvelteKitExtKind,
     derivedBy: [
-      ...roleEntries(
-        role,
-        exported.filter((entry) => entry.role === role).map(({ name }) => name),
-      ),
+      ...roleEntries(role, names),
       ...(extra?.names ?? []).map(
         (name) => `${SVELTEKIT_DERIVED_BY_PREFIX}:action:${escapedEntry(name)}`,
       ),
       ...pathEntries(file),
     ].join(";"),
+    ...(routes.length > 0 ? { routes } : {}),
     ...(sequence !== null && sequence.names.length > 0 ? { middleware: sequence.names } : {}),
     ...(calls.length > 0 ? { calls } : {}),
   }
@@ -87,6 +91,24 @@ function roleEntries(role: SvelteKitRole, names: readonly string[]): string[] {
   const own = `${SVELTEKIT_DERIVED_BY_PREFIX}:${role}`
   if (role !== "endpoint" && role !== "page-option") return [own]
   return names.map((name) => `${own}:${name}`)
+}
+
+/** Each request method the exports answer, at each path; `fallback` answers what no other does. */
+function servedRoutes(paths: readonly string[], names: readonly string[]): RouteDeclaration[] {
+  if (paths.length === 0) return []
+  return [
+    { kind: "scope", protocol: "http", root: true },
+    ...paths.flatMap((path) =>
+      names.map(
+        (name): RouteDeclaration => ({
+          kind: "endpoint",
+          protocol: "http",
+          method: name === "fallback" ? "*" : name,
+          path,
+        }),
+      ),
+    ),
+  ]
 }
 
 function pathEntries(file: SvelteKitFile): string[] {

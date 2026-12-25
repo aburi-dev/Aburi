@@ -26,7 +26,7 @@ import type {
 } from "@aburi/types"
 import { DiffError } from "./errors"
 import { appearInAnotherOrder, beyondCounts, longestCommonSubsequence } from "./sequence"
-import { shapeChanged } from "./status"
+import { routesChanged, shapeChanged } from "./status"
 
 export const DEFAULT_LINE_FUZZ = 2
 export const MAX_LINE_FUZZ = 10
@@ -64,6 +64,7 @@ export function computeSymbolDelta(
     visibilityChanged: base.visibility !== head.visibility,
     confidenceChanged: base.confidence !== head.confidence,
     shapeChanged: shapeChanged(base, head),
+    routesChanged: routesChanged(base, head),
     ...diffRules(base.rules, head.rules, origins, fuzz),
     effects: diffEffects(base.effects, head.effects, origins),
     effectsReordered: appearInAnotherOrder(localEffects(base.effects), localEffects(head.effects)),

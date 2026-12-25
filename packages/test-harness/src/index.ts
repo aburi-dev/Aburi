@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises"
+import { join } from "node:path"
 import {
   CLASSIFY_TIMEOUT_MAX_MS,
   ruleViolation,
@@ -6,7 +8,7 @@ import {
   scan,
   toDocumentPath,
 } from "@aburi/core"
-import { buildDiff } from "@aburi/diff"
+import { buildDiff, type GitRenameMap } from "@aburi/diff"
 import { VocabRegistry } from "@aburi/plugin-registry"
 import {
   type MemberRead,
@@ -93,8 +95,13 @@ function refuseWarnings(warnings: readonly string[]): void {
 }
 
 /** `buildDiff` between two IRs under the refs `base` and `head`. */
-export function diffIRs(baseIR: IR, headIR: IR): ReturnType<typeof buildDiff> {
+export function diffIRs(
+  baseIR: IR,
+  headIR: IR,
+  gitRenames: GitRenameMap | null = null,
+): ReturnType<typeof buildDiff> {
   return buildDiff({
+    gitRenames,
     baseIR,
     headIR,
     base: { ref: "base", irSchema: IR_SCHEMA_URL },
@@ -122,6 +129,22 @@ export async function diffOfEditWith(
   await workspace.writeSource(file, after)
   const head = await scanWith(workspace.root, lineup, {}, extras)
   return { base, head, diff: diffIRs(base.ir, head.ir) }
+}
+
+/** Scan with `source` at `from`, move the file to `to`, scan again, and diff as git reports a rename. */
+export async function diffOfMoveWith(
+  workspace: ScratchWorkspace,
+  lineup: PluginLineup,
+  from: string,
+  to: string,
+  source: string,
+): Promise<EditDiff> {
+  await workspace.writeSource(from, source)
+  const base = await scanWith(workspace.root, lineup)
+  await rm(join(workspace.root, from))
+  await workspace.writeSource(to, source)
+  const head = await scanWith(workspace.root, lineup)
+  return { base, head, diff: diffIRs(base.ir, head.ir, new Map([[from, to]])) }
 }
 
 /** `diffOfEditWith`, where neither scan may warn. */
