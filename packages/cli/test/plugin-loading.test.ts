@@ -139,6 +139,15 @@ describe("loadPlugins — finding the plugin in a module", () => {
     ])
   })
 
+  it("takes the export whose manifest declares a name and a type over a part of one sorted ahead", async () => {
+    const loaded = await load(
+      { effects: ["effects-fake"] },
+      { base: { manifest: { version: "0.0.0" } }, myPlugin: FAKE_EFFECTS_PLUGIN },
+    )
+
+    expect(loaded.effects).toEqual([FAKE_EFFECTS_PLUGIN])
+  })
+
   it.each<[string, Config, () => Promise<unknown>, string]>([
     [
       "a module that fails to import",

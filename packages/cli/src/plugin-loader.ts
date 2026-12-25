@@ -280,9 +280,10 @@ function pickPlugin(module: Record<string, unknown>, ref: string): AnyPlugin {
   if ("default" in module) candidates.push(module.default)
   if ("plugin" in module) candidates.push(module.plugin)
   for (const value of Object.values(module)) candidates.push(value)
-  for (const candidate of candidates) {
-    if (isPluginLike(candidate)) return candidate
-  }
+  const plugins = candidates.filter(isPluginLike)
+  // An export may hold part of a manifest for the plugin beside it to spread.
+  const picked = plugins.find(declaresNameAndType) ?? plugins[0]
+  if (picked !== undefined) return picked
   throw new CliError(
     `Plugin "${ref}" module has no export carrying a \`manifest\` field. Export the plugin object as default, as \`plugin\`, or under any name.`,
     "plugin-error",
@@ -294,6 +295,11 @@ function isPluginLike(value: unknown): value is AnyPlugin {
   if (typeof value !== "object" || value === null) return false
   const manifest = (value as { manifest?: unknown }).manifest
   return typeof manifest === "object" && manifest !== null
+}
+
+function declaresNameAndType({ manifest }: AnyPlugin): boolean {
+  const { name, type }: { name: unknown; type: unknown } = manifest
+  return typeof name === "string" && typeof type === "string"
 }
 
 function assertListedUnderItsType(plugin: AnyPlugin, field: PluginField, ref: string): void {

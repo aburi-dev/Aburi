@@ -944,7 +944,8 @@ The list a plugin appears in must match its manifest `type`, or the loader fails
 the run.
 
 Your module must export the plugin object as a default export, a `plugin` export, or
-any top-level export whose value has a `manifest` field. The first hit wins. A
+any top-level export whose value has a `manifest` field. The first whose manifest
+declares a `name` and a `type` wins, and the first of any where none does. A
 top-level `manifest` export on its own is not a plugin and is not read.
 
 ## Options
@@ -999,5 +1000,5 @@ instead of recording the same failure against every file.
 - Follow the workspace tsdown / tsconfig config so the plugin ships ESM
   (`.mjs` + `.d.mts`).
 - Export the plugin object itself, by default or under any name: the loader
-  takes the first export carrying a `manifest` field, and a bare `manifest`
-  export carries none.
+  takes the first export whose `manifest` declares a `name` and a `type`, and a
+  bare `manifest` export carries none.
