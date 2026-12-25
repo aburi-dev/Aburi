@@ -225,7 +225,9 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     const updatedCalls = symbol.calls.map((call) => {
       if (call.resolved !== null) {
         resolvedCalls++
-        edges.push(recordedCallEdge(symbol, call.line, call.resolved))
+        if (run.table.allById.has(call.resolved)) {
+          edges.push(recordedCallEdge(symbol, call.line, call.resolved))
+        }
         return call
       }
       const { hit, trace, hinted } = resolver.outcomeOf(symbol, call)

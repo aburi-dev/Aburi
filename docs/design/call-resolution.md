@@ -386,7 +386,7 @@ CallEdge {
 }
 ```
 
-A call that reaches the resolver with its `resolved` already set is left as it is and projected like any other. The scan hands over none, but a direct user of `resolveCallGraph` may, and a `calls[]` entry with no Dependency breaks ir-schema invariant 14. Its edge takes the caller Symbol's `confidence`, as `reconstructCallEdgesFromIR` gives every edge it reads back from an IR: neither knows how the call was resolved.
+A call that reaches the resolver with its `resolved` already set is left as it is and projected like any other. The scan hands over none, but a direct user of `resolveCallGraph` may, and a `calls[]` entry with no Dependency breaks ir-schema invariant 14. Its edge takes the caller Symbol's `confidence`, as `reconstructCallEdgesFromIR` gives every edge it reads back from an IR: neither knows how the call was resolved. One that names a Symbol the resolver was not handed, as a caller resolving part of a Document's Symbols may pass, draws no edge: effect propagation refuses an edge whose end is no Symbol it holds.
 
 A call with `resolved: null` produces **no edge** — the graph is built only from resolved calls. Effect propagation ([`effect-propagation.md`](./effect-propagation.md)) and Slice View ([`slice-view.md`](./slice-view.md)) consume `CallEdge[]` and do not need to inspect `resolved: null` entries themselves.
 

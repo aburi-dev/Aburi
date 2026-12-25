@@ -560,4 +560,15 @@ describe("resolveCallGraph", () => {
       expect(result.stats.resolvedCalls).toBe(1)
     },
   )
+
+  it("keeps a call that arrived resolved to a Symbol it was not handed, and draws no edge for it", () => {
+    const caller = makeSymbol("ts:src/a.ts#run", {
+      calls: [{ target: "helper", line: 4, resolved: "ts:src/x.ts#helper" }],
+    })
+    const result = resolveCallGraph({ symbols: [caller], importsByFile: NO_IMPORTS })
+
+    expect(result.symbols).toEqual([caller])
+    expect(result.edges).toEqual([])
+    expect(result.stats.resolvedCalls).toBe(1)
+  })
 })
