@@ -27,7 +27,7 @@ import {
 import type { LogLevel } from "../env"
 import { CliError, errorMessage } from "../errors"
 import { EXIT, type ExitCode } from "../exit-codes"
-import { pathKind, samePlace, within } from "../fs-probe"
+import { directoriesUpTo, pathKind, samePlace } from "../fs-probe"
 import { createLogger, type LogWrite } from "../logger"
 import { outputIsADirectory, writeOutputFile } from "../output-file"
 import {
@@ -308,17 +308,6 @@ async function configToWrite(
     )
   }
   return { outputPath, hidden: read }
-}
-
-/** Where discovery looks from `cwd` as far as the workspace root, a root reached another way included. */
-function directoriesUpTo(workspaceRoot: string, cwd: string): string[] {
-  if (!within(workspaceRoot, cwd)) return [cwd, workspaceRoot]
-  const directories = [cwd]
-  for (let directory = cwd; directory !== workspaceRoot; ) {
-    directory = dirname(directory)
-    directories.push(directory)
-  }
-  return directories
 }
 
 /** The config discovery reads in the directory, `null` for none. */
