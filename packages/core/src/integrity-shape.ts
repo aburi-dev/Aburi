@@ -111,6 +111,7 @@ const CALL_SIGNATURE: RecordSpec = {
     type: str,
     optional: optional(bool),
     rest: optional(bool),
+    keywordOnly: optional(bool),
     bindings: optional(strs),
     modifiers: optional(strs),
     decorators: optional(strs),

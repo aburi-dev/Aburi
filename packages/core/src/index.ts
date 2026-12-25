@@ -111,6 +111,7 @@ export {
   type SegmentOptions,
   type SymbolIdParts,
   symbolIdFile,
+  symbolIdParts,
   symbolIdSeparatorSite,
   toDocumentPath,
   toPosixRelative,

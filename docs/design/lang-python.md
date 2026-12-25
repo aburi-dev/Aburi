@@ -176,7 +176,7 @@ A definition inside a block runs nothing, so a `raise` in a nested function does
 
 ### 5.3 Signature
 
-`inputs` are the parameters, less the receiver of a method that is not static: `self`, or `cls` for a class method. `*args` and `**kwargs` are `rest`; a parameter with a default is `optional`; a type is the annotation's canonical text, `""` without one. `outputs` is the return annotation. `throws` lists, sorted, every exception the body raises by a name it does not bind itself, and those its docstring documents in a Google (`Raises:`), NumPy (`Raises` underlined) or Sphinx (`:raises X:`) section. `async` and `generator` (a `yield` outside nested functions) are read off the definition, and `typeParameters` are PEP 695's, written out (`T: int`, `*Ts`, `**P`).
+`inputs` are the parameters, less the receiver of a method that is not static: `self`, or `cls` for a class method. `*args` and `**kwargs` are `rest`; a parameter after a bare `*` or after `*args`, and `**kwargs`, is `keywordOnly`; a parameter with a default is `optional`; a type is the annotation's canonical text, `""` without one. `outputs` is the return annotation. `throws` lists, sorted, every exception the body raises by a name it does not bind itself, and those its docstring documents in a Google (`Raises:`), NumPy (`Raises` underlined) or Sphinx (`:raises X:`) section. `async` and `generator` (a `yield` outside nested functions) are read off the definition, and `typeParameters` are PEP 695's, written out (`T: int`, `*Ts`, `**P`).
 
 `returns` is the annotation's type (`Self` reads as the receiver itself) or, unannotated, what a lone `return` gives: the receiver, a CapWords constructor's class, or another call. An async function, a generator, a property and a constructor have none.
 
@@ -217,7 +217,7 @@ A member is named by its `project.name`, or by `tool.poetry.name`, and records t
 - A name a star import binds is not resolved, since which names the module exports is decided at run time unless it assigns `__all__`.
 - Only a class's first base is followed for an inherited member: a mixin's methods are not reached through `self`.
 - A package directory beside a module of the same name: the core probes `name.py` before `name/__init__.py`, where the interpreter imports the package.
-- A parameter's keyword-only or positional-only marker, and its name, reach the syntax fingerprint and nothing else of the signature.
+- A parameter's keyword-only or positional-only marker, and its name, reach the syntax fingerprint and no other: `keywordOnly` is recorded for the report to read, and the `api` fingerprint does not hash it.
 - A conditional import's alternatives (`try: from .fast import run` / `except ImportError: from .slow import run`) are two edges binding one name: a call through it resolves when one of them reaches a declaration, and is `ambiguous` when both do, since which one the interpreter took is decided at run time.
 
 ## 10. Verifiable properties

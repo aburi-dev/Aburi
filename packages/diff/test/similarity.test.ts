@@ -28,6 +28,8 @@ describe("tokenizeName", () => {
     ["parseURL", ["parse", "url"]],
     ["parseURLs", ["parse", "urls"]],
     ["userIDsByName", ["user", "ids", "by", "name"]],
+    ["fetchOAuthToken", ["fetch", "oauth", "token"]],
+    ["IPv4Address", ["ipv", "4", "address"]],
   ])("opens a word at the last capital of an acronym: %s", (name, tokens) => {
     expect(tokenizeName(name)).toEqual(tokens)
   })

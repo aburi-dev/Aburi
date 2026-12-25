@@ -216,11 +216,7 @@ function appendSignatureDelta(
     for (const thrown of strings(sig.throws.added)) lines.push(line("+", "throws", thrown))
   })
   explaining(API_AND_SYNTAX, () => {
-    appendElements(
-      lines,
-      sig.inputs,
-      inputsIn(sig.inputs, before?.inputs ?? [], after?.inputs ?? []),
-    )
+    appendInputs(lines, sig.inputs, before?.inputs ?? [], after?.inputs ?? [])
     appendOverloadsDelta(lines, sig.overloads, [before?.overloads ?? [], after?.overloads ?? []])
   })
   explaining(API, () => {
@@ -485,52 +481,106 @@ const INPUTS: DeltaElements<InputLike> = {
 }
 
 /**
- * `INPUTS`, with an added or removed input that shifts the ones after it naming the one it stands
- * before: a caller that passes its arguments in order has to follow.
+ * An added or removed input that shifts the ones after it names the one it stands before: a caller
+ * that passes its arguments in order has to follow.
  */
-function inputsIn(
+function appendInputs(
+  lines: DiffLine[],
   delta: ArrayDelta,
   before: Signature["inputs"],
   after: Signature["inputs"],
-): DeltaElements<InputLike> {
-  const was = placesOf(before, readAll(delta.removed, INPUTS))
-  const now = placesOf(after, readAll(delta.added, INPUTS))
-  const shifted = (paired: number): boolean => was.paired[paired] !== now.paired[paired]
-  return {
-    ...INPUTS,
-    line: (sign, input) => {
-      const { inputs, paired, unpaired } = sign === "-" ? was : now
-      const at = unpaired.get(input.written)
-      const next = at === undefined ? -1 : paired.findIndex((index) => index > at)
-      const follower = next !== -1 && shifted(next) ? inputs[paired[next] ?? -1] : undefined
-      const comment = follower === undefined ? null : `before ${follower.name}`
-      return line(sign, "param", input.written, { comment })
-    },
+): void {
+  const { kept, removed, added } = placesOf(delta, before, after)
+  const written = (sign: Side, { written }: InputLike, follower: string | null): ElementLine =>
+    line(sign, "param", written, { comment: follower === null ? null : `before ${follower}` })
+  for (const input of readAll(delta.removed, INPUTS)) {
+    const at = removed.take(input.written)
+    const next = kept.find(({ was }) => at !== undefined && was > at)
+    lines.push(written("-", input, shiftedName(next, before[next?.was ?? -1])))
+  }
+  appendModified(lines, delta, INPUTS)
+  for (const input of readAll(delta.added, INPUTS)) {
+    const at = added.take(input.written)
+    const next = kept.find(({ now }) => at !== undefined && now > at)
+    lines.push(written("+", input, shiftedName(next, after[next?.now ?? -1])))
   }
 }
 
-interface InputPlaces {
-  readonly inputs: Signature["inputs"]
-  /** The positions of the inputs both sides hold, which pair in order. */
-  readonly paired: readonly number[]
-  readonly unpaired: ReadonlyMap<string, number>
+/** The name of an input a caller passes by position that both sides hold at another place each. */
+function shiftedName(
+  place: KeptPlace | undefined,
+  input: Signature["inputs"][number] | undefined,
+): string | null {
+  if (place === undefined || input === undefined || place.was === place.now) return null
+  return input.keywordOnly === true ? null : input.name
 }
 
-/** `onlyHere` lists the inputs the other side does not hold, in the order `inputs` has them. */
-function placesOf(inputs: Signature["inputs"], onlyHere: readonly InputLike[]): InputPlaces {
-  const paired: number[] = []
-  const unpaired = new Map<string, number>()
-  let next = 0
-  for (const [index, input] of inputs.entries()) {
-    const written = formatInput(input)
-    if (written !== onlyHere[next]?.written) {
-      paired.push(index)
-      continue
+interface KeptPlace {
+  readonly was: number
+  readonly now: number
+}
+
+/** Values by a text several may share, each text's taken in the order they were put. */
+class ByText {
+  readonly #values = new Map<string, number[]>()
+
+  put(text: string, value: number): void {
+    const values = this.#values.get(text)
+    if (values === undefined) this.#values.set(text, [value])
+    else values.push(value)
+  }
+
+  take(text: string): number | undefined {
+    return this.#values.get(text)?.shift()
+  }
+}
+
+/**
+ * Where each input `delta` says one side alone holds stands on that side, and where the ones both
+ * hold stand on each, found by walking the two lists together as the diff paired them.
+ */
+function placesOf(
+  delta: ArrayDelta,
+  before: Signature["inputs"],
+  after: Signature["inputs"],
+): { readonly kept: readonly KeptPlace[]; readonly removed: ByText; readonly added: ByText } {
+  const listed = (values: readonly unknown[]): ByText => {
+    const texts = new ByText()
+    for (const [index, input] of readAll(values, INPUTS).entries()) texts.put(input.written, index)
+    return texts
+  }
+  const edited = new ByText()
+  const editOf = (was: string, now: string): string => JSON.stringify([was, now])
+  for (const { item, base } of modifiedLines(delta, INPUTS)) {
+    if (base !== null) edited.put(editOf(base.item.written, item.written), 0)
+  }
+  const gone = listed(delta.removed)
+  const come = listed(delta.added)
+  const kept: KeptPlace[] = []
+  const removed = new ByText()
+  const added = new ByText()
+  let was = 0
+  let now = 0
+  while (was < before.length || now < after.length) {
+    const from = before[was]
+    const to = after[now]
+    const fromText = from === undefined ? null : formatInput(from)
+    const toText = to === undefined ? null : formatInput(to)
+    const both = fromText !== null && toText !== null
+    if (both && (fromText === toText || edited.take(editOf(fromText, toText)) !== undefined)) {
+      kept.push({ was: was++, now: now++ })
+    } else if (fromText !== null && gone.take(fromText) !== undefined) {
+      removed.put(fromText, was++)
+    } else if (toText !== null && come.take(toText) !== undefined) {
+      added.put(toText, now++)
+    } else {
+      // A `diff.json` that did not record which old input became which new one.
+      if (both) kept.push({ was, now })
+      was++
+      now++
     }
-    unpaired.set(written, index)
-    next++
   }
-  return { inputs, paired, unpaired }
+  return { kept, removed, added }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

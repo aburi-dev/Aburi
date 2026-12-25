@@ -426,7 +426,7 @@ tokenize("InvoiceService.createInvoice") = ["invoice", "service", "create", "inv
 jaccard(A, B) = |A ∩ B| / |A ∪ B|
 ```
 
-**Where a word opens.** At a capital after a lower-case letter, between a letter and a digit, and at the last capital of a run that a lower-case letter follows, so an acronym is a word of its own however the author capitalised it:
+**Where a word opens.** At a capital after a lower-case letter, between a letter and a digit, and at the last capital of a run of three or more that a lower-case letter follows, so an acronym is a word of its own however the author capitalised it:
 
 ```
 tokenize("URLBuilder")      = ["url", "builder"]            # as "UrlBuilder"
@@ -434,6 +434,7 @@ tokenize("HTTPServer")      = ["http", "server"]
 tokenize("XMLHttpRequest")  = ["xml", "http", "request"]
 tokenize("getHTTPResponse") = ["get", "http", "response"]
 tokenize("parseURLs")       = ["parse", "urls"]             # a lone `s` is the run's plural
+tokenize("OAuthClient")     = ["oauth", "client"]           # two capitals open one word, as in "IPv4"
 ```
 
 Left whole, `URLBuilder` was one token, which §3.4.3 refuses at the door, so a class that moved file paired or not by how its acronym was written.
@@ -846,7 +847,8 @@ Element identity criteria — the key that makes two elements *candidates*; choo
 several candidates is §5.2.0:
 - Rule: `(type)`; an edited one is paired within ±2 lines of where it sat in its Symbol (§5.2.1)
 - Effect: `(id, target)`, with no line window at all
-- Call: `(target)`; an edited one is paired within the line window
+- Call: `(target)`, or the callee where the diff paired it under another name; an edited one is
+  paired within the line window
 - Decorator: `(name)`; an edited one is paired within the line window (§5.2.2)
 
 An element whose content is unchanged has no line window in any array: it pairs with its
@@ -855,7 +857,11 @@ counterpart however far the body moved (§5.2.0).
 A Symbol id in a base element is read as the id the pairing (§3) gave that Symbol in the head: a
 call's `resolved`, and each entry of an effect's `derivedFrom`. The call to a function that moved
 file or was renamed beside it still resolves to that function, so it is no change of the caller,
-as §6.2 reads the edge it draws. A call that now resolves to another Symbol, or to none, is one.
+as §6.2 reads the edge it draws. A rename changes the call's `target` too, so a call to a renamed
+function pairs by its callee and its `target` is not compared: `computeTotal()` that became
+`computeFinal()` with the function it calls is the same call. Where the callee kept its name, a
+`target` that changed is a change of the caller (`total()` for `billing.total()`). A call that now
+resolves to another Symbol, or to none, is one.
 `modifiedFrom` and `removed` hold the base element as the base wrote it.
 
 An effect's content is its `plugin`, its `confidence`, `propagated`, its `derivedFrom` as a set, and
@@ -875,13 +881,14 @@ both sides.
 A key does not identify one element. A Symbol routinely holds two `guard` rules, two calls to
 one target, two `@Get` — so which base element a head element takes is a choice.
 
-It is made in two passes, and each pass chooses a **set** of pairings rather than one at a
+It is made in passes, and each pass chooses a **set** of pairings rather than one at a
 time:
 
 ```
-for admissible in [exact, near]:
-  exact(b, h) = same key and content equal
-  near(b, h)  = same key and |b.offset - h.offset| <= lineFuzz
+for admissible in [exact, renamed, near]:
+  exact(b, h)   = same key and content equal
+  renamed(b, h) = both calls, to one callee the head names anew
+  near(b, h)    = same key and |b.offset - h.offset| <= lineFuzz
   for each key, take the best set of admissible pairings over its elements still free, where
     - the pairings do not cross: i1 < i2 implies j1 < j2
     - more pairings beats fewer
@@ -904,7 +911,7 @@ the case that pass exists for. A function that moved
 otherwise lose every pairing it had, and each call and rule would come back as one `added`
 and one `removed`, listed under both headings with only the line suffix to tell them apart.
 Distance stays in the pass as the tie-breaker of the score, which is where it ranks two
-otherwise equal sets. The window belongs to the second pass: once the contents disagree,
+otherwise equal sets. The window belongs to the last pass: once the contents disagree,
 proximity is the only evidence that two elements are one edited element rather than a
 deletion and an unrelated insertion that share a key.
 
@@ -1505,7 +1512,8 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF11 | Component added | 1 entry in components.added |
 | DF12 | Dependency added | 1 entry in dependencies.added |
 | DF12a | A call edge whose caller, callee or both are `moved` or `moved+changed`, renamed in their file included, the head holding the same call (same `via`, `direction` and `effect`) under the new ids | no dependency change (§6.2); a `direction` or `effect` flip is still a removed + added pair |
-| DF12a1 | A caller edited beside its callee's move or rename, the call at its line or 36 lines down; a recursive function that moved and changed; the call resolving to another function, or to none | no `delta.calls` and no `delta.effects` entry for the first two; the call `modified` for the last (§5.2) |
+| DF12a1 | A caller edited beside its callee's move or rename, the call at its line or 36 lines down, written with the new name or, through an aliased import, as it was; a recursive function that moved or was renamed, and changed; the call resolving to another function, or to none | no `delta.calls` and no `delta.effects` entry for the first two; the call `modified` for the last (§5.2) |
+| DF12a2 | A caller whose call to one function is written another way, `total()` for `billing.total()`, the callee named as it was | the old call in `delta.calls.removed`, the new one in `added` (§5.2) |
 | DF12b | DF12a without the call on the head side, neither endpoint's file skipped | the base edge, under the ids the base wrote, in dependencies.removed |
 | DF12c | DF12a and DF12b with the moved endpoint's old file skipped by the head | no dependency change when the head holds the call; otherwise the base edge, as the base wrote it, in dependencies.unknown (§6.2.1) |
 | DF12d | Two base edges that read as one key under the head ids (a stray endpoint spelling a translated id) | `DiffError` `ir-identity-collision` |

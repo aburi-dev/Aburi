@@ -6,6 +6,7 @@ import {
   exportNames,
   groupBy,
   stringArraysEqual,
+  symbolIdParts,
 } from "@aburi/core"
 import type {
   ArrayDelta,
@@ -117,6 +118,8 @@ export function lineFuzzOf({ lineFuzz: value = DEFAULT_LINE_FUZZ }: DeltaOptions
 interface Identified<T> {
   item: T
   key: string
+  /** What names the element where its key does not: two that share it may be one under two keys. */
+  alias?: string | undefined
   line: number
 }
 
@@ -130,11 +133,11 @@ function identifyEach<T>(
   base: readonly T[],
   head: readonly T[],
   origins: Origins,
-  identify: (element: T, origin: number) => Identified<T>,
+  identify: (element: T, origin: number, side: "base" | "head") => Identified<T>,
 ): [Identified<T>[], Identified<T>[]] {
   return [
-    base.map((element) => identify(element, origins[0])),
-    head.map((element) => identify(element, origins[1])),
+    base.map((element) => identify(element, origins[0], "base")),
+    head.map((element) => identify(element, origins[1], "head")),
   ]
 }
 
@@ -168,12 +171,16 @@ function pairElements<T>(
   const freeBase = new Set(base.map((_, index) => index))
   const freeHead = new Set(head.map((_, index) => index))
   const pairing = new Map<number, number>()
-  const passes: Array<(b: Identified<T>, h: Identified<T>) => boolean> = [
-    (b, h) => isEqual(b.item, h.item),
-    (b, h) => Math.abs(b.line - h.line) <= lineFuzz,
-  ]
-  const groups = groupByKey(base, head)
-  for (const admits of passes) {
+  const isExact = (b: Identified<T>, h: Identified<T>): boolean => isEqual(b.item, h.item)
+  const isNear = (b: Identified<T>, h: Identified<T>): boolean =>
+    Math.abs(b.line - h.line) <= lineFuzz
+  const byKey = groupsBy(base, head, ({ key }) => key)
+  const byAlias = groupsBy(base, head, ({ alias }) => alias)
+  for (const [groups, admits] of [
+    [byKey, isExact],
+    [byAlias, isExact],
+    [byKey, isNear],
+  ] as const) {
     for (const group of groups) {
       const pairs = pairInOrder(
         group.base.filter(({ index }) => freeBase.has(index)),
@@ -218,10 +225,15 @@ interface Group<T> {
   readonly head: Slot<Identified<T>>[]
 }
 
-function groupByKey<T>(base: readonly Identified<T>[], head: readonly Identified<T>[]): Group<T>[] {
-  const headByKey = groupBy(slotsOf(head), ({ element }) => element.key)
-  return [...groupBy(slotsOf(base), ({ element }) => element.key)].flatMap(([key, slots]) => {
-    const counterparts = headByKey.get(key)
+/** The elements of the two sides that share what `name` gives; one it gives nothing is in none. */
+function groupsBy<T>(
+  base: readonly Identified<T>[],
+  head: readonly Identified<T>[],
+  name: (element: Identified<T>) => string | undefined,
+): Group<T>[] {
+  const headByName = groupBy(slotsOf(head), ({ element }) => name(element))
+  return [...groupBy(slotsOf(base), ({ element }) => name(element))].flatMap(([shared, slots]) => {
+    const counterparts = shared === undefined ? undefined : headByName.get(shared)
     return counterparts === undefined ? [] : [{ base: slots, head: counterparts }]
   })
 }
@@ -336,21 +348,32 @@ function diffCalls(
   lineFuzz: number,
   headIdOf: HeadIdOf,
 ): ArrayDelta {
-  const [b, h] = identifyEach(base, head, origins, (call, origin) => ({
+  const [b, h] = identifyEach(base, head, origins, (call, origin, side) => ({
     item: call,
     key: call.target,
+    alias: calleeOf(call, side === "base" ? headIdOf : asItIs),
     line: call.line - origin,
   }))
   const isEqual = (was: Call, now: Call): boolean => callsEqual(was, now, headIdOf)
   return classifyArrayDelta(b, h, isEqual, lineFuzz)
 }
 
+const asItIs: HeadIdOf = (id) => id
+
+function calleeOf(call: Call, headIdOf: HeadIdOf): SymbolId | undefined {
+  return call.resolved === null ? undefined : headIdOf(call.resolved)
+}
+
+/** A call to a function that took another name is written with it, and is the same call. */
 function callsEqual(base: Call, head: Call, headIdOf: HeadIdOf): boolean {
-  const wasResolved = base.resolved ?? null
   return (
-    base.target === head.target &&
-    (wasResolved === null ? null : headIdOf(wasResolved)) === (head.resolved ?? null)
+    calleeOf(base, headIdOf) === calleeOf(head, asItIs) &&
+    (base.target === head.target || qualifiedNameOf(base) !== qualifiedNameOf(head))
   )
+}
+
+function qualifiedNameOf({ resolved }: Call): string | undefined {
+  return resolved === null ? undefined : symbolIdParts(resolved)?.qualifiedName
 }
 
 function diffDecorators(

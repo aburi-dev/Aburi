@@ -23,8 +23,8 @@ const CAMEL_BOUNDARY = new RegExp(
   [
     String.raw`(?<=\p{Ll})(?=${UPPER})`,
     // The last capital of a run opens the next word (`URL|Builder`), unless all that follows the
-    // run is the `s` of its plural (`URLs`).
-    String.raw`(?<=${UPPER})(?=${UPPER}(?!s(?!\p{Ll}))\p{Ll})`,
+    // run is the `s` of its plural (`URLs`). A run of two is one word's own (`OAuth`, `IPv4`).
+    String.raw`(?<=${UPPER}{2})(?=${UPPER}(?!s(?!\p{Ll}))\p{Ll})`,
     String.raw`(?<=${LETTER})(?=\p{Nd})`,
     String.raw`(?<=\p{Nd})(?=${LETTER})`,
   ].join("|"),
