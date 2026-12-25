@@ -248,6 +248,41 @@ describe("scan — axios", () => {
     })
   })
 
+  it("records a call of the instance a field of a class that extends another holds, and no method's", async () => {
+    await workspace.writeSources({
+      "src/orders.ts": [
+        'import axios, { type AxiosInstance } from "axios"',
+        'import { BaseClient } from "./base-client"',
+        "",
+        "export class OrdersClient extends BaseClient {",
+        "  private readonly billing: AxiosInstance = axios.create()",
+        "",
+        "  constructor(private readonly api: AxiosInstance) {",
+        "    super()",
+        "  }",
+        "",
+        "  list() {",
+        '    this.billing({ url: "/invoices", method: "post" })',
+        '    this.own({ url: "/own" })',
+        '    return this.api({ url: "/orders" })',
+        "  }",
+        "",
+        "  own(config: object) {",
+        "    return config",
+        "  }",
+        "}",
+      ],
+      "src/base-client.ts": ["export class BaseClient {", "  protected retries = 3", "}"],
+    })
+    expect(await effectsAndCalls("ts:src/orders.ts#OrdersClient.list")).toEqual({
+      effects: [
+        "this.billing effects-plugin:axios:POST:/invoices",
+        "this.api effects-plugin:axios:GET:/orders",
+      ],
+      calls: ["this.own"],
+    })
+  })
+
   it("records a request through the instance HttpService hands on as axiosRef", async () => {
     await workspace.writeSources({
       "src/cats.service.ts": [

@@ -71,6 +71,8 @@ export interface ImportOriginsInput {
   record(event: ExtractionEvent): void
   /** Set where effect plugins are loaded, whose reads take a module's declarations as well. */
   declarations?: DeclarationReadContext
+  /** Whether an effect plugin reads what the names a module exports hold (`attachValues`). */
+  readsImportedValues: boolean
 }
 
 interface Hop {
@@ -190,8 +192,9 @@ interface CreatedResolver {
 
 // A module another file leads to is parsed once per thread, so an effect plugin's gate, a call's
 // class and a decorator's origin cost one parse of each module the workspace imports from. Its
-// declarations are read in that parse only where they are asked for, which is costlier than its
-// edges, and a module asked for them only after its edges were read is parsed again.
+// declarations are read in that parse only where they are asked for, or an effect plugin reads
+// imported values, as reading them is costlier than its edges; a module asked for them only after
+// its edges were read is parsed again.
 // Each remembered answer keeps what computing it learned and said, and hands it to every file that
 // reads the answer, so what a file's extraction learns and says does not depend on which files the
 // thread extracted before it.
@@ -446,8 +449,9 @@ export class ImportOrigins {
   /**
    * The edges with `values` set on each that binds a name a call calls, the leading name of a call
    * through a member of an import (`importedReceiver`), or that of the type a call's receiver is
-   * declared with (`receiverType`): what the workspace module declaring the name holds in it, where an import of
-   * a package names that. A namespace import is keyed by the member the call reads off it.
+   * declared with (`receiverType`): what the workspace module declaring the name holds in it, where
+   * an import of a package names that. A namespace import is keyed by the member the call reads off
+   * it.
    */
   async attachValues(
     fromFile: string,
@@ -458,7 +462,7 @@ export class ImportOrigins {
     for (const call of calls) {
       const reached = [
         call.importedReceiver === true ? exportReadBy(imports, toNfc(call.target)) : null,
-        call.localHead === true ? null : exportCalledBy(imports, toNfc(call.target)),
+        call.localHead === true || call.inNew ? null : exportCalledBy(imports, toNfc(call.target)),
         call.receiverType === undefined ? null : exportNamedBy(imports, toNfc(call.receiverType)),
       ]
       for (const read of reached) {
@@ -568,6 +572,8 @@ export class ImportOrigins {
     for (const call of calls) {
       const type = call.receiverType
       if (typeof type !== "string" || type.length === 0) continue
+      // A field declared with a type holds what is called, and is no method of the class.
+      if (call.calleeType !== undefined) continue
       const member = call.target.slice(call.target.lastIndexOf(".") + 1)
       const owner = await this.#memberOwner(
         { file: fromFile, edges: imports, classes },
@@ -1204,8 +1210,9 @@ export class ImportOrigins {
     return found
   }
 
+  // What the names a module exports hold is asked for of nearly every module a file imports from.
   async #readEdges(path: string): Promise<readonly ImportEdge[]> {
-    return (await this.#read(path, false)).edges ?? []
+    return (await this.#read(path, this.#input.readsImportedValues)).edges ?? []
   }
 
   /** Says the fault, and gives what it said. */

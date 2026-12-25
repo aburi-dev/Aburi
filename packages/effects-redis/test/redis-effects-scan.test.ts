@@ -351,6 +351,38 @@ describe("scan — Redis", () => {
     })
   })
 
+  it("records what a client a memoized factory gives back is sent, by the factory's name", async () => {
+    await workspace.writeSources({
+      "src/redis.ts": [
+        'import Redis from "ioredis"',
+        'import { once } from "lodash"',
+        "",
+        "export const getRedis = once(() => new Redis())",
+        "export const getQueue = once(() => [])",
+      ],
+      "src/cache.ts": [
+        'import { getQueue, getRedis } from "./redis"',
+        "",
+        "export async function remember(key: string, value: string) {",
+        "  await getRedis().pipeline().set(key, value).exec()",
+        "  getQueue().set(key, value)",
+        "}",
+      ],
+    })
+
+    const { symbols } = await scan(["ts:src/cache.ts#remember"])
+    expect(symbols.remember).toEqual({
+      effects: ["x-redis:write getRedis.pipeline.set medium effects-plugin:redis:set:*"],
+      calls: [
+        "getRedis.pipeline.set.exec",
+        "getRedis.pipeline",
+        "getRedis",
+        "getQueue.set",
+        "getQueue",
+      ],
+    })
+  })
+
   it("declines the commands a pipeline opens with or a transaction queues as one array, and leaves alone a transaction opened with its options", async () => {
     await workspace.writeSources({
       "src/redis.ts": [

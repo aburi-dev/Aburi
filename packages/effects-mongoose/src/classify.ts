@@ -174,8 +174,12 @@ function producedPlacement(
 ): Placement | null | undefined {
   const role = roleOfPath(packagePathOf(imports, path.segments.join("."), origin))
   if (role !== undefined) return placed(role, false)
+  // Another package's function, such as the one that memoized a workspace factory, says nothing of
+  // what calling its result gives back.
   const imported = importedReceiverOf(imports, path.segments, origin)
-  if (imported !== null) return placed(heldRole(imported.value, imported.members), false)
+  if (imported !== null && isMongooseValue(imported.value)) {
+    return placed(heldRole(imported.value, imported.members), false)
+  }
   return namedPlacement(path, method, imports, origin) ?? undefined
 }
 
@@ -293,6 +297,11 @@ function placed(role: MongooseRole | null, byName: boolean): Placement | null {
 function roleOfPath(path: PackagePath | null): MongooseRole | null | undefined {
   if (path === null || !isMongooseModule(path.source)) return undefined
   return pathRole(path.source, path.path)
+}
+
+function isMongooseValue(value: ImportedValue): boolean {
+  const reference = value.type === undefined ? value.call : value.type
+  return isMongooseModule(packagePathOfReference(reference).source)
 }
 
 // The type a declaration names says what the name holds; the call an unannotated `const` holds
