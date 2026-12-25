@@ -363,6 +363,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
       await withPublicApiSources({
         workspaceRoot: input.workspaceRoot,
         respectGitignore: input.config.respectGitignore ?? true,
+        configIgnore: input.config.ignore ?? [],
         ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
         components: input.components ?? [],
         files: readFiles,

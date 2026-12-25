@@ -366,7 +366,9 @@ files, such as a Go service beside an npm workspace. Add `search: true` to the
 detector to be asked whatever the root holds, find the projects with
 `findWorkspaceManifests` from `@aburi/core`, and leave `manifest` and `patterns`
 out of the answer: no file declares the members, so the files at the root may
-still be a project of their own.
+still be a project of their own. Hand the search the `respectGitignore` and the
+`configIgnore` of the context, so that it finds no project in a directory the
+scan does not read.
 
 `detectWorkspaces` is asked before `init`, and `aburi init` asks it without
 calling `init` at all, so read the files you need there and release what you open

@@ -44,12 +44,26 @@ describe("the declarations a scan drops", () => {
     ["an enum", rust("enum Shape { Unit }"), "Shape"],
     ["an inline module", rust("mod util {}"), "util"],
     ["a constant", rust("const MAX: u32 = 1;"), "MAX"],
+    [
+      "a function beside a struct of its name",
+      rust("struct Config { port: u16 }", "fn Config(port: u16) -> Config { load(port) }"),
+      "Config",
+    ],
   ])("keeps %s", async (_label, source, qname) => {
     expect(await hintOf(source, qname)).toBeNull()
   })
 })
 
 describe("a data model's shape", () => {
+  it("is the struct's where a function of its name leads", async () => {
+    const source = rust(
+      "struct Config { port: u16 }",
+      "fn Config(port: u16) -> Config { load(port) }",
+    )
+
+    expect(await shapeOf(source, "Config")).toEqual([member("port", "port: u16")])
+  })
+
   it("is each field as written, with the type parameters", async () => {
     const source = rust(
       "struct User<T: Clone> {",

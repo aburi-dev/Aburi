@@ -1,5 +1,5 @@
 import { writtenChildren } from "@aburi/tree-sitter-support"
-import type { DropHint, ExtractionContext, SymbolCandidate } from "@aburi/types"
+import type { DropHint, ExtractionContext, MergedDeclaration, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { statementsOf } from "./ast"
 
@@ -9,7 +9,9 @@ export function classifySymbolDropHint(
 ): DropHint | null {
   switch (symbol.kind) {
     case "class":
-      return holdsFields(symbol.fullNode) ? { reason: "pure DTO", category: "B" } : null
+      return declarationsOf(symbol).every(({ fullNode }) => holdsFields(fullNode))
+        ? { reason: "pure DTO", category: "B" }
+        : null
     case "function":
     case "method":
       return isEmptyBlock(symbol) ? { reason: "empty body", category: "B" } : null
@@ -26,8 +28,11 @@ function holdsFields(item: Node): boolean {
 }
 
 function isEmptyBlock(symbol: SymbolCandidate<Node>): boolean {
-  const declarations = [symbol, ...(symbol.mergedDeclarations ?? [])]
-  return declarations.every(
+  return declarationsOf(symbol).every(
     ({ bodyNode }) => bodyNode !== null && statementsOf(bodyNode).length === 0,
   )
+}
+
+function declarationsOf(symbol: SymbolCandidate<Node>): readonly MergedDeclaration<Node>[] {
+  return [symbol, ...(symbol.mergedDeclarations ?? [])]
 }

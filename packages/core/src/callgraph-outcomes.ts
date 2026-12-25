@@ -13,6 +13,7 @@ import {
 import {
   boundType,
   boundTypeWhere,
+  classNamedByReceiver,
   collectParameterNames,
   importedValueTypeOf,
   importsReadBy,
@@ -170,8 +171,10 @@ export class CallResolver {
     const site = receiverCalls.get(key)
     let receiverType: IRSymbol | null = null
     if (type !== undefined) receiverType = isThroughSuper(call.target) ? null : boundType(ctx, type)
-    else if (importedReceivers.has(key)) receiverType = importedValueTypeOf(ctx)
+    else if (importedReceivers.has(key))
+      receiverType = importedValueTypeOf(ctx) ?? classNamedByReceiver(ctx)
     else if (site !== undefined) receiverType = yield* resultOf(this.#typeReturnedAt(site))
+    else receiverType = classNamedByReceiver(ctx)
     this.#receiverTypes.set(key, receiverType)
     return receiverType
   }

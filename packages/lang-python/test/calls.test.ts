@@ -84,6 +84,39 @@ describe("what a call's receiver is known to be", () => {
     },
   )
 
+  it.each([
+    ["the class itself", "cls()", "cls"],
+    ["a local", "made.save()", "made.save"],
+    ["a member of the class", "cls.shared.save()", "cls.shared.save"],
+    ["a name of a function around the call", "(lambda: made.save())()", "made.save"],
+  ])("a class method's `cls()` gives %s the class's type", async (_label, call, target) => {
+    const source = py(
+      "class Outer:",
+      "    class Repo:",
+      "        @classmethod",
+      "        def create(cls):",
+      "            made = cls()",
+      "            cls.shared = cls()",
+      `            return ${call}`,
+    )
+
+    expect((await callTo(source, "Outer.Repo.create", target)).receiverType).toBe("Outer.Repo")
+  })
+
+  it.each([
+    ["an instance's receiver", ["def run(self):", "    self()"], "self"],
+    ["a static method's parameter", ["@staticmethod", "def run(cls):", "    cls()"], "cls"],
+    [
+      "a name bound again",
+      ["@classmethod", "def run(cls):", "    cls = pick()", "    cls()"],
+      "cls",
+    ],
+  ])("names no type for a call of %s", async (_label, method, target) => {
+    const source = py("class A:", ...method.map((line) => `    ${line}`))
+
+    expect((await callTo(source, "A.run", target)).receiverType).toBeUndefined()
+  })
+
   it("names no type for a local its bindings disagree about", async () => {
     const source = py("def caller(flag):", "    repo = A()", "    repo = B()", "    repo.save()")
 
@@ -122,10 +155,48 @@ describe("a receiver that is what a call gives back", () => {
   })
 })
 
+describe("a receiver that is a member holding what a call gives back", () => {
+  const CALL = "self.repo.save"
+  const memberCall = async (...assignments: string[]) => {
+    const source = py(
+      "class Service:",
+      "    def __init__(self, other):",
+      ...assignments.map((line) => `        ${line}`),
+      "    def run(self):",
+      `        ${CALL}()`,
+    )
+    return callTo(source, "Service.run", CALL)
+  }
+
+  it.each([
+    ["one assignment", ["self.repo = make()"], 3],
+    ["one beside a None", ["self.repo = None", "self.repo = make()"], 4],
+    ["one under an annotation naming no type", ["self.repo: Final = make()"], 3],
+  ])("carries that call for %s", async (_label, assignments, line) => {
+    const call = await memberCall(...assignments)
+
+    expect(call.receiverType).toBeUndefined()
+    expect(call.receiverCall).toEqual({ target: "make", line })
+  })
+
+  it.each([
+    ["two calls", ["self.repo = make()", "self.repo = build()"]],
+    ["a call and another value", ["self.repo = make()", "self.repo = other"]],
+    ["a part of what the call gives back", ["self.repo, self.log = make()"]],
+    ["what a call is added to", ["self.repo += make()"]],
+  ])("carries none for %s", async (_label, assignments) => {
+    const call = await memberCall(...assignments)
+
+    expect(call.receiverType).toBeUndefined()
+    expect(call.receiverCall).toBeUndefined()
+  })
+})
+
 describe("what binds a call's head", () => {
   it.each([
     ["import os\ndef caller():\n    os.remove('x')", "os.remove", { importedReceiver: true }],
     ["def caller():\n    import os\n    os.remove('x')", "os.remove", { importedReceiver: true }],
+    ["from m import make\ndef caller():\n    make().run()", "make.run", {}],
     ["def caller(repo):\n    repo.save()", "repo.save", { localHead: true }],
     [
       "def caller():\n    for repo in repos:\n        repo.save()",

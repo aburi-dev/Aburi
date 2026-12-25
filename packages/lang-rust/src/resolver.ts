@@ -1,8 +1,7 @@
-import { stat } from "node:fs/promises"
-import { join, posix } from "node:path"
+import { posix } from "node:path"
 import { compareCodeUnit, findWorkspaceManifests } from "@aburi/core"
-import { isMissing } from "@aburi/tree-sitter-support"
-import type { ImportResolver, ImportResolverContext, Logger } from "@aburi/types"
+import { FilePresence } from "@aburi/tree-sitter-support"
+import type { ImportResolver, ImportResolverContext } from "@aburi/types"
 import {
   CARGO_MANIFEST,
   type CargoManifest,
@@ -14,7 +13,7 @@ import { PATH_SEPARATOR } from "./imports"
 import { CARGO_SEARCH_IGNORES } from "./workspaces"
 
 export function createRustResolver(ctx: ImportResolverContext): ImportResolver {
-  return new RustImportResolver(ctx.workspaceRoot, ctx.respectGitignore ?? true, ctx.log)
+  return new RustImportResolver(ctx)
 }
 
 interface Crate {
@@ -67,16 +66,13 @@ const TARGET_DIRECTORIES: readonly (readonly string[])[] = [
  * workspace member is, the toolchain's or a dependency's, is outside the workspace.
  */
 class RustImportResolver implements ImportResolver {
-  readonly #workspaceRoot: string
-  readonly #respectGitignore: boolean
-  readonly #log: Logger
+  readonly #ctx: ImportResolverContext
   #crates: Promise<readonly Crate[]> | null = null
-  readonly #isFile = new Map<string, Promise<boolean>>()
+  readonly #files: FilePresence
 
-  constructor(workspaceRoot: string, respectGitignore: boolean, log: Logger) {
-    this.#workspaceRoot = workspaceRoot
-    this.#respectGitignore = respectGitignore
-    this.#log = log
+  constructor(ctx: ImportResolverContext) {
+    this.#ctx = ctx
+    this.#files = new FilePresence(ctx.workspaceRoot)
   }
 
   async resolve(specifier: string, fromFile: string): Promise<readonly string[]> {
@@ -145,7 +141,7 @@ class RustImportResolver implements ImportResolver {
       if (next === "main.rs" && deeper.length === 0) {
         return { directory: targetDirectory, rootFiles: [main], isRoot: true }
       }
-      if (await this.#holdsFile(`${main}.rs`)) {
+      if (await this.#files.holds(`${main}.rs`)) {
         return { directory: targetDirectory, rootFiles: [main], isRoot: false }
       }
       // A module of one of the directory's single-file targets: which, only its `mod` says.
@@ -159,25 +155,10 @@ class RustImportResolver implements ImportResolver {
     return { directory: library, rootFiles, isRoot: false }
   }
 
-  #holdsFile(file: string): Promise<boolean> {
-    let known = this.#isFile.get(file)
-    if (known === undefined) {
-      known = stat(join(this.#workspaceRoot, file)).then(
-        (stats) => stats.isFile(),
-        (error: unknown) => {
-          if (isMissing(error)) return false
-          throw error
-        },
-      )
-      this.#isFile.set(file, known)
-    }
-    return known
-  }
-
   #readCrates(): Promise<readonly Crate[]> {
     this.#crates ??= this.#findCrates().catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error)
-      this.#log.warn(`Rust paths are resolved without the workspace's packages: ${reason}`)
+      this.#ctx.log.warn(`Rust paths are resolved without the workspace's packages: ${reason}`)
       return []
     })
     return this.#crates
@@ -185,14 +166,16 @@ class RustImportResolver implements ImportResolver {
 
   // Deepest root first, so a nested package answers for its own files.
   async #findCrates(): Promise<readonly Crate[]> {
-    const found = await findWorkspaceManifests(this.#workspaceRoot, CARGO_MANIFEST, {
-      respectGitignore: this.#respectGitignore,
+    const { workspaceRoot, respectGitignore = true, configIgnore, log } = this.#ctx
+    const found = await findWorkspaceManifests(workspaceRoot, CARGO_MANIFEST, {
+      respectGitignore,
+      configIgnore,
       ignore: CARGO_SEARCH_IGNORES,
     })
     const manifests = await readFoundCargoManifests(
-      this.#workspaceRoot,
+      workspaceRoot,
       found.map((member) => member.manifest),
-      this.#log,
+      log,
     )
     const read = found.flatMap((member, index) => {
       const manifest = manifests[index]

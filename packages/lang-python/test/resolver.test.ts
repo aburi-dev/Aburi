@@ -55,6 +55,54 @@ describe("where an absolute module is looked for", () => {
     ])
   })
 
+  it.each(["requirements.txt", "requirements-dev.txt", "requirements.in", "Pipfile", "manage.py"])(
+    "is also the directory a program is run from, which a %s marks",
+    async (marker) => {
+      const { resolver } = await resolverOver({
+        [`backend/${marker}`]: "",
+        "backend/app/api.py": "",
+      })
+
+      expect(await resolver.resolve("app.models", "backend/app/api.py")).toEqual([
+        "backend/app/app/models",
+        "backend/app/models",
+        "backend/src/app/models",
+        "app/models",
+        "src/app/models",
+      ])
+    },
+  )
+
+  it("is the nearer first of the project around the file and the directory it is run from", async () => {
+    const { resolver } = await resolverOver({
+      "api/pyproject.toml": py("[project]", 'name = "api"'),
+      "api/worker/requirements.txt": "",
+      "api/worker/jobs/mail.py": "",
+      "site/manage.py": "",
+      "site/shop/pyproject.toml": py("[project]", 'name = "shop"'),
+      "site/shop/views/cart.py": "",
+    })
+
+    expect(await resolver.resolve("x", "api/worker/jobs/mail.py")).toEqual([
+      "api/worker/jobs/x",
+      "api/worker/x",
+      "api/worker/src/x",
+      "api/x",
+      "api/src/x",
+      "x",
+      "src/x",
+    ])
+    expect(await resolver.resolve("x", "site/shop/views/cart.py")).toEqual([
+      "site/shop/views/x",
+      "site/shop/x",
+      "site/shop/src/x",
+      "site/x",
+      "site/src/x",
+      "x",
+      "src/x",
+    ])
+  })
+
   it("is the file's own directory for a script outside every package", async () => {
     const { resolver } = await resolverOver({ "scripts/run.py": "" })
 

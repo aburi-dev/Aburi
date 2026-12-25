@@ -58,12 +58,25 @@ describe("a language plugin's workspace detectors", () => {
 
     const logger = recordingLogger()
 
-    await detectManagers(tree.root, { languages: [plugin], respectGitignore: false, logger })
+    await detectManagers(tree.root, {
+      languages: [plugin],
+      respectGitignore: false,
+      ignore: ["vendor/**"],
+      logger,
+    })
 
     expect(plugin.asked).toEqual(
       tools === null
         ? []
-        : [{ workspaceRoot: tree.root, tools, respectGitignore: false, log: logger }],
+        : [
+            {
+              workspaceRoot: tree.root,
+              tools,
+              respectGitignore: false,
+              configIgnore: ["vendor/**"],
+              log: logger,
+            },
+          ],
     )
   })
 
@@ -424,6 +437,24 @@ describe("a language plugin's workspace detectors", () => {
     })
 
     expect(members).toEqual([{ root: "apps/web", manifest: "apps/web/pyproject.toml" }])
+  })
+
+  it.each<[string, string[], string[]]>([
+    ["a directory", ["vendor/**"], ["apps/api", "apps/web"]],
+    ["a directory by its path alone", ["vendor"], ["apps/api", "apps/web"]],
+    ["one project of several", ["apps/web/**"], ["apps/api", "vendor/kit"]],
+    ["files of the manifest's kind", ["**/*.toml"], ["apps/api", "apps/web", "vendor/kit"]],
+  ])("finds no member in what config.ignore names: %s", async (_case, configIgnore, roots) => {
+    for (const root of ["apps/api", "apps/web", "vendor/kit"]) {
+      await tree.writeSource(`${root}/pyproject.toml`, "")
+    }
+
+    const members = await findWorkspaceManifests(tree.root, "pyproject.toml", {
+      respectGitignore: false,
+      configIgnore,
+    })
+
+    expect(members.map(({ root }) => root)).toEqual(roots)
   })
 
   it("records no manager for a search that met no project", async () => {

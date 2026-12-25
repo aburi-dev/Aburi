@@ -8,7 +8,7 @@ export {
   walkDescendants,
   writtenChildren,
 } from "./ast"
-export { describeError, isMissing, readText, settledValue } from "./files"
+export { describeError, FilePresence, isMissing, readText, settledValue } from "./files"
 export { type ParsedFileReading, syntaxErrorsOf, VendoredGrammar } from "./grammar"
 export { oncePerNode, perTree, walkedOnce } from "./once"
 export { childBelow, childrenBelow, childrenBelowWhere, nearestAbove, parentOf } from "./parents"

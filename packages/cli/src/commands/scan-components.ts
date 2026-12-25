@@ -47,6 +47,7 @@ export async function resolveManagers(
   try {
     return await detectManagers(workspaceRoot, {
       respectGitignore: config.respectGitignore,
+      ignore: config.ignore,
       languages,
       logger,
     })

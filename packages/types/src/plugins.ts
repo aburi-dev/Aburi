@@ -434,6 +434,8 @@ export interface ImportResolverContext {
    * passes over what `.gitignore` excludes, as component detection's does. Absent reads as `true`.
    */
   respectGitignore?: boolean
+  /** `config.ignore`, which such a search passes over as component detection's does. */
+  configIgnore?: readonly string[]
   /**
    * Set when the workspace is a checkout made without its dependencies installed, such as the base
    * of `aburi diff <base>..<head>`: the absolute root of the checkout of the same repository they
@@ -809,6 +811,11 @@ export interface WorkspaceDetectionContext {
   tools: readonly string[]
   /** `config.respectGitignore`: whether a search for members passes over what `.gitignore` excludes. */
   respectGitignore: boolean
+  /**
+   * `config.ignore`: a search for members passes over a directory it names, since the scan reads
+   * none of its files. A member a manifest declares stays one.
+   */
+  configIgnore?: readonly string[]
   /** Where a detector says what it passes over, such as a file its search finds that it cannot read. */
   log: Logger
 }

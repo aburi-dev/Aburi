@@ -131,6 +131,13 @@ describe("what a function returns", () => {
     ["def f():\n    return make()", { call: { target: "make", line: 2 } }],
     ["class A:\n    def f(self) -> Self:\n        return self", { self: true }],
     ["class A:\n    def f(self):\n        return self", { self: true }],
+    ["class A:\n    @classmethod\n    def f(cls):\n        return cls(1)", { self: true }],
+    ["class A:\n    @classmethod\n    def f(klass):\n        return (klass)()", { self: true }],
+    ["class A:\n    def f(self):\n        return self(1)", { call: { target: "self", line: 3 } }],
+    [
+      "class A:\n    @classmethod\n    def f(cls):\n        cls = pick()\n        return cls()",
+      { call: { target: "cls", line: 5 } },
+    ],
     [
       "class User: pass\ndef f() -> User:\n    from b import User\n    return make(User)",
       { type: "User" },

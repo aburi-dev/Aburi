@@ -174,7 +174,12 @@ export function resolveThroughDeclaredType(
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
   if (segments[0] === "super") return resolveThroughSuper(ctx, type, segments, trace)
-  return resolveThroughValueOf(ctx, boundType(ctx, type), trace)
+  const bound = boundType(ctx, type)
+  if (segments.length > 1) return resolveThroughValueOf(ctx, bound, trace)
+  // The callee is itself the class: `cls(…)`, which may be a subclass the method was called on.
+  return bound?.kind === "class" && ctx.run.table.keptSymbolIds.has(bound.id)
+    ? { id: bound.id, confidence: "medium" }
+    : null
 }
 
 export function resolveThroughImportedValue(
@@ -475,6 +480,14 @@ function boundDeclaration(ctx: ResolveTargetContext, name: string): IRSymbol | n
   }
   const bound = resolveBoundHead(typeCtx, head, tail, newTrace())
   return bound?.hit == null ? null : (ctx.run.table.allById.get(bound.hit.id) ?? null)
+}
+
+/** The class a call's receiver names: `Repo` of `Repo.create()`. */
+export function classNamedByReceiver(ctx: ResolveTargetContext): IRSymbol | null {
+  const receiver = splitTargetSegments(ctx.target).slice(0, -1)
+  const [head] = receiver
+  if (head === undefined || ctx.localHead === true || ctx.parameterNames.has(head)) return null
+  return boundClass(ctx, receiver.join("."))
 }
 
 export function boundTypeWhere(

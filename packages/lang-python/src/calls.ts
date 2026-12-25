@@ -22,6 +22,7 @@ import {
   type ImportedName,
   importOf,
   lookupName,
+  methodReceiving,
   type NameLookup,
   type Scope,
   type Scopes,
@@ -172,7 +173,7 @@ function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): Receiver
   // The receiver is what that call gives back, which no type its callee is declared with says.
   if (inline !== null) {
     if (head === null) return { receiverCall: inline }
-    return { ...headFlags(lookupName(scopes, head, head.text), true), receiverCall: inline }
+    return { ...headFlags(lookupName(scopes, head, head.text), false), receiverCall: inline }
   }
   if (callee.throughSuper) {
     const type = superclassAround(call, scopes)
@@ -181,10 +182,8 @@ function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): Receiver
   if (head === null) return {}
   const found = lookupName(scopes, head, head.text)
   const flags = headFlags(found, callee.segments.length > 1)
-  const type = receiverTypeOf(head, found, callee.segments, scopes)
+  const { type, call: held } = receiverRead(head, found, callee.segments, scopes)
   if (type !== null) return { ...flags, receiverType: type }
-  const held =
-    callee.segments.length === 2 && found.where !== "unbound" ? heldCallOf(found.bindings) : null
   const site = held === null ? null : callSiteOf(held)
   return site === null ? flags : { ...flags, receiverCall: site }
 }
@@ -197,34 +196,40 @@ function headFlags(found: NameLookup, member: boolean): ReceiverFields {
   return found.where === "local" ? { localHead: true } : {}
 }
 
-function receiverTypeOf(
+/** What a receiver is known to be: its type, or where none is known, the call it holds. */
+interface ReceiverRead {
+  readonly type: string | null
+  readonly call: Node | null
+}
+
+const UNREAD_RECEIVER: ReceiverRead = { type: null, call: null }
+
+function receiverRead(
   head: Node,
   found: NameLookup,
   segments: readonly string[],
   scopes: Scopes,
-): string | null {
-  if (found.where === "unbound") return null
-  const method = found.where === "local" ? receiverMethod(found.scope, head.text, found) : null
+): ReceiverRead {
+  if (found.where === "unbound") return UNREAD_RECEIVER
+  const method = methodReceiving(found, head.text)
   if (method !== null) {
     const info = classInfoOf(method.owner)
-    if (segments.length === 2) return info.qualifiedName
     const member = segments[1]
-    if (segments.length !== 3 || member === undefined) return null
-    return info.memberTypes.get(member) ?? null
+    // `cls(…)` constructs the class its method is called on.
+    if (member === undefined)
+      return { type: method.bindsClass ? info.qualifiedName : null, call: null }
+    if (segments.length === 2) return { type: info.qualifiedName, call: null }
+    if (segments.length !== 3) return UNREAD_RECEIVER
+    return {
+      type: info.memberTypes.get(member) ?? null,
+      call: info.memberCalls.get(member) ?? null,
+    }
   }
-  if (segments.length !== 2 || importOf(found.bindings) !== null) return null
-  return agreedType(scopes, found)
-}
-
-function receiverMethod(
-  scope: Scope,
-  name: string,
-  found: Extract<NameLookup, { where: "local" }>,
-): NonNullable<Scope["method"]> | null {
-  const method = scope.method
-  if (method === null || method.receiver !== name) return null
-  const [only, ...more] = found.bindings
-  return more.length === 0 && only?.by === "parameter" ? method : null
+  if (segments.length !== 2) return UNREAD_RECEIVER
+  return {
+    type: importOf(found.bindings) === null ? agreedType(scopes, found) : null,
+    call: heldCallOf(found.bindings),
+  }
 }
 
 // `super()` reads the class the function it is written in is defined in.

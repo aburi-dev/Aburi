@@ -75,12 +75,47 @@ describe("where an import path is looked for", () => {
       "legacy/go.mod": "go 1.22\n",
     })
 
-    expect(await resolver.resolve("example.com/app/legacy", "main.go")).toEqual(["legacy"])
-    expect(await resolver.resolve("legacy/x", "main.go")).toEqual([])
+    expect(await resolver.resolve("example.com/app/legacy", "main.go")).toEqual([])
+    expect(await resolver.resolve("example.com/app/legacy/store", "main.go")).toEqual([])
+    expect(await resolver.resolve("example.com/app/store", "main.go")).toEqual(["store"])
     expect(log.warnings).toEqual([
       "legacy/go.mod declares no module path, so imports of its packages are resolved as outside the workspace",
     ])
   })
+
+  it.each([
+    ["a module of another path", "module example.com/other\n"],
+    ["a module the go tool would refuse", 'module "example.com/app/tools\n'],
+    ["a module declaring no path", "go 1.22\n"],
+  ])("is not under the module around it for %s", async (_case, nested) => {
+    const { resolver } = await resolverOver({
+      "go.mod": "module example.com/app\n",
+      "tools/go.mod": nested,
+    })
+
+    expect(await resolver.resolve("example.com/app/tools", "main.go")).toEqual([])
+    expect(await resolver.resolve("example.com/app/tools/gen/cmd", "main.go")).toEqual([])
+  })
+
+  it("is outside the module a go.work uses, where a go.mod it does not use is between", async () => {
+    const { resolver } = await resolverOver({
+      "go.work": "go 1.22\n\nuse .\n",
+      "go.mod": "module example.com/app\n",
+      "scratch/go.mod": "module example.com/scratch\n",
+    })
+
+    expect(await resolver.resolve("example.com/app/scratch/x", "main.go")).toEqual([])
+    expect(await resolver.resolve("example.com/app/store", "main.go")).toEqual(["store"])
+  })
+
+  it.each(["example.com/app/../secret", "example.com/app/./store", "example.com/app/.."])(
+    "is nowhere for %s, an import path the go tool refuses",
+    async (path) => {
+      const { resolver } = await resolverOver({ "go.mod": "module example.com/app\n" })
+
+      expect(await resolver.resolve(path, "main.go")).toEqual([])
+    },
+  )
 
   it("passes over a go.mod below the root that cannot be read, and no other", async () => {
     const { resolver, log } = await resolverOver({

@@ -232,6 +232,7 @@ describe("what a call's receiver is known to be", () => {
 describe("what binds a call's head", () => {
   it.each([
     ["store.Open()", "store.Open", { importedReceiver: true }],
+    ["store.Open().Save()", "store.Open.Save", {}],
     ["p.Save()", "p.Save", { localHead: true }],
     ["for _, r := range items {\n\t\tr.Save()\n\t}", "r.Save", { localHead: true }],
     ["const helper = 1\n\t_ = helper.String()", "helper.String", { localHead: true }],

@@ -1,7 +1,7 @@
 import { parentOf, throughParentheses, Unread, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { definitionOf, dottedName } from "./ast"
+import { definitionOf, dottedName, qualifiedClassName } from "./ast"
 import { fromModuleSpecifier } from "./imports"
 
 /** The module, and the name taken from it, an import binds; `*` where it binds the module itself. */
@@ -38,6 +38,8 @@ export interface Scope {
 export interface MethodReceiver {
   readonly owner: Node
   readonly receiver: string
+  /** A `@classmethod`'s receiver, the class itself, which a call of it constructs. */
+  readonly bindsClass: boolean
 }
 
 interface MutableScope extends Scope {
@@ -378,10 +380,12 @@ function walrusScope(scope: MutableScope): MutableScope {
 
 function methodReceiverOf(node: Node, scope: Scope): MethodReceiver | null {
   if (scope.kind !== "class") return null
-  if (decoratorNamesOf(node).includes("staticmethod")) return null
+  const decorators = decoratorNamesOf(node)
+  if (decorators.includes("staticmethod")) return null
   const first = receiverParameter(node)
   const receiver = first === null ? null : parameterName(first)
-  return receiver === null ? null : { owner: scope.node, receiver }
+  if (receiver === null) return null
+  return { owner: scope.node, receiver, bindsClass: decorators.includes("classmethod") }
 }
 
 /**
@@ -557,9 +561,31 @@ export function agreedType(scopes: Scopes, found: NameLookup): string | null {
 
 /** The type a binding of `scope` gives its name, as the module reads it. */
 export function typeGivenBy(scopes: Scopes, scope: Scope, binding: Binding): string | null {
+  if (binding.type === undefined && binding.call !== undefined) {
+    const owner = classConstructedThroughReceiver(scopes, binding.call)
+    return owner === null ? null : qualifiedClassName(owner)
+  }
   // A parameter's annotation runs where its function is defined.
   const written = binding.by === "parameter" ? (scope.parent ?? scope) : scope
   return readAsAtModule(scopes, written, binding.type ?? null)
+}
+
+/** The method whose receiver a name is: its first parameter, which nothing in the method rebinds. */
+export function methodReceiving(found: NameLookup, name: string): MethodReceiver | null {
+  if (found.where !== "local") return null
+  const method = found.scope.method
+  if (method === null || method.receiver !== name) return null
+  const [only, ...more] = found.bindings
+  return more.length === 0 && only?.by === "parameter" ? method : null
+}
+
+/** The class whose `@classmethod` writes `call` as a call of its receiver: `cls(…)`. */
+export function classConstructedThroughReceiver(scopes: Scopes, call: Node): Node | null {
+  const written = call.childForFieldName("function")
+  const callee = written === null ? null : throughParentheses(written)
+  if (callee?.type !== "identifier") return null
+  const method = methodReceiving(lookupName(scopes, callee, callee.text), callee.text)
+  return method?.bindsClass === true ? method.owner : null
 }
 
 /** The one call a name's only binding holds the result of. */

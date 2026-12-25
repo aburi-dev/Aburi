@@ -9,6 +9,7 @@ import {
   type MergedDeclaration,
   type SymbolCandidate,
   type SymbolId,
+  type SymbolKind,
   type Visibility,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
@@ -375,7 +376,9 @@ function traitsImplementedIn(root: Node): Map<string, string[]> {
 
 /**
  * The declarations of one id, folded into one Symbol: an inherent method and a trait's method of
- * one name, and a name the parser recovered twice. The first written leads.
+ * one name, a value and a type or a module of one name, which Rust keeps in namespaces of their
+ * own, and a name the parser recovered twice. A value leads, as what runs, and then the first
+ * written.
  */
 class DeclarationSink {
   readonly #byId = new Map<string, SymbolCandidate<Node>[]>()
@@ -392,15 +395,24 @@ class DeclarationSink {
 }
 
 function fold(group: readonly SymbolCandidate<Node>[]): SymbolCandidate<Node> {
-  const [lead, ...more] = group
+  const lead = group.find((candidate) => VALUE_KINDS.has(candidate.kind)) ?? group[0]
   if (lead === undefined) throw new Error("a declaration group holds a declaration")
-  if (more.length === 0) return lead
-  const derivedBy = [...lead.derivedBy]
+  if (group.length === 1) return lead
+  const derivedBy = new Set(lead.derivedBy)
   const merged: MergedDeclaration<Node>[] = []
-  for (const candidate of more) {
-    for (const token of candidate.derivedBy) if (!derivedBy.includes(token)) derivedBy.push(token)
+  for (const candidate of group) {
+    for (const token of candidate.derivedBy) derivedBy.add(token)
+    if (candidate === lead) continue
     merged.push({ bodyNode: candidate.bodyNode, fullNode: candidate.fullNode })
   }
-  derivedBy.push(RUST_DERIVED_BY.merged)
-  return { ...lead, derivedBy, mergedDeclarations: merged }
+  const interfaces = new Set(group.flatMap((candidate) => candidate.interfaces ?? []))
+  return {
+    ...lead,
+    decorators: group.flatMap((candidate) => candidate.decorators),
+    derivedBy: [...derivedBy, RUST_DERIVED_BY.merged],
+    mergedDeclarations: merged,
+    ...(interfaces.size === 0 ? {} : { interfaces: [...interfaces] }),
+  }
 }
+
+const VALUE_KINDS: ReadonlySet<SymbolKind> = new Set(["function", "method", "const", "variable"])

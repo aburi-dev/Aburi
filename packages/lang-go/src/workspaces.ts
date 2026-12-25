@@ -11,7 +11,7 @@ import type {
 import { MalformedGoFile, parseGoMod, parseGoWork, withoutMajorVersion } from "./gomod"
 
 const GO_WORK = "go.work"
-const GO_MOD = "go.mod"
+export const GO_MOD = "go.mod"
 
 export const GO_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
   { tool: "go", markers: [GO_WORK, GO_MOD], search: true },
@@ -49,6 +49,7 @@ export async function detectGoWorkspaces(
   }
   const found = await findWorkspaceManifests(workspaceRoot, GO_MOD, {
     respectGitignore: ctx.respectGitignore,
+    configIgnore: ctx.configIgnore,
     ignore: GO_SEARCH_IGNORES,
   })
   const members = modulesRead(found, await describedModules(workspaceRoot, found), ctx.log)
