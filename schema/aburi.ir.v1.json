@@ -528,7 +528,7 @@
           "type": "array",
           "items": { "$ref": "#/$defs/LanguageId" },
           "minItems": 1,
-          "description": "What the component is written in, by the extensions of its files. A Symbol of a .tsx file has language ts, so this is not the set of its Symbols' languages."
+          "description": "What the component is written in, by the extensions of its files. A component declared through config carries the languages written there verbatim, or ts when none is given, whatever its files are. A Symbol of a .tsx file has language ts, so this is not the set of its Symbols' languages."
         },
         "frameworks": {
           "type": "array",

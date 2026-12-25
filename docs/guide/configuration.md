@@ -284,7 +284,8 @@ writing a plugin:
 ```
 
 Analysis output shows these kinds as `framework:hint:acme:controller`, so they
-never collide with a published `framework-acme` plugin. A rule can also add a
+never collide with the kinds of a published `framework-acme` plugin. The hint's own
+`name` still must not be a framework id a loaded plugin declares. A rule can also add a
 `derivedBy` reason, or set `drop: true` to drop the symbols it matches. A plugin
 listed in `frameworks` goes first: a class it recognizes keeps its
 classification.

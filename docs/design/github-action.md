@@ -319,7 +319,7 @@ So the work splits across two workflows, which is what this repository does:
 
 | | Runs as | Does |
 |---|---|---|
-| [`aburi.yml`](https://github.com/aburi-dev/Aburi/blob/main/.github/workflows/aburi.yml) | `pull_request`, read-only on a fork | Analyses the head, gates the check, uploads `.aburi/` as the `aburi-diff` artifact, hidden files included since the directory is one |
+| [`aburi.yml`](https://github.com/aburi-dev/Aburi/blob/main/.github/workflows/aburi.yml) | `pull_request`, read-only on a fork | Analyses the head, gates the check, uploads `.aburi/`, but for the extraction cache in `.aburi/cache/`, as the `aburi-diff` artifact, hidden files included since the directory is one |
 | [`aburi-comment.yml`](https://github.com/aburi-dev/Aburi/blob/main/.github/workflows/aburi-comment.yml) | `workflow_run`, base repository | Downloads that artifact and upserts the comment |
 
 Three things make the second half safe to give a writable token:

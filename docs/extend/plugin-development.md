@@ -68,8 +68,10 @@ Key rules:
   IR files warns where the two sides loaded different versions, so take it from your
   `package.json` rather than writing it by hand.
 - An extension kind is yours when `extKinds` lists it or it falls under one of
-  `extKindPrefixes`. Listed ids do not have to sit under your own prefix, but
-  keeping them there keeps your vocabulary in one namespace.
+  `extKindPrefixes`. A listed id does not have to sit under your own prefix, but the
+  registry refuses the plugin at startup, with exit `3`, where one starts with a root your
+  plugin type may not own (a framework plugin's all start with `framework:`), or falls under
+  a prefix another loaded plugin owns. Under your own prefix it can do neither.
 - `derivedByPrefixes` claims the tag prefixes your plugin will emit in
   `derivedBy`. At least one entry the plugin returns for a Symbol must fall
   under one of these prefixes, so the entry says which plugin classified it;
@@ -619,8 +621,8 @@ Contracts:
 - `asSyntaxNode` returns `null` for a node without a numeric `startPosition.row`,
   so a language plugin must hand over nodes that carry one, or every framework
   plugin that reads its nodes classifies nothing.
-- Any `extKind` you emit must be declared in your manifest's `extKindPrefixes`,
-  and at least one `derivedBy` entry of each classification under its
+- Any `extKind` you emit must be listed in your manifest's `extKinds` or fall under one of
+  its `extKindPrefixes`, and at least one `derivedBy` entry of each classification under its
   `derivedByPrefixes`.
 - Match a decorator on the name it was **imported** under, not the one the source
   wrote, and read `ImportEdge.origins` for provenance before `ImportEdge.source`.

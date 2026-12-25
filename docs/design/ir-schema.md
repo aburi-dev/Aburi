@@ -167,7 +167,7 @@ Normalizing at the comparator instead would fix an ordering and leave the two sp
   "symbols": [ /* Symbol[] */ ],              // required
   "dependencies": [ /* Dependency[] */ ],     // required
   "stats": {                                  // required
-    "totalFiles": 18,
+    "totalFiles": 19,
     "parsedFiles": 18,
     "keptSymbols": 27,
     "droppedSymbols": 7,
@@ -319,7 +319,7 @@ The core entity of the review unit.
   "kind": "method",                           // required, enum §5.1
   "extKind": null,                            // required, nullable; language extension §5.2
   "name": "InvoiceService.createInvoice",     // required, qualified name
-  "language": "ts",                           // required, short-form lang id (e.g. ts / tsx / py / go / rs)
+  "language": "ts",                           // required, the id of the language plugin that read it (ts / py / go / rs)
   "component": "billing",                     // Class A (§1.1) — always present, null = outside any component
   "visibility": "public",                     // required, enum §5.3
   "decorators": [ /* Decorator[] */ ],        // required

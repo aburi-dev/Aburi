@@ -40,7 +40,7 @@ The language plugin only provides "what was called" at the string level. The eff
 The responsibility is confined to a pure function "callee → effect classification". As a result:
 - Effect plugins reduce to almost purely declarative pattern matching
 - Unit testing is easy (feed a callee string and assert the expected effectId)
-- They can serve more than one language, since a callee string is all they read (§11.4). No first-party plugin does yet
+- They can serve more than one language, since what they read of a call (its callee string, the file's imports, the receiver's type) has one form for all of them (§11.4). No first-party plugin is written for another language yet
 
 ## 3. Lifecycle
 
@@ -849,7 +849,7 @@ For the use case of searching "Symbols that use Prisma" at the Symbol level, loo
 
 Prisma is used from TS and from Python alike (`prisma-client-py`). Because effect plugins are language-independent by design, a single plugin could recognize Prisma calls in both languages, and `ClassifyContext.language` is there for the per-language behavior it would need.
 
-No first-party plugin does so yet. Each one's import gate and method names are its JavaScript library's, so `effects-prisma` leaves `db.user.find_many()` beside `from prisma import Prisma` in `calls[]`, and a Python, Go or Rust call gets no effect.
+No first-party plugin is written to do so yet. Each one's import gate and method names are its JavaScript library's, so `effects-prisma` leaves `db.user.find_many()` beside `from prisma import Prisma` in `calls[]`. None checks `ClassifyContext.language` either, so a call of another language gets an effect where its package and method happen to be spelled as the JavaScript ones are: `queue.add(…)` beside Python's `from bullmq import Queue` is `queue.publish`, and `self.redis.set(…)` beside `import redis` is `x-redis:write`.
 
 ### 11.5 Why using owner.extKind is allowed
 

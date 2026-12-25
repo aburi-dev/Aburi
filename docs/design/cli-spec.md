@@ -343,7 +343,9 @@ calls 1310 · resolved 1203 · unresolved 107 (external 30 · dynamic 60 · ambi
 ```
 
 A field may be added at the end of either line, so a script reads a count by its label and not by
-its position.
+its position. Where the workspace holds generated files, the second line ends in
+`; generated files: calls 2 · resolved 2`, which counts their calls alone under the same labels, so a
+script reads the part before the `;`.
 
 ### 5.6 stderr (Warnings)
 

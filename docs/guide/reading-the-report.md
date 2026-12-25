@@ -21,9 +21,14 @@ Each one lands in a single bucket:
 | `added` | Did not exist in the base revision. |
 | `removed` | Existed in the base revision and is gone. |
 | `changed` | Same symbol, different behaviour, or Aburi grew more or less sure of it. |
-| `moved` | Same behaviour and same name, in a different file or under a renamed owner. A symbol renamed itself is `moved+changed`: its name is part of its API. |
+| `moved` | Same behaviour and same name, in a different file or under a renamed owner. A symbol renamed itself is `moved+changed` where Aburi paired its two names: a name is part of the API. |
 | `moved+changed` | Both. |
 | `unknown` | Aburi could not read one side. See [Gaps](#gaps-in-the-report). |
+
+A rename Aburi cannot pair is one `added` and one `removed`. That is what a new name on a
+constant, or on a body that only calls something, gives unless the two names are close: nothing in
+such a body tells the symbol from another. An interface or a data class renamed in
+place can be `moved` alone, since Aburi fingerprints its members and not its name.
 
 `?N unknown` shows up when that count is non-zero. When you see it, read the
 added and removed counts beside it as lower bounds.
@@ -73,20 +78,23 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice that reaches from test code into the code under test still draws its test members. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
 | ⚙ Generated files | Changes to symbols of generated code and the call edges they gained or lost, counted in one line that names each generated file with its changes by status (`+2016 -24`). A change counted here is not listed in the sections above, though a Slice that reaches beyond generated files still draws its generated members. | Check the generator ran, and that a removal it counts is one you expected. |
 
-Every moved entry ends with how Aburi paired the two sides, as in
+A moved entry outside 🧪 Test files ends with how Aburi paired the two sides, as in
 ``from `src/utils/money.ts` to `src/lib/money.ts` (`git-rename`)``:
 
 | Pairing | What it rests on | How far to trust it |
 |---|---|---|
-| `id-match` | The same symbol id on both sides. | Certain. |
 | `git-rename` | Git recorded the file as renamed, and the symbol kept its name in it. | Strong. |
-| `logic-fingerprint` | One removed and one added symbol have identical logic. | Strong. |
-| `logic-fingerprint+name-disambiguation` | Several symbols have that logic, and the names chose among them. | Strong for the body. Check the name when the bodies are short. |
-| `name-signature` | A similar name and signature; the body differs. | A judgement. Check that it is the same symbol. |
-| `dropped-weak-match` | The only boilerplate symbols of that kind with that name, or in a file of that name, on the two sides. | A judgement. Check the members when it is `moved+changed`. |
+| `logic-fingerprint` | A removed symbol and an added one have identical logic. Where several added ones have it, the closest name was taken. | Strong. Check the name when the body is short. |
+| `logic-fingerprint+name-disambiguation` | Several removed symbols have that logic, and the names chose among them. Or the logic says nothing (a constant, a class, a body that only calls something), and the name alone paired the two. | Strong for the body in the first case. In the second the body may differ: a constant can have moved and changed its value. Check it. |
+| `name-signature` | A similar name and signature; the body may differ. | A judgement. Check that it is the same symbol. |
+| `dropped-weak-match` | Of the symbols nothing above paired, the only boilerplate ones of that kind with that name, or in a file of that name, on the two sides. | A judgement. Check the members when it is `moved+changed`. |
 
-`name-signature` followed by `through 2 members` is a class or another owner paired because
-that many of its members paired into one owner. It is as sure as those member entries are.
+Two entries say more after `name-signature`, and neither compared a name or a signature:
+
+- `through 2 members` is a class or another owner paired because that many of its members paired
+  into one owner. It is as sure as those member entries are.
+- `through 1 route` is a route paired because both sides serve that endpoint, as when
+  `/users/:id` becomes `/users/:userId`.
 
 Learn the split between **API changes** and **Logic changes** first. An API
 change can break code outside the module it was made in. A logic change alters
@@ -242,7 +250,7 @@ entry has no Boundary line.
 A route, or another symbol a framework plugin classified, also lists its
 **Middleware**, the functions that run before its handler, in order: Express,
 Hono and React Router middleware, Fastify hooks, the handlers SvelteKit's
-`sequence` joins, h3's `middleware`, the procedures a tRPC router builds on.
+`sequence` joins, h3's `onRequest` or `middleware`, the procedures a tRPC router builds on.
 Removing one is a logic change that names it:
 
 ```diff

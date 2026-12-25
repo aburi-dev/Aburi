@@ -163,7 +163,7 @@ file removed.
 | `--lsp` / `--no-lsp` | Override `lsp.enabled` for this run. `--lsp` still needs a server under `lsp.servers` to talk to. |
 | `--compact` / `--no-compact` | JSON on one line, or indented. Falls back to `output.compact`, then indented. |
 | `--graph` | Also write the [graph view](#the-graph-view) to `graph/` in the output directory, in place of an earlier one. A scan without it leaves an earlier view as it was. |
-| `--quiet` | Print the two census lines alone on stdout, not the path of each file written. stderr is unchanged. The first line gains ` · <n> unnameable` when files were left out because the IR cannot spell their names. Read a count by its label: a field may be added at the end of a line. |
+| `--quiet` | Print the two census lines alone on stdout, not the path of each file written. stderr is unchanged. The first line gains ` · <n> unnameable` when files were left out because the IR cannot spell their names. Read a count by its label, not its position: a field may be added at the end of a line. Of the `calls` line, read the part before the `;`, since what follows counts the calls of generated files alone under the same labels. |
 | `--concurrency <n>` | How many worker threads extract the files. By default one fewer than the processors, fewer when free memory or a small workspace calls for it; `1` extracts every file on the main thread. The output is the same at any value. |
 | `--no-cache` | Neither read nor write the extraction cache (below). The output is the same either way. |
 | `--no-timestamp` | Omit `discoveredAt` from `aburi-vocab-discovered.json`. Implicit when `CI` is set. `aburi.ir.json` carries no timestamp either way. |
@@ -441,9 +441,10 @@ sections are short, which were cut short and which went:
 > ⚠ **2 sections were omitted** to keep this report within 65507 bytes: 💧 Dropped changes, 🎨 Syntax-only changes. The full report, the same diff without a size cap, is `diff.full.md` beside `diff.md`.
 ```
 
-The sections that survive are the important ones. The source links go first, then the 📋 Overview, both whole as soon
-as anything must go. The sections follow from the bottom of the report: Generated files, Test files, Syntax-only changes,
-and API changes last. A small section can stay where a larger one ranked above it did not fit.
+The sections that survive are the important ones. The source links go first, as soon as
+anything must go, then the 📋 Overview where that was not enough, each whole. The sections follow
+from the bottom of the report: Generated files, Test files, Syntax-only changes, and API changes
+last. A small section can stay where a larger one ranked above it did not fit.
 `diff.json` is never capped, so nothing is lost from the artefact you can query. When the cap
 changed anything, the uncapped report is written beside the capped one as `diff.full.md`, which
 is what the note points at. Like `diff.json` and `diff.md`, one left from an earlier run is
@@ -828,7 +829,10 @@ throw it, setting a non-zero `process.exitCode` once the event loop drains
 descriptor refused as that event; with no listener, or one that rethrows, the
 process ends at that write, before `aburi diff` removes its base worktree. The
 streams to listen on are the `stdout` and `stderr` it passes, unless they are
-in-memory captures. The scan's log goes to that `stderr` too.
+in-memory captures, and `process.stdout` and `process.stderr` in any case. The
+scan's log goes to the `stderr` passed in, but what a plugin prints with
+`console.log` or `console.error` goes to the process's own streams, whichever
+were passed.
 
 ---
 

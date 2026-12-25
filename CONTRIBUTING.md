@@ -50,7 +50,8 @@ Up to four workflows then run on your pull request:
 - [`benchmark.yml`](.github/workflows/benchmark.yml) runs when the pull request touches `packages/`,
   `benchmarks/public-repos/`, `benchmarks/perf-1k/`, `pnpm-lock.yaml` or the workflow itself. It
   scans the 1,200-file reference corpus and is red when the wall time or the peak memory passes its
-  threshold, whatever the tests say.
+  threshold, whatever the tests say. It also measures `express` against the pull request's base, and
+  is red when that grew by more than 20% or took more than 2048 MiB.
 - [`docs-preview.yml`](.github/workflows/docs-preview.yml) uploads a preview of the docs site,
   unless the branch is a fork's or Dependabot's, which get no secrets.
 
@@ -66,13 +67,13 @@ the gate. A Symbol its module does not export, such as a private helper, is one,
 not turn the check red. The files the `testFiles` in [`aburi.json`](aburi.json) name (the tests, the
 test helpers and the showcase's sample projects) are the other, and their changes are in the report's
 folded `🧪 Test files` section instead. An exported Symbol of any other file the scan reads counts,
-the docs site, `examples/src` and the repository's scripts included. That section comes last, so it is the first one the comment's size
-cap drops on a large pull request; `diff.full.md` in the run's `aburi-diff` artifact holds the
+the docs site, `examples/src` and the repository's scripts included. On a large pull request that section is among the first the comment's size
+cap drops, after the links to the source, the Overview and `⚙ Generated files`; `diff.full.md` in the run's `aburi-diff` artifact holds the
 whole report. A second job in the same workflow runs the action your branch contains the way a
 consumer's `cli: dlx` workflow does, with the published CLI and TypeScript plugin, and posts
 nothing: it is red when the action's own toolchain steps fail.
 
-From a fork, that run's token is read-only and cannot post, so a third workflow does it:
+From a fork, that run's token is read-only and cannot post, so another workflow does it:
 [`aburi-comment.yml`](.github/workflows/aburi-comment.yml) picks the report up from the
 `aburi-diff` artifact afterwards and comments with this repository's own token. It posts no
 check of its own — the comment appearing is the signal — so expect it a minute or so after the
