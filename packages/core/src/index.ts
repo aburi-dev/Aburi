@@ -51,7 +51,11 @@ export {
   type RequestEdge,
   reconstructRequestEdgesFromIR,
 } from "./endpoints/endpoints"
-export { routePathOfPattern } from "./endpoints/route-pattern"
+export {
+  type RoutePatternOptions,
+  routePathOfPattern,
+  routePathsOfPattern,
+} from "./endpoints/route-pattern"
 export {
   CoreError,
   type CoreErrorCode,

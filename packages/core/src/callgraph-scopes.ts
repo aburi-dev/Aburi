@@ -391,6 +391,51 @@ function* classChain(run: ResolutionRun, first: IRSymbol | null): Iterable<IRSym
   }
 }
 
+/** By method, those of `classes` whose instances have it; a test's class holds only a test's. */
+export function classesHolding(
+  run: ResolutionRun,
+  asked:
+    | { readonly classes: readonly SymbolId[]; readonly methods: readonly SymbolId[] }
+    | undefined,
+): Map<SymbolId, SymbolId[]> {
+  const holding = new Map<SymbolId, SymbolId[]>()
+  if (asked === undefined) return holding
+  const { allById, moduleOf } = run.table
+  const declared = new Map<string, { id: SymbolId; member: string; inTest: boolean }[]>()
+  for (const id of asked.methods) {
+    const method = allById.get(id)
+    if (method === undefined) continue
+    const at = method.name.lastIndexOf(".")
+    const key = ownerKey(moduleOf(method.source.file), method.name.slice(0, at))
+    const members = declared.get(key) ?? []
+    members.push({
+      id,
+      member: method.name.slice(at + 1),
+      inTest: run.isTestFile(method.source.file),
+    })
+    declared.set(key, members)
+  }
+  for (const id of asked.classes) {
+    const type = allById.get(id)
+    if (type === undefined) continue
+    const inTest = run.isTestFile(type.source.file)
+    const nearer: IRSymbol[] = []
+    for (const owner of classChain(run, type)) {
+      for (const method of declared.get(ownerKey(moduleOf(owner.source.file), owner.name)) ?? []) {
+        if (inTest && !method.inTest) continue
+        if (nearer.some((each) => declaresMember(run, each, method.member))) continue
+        holding.set(method.id, [...(holding.get(method.id) ?? []), id])
+      }
+      nearer.push(owner)
+    }
+  }
+  return holding
+}
+
+function ownerKey(module: string, name: string): string {
+  return `${module}\0${name}`
+}
+
 function instanceMembersNamed(
   run: ResolutionRun,
   owner: IRSymbol,
@@ -685,6 +730,12 @@ function resolveInImportScope(
     const id = memberId(ctx, file, name, rest, trace)
     if (id !== null) candidates.set(id, guessed && candidates.get(id) !== false)
   }
+  if (candidates.size === 0) {
+    for (const entry of imported.names) {
+      const id = declaredBesideAssignment(ctx, entry, trace)
+      if (id !== null) candidates.set(id, true)
+    }
+  }
   const [only, ...others] = candidates.keys()
   if (only !== undefined && others.length === 0) {
     return { hit: { id: only, confidence: candidates.get(only) === true ? "medium" : "high" } }
@@ -699,6 +750,24 @@ function resolveInImportScope(
   // name, so the import binds the head even where the module does not declare it.
   const bound = renamed || names.some(({ file, name }) => ownsMembers(ctx, file, name))
   return bound ? NO_MEMBER : null
+}
+
+// What a CommonJS module hangs on the value it exports, as `const api = { list }` and
+// `create.open = open` do, is no Symbol under that value, so the name leads to the declaration.
+function declaredBesideAssignment(
+  ctx: ResolveTargetContext,
+  { file, name, rest }: ImportedName,
+  trace: ResolutionTrace,
+): SymbolId | null {
+  const [member, ...more] = rest
+  if (member === undefined) return null
+  if (name !== EXPORT_ASSIGNMENT_NAME && name !== DEFAULT_EXPORT_NAME) return null
+  const { table } = ctx.run
+  const module = table.moduleOf(file)
+  const assigned = table.exportsByModule.get(module)?.get(EXPORT_ASSIGNMENT_NAME) ?? []
+  const declared = table.declaredByModule.get(module)
+  const byAssignment = assigned.some((each) => declared?.get(each)?.some(isAssignedMember) === true)
+  return byAssignment ? memberId(ctx, file, member, more, trace) : null
 }
 
 interface ImportedName {

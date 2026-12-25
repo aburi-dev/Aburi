@@ -106,7 +106,11 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
           components: job.components,
           workspacePackages: job.workspacePackages,
           // A file's extraction learns the dependencies it asked about (`CacheFact`).
-          packages: job.packages.map(({ root, frameworks }) => ({ root, frameworks })),
+          packages: job.packages.map(({ root, frameworks, declaresDependencies }) => ({
+            root,
+            frameworks,
+            declaresDependencies,
+          })),
           plugins: [...plugins.languages, ...plugins.frameworks, ...plugins.effects].map(
             (plugin) => plugin.manifest,
           ),

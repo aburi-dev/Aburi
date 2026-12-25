@@ -69,7 +69,12 @@ describe("analyzeUseArguments", () => {
     ],
     ["an inline handler", "app.use('/api', (req, res, next) => next())", null],
     ["a name with no path before it", "app.use(router)", null],
-    ["a name after middleware", "app.use('/api', auth, router)", null],
+    ["a name after middleware", "app.use('/api', auth, router)", { kind: "name", name: "router" }],
+    [
+      "a name after an array of paths",
+      "app.use(['/v1', '/v2'], router)",
+      { kind: "name", name: "router" },
+    ],
   ])("reads what %s hands a mount", async (_label, line, mounted) => {
     expect(analyzeUseArguments((await useCall(line)).fullNode)?.mounted).toEqual(mounted)
   })

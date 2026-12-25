@@ -227,7 +227,7 @@ describe("scan — Pages Router API routes", () => {
     })
     expect(symbolById(result, "ts:pages/api/auth/[...nextauth].ts#<default>")).toMatchObject({
       extKind: "framework:next:api-route",
-      routes: [{ protocol: "http", method: "*", path: "/api/auth/{nextauth...}" }],
+      routes: [{ protocol: "http", method: "*", path: "/api/auth/{nextauth}/{...}" }],
     })
   })
 })

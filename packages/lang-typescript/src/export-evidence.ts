@@ -17,6 +17,8 @@ import {
   statementParent,
 } from "./ast-helpers"
 import { hasPrivateName } from "./class-members"
+import { topLevelAssignments } from "./commonjs-exports"
+import { assignedExportEvidence } from "./member-assignments"
 
 export function exportEvidence(node: Node): string[] {
   return statementExportEvidence(statementParent(node))
@@ -127,6 +129,11 @@ function detachedExportsByLocalName(root: Node): ReadonlyMap<string, readonly Ex
       isExportAssignment(stmt) ? EXPORT_ASSIGNMENT_DERIVED_BY : EXPORT_DEFAULT_DERIVED_BY,
       false,
     )
+  }
+  for (const { value, targets } of topLevelAssignments(root)) {
+    const inner = unwrapValue(value)
+    if (inner.type !== "identifier") continue
+    for (const token of assignedExportEvidence(targets)) record(inner.text, token, false)
   }
   return exported
 }

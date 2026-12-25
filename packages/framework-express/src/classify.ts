@@ -19,21 +19,16 @@ import { routesOf } from "./endpoints"
 import type { ExpressExtKind } from "./ext-kinds"
 import { EXPRESS_DERIVED_BY_PREFIX } from "./ext-kinds"
 import { hasExpressImport } from "./imports"
-import {
-  analyzeUseArguments,
-  EXPRESS_MIDDLEWARE_METHOD,
-  type MountedArgument,
-  type UseArgumentShape,
-} from "./middleware"
+import { analyzeUseArguments, type MountedArgument } from "./middleware"
 import { type HandedApp, headOf, registrarOf } from "./registrars"
 import {
-  leadsBoundIn,
   type Registration,
   registersRoute,
   registrationMiddleware,
   registrationsOf,
   statementsMiddleware,
 } from "./registration-middleware"
+import { REQUIRE } from "./required-module"
 import {
   EXPRESS_ROUTER_FACTORIES,
   expressAppFactories,
@@ -42,7 +37,8 @@ import {
   type ModuleBindings,
   moduleBindings,
 } from "./router"
-import { hasRouteArguments, isRouteMethod } from "./routes"
+import { EXPRESS_MIDDLEWARE_METHOD, hasRouteArguments, isRouteMethod } from "./routes"
+import { leadsBoundIn } from "./use-lead"
 
 /** `extKind` narrowed to the plugin's own union so a typo fails to compile. */
 interface ExpressClassification {
@@ -164,7 +160,8 @@ function routesOfHanded(
   return [
     { kind: "scope", protocol: "http" },
     ...routesOf(registrations, parameter).filter(
-      (route) => route.kind !== "mount" || reachable(route.name),
+      (route) =>
+        route.kind !== "mount" || reachable(route.module === undefined ? route.name : REQUIRE),
     ),
     ...rootMounts(to),
   ]
@@ -229,7 +226,7 @@ function classifyUseCall(
   importAnchored: boolean,
   bindings: ModuleBindings,
 ): ExpressClassification | null {
-  const shape = analyzeUseArguments(symbol.fullNode)
+  const shape = analyzeUseArguments(symbol.fullNode, bindings)
   if (shape === null) return null
 
   if (shape.hasErrorHandler) {
@@ -240,7 +237,7 @@ function classifyUseCall(
     }
   }
 
-  const mount = isMountShape(shape) ? mountOf(shape.mounted, bindings, importAnchored) : null
+  const mount = shape.mounted === null ? null : mountOf(shape.mounted, bindings, importAnchored)
   if (mount !== null) {
     return {
       extKind: "framework:express:mount",
@@ -267,12 +264,6 @@ function classifyUseCall(
   return null
 }
 
-function isMountShape(
-  shape: UseArgumentShape,
-): shape is UseArgumentShape & { readonly mounted: MountedArgument } {
-  return shape.mounted !== null
-}
-
 interface Mount {
   tag: "router-identifier" | "router-call" | "require-call"
   confidence: Confidence
@@ -290,7 +281,7 @@ function mountOf(
       return { tag: "router-call", confidence: importAnchored ? "high" : "medium" }
     }
     // What a required module exports is not read, any more than an imported name's declaration.
-    return callee.name === "require" ? { tag: "require-call", confidence: "medium" } : null
+    return callee.name === REQUIRE ? { tag: "require-call", confidence: "medium" } : null
   }
   // A function the module writes is middleware; only a Router it binds proves a mount, and an
   // imported name's declaration is not read.

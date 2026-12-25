@@ -130,7 +130,8 @@ left alone.
 
 A route handler declares, for each verb it is exported as, the path its `app/` directories
 spell, served from the root, which the scan writes to its `routes` and matches requests to: route groups `(name)` and
-slots `@name` add no segment, `[id]` is `{id}`, `[...slug]` and `[[...slug]]` are `{slug...}`. A
+slots `@name` add no segment, `[id]` is `{id}`, `[...slug]`, which takes one segment at least, is
+`{slug}/{...}`, and `[[...slug]]` is `{slug...}`. A
 handler below an intercepting route declares none. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Pages Router
@@ -170,8 +171,8 @@ its role, so a page or an error page can be told from the App Router's, and a da
 itself: `framework:next:data:getServerSideProps`.
 
 An API route answers every HTTP method, so it declares a root scope and `*` at the path its
-directories and its name spell, `[id]` as `{id}`, `[...slug]` and `[[...slug]]` as `{slug...}`, and
-`index` as nothing: `pages/api/invoices/[id].ts` serves `* /api/invoices/{id}`, which a
+directories and its name spell, `[id]` as `{id}`, `[...slug]` as `{slug}/{...}`, `[[...slug]]` as
+`{slug...}`, and `index` as nothing: `pages/api/invoices/[id].ts` serves `* /api/invoices/{id}`, which a
 `fetch("/api/invoices/1", { method: "DELETE" })` elsewhere in the workspace reaches, and
 `pages/api.ts` serves `* /api`.
 

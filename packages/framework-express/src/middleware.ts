@@ -4,17 +4,17 @@ import {
   calleeName,
   referenceCalls,
   type SyntaxNode,
-  unwrapValue,
   writtenChildren,
 } from "@aburi/core"
 import { isFunctionLike, isPathLiteral } from "./ast-helpers"
-
-export const EXPRESS_MIDDLEWARE_METHOD = "use"
+import { REQUIRE, requiredModule } from "./required-module"
+import { type ModuleBindings, routerFactoryCall } from "./router"
+import { leadsBoundIn, readUse } from "./use-lead"
 
 export const ERROR_MIDDLEWARE_ARITY = 4
 export const REGULAR_HANDLER_ARITY = 3
 
-/** What `.use(path, x)` hands Express as `x`, read through its wrappers. */
+/** What a `.use(…)` may mount, read through its wrappers. */
 export type MountedArgument =
   | { readonly kind: "name"; readonly name: string }
   | { readonly kind: "call"; readonly callee: CalleeName | null }
@@ -27,25 +27,41 @@ export interface UseArgumentShape {
   readonly hasIdentifierArg: boolean
   /** Some argument is a call, as a middleware factory's result is (`cors()`, `express.json()`). */
   readonly hasCallArg: boolean
-  /** The second of exactly two arguments after a path literal, when it is a name or a call. */
+  /**
+   * The handler that is a Router, one the module binds or a factory's call; where none is, the last
+   * handler after a path, when it is a name or a call.
+   */
   readonly mounted: MountedArgument | null
 }
 
-export function analyzeUseArguments(callExpression: unknown): UseArgumentShape | null {
+type UseBindings = Pick<ModuleBindings, "strings" | "functions" | "routers" | "apps">
+
+const NOTHING_BOUND: UseBindings = {
+  strings: new Map(),
+  functions: new Set(),
+  routers: new Set(),
+  apps: new Set(),
+}
+
+/** `bindings` is what the module of the call binds; without it, no name is known for what it holds. */
+export function analyzeUseArguments(
+  callExpression: unknown,
+  bindings: UseBindings = NOTHING_BOUND,
+): UseArgumentShape | null {
   const node = asSyntaxNode(callExpression)
   if (node === null) return null
   const argsNode = findArguments(node)
   if (argsNode === null) return null
 
-  const argChildren = writtenChildren(argsNode)
+  const args = writtenChildren(argsNode)
+  const { lead, handlers } = readUse(args, leadsBoundIn(bindings))
 
   let hasErrorHandler = false
   let hasRegularHandler = false
   let hasIdentifierArg = false
   let hasCallArg = false
 
-  for (const written of argChildren) {
-    const arg = unwrapValue(written)
+  for (const arg of handlers) {
     if (isFunctionLike(arg)) {
       const arity = functionArity(arg)
       if (arity === ERROR_MIDDLEWARE_ARITY) hasErrorHandler = true
@@ -57,21 +73,29 @@ export function analyzeUseArguments(callExpression: unknown): UseArgumentShape |
     else if (arg.type === "call_expression") hasCallArg = true
   }
 
-  const [first, second] = argChildren
-  const firstArgIsPathLiteral = first !== undefined && isPathLiteral(first)
-  const mountsSecond = firstArgIsPathLiteral && argChildren.length === 2 && second !== undefined
+  const [first] = args
+  const router = handlers.find((each) => isRouter(each, bindings))
+  const mounted = router ?? (lead.kind === "path" ? handlers.at(-1) : undefined)
   return {
     hasErrorHandler,
     hasRegularHandler,
-    firstArgIsPathLiteral,
-    argCount: argChildren.length,
+    firstArgIsPathLiteral: first !== undefined && isPathLiteral(first),
+    argCount: args.length,
     hasIdentifierArg,
     hasCallArg,
-    mounted: mountsSecond ? mountedArgument(unwrapValue(second)) : null,
+    mounted: mounted === undefined ? null : mountedArgument(mounted),
   }
 }
 
+function isRouter(handler: SyntaxNode, { routers }: UseBindings): boolean {
+  if (handler.type === "identifier") return routers.has(handler.text)
+  return routerFactoryCall(handler) !== null
+}
+
 function mountedArgument(value: SyntaxNode): MountedArgument | null {
+  if (requiredModule(value) !== null) {
+    return { kind: "call", callee: { name: REQUIRE, leaf: REQUIRE } }
+  }
   if (value.type === "call_expression") return { kind: "call", callee: calleeName(value) }
   // A member is named as a call through it would be, so `routers.users` reaches what it binds.
   const [reference] = referenceCalls([value])

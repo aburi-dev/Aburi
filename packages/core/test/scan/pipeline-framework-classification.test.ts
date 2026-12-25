@@ -241,8 +241,12 @@ function inComponent(frameworks: readonly string[], root = "apps/api"): FileComp
   return { id: componentId("api"), root: relativePath(root), frameworks }
 }
 
-function under(root: string, frameworks: readonly string[]): FilePackage {
-  return { root: relativePath(root), frameworks }
+function under(root: string, frameworks: readonly string[], from?: string): FilePackage {
+  return {
+    root: relativePath(root),
+    frameworks,
+    ...(from === undefined ? {} : { frameworksFrom: relativePath(from) }),
+  }
 }
 
 describe("runFilePipeline — the frameworks the evidence for the file records", () => {
@@ -336,6 +340,34 @@ describe("runFilePipeline — the frameworks the evidence for the file records",
       inComponent(["react"], "."),
       under("tools", []),
       true,
+    ],
+    [
+      "a package declaring no dependency, below the Component's root",
+      ["react"],
+      inComponent(["express"]),
+      under("apps/api/scripts", ["express"], "apps/api"),
+      false,
+    ],
+    [
+      "one below another package the Component's root holds",
+      ["react"],
+      inComponent(["express"]),
+      under("apps/api/tools/esm", ["react"], "apps/api/tools"),
+      true,
+    ],
+    [
+      "one whose only declaring package lies above the Component's root",
+      ["react"],
+      inComponent(["express"]),
+      under("apps/api/scripts", ["react"], "."),
+      false,
+    ],
+    [
+      "one of a file no Component holds",
+      ["react"],
+      null,
+      under("scripts", ["express"], "."),
+      false,
     ],
     [
       "the Component's own package, whose record the Component's replaces",

@@ -19,8 +19,7 @@ import {
 import type { ImportEdge } from "@aburi/types"
 import { isFunctionLike } from "./ast-helpers"
 import { callsRunBy, namesDeclaredBy } from "./function-scope"
-import { EXPRESS_MIDDLEWARE_METHOD } from "./middleware"
-import { isRouteMethod } from "./routes"
+import { EXPRESS_MIDDLEWARE_METHOD, isRouteMethod } from "./routes"
 
 export const EXPRESS_ROUTER_FACTORIES: ReadonlySet<string> = new Set(["Router"])
 

@@ -4,6 +4,7 @@ import { stripUtf8Bom } from "../codepoints"
 import { isRecord } from "../collections"
 import {
   collectFrameworks,
+  dependencyNamesOf,
   type FrameworkDetectionTable,
   importableDependenciesOf,
   NPM_MANIFEST,
@@ -21,9 +22,11 @@ export interface PackageManifestFile {
 }
 
 /** What a `package.json` the scan walked records. */
-export interface ScannedPackage extends FilePackage {
+export interface ScannedPackage extends Pick<FilePackage, "root" | "frameworks"> {
   /** The packages outside the workspace its dependency fields let the files under it import, sorted. */
   readonly dependencies: readonly string[]
+  /** Whether a dependency field names any package, one of the workspace's own included. */
+  readonly declaresDependencies: boolean
 }
 
 // Enough reads in flight to hide their latency, and few enough to stay clear of the open-file limit.
@@ -44,6 +47,7 @@ export async function readFilePackages(
           root,
           frameworks: collectFrameworks(manifest, table),
           dependencies: importableDependenciesOf(manifest),
+          declaresDependencies: dependencyNamesOf(manifest).size > 0,
         }
       }),
     )

@@ -8,6 +8,10 @@ describe("honoRoutePaths", () => {
     [["/api", "/"], ["/api"]],
     [["/", "/"], ["/"]],
     [["/posts/:id?"], ["/posts", "/posts/{id}"]],
+    [
+      ["/api", "/:id?"],
+      ["/api", "/api/{id}"],
+    ],
     [["/api/*"], ["/api/{...}"]],
     [["*"], ["/{...}"]],
   ])("translates %j to %j", (pieces, paths) => {
@@ -24,6 +28,8 @@ describe("honoRoutePaths", () => {
     ],
     ["a wildcard before the last segment", ["/wild/*/card"]],
     ["an optional parameter before the last segment", ["/:lang?/docs"]],
+    ["an optional group, which Hono has none of", ["/posts{/:id}"]],
+    ["a named wildcard, which Hono matches as written", ["/files/*path"]],
   ])("refuses %s", (_label, pieces) => {
     expect(honoRoutePaths(pieces)).toBeNull()
   })

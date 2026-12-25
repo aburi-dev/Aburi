@@ -77,7 +77,8 @@ function readExportsTargets(program: Node): ReadonlyMap<number, ExportsTarget> {
   )
 }
 
-function* topLevelAssignments(program: Node): Generator<ReturnType<typeof assignedValueOf>> {
+/** What each statement at the module's top level assigns, and each initializer, in order. */
+export function* topLevelAssignments(program: Node): Generator<ReturnType<typeof assignedValueOf>> {
   for (const statement of program.namedChildren) {
     if (statement === null) continue
     const declaration =

@@ -233,6 +233,63 @@ describe("scan — a call of a member a CommonJS module assigns", () => {
     })
   })
 
+  it.each([
+    [
+      "a function's own",
+      "function create() { return 1 }\nmodule.exports = create",
+      "m()",
+      "create",
+    ],
+    [
+      "a class's static member",
+      "class Repo { static open() { return 1 } }\nmodule.exports = Repo",
+      "m.open()",
+      "Repo::open",
+    ],
+    [
+      "a member a statement hangs on the value",
+      "function create() { return 1 }\ncreate.open = () => 2\nmodule.exports = create",
+      "m.open()",
+      "create.open",
+    ],
+    [
+      "a declaration a statement hangs on the value by its name",
+      "function open() { return 2 }\nfunction create() { return 1 }\ncreate.open = open\nmodule.exports = create",
+      "m.open()",
+      "open",
+    ],
+    [
+      "a declaration the exported object holds by its name",
+      "function list() { return 1 }\nconst api = { list }\nmodule.exports = api",
+      "m.list()",
+      "list",
+    ],
+    [
+      "a declaration exported under another name",
+      "function list() { return 1 }\nexports.all = list",
+      "m.all()",
+      "list",
+    ],
+    [
+      "a declaration beside the value",
+      "function list() { return 1 }\nfunction create() { return 1 }\nmodule.exports = create\nmodule.exports.list = list",
+      "m.list()",
+      "list",
+    ],
+  ])(
+    "reaches %s, assigned by the name it is declared under",
+    async (_label, source, call, name) => {
+      const result = await callsFromMain(
+        { "src/m.js": `${source}\n` },
+        ['const m = require("./m")'],
+        [call],
+        "src/use.js",
+      )
+
+      expect(result.resolved).toEqual([[call.slice(0, -2), `ts:src/m.js#${name}`]])
+    },
+  )
+
   it("reaches a member of a module that exports nothing else", async () => {
     const result = await callsFromMain(
       { "src/p.js": "exports.trim = () => 2\n" },

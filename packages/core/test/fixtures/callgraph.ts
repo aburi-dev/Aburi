@@ -1,5 +1,6 @@
-import { importEdge, sig } from "@aburi/test-support"
+import { importEdge, sig, symbolId } from "@aburi/test-support"
 import type { ImportEdge, Symbol as IRSymbol, Signature } from "@aburi/types"
+import type { ClassHeritages } from "../../src/call-site"
 import type { CallEdge } from "../../src/callgraph"
 import { makeSymbol, type SymbolOverrides } from "./ir"
 
@@ -30,4 +31,16 @@ export function params(...names: string[]): Signature {
 /** Each call edge as its caller, its callee and its confidence. */
 export function edgesOf(result: { readonly edges: readonly CallEdge[] }): string[][] {
   return result.edges.map((edge) => [edge.from, edge.to, edge.confidence])
+}
+
+/** A class's id, the name its `extends` writes, and the instance members it declares itself. */
+export type Heritage = readonly [classId: string, superclass: string, instanceMembers?: string[]]
+
+export function heritagesOf(heritages: readonly Heritage[]): ClassHeritages {
+  return new Map(
+    heritages.map(([id, superclass, instanceMembers = []]) => [
+      symbolId(id),
+      { superclass, instanceMembers },
+    ]),
+  )
 }

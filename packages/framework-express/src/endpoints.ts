@@ -1,7 +1,8 @@
-import { referenceCalls, routePathOfPattern } from "@aburi/core"
-import { COMPUTED_TARGET_SEGMENT, type RouteDeclaration } from "@aburi/types"
-import { EXPRESS_MIDDLEWARE_METHOD } from "./middleware"
+import { referenceCalls, routePathsOfPattern, type SyntaxNode } from "@aburi/core"
+import { COMPUTED_TARGET_SEGMENT, type MountDeclaration, type RouteDeclaration } from "@aburi/types"
 import type { Registration } from "./registration-middleware"
+import { requiredModule } from "./required-module"
+import { EXPRESS_MIDDLEWARE_METHOD } from "./routes"
 
 const ALL_METHODS = "all"
 const ANY_METHOD = "*"
@@ -21,13 +22,13 @@ export function routesOf(
     if (on === null) return []
     const within = on === own ? {} : { on }
     if (callee.leaf === EXPRESS_MIDDLEWARE_METHOD) {
-      return referenceCalls(handlers).flatMap(({ target: name }) =>
+      return handlers.flatMap(namedBy).flatMap((mounted) =>
         mountPaths(at).map((path) => ({
           kind: "mount" as const,
           protocol: "http" as const,
           path,
           ...within,
-          name,
+          ...mounted,
         })),
       )
     }
@@ -42,6 +43,13 @@ export function routesOf(
   })
 }
 
+function namedBy(handler: SyntaxNode): Pick<MountDeclaration, "name" | "module">[] {
+  const required = requiredModule(handler)
+  return required === null
+    ? referenceCalls([handler]).map(({ target: name }) => ({ name }))
+    : [required]
+}
+
 // Only a name the module could bind is an app or a router the route is registered on.
 function receiverOf(name: string, leaf: string): string | null {
   const root = name.slice(0, name.length - leaf.length - 1)
@@ -53,12 +61,12 @@ function receiverOf(name: string, leaf: string): string | null {
 function routePaths(at: readonly (string | null)[]): string[] {
   const written = at.filter((path) => path !== null)
   if (written.length < at.length) return []
-  return written.flatMap((path) => routePathOfPattern([path]) ?? [])
+  return written.flatMap((path) => routePathsOfPattern([path]) ?? [])
 }
 
 function mountPaths(at: readonly (string | null)[]): string[] {
-  const paths = at.map((path) =>
-    path === null ? UNSAID_PREFIX : (routePathOfPattern([path]) ?? UNSAID_PREFIX),
+  const paths = at.flatMap((path) =>
+    path === null ? [UNSAID_PREFIX] : (routePathsOfPattern([path]) ?? [UNSAID_PREFIX]),
   )
   return [...new Set(paths)]
 }
