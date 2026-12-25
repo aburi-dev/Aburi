@@ -42,6 +42,21 @@ describe("a class with no method is data", () => {
       B("pure constants"),
     ],
     [
+      "signed numbers",
+      "export class C { static readonly A = -1; static readonly B = +1.5; static readonly N = -10n }",
+      B("pure constants"),
+    ],
+    [
+      "a static readonly field negating a name",
+      "export class C { static readonly A = -limit }",
+      B("pure DTO"),
+    ],
+    [
+      "a static readonly field inverting a number",
+      "export class C { static readonly A = !1 }",
+      B("pure DTO"),
+    ],
+    [
       "a static readonly field holding a call",
       "export class C { static readonly A = make() }",
       B("pure DTO"),
@@ -127,6 +142,32 @@ describe("what a member beside a field makes of the class", () => {
 
     expect(await parseErrorsOf(source)).toEqual([])
     expect(await hintOf(source, "ts:src/a.ts#C")).toEqual(B("pure constants"))
+  })
+})
+
+describe("an empty constructor", () => {
+  it.each([
+    ["of no parameters", "constructor() { }", B("empty body")],
+    ["of a comment", "constructor() { /* nothing yet */ }", B("empty body")],
+    ["of a plain parameter", "constructor(name: string) {}", B("empty body")],
+    ["written `public`", "public constructor() {}", B("empty body")],
+    ["of overloads", "constructor(); constructor(name?: string) {}", B("empty body")],
+    ["of a public parameter property", "constructor(public x: number) {}", null],
+    ["of a readonly parameter property", "constructor(name: string, readonly x = 1) {}", null],
+    ["of an overriding parameter property", "constructor(override x: number) {}", null],
+    [
+      "of overloads and a parameter property",
+      "constructor(); constructor(private x?: number) {}",
+      null,
+    ],
+    ["written `private`", "private constructor() {}", null],
+    ["written `protected`", "protected constructor() {}", null],
+    ["that is not empty", "constructor() { start() }", null],
+  ])("%s", async (_label, member, hint) => {
+    const source = classOf(`  ${member}`)
+
+    expect(await parseErrorsOf(source)).toEqual([])
+    expect(await hintOf(source, "ts:src/a.ts#C.constructor")).toEqual(hint)
   })
 })
 
@@ -233,6 +274,7 @@ describe("a boundary decorator", () => {
     ["a type alias", "export type T = number", "ts:src/a.ts#T"],
     ["a class of fields", "export class C { a = 1 }", "ts:src/a.ts#C"],
     ["an empty method", "export class C { m() {} }", "ts:src/a.ts#C.m"],
+    ["an empty constructor", "export class C { constructor() {} }", "ts:src/a.ts#C.constructor"],
     ["an empty function", "export function f() {}", "ts:src/a.ts#f"],
   ])("keeps %s, which would otherwise be hinted", async (_label, source, id) => {
     const symbol = await symbolOf(source, id)

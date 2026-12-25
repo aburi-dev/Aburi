@@ -221,6 +221,7 @@ export {
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
 export { frameworksRecordedAt } from "./scan/packages"
 export {
+  type EffectPluginFaults,
   type ExtractedFile,
   type FilePipelineInput,
   type FilePipelineResult,

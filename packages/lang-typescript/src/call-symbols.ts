@@ -29,6 +29,7 @@ import {
   boundAlone,
   boundBeforeTypedChain,
   callOf,
+  endsAssertedChain,
   writtenCallee,
 } from "./typed-tag"
 
@@ -162,14 +163,20 @@ export function visitCallStatement(
 
 /** The functions handed directly to the calls on a value's spine that hand them back to run later. */
 export function wrappedFunctions(value: Node): Node[] {
-  const call = unwrapValue(value)
-  return call.type === "call_expression" ? wrappedHandlers(call) : []
+  const call = calledIn(value)
+  return call === null ? [] : wrappedHandlers(call)
 }
 
 /** Every function handed directly to a call on the value's spine, whatever the call does with it. */
 export function handedFunctions(value: Node): Node[] {
+  const call = calledIn(value)
+  return call === null ? [] : inlineHandlers(call)
+}
+
+// A `<T>` is not read through, wherever the grammar puts it.
+function calledIn(value: Node): Node | null {
   const call = unwrapValue(value)
-  return call.type === "call_expression" ? inlineHandlers(call) : []
+  return call.type === "call_expression" && !endsAssertedChain(call) ? call : null
 }
 
 export interface CallBodies {
@@ -378,6 +385,7 @@ function firstCallExpression(exprStatement: Node): Node | null {
     const bound = boundBeforeTypedChain(child)
     if (
       child.type === "call_expression" &&
+      !endsAssertedChain(child) &&
       (bound === null || (registersThrough(bound) && boundAlone(bound)))
     ) {
       return child

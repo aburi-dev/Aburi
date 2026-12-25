@@ -13,6 +13,7 @@ import type { WorkspacePackage } from "../component-manifest"
 import type { RefusedDeclarationNote } from "../endpoints/declarations"
 import { CoreError, REPORT_BUG } from "../errors"
 import { buildComponentPlacement, buildPackagePlacement } from "./attribute"
+import type { ClassifyFailure } from "./classify-calls"
 import type { DiscoveredFile } from "./discover"
 import { scanDropCFilter } from "./drop-c"
 import { ExtractionCache, type ExtractionCacheSettings } from "./extraction-cache"
@@ -22,6 +23,7 @@ import { ImportOrigins } from "./import-origins"
 import type { CacheFact } from "./learned"
 import type { ScannedPackage } from "./packages"
 import {
+  type EffectPluginFaults,
   type ExtractedFile,
   type FilePipelineResult,
   type ParseFailedFile,
@@ -29,6 +31,7 @@ import {
   type TreeReleaseFailure,
 } from "./pipeline"
 import { buildLanguageRouter } from "./route"
+import type { ClassifyTimeoutEvent } from "./timeout"
 import { isStrict, type UndeclaredVocabOccurrence, VocabCheck } from "./vocab"
 
 /** What extracting any file of a scan reads beside the plugins: plain data, so a thread can hold it. */
@@ -57,7 +60,11 @@ export interface ExtractionPlugins {
 export type FileOutcome =
   | { readonly kind: "unroutable" }
   | { readonly kind: "vanished"; readonly detail: string }
-  | { readonly kind: "threw"; readonly message: string; readonly code?: string }
+  | ({
+      readonly kind: "threw"
+      readonly message: string
+      readonly code?: string
+    } & EffectPluginFaults)
   /** Ends the run: a fault of the plugin set, or a file that could not be read. */
   | { readonly kind: "fatal"; readonly error: unknown }
   /** The thread extracting the file ended under it, which only a parse pool reports. */
@@ -172,6 +179,8 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
 
     const released: TreeReleaseFailure[] = []
     const refused: RefusedDeclarationNote[] = []
+    const timeoutEvents: ClassifyTimeoutEvent[] = []
+    const classifyFailures: ClassifyFailure[] = []
     const vocab = new VocabCheck(plugins.registry, strictVocab)
     let ran: { readonly value: FilePipelineResult; readonly facts: readonly CacheFact[] }
     try {
@@ -188,6 +197,8 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
           nearestPackage: packageOf(sourceFile.path),
           log,
           treeReleaseFailures: released,
+          timeoutEvents,
+          classifyFailures,
           refusedDeclarations: refused,
           vocab,
           origins,
@@ -196,7 +207,13 @@ export function createFileExtractor(job: ExtractionJob, plugins: ExtractionPlugi
     } catch (error) {
       if (isPluginSetFault(error)) return { kind: "fatal", error }
       const code = errorCode(error)
-      return { kind: "threw", message: describeThrown(error), ...(code === null ? {} : { code }) }
+      return {
+        kind: "threw",
+        message: describeThrown(error),
+        ...(code === null ? {} : { code }),
+        timeoutEvents,
+        classifyFailures,
+      }
     } finally {
       for (const failure of released) record({ kind: "tree-release-failure", failure })
     }

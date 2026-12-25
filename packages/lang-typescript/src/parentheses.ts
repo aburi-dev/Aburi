@@ -3,6 +3,7 @@ import type { Node } from "web-tree-sitter"
 import { heldInParentheses } from "./ast-helpers"
 import { clarifiedTypeOperand, redundantTypeParentheses } from "./type-parentheses"
 import {
+  assertedChainsOf,
   boundBeforeTypedChain,
   endsTypedChainInside,
   isAwaitedTypedChain,
@@ -304,7 +305,7 @@ function levelOf(written: Node): number {
     node = before
     before = boundBeforeTypedChain(node)
   }
-  if (isAwaitedTypedChain(node)) return UNARY
+  if (isAwaitedTypedChain(node) || assertedChainsOf(node.tree).byEnd.has(node.id)) return UNARY
   if (node.type === "sequence_expression") return SEQUENCE
   if (node.type === "binary_expression") {
     return BINARY_LEVELS.get(operatorOf(node)) ?? SEQUENCE

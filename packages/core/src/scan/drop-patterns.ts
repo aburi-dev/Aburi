@@ -7,9 +7,26 @@ export function isNegated(pattern: string): boolean {
   return pattern.startsWith("!") && !pattern.startsWith("!(")
 }
 
+// A pattern that opens with `/` names what lies at the workspace root, as a line of the root's
+// `.gitignore` does. Past the `/`, a `!` is the first character of a name and negates nothing.
+function anchoredAtTheRoot(pattern: string): string {
+  const anchored = pattern.replace(/^\/+(?=[^/])/, "")
+  return anchored !== pattern && isNegated(anchored) ? `\\${anchored}` : anchored
+}
+
+/**
+ * `ignore` entries as the walk's glob takes them. It reads one that opens with `/` from the root of
+ * the filesystem, where the absolute path of a directory of the workspace still names it, so that
+ * reading stays beside the anchored one.
+ */
+export function walkIgnores(patterns: readonly string[]): string[] {
+  return patterns.flatMap((pattern) => [...new Set([pattern, anchoredAtTheRoot(pattern)])])
+}
+
 /** The walk reads an `ignore` entry that does not end in `*` as a directory too; the IR spells every path in NFC. */
 export function asTheWalkReads(pattern: string): string {
-  return posix.normalize(toNfc(pattern.endsWith("*") ? pattern : `${pattern}/**`))
+  const anchored = anchoredAtTheRoot(pattern)
+  return posix.normalize(toNfc(anchored.endsWith("*") ? anchored : `${anchored}/**`))
 }
 
 /**

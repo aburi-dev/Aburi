@@ -51,8 +51,9 @@ removed. Like the file's other Symbols, they are test code: the report folds
 them into the `🧪 Test files` section, and the gate can skip them
 ([Mark test code](#mark-test-code)), so tests need no `ignore` entry.
 
-Write POSIX globs relative to the workspace root. Aburi adds them to the
-built-in exclusions rather than replacing them. A `*` or `**` matches a name
+Write POSIX globs relative to the workspace root; a leading `/` is allowed and
+means the same, so `/docs/**` is `docs/**`. Aburi adds them to the built-in
+exclusions rather than replacing them. A `*` or `**` matches a name
 that starts with a dot too, so `docs/**` also leaves out `docs/.vitepress`.
 
 A directory whose name starts with a dot is scanned like any other: a GitHub

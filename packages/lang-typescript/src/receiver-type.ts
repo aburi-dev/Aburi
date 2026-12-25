@@ -4,7 +4,7 @@ import type { Node } from "web-tree-sitter"
 import { firstNonCommentChild, hasChildOfType, heldValueOf, nameFieldText } from "./ast-helpers"
 import { isParameterProperty } from "./class-members"
 import { bindingOf, isModuleBinding, type NameBinding, PARAMETER_TYPES } from "./name-binding"
-import { callOf } from "./typed-tag"
+import { assertedChainsOf, callOf } from "./typed-tag"
 
 const THIS_REBINDING_FUNCTIONS: ReadonlySet<string> = new Set([
   "function_expression",
@@ -23,7 +23,7 @@ interface ThisScope {
 export function receiverTypeOf(callee: Node): string | null {
   if (callee.type === "super") return extendedClassOf(callee)
   if (callee.type !== "member_expression") return null
-  const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
+  const receiver = receiverValueOf(callee.childForFieldName("object"))
   return receiver === null ? null : valueTypeOf(receiver)
 }
 
@@ -33,10 +33,10 @@ export function receiverTypeOf(callee: Node): string | null {
  */
 export function receiverRootOf(callee: Node): Node | null {
   if (callee.type !== "member_expression") return null
-  const receiver = withoutNonNullAssertion(callee.childForFieldName("object"))
+  const receiver = receiverValueOf(callee.childForFieldName("object"))
   let root = receiver
   while (root !== null && MEMBER_READS.has(root.type) && !isFieldOfThis(root)) {
-    root = withoutNonNullAssertion(root.childForFieldName("object"))
+    root = receiverValueOf(root.childForFieldName("object"))
   }
   if (root === null || root.id === receiver?.id) return null
   return root.type === "identifier" || isFieldOfThis(root) ? root : null
@@ -88,11 +88,19 @@ function fieldOfThis(read: Node): Node | null {
   return declaredField(scope, field.text)
 }
 
-// The assertion takes `null` and `undefined` out of the value's type and leaves the rest, which is
-// all a receiver's type is read for.
-export function withoutNonNullAssertion(node: Node | null): Node | null {
+// A `!` takes `null` and `undefined` out of the value's type and leaves the rest, which is all a
+// receiver's type is read for, and a `<T>` the grammar bound to the `new` a chain starts from asserts
+// what the chain ends in.
+export function receiverValueOf(node: Node | null): Node | null {
   let value = node
-  while (value?.type === "non_null_expression") value = firstNonCommentChild(value)
+  while (value !== null) {
+    const held =
+      value.type === "non_null_expression"
+        ? firstNonCommentChild(value)
+        : assertedChainsOf(value.tree).operands.get(value.id)
+    if (held === undefined) break
+    value = held
+  }
   return value
 }
 
@@ -179,9 +187,9 @@ export function constructedClass(value: Node | null): string | null {
 // A callback's parameter, a block's `const` or a `catch` clause named after an import hides it.
 export function isImportedReceiver(callee: Node): boolean {
   if (callee.type !== "member_expression") return false
-  let head = withoutNonNullAssertion(callee.childForFieldName("object"))
+  let head = receiverValueOf(callee.childForFieldName("object"))
   while (head?.type === "member_expression") {
-    head = withoutNonNullAssertion(head.childForFieldName("object"))
+    head = receiverValueOf(head.childForFieldName("object"))
   }
   if (head?.type !== "identifier") return false
   const binding = bindingOf(head, head.text)

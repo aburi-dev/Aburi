@@ -43,6 +43,13 @@ describe("workspaceFilter", () => {
       },
     ],
     [
+      "config ignore entries that open with a slash, anchored at the root",
+      {
+        respectGitignore: false,
+        ignore: ["/legacy", "//scripts/*.ts", "/src/gen/**", "/gen", "/"],
+      },
+    ],
+    [
       "a language plugin's drop patterns, which name only the files it claims",
       {
         respectGitignore: false,

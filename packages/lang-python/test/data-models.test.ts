@@ -42,6 +42,12 @@ describe("the declarations a scan drops", () => {
     ["a function of nothing but pass", py("def f():", "    pass"), "f", "empty body"],
     ["a function of an ellipsis", py("def f(): ..."), "f", "empty body"],
     ["a function of a docstring", py("def f():", '    """Nothing yet."""'), "f", "empty body"],
+    [
+      "a constructor of nothing but pass",
+      py("class A:", "    def __init__(self):", "        pass"),
+      "A.__init__",
+      "empty body",
+    ],
   ])("%s", async (_label, source, qname, reason) => {
     expect((await hintOf(source, qname))?.reason).toBe(reason)
   })
@@ -54,6 +60,11 @@ describe("the declarations a scan drops", () => {
     ],
     ["a function that raises", py("def f():", "    raise NotImplementedError"), "f"],
     ["a function whose default calls", py("def f(at=now()):", "    pass"), "f"],
+    [
+      "a constructor that assigns",
+      py("class A:", "    def __init__(self, id):", "        self.id = id"),
+      "A.__init__",
+    ],
   ])("keeps %s", async (_label, source, qname) => {
     expect(await hintOf(source, qname)).toBeNull()
   })

@@ -27,6 +27,7 @@ export function classifySymbolDropHint(
       return classifyClassBody(symbol)
     case "function":
     case "method":
+    case "constructor":
       return classifyFunctionBody(symbol)
     default:
       return null

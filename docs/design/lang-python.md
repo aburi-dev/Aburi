@@ -198,7 +198,7 @@ A member is named by its `project.name`, or by `tool.poetry.name`, and records t
 | Declaration | Drop hint |
 |---|---|
 | A class whose body declares fields alone (annotated or assigned names, a docstring, `pass`), a `@dataclass` among them | `pure constants` when every value is a literal and none is annotated, `pure DTO` otherwise |
-| A function or method whose body is only `pass`, `...` or a docstring, and whose parameters' defaults call nothing | `empty body`, unless it is abstract (§3.6) |
+| A function, method or `__init__` whose body is only `pass`, `...` or a docstring, and whose parameters' defaults call nothing | `empty body`, unless it is abstract (§3.6) |
 
 `describeShape` describes a class the drop reads as data, a protocol and a typed dict: each base (`extends Base`), class keyword (`metaclass=Meta`, `total=False`), field (`name: str = "anon"`) and method head (`def save(self, item: Item) -> None`), and a data class's decorators (`@dataclass(frozen=True)`). A type alias is described by its union's constituents (`| int`), or by its value (`= list[int]`).
 

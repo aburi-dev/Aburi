@@ -93,8 +93,8 @@ describe("a CommonJS require()", () => {
     ],
     [
       "a destructuring, renamed and defaulted entries included",
-      'const { a, b: c, d = 1, e: f = 2, "g": h } = require("./m")',
-      { ...m, symbols: ["a", "b as c", "d", "e as f", "g as h"] },
+      'const { a, b: c, d = 1, e: f = 2, "g": h, "i-j": k } = require("./m")',
+      { ...m, symbols: ["a", "b as c", "d", "e as f", "g as h", "i-j as k"] },
     ],
     [
       "a property read off it",
@@ -105,6 +105,11 @@ describe("a CommonJS require()", () => {
       "a property renamed",
       'const Client = require("./m")["Pool"]',
       { ...m, symbols: ["Pool as Client"] },
+    ],
+    [
+      "a property no identifier spells",
+      'const check = require("./m")["is-ok"]',
+      { ...m, symbols: ["is-ok as check"] },
     ],
     [
       "its default export",
@@ -204,16 +209,17 @@ describe("a CommonJS require()", () => {
     ["an empty key", 'const X = require("./m")[""]'],
     ["a blank key", 'const X = require("./m")[" "]'],
     ["a key that spells an alias", 'const X = require("./m")["a as b"]'],
-  ])("binds no name for a property no identifier spells: %s", async (_label, source) => {
+    ["a key a variable holds", 'const X = require("./m")[name]'],
+  ])("binds no name for a property an edge cannot spell: %s", async (_label, source) => {
     const { imports, errors } = await importsOf(source, "src/a.js")
 
     expect(imports).toEqual([{ ...m, symbols: "*" }])
     expect(errors).toEqual([])
   })
 
-  it("leaves out a destructured key no identifier spells", async () => {
+  it("leaves out a destructured key an edge cannot spell", async () => {
     const { imports } = await importsOf(
-      'const { "": a, " ": b, "a as b": c, ok } = require("./m")',
+      'const { "": a, " ": b, "a as b": c, [name]: d, ok } = require("./m")',
       "src/a.js",
     )
 

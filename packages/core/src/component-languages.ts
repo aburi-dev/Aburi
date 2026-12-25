@@ -5,6 +5,7 @@ import { languageOfExtension } from "./language-extensions"
 import { compareBy, compareCodeUnit } from "./order"
 import { buildComponentAttribution } from "./scan/attribute"
 import { CORE_IGNORE_PATTERNS } from "./scan/discover"
+import { walkIgnores } from "./scan/drop-patterns"
 import { openGitignoreTree } from "./scan/gitignore"
 import { languageDropMatcher } from "./scan/language-drops"
 import { walk } from "./scan/walk"
@@ -98,7 +99,7 @@ async function sourceFiles(
   const gitignore = (options.respectGitignore ?? true) ? openGitignoreTree(workspaceRoot) : null
   const files = await walk(["**/*"], {
     cwd: workspaceRoot,
-    ignore: [...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])],
+    ignore: walkIgnores([...CORE_IGNORE_PATTERNS, ...(options.ignore ?? [])]),
     onlyFiles: true,
     // The census walks what discovery walks: a file only one of them reads would put a language in
     // `languages` that no scanned file has, or leave out one that a scanned file has.

@@ -179,6 +179,7 @@ describe("discoverFiles", () => {
     "srv/.cache/i.ts",
     ".storybook/j.ts",
     "keep/k.ts",
+    "!odd/l.ts",
   ]
 
   it.each<[string[], string[]]>([
@@ -191,6 +192,10 @@ describe("discoverFiles", () => {
       ["legacy", "!legacy/b.ts"],
       ["legacy/b.ts", "legacy/deep/c.ts"],
     ],
+    [["/legacy"], ["legacy/b.ts", "legacy/deep/c.ts"]],
+    [["/gen/*"], ["gen/d.ts", "gen/sub/e.ts", "gen/sub/deep/f.ts"]],
+    [["/deep", "/"], []],
+    [["/!odd"], ["!odd/l.ts"]],
   ])(
     "leaves out the same files under %j whether config.ignore or a language claiming them holds it",
     async (patterns, dropped) => {
@@ -205,6 +210,14 @@ describe("discoverFiles", () => {
       expect(byLanguage.files.map((f) => f.path)).toEqual(kept)
     },
   )
+
+  it("still reads an ignore entry that is the absolute path of a directory of the workspace", async () => {
+    const legacy = `${workspace.root.replaceAll("\\", "/")}/legacy`
+
+    const result = await discover(["legacy/b.ts", "src/a.ts"], { ignore: [legacy, `${legacy}/**`] })
+
+    expect(result.files.map((f) => f.path)).toEqual(["src/a.ts"])
+  })
 
   it("finds a package.json under a directory only a language's drop patterns name", async () => {
     const result = await discover(["tools/_scripts/package.json", "tools/_scripts/run.ts"], {
