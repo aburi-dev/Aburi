@@ -4,20 +4,22 @@ import {
   classifiedIn as classifiedInFile,
   frameworkClassification,
   frameworkEntries,
+  GENERATED_SOURCE_CONFIG,
   generatedRun,
   useScratchWorkspace,
 } from "@aburi/test-support"
-import type { IR, Symbol as IRSymbol } from "@aburi/types"
+import type { Config, IR, Symbol as IRSymbol } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { expressFrameworkPlugin } from "../src/index"
 
 const workspace = useScratchWorkspace("express-scan")
 
-async function scanWorkspace(): Promise<IR> {
-  const { ir } = await scanWith(workspace.root, {
-    languages: [langTypescriptPlugin],
-    frameworks: [expressFrameworkPlugin],
-  })
+async function scanWorkspace(config: Config = {}): Promise<IR> {
+  const { ir } = await scanWith(
+    workspace.root,
+    { languages: [langTypescriptPlugin], frameworks: [expressFrameworkPlugin] },
+    config,
+  )
   return ir
 }
 
@@ -31,9 +33,9 @@ const classifiedIn = (ir: IR, path: string) => classifiedInFile(ir, path, EXPRES
  * The one call Symbol `source` produces. Throws when there is not exactly one, so an abstention
  * cannot pass because no call was extracted.
  */
-async function oneCallIn(source: string): Promise<IRSymbol> {
+async function oneCallIn(source: string, config: Config = {}): Promise<IRSymbol> {
   await workspace.writeSource("src/app.ts", source)
-  const ir = await scanWorkspace()
+  const ir = await scanWorkspace(config)
   const calls = ir.symbols.filter((s) => s.source.file === "src/app.ts" && s.kind === "call")
   const [call] = calls
   if (call === undefined || calls.length > 1) {
@@ -43,8 +45,8 @@ async function oneCallIn(source: string): Promise<IRSymbol> {
 }
 
 /** The `classification` of the one call Symbol `source` produces, or `null` when it is unclassified. */
-async function callIn(source: string): Promise<string | null> {
-  const call = await oneCallIn(source)
+async function callIn(source: string, config: Config = {}): Promise<string | null> {
+  const call = await oneCallIn(source, config)
   return call.extKind === null ? null : classification(call)
 }
 
@@ -196,7 +198,7 @@ describe("scan — an app beside a string joined from as many lines as generated
     const schema = generatedRun(" + ", (i) => `"line ${i}\\n"`)
     const app = inExpressApp(`const SCHEMA = ${schema}\napp.get("/schema", show)`)
 
-    expect(await callIn(app)).not.toBeNull()
+    expect(await callIn(app, GENERATED_SOURCE_CONFIG)).not.toBeNull()
   })
 })
 
