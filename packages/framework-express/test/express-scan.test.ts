@@ -5,6 +5,7 @@ import {
   frameworkClassification,
   frameworkEntries,
   GENERATED_SOURCE_CONFIG,
+  GENERATED_SOURCE_TEST,
   generatedRun,
   useScratchWorkspace,
 } from "@aburi/test-support"
@@ -194,7 +195,7 @@ describe("scan — an Express app", () => {
 })
 
 describe("scan — an app beside a string joined from as many lines as generated code writes", () => {
-  it("classifies the route", async () => {
+  it("classifies the route", GENERATED_SOURCE_TEST, async () => {
     const schema = generatedRun(" + ", (i) => `"line ${i}\\n"`)
     const app = inExpressApp(`const SCHEMA = ${schema}\napp.get("/schema", show)`)
 

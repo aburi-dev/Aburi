@@ -3,6 +3,7 @@ import { scanWithoutWarnings } from "@aburi/test-harness"
 import {
   classifiedIn as classifiedInFile,
   GENERATED_SOURCE_CONFIG,
+  GENERATED_SOURCE_TEST,
   generatedRun,
   symbolById,
   useScratchWorkspace,
@@ -442,7 +443,7 @@ describe("scan — what is not Hono's", () => {
 })
 
 describe("scan — an app beside a string joined from as many lines as generated code writes", () => {
-  it("classifies the route", async () => {
+  it("classifies the route", GENERATED_SOURCE_TEST, async () => {
     const ir = await scanOf(
       [
         `import { Hono } from "hono"`,
