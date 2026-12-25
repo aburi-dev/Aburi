@@ -220,7 +220,6 @@ so, and which ones the server still holds.
 | MC29 | `scan`, then `workspace` naming it, then `diff` of the working tree in each format, over a workspace whose config sets `output.format` to `json`, and to `md` | Each scan answers with its Components, `workspace` with the scan's `workspace.md`, and `diff` with `diff.md` and with `diff.json` |
 | MC30 | `explain` of `*` with no `maxBytes`, and with `maxBytes: 300`; `explain` of `*` where the workspace's CLI refuses `--max-bytes` | The run given `--max-bytes 65536`; the stdout of `aburi explain '*' --ir <the scan's IR> --max-bytes 300`, opening with `> ⚠ **The first`; the stdout of the run made again without it, uncapped, after the refused one |
 | MC31 | `diff` of `HEAD..HEAD` with `baseConfig: "base"` and `format: "json"`, where the committed config ignores a package the working tree's does not | The run is given `--base-config base`; the answer names `HEAD:aburi.json` and `aburi.json` under `base.config` and `head.config`, and counts the package's Symbols as added |
-
 | MC32 | A `scan`, then ten `workspace` calls naming none, then `workspace` naming `scan-2`; `workspace` naming `scan-3`, then one more naming none | The server's directory holds `scan-1` and `scan-3` to `scan-11`; the call fails, saying `scan-2` was removed to save space and naming those it holds. `scan-12` is made and `scan-4` removed |
 | MC33 | Eleven `scan` calls, `scan-1` named by a `workspace` before the last | `scan-2` is removed, and `scan-1` kept |
 
