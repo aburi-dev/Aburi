@@ -7,6 +7,7 @@ import {
 } from "@aburi/types"
 import { isDirectoryPackage, layoutOf, type ModuleLayouts, packageKey } from "./callgraph-specifier"
 import { groupBy } from "./collections"
+import { declaresKind } from "./declared-kinds"
 import { exportNames, pathWithinExports } from "./export-names"
 
 type Language = string
@@ -160,7 +161,8 @@ const MEMBER_OWNER_KINDS: ReadonlySet<SymbolKind> = new Set(["class", "enum", "n
 function listsItsMembers(symbol: IRSymbol): boolean {
   if (symbol.derivedBy.includes(AMBIENT_DECLARATION_DERIVED_BY)) return false
   return (
-    MEMBER_OWNER_KINDS.has(symbol.kind) || symbol.derivedBy.includes("object-literal-initializer")
+    declaresKind(symbol, MEMBER_OWNER_KINDS) ||
+    symbol.derivedBy.includes("object-literal-initializer")
   )
 }
 

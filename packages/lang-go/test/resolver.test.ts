@@ -108,6 +108,54 @@ describe("where an import path is looked for", () => {
     expect(await resolver.resolve("example.com/app/store", "main.go")).toEqual(["store"])
   })
 
+  it.each<[string, Record<string, string>]>([
+    [
+      "the module a go.work uses",
+      {
+        "go.work": "go 1.22\n\nuse .\n",
+        "go.mod": "module example.com/app\n\nreplace example.com/app/legacy => ./legacy\n",
+      },
+    ],
+    [
+      "the go.work",
+      {
+        "go.work": "go 1.22\n\nuse .\n\nreplace example.com/app/legacy v1.2.0 => .\\legacy\n",
+        "go.mod": "module example.com/app\n",
+      },
+    ],
+    [
+      "the importing file's module, in a block",
+      {
+        "go.mod":
+          'module example.com/app\n\nreplace (\n\texample.com/kit => ../kit\n\texample.com/app/legacy => "./legacy/"\n)\n',
+      },
+    ],
+  ])("is the directory %s replaces a module with", async (_case, files) => {
+    const { resolver } = await resolverOver({ ...files, "legacy/go.mod": "module legacy\n" })
+
+    expect(await resolver.resolve("example.com/app/legacy/store", "main.go")).toEqual([
+      "legacy/store",
+    ])
+    expect(await resolver.resolve("example.com/app/store", "main.go")).toEqual(["store"])
+    expect(await resolver.resolve("example.com/kit/log", "main.go")).toEqual([])
+  })
+
+  it("is what a module replaces for that module's files alone, where there is no go.work", async () => {
+    const { resolver } = await resolverOver({
+      "api/go.mod": "module example.com/api\n\nreplace example.com/kit => ../forks/kit\n",
+      "forks/kit/go.mod": "module example.com/fork\n",
+      "kit/go.mod": "module example.com/kit\n",
+      "web/go.mod":
+        "module example.com/web\n\nreplace example.com/kit => example.com/other v1.0.0\n",
+    })
+
+    expect(await resolver.resolve("example.com/kit/log", "api/cmd/main.go")).toEqual([
+      "forks/kit/log",
+    ])
+    expect(await resolver.resolve("example.com/kit/log", "web/main.go")).toEqual(["kit/log"])
+    expect(await resolver.resolve("example.com/kit/log", "main.go")).toEqual(["kit/log"])
+  })
+
   it.each(["example.com/app/../secret", "example.com/app/./store", "example.com/app/.."])(
     "is nowhere for %s, an import path the go tool refuses",
     async (path) => {

@@ -8,9 +8,15 @@ import type {
   WorkspaceDetector,
   WorkspaceMember,
 } from "@aburi/types"
-import { MalformedGoFile, parseGoMod, parseGoWork, withoutMajorVersion } from "./gomod"
+import {
+  MalformedGoFile,
+  parseGoMod,
+  parseGoWork,
+  parseLocalReplacements,
+  withoutMajorVersion,
+} from "./gomod"
 
-const GO_WORK = "go.work"
+export const GO_WORK = "go.work"
 export const GO_MOD = "go.mod"
 
 export const GO_WORKSPACE_DETECTORS: readonly WorkspaceDetector[] = [
@@ -88,8 +94,8 @@ async function usedModules(
   }
   const members = new Map<string, WorkspaceMember>()
   for (const directory of directories) {
-    const root = posix.normalize(directory).replace(/(?<=.)\/$/, "")
-    if (isOutside(root)) {
+    const root = directoryFrom(".", directory)
+    if (root === null) {
       ctx.log.warn(
         `${GO_WORK} uses ${directory}, outside the workspace, which the scan does not read`,
       )
@@ -104,10 +110,30 @@ async function usedModules(
   return [...members.values()].sort((a, b) => compareCodeUnit(a.root, b.root))
 }
 
-function isOutside(root: string): boolean {
-  return (
-    root === ".." || root.startsWith("../") || posix.isAbsolute(root) || /^[A-Za-z]:\//.test(root)
-  )
+/** The workspace directory a `go.mod` or `go.work` in `base` names; null for one outside it. */
+function directoryFrom(base: string, directory: string): string | null {
+  if (posix.isAbsolute(directory) || /^[A-Za-z]:/.test(directory)) return null
+  const root = posix.join(base, directory).replace(/(?<=.)\/$/, "")
+  return root === ".." || root.startsWith("../") ? null : root
+}
+
+/** A module path and the workspace directory its packages are read from. */
+export interface ModuleRoot {
+  readonly path: string
+  readonly root: string
+}
+
+/**
+ * The modules `file`, a `go.mod` or a `go.work`, reads from a directory of the workspace in place of
+ * the ones their paths name elsewhere.
+ */
+export async function replacedModules(workspaceRoot: string, file: string): Promise<ModuleRoot[]> {
+  const text = await readText(workspaceRoot, file)
+  if (text === null) return []
+  return parseLocalReplacements(text, file).flatMap(({ path, directory }) => {
+    const root = directoryFrom(posix.dirname(file), directory)
+    return root === null ? [] : [{ path, root }]
+  })
 }
 
 async function describedModules(

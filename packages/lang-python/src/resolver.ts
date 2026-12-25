@@ -51,10 +51,12 @@ class PythonImportResolver implements ImportResolver {
   }
 
   async #searchRoots(directory: string): Promise<readonly string[]> {
+    const outermost = this.#packageRootOf(directory)
     const [packageWalk, projectWalk, runWalk, membersRead] = await Promise.allSettled([
-      this.#packageRootOf(directory),
+      outermost,
       this.#projectRootOf(directory),
-      this.#runRootOf(directory),
+      // A package a program imports puts none of its own directories on the path.
+      outermost.then((root) => this.#runRootOf(root)),
       this.#members(),
     ])
     const packageRoot = settledValue(packageWalk)

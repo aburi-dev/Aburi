@@ -551,7 +551,7 @@ export async function findWorkspaceManifests(
     dot: options.dot ?? false,
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
-    passesOverDirectory: async (directory) => ignored(toRelativePosix(workspaceRoot, directory)),
+    leavesOut: ignored,
     deep: 10,
     gitignore,
   })

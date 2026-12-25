@@ -164,21 +164,21 @@ describe("what is a Symbol", () => {
         "impl Named for Config {}",
       ),
       "Config",
-      ["rust:function", "rust:struct", "rust:declaration-merged"],
+      ["rust:function", "rust:struct", "merged-kind:class", "rust:declaration-merged"],
       { startLine: 3, decorators: ["derive", "allow"], interfaces: ["Named"] },
     ],
     [
       "a module above it",
       rust("pub mod util { pub const X: u32 = 3; }", "fn util() -> u32 { helper() }"),
       "util",
-      ["rust:function", "rust:module", "rust:declaration-merged"],
+      ["rust:function", "rust:module", "merged-kind:namespace", "rust:declaration-merged"],
       { startLine: 2, decorators: [], interfaces: undefined },
     ],
     [
       "a module below it",
       rust("fn util() -> u32 { helper() }", "pub mod util { pub const X: u32 = 3; }"),
       "util",
-      ["rust:function", "rust:module", "rust:declaration-merged"],
+      ["rust:function", "rust:module", "merged-kind:namespace", "rust:declaration-merged"],
       { startLine: 1, decorators: [], interfaces: undefined },
     ],
   ])(
@@ -202,8 +202,17 @@ describe("what is a Symbol", () => {
 
     expect(await symbolNamed(source, "limits")).toMatchObject({
       kind: "const",
-      derivedBy: ["rust:const", "rust:module", "rust:declaration-merged"],
+      derivedBy: ["rust:const", "rust:module", "merged-kind:namespace", "rust:declaration-merged"],
     })
+  })
+
+  it.each([
+    ["pub mod util { fn a() {} }", "fn util() {}", "public"],
+    ["fn util() {}", "pub(crate) mod util { fn a() {} }", "internal"],
+    ["mod util { fn a() {} }", "pub fn util() {}", "public"],
+    ["mod util { fn a() {} }", "fn util() {}", "private"],
+  ])("is seen as far as the widest of `%s` and `%s`", async (first, second, visibility) => {
+    expect(await symbolNamed(rust(first, second), "util")).toMatchObject({ visibility })
   })
 })
 

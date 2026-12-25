@@ -699,6 +699,12 @@ describe("a call of the class itself through a name of its own, as `cls()`", () 
     ])
   })
 
+  it("resolves to an enum", () => {
+    expect(edgesOf(callOf(repository("src/repo.ts", { kind: "enum" })))).toEqual([
+      [CALLER, "ts:src/repo.ts#UserRepository", "medium"],
+    ])
+  })
+
   it.each<[string, SymbolOverrides]>([
     ["a class a drop rule removed", { dropped: true, dropReason: "pure DTO" }],
     ["an interface, which nothing constructs", { kind: "interface" }],

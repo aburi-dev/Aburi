@@ -441,6 +441,32 @@ describe("a call on what a class method constructs", () => {
     },
   )
 
+  it("is of an enum, whose class method takes one of its values", async () => {
+    const edges = await edgesFrom({
+      "color.py": py(
+        "from enum import Enum",
+        "class Color(Enum):",
+        "    RED = 'red'",
+        "    @classmethod",
+        "    def parse(cls, raw):",
+        "        return cls(raw.lower())",
+        "    def label(self):",
+        "        return self.value.title()",
+      ),
+      "paint.py": py(
+        "from color import Color",
+        "def run():",
+        "    return Color.parse('RED').label()",
+      ),
+    })
+
+    expect(edges).toEqual([
+      "py:color.py#Color.parse -> py:color.py#Color",
+      "py:paint.py#run -> py:color.py#Color.label",
+      "py:paint.py#run -> py:color.py#Color.parse",
+    ])
+  })
+
   it("is of the subclass the method is called on", async () => {
     const edges = await edgesFrom({
       "repo.py": [

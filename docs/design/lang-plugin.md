@@ -340,6 +340,8 @@ The field is optional, **absent and never empty**, so a Symbol with one declarat
 
 Nothing in the core checks that a plugin folded its declarations — the invariant catches the omission, at the file that wrote it. `derivedBy` is where a plugin says a fold happened; the in-tree TypeScript plugin writes `declaration-merged`.
 
+Where a declaration folded in is of another kind than the lead, and the language lets the two stand side by side with members and values of their own, the plugin also adds `merged-kind:<kind>` (`MERGED_KIND_DERIVED_BY_PREFIX` of `@aburi/types`), the kind that declaration would have alone. A Symbol has one `kind`, the lead's: without the entry a function that leads a struct is no type to call resolution, so a call through a value of the struct reaches nothing ([call-resolution.md](./call-resolution.md) §4.3, §4.7).
+
 ### 4.4 `BodyExtraction`
 
 ```ts

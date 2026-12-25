@@ -55,13 +55,19 @@ function readClass(classNode: Node): ClassInfo {
   const members = new Set<string>()
   const annotatedOnly = new Set<string>()
   const assigned = new Map<string, AssignedValue[]>()
+  const assign = (name: string, value: AssignedValue | null) => {
+    if (value === null) return
+    const values = assigned.get(name)
+    if (values === undefined) assigned.set(name, [value])
+    else values.push(value)
+  }
   const declarations = new Map<string, Node>()
   // An annotation without a value gives the name a type and no value, so the class does not hide
   // a member it inherits by it.
   const note = (name: string, value: AssignedValue | null, declaration: Node | null) => {
     if (declaration !== null && isAnnotationAlone(declaration)) annotatedOnly.add(name)
     else members.add(name)
-    if (value !== null) assigned.set(name, [...(assigned.get(name) ?? []), value])
+    assign(name, value)
     if (declaration !== null && !declarations.has(name)) declarations.set(name, declaration)
   }
   const methods: Node[] = []
@@ -76,7 +82,7 @@ function readClass(classNode: Node): ClassInfo {
         const field = binding.by === "assignment" && !holdsLambda(binding.at)
         note(
           name,
-          field ? valueOfBinding(scopes, classScope, binding) : null,
+          field ? valueOfBinding(scopes, classScope, binding) : UNTYPED,
           field ? statementOf(binding.at) : null,
         )
       }
@@ -84,12 +90,11 @@ function readClass(classNode: Node): ClassInfo {
   }
   const selfAssigned = new Map<string, Node>()
   for (const method of methods.sort((a, b) => a.startIndex - b.startIndex)) {
-    for (const { name, assignment, value } of receiverAssignments(method)) {
-      const statement = statementOf(assignment)
-      if (isAnnotationAlone(statement)) annotatedOnly.add(name)
+    for (const { name, statement, value } of receiverAssignments(method)) {
+      if (statement !== null && isAnnotationAlone(statement)) annotatedOnly.add(name)
       else members.add(name)
-      if (value !== null) assigned.set(name, [...(assigned.get(name) ?? []), value])
-      if (!selfAssigned.has(name)) selfAssigned.set(name, statement)
+      assign(name, value)
+      if (statement !== null && !selfAssigned.has(name)) selfAssigned.set(name, statement)
     }
   }
   const memberTypes = new Map<string, string>()
@@ -158,12 +163,13 @@ export function statementOf(assignment: Node): Node {
 
 interface ReceiverAssignment {
   readonly name: string
-  readonly assignment: Node
+  /** The assignment statement; null for a target a `for` or a `with` gives its value. */
+  readonly statement: Node | null
   /** Null where the value says nothing either way, as `None` does. */
   readonly value: AssignedValue | null
 }
 
-// What a method assigns to a member of its receiver, `self.x = …`, and of nothing that rebinds it.
+// What a method gives a member of its receiver, `self.x = …`, and of nothing that rebinds it.
 function receiverAssignments(method: Node): ReceiverAssignment[] {
   const scopes = scopesOf(method.tree)
   const body = method.childForFieldName("body")
@@ -172,19 +178,19 @@ function receiverAssignments(method: Node): ReceiverAssignment[] {
   if (body === null || scope === null || receiver === undefined) return []
   const out: ReceiverAssignment[] = []
   for (const node of walkDescendants(body)) {
-    if (node.type !== "assignment" && node.type !== "augmented_assignment") continue
-    const left = node.childForFieldName("left")
-    if (left === null) continue
-    for (const target of assignedAttributes(left)) {
+    const field = TARGET_FIELDS.get(node.type)
+    const targets = field === undefined ? null : node.childForFieldName(field)
+    if (targets === null) continue
+    for (const target of assignedAttributes(targets)) {
       const object = target.childForFieldName("object")
       const attribute = target.childForFieldName("attribute")
       if (object?.type !== "identifier" || object.text !== receiver || attribute === null) continue
       const found = lookupName(scopes, object, receiver)
       if (found.where !== "local" || found.scope.node.id !== method.id) continue
-      const single = target.id === throughParentheses(left).id
+      const single = target.id === throughParentheses(targets).id
       out.push({
         name: attribute.text,
-        assignment: node,
+        statement: ASSIGNMENTS.has(node.type) ? statementOf(node) : null,
         value: single && node.type === "assignment" ? valueAssigned(node, scopes, scope) : UNTYPED,
       })
     }
@@ -192,11 +198,20 @@ function receiverAssignments(method: Node): ReceiverAssignment[] {
   return out
 }
 
-function assignedAttributes(left: Node): Node[] {
-  return targetsWithin(left, UNPACKING_TARGETS).filter((target) => target.type === "attribute")
+const ASSIGNMENTS: ReadonlySet<string> = new Set(["assignment", "augmented_assignment"])
+
+// By what gives a target its value, the field the target is written in.
+const TARGET_FIELDS: ReadonlyMap<string, string> = new Map([
+  ...[...ASSIGNMENTS, "for_statement", "for_in_clause"].map((type) => [type, "left"] as const),
+  ["as_pattern", "alias"],
+])
+
+function assignedAttributes(targets: Node): Node[] {
+  return targetsWithin(targets, UNPACKING_TARGETS).filter((target) => target.type === "attribute")
 }
 
 const UNPACKING_TARGETS: ReadonlySet<string> = new Set([
+  "as_pattern_target",
   "pattern_list",
   "tuple_pattern",
   "list_pattern",

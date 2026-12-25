@@ -549,14 +549,33 @@ function lookupFrom(scopes: Scopes, from: Scope, name: string): NameLookup {
 
 /**
  * The one type every binding gives a name, as the module reads it, or null where one gives none or
- * two disagree.
+ * two disagree. Read once per name of a scope, whose bindings every call on the name would go over.
  */
 export function agreedType(scopes: Scopes, found: NameLookup): string | null {
   if (found.where === "unbound") return null
-  const scope = found.where === "local" ? found.scope : scopes.module
-  const [first, ...rest] = found.bindings.map((binding) => typeGivenBy(scopes, scope, binding))
-  if (first === undefined) return null
-  return rest.every((type) => type === first) ? first : null
+  let type = agreedTypes.get(found.bindings)
+  if (type === undefined) {
+    const scope = found.where === "local" ? found.scope : scopes.module
+    type = typeEveryBindingGives(scopes, scope, found.bindings)
+    agreedTypes.set(found.bindings, type)
+  }
+  return type
+}
+
+const agreedTypes = new WeakMap<readonly Binding[], string | null>()
+
+function typeEveryBindingGives(
+  scopes: Scopes,
+  scope: Scope,
+  bindings: readonly Binding[],
+): string | null {
+  let agreed: string | null = null
+  for (const binding of bindings) {
+    const type = typeGivenBy(scopes, scope, binding)
+    if (type === null || (agreed !== null && type !== agreed)) return null
+    agreed = type
+  }
+  return agreed
 }
 
 /** The type a binding of `scope` gives its name, as the module reads it. */
@@ -575,8 +594,8 @@ export function methodReceiving(found: NameLookup, name: string): MethodReceiver
   if (found.where !== "local") return null
   const method = found.scope.method
   if (method === null || method.receiver !== name) return null
-  const [only, ...more] = found.bindings
-  return more.length === 0 && only?.by === "parameter" ? method : null
+  const [first] = found.bindings
+  return found.bindings.length === 1 && first?.by === "parameter" ? method : null
 }
 
 /** The class whose `@classmethod` writes `call` as a call of its receiver: `cls(…)`. */
@@ -590,8 +609,8 @@ export function classConstructedThroughReceiver(scopes: Scopes, call: Node): Nod
 
 /** The one call a name's only binding holds the result of. */
 export function heldCallOf(bindings: readonly Binding[]): Node | null {
-  const [only, ...more] = bindings
-  return more.length === 0 && only?.call !== undefined ? only.call : null
+  const [first] = bindings
+  return bindings.length === 1 ? (first?.call ?? null) : null
 }
 
 /** The import a name's bindings all come from, or null where anything else binds it. */

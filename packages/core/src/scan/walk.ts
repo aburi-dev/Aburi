@@ -36,6 +36,11 @@ export interface WalkOptions
    * takes it for another checkout and lists none of its files as this one's.
    */
   skipNestedCheckouts: boolean
+  /**
+   * Whether a directory, by its path below `cwd`, goes unlisted. It is asked before the directory is
+   * read, so one the process cannot read ends no walk that leaves it out.
+   */
+  leavesOut?: ((directory: string) => boolean) | undefined
   /** Asked of each directory the walk lists below `cwd`, save the checkouts it skips. */
   passesOverDirectory?: PassesOverDirectory | undefined
 }
@@ -54,7 +59,7 @@ interface PassOverCheck {
 type Callback<T> = (error: NodeJS.ErrnoException | null, value: T) => void
 
 export async function walk(patterns: readonly string[], options: WalkOptions): Promise<string[]> {
-  const { gitignore, skipNestedCheckouts, passesOverDirectory, ...globOptions } = options
+  const { gitignore, skipNestedCheckouts, leavesOut, passesOverDirectory, ...globOptions } = options
   const root = resolve(options.cwd)
   const unread: UnreadPath[] = []
   const checks: PassOverCheck[] = []
@@ -62,7 +67,13 @@ export async function walk(patterns: readonly string[], options: WalkOptions): P
   if (passesOverDirectory !== undefined) {
     checks.push({ step: "asked", passesOver: passesOverDirectory })
   }
-  const fs = recordingFailures(unread, root, checks, gitignore)
+  const fs = recordingFailures(
+    unread,
+    root,
+    checks,
+    (directory) =>
+      leavesOut?.(directory) === true || gitignore?.ignoresDirectory(directory) === true,
+  )
   const matches = await glob(patterns, { ...globOptions, fs })
   refuseUnread(root, unread, gitignore)
   return matches
@@ -72,7 +83,7 @@ function recordingFailures(
   unread: UnreadPath[],
   root: string,
   checks: readonly PassOverCheck[],
-  gitignore: GitignoreTree | null,
+  leavesOut: (directory: string) => boolean,
 ): FileSystemAdapter {
   const told = async (
     path: string,
@@ -100,10 +111,9 @@ function recordingFailures(
     const kept: Dirent[] = []
     for (const entry of withoutGitStore(entries)) {
       // Nothing under a directory git excludes can be re-included, so git does not list one either.
-      if (gitignore !== null && entry.isDirectory()) {
+      if (entry.isDirectory()) {
         const directory = join(path, entry.name)
-        const excludes = () => gitignore.ignoresDirectory(posixFrom(root, directory))
-        if (await told(directory, "judged", excludes)) continue
+        if (await told(directory, "judged", () => leavesOut(posixFrom(root, directory)))) continue
       }
       kept.push(entry)
     }

@@ -73,6 +73,24 @@ describe("where an absolute module is looked for", () => {
     },
   )
 
+  it.each([
+    ["itself", "app/main.py"],
+    ["a package inside it", "app/api/routes.py"],
+  ])(
+    "is no directory of the file's own package that holds a requirements.txt: %s",
+    async (_label, file) => {
+      const { resolver } = await resolverOver({
+        "app/__init__.py": "",
+        "app/requirements.txt": "",
+        "app/main.py": "",
+        "app/api/__init__.py": "",
+        "app/api/routes.py": "",
+      })
+
+      expect(await resolver.resolve("logging", file)).toEqual(["logging", "src/logging"])
+    },
+  )
+
   it("is the nearer first of the project around the file and the directory it is run from", async () => {
     const { resolver } = await resolverOver({
       "api/pyproject.toml": py("[project]", 'name = "api"'),

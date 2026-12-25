@@ -6,6 +6,7 @@ import {
   type ExtractionContext,
   type FieldMember,
   type LanguageId,
+  MERGED_KIND_DERIVED_BY_PREFIX,
   type MergedDeclaration,
   type SymbolCandidate,
   type SymbolId,
@@ -378,7 +379,7 @@ function traitsImplementedIn(root: Node): Map<string, string[]> {
  * The declarations of one id, folded into one Symbol: an inherent method and a trait's method of
  * one name, a value and a type or a module of one name, which Rust keeps in namespaces of their
  * own, and a name the parser recovered twice. A value leads, as what runs, and then the first
- * written.
+ * written. The name is seen as far as the widest seen of them.
  */
 class DeclarationSink {
   readonly #byId = new Map<string, SymbolCandidate<Node>[]>()
@@ -405,14 +406,24 @@ function fold(group: readonly SymbolCandidate<Node>[]): SymbolCandidate<Node> {
     if (candidate === lead) continue
     merged.push({ bodyNode: candidate.bodyNode, fullNode: candidate.fullNode })
   }
+  for (const { kind } of group) {
+    if (kind !== lead.kind) derivedBy.add(`${MERGED_KIND_DERIVED_BY_PREFIX}${kind}`)
+  }
   const interfaces = new Set(group.flatMap((candidate) => candidate.interfaces ?? []))
   return {
     ...lead,
+    visibility: widest(group.map((candidate) => candidate.visibility)),
     decorators: group.flatMap((candidate) => candidate.decorators),
     derivedBy: [...derivedBy, RUST_DERIVED_BY.merged],
     mergedDeclarations: merged,
     ...(interfaces.size === 0 ? {} : { interfaces: [...interfaces] }),
   }
 }
+
+function widest(visibilities: readonly Visibility[]): Visibility {
+  return NARROWING.find((visibility) => visibilities.includes(visibility)) ?? "private"
+}
+
+const NARROWING: readonly Visibility[] = ["public", "internal", "private"]
 
 const VALUE_KINDS: ReadonlySet<SymbolKind> = new Set(["function", "method", "const", "variable"])

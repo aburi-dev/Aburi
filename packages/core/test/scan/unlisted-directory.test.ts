@@ -228,6 +228,16 @@ describe("which directories .gitignore keeps from being listed", () => {
     expect(error.message).toContain("Exclude it in .gitignore, or let this process read it")
   })
 
+  it("lets a search for projects pass one that config.ignore names", async () => {
+    await nxSearch.plant("data/pg")
+    await nxSearch.plant("apps/web")
+    unlistable("data/pg")
+
+    const { workspaces } = await detectManagers(tree.root, { ignore: ["data/pg/**"] })
+
+    expect(workspaces.map(({ relativeRoot }) => relativeRoot)).toEqual(["apps/web"])
+  })
+
   it("never excuses the workspace root, whatever .gitignore says", async () => {
     await discovery.plant("src")
     await tree.writeSource(".gitignore", "*\n!*.ts\n")

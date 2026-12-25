@@ -20,6 +20,7 @@ import type {
   ParseError,
   SourceFile,
   SymbolCandidate,
+  SymbolKind,
   VocabRegistry,
   WalkContext,
 } from "@aburi/types"
@@ -38,6 +39,7 @@ import {
   type RouteDeclarationsEntry,
   type ValueTypeEntry,
 } from "../call-site"
+import { declaresKind } from "../declared-kinds"
 import type { RefusedDeclarationNote } from "../endpoints/declarations"
 import { importsSeenBy, reexportsAny } from "../import-edge"
 import { assertIdLanguage, buildDroppedSymbol, buildKeptSymbol } from "./build-symbol"
@@ -526,13 +528,13 @@ function classHeritageOf(candidate: SymbolCandidate<OpaqueAstNode>): ClassHerita
   return [[id, { superclass, instanceMembers: members.filter((name) => typeof name === "string") }]]
 }
 
-const DECLARES_INTERFACES: ReadonlySet<string> = new Set(["class", "enum", "interface"])
+const DECLARES_INTERFACES: ReadonlySet<SymbolKind> = new Set(["class", "enum", "interface"])
 
 function declaredInterfacesOf(
   candidate: SymbolCandidate<OpaqueAstNode>,
 ): DeclaredInterfacesEntry[] {
-  const { id, kind, interfaces } = candidate
-  if (!DECLARES_INTERFACES.has(kind) || !Array.isArray(interfaces)) return []
+  const { id, interfaces } = candidate
+  if (!declaresKind(candidate, DECLARES_INTERFACES) || !Array.isArray(interfaces)) return []
   const names = interfaces.filter((name) => typeof name === "string")
   return names.length === 0 ? [] : [[id, names]]
 }

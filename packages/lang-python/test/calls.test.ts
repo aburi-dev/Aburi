@@ -184,6 +184,12 @@ describe("a receiver that is a member holding what a call gives back", () => {
     ["a call and another value", ["self.repo = make()", "self.repo = other"]],
     ["a part of what the call gives back", ["self.repo, self.log = make()"]],
     ["what a call is added to", ["self.repo += make()"]],
+    ["a call and what a `with` enters", ["self.repo = make()", "with build() as self.repo: pass"]],
+    ["a call and what a `for` steps over", ["self.repo = make()", "for self.repo in other: pass"]],
+    [
+      "a constructed value and part of what a `with` enters",
+      ["self.repo = Repo()", "with build() as (self.repo, log): pass"],
+    ],
   ])("carries none for %s", async (_label, assignments) => {
     const call = await memberCall(...assignments)
 
@@ -191,6 +197,21 @@ describe("a receiver that is a member holding what a call gives back", () => {
     expect(call.receiverCall).toBeUndefined()
   })
 })
+
+it.each(["for shared in others: pass", "with build() as shared: pass", "import shared"])(
+  "names no type for a class attribute that `%s` binds too",
+  async (binding) => {
+    const source = py(
+      "class A:",
+      "    shared = Repo()",
+      `    ${binding}`,
+      "    def run(self):",
+      "        self.shared.save()",
+    )
+
+    expect((await callTo(source, "A.run", "self.shared.save")).receiverType).toBeUndefined()
+  },
+)
 
 describe("what binds a call's head", () => {
   it.each([

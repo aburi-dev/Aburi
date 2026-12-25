@@ -2,15 +2,20 @@ import {
   ABSTRACT_DECLARATION_DERIVED_BY,
   type Symbol as IRSymbol,
   type SymbolId,
+  type SymbolKind,
 } from "@aburi/types"
 import type { ClassHeritages, DeclaredInterfaces } from "./call-site"
+import { declaresKind } from "./declared-kinds"
 import { compareBy } from "./order"
 
 /** The kinds of declaration whose values a class's `implements` or an interface's `extends` can name. */
-export const IMPLEMENTED_KINDS: ReadonlySet<string> = new Set(["interface", "type"])
+export const IMPLEMENTED_KINDS: ReadonlySet<SymbolKind> = new Set(["interface", "type"])
 
-// An enum implements a trait as a class implements an interface, and is extended by nothing.
-const IMPLEMENTER_KINDS: ReadonlySet<string> = new Set(["class", "enum"])
+/**
+ * The kinds whose own declaration lists what a value of them is called with. An enum implements a
+ * trait as a class implements an interface, and is extended by nothing.
+ */
+export const VALUE_KINDS: ReadonlySet<SymbolKind> = new Set(["class", "enum"])
 
 export interface ImplementerSources {
   /** Every Symbol, kept or dropped, by id. */
@@ -49,7 +54,7 @@ export class Implementers {
     const pending = [type]
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
       for (const declaration of naming.get(next.id) ?? []) {
-        if (IMPLEMENTER_KINDS.has(declaration.kind)) this.#addWithSubclasses(declaration, classes)
+        if (declaresKind(declaration, VALUE_KINDS)) this.#addWithSubclasses(declaration, classes)
         else if (!seen.has(declaration.id)) {
           seen.add(declaration.id)
           pending.push(declaration)
@@ -89,7 +94,7 @@ export class Implementers {
       if (declaration === undefined) continue
       for (const name of names) {
         const named = bindType(declaration, name)
-        if (named === null || !IMPLEMENTED_KINDS.has(named.kind)) continue
+        if (named === null || !declaresKind(named, IMPLEMENTED_KINDS)) continue
         const declarations = naming.get(named.id)
         if (declarations === undefined) naming.set(named.id, [declaration])
         else if (!declarations.includes(declaration)) declarations.push(declaration)
