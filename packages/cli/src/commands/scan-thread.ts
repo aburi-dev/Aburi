@@ -1,6 +1,6 @@
 import { createRequire } from "node:module"
 import { parentPort, Worker, workerData } from "node:worker_threads"
-import type { ScanProgress } from "@aburi/core"
+import type { LspServerProcess, ScanProgress } from "@aburi/core"
 import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault } from "../errors"
 import type { LogWrite } from "../logger"
@@ -20,7 +20,7 @@ type DataOnly<T> = {
  * lines go and when its incidents are said.
  */
 export type PortableScanOptions = DataOnly<
-  Omit<ScanOptions, "log" | "progress" | "signal" | "incidents">
+  Omit<ScanOptions, "log" | "progress" | "signal" | "onLspServerProcess" | "incidents">
 >
 
 export interface ThreadedScan {
@@ -29,7 +29,10 @@ export interface ThreadedScan {
   log: LogWrite
   progress?: (progress: ScanProgress) => void
   warn: WarnFn
-  /** Ends the thread, and the scan rejects with the signal's reason once the thread has stopped. */
+  /**
+   * Ends the thread, once a language server it runs is shut down, and the scan rejects with the
+   * signal's reason once the thread has stopped.
+   */
   signal?: AbortSignal
   /** How to run the scan on the main thread instead, told with a failure of the thread; null where none can. */
   mainThreadHint: string | null
@@ -44,8 +47,15 @@ interface ThreadData {
 type FromThread =
   | { kind: "log"; line: string; level: LogLevel }
   | { kind: "progress"; progress: ScanProgress }
+  | { kind: "server"; process: LspServerProcess }
   | { kind: "done"; report: ScanReport }
   | { kind: "failed"; thrown: ThreadThrown }
+
+/** Asks the thread to stop its scan, which shuts its language server down. */
+const ABORT = "abort"
+
+// Longer than a scan spends on shutting down a server that heeds nothing, its kill included.
+const STOP_WITHIN_MS = 4000
 
 const PHASE = " while scanning in a worker thread"
 
@@ -76,8 +86,11 @@ export function scanInThread(
       workerData: data,
       resourceLimits: WORKER_RESOURCE_LIMITS,
     })
+    // The language servers the thread has started and not said the end of.
+    const servers = new Set<number>()
     let settled = false
     const settle = (finish: () => void): void => {
+      if (settled) return
       settled = true
       signal?.removeEventListener("abort", aborted)
       finish()
@@ -86,13 +99,15 @@ export function scanInThread(
     }
     const aborted = (): void => {
       settled = true
-      signal?.removeEventListener("abort", aborted)
       const reason: unknown = signal?.reason
+      const stopped = servers.size === 0 ? Promise.resolve() : scanStopped(worker)
       // Rejected once the thread has stopped, so a caller that cleans up after it finds nothing still writing.
-      worker.terminate().then(
-        () => reject(reason),
-        () => reject(reason),
-      )
+      stopped
+        .then(() => worker.terminate())
+        .then(
+          () => reject(reason),
+          () => reject(reason),
+        )
     }
     signal?.addEventListener("abort", aborted, { once: true })
     worker.on("message", (message: FromThread) => {
@@ -102,6 +117,10 @@ export function scanInThread(
           break
         case "progress":
           scan.progress?.(message.progress)
+          break
+        case "server":
+          if (message.process.running) servers.add(message.process.pid)
+          else servers.delete(message.process.pid)
           break
         case "done":
           settle(() => resolve(message.report))
@@ -142,6 +161,7 @@ export function scanInThread(
       )
     })
     worker.on("exit", (code) => {
+      for (const pid of servers) kill(pid)
       if (settled) return
       settled = true
       reject(
@@ -157,14 +177,42 @@ export function scanInThread(
   })
 }
 
+/** Has the thread stop its scan, and waits until it has, or until it has taken too long to. */
+async function scanStopped(worker: Worker): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  await new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, STOP_WITHIN_MS)
+    worker.on("exit", () => resolve())
+    worker.on("message", ({ kind }: FromThread) => {
+      if (kind === "done" || kind === "failed") resolve()
+    })
+    worker.postMessage(ABORT)
+  })
+  clearTimeout(timer)
+}
+
+function kill(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL")
+  } catch {
+    // It ended as its thread did, which then could not say so.
+  }
+}
+
 /** The worker thread's side of `scanInThread`. */
 export function serveScan(): void {
   const port = parentPort
   if (port === null) throw internalFault(PHASE, "serveScan ran outside a worker thread", null)
   const { options, progress } = workerData as ThreadData
   const send = (message: FromThread): void => port.postMessage(message)
+  const stop = new AbortController()
+  port.once("message", () => stop.abort())
+  // Listening alone must not keep a thread whose scan is over, or stuck, from ending.
+  port.unref()
   runScan({
     ...options,
+    signal: stop.signal,
+    onLspServerProcess: (process) => send({ kind: "server", process }),
     log: (line, level) => send({ kind: "log", line, level }),
     ...(progress ? { progress: (sent) => send({ kind: "progress", progress: sent }) } : {}),
   })

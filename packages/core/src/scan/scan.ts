@@ -24,7 +24,13 @@ import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
 import { assertIRIntegrity } from "../integrity"
 import { silentLogger } from "../logger"
-import { enrichWithLsp, type LspAnswers, type ServerFactory, withHintUsage } from "../lsp"
+import {
+  enrichWithLsp,
+  type LspAnswers,
+  type OnServerProcess,
+  type ServerFactory,
+  withHintUsage,
+} from "../lsp"
 import { compareBy } from "../order"
 import { propagateEffects } from "../propagate"
 import type { ClassifyFailure } from "./classify-calls"
@@ -122,14 +128,20 @@ export interface ScanInput {
    * where none is left to ask about.
    */
   lspAnswers?: LspAnswers
+  /**
+   * Told of each language server's process as it starts and once it has ended, so that whoever
+   * stops the scan's thread can end what the thread leaves running.
+   */
+  onLspServerProcess?: OnServerProcess
   /** Without one, or when it answers `null`, the scan extracts one file at a time on its own thread. */
   parsePool?: ParsePoolFactory
   /** Left out, every file is extracted and none is kept for a later scan. */
   cache?: ExtractionCacheSettings
   onProgress?: (progress: ScanProgress) => void
   /**
-   * Checked before each file the scan extracts or enriches through LSP, and before each phase up
-   * to call resolution; once aborted, the scan rejects with its reason.
+   * Checked before each file the scan extracts and before each phase up to call resolution, and
+   * heeded at once while a language server is waited for, which is shut down; once aborted, the
+   * scan rejects with its reason.
    */
   signal?: AbortSignal
 }
@@ -242,6 +254,9 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     }
   }
   if (input.lspServerFactory !== undefined) enrichmentInput.serverFactory = input.lspServerFactory
+  if (input.onLspServerProcess !== undefined) {
+    enrichmentInput.onServerProcess = input.onLspServerProcess
+  }
   if (signal !== undefined) enrichmentInput.signal = signal
   const enrichment = await enrichWithLsp(enrichmentInput)
   const enrichedSymbols = enrichment.symbols

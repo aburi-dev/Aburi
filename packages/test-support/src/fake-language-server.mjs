@@ -3,7 +3,14 @@ import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
 
 const behaviour = process.argv[2]
-const { log, refusesRoot, bodies = {} } = JSON.parse(process.argv[3] ?? "{}")
+const {
+  log,
+  refusesRoot,
+  bodies = {},
+  unanswered = [],
+  beats,
+} = JSON.parse(process.argv[3] ?? "{}")
+if (beats !== undefined) setInterval(() => appendFileSync(beats, "."), 20)
 if (behaviour === "exits") {
   process.stderr.write("fake-language-server: cannot start\n")
   process.exit(3)
@@ -59,7 +66,7 @@ const handle = (message) => {
       `${message.method}${uri === undefined ? "" : ` ${uri.split("/").at(-1)}`}\n`,
     )
   }
-  if (behaviour === "silent") return
+  if (behaviour === "silent" || unanswered.includes(message.method)) return
   if (behaviour === "crashes") {
     process.stderr.write("fake-language-server: crashed\n", () => process.exit(4))
     return

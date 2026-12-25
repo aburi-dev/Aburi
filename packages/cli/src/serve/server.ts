@@ -7,10 +7,11 @@ import {
   type ClientCapabilities,
   CodeLensRefreshRequest,
   CodeLensRequest,
-  createProtocolConnection,
+  createMessageConnection,
   type Diagnostic,
   DidChangeWatchedFilesNotification,
   DidSaveTextDocumentNotification,
+  ErrorCodes,
   ExitNotification,
   type FileSystemWatcher,
   HoverRequest,
@@ -18,8 +19,10 @@ import {
   InitializeRequest,
   type InitializeResult,
   MessageType,
+  type Position,
   PublishDiagnosticsNotification,
   RegistrationRequest,
+  ResponseError,
   ShowMessageNotification,
   ShutdownRequest,
   StreamMessageReader,
@@ -40,7 +43,7 @@ import {
   prepareCallHierarchy,
   symbolOfItem,
 } from "./answers"
-import type { ServedDocument } from "./document"
+import type { ServedDocument, SourcePosition } from "./document"
 import { WorkspacePaths } from "./paths"
 import type { WorkspaceScanner } from "./scanner"
 import type { WatchedWorkspace } from "./watched"
@@ -63,15 +66,17 @@ export interface LanguageServerOptions {
 export function serveLanguageServer(options: LanguageServerOptions): Promise<ExitCode> {
   const { scanner, watched, logger } = options
   const paths = new WorkspacePaths(options.root)
-  const connection = createProtocolConnection(
+  const connection = createMessageConnection(
     new StreamMessageReader(options.input),
     new StreamMessageWriter(options.output),
   )
+  let phase: "awaiting initialize" | "serving" | "shut down" = "awaiting initialize"
   let capabilities: ClientCapabilities = {}
   let document: ServedDocument | null = null
   let uncomparedSaid: string | null = null
   let failureSaid: string | null = null
-  const withDiagnostics = new Set<string>()
+  /** The URIs the last scan published diagnostics for. */
+  let withDiagnostics: ReadonlySet<string> = new Set()
   // Set once the session ends: the client hears nothing more.
   let closed = false
   // Shutdown, exit or a closed connection: no scan starts after it.
@@ -102,22 +107,18 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
   }
 
   const publish = (next: ServedDocument): void => {
-    const byFile = diagnosticsOf(next)
-    const sent = (file: string, diagnostics: Diagnostic[]): void =>
+    const byUri = new Map(
+      [...diagnosticsOf(next)].map(([file, diagnostics]) => [paths.uriOf(file), diagnostics]),
+    )
+    const sent = (uri: string, diagnostics: Diagnostic[]): void =>
       send(() =>
-        connection.sendNotification(PublishDiagnosticsNotification.type, {
-          uri: paths.uriOf(file),
-          diagnostics,
-        }),
+        connection.sendNotification(PublishDiagnosticsNotification.type, { uri, diagnostics }),
       )
-    for (const file of withDiagnostics) {
-      if (!byFile.has(file)) sent(file, [])
+    for (const uri of withDiagnostics) {
+      if (!byUri.has(uri)) sent(uri, [])
     }
-    withDiagnostics.clear()
-    for (const [file, diagnostics] of byFile) {
-      withDiagnostics.add(file)
-      sent(file, diagnostics)
-    }
+    withDiagnostics = new Set(byUri.keys())
+    for (const [uri, diagnostics] of byUri) sent(uri, diagnostics)
   }
 
   let progressTokens = 0
@@ -196,111 +197,155 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
     }
   }
 
-  const answering = async <T>(answer: (served: ServedDocument) => T): Promise<T | null> => {
-    await firstScan
-    return document === null ? null : answer(document)
+  /** Why the protocol has a request refused before `initialize` and after `shutdown`; null between them. */
+  const refusal = (): ResponseError<void> | null => {
+    if (phase === "serving") return null
+    return phase === "shut down"
+      ? new ResponseError(ErrorCodes.InvalidRequest, "the server was asked to shut down")
+      : new ResponseError(ErrorCodes.ServerNotInitialized, "the server awaits initialize")
   }
+
+  /** Answers a request from the last scan, once there is one. */
+  const answering =
+    <P, T>(answer: (served: ServedDocument, params: P) => T) =>
+    async (params: P): Promise<T | null | ResponseError<void>> => {
+      const refused = refusal()
+      if (refused !== null) return refused
+      await firstScan
+      return document === null ? null : answer(document, params)
+    }
+
+  /** Heeds a notification, but before `initialize` and after `shutdown`, when the protocol drops it. */
+  const heeding =
+    <P>(heed: (params: P) => void) =>
+    (params: P): void => {
+      if (phase === "serving") heed(params)
+    }
 
   const reported = (uri: string): void => {
     const path = paths.physicalPathOf(uri)
     if (path !== null) changes.add(path)
   }
 
-  connection.onRequest(InitializeRequest.type, (params): InitializeResult => {
-    capabilities = params.capabilities
-    paths.adoptClientFolders([
-      ...(params.workspaceFolders ?? []).map((folder) => folder.uri),
-      // Deprecated in favour of `workspaceFolders`, so a client may leave it out.
-      ...(typeof params.rootUri === "string" ? [params.rootUri] : []),
-    ])
-    return {
-      capabilities: {
-        textDocumentSync: {
-          openClose: false,
-          change: TextDocumentSyncKind.None,
-          save: { includeText: false },
-        },
-        hoverProvider: true,
-        codeLensProvider: { resolveProvider: false },
-        callHierarchyProvider: true,
-      },
-      serverInfo: { name: "aburi", version: options.version },
-    }
-  })
+  connection.onRequest(
+    (method) =>
+      refusal() ?? new ResponseError(ErrorCodes.MethodNotFound, `${method} is not served`),
+  )
 
-  connection.onNotification(InitializedNotification.type, () => {
-    const watching = capabilities.workspace?.didChangeWatchedFiles
-    if (watching?.dynamicRegistration === true) {
-      const watchers: FileSystemWatcher[] = [{ globPattern: "**/*" }]
-      // The refs of a repository outside the workspace, as a linked worktree's are, move the base.
-      if (watching.relativePatternSupport === true) {
-        for (const { directory, pattern } of watched.refWatchers) {
-          watchers.push({ globPattern: { baseUri: pathToFileURL(directory).href, pattern } })
-        }
+  connection.onRequest(
+    InitializeRequest.type,
+    (params): InitializeResult | ResponseError<never> => {
+      if (phase !== "awaiting initialize") {
+        return new ResponseError(ErrorCodes.InvalidRequest, "initialize was already sent")
       }
-      send(() =>
-        connection
-          .sendRequest(RegistrationRequest.type, {
-            registrations: [
-              {
-                id: "aburi-watched-files",
-                method: DidChangeWatchedFilesNotification.method,
-                registerOptions: { watchers },
-              },
-            ],
-          })
-          .catch((error: unknown) =>
-            logger.warn(`serve: the client refused to watch files: ${errorMessage(error)}`),
-          ),
-      )
-    }
-    if (running === null && !stopped.signal.aborted) {
+      phase = "serving"
+      capabilities = params.capabilities
+      paths.adoptClientFolders([
+        ...(params.workspaceFolders ?? []).map((folder) => folder.uri),
+        // Deprecated in favour of `workspaceFolders`, so a client may leave it out.
+        ...(typeof params.rootUri === "string" ? [params.rootUri] : []),
+      ])
+      return {
+        capabilities: {
+          textDocumentSync: {
+            openClose: false,
+            change: TextDocumentSyncKind.None,
+            save: { includeText: false },
+          },
+          hoverProvider: true,
+          codeLensProvider: { resolveProvider: false },
+          callHierarchyProvider: true,
+        },
+        serverInfo: { name: "aburi", version: options.version },
+      }
+    },
+  )
+
+  connection.onNotification(
+    InitializedNotification.type,
+    heeding(() => {
+      if (running !== null || stopped.signal.aborted) return
+      const watching = capabilities.workspace?.didChangeWatchedFiles
+      if (watching?.dynamicRegistration === true) {
+        const watchers: FileSystemWatcher[] = [{ globPattern: "**/*" }]
+        // The refs of a repository outside the workspace, as a linked worktree's are, move the base.
+        if (watching.relativePatternSupport === true) {
+          for (const { directory, pattern } of watched.refWatchers) {
+            watchers.push({ globPattern: { baseUri: pathToFileURL(directory).href, pattern } })
+          }
+        }
+        send(() =>
+          connection
+            .sendRequest(RegistrationRequest.type, {
+              registrations: [
+                {
+                  id: "aburi-watched-files",
+                  method: DidChangeWatchedFilesNotification.method,
+                  registerOptions: { watchers },
+                },
+              ],
+            })
+            .catch((error: unknown) =>
+              logger.warn(`serve: the client refused to watch files: ${errorMessage(error)}`),
+            ),
+        )
+      }
       running = scanLoop().catch((error: unknown) =>
         logger.error(`serve: the scans stopped: ${errorMessage(error)}`),
       )
-    }
-  })
-
-  connection.onNotification(DidSaveTextDocumentNotification.type, ({ textDocument }) =>
-    reported(textDocument.uri),
-  )
-  connection.onNotification(DidChangeWatchedFilesNotification.type, ({ changes: changed }) => {
-    for (const { uri } of changed) reported(uri)
-  })
-
-  connection.onRequest(HoverRequest.type, ({ textDocument, position }) =>
-    answering((served) => {
-      const file = paths.fileOf(textDocument.uri)
-      return file === null ? null : hoverAt(served, file, position.line + 1)
     }),
   )
-  connection.onRequest(CodeLensRequest.type, ({ textDocument }) =>
-    answering((served) => {
+
+  connection.onNotification(
+    DidSaveTextDocumentNotification.type,
+    heeding(({ textDocument }) => reported(textDocument.uri)),
+  )
+  connection.onNotification(
+    DidChangeWatchedFilesNotification.type,
+    heeding(({ changes: changed }) => {
+      for (const { uri } of changed) reported(uri)
+    }),
+  )
+
+  connection.onRequest(
+    HoverRequest.type,
+    answering((served, { textDocument, position }) => {
+      const file = paths.fileOf(textDocument.uri)
+      return file === null ? null : hoverAt(served, file, sourcePosition(position))
+    }),
+  )
+  connection.onRequest(
+    CodeLensRequest.type,
+    answering((served, { textDocument }) => {
       const file = paths.fileOf(textDocument.uri)
       return file === null ? [] : codeLensesIn(served, file)
     }),
   )
-  connection.onRequest(CallHierarchyPrepareRequest.type, ({ textDocument, position }) =>
-    answering((served) => {
+  connection.onRequest(
+    CallHierarchyPrepareRequest.type,
+    answering((served, { textDocument, position }) => {
       const file = paths.fileOf(textDocument.uri)
-      return file === null ? null : prepareCallHierarchy(paths, served, file, position.line + 1)
+      return file === null
+        ? null
+        : prepareCallHierarchy(paths, served, file, sourcePosition(position))
     }),
   )
-  connection.onRequest(CallHierarchyIncomingCallsRequest.type, ({ item }) =>
-    answering((served) => {
+  connection.onRequest(
+    CallHierarchyIncomingCallsRequest.type,
+    answering((served, { item }) => {
       const symbol = symbolOfItem(served, item)
       return symbol === null ? null : incomingCalls(paths, served, symbol)
     }),
   )
-  connection.onRequest(CallHierarchyOutgoingCallsRequest.type, ({ item }) =>
-    answering((served) => {
+  connection.onRequest(
+    CallHierarchyOutgoingCallsRequest.type,
+    answering((served, { item }) => {
       const symbol = symbolOfItem(served, item)
       return symbol === null ? null : outgoingCalls(paths, served, symbol)
     }),
   )
 
   return new Promise<ExitCode>((resolve) => {
-    let shutDownRequested = false
     let ended = false
     const end = async (): Promise<void> => {
       if (ended) return
@@ -323,11 +368,13 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
         // A stdin still read from keeps the process alive after the session.
         options.input.pause()
         // The LSP exit code: 0 after a shutdown request, 1 when the client went without one.
-        resolve(shutDownRequested ? EXIT.SUCCESS : EXIT.RUNTIME)
+        resolve(phase === "shut down" ? EXIT.SUCCESS : EXIT.RUNTIME)
       }
     }
     connection.onRequest(ShutdownRequest.type, async () => {
-      shutDownRequested = true
+      const refused = refusal()
+      if (refused !== null) return refused
+      phase = "shut down"
       stopped.abort()
       await running
       return undefined
@@ -336,4 +383,8 @@ export function serveLanguageServer(options: LanguageServerOptions): Promise<Exi
     connection.onClose(() => void end())
     connection.listen()
   })
+}
+
+function sourcePosition({ line, character }: Position): SourcePosition {
+  return { line: line + 1, column: character + 1 }
 }
