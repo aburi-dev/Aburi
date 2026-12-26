@@ -60,6 +60,11 @@ left wholly to a substitution can be served in the workspace; a URL to a named h
 substitution or on any port (`` `https://${region}.stripe.com/…` ``), is not.
 [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
+The effect's `clauses` name the headers the options write, in lower case, their query and their
+credentials (`headers.authorization`, `credentials`), and never a value, so the diff reports a
+request that dropped its `Authorization` header as a change of its effect. `*` stands for options
+the call does not spell.
+
 ### Wrappers
 
 A function that wraps `fetch` in `lib/http.ts` is classified at the `fetch` it
@@ -79,7 +84,7 @@ carries `network.http` `[propagated from post]`, with the wrapper's own
   A URL naming a host outside the workspace records no request, and neither does
   one the source does not spell, such as a variable: an edit to its URL, or to
   the method of `fetch(url, { method })`, moves `syntax` alone where the call
-  sits outside every rule, as an edit to a Prisma call's `where` does; inside
+  sits outside every rule, as an edit to a value a Prisma call's `where` compares does; inside
   one, such as `return await fetch(…)`, the rule's text carries it and `logic`
   moves. A request added, removed or sent through another client is an effect
   added or removed.

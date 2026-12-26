@@ -24,7 +24,7 @@ describe("aburi scan — a plugin listed under two spellings", () => {
         'import { PrismaClient } from "@prisma/client"',
         "const prisma = new PrismaClient()",
         "export async function rawCount() {",
-        '  return prisma.$queryRawUnsafe("select count(*) from users")',
+        '  return prisma.$runCommandRaw({ count: "users" })',
         "}",
         "",
       ].join("\n"),
@@ -39,7 +39,7 @@ describe("aburi scan — a plugin listed under two spellings", () => {
       "lang-typescript",
     ])
     expect(ir.stats.declinedCalls?.map((call) => [call.plugin, call.target])).toEqual([
-      ["effects-prisma", "prisma.$queryRawUnsafe"],
+      ["effects-prisma", "prisma.$runCommandRaw"],
     ])
   })
 })

@@ -487,4 +487,49 @@ describe("classifyAxiosCall — the request's method and URL", () => {
   ])("gives %s %s", (_, confidence, call) => {
     expect(classify(call, [AXIOS_DEFAULT])).toMatchObject({ confidence })
   })
+
+  const headers = { headers: { members: { Authorization: null, "X-Trace": null } } }
+
+  it.each<[string, string, Partial<CallCandidate>, string[]]>([
+    [
+      "the headers, the query and the credentials of a config",
+      "axios.get",
+      {
+        argumentCount: 2,
+        literalArgs: ["/a", null],
+        outlineArgs: [
+          null,
+          {
+            members: {
+              ...headers,
+              params: { members: { userId: null } },
+              withCredentials: true,
+              timeout: null,
+            },
+          },
+        ],
+      },
+      ["headers.authorization", "headers.x-trace", "params.userId", "withCredentials"],
+    ],
+    [
+      "a config past the body, which it does not read",
+      "axios.post",
+      {
+        argumentCount: 3,
+        literalArgs: ["/a", null, null],
+        outlineArgs: [null, { members: { password: null } }, { members: headers }],
+      },
+      ["headers.authorization", "headers.x-trace"],
+    ],
+    [
+      "a config the source does not spell",
+      "axios.post",
+      { argumentCount: 3, literalArgs: ["/a", null, null] },
+      ["*"],
+    ],
+    ["a call handed none", "axios.post", { argumentCount: 2, literalArgs: ["/a", null] }, []],
+  ])("reads the clauses of %s", (_label, target, overrides, clauses) => {
+    const call = makeCall({ target, ...overrides })
+    expect(classify(call, [AXIOS_DEFAULT])).toMatchObject({ clauses })
+  })
 })

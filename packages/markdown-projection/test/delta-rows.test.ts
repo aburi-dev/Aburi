@@ -9,7 +9,14 @@ import {
   sectionOf,
   sig,
 } from "@aburi/test-support"
-import type { ArrayDelta, RuleMove, Signature, SignatureDelta, SymbolDelta } from "@aburi/types"
+import type {
+  ArrayDelta,
+  Effect,
+  RuleMove,
+  Signature,
+  SignatureDelta,
+  SymbolDelta,
+} from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import {
   LONG_CONDITION,
@@ -540,6 +547,34 @@ describe("a modified element's lines", () => {
       "- effect     network.http fetch → HTTP POST /api/invoices/*  base L3 [effects-fetch]\n+ effect     network.http fetch → HTTP DELETE /api/invoices/*  L3 [effects-fetch]\n",
     ],
     [
+      "an effect that lost a clause, the ones both sides hold as an ellipsis",
+      "effects",
+      userCreate({ line: 5, clauses: ["data.name", "where.id", "where.userId"] }),
+      userCreate({ line: 5, clauses: ["data.name", "where.id"] }),
+      "- effect     db.write prisma.user.create (…, where.userId)  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create (…)  L5 [effects-prisma]\n",
+    ],
+    [
+      "an effect that lost its last clause",
+      "effects",
+      userCreate({ line: 5, clauses: ["where"] }),
+      userCreate({ line: 5 }),
+      "- effect     db.write prisma.user.create (where)  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma]\n",
+    ],
+    [
+      "an effect that lost one of two equal clauses",
+      "effects",
+      userCreate({ line: 5, clauses: ["where", "where"] }),
+      userCreate({ line: 5, clauses: ["where"] }),
+      "- effect     db.write prisma.user.create (…, where)  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create (…)  L5 [effects-prisma]\n",
+    ],
+    [
+      "an effect whose clauses stayed as its confidence fell",
+      "effects",
+      userCreate({ line: 5, clauses: ["where"] }),
+      userCreate({ line: 5, clauses: ["where"], confidence: "medium" }),
+      "- effect     db.write prisma.user.create  base L5 [effects-prisma]\n+ effect     db.write prisma.user.create  L5 [effects-prisma] ⚠ medium\n",
+    ],
+    [
       "a propagated effect that gained a source",
       "effects",
       userCreate({ propagated: true, derivedFrom: ["ts:src/a.ts#a"] }),
@@ -871,6 +906,39 @@ describe("a changed Symbol's effect order lines", () => {
         "- effects    db.write a.save, event.publish events.emit  # order",
         "+ effects    event.publish events.emit, db.write a.save  # order",
         "+ calls      go  # unresolved",
+      ].join("\n"),
+    )
+  })
+
+  it("tells two calls on one target apart by their clauses where nothing else does", () => {
+    const deletes = (clause: string, line: number) =>
+      effect({
+        id: "db.write",
+        target: "prisma.order.delete",
+        plugin: "p",
+        line,
+        clauses: [clause],
+      })
+    const save = effect({ id: "db.write", target: "a.save", plugin: "p", line: 4 })
+    const orderOf = (...effects: [Effect[], Effect[]]) =>
+      renderDelta(
+        { apiChanged: false, logicChanged: true, effectsReordered: true },
+        { effects: effects[0] },
+        { effects: effects[1] },
+      )
+
+    expect(
+      orderOf([deletes("a", 2), deletes("b", 3)], [deletes("b", 2), deletes("a", 3)]),
+    ).toContain(
+      [
+        "- effects    db.write prisma.order.delete (a), db.write prisma.order.delete (b)  # order",
+        "+ effects    db.write prisma.order.delete (b), db.write prisma.order.delete (a)  # order",
+      ].join("\n"),
+    )
+    expect(orderOf([deletes("a", 2), save], [save, deletes("a", 5)])).toContain(
+      [
+        "- effects    db.write prisma.order.delete, db.write a.save  # order",
+        "+ effects    db.write a.save, db.write prisma.order.delete  # order",
       ].join("\n"),
     )
   })

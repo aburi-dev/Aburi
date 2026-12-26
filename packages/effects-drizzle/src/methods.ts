@@ -92,3 +92,40 @@ export function isDrizzleRawSqlMethod(name: string): boolean {
 
 /** `db.with(sq).select()`: the CTE sits between the client and the verb it leads to. */
 export const DRIZZLE_CTE_METHODS: ReadonlySet<string> = new Set(["with", "$with"])
+
+/**
+ * What chained on a statement decides which rows and columns it reads or writes, or how: not what
+ * every statement of its kind has (`from`, `set`, `values`), nor what prints, names or runs it.
+ */
+export const DRIZZLE_CLAUSES: ReadonlySet<string> = new Set([
+  "where",
+  "having",
+  "innerJoin",
+  "leftJoin",
+  "rightJoin",
+  "fullJoin",
+  "crossJoin",
+  "innerJoinLateral",
+  "leftJoinLateral",
+  "crossJoinLateral",
+  "groupBy",
+  "orderBy",
+  "limit",
+  "offset",
+  "union",
+  "unionAll",
+  "intersect",
+  "intersectAll",
+  "except",
+  "exceptAll",
+  "for",
+  "onConflictDoNothing",
+  "onConflictDoUpdate",
+  "onDuplicateKeyUpdate",
+  "ignore",
+  "returning",
+  "$returningId",
+])
+
+/** What `drizzle-orm` exports that builds the statement a raw query is handed. */
+export const DRIZZLE_SQL_BUILDERS: ReadonlySet<string> = new Set(["sql", "sql.raw"])

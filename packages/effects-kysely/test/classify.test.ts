@@ -66,6 +66,7 @@ describe("classifyKyselyCall — the methods", () => {
       effectId,
       confidence: "high",
       derivedBy: `effects-plugin:kysely:${derivedBy}`,
+      clauses: [],
     })
   })
 
@@ -101,6 +102,7 @@ describe("classifyKyselyCall — raw SQL", () => {
       effectId: "db.write",
       confidence: "high",
       derivedBy: "effects-plugin:kysely:write:*",
+      clauses: ["delete"],
     })
   })
 

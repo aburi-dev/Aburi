@@ -13,6 +13,7 @@ import {
   typeormReceiverNamed,
   typeormRoleNamed,
 } from "@aburi/plugin-registry/plugin-input"
+import { readStatementArgument } from "@aburi/plugin-registry/statements"
 import type {
   CallCandidate,
   ClassifyContext,
@@ -78,7 +79,7 @@ export function classifyTypeormCall(
     return null
   }
   const { role } = placement
-  if (RAW_QUERY_METHODS.has(method) && !isQueryBuilderRole(role)) return RAW_QUERY
+  if (RAW_QUERY_METHODS.has(method) && !isQueryBuilderRole(role)) return rawQueryAnswer(call)
   const effect = methodsOf(role).get(method)
   if (effect === undefined) {
     return role === "query" && method === EXECUTE ? UNPLACED_QUERY : null
@@ -87,6 +88,19 @@ export function classifyTypeormCall(
     effectId: effect.effectId,
     confidence: call.argumentCount > effect.maxArguments ? "medium" : "high",
     derivedBy: DERIVED_BY[effect.effectId],
+  }
+}
+
+/** `query(text, parameters)` and the `sql` tag, read off the statement where the call spells it. */
+function rawQueryAnswer(call: CallCandidate): EffectClassification | EffectDecline | null {
+  const statement = readStatementArgument(call, 0)
+  if (statement === null) return RAW_QUERY
+  if (statement.effect === "none") return null
+  return {
+    effectId: statement.effect,
+    confidence: "high",
+    derivedBy: DERIVED_BY[statement.effect],
+    clauses: statement.clauses,
   }
 }
 

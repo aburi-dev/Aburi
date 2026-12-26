@@ -212,7 +212,10 @@ function checkUnicodeNormalization(ir: IR, out: IntegrityViolation[]): void {
       reportUnnormalized(route.method, symbol.id, `routes[${index}].method`, out)
       reportUnnormalized(route.path, symbol.id, `routes[${index}].path`, out)
     }
-    for (const [index, { request }] of symbol.effects.entries()) {
+    for (const [index, { request, clauses }] of symbol.effects.entries()) {
+      for (const [at, clause] of (clauses ?? []).entries()) {
+        reportUnnormalized(clause, symbol.id, `effects[${index}].clauses[${at}]`, out)
+      }
       if (request === undefined) continue
       reportUnnormalized(request.method, symbol.id, `effects[${index}].request.method`, out)
       reportUnnormalized(request.path, symbol.id, `effects[${index}].request.path`, out)

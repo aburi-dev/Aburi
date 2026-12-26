@@ -22,12 +22,13 @@ export function classifyFetchCall(
   if (call.inNew) return null
   const fetchFunction = fetchFunctionOf(call, segments, ctx, origin)
   if (fetchFunction === null) return null
-  const { method, url } = describeRequest(fetchFunction, call)
+  const { method, url, clauses } = describeRequest(fetchFunction, call)
   return {
     effectId: "network.http",
     confidence: "high",
     derivedBy: `${EFFECTS_FETCH_DERIVED_BY_PREFIX}:${method}:${capSpelling(url)}`,
     request: { protocol: "http", method, url },
+    clauses,
   }
 }
 

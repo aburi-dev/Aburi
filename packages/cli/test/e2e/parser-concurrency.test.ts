@@ -331,7 +331,10 @@ describe("aburi scan --concurrency, with the language, framework and effects plu
   it("records the calls an effects plugin declines in the files each worker extracts", async () => {
     await cp(fixtureRoot("effects-coverage"), workspace.root, { recursive: true })
     for (const [file, call] of [
-      ["src/reports/revenue.ts", "prisma.$queryRaw`SELECT sum(amount_cents) FROM orders`"],
+      [
+        "src/reports/revenue.ts",
+        'prisma.$runCommandRaw({ aggregate: "orders", pipeline: [], cursor: {} })',
+      ],
       ["src/reports/vacuum.ts", 'prisma.$executeRawUnsafe("VACUUM orders")'],
     ] as const) {
       await writeFileAt(

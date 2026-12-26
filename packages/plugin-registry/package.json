@@ -24,6 +24,10 @@
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
+    "./clauses": {
+      "types": "./dist/clauses.d.mts",
+      "default": "./dist/clauses.mjs"
+    },
     "./library-calls": {
       "types": "./dist/library-calls.d.mts",
       "default": "./dist/library-calls.mjs"
@@ -35,6 +39,10 @@
     "./repeated-keys": {
       "types": "./dist/repeated-keys.d.mts",
       "default": "./dist/repeated-keys.mjs"
+    },
+    "./statements": {
+      "types": "./dist/statements.d.mts",
+      "default": "./dist/statements.mjs"
     },
     "./package.json": "./package.json"
   },
