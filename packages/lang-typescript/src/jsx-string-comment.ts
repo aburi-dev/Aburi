@@ -1,5 +1,5 @@
+import type { Patch } from "@aburi/tree-sitter-support"
 import type { Tree } from "web-tree-sitter"
-import type { Patch } from "./reparse"
 
 /**
  * A `_` in place of each `<` that opens a JSX attribute's string with `<!--`. The tsx grammar lexes

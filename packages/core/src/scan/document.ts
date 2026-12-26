@@ -10,6 +10,7 @@ import type {
   IR,
   LanguagePlugin,
   LspEnrichmentStats,
+  PartlyReadFile,
   PluginManifest,
   PluginRef,
   Stats,
@@ -30,6 +31,8 @@ export interface BuildStatsInput {
   timeoutEvents: readonly ClassifyTimeoutEvent[]
   classifyFailures: readonly ClassifyFailure[]
   declinedCalls: readonly DeclinedCall[]
+  /** The parsed files whose parse recovered from an error, in path order. */
+  partlyRead: readonly PartlyReadFile[]
   propagation: PropagationStats
   lspEnrichment?: LspEnrichmentStats | undefined
   callResolution: CallResolutionStats
@@ -75,6 +78,7 @@ export function buildStats(input: BuildStatsInput): Stats {
   if (input.skipped.length > 0) {
     stats.skippedFiles = input.skipped.map((file) => ({ path: file.path, reason: file.reason }))
   }
+  stats.partlyReadFiles = [...input.partlyRead]
   return stats
 }
 

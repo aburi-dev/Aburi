@@ -265,6 +265,13 @@ Fallback list:
 - **parse-failed** (1):
   - `apps/web/src/route.ts`
 
+## Files read in part
+
+The parser could not read all of 2 file(s), so a Symbol of theirs can be missing or cut short.
+
+- `apps/web/src/legacy.ts` — 1 parse error at L41
+- `packages/gen/client.ts` — 3 parse errors, the first at L7
+
 ## Effect surface (top 10 by count)
 
 | effect | count | components |
@@ -279,6 +286,8 @@ Fallback list:
 **Effect surface** counts, for each effect, the kept Symbols that perform it themselves: a Symbol counts once however many of its calls perform the effect, and an effect propagated from a callee ([`effect-propagation.md`](./effect-propagation.md)) counts at the callee alone, so one `fetch` reached by many routes is `1`. It is the unit [`graph-view.md`](./graph-view.md) counts a Component's effects in, so the two views of a scan agree. `components` lists the Components those Symbols belong to.
 
 **Files not analysed** is emitted only when `stats.skippedFiles` is non-empty (`ir-schema.md` §2), grouped by reason because the shape — one file, or all of them — is the thing to notice before the paths are. A document that predates the field omits the section rather than rendering it empty: "this run lost nothing" and "this writer could not say" are different answers, and the **Symbols** header line above distinguishes them by reporting `parsedFiles` beside `totalFiles` whenever the two differ. Both places say `not analysed`, never that a file has no Symbols: a file the scan read and found nothing in is analysed, and is counted among the rest.
+
+**Files read in part** lists `stats.partlyReadFiles` (`ir-schema.md` §2): files whose Symbols are in the document although the parse recovered from an error in them, each with how many errors it held and the line of the first. They are analysed, so the header counts them among the rest, and they are listed apart because a Symbol the error covered is in no page. The section is left out when the document names none.
 
 ### 4.2 mermaid
 
@@ -578,6 +587,7 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## 🕳 Calls left unclassified
 ## ❔ Unknown
 ## 🚫 Not compared
+## 🧩 Partly read
 ## 🔀 Moved + Changed
 ## 🔀 Moved
 ## 🧱 Component changes
@@ -1147,6 +1157,20 @@ Both reasons, and only collapsed to one phrase when they agree. They can differ,
 
 The section is omitted when the array is empty, and equally when the key is absent — a diff written before the field existed cannot say what it missed, and rendering the section over an assumed empty list would report "nothing was missed" on every archived document.
 
+#### 🧩 Partly read
+
+`partlyRead[]` — files that a parse error kept a side from reading in full and that are not known to be the same in both revisions ([`diff-algorithm.md`](./diff-algorithm.md) §6.5). Their Symbols are compared and are in the sections above and below, so the section says what those cannot: that a change in the code the error covers is in none of them. It sits beside Not compared as the third gap in what the diff covers, and the next action differs again: read those files' changes in the source.
+
+```md
+The parser could not read all of these files, and nothing shows that they are the same in both revisions, so a change in them can be missing from this report.
+
+- `store/repo.go` — 1 parse error at L8
+- `store/save.go` (renamed from `store/write.go`) — 1 parse error at base L12; 3 parse errors, the first at L9
+- `store/open.go` — parse-timeout at base; 1 parse error at L5
+```
+
+Each side that recovered from an error is named with how many and the line of the first, the base's as `base L12` (§3.3), and each line links to its file in its own revision where the report has a `sourceUrl`. A side that skipped the file is named with the reason, as in Not compared, and one that read it in full says nothing. The section is omitted when the array is empty or the key is absent.
+
 #### 🔀 Moved + Changed
 
 Entries with `status: "moved+changed"`. Each pair is written in full once: in API changes, Logic
@@ -1560,7 +1584,7 @@ reviewer must not miss outlives the cut; a pair whose name changed carries its M
 changes, Type changes and Confidence changes too, ahead of the two values, so its old name stays in whichever of
 its sections the cap keeps). The row
 above is 62 bytes, so a few hundred of them take 18–25 KB, where the full entries of one large
-section can take forty. The other sections are already lists (Calls left unclassified, Not compared), or are views (Slice View, Component
+section can take forty. The other sections are already lists (Calls left unclassified, Not compared, Partly read), or are views (Slice View, Component
 and Dependency changes) with nothing shorter to say, and have only their full form; Dependency
 changes, which leaves to the entries the calls they write, says so in other words where one of
 those entries is not shown whole (§6.2). A section is
@@ -1705,7 +1729,7 @@ read as a diff that found nothing. Absent, every change is listed.
   how the kept one is reached. It is the rule test code already follows (§6.1), applied to the
   filter as well. A Slice naming a member no change holds is refused as it is without a filter
   (`ProjectionInvariantError`), rather than read as one whose members were all left out.
-- **Package exports, Component changes and Not compared** are not Symbol changes, and are listed in full.
+- **Package exports, Component changes, Not compared and Partly read** are not Symbol changes, and are listed in full.
 - **Calls left unclassified** leaves out a call whose Symbol's change is left out.
 - **Dependency changes** leaves out the edges a left-out change makes. A Symbol-level edge comes or
   goes as its caller's change does, so with `--filter removed` the added edges of an added module
@@ -1951,6 +1975,8 @@ All Markdown projection output is **English, with fixed wording**.
 | MP3 | Symbol with empty `effects[]` | No Effects section is emitted |
 | MP4 | Dropped symbols present in the workspace | Dropped section shown folded |
 | MP4a | A Symbol performing `network.http` at two calls, and two Symbols it is propagated to | One `network.http` row in `workspace.md`, count `1`, naming the first Symbol's Component alone |
+| MP4b | workspace of two files read in part, with one error and with four; of none | `## Files read in part` naming each with its count and the first error's line; no section |
+| MP4c | diff whose `partlyRead` names a file the head read in part, one the base did, one both did, one the base skipped and a renamed one, with and without a `sourceUrl`; an empty list; a diff without the key | `## 🧩 Partly read` after Not compared, each side's errors at its own line, a base line as `base L<n>`, the reason a side skipped the file, a renamed file by both its paths, and each line linked to the file as its revision names it; no section |
 | MP5 | Effect with confidence=medium | Gets the `⚠ medium` badge |
 | MP6 | Effect with confidence=high | No badge |
 | MP6a | Symbol with confidence=medium or low, on the component page, in a `diff.md` entry or its names-only row, and in `explain` (kept or dropped) | Every heading and names-only row naming it carries the badge after the kind |

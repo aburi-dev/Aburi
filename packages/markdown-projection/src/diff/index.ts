@@ -32,6 +32,7 @@ import {
   renderDroppedToggled,
   renderMoved,
   renderNotCompared,
+  renderPartlyRead,
   renderRelocated,
   renderRemoved,
   renderRenamedOnly,
@@ -274,6 +275,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       indexUnknown(buckets.unknown, locate),
     ),
     plainSection(names.title("notCompared"), renderNotCompared(diff.notCompared ?? [])),
+    plainSection(names.title("partlyRead"), renderPartlyRead(diff.partlyRead ?? [], locate)),
     entries.movedChanged,
     partlyFoldedSection(
       names.title("moved"),

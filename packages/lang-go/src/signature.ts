@@ -4,13 +4,14 @@ import type { Node } from "web-tree-sitter"
 import { BLANK, declaredNames } from "./ast"
 import { canonicalText, unnamedTypeText } from "./canonical-text"
 import { receiverTypeParameters } from "./scopes"
-import { namedTypeOf, typeParameterNames } from "./types"
+import { typeParameterNamesOf, typeParametersOf } from "./type-parameters"
+import { namedTypeOf } from "./types"
 
 /** A function's or a method's signature; a method's receiver is none of its inputs. */
 export function buildSignature(definition: Node): Signature {
   const parameters = parametersOf(definition.childForFieldName("parameters"))
   const results = resultTypesOf(definition)
-  const typeParameters = definition.childForFieldName("type_parameters")
+  const typeParameters = typeParametersOf(definition)
   return {
     inputs: parameters.map(({ name, type, variadic }) => ({
       name,
@@ -21,9 +22,9 @@ export function buildSignature(definition: Node): Signature {
     throws: [],
     async: false,
     generator: false,
-    typeParameters: typeParametersOf(typeParameters, canonicalText),
+    typeParameters: [...typeParameters.written],
     ...positionalTypesOf([
-      ...constraintsWithoutNames(typeParameters),
+      ...typeParameters.positional,
       ...[...parameters.map(({ type }) => type), ...results].map(withoutNames),
     ]),
   }
@@ -32,15 +33,6 @@ export function buildSignature(definition: Node): Signature {
 function withoutNames(node: Node): PositionalType {
   const type = canonicalText(node)
   return { type, positional: namesParameters(node) ? unnamedTypeText(node) : type }
-}
-
-function constraintsWithoutNames(list: Node | null): PositionalType[] {
-  if (list === null || !namesParameters(list)) return []
-  const unnamed = typeParametersOf(list, unnamedTypeText)
-  return typeParametersOf(list, canonicalText).map((type, index) => ({
-    type,
-    positional: unnamed[index] ?? type,
-  }))
 }
 
 function namesParameters(type: Node): boolean {
@@ -73,16 +65,6 @@ export function resultTypesOf(definition: Node): Node[] {
   return parametersOf(result).map((parameter) => parameter.type)
 }
 
-// `[K comparable, V any]` and `[K, V any]` alike give one entry for each name.
-function typeParametersOf(list: Node | null, textOf: (type: Node) => string): string[] {
-  if (list === null) return []
-  return writtenChildren(list).flatMap((declaration) => {
-    const constraint = declaration.childForFieldName("type")
-    const text = constraint === null ? "" : ` ${textOf(constraint)}`
-    return declaredNames(declaration).map((name) => `${name.text}${text}`)
-  })
-}
-
 /**
  * The named type a call of the function gives back first: `(*Repo, error)` gives `Repo`. None for
  * a predeclared type, a type parameter, or any other type.
@@ -91,7 +73,7 @@ export function returnedValueOf(definition: Node): ReturnedValue | null {
   const [first] = resultTypesOf(definition)
   if (first === undefined) return null
   const typeParameters = new Set([
-    ...typeParameterNames(definition.childForFieldName("type_parameters")),
+    ...typeParameterNamesOf(definition),
     ...receiverTypeParameters(definition.childForFieldName("receiver")),
   ])
   const type = namedTypeOf(first, typeParameters)

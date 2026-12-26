@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url"
-import { VendoredGrammar } from "@aburi/tree-sitter-support"
+import { type Patch, reparsePatched, VendoredGrammar } from "@aburi/tree-sitter-support"
 import type { ParseError, ParseResult, SourceFile } from "@aburi/types"
 import { type Node, Parser, type Tree } from "web-tree-sitter"
 import { walkDescendants } from "./ast-helpers"
@@ -28,7 +28,6 @@ import {
   refusedModifierPatches,
   rememberRefusedModifiers,
 } from "./refused-modifiers"
-import { type Patch, reparsePatched } from "./reparse"
 import { rememberJavaScript, typedTagCalledBy, typedTagOf } from "./typed-tag"
 
 // Kept literal: bundlers rewrite only `new URL("<literal>", import.meta.url)` into an emitted asset,

@@ -42,6 +42,22 @@ export function checkSkippedFilesCensus(ir: IR, out: IntegrityViolation[]): void
   }
 }
 
+export function checkPartlyReadFiles(ir: IR, out: IntegrityViolation[]): void {
+  const skipped = new Set((ir.stats.skippedFiles ?? []).map((file) => file.path))
+  const seen = new Set<string>()
+  for (const { path } of ir.stats.partlyReadFiles ?? []) {
+    const fault = seen.has(path)
+      ? `names "${path}" more than once; one file is read once`
+      : skipped.has(path)
+        ? `names "${path}", which stats.skippedFiles says was not read`
+        : null
+    seen.add(path)
+    if (fault === null) continue
+    const subject = "stats.partlyReadFiles"
+    out.push({ invariant: 21, subject, message: `${subject} ${fault}` })
+  }
+}
+
 export function checkCallResolutionStatsCensus(ir: IR, out: IntegrityViolation[]): void {
   const stats = ir.stats.callResolution
   const generated = ir.symbols.filter((symbol) => symbol.inGeneratedFile === true)

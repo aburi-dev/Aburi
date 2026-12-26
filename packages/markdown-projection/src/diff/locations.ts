@@ -20,6 +20,8 @@ export interface Locator {
   at(file: string, line: number, revision: Revision): string
   /** `L<n>`, for a row that names the file already. */
   line(symbol: IRSymbol, revision: Revision): string
+  /** `L<n>` of a file, for a row about no Symbol. */
+  fileLine(file: string, line: number, revision: Revision): string
 }
 
 export function makeLocator(sourceUrl: SourceUrl | null): Locator {
@@ -47,6 +49,9 @@ export function makeLocator(sourceUrl: SourceUrl | null): Locator {
     line(symbol, revision) {
       const start = startOf(symbol, revision)
       return linked(lineNumber(start.line, revision), start)
+    },
+    fileLine(file, line, revision) {
+      return linked(lineNumber(line, revision), { revision, file, line })
     },
   }
 }

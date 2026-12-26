@@ -178,8 +178,42 @@
           "type": "array",
           "items": { "$ref": "#/$defs/SkippedFile" },
           "description": "Every file the scan gave up on, and why. Class B: writers omit the key when nothing was lost rather than emitting []. Without it the only trace of a loss is totalFiles > parsedFiles, which names no file — so a diff against a document that lost one reports its Symbols as deliberately deleted API. Sorted by path; its length is totalFiles - parsedFiles."
+        },
+        "partlyReadFiles": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PartlyReadFile" },
+          "description": "Every file whose Symbols are in this Document although its parse recovered from an error, so what the error covers, a whole declaration at worst, may be missing from them. Class B: the current pipeline always emits the key, [] when every parsed file was read in full, so absence means the document predates the field. Sorted by path; it names no file skippedFiles names."
         }
       }
+    },
+
+    "PartlyReadFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contentHash", "errorCount", "firstErrorLine", "path"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Workspace-relative POSIX path, NFC, the same form SourceRange.file uses."
+        },
+        "errorCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many errors the parse recovered from. The recovery decides the number, so two edits of one mistake can count differently."
+        },
+        "firstErrorLine": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The line of the first error, which is where the reading stops being whole."
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{12}$",
+          "description": "Of the text the scan read, CRLF read as LF. Two documents that name the file with one hash read the same text, so what each misses of it is the same."
+        }
+      },
+      "description": "No message. The scan reports each error with its text on stderr, in the parser's words, which are no part of the source."
     },
 
     "SkippedFile": {

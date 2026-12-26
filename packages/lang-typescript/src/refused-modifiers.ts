@@ -1,5 +1,5 @@
+import type { Patch } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
-import type { Patch } from "./reparse"
 
 /**
  * Blanks for each modifier TypeScript takes where the grammar refuses it: `abstract` on an

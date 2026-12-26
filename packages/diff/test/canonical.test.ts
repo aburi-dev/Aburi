@@ -63,9 +63,12 @@ describe("writeCanonicalDiff", () => {
     },
   )
 
-  it("writes an empty notCompared array rather than dropping the key", () => {
-    const kept = makeSymbol({ id: "ts:src/kept.ts#kept", name: "kept" })
-    const ir = makeIR({ symbols: [kept] })
-    expect(writeCanonicalDiff(diffOf(ir, ir))).toContain('"notCompared": []')
-  })
+  it.each(["notCompared", "partlyRead"])(
+    "writes an empty %s array rather than dropping the key",
+    (key) => {
+      const kept = makeSymbol({ id: "ts:src/kept.ts#kept", name: "kept" })
+      const ir = makeIR({ symbols: [kept] })
+      expect(writeCanonicalDiff(diffOf(ir, ir))).toContain(`"${key}": []`)
+    },
+  )
 })

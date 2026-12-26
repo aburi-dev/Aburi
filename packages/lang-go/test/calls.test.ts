@@ -37,6 +37,10 @@ describe("the target a call is recorded under", () => {
     ["new(Repo).Save()", "Repo.Save"],
     ["new(store.Repo).Save()", "store.Repo.Save"],
     ["(*fp)(n)", "<computed>"],
+    ["new(items[n]).Save()", "items.<computed>.Save"],
+    ["new(p.repos[n]).Save()", "p.repos.<computed>.Save"],
+    ["new(List[int]).Len()", "List.Len"],
+    ["new(store.List[int]).Len()", "store.List.Len"],
   ])("%s is %s", async (call, target) => {
     expect(await targetsOf(call)).toContain(target)
   })
@@ -97,12 +101,19 @@ describe("a call through an element the grammar reads as an instantiation", () =
     ["handlers[k](i, i)", "handlers.<computed>"],
     ["r.fns[i](1)", "r.fns.<computed>"],
     ["fns[i](1).Close()", "fns.<computed>.Close"],
+    ["r.fns[Kind](1)", "r.fns.<computed>"],
+    ["r.fns[store.Kind](1, 2)", "r.fns.<computed>"],
+    ["r.Get[i](1)", "r.Get.<computed>"],
+    ["fns[true](1)", "fns.<computed>"],
     ["fns[0]()", "fns.<computed>"],
     ["Others[i](1)", "Others.<computed>"],
     ["Others[i](1, 2)", "Others.<computed>"],
     ["Others[r.Method]()", "Others.<computed>"],
     ['Others["get"]()', "Others.<computed>"],
     ["Others[i+1]()", "Others.<computed>"],
+    ["Others[*r.kind](1)", "Others.<computed>"],
+    ["Others[*r.kind]()", "Others.<computed>"],
+    ["Others[Key{}.kind]()", "Others.<computed>"],
     ["store.Handlers[k](1)", "store.Handlers.<computed>"],
     ["store.Handlers[-i]()", "store.Handlers.<computed>"],
   ])("%s is %s, through a receiver no name spells", async (call, target) => {
@@ -127,14 +138,108 @@ describe("a call through an element the grammar reads as an instantiation", () =
     ["Map[int, string](i)", "Map"],
     ["Map[int, string](i, i)", "Map"],
     ["store.Pair[store.Key, int]()", "store.Pair"],
+    ["r.Get[int]()", "r.Get"],
+    ["r.Get[int](1)", "r.Get"],
+    ["r.Get[store.Key](1)", "r.Get"],
+    ["r.Get[int](1, 2)", "r.Get"],
+    ["r.Get[int, string](1)", "r.Get"],
     // Another file may declare both as values, which one file cannot tell from a function and a type.
     ["Other[Another]()", "Other"],
     ["Other[Another](i, i)", "Other"],
+    // An import can bind a package under another name than its path gives.
+    ["Other[uuid.UUID](1)", "Other"],
+    ["Other[*uuid.UUID](1)", "Other"],
+    ["Other[uuid.UUID]()", "Other"],
+    ["Other[*uuid.UUID]()", "Other"],
   ])("%s instantiates the function %s", async (call, target) => {
     const [recorded] = await callsOf(dispatcher(call), "caller")
 
     expect(recorded?.target).toBe(target)
     expect(recorded?.dynamicReceiver).toBeUndefined()
+  })
+})
+
+describe("a selection off a value before type arguments or an index", () => {
+  const registry = (call: string): string =>
+    go(
+      'import "example.com/store"',
+      "",
+      "type Handlers map[Kind]func(int)",
+      "type Reg struct{ handlers Handlers }",
+      "type Alias = Reg",
+      "type Base struct{ *Reg }",
+      "type Cyclic struct{ *Cyclic }",
+      "type Loop Loop",
+      "type Service struct {",
+      "\tBase",
+      "\tstore.Mixin",
+      "\treg *Reg",
+      "\talias Alias",
+      "\tregs map[string][]*Reg",
+      "\tinline struct{ handlers Handlers }",
+      "}",
+      "type Shadowing struct{ Base }",
+      "",
+      "func (s *Shadowing) handlers[K any](n int) {}",
+      "",
+      "var shared struct{ handlers Handlers }",
+      "var made = &Reg{}",
+      "var first, second = second.reg, first.reg",
+      "",
+      "func caller(s *Service, own *Shadowing, c *Cyclic, l Loop, rest ...Reg) {",
+      "\ttype local struct{ Reg }",
+      "\theld, copied := s.reg, new(*s.reg)",
+      "\tvar nested local",
+      `\t${call}`,
+      "}",
+    )
+
+  it.each([
+    ["a field of a field", "s.reg.handlers"],
+    ["a field an alias's struct declares", "s.alias.handlers"],
+    ["a promoted field", "s.handlers"],
+    ["a field of an embedded struct", "s.Base.Reg.handlers"],
+    ["a field of an inline struct", "s.inline.handlers"],
+    ["a variable's inline struct", "shared.handlers"],
+    ["a variable the file constructs", "made.handlers"],
+    ["a type the function declares", "nested.handlers"],
+    ["a local that holds a field", "held.handlers"],
+    ["a local that holds a copy", "copied.handlers"],
+  ])("calls an element of %s", async (_what, selection) => {
+    const calls = await Promise.all(
+      ["(1)", "()", "(1, 2)"].map((args) =>
+        callsOf(registry(`${selection}[Create]${args}`), "caller"),
+      ),
+    )
+
+    for (const recorded of calls) {
+      expect(recorded).toContainEqual(
+        expect.objectContaining({ target: `${selection}.<computed>`, dynamicReceiver: true }),
+      )
+    }
+  })
+
+  it.each([
+    ["s.regs[name][0].handlers[Create](1)", "s.regs.<computed>.<computed>.handlers.<computed>"],
+    ["(*s.reg).handlers[Create](1)", "<computed>.handlers.<computed>"],
+    ["Reg{}.handlers[Create](1)", "Reg.handlers.<computed>"],
+    ["s.any.(*Reg).handlers[Create](1)", "s.any.handlers.<computed>"],
+  ])("calls an element of the field %s reads", async (call, target) => {
+    expect((await callsOf(registry(call), "caller")).map((made) => made.target)).toContain(target)
+  })
+
+  it.each([
+    ["a field's type does not declare", "s.reg.Get"],
+    ["a method declares over a promoted field", "own.handlers"],
+    ["a struct that embeds itself does not declare", "c.handlers"],
+    ["a type declared as itself does not say", "l.handlers"],
+    ["another package's type may declare", "s.Mixin.handlers"],
+    ["a variadic parameter has none of", "rest.handlers"],
+    ["variables declared by each other do not say", "first.handlers"],
+  ])("instantiates a generic method where the name is one %s", async (_what, selection) => {
+    const calls = await callsOf(registry(`${selection}[Create](1)`), "caller")
+
+    expect(calls.map((made) => made.target)).toContain(selection)
   })
 })
 
@@ -144,6 +249,24 @@ describe("a method called on what new allocates", () => {
 
     expect(call.dynamicReceiver).toBeUndefined()
     expect(call.receiverCall).toBeUndefined()
+  })
+
+  it.each([
+    ["new(Repo{db: nil}).Save()", "Repo.Save"],
+    ["new(store.Repo{}).Save()", "store.Repo.Save"],
+    ["new(new(Repo{})).Save()", "Repo.Save"],
+    ["new(p.db).Save()", "p.db.Save"],
+  ])("reads the receiver of %s as the value new copies", async (call, target) => {
+    const recorded = await callTo(caller(call), "caller", target)
+
+    expect(recorded.receiverCall).toBeUndefined()
+  })
+
+  it("reads the call whose result new copies as the receiver's", async () => {
+    expect(await callTo(caller("new(open()).Save()"), "caller", "open.Save")).toMatchObject({
+      dynamicReceiver: true,
+      receiverCall: { target: "open", line: 12 },
+    })
   })
 
   it("reads a new the function declares as any call", async () => {
@@ -162,10 +285,12 @@ describe("what a call's receiver is known to be", () => {
     ["r := &Repo{}\n\tr.Save()", "r.Save", "Repo"],
     ["r := Repo{db: nil}\n\tr.Save()", "r.Save", "Repo"],
     ["r := new(Repo)\n\tr.Save()", "r.Save", "Repo"],
+    ["r := new(Repo{db: nil})\n\tr.Save()", "r.Save", "Repo"],
     ["var r *Repo\n\tr.Save()", "r.Save", "Repo"],
     ["var r store.Repo\n\tr.Save()", "r.Save", "store.Repo"],
     ["r := List[int]{}\n\tr.Len()", "r.Len", "List"],
     ["p.db.Exec()", "p.db.Exec", "DB"],
+    ["r := new(store.List[int])\n\tr.Len()", "r.Len", "store.List"],
     ["x.(*Repo).Save()", "x.Save", "Repo"],
     ["switch s := x.(type) {\n\tcase *Repo:\n\t\ts.Save()\n\t}", "s.Save", "Repo"],
   ])("%j carries the receiver type of %s, %s", async (body, target, type) => {
@@ -190,6 +315,21 @@ describe("what a call's receiver is known to be", () => {
     expect((await callTo(source, "Service.Run", "s.Base.Close")).receiverType).toBe("Base")
   })
 
+  it.each([
+    ["an embedded struct promotes", "s Service"],
+    ["a struct written in place declares", "s struct{ repo *Repo }"],
+    ["the struct an alias names declares", "s Alias"],
+  ])("reads the type of a field %s", async (_what, parameter) => {
+    const source = go(
+      "type Base struct{ repo *Repo }",
+      "type Service struct{ *Base }",
+      "type Alias = Base",
+      `func caller(${parameter}) { s.repo.Save() }`,
+    )
+
+    expect((await callTo(source, "caller", "s.repo.Save")).receiverType).toBe("Repo")
+  })
+
   it("reads a package-level variable's type where the file declares it once", async () => {
     const source = go(
       "var defaultRepo = &Repo{}",
@@ -209,11 +349,36 @@ describe("what a call's receiver is known to be", () => {
   it.each([
     ["r, err := Open()", { target: "Open", line: 12 }],
     ["r := Open()", { target: "Open", line: 12 }],
+    ["r := new(Open())", { target: "Open", line: 12 }],
     ["err, r := Open()", undefined],
   ])("a local bound by %s carries the call it holds", async (binding, site) => {
     const source = caller(binding, "r.Save()")
 
     expect((await callTo(source, "caller", "r.Save")).receiverCall).toEqual(site)
+  })
+
+  it.each([
+    "new(n)",
+    "new(items[0])",
+    "new(items[n])",
+    "new(store.items[n])",
+    "new(store.Default)",
+    "new(true)",
+    "new(p.db)",
+    "new(*p)",
+    "new((*p))",
+    "new(*items[n])",
+    "new(*store.db)",
+  ])("names no type for a local holding %s", async (value) => {
+    const source = go(
+      "func caller(items []*Repo, p *Repo, n int) {",
+      "\tstore := p",
+      `\tr := ${value}`,
+      "\tr.Save()",
+      "}",
+    )
+
+    expect((await callTo(source, "caller", "r.Save")).receiverType).toBeUndefined()
   })
 
   it("names no type for a type parameter or a variadic parameter", async () => {

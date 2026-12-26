@@ -44,6 +44,13 @@
       "description": "Files neither revision analysed, so the comparison never covered them. A symbol-level status cannot carry this: `unknown` is derived from the matcher's leftovers, and a file skipped on both sides contributes no Symbols to either document and therefore no leftover — the diff would otherwise be silent about it, which reads exactly like a file that was compared and found unchanged. Most skip reasons are properties of the file rather than of the revision (a generated bundle over the size cap, a path holding `#`, a file unparseable since before the branch), so this is the ordinary case rather than the exceptional one. Sorted by path, then by the base's name for the file (`basePath`, else `path`) for entries that share a path, which a rename map from git never produces. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included, because nothing else in the document would let a reader tell \"nothing was missed\" from \"this writer could not say\".",
       "items": { "$ref": "#/$defs/NotComparedFile" }
     },
+    "partlyRead": {
+      "type": "array",
+      "description": "Files the comparison read only in part: a parse recovered from an error in the base's, the head's or both, and nothing says that the two texts are one. What an error covers is in neither document's Symbols, so a change there moves nothing else in this diff. A file both revisions read in part from one text is left out, under one path or moved, since neither side can have changed what it misses. Empty where either document has no `stats.partlyReadFiles`, which cannot tell a file that changed from one that did not. Sorted by path, then by `basePath`. Optional only so a diff written before the field existed stays valid; a current writer always emits the key, empty array included.",
+      "items": {
+        "$ref": "#/$defs/PartlyReadChange"
+      }
+    },
     "declinedCalls": {
       "description": "How the calls an effect plugin recognised and left unclassified moved between the two IRs' `stats.declinedCalls`: a raw query whose statement the call site does not spell, for one, which no effect stands for on either side. Optional only so a diff written before the field existed stays valid; a current writer always emits it, both lists empty included.",
       "$ref": "#/$defs/DeclinedCallsDelta"
@@ -681,6 +688,61 @@
         },
         "baseReason": { "$ref": "#/$defs/SkipReason" },
         "headReason": { "$ref": "#/$defs/SkipReason" }
+      }
+    },
+
+    "PartlyReadChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base", "head", "path"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Workspace-relative POSIX path, NFC, the same form SourceRange.file uses. For a file git renamed between the revisions, the head's path; `basePath` then carries the base's."
+        },
+        "basePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Present only when git renamed the file between the two revisions: the path the base read it under. Same form as `path`."
+        },
+        "base": {
+          "description": "How the base read the file. Null where its document names no error in it: it read the file in full, or does not hold it.",
+          "oneOf": [
+            { "$ref": "#/$defs/PartialReading" },
+            { "$ref": "#/$defs/SkippedReading" },
+            { "type": "null" }
+          ]
+        },
+        "head": {
+          "description": "How the head read the file. Null where its document names no error in it: it read the file in full, or does not hold it.",
+          "oneOf": [
+            { "$ref": "#/$defs/PartialReading" },
+            { "$ref": "#/$defs/SkippedReading" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+
+    "PartialReading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errorCount", "firstErrorLine"],
+      "description": "What one document's `stats.partlyReadFiles[]` says of the file.",
+      "properties": {
+        "errorCount": { "type": "integer", "minimum": 1 },
+        "firstErrorLine": { "type": "integer", "minimum": 1 }
+      }
+    },
+
+    "SkippedReading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skipReason"],
+      "description": "A side that skipped the file, by its document's `stats.skippedFiles[]`, so nothing says whether the two texts differ.",
+      "properties": {
+        "skipReason": { "$ref": "#/$defs/SkipReason" }
       }
     },
 

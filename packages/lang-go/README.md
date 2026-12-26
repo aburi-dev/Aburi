@@ -6,7 +6,9 @@ Go language plugin for `@aburi/core`. Parses `.go` files with tree-sitter WASM
 
 Responsibilities:
 
-- **`parseFile`** — tree-sitter parse with syntactic error recovery.
+- **`parseFile`** — tree-sitter parse with syntactic error recovery, up to
+  Go 1.27's syntax: `new` given a value and a method's type parameters, which
+  the grammar has no rule for, are read by a second parse.
 - **`extractSymbols`** — a package's functions, methods with their receivers,
   types (structs, interfaces, defined types and aliases), constants and
   variables; an upper-case first letter decides what is exported. A

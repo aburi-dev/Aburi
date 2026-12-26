@@ -299,3 +299,33 @@ describe("checkIRIntegrity — every declined call stayed a call", () => {
     expect(stayViolations(documentDeclining(entry, owner))).toEqual([message])
   })
 })
+
+type PartlyReadFiles = NonNullable<IR["stats"]["partlyReadFiles"]>
+
+function partlyRead(path: string): PartlyReadFiles[number] {
+  return { path, errorCount: 1, firstErrorLine: 1, contentHash: "0123456789ab" }
+}
+
+describe("checkIRIntegrity — partlyReadFiles", () => {
+  const readInPart = (...partlyReadFiles: PartlyReadFiles) =>
+    documentWith({
+      totalFiles: 3,
+      parsedFiles: 2,
+      skippedFiles: [{ path: "lost.stub", reason: "over-size" }],
+      partlyReadFiles,
+    })
+
+  it("accepts files in path order, beside one that was skipped", () => {
+    expect(checkIRIntegrity(readInPart(partlyRead("a.stub"), partlyRead("b.stub")))).toEqual([])
+  })
+
+  it.each<[string, PartlyReadFiles, number]>([
+    ["out of path order", [partlyRead("b.stub"), partlyRead("a.stub")], 11],
+    ["naming a file twice", [partlyRead("a.stub"), partlyRead("a.stub")], 21],
+    ["naming a file that was skipped", [partlyRead("lost.stub")], 21],
+    ["whose path leaves the workspace", [partlyRead("../a.stub")], 10],
+    ["whose path is not in NFC", [partlyRead("e\u0301.stub")], 19],
+  ])("refuses a list %s", (_label, files, invariant) => {
+    expect(checkIRIntegrity(readInPart(...files)).map((v) => v.invariant)).toEqual([invariant])
+  })
+})

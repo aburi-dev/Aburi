@@ -90,6 +90,8 @@ export interface GraphChanges {
   readonly absent: readonly GraphAbsent[]
   /** How many files one side's scan did not read, whose Symbols the diff compared none of. */
   readonly notCompared: number
+  /** How many files that differ between the revisions a parse error kept a side from reading whole. */
+  readonly partlyRead: number
 }
 
 export interface GraphChangeCounts {

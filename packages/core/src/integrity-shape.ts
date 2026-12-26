@@ -250,6 +250,13 @@ const SKIPPED_FILE: RecordSpec = {
   reason: str,
 }
 
+const PARTLY_READ_FILE: RecordSpec = {
+  path: str,
+  errorCount: num,
+  firstErrorLine: num,
+  contentHash: str,
+}
+
 const STATS: RecordSpec = {
   totalFiles: num,
   parsedFiles: num,
@@ -262,6 +269,7 @@ const STATS: RecordSpec = {
   lspEnrichment: optional(record(LSP_ENRICHMENT_STATS)),
   callResolution: optional(record(CALL_RESOLUTION_STATS)),
   skippedFiles: optional(recordArray(SKIPPED_FILE)),
+  partlyReadFiles: optional(recordArray(PARTLY_READ_FILE)),
 }
 
 const DOCUMENT: RecordSpec = {

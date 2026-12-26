@@ -52,6 +52,13 @@ export function changesView(store: GraphStore, slice: string | undefined): HTMLE
           `${count(changes.notCompared, "file")} neither scan read ${changes.notCompared === 1 ? "is" : "are"} left out of the comparison; diff.md names ${changes.notCompared === 1 ? "it" : "them"}.`,
         )
       : null,
+    changes.partlyRead > 0
+      ? h(
+          "p",
+          { class: "note" },
+          `${count(changes.partlyRead, "file")} with parse errors ${changes.partlyRead === 1 ? "was" : "were"} read only in part; diff.md names ${changes.partlyRead === 1 ? "it" : "them"}.`,
+        )
+      : null,
   )
 
   const touched = workspace.components.flatMap((component, index) =>

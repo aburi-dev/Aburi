@@ -1311,7 +1311,7 @@ No check pairs the flags with the framework plugins either: a framework plugin t
 
 ### 7.1 Parse errors
 
-- `recoverable: true` → the core proceeds to Symbol extraction (tree-sitter is normally recoverable)
+- `recoverable: true` → the core proceeds to Symbol extraction (tree-sitter is normally recoverable), and the Document names the file in `stats.partlyReadFiles` ([ir-schema.md](./ir-schema.md) §2), since a Symbol the error covers may be missing from it. A plugin therefore reports an error for whatever part of a file it could not read, and none for a part it read by another means, such as a second parse
 - `recoverable: false` → the core **withdraws the file**: no Symbols reach the IR, it is recorded in `ScanResult.skipped` with `reason: "parse-failed"` and a detail quoting the error's message and position, it is excluded from `stats.parsedFiles` while still counting toward `stats.totalFiles`, and the core logs a warning. Read as exactly `false`, not as falsiness: plugins arrive as plain JavaScript, and a plugin that omits the key gets the behaviour it had before the field was read at all rather than having every file it warned about withdrawn.
 - A `tree` of `null` withdraws the file on the same terms, and is expected to carry a `recoverable: false` error beside it (§4.2). The two are read as one condition, so a plugin that sets only one still gets what it asked for — and a plugin that built a usable tree and then decided the file must not be used (a wrong dialect, a generated blob) does not have to discard the tree to say so.
 - Its **parse errors are still reported** on `ScanResult.parseErrors`, for the reason §7.1.2 gives: they are diagnostic rather than IR, and here they are the entire account of why the file went.

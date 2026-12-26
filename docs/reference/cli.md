@@ -491,7 +491,8 @@ says how many the filter left out:
 ```
 
 A Slice that holds a change you kept is drawn whole, its other members included, so a call
-path is not cut in two. Component changes and Not compared are listed in full. A call a plugin
+path is not cut in two. Package exports, Component changes, Not compared and Partly read are
+listed in full. A call a plugin
 left unclassified leaves the report with the change that made it, and so does a dependency
 change, so `--filter removed` does not list the calls an added module makes, and the note counts
 it. One an unchanged symbol makes stays.

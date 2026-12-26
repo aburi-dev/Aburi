@@ -76,7 +76,7 @@ beside an npm workspace, where the repository's root declares neither a Python
 project nor a uv or Hatch workspace. FastAPI, Django and SQLAlchemy are not
 classified yet: their routes and queries read as plain calls.
 
-The Go plugin reads a package's functions, methods with their receivers,
+The Go plugin reads Go up to 1.27: a package's functions, methods with their receivers,
 types, constants and variables, the rules their bodies state, and the calls
 between them: within a package, whichever of its files declares the callee,
 into another package of the module through its import path, and into another

@@ -41,6 +41,7 @@ describe("every view's bytes", () => {
           symbols: [{ status: "added", symbol }, changed(namedSymbol("f"), { logicChanged: true })],
           dependencies: { added: dependencies, removed: [] },
           notCompared: [{ path: "vendor/a.ts", baseReason: "over-size", headReason: "over-size" }],
+          partlyRead: [{ path: "a.go", base: null, head: { errorCount: 1, firstErrorLine: 3 } }],
         }),
       ),
     ],

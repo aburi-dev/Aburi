@@ -25,6 +25,11 @@ export function lineNumber(line: number, revision: Revision = "head"): string {
   return revision === "base" ? `base L${line}` : `L${line}`
 }
 
+/** How many errors a parse recovered from, and where the first is. */
+export function parseErrors(count: number, first: string): string {
+  return count === 1 ? `1 parse error at ${first}` : `${count} parse errors, the first at ${first}`
+}
+
 /** The endpoint a request asks for or a route serves. */
 export type EndpointParts = Readonly<Pick<EndpointRequest, "protocol" | "method" | "path">>
 

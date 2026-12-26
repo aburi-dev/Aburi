@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url"
-import { VendoredGrammar } from "@aburi/tree-sitter-support"
+import { type ParsedFileReading, VendoredGrammar } from "@aburi/tree-sitter-support"
 import type { ParseResult, SourceFile } from "@aburi/types"
 import type { Tree } from "web-tree-sitter"
 import { extractImports } from "./imports"
+import { withNewerSyntax } from "./newer-syntax"
 import { separatePackageOf } from "./package-clause"
 
 // Kept literal: bundlers rewrite only `new URL("<literal>", import.meta.url)` into an emitted asset,
@@ -19,11 +20,12 @@ export async function loadGrammar(): Promise<void> {
 }
 
 export function parseGoFile(file: SourceFile): Promise<ParseResult<Tree>> {
-  return GO_GRAMMAR.parse(file, (tree) => {
+  const read = (tree: Tree): ParsedFileReading => {
     const separatePackage = separatePackageOf(tree, file.path)
     return {
       imports: extractImports(tree),
       ...(separatePackage === undefined ? {} : { separatePackage }),
     }
-  })
+  }
+  return GO_GRAMMAR.parse(file, read, withNewerSyntax)
 }

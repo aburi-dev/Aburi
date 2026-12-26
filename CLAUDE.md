@@ -56,7 +56,8 @@ Private packages:
   diff, plugin-registry and test-support and never on a plugin (plugins are passed in), so the plugins,
   lang-typescript, plugin-process and the CLI may devDepend on it; core, diff, plugin-registry and test-support may not.
 - `@aburi/tree-sitter-support` — what the tree-sitter language plugins share: `VendoredGrammar` (load a
-  grammar's wasm, parse with its syntax errors), node helpers (`writtenChildren`, `walkDescendants`,
+  grammar's wasm, parse with its syntax errors), `reparsePatched` (parse a file again with what the
+  grammar has no rule for replaced in place), node helpers (`writtenChildren`, `walkDescendants`,
   `sourceRange`, …), `Unread`, the list a walk keeps what it has yet to read in so that no depth of
   nesting overflows the stack, what is read once per node of a tree (`parentOf`, `nearestAbove`,
   `oncePerNode`, `walkedOnce`), the `TokenWriter` canonical text is spelled with, `unlexedPieces`, and

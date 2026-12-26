@@ -4,6 +4,7 @@ import {
   type LogicRename,
   logicChangedOnlyByRenames,
   type NotComparedFile,
+  type PartlyReadChange,
   type SymbolDroppedToggled,
   type SymbolMoved,
   type SymbolMovedChanged,
@@ -11,7 +12,14 @@ import {
   type SymbolUnknown,
 } from "@aburi/types"
 import { renderSymbolBlock } from "../component"
-import { counted, inlineCode, type Revision, requireDropReason, symbolTitle } from "../format"
+import {
+  counted,
+  inlineCode,
+  parseErrors,
+  type Revision,
+  requireDropReason,
+  symbolTitle,
+} from "../format"
 import { renderDeltaBody } from "./delta"
 import { type CalleeNotes, renderDiffBlock, type Side, symbolLines } from "./diff-block"
 import { type ImpactOf, impactLines, type TypeImpactOf, typeImpactLines } from "./impact"
@@ -163,15 +171,44 @@ export function renderNotCompared(files: readonly NotComparedFile[]): string[] {
       file.baseReason === file.headReason
         ? `${file.baseReason} on both`
         : `${file.baseReason} at base, ${file.headReason} at head`
-    // A renamed file is one entry under two names; the base's is where its base skip record is.
-    const name =
-      file.basePath === undefined
-        ? inlineCode(file.path)
-        : `${inlineCode(file.path)} (renamed from ${inlineCode(file.basePath)})`
-    rows.push(`- ${name} — ${reasons}`)
+    rows.push(`- ${renamedPath(file)} — ${reasons}`)
   }
   rows.push("")
   return rows
+}
+
+// A renamed file is one entry under two names; the base's is the one its document records.
+function renamedPath(file: { readonly path: string; readonly basePath?: string }): string {
+  return file.basePath === undefined
+    ? inlineCode(file.path)
+    : `${inlineCode(file.path)} (renamed from ${inlineCode(file.basePath)})`
+}
+
+export function renderPartlyRead(files: readonly PartlyReadChange[], locate: Locator): string[] {
+  if (files.length === 0) return []
+  return [
+    "The parser could not read all of these files, and nothing shows that they are the same in both revisions, so a change in them can be missing from this report.",
+    "",
+    ...files.map((file) => {
+      const readings = [
+        ...partialReading(file.base, file.basePath ?? file.path, "base", locate),
+        ...partialReading(file.head, file.path, "head", locate),
+      ]
+      return `- ${renamedPath(file)} — ${readings.join("; ")}`
+    }),
+    "",
+  ]
+}
+
+function partialReading(
+  reading: PartlyReadChange["base"],
+  file: string,
+  revision: Revision,
+  locate: Locator,
+): string[] {
+  if (reading === null) return []
+  if ("skipReason" in reading) return [`${reading.skipReason} at ${revision}`]
+  return [parseErrors(reading.errorCount, locate.fileLine(file, reading.firstErrorLine, revision))]
 }
 
 export function moveRoute(before: IRSymbol, after: IRSymbol, locate: Locator): string {

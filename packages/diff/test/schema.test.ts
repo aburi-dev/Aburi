@@ -51,6 +51,27 @@ function lossyDiff(reason: SkipReason = "parse-failed"): DiffResult {
   )
 }
 
+/** A file the base alone read in part, one the head alone did, one the head skipped, and a renamed one both did. */
+function partlyReadDiff(): DiffResult {
+  const reading = (paths: string[], contentHash: string) => {
+    const ir = makeIR({ symbols: [kept] })
+    const partlyReadFiles = paths.map((path) => ({
+      path,
+      errorCount: 1,
+      firstErrorLine: 3,
+      contentHash,
+    }))
+    return { ...ir, stats: { ...ir.stats, partlyReadFiles } }
+  }
+  return diffOf(
+    reading(["src/a.ts", "src/lost.ts", "src/old.ts"], "aaaaaaaaaaaa"),
+    withSkipped(reading(["src/b.ts", "src/new.ts"], "bbbbbbbbbbbb"), [
+      { path: "src/lost.ts", reason: "parse-timeout" },
+    ]),
+    { gitRenames: new Map([["src/old.ts", "src/new.ts"]]) },
+  )
+}
+
 describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
   it("with changed and unknown Symbols, an unknown edge, a file neither side read, and slices", () => {
     const diff = lossyDiff()
@@ -269,6 +290,20 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
   })
 })
 
+describe("a diff of files read in part validates against aburi.diff.v1", () => {
+  it("whichever side read one so, and under both its names when it was renamed", () => {
+    const diff = partlyReadDiff()
+    const once = { errorCount: 1, firstErrorLine: 3 }
+    expect(diff.partlyRead).toEqual([
+      { path: "src/a.ts", base: once, head: null },
+      { path: "src/b.ts", base: null, head: once },
+      { path: "src/lost.ts", base: once, head: { skipReason: "parse-timeout" } },
+      { path: "src/new.ts", basePath: "src/old.ts", base: once, head: once },
+    ])
+    expect(diffSchemaViolations(diff)).toEqual([])
+  })
+})
+
 describe("a diff written before a field existed still validates", () => {
   it.each(["confidenceChanged", "exportedAs"] as const)("without %s on a delta", (field) => {
     const diff = diffSymbols([kept], [{ ...kept, confidence: "low" }])
@@ -297,6 +332,11 @@ describe("a diff written before a field existed still validates", () => {
 
   it("without notCompared", () => {
     const { notCompared: _, ...older } = lossyDiff()
+    expect(diffSchemaViolations(older)).toEqual([])
+  })
+
+  it("without partlyRead", () => {
+    const { partlyRead: _, ...older } = partlyReadDiff()
     expect(diffSchemaViolations(older)).toEqual([])
   })
 
@@ -427,6 +467,22 @@ describe("the schema refuses a malformed diff", () => {
         ],
       }),
       "/notCompared/0 additionalProperties",
+    ],
+    [
+      "a partlyRead entry that does not say how the head read the file",
+      (diff) => ({
+        ...diff,
+        partlyRead: [{ path: "src/a.ts", base: { errorCount: 1, firstErrorLine: 3 } }],
+      }),
+      "/partlyRead/0 required",
+    ],
+    [
+      "a partlyRead side with no error in it",
+      (diff) => ({
+        ...diff,
+        partlyRead: [{ path: "src/a.ts", base: null, head: { errorCount: 0, firstErrorLine: 3 } }],
+      }),
+      "/partlyRead/0/head/errorCount minimum",
     ],
     [
       "a rename named twice for one logic change",

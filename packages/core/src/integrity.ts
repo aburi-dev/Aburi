@@ -14,6 +14,7 @@ import {
 import {
   checkCallResolutionStatsCensus,
   checkDeclinedCallsStayCalls,
+  checkPartlyReadFiles,
   checkSkippedFilesCensus,
 } from "./integrity-census"
 import { checkPublicModules } from "./integrity-components"
@@ -72,6 +73,7 @@ export function checkIRIntegrity(document: unknown): IntegrityViolation[] {
   checkCallGraphProjectionAgrees(ir, violations)
   checkCallResolutionStatsCensus(ir, violations)
   checkSkippedFilesCensus(ir, violations)
+  checkPartlyReadFiles(ir, violations)
   checkSymbolIdNamespace(ir, violations)
   checkIdGrammar(ir, violations)
   checkWorkspaceLanguages(ir, violations)
@@ -230,6 +232,9 @@ function checkUnicodeNormalization(ir: IR, out: IntegrityViolation[]): void {
   }
   for (const file of ir.stats.skippedFiles ?? []) {
     reportUnnormalized(file.path, `stats.skippedFiles[path=${file.path}]`, "path", out)
+  }
+  for (const file of ir.stats.partlyReadFiles ?? []) {
+    reportUnnormalized(file.path, `stats.partlyReadFiles[path=${file.path}]`, "path", out)
   }
   for (const [index, declined] of (ir.stats.declinedCalls ?? []).entries()) {
     reportUnnormalized(declined.target, `stats.declinedCalls[${index}]`, "target", out)
@@ -441,6 +446,9 @@ function checkPathsArePosix(ir: IR, out: IntegrityViolation[]): void {
   }
   for (const file of ir.stats.skippedFiles ?? []) {
     pathSites.push({ subject: `stats.skippedFiles[path=${file.path}]`, path: file.path })
+  }
+  for (const file of ir.stats.partlyReadFiles ?? []) {
+    pathSites.push({ subject: `stats.partlyReadFiles[path=${file.path}]`, path: file.path })
   }
 
   for (const site of pathSites) {

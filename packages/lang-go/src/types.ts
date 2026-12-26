@@ -1,6 +1,5 @@
 import { writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
-import { declaredNames } from "./ast"
 
 /** The types the universe block declares, which no package spells. */
 export const PREDECLARED_TYPES: ReadonlySet<string> = new Set([
@@ -82,9 +81,8 @@ export function embeddedFieldName(
   return typeParameters.has(base.text) ? null : base.text
 }
 
-// The `type_identifier` or `qualified_type` a type expression names past a pointer, parentheses
-// and type arguments; null for any other type.
-function baseTypeOf(written: Node | null): Node | null {
+/** The type a type expression writes, past a pointer, parentheses and type arguments. */
+export function baseTypeOf(written: Node | null): Node | null {
   let node = written
   while (node !== null) {
     switch (node.type) {
@@ -95,45 +93,11 @@ function baseTypeOf(written: Node | null): Node | null {
       case "generic_type":
         node = node.childForFieldName("type")
         continue
-      case "type_identifier":
-      case "qualified_type":
-        return node
       default:
-        return null
+        return node
     }
   }
   return null
 }
 
 const NO_NAMES: ReadonlySet<string> = new Set()
-
-/** The names a type parameter list declares: `[K comparable, V any]` declares `K` and `V`. */
-export function typeParameterNames(list: Node | null): string[] {
-  if (list === null) return []
-  return writtenChildren(list).flatMap((declaration) =>
-    declaredNames(declaration).map((name) => name.text),
-  )
-}
-
-/** The type a value is constructed as: `T{…}`, `&T{…}` and `new(T)` construct `T`. */
-export function constructedTypeOf(value: Node, typeParameters: ReadonlySet<string>): string | null {
-  switch (value.type) {
-    case "composite_literal":
-      return namedTypeOf(value.childForFieldName("type"), typeParameters)
-    case "unary_expression": {
-      const operand = value.childForFieldName("operand")
-      return value.childForFieldName("operator")?.type === "&" &&
-        operand?.type === "composite_literal"
-        ? namedTypeOf(operand.childForFieldName("type"), typeParameters)
-        : null
-    }
-    case "call_expression": {
-      const callee = value.childForFieldName("function")
-      if (callee?.type !== "identifier" || callee.text !== "new") return null
-      const [argument] = writtenChildren(value.childForFieldName("arguments") ?? value)
-      return argument === undefined ? null : namedTypeOf(argument, typeParameters)
-    }
-    default:
-      return null
-  }
-}

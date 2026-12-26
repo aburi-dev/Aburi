@@ -341,6 +341,10 @@ describe("projectGraph", () => {
         notCompared: [
           { path: "apps/api/src/lost.ts", baseReason: "parse-failed", headReason: "parse-failed" },
         ],
+        partlyRead: [
+          { path: "apps/api/src/a.ts", base: null, head: { errorCount: 1, firstErrorLine: 3 } },
+          { path: "apps/api/src/b.ts", base: { errorCount: 1, firstErrorLine: 3 }, head: null },
+        ],
       })
 
       const { changes } = workspaceOf(filesOf({ ir, diff }))
@@ -349,8 +353,8 @@ describe("projectGraph", () => {
         [LEGACY, "removed"],
         ["ts:apps/api/src/lost.ts#lost", "unknown"],
       ])
-      expect(changes?.notCompared).toBe(1)
-      expect(workspaceOf(files).changes?.notCompared).toBe(0)
+      expect(changes).toMatchObject({ notCompared: 1, partlyRead: 2 })
+      expect(workspaceOf(files).changes).toMatchObject({ notCompared: 0, partlyRead: 0 })
     })
 
     it("names the comparison and counts its changes", () => {

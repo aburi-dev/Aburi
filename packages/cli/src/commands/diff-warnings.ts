@@ -1,5 +1,5 @@
 import { compareCodeUnit } from "@aburi/core"
-import type { IR, NotComparedFile, PluginRef, SymbolId } from "@aburi/types"
+import type { IR, NotComparedFile, PartlyReadChange, PluginRef, SymbolId } from "@aburi/types"
 import { EXIT } from "../exit-codes"
 import { joinCapped } from "../listing"
 import type { WarnFn } from "../warn"
@@ -10,6 +10,7 @@ export interface ComparedDocuments {
   baseIR: IR
   headIR: IR
   notCompared: readonly NotComparedFile[]
+  partlyRead: readonly PartlyReadChange[]
   scans: ScanPair | null
   /** Each side's config when a ref diff's two scans read different ones. */
   configs: Partial<Record<DiffSide, string>> | null
@@ -29,24 +30,15 @@ export function warnAboutComparison(compared: ComparedDocuments, warn: WarnFn): 
   warnOnUnenumerableLosses(baseIR, "base", warn)
   warnOnUnenumerableLosses(headIR, "head", warn)
   warnOnSymmetricLosses(compared.notCompared, warn)
+  warnOnPartialReadings(compared.partlyRead, warn)
+  warnOnUnlistedPartialReadings(baseIR, headIR, warn)
   if (scans === null) {
     warnOnPluginSetDifference(baseIR, headIR, "documents", warn)
     warnOnRecordedFaults({ base: baseIR, head: headIR }, warn)
     return
   }
   if (compared.configs !== null) warnOnPluginSetDifference(baseIR, headIR, "configs", warn)
-  warnOnRecoverableParseErrors(scans, warn)
   warnOnScanFault(scans, faultedSides(scans) ?? [], warn)
-}
-
-function warnOnRecoverableParseErrors(scans: ScanPair, warn: WarnFn): void {
-  const affected = SIDES.filter((side) => scans[side].parseErrorCount > 0)
-  if (affected.length === 0) return
-  const where = affected.map((side) => `${side} ${scans[side].parseErrorCount}`).join(", ")
-  warn(
-    `⚠ Files with recoverable parse errors (${where}) reached the IR rather than stats.skippedFiles, so nothing marks them as doubtful. ` +
-      `Their Symbol sets can be short, which moves added / removed without a file having been skipped.`,
-  )
 }
 
 function warnOnScanFault(scans: ScanPair, faulted: readonly DiffSide[], warn: WarnFn): void {
@@ -194,8 +186,30 @@ function warnOnUnenumerableLosses(ir: IR, side: DiffSide, warn: WarnFn): void {
 function warnOnSymmetricLosses(notCompared: readonly NotComparedFile[], warn: WarnFn): void {
   if (notCompared.length === 0) return
   warn(
-    `⚠ ${notCompared.length} file(s) were skipped by both scans; see notCompared[] in diff.json: ${joinCapped(notCompared.map(notComparedName))}.`,
+    `⚠ ${notCompared.length} file(s) were skipped by both scans; see notCompared[] in diff.json: ${joinCapped(notCompared.map(renamedName))}.`,
   )
+}
+
+function warnOnPartialReadings(partlyRead: readonly PartlyReadChange[], warn: WarnFn): void {
+  if (partlyRead.length === 0) return
+  warn(
+    `⚠ ${partlyRead.length} file(s) hold parse errors and are not known to be the same in both revisions, so a change in what the parser could not read can be missing from this diff; see partlyRead[] in diff.json: ${joinCapped(partlyRead.map(renamedName))}.`,
+  )
+}
+
+function warnOnUnlistedPartialReadings(baseIR: IR, headIR: IR, warn: WarnFn): void {
+  const listed: Record<DiffSide, IR["stats"]["partlyReadFiles"]> = {
+    base: baseIR.stats.partlyReadFiles,
+    head: headIR.stats.partlyReadFiles,
+  }
+  for (const side of SIDES) {
+    const other = side === "base" ? "head" : "base"
+    const files = listed[other] ?? []
+    if (listed[side] !== undefined || files.length === 0) continue
+    warn(
+      `⚠ ${side} IR has no stats.partlyReadFiles, so this diff cannot tell which of the ${files.length} file(s) the ${other} IR read with parse errors have changed, and partlyRead[] names none: ${joinCapped(files.map((file) => file.path))}. Re-run \`aburi scan\` on the ${side} revision to record the list.`,
+    )
+  }
 }
 
 // `removed` counted every removal before it left duplicates out, so a workflow that kept its gate
@@ -216,6 +230,6 @@ export function warnOnUncountedRenames(renamed: readonly SymbolId[], warn: WarnF
   )
 }
 
-function notComparedName(file: NotComparedFile): string {
+function renamedName(file: NotComparedFile | PartlyReadChange): string {
   return file.basePath === undefined ? file.path : `${file.basePath} → ${file.path}`
 }
