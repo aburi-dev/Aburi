@@ -54,8 +54,17 @@ matches requests to: each path of its class's `@Controller` joined with each pat
 decorator, behind `*/`, since a global prefix and URI versioning are set where the app is
 created. `@Controller("billing")` and `@Get(":id")` serve `GET */billing/{id}`, `@All()` every
 method, `@Sse()` `GET`. Of a method under two route decorators only the topmost serves, as
-NestJS keeps what the decorator it applies last writes. A path held in a variable, or one with an
-optional or a pattern-checked parameter, declares no route. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+NestJS keeps what the decorator it applies last writes. A path with an optional parameter or group
+(`:id?`, `{/:id}`) is served with it and without. A path held in a variable, or one with a
+pattern-checked parameter, declares no route.
+
+A controller serves the routes it inherits as NestJS does: with `@Get("list")` on a `BaseCrud`,
+`@Controller("birds") class BirdsController extends BaseCrud` makes `BaseCrud.list` serve
+`GET */birds/list`, and every other controller that extends it adds its own path to that list. One
+that overrides the method serves what the override's own decorators say. The base may be in another
+file of the workspace, and needs no `@Controller`. A class that extends a controller and writes no
+`@Controller` itself is not read as one, though NestJS serves it where a module lists it.
+[`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Install
 

@@ -1,7 +1,7 @@
-import { DEFAULT_EXPORT_NAME, readStaticString, unwrapValue } from "@aburi/core"
+import { exportNames, readStaticString, unwrapValue } from "@aburi/core"
 import {
+  ASSIGNED_MEMBER_DERIVED_BY,
   EXPORT_ASSIGNMENT_DERIVED_BY,
-  EXPORT_CLAUSE_DERIVED_BY_PREFIX,
   EXPORT_DEFAULT_DERIVED_BY,
   EXPORT_KEYWORD_DERIVED_BY,
   type SymbolCandidate,
@@ -9,6 +9,7 @@ import {
   type Visibility,
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
+import { namesAssignedToExports } from "./assigned-exports"
 import {
   findChild,
   firstNonCommentChild,
@@ -17,6 +18,7 @@ import {
   statementParent,
 } from "./ast-helpers"
 import { hasPrivateName } from "./class-members"
+import { tokenOfExportNamed } from "./commonjs-exports"
 
 export function exportEvidence(node: Node): string[] {
   return statementExportEvidence(statementParent(node))
@@ -70,16 +72,32 @@ export function promoteDetachedExports(
   root: Node,
   candidates: SymbolCandidate<Node>[],
 ): SymbolCandidate<Node>[] {
+  const declared = new Set(candidates.map(({ name }) => name))
+  const assigned = new Map(
+    [...namesAssignedToExports(root)].filter(([, name]) => declared.has(name)),
+  )
   const exported = detachedExportsByLocalName(root)
-  if (exported.size === 0) return candidates
+  for (const [token, name] of assigned) {
+    exported.record(name, ASSIGNED_MEMBER_DERIVED_BY, false)
+    exported.record(name, token, false)
+  }
   return candidates.map((candidate): SymbolCandidate<Node> => {
     if (candidate.kind === "call") return candidate
-    const added = (exported.get(candidate.name) ?? [])
+    // `const app = module.exports = create` exports `create`, and `app` is another name of it.
+    const own = candidate.derivedBy.filter(
+      (token) => (assigned.get(token) ?? candidate.name) === candidate.name,
+    )
+    const added = exported
+      .of(candidate.name)
       .filter((name) => !name.typeOnly || TYPE_ONLY_KINDS.has(candidate.kind))
       .map((name) => name.token)
-      .filter((token) => !candidate.derivedBy.includes(token))
-    if (added.length === 0) return candidate
-    return { ...candidate, visibility: "public", derivedBy: [...candidate.derivedBy, ...added] }
+      .filter((token) => !own.includes(token))
+    if (added.length > 0) {
+      return { ...candidate, visibility: "public", derivedBy: [...own, ...added] }
+    }
+    if (own.length === candidate.derivedBy.length) return candidate
+    const isExported = exportNames({ name: candidate.name, derivedBy: own }).length > 0
+    return { ...candidate, visibility: isExported ? "public" : "internal", derivedBy: own }
   })
 }
 
@@ -91,18 +109,24 @@ interface ExportedName {
   readonly typeOnly: boolean
 }
 
-function detachedExportsByLocalName(root: Node): ReadonlyMap<string, readonly ExportedName[]> {
-  const exported = new Map<string, ExportedName[]>()
-  const record = (local: string, token: string, typeOnly: boolean): void => {
-    let names = exported.get(local)
-    if (names === undefined) {
-      names = []
-      exported.set(local, names)
-    }
+class ExportedNames {
+  readonly #byLocal = new Map<string, ExportedName[]>()
+
+  of(local: string): readonly ExportedName[] {
+    return this.#byLocal.get(local) ?? []
+  }
+
+  record(local: string, token: string, typeOnly: boolean): void {
+    const names = this.#byLocal.get(local) ?? []
+    this.#byLocal.set(local, names)
     const index = names.findIndex((name) => name.token === token)
     if (index < 0) names.push({ token, typeOnly })
     else if (!typeOnly) names[index] = { token, typeOnly }
   }
+}
+
+function detachedExportsByLocalName(root: Node): ExportedNames {
+  const exported = new ExportedNames()
   for (const stmt of root.namedChildren) {
     if (stmt === null || stmt.type !== "export_statement") continue
     // A re-export binds nothing here, so a declaration sharing one of its names is not what it exports.
@@ -116,25 +140,19 @@ function detachedExportsByLocalName(root: Node): ReadonlyMap<string, readonly Ex
         if (local === null || local.type !== "identifier") continue
         const as = moduleExportName(specifier.childForFieldName("alias") ?? local)
         const typeOnly = typeOnlyClause || hasChildOfType(specifier, "type")
-        if (as !== null) record(local.text, clauseToken(as), typeOnly)
+        if (as !== null) exported.record(local.text, tokenOfExportNamed(as), typeOnly)
       }
       continue
     }
     const local = detachedExportLocal(stmt)
     if (local === null) continue
-    record(
+    exported.record(
       local,
       isExportAssignment(stmt) ? EXPORT_ASSIGNMENT_DERIVED_BY : EXPORT_DEFAULT_DERIVED_BY,
       false,
     )
   }
   return exported
-}
-
-function clauseToken(as: string): string {
-  return as === DEFAULT_EXPORT_NAME
-    ? EXPORT_DEFAULT_DERIVED_BY
-    : `${EXPORT_CLAUSE_DERIVED_BY_PREFIX}${as}`
 }
 
 /** The local `export default h` or `export = h` names, read through the wrappers it is written behind. */

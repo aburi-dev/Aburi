@@ -217,6 +217,124 @@ describe("which object a file's `exports` writes to", () => {
   })
 })
 
+describe("a declaration a statement assigns to an export by its name", () => {
+  const RUN = "function run() { q() }"
+
+  it.each([
+    ["`module.exports`", `${RUN}\nmodule.exports = run`, ["export-assignment"]],
+    ["a member of `exports`", `${RUN}\nexports.run = run`, ["export-clause:run"]],
+    ["a member under another name", `${RUN}\nexports.go = run`, ["export-clause:go"]],
+    ["a member of `module.exports`", `${RUN}\nmodule.exports.run = run`, ["export-clause:run"]],
+    ["`exports.default`", `${RUN}\nexports.default = run`, ["export-default"]],
+    ["a statement ahead of it", `module.exports = run\n${RUN}`, ["export-assignment"]],
+    ["a wrapped name", `${RUN}\nmodule.exports = (run)`, ["export-assignment"]],
+    [
+      "each target of a chain",
+      `${RUN}\nexports = module.exports = exports.run = run`,
+      ["export-assignment"],
+    ],
+    [
+      "the value and a member of it",
+      `${RUN}\nmodule.exports = run\nmodule.exports.run = run`,
+      ["export-assignment", "export-clause:run"],
+    ],
+    ["a binding's initializer", `${RUN}\nconst app = module.exports = run`, ["export-assignment"]],
+    [
+      "the last of an export's assignments",
+      `${RUN}\nexports.run = function () { q() }\nexports.run = run`,
+      ["export-clause:run"],
+    ],
+    [
+      "a member of the value the module exports",
+      `${RUN}\nfunction create() { q() }\ncreate.go = run\nmodule.exports = create`,
+      ["export-clause:go"],
+    ],
+    [
+      "the literal the exported value holds",
+      `${RUN}\nconst api = { run, go: run }\nmodule.exports = api`,
+      ["export-clause:run", "export-clause:go"],
+    ],
+    [
+      "a literal behind `Object.freeze` and `Object.assign`",
+      `${RUN}\nconst api = Object.assign(create, Object.freeze({ run }))\nmodule.exports = api`,
+      ["export-clause:run"],
+    ],
+    [
+      "a literal a binding holds as well as the export",
+      `${RUN}\nconst api = module.exports = { run }`,
+      ["export-clause:run"],
+    ],
+  ])("is exported by %s", async (_label, source, tokens) => {
+    const symbol = await symbolOf(source, id("run"), FILE)
+
+    expect([symbol.visibility, symbol.derivedBy]).toEqual([
+      "public",
+      ["assigned-member", ...tokens],
+    ])
+  })
+
+  it.each([
+    ["a member of no export", `${RUN}\napp.run = run`],
+    [
+      "a member of an object the module does not end with",
+      `${RUN}\nexports.run = run\nmodule.exports = {}`,
+    ],
+    ["`exports` alone", `${RUN}\nexports = run`],
+    ["an object holding it", `${RUN}\nmodule.exports = { run }`],
+    [
+      "an assignment to an export another follows",
+      `${RUN}\nexports.run = run\nexports.run = function () { q() }`,
+    ],
+    [
+      "a member of a value the module keeps",
+      `${RUN}\nconst api = { run }\nfunction create() { q() }\ncreate.api = api\nmodule.exports = create`,
+    ],
+    [
+      "a member of the exported value given another value after it",
+      `${RUN}\nconst api = { run }\napi.run = function () { q() }\nmodule.exports = api`,
+    ],
+    ["a call handed it", `${RUN}\nmodule.exports = wrap(run)`],
+    ["a member of it", `${RUN}\nmodule.exports = run.once`],
+    ["an assignment in a branch", `${RUN}\nif (dev) module.exports = run`],
+    ["an `exports` the file declares", `const exports = {}\n${RUN}\nexports.run = run`],
+  ])("is not exported by %s", async (_label, source) => {
+    const symbol = await symbolOf(source, id("run"), FILE)
+
+    expect([symbol.visibility, symbol.derivedBy]).toEqual(["internal", []])
+  })
+
+  it.each([
+    ["a class", "class Repo { find() { q() } }\nmodule.exports = Repo", "Repo", "class"],
+    ["a const", "const api = create()\nmodule.exports = api", "api", "const"],
+  ])("is %s as well as a function", async (_label, source, name, kind) => {
+    const symbol = await symbolOf(source, id(name), FILE)
+
+    expect(symbol).toMatchObject({ kind, visibility: "public" })
+    expect(symbol.derivedBy).toContain("export-assignment")
+  })
+
+  it.each([
+    ["the binding whose initializer hands it on", "const app = module.exports = run", "app"],
+    [
+      "the function an earlier assignment wrote",
+      "exports.run = function () { q() }\nexports.run = run",
+      "exports.run",
+    ],
+  ])("is exported in place of %s", async (_label, statements, name) => {
+    const symbols = await symbolsOf(`${RUN}\n${statements}`, FILE)
+    const symbol = symbols.find((each) => each.name === name)
+
+    expect(symbol?.visibility).toBe("internal")
+    expect(symbol?.derivedBy.filter((token) => token.startsWith("export"))).toEqual([])
+  })
+
+  it("exports no member of the declaration under its name", async () => {
+    const symbols = await symbolsOf("class Repo { find() { q() } }\nmodule.exports = Repo", FILE)
+
+    expect(symbols.find(({ name }) => name === "Repo.find")?.derivedBy).toEqual(["class-method"])
+  })
+})
+
 describe("a class assigned to a member", () => {
   it.each([
     ["exports.Repo", "exports.Repo =\nclass {\n  find() { q() }\n}", "export-clause:Repo"],

@@ -233,6 +233,117 @@ describe("scan — a call of a member a CommonJS module assigns", () => {
     })
   })
 
+  it.each([
+    [
+      "a function's own",
+      "function create() { return 1 }\nmodule.exports = create",
+      "m()",
+      "create",
+    ],
+    [
+      "a class's static member",
+      "class Repo { static open() { return 1 } }\nmodule.exports = Repo",
+      "m.open()",
+      "Repo::open",
+    ],
+    [
+      "a member a statement hangs on the value",
+      "function create() { return 1 }\ncreate.open = () => 2\nmodule.exports = create",
+      "m.open()",
+      "create.open",
+    ],
+    [
+      "a declaration a statement hangs on the value by its name",
+      "function open() { return 2 }\nfunction create() { return 1 }\ncreate.open = open\nmodule.exports = create",
+      "m.open()",
+      "open",
+    ],
+    [
+      "a declaration the exported object holds by its name",
+      "function list() { return 1 }\nconst api = { list }\nmodule.exports = api",
+      "m.list()",
+      "list",
+    ],
+    [
+      "a declaration the exported object holds under another name",
+      "function list() { return 1 }\nconst api = { all: list }\nmodule.exports = api",
+      "m.all()",
+      "list",
+    ],
+    [
+      "a declaration a binding is given with the export",
+      "function create() { return 1 }\nconst app = module.exports = create",
+      "m()",
+      "create",
+    ],
+    [
+      "a declaration a binding is given with a member of the exports",
+      "function run() { return 1 }\nconst go = exports.go = run",
+      "m.go()",
+      "run",
+    ],
+    [
+      "the function that replaces a declaration",
+      "function noop() { return 1 }\nexports.run = noop\nexports.run = function (x) { return x }",
+      "m.run()",
+      "exports.run",
+    ],
+    [
+      "a declaration exported under another name",
+      "function list() { return 1 }\nexports.all = list",
+      "m.all()",
+      "list",
+    ],
+    [
+      "a declaration beside the value",
+      "function list() { return 1 }\nfunction create() { return 1 }\nmodule.exports = create\nmodule.exports.list = list",
+      "m.list()",
+      "list",
+    ],
+  ])(
+    "reaches %s, assigned by the name it is declared under",
+    async (_label, source, call, name) => {
+      const result = await callsFromMain(
+        { "src/m.js": `${source}\n` },
+        ['const m = require("./m")'],
+        [call],
+        "src/use.js",
+      )
+
+      expect(result.resolved).toEqual([[call.slice(0, -2), `ts:src/m.js#${name}`]])
+    },
+  )
+
+  it.each([
+    [
+      "a call's result",
+      "const app = module.exports = express()\nfunction listen() { return 1 }",
+      "m.listen()",
+    ],
+    [
+      "a name bound to a call's result",
+      "const app = express()\nmodule.exports = app\nfunction listen() { return 1 }",
+      "m.listen()",
+    ],
+    [
+      "a class that inherits it",
+      "module.exports = class Repo extends Base {}\nfunction create() { return 1 }",
+      "m.create()",
+    ],
+  ])(
+    "leaves a member of %s alone, though the module declares a function of its name",
+    async (_label, source, call) => {
+      const result = await callsFromMain(
+        { "src/m.js": `${source}\n` },
+        ['const m = require("./m")'],
+        [call],
+        "src/use.js",
+      )
+
+      expect(result.resolved).toEqual([[call.slice(0, -2), null]])
+    },
+  )
+
   it("reaches a member of a module that exports nothing else", async () => {
     const result = await callsFromMain(
       { "src/p.js": "exports.trim = () => 2\n" },

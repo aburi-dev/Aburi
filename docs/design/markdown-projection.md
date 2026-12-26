@@ -869,7 +869,7 @@ framework calls when a request or an event comes in:
   | Plugin | extKinds |
   |---|---|
   | Next.js | `framework:next:page`, `layout`, `template`, `loading`, `error`, `not-found`, `route`, `server-action`, `middleware`, and the Pages Router's `api-route`, `data` (`getServerSideProps` and its kin), `app` and `document` |
-  | Express | `framework:express:route`, `middleware`, `error-middleware`: the registrations, which call what they register; and `registrar`, a function that registers on the app it is handed or makes, which holds the routes it registers |
+  | Express | `framework:express:route`, `middleware`, `error-middleware` and `mount`: the registrations, which call what they register, a mount the guards ahead of its router included; and `registrar`, a function that registers on the app it is handed or makes, which holds the routes it registers |
   | Fastify | `framework:fastify:route`, `hook`, `error-handler`, `not-found-handler`, and `plugin`, which holds the routes it serves |
   | Hono | `framework:hono:route`, `middleware`, `error-handler`, `not-found-handler`: the registrations, which call what they register; and `app`, an app or a `basePath` view of one, which the runtime calls and which holds the routes its own chain registers (`new Hono().get(…).post(…)`) |
   | NestJS | `framework:nestjs:route` |

@@ -47,7 +47,10 @@ file, `const x = require("m")`, `const { a } = require("m")` and
 `const a = require("m").a`, with or without `export`, also bind their names for
 call resolution, as the matching `import` would. A `require()` anywhere else
 records only that the file loads the module, and one a function receives as a
-parameter is that function's own and is not read.
+parameter is that function's own and is not read. What a module assigns to
+`module.exports` or to a member of `exports`, a function written there or the
+name of a declaration (`module.exports = router`, `exports.run = run`), is what
+it exports, as an `export` would make it.
 
 In a Vue or Svelte component, the plugin reads the `<script>` blocks
 (`<script setup>` and `<script>` in Vue, `<script>` and `<script module>` in

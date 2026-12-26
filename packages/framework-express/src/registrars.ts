@@ -15,14 +15,9 @@ import { callsRunBy, namesBoundIn } from "./function-scope"
 import { hasExpressImport } from "./imports"
 import { type InstanceType, instanceTypeOf, saysNothing, saysPath } from "./instance-types"
 import { functionArity } from "./middleware"
-import {
-  type LeadNamed,
-  leadsBoundIn,
-  type Registration,
-  registersRoute,
-  registrationsOf,
-} from "./registration-middleware"
+import { type Registration, registersRoute, registrationsOf } from "./registration-middleware"
 import { bindingsOf, moduleBindings } from "./router"
+import { type LeadNamed, leadsBoundIn } from "./use-lead"
 
 /** A function that registers on an app or a router: one it is handed, or one it makes itself. */
 export interface Registrar {

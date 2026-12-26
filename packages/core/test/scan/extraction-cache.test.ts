@@ -546,6 +546,16 @@ describe("scan — the extraction cache", () => {
     expect([...new Set(again.parsed)].sort()).toEqual(ALL_FILES)
   })
 
+  it("reads no entry where a package.json that declared no dependency declares one no framework is", async () => {
+    await writeModules(workspace, MODULES)
+    await workspace.writeSource("src/package.json", `{ "type": "module" }`)
+    await scanned()
+    await workspace.writeSource("src/package.json", `{ "dependencies": { "@acme/log": "^1" } }`)
+    const again = await scanned()
+
+    expect([...new Set(again.parsed)].sort()).toEqual(ALL_FILES)
+  })
+
   it("keeps and takes nothing while a plugin that reads the workspace by its own means is loaded", async () => {
     await writeModules(workspace, MODULES)
     const reader = stubFrameworkPlugin("framework-reader")

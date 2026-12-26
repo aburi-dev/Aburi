@@ -15,19 +15,23 @@ Recognised shapes:
 | `app.use(logger)` | `framework:express:middleware` | `.use(…)` handed an identifier (confidence: `medium`) |
 | `app.use(cors())` / `app.use(express.json())` | `framework:express:middleware` | `.use(…)` handed a call, as a middleware factory's result is (confidence: `medium`) |
 | `app.use((err, req, res, next) => …)` | `framework:express:error-middleware` | `.use(…)` with an arity-4 handler |
-| `app.use('/api', router)` / `app.use('/api', express.Router())` / `app.use('/users', require('./users'))` | `framework:express:mount` | `.use(pathLiteral, x)` two-arg shape, `x` a name the module does not declare as a function, a Router factory's call, or a `require(…)` |
+| `app.use('/api', router)` / `app.use('/api', express.Router())` / `app.use('/users', require('./users'))` | `framework:express:mount` | `.use(…)` handed a Router, one the module binds or a factory's call, wherever it stands; or `.use(path, …, x)` whose last handler `x` is a name the module does not declare as a function, or a `require(…)` or a member of one |
 | `function registerRoutes(app: Express) { app.get(…) }` | `framework:express:registrar` | a function that registers on a parameter typed `Express`, `Application`, `Router` or `IRouter`; `high` where Express's own import binds the type, `medium` where the name alone says so. A `Router` or `Application` another package exports is none |
 | `export default (app) => { app.get("/users", h) }` / `module.exports = (app) => { … }` | `framework:express:registrar` | a function that registers on a first parameter with no type (or `any` or `unknown`), confidence `medium`. Either the parameter is named `app` or `router` and takes a route: a path beginning with `/`, answered by anything but an inline function of fewer than two parameters, which has no response to answer with. Or the file imports Express, and the parameter takes a `use`, or a route a function of two parameters or a name the module declares or imports answers |
 | `function createApp() { const app = express(); app.use(…) }` | `framework:express:registrar` | a function that registers on an app or a Router it makes itself |
 
-Inside `.use(...)` an arity-4 handler wins over any other shape; then the
-two-arg `(path, x)` mount, unless `x` is a name the module declares as a
-function or a call to anything but a Router factory or `require`; then
+Inside `.use(...)` an arity-4 handler wins over any other shape. Then a mount: a
+Router among the handlers, with a path or none and whatever middleware runs
+ahead of it (`app.use("/admin", requireAuth, adminRouter)`, `app.use(api)`), and
+after a path the last handler, unless it is a name the module declares as a
+function or a call to anything but a Router factory or `require`. Then
 middleware, tagged by the first of `arity-3`, `identifier-arg` and
 `factory-call` its arguments show (`app.use(cors(), logger)` is
-`identifier-arg`).
+`identifier-arg`). A path is a string, a template, a regular expression, a name
+the module binds to a string with `const`, or an array of them; handlers in an
+array are read as if written one by one.
 
-Express takes a Router and a middleware function alike in `.use(path, x)`, so
+Express takes a Router and a middleware function alike in `.use(…)`, so
 the name alone does not say which. A mount is `high` only when the file imports
 Express and `x` is a Router the module binds at its top level
 (`const api = express.Router()`, exported or not, with `const`, `let` or `var`)
@@ -90,9 +94,10 @@ registration's in the order the chain makes them. An `all` with a later method
 in its chain (`app.route("/users").all(requireUser).get(listUsers)`) runs ahead
 of each of them, so every argument it takes is middleware. A `use` path is
 whatever Express reads as one, so `["/a", "/b"]`, `/^\/admin/` and ``
-`/v${version}` `` are skipped as `"/admin"` is. A path held in a name
-(`app.use(API_PREFIX, apiRouter)`) cannot be told from middleware by the
-syntax, so it is named, and called, as middleware.
+`/v${version}` `` are skipped as `"/admin"` is, and so is a name the module binds
+to a string with `const` (`app.use(API_PREFIX, apiRouter)`). A path held in any
+other name, one the module imports among them, cannot be told from middleware by
+the syntax, so it is named, and called, as middleware.
 
 One Symbol holds every route a statement registers. Where it holds several, as
 a `.route(path)` chain or `app.get("/a", requireUser, listA).post("/b",
@@ -226,7 +231,11 @@ the source does not spell is `<computed>`.
 A registration declares the endpoints it serves on the app or router its chain starts from,
 which the scan writes to its `routes` and matches requests to: `router.get("/:id", h)` serves
 `GET /{id}`, `app.all("/health", h)` every method, and `router.route("/").get(a).post(b)` both
-verbs. Only a name the scan knows for an app or a router serves routes: a `const` an `express()`
+verbs. A path may be a name the module binds to a string with `const` (`app.get(ITEMS, h)`), alone
+or in an array, and one with an optional parameter or group is served with it and without:
+`/items/:id?` at `/items` and `/items/{id}`, `/users{/:id}/posts` at `/users/posts` and
+`/users/{id}/posts`. Express 5's `*path` takes one segment at least (`{path}/{...}`) and
+`{*path}` any number. Only a name the scan knows for an app or a router serves routes: a `const` an `express()`
 call initializes is an app, served from the root, and one `Router()` initializes a router, served
 where it is mounted. So a client call that has a registration's shape (`axios.get("/x", cfg)`)
 serves nothing, and neither does an app a function of the workspace makes.
@@ -234,7 +243,10 @@ serves nothing, and neither does an app a function of the workspace makes.
 `app.use("/api", users)` serves what `users` serves under `/api`, the name resolved where the call
 is written, an import included: a router mounted twice is served at both prefixes. A path in a
 `const` the module declares is read as that path, and `app.use(auth, users)` mounts both at the
-root where the module declares `auth` as a function.
+root where the module declares `auth` as a function. A module loaded in place mounts what it
+gives: `app.use("/users", require("./users"))` what `module.exports` is, and
+`require("./users").router` its member. Where `./users` is an ES module, `require` gives its
+namespace, which Express refuses, so only a member of it, `.default` included, mounts anything.
 
 A function that registers on the app or router it is handed serves its routes where that app is
 served: `registerRoutes(app)` at a module's top level, beside `const app = express()`, serves
@@ -243,11 +255,11 @@ serves `GET /api/users`. It mounts what its own `use` mounts, and what a functio
 on to registers.
 
 A router or a function whose mount the scan cannot read — inside a function that makes the app
-itself, as `app.use("/api", require("./api"))`, at a path an import holds, a template with
-substitutions, a concatenation or a regular expression — is served under a prefix no file says (`*/{id}`), which a
-request matches only through the segments the route writes. A route path written as a regular
-expression or with an optional parameter declares no route, and neither does what a function
-registers on an app or a Router it makes itself.
+itself, at a path an import holds, a template with substitutions, a concatenation or a regular
+expression — is served under a prefix no file says (`*/{id}`), which a request matches only through
+the segments the route writes. A route whose path is a regular expression, a repeated parameter
+(`:id+`) or a name the module does not bind to a string declares nothing, and neither does what a
+function registers on an app or a Router it makes itself.
 [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Install

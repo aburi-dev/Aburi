@@ -554,9 +554,15 @@ export interface FilePackage {
   root: RelativePath
   /**
    * The frameworks its dependency fields name, in the ids Component autodetect records; empty
-   * where they name none or the file does not parse.
+   * where they name none. One that declares no dependency says nothing of its files, so it has the
+   * frameworks of the nearest `package.json` above it that declares any.
    */
   frameworks: readonly string[]
+  /**
+   * Where it declares no dependency, or does not parse: the directory of the `package.json` its
+   * `frameworks` are taken from, `.` where none above it declares any. Absent where it declares one.
+   */
+  frameworksFrom?: RelativePath
 }
 
 export type OwnerDecorator = Pick<Decorator, "name" | "qualifier" | "boundary">
@@ -630,8 +636,10 @@ export type RequestDeclaration =
 export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDeclaration
 
 /**
- * An endpoint served at `path` within the scope of the Symbol, or of the one `on` names. A
- * `fallback` answers there only the methods no other handler of the path is written for, as
+ * An endpoint served at `path` within the scope of the Symbol, or of the one `on` names. With
+ * `member`, the Symbol is an instance method, and the endpoint is served within the scope of each
+ * class that says where it is served (`at`) and whose instances have the method, declared or inherited.
+ * A `fallback` answers there only the methods no other handler of the path is written for, as
  * SvelteKit's export of that name does; a handler that runs beside the others is none.
  */
 export type EndpointDeclaration =
@@ -641,6 +649,7 @@ export type EndpointDeclaration =
       readonly method: string
       readonly path: string
       readonly on?: string
+      readonly member?: boolean
       readonly fallback?: boolean
     }
   | {
@@ -649,6 +658,7 @@ export type EndpointDeclaration =
       readonly method: TrpcMethod
       readonly path: string
       readonly on?: string
+      readonly member?: boolean
     }
 
 /** What the Symbol a call to `name` reaches serves is served under `path`, within this scope. */
@@ -657,19 +667,26 @@ export interface MountDeclaration {
   readonly protocol: DeclaredProtocol
   readonly path: string
   readonly on?: string
-  /** The mounted router or procedure, as the file binds it where the Symbol is written. */
+  /**
+   * The mounted router or procedure, as the file binds it where the Symbol is written; with
+   * `module`, what is read off what that module gives, empty for the whole of it.
+   */
   readonly name: string
+  /** The specifier of a module loaded in place, as `require("./users")` loads one. */
+  readonly module?: string
 }
 
 /**
  * The Symbol, or the one `on` names, is a router or app routes are registered on; with `root`, it
- * is served from the root where no mount reaches it, as an application is.
+ * is served from the root where no mount reaches it, as an application is; with `at`, it is served
+ * at each of those paths whether or not a mount reaches it, as a controller is.
  */
 export interface ScopeDeclaration {
   readonly kind: "scope"
   readonly protocol: DeclaredProtocol
   readonly on?: string
   readonly root?: boolean
+  readonly at?: readonly string[]
 }
 
 /**

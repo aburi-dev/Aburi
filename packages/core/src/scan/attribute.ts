@@ -27,7 +27,7 @@ export function buildComponentPlacement(components: readonly Component[]): Compo
   for (const [key, component] of byRoot) {
     placed.set(key, {
       id: component.id,
-      root: (key === WORKSPACE_ROOT_KEY ? "." : key) as RelativePath,
+      root: key === WORKSPACE_ROOT_KEY ? WORKSPACE_ROOT : (key as RelativePath),
       frameworks: component.frameworks ?? [],
     })
   }
@@ -35,6 +35,7 @@ export function buildComponentPlacement(components: readonly Component[]): Compo
 }
 
 const WORKSPACE_ROOT_KEY = ""
+const WORKSPACE_ROOT = "." as RelativePath
 
 function pathSegments(path: string): string[] {
   return toNfc(path)
@@ -57,11 +58,19 @@ function attributeFile(
   const segments = pathSegments(file)
   if (segments.length === 0) return null
   if (segments.some((segment) => segment === "..")) return null
+  return nearest(segments, (key) => byRoot.get(key)) ?? null
+}
+
+/** What `read` first gives for the directory `segments` lead to or one above it, by its key. */
+function nearest<T>(
+  segments: readonly string[],
+  read: (key: string) => T | undefined,
+): T | undefined {
   for (let end = segments.length; end > 0; end--) {
-    const owner = byRoot.get(segments.slice(0, end).join("/"))
-    if (owner !== undefined) return owner
+    const found = read(segments.slice(0, end).join("/"))
+    if (found !== undefined) return found
   }
-  return byRoot.get(WORKSPACE_ROOT_KEY) ?? null
+  return read(WORKSPACE_ROOT_KEY)
 }
 
 /** Whether a `package.json` at or above a file names a package among its dependencies. */
@@ -73,13 +82,12 @@ export function buildDependencyPlacement(packages: readonly ScannedPackage[]): D
     const key = rootKey(root)
     if (key !== null) byRoot.set(key, new Set(dependencies))
   }
-  return (file, name) => {
-    const segments = pathSegments(file)
-    for (let end = segments.length - 1; end > 0; end--) {
-      if (byRoot.get(segments.slice(0, end).join("/"))?.has(name) === true) return true
-    }
-    return byRoot.get(WORKSPACE_ROOT_KEY)?.has(name) === true
-  }
+  return (file, name) =>
+    nearest(directoryOf(file), (key) => byRoot.get(key)?.has(name) || undefined) === true
+}
+
+function directoryOf(file: string): string[] {
+  return pathSegments(file).slice(0, -1)
 }
 
 /**
@@ -99,21 +107,28 @@ export function buildKnownPackageTest(
 
 export type PackagePlacement = (file: string) => FilePackage | null
 
-/** The nearest of `packages` at or above a file. */
-export function buildPackagePlacement(packages: readonly FilePackage[]): PackagePlacement {
-  const byRoot = new Map<string, FilePackage>()
-  for (const entry of packages) {
-    const key = rootKey(entry.root)
+/** The nearest of `packages` at or above a file, with the frameworks that decide for its files. */
+export function buildPackagePlacement(packages: readonly ScannedPackage[]): PackagePlacement {
+  const declaring = new Map<string, FilePackage>()
+  const roots = new Map<string, RelativePath>()
+  for (const { root, frameworks, declaresDependencies } of packages) {
+    const key = rootKey(root)
     if (key === null) continue
-    const root = (key === WORKSPACE_ROOT_KEY ? "." : key) as RelativePath
-    byRoot.set(key, { root, frameworks: entry.frameworks })
+    const directory = key === WORKSPACE_ROOT_KEY ? WORKSPACE_ROOT : (key as RelativePath)
+    roots.set(key, directory)
+    if (declaresDependencies) declaring.set(key, { root: directory, frameworks })
   }
-  return (file) => {
-    const segments = pathSegments(file)
-    for (let end = segments.length - 1; end > 0; end--) {
-      const found = byRoot.get(segments.slice(0, end).join("/"))
-      if (found !== undefined) return found
-    }
-    return byRoot.get(WORKSPACE_ROOT_KEY) ?? null
+  const placed = new Map<string, FilePackage>()
+  for (const [key, root] of roots) {
+    const above = nearest(pathSegments(key), (each) => declaring.get(each))
+    placed.set(
+      key,
+      declaring.get(key) ?? {
+        root,
+        frameworks: above?.frameworks ?? [],
+        frameworksFrom: above?.root ?? WORKSPACE_ROOT,
+      },
+    )
   }
+  return (file) => nearest(directoryOf(file), (key) => placed.get(key)) ?? null
 }

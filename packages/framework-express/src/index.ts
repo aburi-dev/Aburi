@@ -16,11 +16,15 @@ export { frameworkExpressManifest } from "./manifest"
 export {
   analyzeUseArguments,
   ERROR_MIDDLEWARE_ARITY,
-  EXPRESS_MIDDLEWARE_METHOD,
   type MountedArgument,
   REGULAR_HANDLER_ARITY,
   type UseArgumentShape,
 } from "./middleware"
 export { ExpressFrameworkPlugin, expressFrameworkPlugin } from "./plugin"
 export { EXPRESS_ROUTER_FACTORIES, extractRouterCall, type RouterCall } from "./router"
-export { EXPRESS_ROUTE_METHODS, hasRouteArguments, isRouteMethod } from "./routes"
+export {
+  EXPRESS_MIDDLEWARE_METHOD,
+  EXPRESS_ROUTE_METHODS,
+  hasRouteArguments,
+  isRouteMethod,
+} from "./routes"

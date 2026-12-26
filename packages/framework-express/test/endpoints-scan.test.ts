@@ -84,6 +84,41 @@ describe("scan — the routes Express registrations serve", () => {
   })
 })
 
+describe("scan — the paths an Express registration writes", () => {
+  it.each([
+    ["an optional parameter", `app.get("/users/:id?", h)`, ["/users", "/users/{id}"]],
+    ["an optional group", `app.get("/users{/:id}", h)`, ["/users", "/users/{id}"]],
+    ["a named wildcard", `app.get("/files/*path", h)`, ["/files/{path}/{...}"]],
+    ["a braced named wildcard", `app.get("/files/{*path}", h)`, ["/files/{path...}"]],
+    ["a const the module binds to a path", `const ITEMS = "/items"\napp.get(ITEMS, h)`, ["/items"]],
+    [
+      "an array with such a const in it",
+      `const ITEMS = "/items"\napp.get([ITEMS, "/goods"], h)`,
+      ["/goods", "/items"],
+    ],
+    [
+      "an array whose entries share a path",
+      `app.get(["/items/:id?", "/items"], h)`,
+      ["/items", "/items/{id}"],
+    ],
+    ["a let the module may bind again", `let ITEMS = "/items"\napp.get(ITEMS, h)`, undefined],
+    ["a name an import binds", `import { ITEMS } from "./config"\napp.get(ITEMS, h)`, undefined],
+    ["a pattern the route grammar has no spelling for", `app.get("/:id(\\\\d+)", h)`, undefined],
+  ])("reads %s", async (_, lines, paths) => {
+    await workspace.writeSource(
+      "src/app.ts",
+      `import express from "express"\nconst app = express()\n${lines}\nfunction h(req, res) {}`,
+    )
+    const { ir } = await scanWith(workspace.root, {
+      languages: [langTypescriptPlugin],
+      frameworks: [expressFrameworkPlugin],
+    })
+    const registration = ir.symbols.find((symbol) => symbol.kind === "call")
+    expect(registration?.extKind).toBe("framework:express:route")
+    expect(registration?.routes?.map((each) => each.path)).toEqual(paths)
+  })
+})
+
 describe("scan — where Express serves a router it mounts", () => {
   const USERS = [
     `import { Router } from "express"`,
@@ -138,8 +173,13 @@ describe("scan — where Express serves a router it mounts", () => {
     ["a template's substitution", ["const v = 1", `app.use(\`/\${v}/api\`, users)`], ["*/{id}"]],
     ["a concatenation", ["const v = 1", `app.use("/api/" + v, users)`], ["*/{id}"]],
     [
-      "a path Express reads as a pattern the route grammar has no spelling for",
+      "a path with an optional parameter",
       [`app.use("/:lang?/api", users)`],
+      ["/api/{id}", "/{lang}/api/{id}"],
+    ],
+    [
+      "a path Express reads as a pattern the route grammar has no spelling for",
+      [`app.use("/:lang(en|ja)/api", users)`],
       ["*/{id}"],
     ],
     ["a regular expression", [`app.use(/^\\/api/, users)`], ["*/{id}"]],
@@ -166,6 +206,85 @@ describe("scan — where Express serves a router it mounts", () => {
         `app.use("/api", users.router)`,
       ]),
     ).toEqual(["/api/{id}"])
+  })
+
+  describe("in a CommonJS module", () => {
+    const router = (exported: string) =>
+      [
+        `const express = require("express")`,
+        `const router = express.Router()`,
+        `router.get("/:id", (req, res) => res.json({}))`,
+        exported,
+      ].join("\n")
+
+    /** The paths the route of `routes/users.js` is served at, with `app.js` written as given. */
+    async function servedAtBy(exported: string, app: readonly string[]) {
+      await workspace.writeSource("routes/users.js", router(exported))
+      await workspace.writeSource(
+        "app.js",
+        [`var express = require("express")`, `var app = express()`, ...app].join("\n"),
+      )
+      const { ir } = await scanWith(workspace.root, {
+        languages: [langTypescriptPlugin],
+        frameworks: [expressFrameworkPlugin],
+      })
+      const registration = ir.symbols.find((symbol) => symbol.name === "router__get__$Zid__d0")
+      return registration?.routes?.map((each) => each.path)
+    }
+
+    it.each([
+      [
+        "a module that exports it whole",
+        "module.exports = router",
+        [`var users = require("./routes/users")`, `app.use("/users", users)`],
+      ],
+      [
+        "a module that binds it again as it exports it",
+        "const api = module.exports = router",
+        [`var users = require("./routes/users")`, `app.use("/users", users)`],
+      ],
+      [
+        "a module that exports it whole, required in place",
+        "module.exports = router",
+        [`app.use("/users", require("./routes/users"))`],
+      ],
+      [
+        "a module that exports it by name",
+        "exports.users = router",
+        [`const { users } = require("./routes/users")`, `app.use("/users", users)`],
+      ],
+      [
+        "a member of a module required in place",
+        "exports.users = router",
+        [`app.use("/users", require("./routes/users").users)`],
+      ],
+      [
+        "the default export of a compiled module, required in place",
+        "exports.default = router",
+        [`app.use("/users", require("./routes/users").default)`],
+      ],
+      [
+        "a function handed the app",
+        "module.exports = router",
+        [`function mount(app) { app.use("/users", require("./routes/users")) }`, `mount(app)`],
+      ],
+    ])("serves a router mounted through %s", async (_, exported, app) => {
+      expect(await servedAtBy(exported, app)).toEqual(["/users/{id}"])
+    })
+
+    it.each([
+      ["a specifier the file computes", [`app.use("/users", require("./routes/" + name))`]],
+      ["a member no module exports", [`app.use("/users", require("./routes/users").admin)`]],
+      [
+        "a `require` the function is handed",
+        [
+          `function mount(app, require) { app.use("/users", require("./routes/users")) }`,
+          `mount(app, load)`,
+        ],
+      ],
+    ])("serves it under a prefix no file says through %s", async (_, app) => {
+      expect(await servedAtBy("module.exports = router", app)).toEqual(["*/{id}"])
+    })
   })
 
   it("joins the prefixes of a router mounted within a router", async () => {

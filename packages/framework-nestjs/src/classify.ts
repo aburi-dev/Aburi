@@ -34,7 +34,7 @@ import {
   resolveDecoratorName,
 } from "./imports"
 import { NESTJS_DERIVED_BY_PREFIX } from "./manifest"
-import { routesOfMethod } from "./routes"
+import { placeOfController, routesOfMethod } from "./routes"
 
 /** One extKind for every way a request reaches a method; a trigger is not reached by one, so it stays unkinded. */
 const ROUTE_EXT_KIND = "framework:nestjs:route"
@@ -105,6 +105,7 @@ function classifyClass(
   if (hostsHandlers) for (const key of handlerKeys) boundaries[key] = true
   const providers =
     winner.role === "module" ? providersOf(winning, fileConstantsAround(symbol.fullNode)) : []
+  const routes = placeOfController(symbol, names)
 
   return {
     extKind: winner.extKind,
@@ -113,6 +114,7 @@ function classifyClass(
     derivedBy: `${NESTJS_DERIVED_BY_PREFIX}:${winner.role}`,
     ...confidenceOverride(confidence),
     ...(providers.length === 0 ? {} : { providers }),
+    ...(routes.length === 0 ? {} : { routes }),
   }
 }
 

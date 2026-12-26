@@ -391,6 +391,51 @@ function* classChain(run: ResolutionRun, first: IRSymbol | null): Iterable<IRSym
   }
 }
 
+/** By method, those of `classes` whose instances have it; a test's class holds only a test's. */
+export function classesHolding(
+  run: ResolutionRun,
+  asked:
+    | { readonly classes: readonly SymbolId[]; readonly methods: readonly SymbolId[] }
+    | undefined,
+): Map<SymbolId, SymbolId[]> {
+  const holding = new Map<SymbolId, SymbolId[]>()
+  if (asked === undefined) return holding
+  const { allById, moduleOf } = run.table
+  const declared = new Map<string, { id: SymbolId; member: string; inTest: boolean }[]>()
+  for (const id of asked.methods) {
+    const method = allById.get(id)
+    if (method === undefined) continue
+    const at = method.name.lastIndexOf(".")
+    const key = ownerKey(moduleOf(method.source.file), method.name.slice(0, at))
+    const members = declared.get(key) ?? []
+    members.push({
+      id,
+      member: method.name.slice(at + 1),
+      inTest: run.isTestFile(method.source.file),
+    })
+    declared.set(key, members)
+  }
+  for (const id of asked.classes) {
+    const type = allById.get(id)
+    if (type === undefined) continue
+    const inTest = run.isTestFile(type.source.file)
+    const nearer: IRSymbol[] = []
+    for (const owner of classChain(run, type)) {
+      for (const method of declared.get(ownerKey(moduleOf(owner.source.file), owner.name)) ?? []) {
+        if (inTest && !method.inTest) continue
+        if (nearer.some((each) => declaresMember(run, each, method.member))) continue
+        holding.set(method.id, [...(holding.get(method.id) ?? []), id])
+      }
+      nearer.push(owner)
+    }
+  }
+  return holding
+}
+
+function ownerKey(module: string, name: string): string {
+  return `${module}\0${name}`
+}
+
 function instanceMembersNamed(
   run: ResolutionRun,
   owner: IRSymbol,

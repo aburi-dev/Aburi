@@ -92,7 +92,7 @@ describe("routedPathOf", () => {
     ["app/(admin)/api/users/route.ts", ".", "/api/users"],
     ["app/@panel/api/route.ts", ".", "/api"],
     ["app/api/users/[id]/route.ts", ".", "/api/users/{id}"],
-    ["app/api/files/[...path]/route.ts", ".", "/api/files/{path...}"],
+    ["app/api/files/[...path]/route.ts", ".", "/api/files/{path}/{...}"],
     ["app/api/docs/[[...slug]]/route.ts", ".", "/api/docs/{slug...}"],
     ["app/%5Finternal/route.ts", ".", "/_internal"],
   ])("routes %s under the project at %s to %s", (file, root, path) => {

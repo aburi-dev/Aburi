@@ -19,7 +19,7 @@ import { resolveCallGraph } from "../callgraph"
 import { type SerializeOptions, serializeCanonical } from "../canonical"
 import { groupBy } from "../collections"
 import { frameworkDetectionTable, type WorkspacePackage } from "../component-manifest"
-import { matchEndpoints, routeReferences } from "../endpoints/endpoints"
+import { matchEndpoints, routeClassMembers, routeReferences } from "../endpoints/endpoints"
 import { CoreError } from "../errors"
 import { logicFingerprint } from "../fingerprint"
 import { sha256Hex } from "../fingerprint/hash"
@@ -274,6 +274,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   const callGraph = resolveCallGraph({
     symbols: enrichedSymbols,
     references: routeReferences(extracted.routeDeclarations),
+    classMembers: routeClassMembers(extracted.routeDeclarations),
     importsByFile: extracted.importsByFile,
     receiverHints: enrichment.receiverHints,
     implementerHints: enrichment.implementerHints,
@@ -329,6 +330,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     symbols: markTestFiles(propagation.symbols, isTestFile),
     routeDeclarations: extracted.routeDeclarations,
     references: callGraph.references,
+    classesHolding: callGraph.classesHolding,
     match: input.config.matchEndpoints !== false,
   })
   const propagatedSymbols = markGeneratedFiles(

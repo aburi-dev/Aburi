@@ -33,6 +33,7 @@ import {
 import { buildSymbolTable } from "./callgraph-index"
 import { CallResolver } from "./callgraph-outcomes"
 import {
+  classesHolding,
   collectParameterNames,
   importReachOf,
   importsReadBy,
@@ -127,11 +128,23 @@ export interface ResolveCallGraphInput {
    */
   separatePackages?: ReadonlyMap<string, string>
   /** By Symbol id: names it refers to without calling them, as a route names its router. */
-  references?: ReadonlyMap<SymbolId, readonly string[]>
+  references?: ReadonlyMap<SymbolId, readonly Reference[]>
+  /** The classes to find each of `methods` in, as an instance has it, declared or inherited. */
+  classMembers?: { readonly classes: readonly SymbolId[]; readonly methods: readonly SymbolId[] }
 }
 
-/** By Symbol id, then by name: the kept Symbol each of its references binds. */
+/** A name the file binds, or what `name` reads off a module loaded in place, empty for the whole. */
+export type Reference = string | { readonly module: string; readonly name: string }
+
+/** By Symbol id, then by `referenceKey`: the kept Symbol each of its references binds. */
 export type ResolvedReferences = ReadonlyMap<SymbolId, ReadonlyMap<string, SymbolId>>
+
+/** By method Symbol id: the classes asked for whose instances have it. */
+export type ClassesHolding = ReadonlyMap<SymbolId, readonly SymbolId[]>
+
+export function referenceKey(reference: Reference): string {
+  return typeof reference === "string" ? reference : `${reference.name}\0${reference.module}`
+}
 
 export interface ResolveCallGraphResult {
   symbols: IRSymbol[]
@@ -146,6 +159,7 @@ export interface ResolveCallGraphResult {
    */
   foreignNamesakes: ReadonlyMap<string, number>
   references: ResolvedReferences
+  classesHolding: ClassesHolding
 }
 
 export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraphResult {
@@ -283,32 +297,49 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     lspHintUsage,
     foreignNamesakes: new Map([...foreignNamesakes].sort(([a], [b]) => compareCodeUnit(a, b))),
     references: resolveReferences(run, input.references),
+    classesHolding: classesHolding(run, input.classMembers),
   }
 }
 
 // A reference is bound as a call's head is, but nothing runs: no hint or declared type stands in.
 function resolveReferences(
   run: ResolutionRun,
-  references: ReadonlyMap<SymbolId, readonly string[]> | undefined,
+  references: ReadonlyMap<SymbolId, readonly Reference[]> | undefined,
 ): ResolvedReferences {
   const resolved = new Map<SymbolId, Map<string, SymbolId>>()
-  for (const [id, names] of references ?? []) {
+  for (const [id, referred] of references ?? []) {
     const caller = run.table.allById.get(id)
     if (caller === undefined) continue
-    const ctx = {
-      run,
-      caller,
-      imports: importsReadBy(run, caller),
-      parameterNames: collectParameterNames(caller),
-    }
+    const imports = importsReadBy(run, caller)
+    const parameterNames = collectParameterNames(caller)
     const bound = new Map<string, SymbolId>()
-    for (const name of names) {
-      const hit = resolveTarget({ ...ctx, target: name }, newTrace())
-      if (hit !== null) bound.set(name, hit.id)
+    for (const reference of referred) {
+      const read =
+        typeof reference === "string" ? { target: reference, imports } : loadedInPlace(reference)
+      const hit = resolveTarget({ run, caller, parameterNames, ...read }, newTrace())
+      if (hit !== null) bound.set(referenceKey(reference), hit.id)
     }
     if (bound.size > 0) resolved.set(id, bound)
   }
   return resolved
+}
+
+// Spelled as no name a file binds is.
+const LOADED = "<loaded>"
+
+/** A module loaded in place, read as the file's one import of it under a name of its own. */
+function loadedInPlace({ module, name }: { module: string; name: string }): {
+  target: string
+  imports: readonly ImportEdge[]
+} {
+  const edge: ImportEdge = {
+    source: module,
+    symbols: "*",
+    line: 0,
+    dynamic: false,
+    namespaceBinding: LOADED,
+  }
+  return { target: name === "" ? LOADED : `${LOADED}.${name}`, imports: [edge] }
 }
 
 const EMPTY_CALL_SITE_KEYS: ReadonlySet<string> = new Set()

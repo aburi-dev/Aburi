@@ -5,7 +5,7 @@ import {
   EXPORT_DEFAULT_DERIVED_BY,
 } from "@aburi/types"
 import type { Node, Tree } from "web-tree-sitter"
-import { assignedValueOf, firstNonCommentChild } from "./ast-helpers"
+import { type AssignedValue, assignedValueOf, firstNonCommentChild } from "./ast-helpers"
 import { readMemberPath } from "./member-path"
 import { bindingOf } from "./name-binding"
 
@@ -26,7 +26,10 @@ export function exportTokenOf(target: Node): string | null {
   const written = exportsTargetOf(target)
   if (written === null || !written.exported || written.path.length > 1) return null
   const [name] = written.path
-  if (name === undefined) return EXPORT_ASSIGNMENT_DERIVED_BY
+  return name === undefined ? EXPORT_ASSIGNMENT_DERIVED_BY : tokenOfExportNamed(name)
+}
+
+export function tokenOfExportNamed(name: string): string {
   return name === DEFAULT_EXPORT_NAME
     ? EXPORT_DEFAULT_DERIVED_BY
     : `${EXPORT_CLAUSE_DERIVED_BY_PREFIX}${name}`
@@ -77,19 +80,26 @@ function readExportsTargets(program: Node): ReadonlyMap<number, ExportsTarget> {
   )
 }
 
-function* topLevelAssignments(program: Node): Generator<ReturnType<typeof assignedValueOf>> {
+/** What a statement at a module's top level assigns, or an initializer the `binding` it names. */
+export interface TopLevelAssignment extends AssignedValue {
+  readonly binding: string | null
+}
+
+export function* topLevelAssignments(program: Node): Generator<TopLevelAssignment> {
   for (const statement of program.namedChildren) {
     if (statement === null) continue
     const declaration =
       statement.type === "export_statement" ? statement.childForFieldName("declaration") : statement
     if (declaration?.type === "expression_statement") {
       const expression = firstNonCommentChild(declaration)
-      if (expression !== null) yield assignedValueOf(expression)
+      if (expression !== null) yield { ...assignedValueOf(expression), binding: null }
     }
     if (declaration === null || !VARIABLE_DECLARATIONS.has(declaration.type)) continue
     for (const declarator of declaration.namedChildren) {
       const initializer = declarator?.childForFieldName("value")
-      if (initializer != null) yield assignedValueOf(initializer)
+      const name = declarator?.childForFieldName("name")
+      const binding = name?.type === "identifier" ? name.text : null
+      if (initializer != null) yield { ...assignedValueOf(initializer), binding }
     }
   }
 }

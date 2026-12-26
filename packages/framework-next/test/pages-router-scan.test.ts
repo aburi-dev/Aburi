@@ -227,7 +227,7 @@ describe("scan — Pages Router API routes", () => {
     })
     expect(symbolById(result, "ts:pages/api/auth/[...nextauth].ts#<default>")).toMatchObject({
       extKind: "framework:next:api-route",
-      routes: [{ protocol: "http", method: "*", path: "/api/auth/{nextauth...}" }],
+      routes: [{ protocol: "http", method: "*", path: "/api/auth/{nextauth}/{...}" }],
     })
   })
 })
@@ -269,6 +269,17 @@ describe("scan — which pages/ directory is Next.js's", () => {
         "packages/docs/pages/index.ts": "export default function render() { return '' }\n",
       },
       "ts:packages/docs/pages/index.ts#render",
+      null,
+    ],
+    [
+      "the pages/ of a directory whose package.json only sets the module format",
+      {
+        "package.json": NEXT_PACKAGE,
+        "app/page.tsx": "export default function Home() { return null }\n",
+        "server/package.json": JSON.stringify({ type: "commonjs" }),
+        "server/pages/api/x.ts": "export default function handler() { return go() }\n",
+      },
+      "ts:server/pages/api/x.ts#handler",
       null,
     ],
   ])("reads %s", async (_label, files, id, extKind) => {

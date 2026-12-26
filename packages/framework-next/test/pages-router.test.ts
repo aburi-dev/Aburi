@@ -38,7 +38,7 @@ describe("pagesRoutedPathOf", () => {
     ["pages/about.tsx", ".", "/about"],
     ["pages/blog/index.tsx", ".", "/blog"],
     ["src/pages/blog/[slug].tsx", ".", "/blog/{slug}"],
-    ["pages/docs/[...path].tsx", ".", "/docs/{path...}"],
+    ["pages/docs/[...path].tsx", ".", "/docs/{path}/{...}"],
     ["pages/shop/[[...filters]].tsx", ".", "/shop/{filters...}"],
     ["apps/web/pages/api/invoices/[id].ts", "apps/web", "/api/invoices/{id}"],
     ["pages/api/index.ts", ".", "/api"],

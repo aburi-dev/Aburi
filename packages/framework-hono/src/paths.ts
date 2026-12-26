@@ -1,9 +1,7 @@
-import { routePathOfPattern } from "@aburi/core"
+import { routePathsOfPattern } from "@aburi/core"
 
 /** A path written in place, or `null` for one the module computes. */
 export type WrittenPath = string | null
-
-const OPTIONAL_PARAMETER = /^:([A-Za-z_$][\w$]*)\?$/
 
 /**
  * The paths Hono serves a route at, its pieces joined as `basePath` and `route` join them, in the
@@ -17,23 +15,14 @@ export function honoRoutePaths(pieces: readonly WrittenPath[]): string[] | null 
     if (piece === null) return null
     segments.push(...piece.split("/").filter((segment) => segment.length > 0))
   }
-  const optional = OPTIONAL_PARAMETER.exec(segments.at(-1) ?? "")?.[1]
-  const spellings =
-    optional === undefined
-      ? [segments]
-      : [segments.slice(0, -1), [...segments.slice(0, -1), `:${optional}`]]
-  const paths: string[] = []
-  for (const spelling of spellings) {
-    if (spelling.some(isOutsideSharedSyntax)) return null
-    const path = routePathOfPattern([spelling.join("/")])
-    if (path === null) return null
-    paths.push(path)
-  }
-  return [...new Set(paths)]
+  const last = segments.length - 1
+  const shared = segments.every((segment, index) => isSharedSyntax(segment, index === last))
+  return shared ? routePathsOfPattern(segments) : null
 }
 
-// Hono reads `*` alone as any run of segments, as Express does, but gives a segment that starts with
-// `*` or `{` no meaning Express's syntax shares.
-function isOutsideSharedSyntax(segment: string): boolean {
-  return (segment.startsWith("*") && segment !== "*") || segment.startsWith("{")
+// Hono reads `*` alone as any run of segments, as Express does, and a last parameter's `?` too, but
+// gives a named wildcard, a brace or a `?` anywhere else no meaning Express's syntax shares.
+function isSharedSyntax(segment: string, last: boolean): boolean {
+  if (segment.startsWith("*")) return segment === "*"
+  return !segment.includes("{") && (last || !segment.endsWith("?"))
 }

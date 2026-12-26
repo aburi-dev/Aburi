@@ -5,14 +5,21 @@ import type {
   EndpointRequest,
   IR,
   Symbol as IRSymbol,
+  MountDeclaration,
   Route,
   RouteDeclaration,
   SymbolId,
 } from "@aburi/types"
-import type { ResolvedReferences } from "../callgraph"
+import {
+  type ClassesHolding,
+  type Reference,
+  type ResolvedReferences,
+  referenceKey,
+} from "../callgraph"
 import { compareCodeUnit } from "../order"
 import {
   compareMatchScores,
+  compareSegmentsMatched,
   httpMatchScore,
   type MatchScore,
   type ReadRoute,
@@ -34,6 +41,8 @@ export interface MatchEndpointsInput {
   readonly routeDeclarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>
   /** The kept Symbol each name of `routeReferences` binds where it is written. */
   readonly references: ResolvedReferences
+  /** The classes of `classMembers` whose instances have each method. */
+  readonly classesHolding: ClassesHolding
   /** `false` composes and writes the routes and matches no request to them. */
   readonly match: boolean
 }
@@ -46,11 +55,7 @@ export interface MatchEndpointsResult {
 }
 
 export function matchEndpoints(input: MatchEndpointsInput): MatchEndpointsResult {
-  const { served, unplaced } = composeRoutes(
-    input.symbols,
-    input.routeDeclarations,
-    input.references,
-  )
+  const { served, unplaced } = composeRoutes(input)
   const endpoints = input.match ? indexEndpoints(served, input.symbols) : null
   const symbols = input.symbols.map((symbol) => {
     if (symbol.dropped) return symbol
@@ -69,20 +74,45 @@ export function matchEndpoints(input: MatchEndpointsInput): MatchEndpointsResult
   return { symbols, dependencies: requestDependencies(symbols) }
 }
 
-/** The names each Symbol's declarations bind elsewhere: the scopes they are on and what they mount. */
+/** What each Symbol's declarations bind elsewhere: the scopes they are on and what they mount. */
 export function routeReferences(
   declarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>,
-): Map<SymbolId, string[]> {
-  const references = new Map<SymbolId, string[]>()
+): Map<SymbolId, Reference[]> {
+  const references = new Map<SymbolId, Reference[]>()
   for (const [id, declared] of declarations) {
-    const names = new Set<string>()
+    const referred = new Map<string, Reference>()
     for (const declaration of declared) {
-      if (declaration.on !== undefined) names.add(declaration.on)
-      if (declaration.kind === "mount") names.add(declaration.name)
+      if (declaration.on !== undefined) referred.set(declaration.on, declaration.on)
+      if (declaration.kind !== "mount") continue
+      const mounted = mountedBy(declaration)
+      referred.set(referenceKey(mounted), mounted)
     }
-    if (names.size > 0) references.set(id, [...names].sort(compareCodeUnit))
+    if (referred.size > 0) references.set(id, inKeyOrder(referred))
   }
   return references
+}
+
+function mountedBy({ name, module }: MountDeclaration): Reference {
+  return module === undefined ? name : { module, name }
+}
+
+function inKeyOrder<T>(entries: ReadonlyMap<string, T>): T[] {
+  return [...entries].sort(([a], [b]) => compareCodeUnit(a, b)).map(([, value]) => value)
+}
+
+/** The classes that say where they are served, and the methods serving wherever one has them. */
+export function routeClassMembers(
+  declarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>,
+): { classes: SymbolId[]; methods: SymbolId[] } {
+  const having = (says: (declaration: RouteDeclaration) => boolean): SymbolId[] =>
+    [...declarations]
+      .filter(([, declared]) => declared.some(says))
+      .map(([id]) => id)
+      .sort(compareCodeUnit)
+  return {
+    classes: having((each) => each.kind === "scope" && each.at !== undefined),
+    methods: having((each) => each.kind === "endpoint" && each.member === true),
+  }
 }
 
 interface Mount {
@@ -100,17 +130,18 @@ interface Endpoint {
 }
 
 interface ComposedRoutes {
-  /** Each kept Symbol's routes, every prefix its scopes are mounted under applied. */
+  /** Each kept Symbol's routes, every prefix the scopes it is served in are mounted under applied. */
   readonly served: ReadonlyMap<SymbolId, Route[]>
   /** The kept Symbols a plugin declares an endpoint for that no path was found for. */
   readonly unplaced: ReadonlySet<SymbolId>
 }
 
-function composeRoutes(
-  symbols: readonly IRSymbol[],
-  declarations: ReadonlyMap<SymbolId, readonly RouteDeclaration[]>,
-  references: ResolvedReferences,
-): ComposedRoutes {
+function composeRoutes({
+  symbols,
+  routeDeclarations: declarations,
+  references,
+  classesHolding,
+}: MatchEndpointsInput): ComposedRoutes {
   const declaring = symbols.flatMap((symbol) => {
     const declared = symbol.dropped ? undefined : declarations.get(symbol.id)
     return declared === undefined ? [] : [{ symbol, declared }]
@@ -120,6 +151,7 @@ function composeRoutes(
     on === undefined ? symbol.id : (references.get(symbol.id)?.get(on) ?? null)
 
   const roots = new Set<string>()
+  const placed = new Map<string, Set<string>>()
   const scopes = new Set<string>()
   for (const { symbol, declared } of declaring) {
     for (const declaration of declared) {
@@ -129,6 +161,10 @@ function composeRoutes(
       const key = scopeKey(declaration.protocol, scope)
       scopes.add(key)
       if (declaration.root === true) roots.add(key)
+      if (declaration.at === undefined) continue
+      const paths = placed.get(key) ?? new Set()
+      for (const path of declaration.at) paths.add(path)
+      placed.set(key, paths)
     }
   }
   // A name a route is registered on is a router or an app only where a plugin says one is.
@@ -138,12 +174,23 @@ function composeRoutes(
     return scopes.has(scopeKey(declaration.protocol, scope)) ? scope : null
   }
 
+  const inTestFile = testSymbols(symbols)
   const mounts = new Map<string, Mount[]>()
   const endpoints: Endpoint[] = []
   const unplaced = new Set<SymbolId>()
   for (const { symbol, declared } of declaring) {
     for (const declaration of declared) {
       if (declaration.kind === "scope") continue
+      if (declaration.kind === "endpoint" && declaration.member === true) {
+        const { protocol, method, path } = declaration
+        const fallback = protocol === "http" && declaration.fallback === true
+        for (const scope of classesHolding.get(symbol.id) ?? []) {
+          // A class of another protocol's, or one a drop rule removed, serves nothing of this one.
+          if (!placed.has(scopeKey(protocol, scope))) continue
+          endpoints.push({ server: symbol.id, scope, protocol, method, path, fallback })
+        }
+        continue
+      }
       const scope = scopeOf(symbol, declaration)
       if (scope === null) {
         if (declaration.kind === "endpoint") unplaced.add(symbol.id)
@@ -155,8 +202,10 @@ function composeRoutes(
         endpoints.push({ server: symbol.id, scope, protocol, method, path, fallback })
         continue
       }
-      const reached = references.get(symbol.id)?.get(declaration.name)
+      const reached = references.get(symbol.id)?.get(referenceKey(mountedBy(declaration)))
       if (reached === undefined) continue
+      // A test that mounts the application's router says nothing of where the application does.
+      if (inTestFile.has(symbol.id) && !inTestFile.has(reached)) continue
       const key = scopeKey(declaration.protocol, reached)
       const into = mounts.get(key) ?? []
       into.push({ from: scope, path: declaration.path })
@@ -164,7 +213,7 @@ function composeRoutes(
     }
   }
 
-  const prefixes = new ScopePrefixes(mounts, roots)
+  const prefixes = new ScopePrefixes(mounts, roots, placed)
   const routes = new Map<SymbolId, Map<string, Route>>()
   for (const { server, scope, protocol, method, path, fallback } of endpoints) {
     const placed = prefixes
@@ -208,16 +257,22 @@ function joinedPath(protocol: DeclaredProtocol, prefix: string, path: string): s
  * only through such rings is placed as one no mount reaches. Such a scope is served at the root
  * where a plugin declares it a root; otherwise a mount the scan could not read may place it
  * anywhere, which over HTTP is a prefix no file says and over tRPC, whose paths have no spelling for
- * one, no path at all.
+ * one, no path at all. A scope a plugin places itself is served there too, and nowhere else.
  */
 class ScopePrefixes {
   readonly #mounts: ReadonlyMap<string, readonly Mount[]>
   readonly #roots: ReadonlySet<string>
+  readonly #placed: ReadonlyMap<string, ReadonlySet<string>>
   readonly #settled = new Map<string, readonly string[]>()
 
-  constructor(mounts: ReadonlyMap<string, readonly Mount[]>, roots: ReadonlySet<string>) {
+  constructor(
+    mounts: ReadonlyMap<string, readonly Mount[]>,
+    roots: ReadonlySet<string>,
+    placed: ReadonlyMap<string, ReadonlySet<string>>,
+  ) {
     this.#mounts = mounts
     this.#roots = roots
+    this.#placed = placed
   }
 
   of(protocol: DeclaredProtocol, scope: SymbolId): readonly string[] {
@@ -225,7 +280,9 @@ class ScopePrefixes {
   }
 
   #unmounted(protocol: DeclaredProtocol, scope: SymbolId): readonly string[] {
-    if (this.#roots.has(scopeKey(protocol, scope))) return [""]
+    const key = scopeKey(protocol, scope)
+    if (this.#roots.has(key)) return [""]
+    if (this.#placed.has(key)) return []
     return protocol === "http" ? [UNKNOWN_HTTP_PREFIX] : []
   }
 
@@ -238,10 +295,13 @@ class ScopePrefixes {
     const key = scopeKey(protocol, scope)
     const settled = this.#settled.get(key)
     if (settled !== undefined) return { prefixes: settled, cut: NO_SCOPES }
+    const own = this.#placed.get(key) ?? []
     const into = this.#mounts.get(key)
-    if (into === undefined) return { prefixes: this.#unmounted(protocol, scope), cut: NO_SCOPES }
+    if (into === undefined) {
+      return { prefixes: [...this.#unmounted(protocol, scope), ...own], cut: NO_SCOPES }
+    }
     walking.add(scope)
-    const prefixes = new Set<string>()
+    const prefixes = new Set<string>(own)
     const cut = new Set<SymbolId>()
     for (const { from, path } of into) {
       if (walking.has(from)) {
@@ -294,13 +354,17 @@ interface ServedRoute {
   readonly inTestFile: boolean
 }
 
+function testSymbols(symbols: readonly IRSymbol[]): ReadonlySet<SymbolId> {
+  return new Set(symbols.flatMap((symbol) => (symbol.inTestFile === true ? [symbol.id] : [])))
+}
+
 type EndpointIndex = ReadonlyMap<string, readonly ServedRoute[]>
 
 function indexEndpoints(
   served: ReadonlyMap<SymbolId, readonly Route[]>,
   symbols: readonly IRSymbol[],
 ): EndpointIndex {
-  const inTestFile = new Set(symbols.flatMap((s) => (s.inTestFile === true ? [s.id] : [])))
+  const inTestFile = testSymbols(symbols)
   const index = new Map<string, ServedRoute[]>()
   for (const [server, routes] of served) {
     for (const { protocol, method, path, fallback } of routes) {
@@ -321,16 +385,26 @@ function indexEndpoints(
   return index
 }
 
-/** The Symbols serving a request, as the scan matches it against the routes a Document records. */
-export function recordedRouteMatcher(
-  symbols: readonly IRSymbol[],
-): (request: EndpointRequest, sender: IRSymbol) => SymbolId[] {
+type Servers = (request: EndpointRequest, sender: IRSymbol) => SymbolId[]
+
+export interface RecordedRouteMatcher {
+  /** The Symbols serving a request, as the scan matches it against the routes a Document records. */
+  readonly serversOf: Servers
+  /** Those and the catch-alls beside them, which a Document of an earlier version lists as well. */
+  readonly serversOrCatchAllsOf: Servers
+}
+
+export function recordedRouteMatcher(symbols: readonly IRSymbol[]): RecordedRouteMatcher {
   const served = new Map<SymbolId, readonly Route[]>()
   for (const symbol of symbols) {
     if (!symbol.dropped && symbol.routes !== undefined) served.set(symbol.id, symbol.routes)
   }
   const endpoints = indexEndpoints(served, symbols)
-  return (request, sender) => serversOf(request, sender, endpoints)
+  return {
+    serversOf: (request, sender) => serversOf(request, sender, endpoints),
+    serversOrCatchAllsOf: (request, sender) =>
+      serversOf(request, sender, endpoints, compareSegmentsMatched),
+  }
 }
 
 function withServers(symbol: IRSymbol, endpoints: EndpointIndex): Effect[] {
@@ -355,6 +429,7 @@ function serversOf(
   request: EndpointRequest,
   sender: IRSymbol,
   endpoints: EndpointIndex,
+  compare: (a: MatchScore, b: MatchScore) => number = compareMatchScores,
 ): SymbolId[] {
   const fromTest = sender.inTestFile === true
   const candidates = (endpoints.get(request.protocol) ?? []).filter(
@@ -371,7 +446,7 @@ function serversOf(
     for (const candidate of candidates) {
       const score = candidate.read === null ? null : httpMatchScore(path, candidate.read)
       if (score === null) continue
-      const compared = best === null ? 1 : compareMatchScores(score, best)
+      const compared = best === null ? 1 : compare(score, best)
       if (compared < 0) continue
       if (compared > 0) closest = []
       best = score

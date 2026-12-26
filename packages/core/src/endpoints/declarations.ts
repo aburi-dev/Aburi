@@ -58,7 +58,16 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
     if (declared.root !== undefined && typeof declared.root !== "boolean") {
       return { refused: "its root is not a boolean" }
     }
-    return { kind: "scope", protocol, ...scope, ...(declared.root === true ? { root: true } : {}) }
+    const at = declared.at === undefined ? undefined : routePathsOf(protocol, declared.at)
+    if (at === null)
+      return { refused: `its at is no list of paths in the ${protocol} route grammar` }
+    return {
+      kind: "scope",
+      protocol,
+      ...scope,
+      ...(declared.root === true ? { root: true } : {}),
+      ...(at === undefined ? {} : { at }),
+    }
   }
   if (declared.kind !== "endpoint" && declared.kind !== "mount") {
     return { refused: "its kind is none of endpoint, mount and scope" }
@@ -67,6 +76,9 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
   if (path === null) return { refused: `its path is outside the ${protocol} route grammar` }
   if (declared.kind === "mount") {
     const name = nfcString(declared.name)?.trim() ?? ""
+    const module = declared.module === undefined ? undefined : nfcString(declared.module)
+    if (module === null || module === "") return { refused: "its module is no specifier" }
+    if (module !== undefined) return { kind: "mount", protocol, path, ...scope, name, module }
     if (name.length === 0) return { refused: "it names nothing to mount" }
     return { kind: "mount", protocol, path, ...scope, name }
   }
@@ -74,14 +86,27 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
   if (method === null || !isEndpointMethod(protocol, method)) {
     return { refused: `its method is outside the ${protocol} grammar` }
   }
+  if (declared.member !== undefined && typeof declared.member !== "boolean") {
+    return { refused: "its member is not a boolean" }
+  }
+  if (declared.member === true && on !== undefined) {
+    return { refused: "it is a member's and on a name at once" }
+  }
+  const placed = declared.member === true ? { member: true } : scope
   if (protocol === "trpc") {
-    return { kind: "endpoint", protocol, method: method as TrpcMethod, path, ...scope }
+    return { kind: "endpoint", protocol, method: method as TrpcMethod, path, ...placed }
   }
   if (declared.fallback !== undefined && typeof declared.fallback !== "boolean") {
     return { refused: "its fallback is not a boolean" }
   }
   const fallback = declared.fallback === true ? { fallback: true } : {}
-  return { kind: "endpoint", protocol, method, path, ...scope, ...fallback }
+  return { kind: "endpoint", protocol, method, path, ...placed, ...fallback }
+}
+
+function routePathsOf(protocol: DeclaredProtocol, declared: unknown): string[] | null {
+  if (!Array.isArray(declared)) return null
+  const paths = declared.map((path) => routePathOf(protocol, path))
+  return paths.every((path) => path !== null) ? paths : null
 }
 
 function routePathOf(protocol: DeclaredProtocol, declared: unknown): string | null {

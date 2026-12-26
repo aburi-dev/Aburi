@@ -9,6 +9,8 @@ import {
 } from "@aburi/core"
 import { isPathLiteral } from "./ast-helpers"
 
+export const EXPRESS_MIDDLEWARE_METHOD = "use"
+
 /** Route-registering method names, lower-case to match `member_expression` property text verbatim. */
 export const EXPRESS_ROUTE_METHODS: ReadonlySet<string> = new Set([
   "get",

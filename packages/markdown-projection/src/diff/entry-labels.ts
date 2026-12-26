@@ -75,6 +75,7 @@ const HANDLER_EXT_KINDS: ReadonlySet<string> = new Set([
   "framework:express:route",
   "framework:express:middleware",
   "framework:express:error-middleware",
+  "framework:express:mount",
   "framework:express:registrar",
   "framework:fastify:route",
   "framework:fastify:hook",

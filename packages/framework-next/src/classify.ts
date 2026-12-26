@@ -1,4 +1,4 @@
-import { DEFAULT_EXPORT_NAME, exportNames, recordedFrameworks } from "@aburi/core"
+import { DEFAULT_EXPORT_NAME, exportNames, packageDirectory, recordedFrameworks } from "@aburi/core"
 import {
   ASSIGNED_MEMBER_DERIVED_BY,
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
@@ -48,7 +48,10 @@ export function classifyNextSymbol(
   symbol: SymbolCandidate<OpaqueAstNode>,
   ctx: FrameworkClassifyContext,
 ): SymbolClassification | null {
-  const project = nextProjectDirectory(ctx.component?.root ?? ".", ctx.nearestPackage?.root ?? null)
+  const project = nextProjectDirectory(
+    ctx.component?.root ?? ".",
+    ctx.nearestPackage === null ? null : packageDirectory(ctx.nearestPackage),
+  )
   const file = recognizeAppRouterFile(symbol.source.file, project)
   if (file !== null) {
     if (file.role === "route")

@@ -5,9 +5,16 @@ import {
   type Symbol as IRSymbol,
 } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { type ClassHeritages, makeCallSiteKey, makeSymbolCallKey } from "../src/call-site"
+import { makeCallSiteKey, makeSymbolCallKey } from "../src/call-site"
 import { type ResolveCallGraphInput, resolveCallGraph } from "../src/callgraph"
-import { edgesOf, type ImportClause, importsOf, withCalls } from "./fixtures/callgraph"
+import {
+  edgesOf,
+  type Heritage,
+  heritagesOf,
+  type ImportClause,
+  importsOf,
+  withCalls,
+} from "./fixtures/callgraph"
 import { makeSymbol, type SymbolOverrides } from "./fixtures/ir"
 
 const CALLER = "ts:src/service.ts#UserService.byId"
@@ -37,17 +44,6 @@ function resolve(
 }
 
 const FROM_REPO: ImportClause = { source: "./repo", symbols: ["UserRepository"] }
-
-/** A class's id, the name its `extends` writes, and the instance members it declares itself. */
-type Heritage = readonly [classId: string, superclass: string, instanceMembers?: string[]]
-
-const heritagesOf = (heritages: readonly Heritage[]): ClassHeritages =>
-  new Map(
-    heritages.map(([id, superclass, instanceMembers = []]) => [
-      symbolId(id),
-      { superclass, instanceMembers },
-    ]),
-  )
 
 describe("a call through a receiver of a declared type", () => {
   it.each<[string, readonly IRSymbol[], ImportClause[], string]>([

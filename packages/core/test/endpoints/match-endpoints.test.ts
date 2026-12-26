@@ -51,7 +51,7 @@ function run(
   symbols: IRSymbol[],
   declarations: Record<string, RouteDeclaration[]>,
   references: References = {},
-  match = true,
+  { match = true, holding = {} }: { match?: boolean; holding?: Record<string, string[]> } = {},
 ) {
   const sorted = [...symbols].sort((a, b) => (a.id < b.id ? -1 : 1))
   const routeDeclarations = new Map(
@@ -63,7 +63,16 @@ function run(
       new Map<string, SymbolId>(Object.entries(names).map(([name, to]) => [name, symbolId(to)])),
     ]),
   )
-  const result = matchEndpoints({ symbols: sorted, routeDeclarations, references: resolved, match })
+  const classesHolding = new Map(
+    Object.entries(holding).map(([id, classes]) => [symbolId(id), classes.map(symbolId)]),
+  )
+  const result = matchEndpoints({
+    symbols: sorted,
+    routeDeclarations,
+    references: resolved,
+    classesHolding,
+    match,
+  })
   const byId = new Map(result.symbols.map((symbol) => [symbol.id as string, symbol]))
   return {
     ...result,
@@ -88,7 +97,9 @@ const mount = (name: string, path: string, on?: string): RouteDeclaration => ({
   name,
   ...(on === undefined ? {} : { on }),
 })
-const scope = (extra: { on?: string; root?: true } = {}): RouteDeclaration => ({
+const scope = (
+  extra: { on?: string; root?: true; at?: readonly string[] } = {},
+): RouteDeclaration => ({
   kind: "scope",
   protocol: "http",
   ...extra,
@@ -152,6 +163,33 @@ describe("matchEndpoints: composing routes", () => {
       { ...bound, [APP_MODULE]: { app: APP, api: API }, [API_MODULE]: { api: API, users: USERS } },
     )
     expect(result.pathsOf(USERS_MODULE)).toEqual(["/api/users/{id}"])
+  })
+
+  it.each([
+    ["the application's router, which it serves where the application does", false, ["/api/{id}"]],
+    ["a router of the tests", true, ["/api/{id}", "/{id}"]],
+  ])("reads a mount a test file writes of %s", (_, inTestFile, paths) => {
+    const TEST = "ts:test/users.test.ts#app"
+    const TEST_MODULE = "ts:test/users.test.ts#<module>"
+    const result = run(
+      [
+        server(APP),
+        server(APP_MODULE),
+        server(USERS, { inTestFile }),
+        server(USERS_MODULE, { inTestFile }),
+        server(TEST, { inTestFile: true }),
+        server(TEST_MODULE, { inTestFile: true }),
+      ],
+      {
+        ...appRoot,
+        ...usersRouter,
+        [APP_MODULE]: [mount("users", "/api", "app")],
+        [TEST]: [scope({ root: true })],
+        [TEST_MODULE]: [mount("users", "/", "app")],
+      },
+      { ...bound, [TEST_MODULE]: { app: TEST, users: USERS } },
+    )
+    expect(result.pathsOf(USERS_MODULE)).toEqual(paths)
   })
 
   it.each<[string, RouteDeclaration[], References]>([
@@ -262,6 +300,72 @@ describe("matchEndpoints: composing routes", () => {
       expect(result.pathsOf(books)).toEqual([path])
     },
   )
+
+  describe("for an endpoint a class's member serves", () => {
+    const BASE = "ts:api/base.ts#Crud"
+    const LIST = "ts:api/base.ts#Crud.list"
+    const CATS = "ts:api/cats.ts#CatsController"
+    const DOGS = "ts:api/dogs.ts#DogsController"
+    const list: RouteDeclaration = {
+      kind: "endpoint",
+      protocol: "http",
+      method: "GET",
+      path: "/list",
+      member: true,
+    }
+
+    it("serves it at each path of each class whose instances have the member", () => {
+      const result = run(
+        [server(BASE), server(LIST), server(CATS), server(DOGS)],
+        {
+          [LIST]: [list],
+          [CATS]: [scope({ at: ["*/cats", "*/felines"] })],
+          [DOGS]: [scope({ at: ["*/dogs"] })],
+        },
+        {},
+        { holding: { [LIST]: [CATS, DOGS] } },
+      )
+      expect(result.pathsOf(LIST)).toEqual(["*/cats/list", "*/dogs/list", "*/felines/list"])
+      expect(result.pathsOf(CATS)).toBeUndefined()
+    })
+
+    it("serves it where a mount reaches the class too", () => {
+      const result = run(
+        [server("ts:api/app.ts#app"), server(LIST), server(CATS)],
+        {
+          "ts:api/app.ts#app": [scope({ root: true }), mount("cats", "/v2")],
+          [LIST]: [list],
+          [CATS]: [scope({ at: ["/cats"] })],
+        },
+        { "ts:api/app.ts#app": { cats: CATS } },
+        { holding: { [LIST]: [CATS] } },
+      )
+      expect(result.pathsOf(LIST)).toEqual(["/cats/list", "/v2/list"])
+    })
+
+    it.each([
+      ["no class that says where it is served has it", {}, {}],
+      ["the class that has it says nothing of where it is served", { [CATS]: [scope()] }, {}],
+      [
+        "the class that has it is dropped",
+        { [CATS]: [scope({ at: ["*/cats"] })] },
+        { dropped: true },
+      ],
+      [
+        "the class that has it serves another protocol",
+        { [CATS]: [{ kind: "scope", protocol: "trpc", at: ["cats"] } as const] },
+        {},
+      ],
+    ])("serves it nowhere where %s", (_, declared, extra) => {
+      const result = run(
+        [server(LIST), server(CATS, extra)],
+        { [LIST]: [list], ...declared },
+        {},
+        { holding: { [LIST]: [CATS] } },
+      )
+      expect(result.pathsOf(LIST)).toBeUndefined()
+    })
+  })
 
   it("composes nothing a dropped Symbol declares", () => {
     const result = run(
@@ -530,7 +634,7 @@ describe("matchEndpoints: matching requests", () => {
       [client([request("/api/invoices")]), server(exact)],
       { [exact]: http("GET", "/api/invoices") },
       {},
-      false,
+      { match: false },
     )
     expect(result.servedBy()).toEqual([null])
     expect(result.dependencies).toEqual([])

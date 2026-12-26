@@ -148,7 +148,7 @@ function looksLikeSymbolId(endpoint: DependencyEndpoint): boolean {
 export function checkRequestsAndRoutes(ir: IR, out: IntegrityViolation[]): void {
   const symbolsById = new Map<string, IRSymbol>(ir.symbols.map((s) => [s.id, s]))
   const report = (subject: string, message: string) => out.push({ invariant: 26, subject, message })
-  const serversOf = recordedRouteMatcher(ir.symbols)
+  const { serversOf, serversOrCatchAllsOf } = recordedRouteMatcher(ir.symbols)
   // `matchEndpoints: false` lists no server for any request, so a Document lists them for all or none.
   const matched = ir.symbols.some((symbol) =>
     symbol.effects.some((effect) => effect.request?.servedBy !== undefined),
@@ -185,8 +185,12 @@ export function checkRequestsAndRoutes(ir: IR, out: IntegrityViolation[]): void 
       }
       if (!matched || symbol.dropped || effect.propagated === true) continue
       const expected = new Set(serversOf(request, symbol))
-      for (const server of new Set(servedBy)) {
-        if (expected.delete(server)) continue
+      const unexpected = [...new Set(servedBy)].filter((server) => !expected.delete(server))
+      const catchAlls = new Set(
+        unexpected.length === 0 ? [] : serversOrCatchAllsOf(request, symbol),
+      )
+      for (const server of unexpected) {
+        if (catchAlls.has(server)) continue
         const fault = servedByFault(symbol, request, symbolsById.get(server), server)
         report(at, `request.servedBy ${fault}: ${server}`)
       }

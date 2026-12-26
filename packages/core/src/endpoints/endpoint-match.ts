@@ -22,16 +22,23 @@ export function readRoutePath(path: string): ReadRoute | null {
  * How closely a route serves a request, compared field by field, the first that differs deciding:
  * the request's literal segments a literal of the route equals, then those whose written text a
  * literal of the route holds around a substitution, then the segments a parameter of the route
- * takes, where a catch-all takes none. A router prefers a written route to a parameter and a
- * parameter to a catch-all, and a substitution most likely fills a parameter.
+ * takes, where a catch-all takes none, then whether the route ends in no catch-all. A router prefers
+ * a written route to a parameter and a parameter to a catch-all, and a substitution most likely
+ * fills a parameter.
  */
 export interface MatchScore {
   readonly exact: number
   readonly partial: number
   readonly parameters: number
+  readonly closed: 0 | 1
 }
 
 export function compareMatchScores(a: MatchScore, b: MatchScore): number {
+  return compareSegmentsMatched(a, b) || a.closed - b.closed
+}
+
+/** `compareMatchScores` as it was before a catch-all gave way to the route it also serves. */
+export function compareSegmentsMatched(a: MatchScore, b: MatchScore): number {
   return a.exact - b.exact || a.partial - b.partial || a.parameters - b.parameters
 }
 
@@ -85,7 +92,7 @@ function alignedScore(
     } else if (!globMatches(written, segment.text)) return null
     else if (written !== ANY) partial += 1
   }
-  return { exact, partial, parameters }
+  return { exact, partial, parameters, closed: rest ? 0 : 1 }
 }
 
 /** `*` in a request's segment stands for a substitution, which may write any run of characters. */

@@ -68,10 +68,28 @@ describe("scan — the routes a NestJS controller method serves", () => {
       [get("*/items/{id}")],
     ],
     [
-      "a wildcard as a rest parameter",
+      "a wildcard, taking one segment at least",
       `@Controller("files")`,
       `@Get("*path")`,
+      [get("*/files/{path}/{...}")],
+    ],
+    [
+      "a braced wildcard, taking any number",
+      `@Controller("files")`,
+      `@Get("{*path}")`,
       [get("*/files/{path...}")],
+    ],
+    [
+      "an optional parameter",
+      `@Controller("files")`,
+      `@Get(":id?")`,
+      [get("*/files"), get("*/files/{id}")],
+    ],
+    [
+      "an optional group on the controller",
+      `@Controller("{:lang/}files")`,
+      `@Get()`,
+      [get("*/files"), get("*/{lang}/files")],
     ],
   ])("declares %s", async (_, controller, member, routes) => {
     expect(await routesOf(controller, member)).toEqual(routes)
@@ -92,5 +110,86 @@ describe("scan — the routes a NestJS controller method serves", () => {
     ],
   ])("declares none for %s", async (_, controller, member) => {
     expect(await routesOf(controller, member)).toBeUndefined()
+  })
+})
+
+describe("scan — the routes a NestJS controller inherits", () => {
+  const NEST = `import { Controller, Get } from "@nestjs/common"`
+  const CRUD = [
+    NEST,
+    `export abstract class Crud<T> {`,
+    `  @Get("list")`,
+    `  list(): T[] { return [] }`,
+    `}`,
+  ].join("\n")
+
+  async function pathsOf(name: string, files: Record<string, string>): Promise<unknown> {
+    await workspace.writeSource("src/crud.ts", CRUD)
+    for (const [file, source] of Object.entries(files)) await workspace.writeSource(file, source)
+    const scan = await scanWith(workspace.root, {
+      languages: [langTypescriptPlugin],
+      frameworks: [nestjsFrameworkPlugin],
+    })
+    return symbolNamed(scan, name).routes?.map((each) => `${each.method} ${each.path}`)
+  }
+
+  const extending = (body: string, base = "Crud", source = "./crud") =>
+    [
+      NEST,
+      `import { ${base} } from "${source}"`,
+      `@Controller("birds")`,
+      `export class BirdsController extends ${base}<string> ${body}`,
+    ].join("\n")
+
+  it.each<[string, Record<string, string>, string[] | undefined]>([
+    ["no controller extends the class", {}, undefined],
+    ["a controller extends it", { "src/birds.ts": extending("{}") }, ["GET */birds/list"]],
+    [
+      "two controllers extend it",
+      {
+        "src/birds.ts": extending("{}"),
+        "src/cats.ts": extending("{}").replaceAll("birds", "cats").replaceAll("Birds", "Cats"),
+      },
+      ["GET */birds/list", "GET */cats/list"],
+    ],
+    [
+      "a controller extends it through a class of a file that imports no NestJS",
+      {
+        "src/flying.ts": [
+          `import { Crud } from "./crud"`,
+          `export class Flying<T> extends Crud<T> { fly() { return 1 } }`,
+        ].join("\n"),
+        "src/birds.ts": extending("{}", "Flying", "./flying"),
+      },
+      ["GET */birds/list"],
+    ],
+    [
+      "a controller overrides it with no route decorator",
+      { "src/birds.ts": extending(`{ list() { return ["sparrow"] } }`) },
+      undefined,
+    ],
+    ["only a test's controller extends it", { "src/birds.spec.ts": extending("{}") }, undefined],
+    [
+      "a controller whose path the file does not spell extends it",
+      { "src/birds.ts": extending("{}").replace(`"birds"`, "PATH") },
+      undefined,
+    ],
+  ])("where %s, serves a base class's route there", async (_, files, routes) => {
+    expect(await pathsOf("Crud.list", files)).toEqual(routes)
+  })
+
+  it("serves a controller's own route at its own paths and at each controller's that extends it", async () => {
+    const files = {
+      "src/base.ts": [
+        NEST,
+        `@Controller("base")`,
+        `export class BaseController { @Get(":id") one() { return 1 } }`,
+      ].join("\n"),
+      "src/birds.ts": extending("{}", "BaseController", "./base"),
+    }
+    expect(await pathsOf("BaseController.one", files)).toEqual([
+      "GET */base/{id}",
+      "GET */birds/{id}",
+    ])
   })
 })

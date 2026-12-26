@@ -55,11 +55,9 @@ export function recordedFrameworks(
   component: FileComponent | null,
   nearestPackage: FilePackage | null,
 ): readonly string[] {
-  if (
-    nearestPackage !== null &&
-    (component === null || isBelow(nearestPackage.root, component.root))
-  ) {
-    return nearestPackage.frameworks
+  if (nearestPackage !== null) {
+    const from = nearestPackage.frameworksFrom ?? nearestPackage.root
+    if (component === null || isBelow(from, component.root)) return nearestPackage.frameworks
   }
   return component?.frameworks ?? []
 }

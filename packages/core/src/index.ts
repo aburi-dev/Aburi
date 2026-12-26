@@ -51,7 +51,11 @@ export {
   type RequestEdge,
   reconstructRequestEdgesFromIR,
 } from "./endpoints/endpoints"
-export { routePathOfPattern } from "./endpoints/route-pattern"
+export {
+  type RoutePatternOptions,
+  routePathOfPattern,
+  routePathsOfPattern,
+} from "./endpoints/route-pattern"
 export {
   CoreError,
   type CoreErrorCode,
@@ -158,7 +162,7 @@ export {
 } from "./lsp"
 export { middlewareNames } from "./middleware-names"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"
-export { projectRoot } from "./project-root"
+export { packageDirectory, projectRoot } from "./project-root"
 export {
   type PropagateInput,
   type PropagateResult,

@@ -798,6 +798,11 @@ describe("scan — what a use hands over", () => {
       mount("medium", "require-call"),
     ],
     [
+      "a member of a module it requires",
+      `app.use("/users", require("./routes").users)`,
+      mount("medium", "require-call"),
+    ],
+    [
       "a static file server",
       `app.use("/static", express.static("public"))`,
       middleware("factory-call"),
@@ -807,8 +812,99 @@ describe("scan — what a use hands over", () => {
       `app.use("/api", rateLimit({ max: 10 }))`,
       middleware("factory-call"),
     ],
+    [
+      "a Router at a path a const holds",
+      `const PREFIX = "/api"\nconst api = express.Router()\napp.use(PREFIX, api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router at an array of paths",
+      `const api = express.Router()\napp.use(["/v1", "/v2"], api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router at a template's path",
+      `const v = 1\nconst api = express.Router()\napp.use(\`/\${v}\`, api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router with no path",
+      `const api = express.Router()\napp.use(api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router at a path an import holds",
+      `import { PREFIX } from "./config"\nconst api = express.Router()\napp.use(PREFIX, api)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "middleware ahead of a Router",
+      `const admin = express.Router()\napp.use("/admin", (req, res, next) => next(), admin)`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "middleware ahead of a name the module imports",
+      `import { admin } from "./admin"\napp.use("/admin", requireAuth, admin)`,
+      mount("medium", "router-identifier"),
+    ],
+    [
+      "an array of middleware and a Router",
+      `const admin = express.Router()\napp.use("/admin", [requireAuth, admin])`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "a Router ahead of a fallback",
+      `const api = express.Router()\napp.use("/api", api, (req, res) => res.end())`,
+      mount("high", "router-identifier"),
+    ],
+    [
+      "middleware ahead of a module it requires",
+      `app.use("/admin", requireAuth, require("./admin"))`,
+      mount("medium", "require-call"),
+    ],
+    [
+      "a Router ahead of an error handler",
+      `const api = express.Router()\napp.use("/api", api, (err, req, res, next) => next(err))`,
+      "framework:express:error-middleware high framework:express:error-middleware:app.use arity-4",
+    ],
+    [
+      "middleware ahead of a function the module declares",
+      `function audit(req, res, next) { next() }\napp.use("/audit", requireAuth, audit)`,
+      middleware("identifier-arg"),
+    ],
+    [
+      "two names an import may hold, with no path",
+      `import { a, b } from "./guards"\napp.use(a, b)`,
+      middleware("identifier-arg"),
+    ],
   ])("classifies a use handed %s", async (_label, lines, expected) => {
     expect(await callIn(inExpressApp(lines))).toBe(expected)
+  })
+})
+
+describe("scan — a use handed names in an array", () => {
+  it.each([
+    [
+      "a library's own plugins, in a file that imports no express",
+      `import * as echarts from "echarts/core"\necharts.use([BarChart, CanvasRenderer])`,
+      [],
+    ],
+    [
+      "handlers, on a Router the module binds",
+      `import { Router } from "./web"\nconst api = Router()\napi.use([requireAuth, audit])`,
+      ["framework:express:middleware"],
+    ],
+    [
+      "handlers, in a file that imports express",
+      `import type { Express } from "express"\nimport { app } from "./app"\napp.use([requireAuth, audit])`,
+      ["framework:express:middleware"],
+    ],
+  ])("classifies %s", async (_label, source, kinds) => {
+    await workspace.writeSource("src/setup.ts", source)
+
+    const { symbols } = await scanWorkspace()
+    const uses = symbols.filter(({ kind, name }) => kind === "call" && name.includes("__use__"))
+    expect(uses.flatMap(({ extKind }) => extKind ?? [])).toEqual(kinds)
   })
 })
 

@@ -232,6 +232,10 @@ describe("scan — attribution", () => {
     await workspace.writeSource("packages/api/src/package.json", JSON.stringify(["express"]))
     await workspace.writeSource(".gitignore", "scripts/package.json\n")
     await workspace.writeSource("scripts/package.json", manifest({ react: "^19" }))
+    await workspace.writeSource("packages/web/esm/package.json", `{ "type": "module" }`)
+    await workspace.writeSource("packages/web/esm/entry.stub", "e")
+    await workspace.writeSource("tools/package.json", manifest({ "@acme/lint": "workspace:*" }))
+    await workspace.writeSource("tools/lint.stub", "l")
     const seen = new Map<string, FilePackage | null>()
     await scanStubs(workspace.root, {
       languages: [twoPerFile],
@@ -245,10 +249,46 @@ describe("scan — attribution", () => {
       ],
     })
     expect(Object.fromEntries(seen)).toEqual({
-      "packages/api/main.stub": { root: "packages/api", frameworks: [] },
-      "packages/api/src/orders.stub": { root: "packages/api/src", frameworks: [] },
+      "packages/api/main.stub": {
+        root: "packages/api",
+        frameworks: ["express"],
+        frameworksFrom: ".",
+      },
+      "packages/api/src/orders.stub": {
+        root: "packages/api/src",
+        frameworks: ["express"],
+        frameworksFrom: ".",
+      },
       "packages/web/page.stub": { root: "packages/web", frameworks: ["nextjs", "react"] },
+      "packages/web/esm/entry.stub": {
+        root: "packages/web/esm",
+        frameworks: ["nextjs", "react"],
+        frameworksFrom: "packages/web",
+      },
       "scripts/release.stub": { root: ".", frameworks: ["express"] },
+      "tools/lint.stub": { root: "tools", frameworks: [] },
+    })
+  })
+
+  it("takes no framework from a package.json that declares no dependency where none above it declares any", async () => {
+    await workspace.writeSource("package.json", `{ "private": true }`)
+    await workspace.writeSource("scripts/package.json", `{ "type": "module" }`)
+    const seen = new Map<string, FilePackage | null>()
+    await scanStubs(workspace.root, {
+      languages: [twoPerFile],
+      frameworks: [
+        stubFrameworkPlugin("framework-stub", {
+          classifySymbol: (_symbol, ctx) => {
+            seen.set(ctx.file.path, ctx.nearestPackage)
+            return null
+          },
+        }),
+      ],
+    })
+    expect(seen.get("scripts/release.stub")).toEqual({
+      root: "scripts",
+      frameworks: [],
+      frameworksFrom: ".",
     })
   })
 
