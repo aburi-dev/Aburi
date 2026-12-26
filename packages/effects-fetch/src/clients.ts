@@ -14,6 +14,8 @@ export const GLOBAL_OBJECT_NAMES: ReadonlySet<string> = new Set([
   "global",
 ])
 
+export const OFETCH_MODULE = "ofetch"
+
 /** Each package's request functions, by the name the package exports them under. */
 export const FETCH_CLIENT_EXPORTS: ReadonlyMap<
   string,
@@ -35,7 +37,7 @@ export const FETCH_CLIENT_EXPORTS: ReadonlyMap<
     ]),
   ],
   [
-    "ofetch",
+    OFETCH_MODULE,
     new Map<string, FetchFunction>([
       ["ofetch", "ofetch"],
       ["$fetch", "ofetch"],
@@ -68,6 +70,14 @@ export const OFETCH_MEMBERS: ReadonlyMap<string, FetchFunction> = new Map([
 
 /** The member of `ofetch` that makes an instance with defaults of its own. */
 export const OFETCH_FACTORY = "create"
+
+/** The type of `ofetch` and of each instance it makes, and the modules that export one. */
+export const OFETCH_TYPE = "$Fetch"
+export const OFETCH_TYPE_MODULES: ReadonlySet<string> = new Set([
+  OFETCH_MODULE,
+  "nitropack",
+  "nitropack/types",
+])
 
 /** The modules a Nuxt app imports by name what its build otherwise makes global. */
 export const NUXT_MODULES: ReadonlySet<string> = new Set(["#imports", "#app", "nuxt/app"])

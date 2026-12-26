@@ -1,11 +1,12 @@
 import { requestClauses } from "@aburi/plugin-registry/clauses"
 import {
   matchesModuleOrSubpath,
-  packagePathOf,
+  type PackagePath,
   spelledArgument,
   UNSPELLED,
 } from "@aburi/plugin-registry/plugin-input"
 import {
+  instanceBase,
   joinedUrl,
   type RequestOption,
   requestOption,
@@ -14,7 +15,7 @@ import {
 } from "@aburi/plugin-registry/requests"
 import { type CallArguments, COMPUTED_TARGET_SEGMENT } from "@aburi/types"
 import { OAZAPFTS_MODULES, OPENAPI_FETCH_MODULE } from "./clients"
-import { type MadeClient, madeClientOf, type SourceCall } from "./made-client"
+import { type MadeClient, madeClientOf, type SourceCall, typedClientOf } from "./made-client"
 import type { ReadRequest } from "./read-request"
 
 const WHOLE = { whole: true } as const
@@ -64,25 +65,33 @@ interface OpenapiFetchClient {
   readonly members: readonly string[]
 }
 
+/** Whether a client is indexed by path, by the export that makes it and by the type it is of. */
+const OPENAPI_FETCH_FACTORIES: ReadonlyMap<string, boolean> = new Map([
+  ["default", false],
+  ["createPathBasedClient", true],
+])
+const OPENAPI_FETCH_CLIENTS: ReadonlyMap<string, boolean> = new Map([
+  ["Client", false],
+  ["PathBasedClient", true],
+])
+
 function openapiFetchClientOf(source: SourceCall): OpenapiFetchClient | null {
-  const { call, segments, ctx, origin } = source
-  const type = call.receiverType
-  if (type !== undefined) {
-    const declared = packagePathOf(ctx.file.imports, type, origin)
-    if (declared?.source !== OPENAPI_FETCH_MODULE || declared.path.join(".") !== "Client") {
-      return null
-    }
-    return { byPath: false, base: { text: null }, members: segments.slice(-1) }
+  const typed = typedClientOf(source)
+  const typedByPath = byPathOf(typed?.type, OPENAPI_FETCH_CLIENTS)
+  if (typed !== null && typedByPath !== undefined) {
+    return { byPath: typedByPath, base: { text: null }, members: typed.members }
   }
   const made = madeClientOf(source)
-  if (made?.maker?.source !== OPENAPI_FETCH_MODULE) return null
-  const factory = made.maker.path.join(".")
-  if (factory !== "default" && factory !== "createPathBasedClient") return null
-  return {
-    byPath: factory !== "default",
-    base: made.args === undefined ? { text: null } : requestOption(made.args, 0, "baseUrl"),
-    members: made.members,
-  }
+  const byPath = byPathOf(made?.maker, OPENAPI_FETCH_FACTORIES)
+  if (made === null || byPath === undefined) return null
+  return { byPath, base: instanceBase(made.args, "baseUrl"), members: made.members }
+}
+
+function byPathOf(
+  exported: PackagePath | null | undefined,
+  known: ReadonlyMap<string, boolean>,
+): boolean | undefined {
+  return exported?.source === OPENAPI_FETCH_MODULE ? known.get(exported.path.join(".")) : undefined
 }
 
 function openapiFetchRequest(
@@ -92,12 +101,10 @@ function openapiFetchRequest(
   init: number,
   base: RequestOption,
 ): ReadRequest {
-  // What the client is made with may be spread from options that name a base.
-  const made = base === "unread" ? { text: null } : base
   const url = path === null ? null : withoutParameters(path)
   return {
     method,
-    url: url === null ? UNSPELLED : underBase(url, requestOption(call, init, "baseUrl"), made),
+    url: url === null ? UNSPELLED : underBase(url, requestOption(call, init, "baseUrl"), base),
     clauses: requestClauses(call, init),
     confidence: "high",
   }

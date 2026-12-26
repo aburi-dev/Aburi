@@ -340,6 +340,11 @@ describe("classifyFetchCall — the request's method and URL", () => {
       "GET:*",
     ],
     [
+      "GET for a lone URL a template spells",
+      { argumentCount: 1, literalArgs: [null], templateArgs: [["http://", "/users/", ""]] },
+      "GET:http://*/users/*",
+    ],
+    [
       "nothing for a lone argument that may be options",
       { argumentCount: 1, literalArgs: [null] },
       "*:*",

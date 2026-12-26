@@ -340,8 +340,9 @@ to `aburi diff`, whatever URL it had ([diff-algorithm.md](./diff-algorithm.md) Â
 ## 9. What it does not match
 
 - A prefix decided outside the files the plugins read: Next.js's `basePath`, a proxy's rewrite, the
-  `baseURL` of a client known by its declared type alone or in a config the call hands as a name. A
-  request through one reads its base as unknown only when the source spells it as a substitution.
+  `baseURL` in a config a call hands as a name. A request through one is read as the call writes it.
+  Where the source says a request goes through a client and not what its base is, one made with a
+  config held in a name or known by its declared type alone, the base is unknown, `*`.
 - Where a router is mounted, when the scan cannot read the mount: inside a function that makes the
   app or the router it is mounted on, handed what a call other than `require(â€¦)` returns, through a
   member of an object the module builds, or at a path held in an import, a template with

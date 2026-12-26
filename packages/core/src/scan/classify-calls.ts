@@ -65,7 +65,10 @@ export interface ClassifyCallsInput {
   imports: readonly ImportEdge[]
   /** The names the file declares at its top level. */
   declared?: ReadonlySet<string>
-  /** Calls of a method the workspace declares on the receiver's class: no plugin is asked. */
+  /**
+   * Calls of a method the workspace declares on the receiver's class: only a plugin that reads
+   * those is asked.
+   */
   memberCalls?: ReadonlySet<CallCandidate>
   /** Calls of a member a workspace class inherits from a package's class, with that class. */
   inherited?: ReadonlyMap<CallCandidate, PackageReference>
@@ -103,6 +106,7 @@ const SCAN_FIELDS = [
   "receiverTypeValue",
   "receiverTypeDeclaration",
   "receiverRootTypeDeclaration",
+  "workspaceMethod",
 ] as const satisfies readonly (keyof CallCandidate)[]
 
 // The scan's to write, so a language plugin's own are dropped.
@@ -208,10 +212,12 @@ export function classifyCalls(input: ClassifyCallsInput): {
   for (const produced of input.calls) {
     const inheritedFrom = input.inherited?.get(produced)
     const receiverTypeValue = input.receiverTypeValues?.get(produced)
+    const workspaceMethod = input.memberCalls?.has(produced) === true
     const call = withScanFields(normalizeCallStrings(produced), {
       ...(inheritedFrom === undefined ? {} : { inheritedFrom }),
       ...(receiverTypeValue === undefined ? {} : { receiverTypeValue }),
       ...input.receiverTypeDeclarations?.get(produced),
+      ...(workspaceMethod ? { workspaceMethod } : {}),
     })
     const kept = input.dropCFilter.keeps(call)
     if (!kept && input.dropCFilter.prefixDrops(call)) continue
@@ -229,8 +235,12 @@ export function classifyCalls(input: ClassifyCallsInput): {
       config: input.config,
     }
 
-    const asked = input.memberCalls?.has(produced) === true ? [] : input.effects
-    if (!kept && asked.some((effect) => drops(effect, call, ctx))) continue
+    // The method is the workspace's, whatever its name or its receiver's says, so none drops it.
+    const dropped = !kept && !workspaceMethod && input.effects.some((e) => drops(e, call, ctx))
+    if (dropped) continue
+    const asked = workspaceMethod
+      ? input.effects.filter((effect) => effect.readsWorkspaceMethods === true)
+      : input.effects
 
     let classified = false
     const declines: DeclinedCall[] = []

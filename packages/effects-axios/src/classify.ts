@@ -11,6 +11,7 @@ import {
   packagePathOfReference,
   spelledArgument,
 } from "@aburi/plugin-registry/plugin-input"
+import { instanceBase, type RequestOption } from "@aburi/plugin-registry/requests"
 import type {
   CallArguments,
   CallCandidate,
@@ -33,8 +34,8 @@ export function classifyAxiosCall(
   if (call.inNew) return null
   const reading = requestOf(call, segments, ctx.file.imports, origin)
   if (reading === null) return null
-  const { shape, defaults } = reading
-  const { method, url } = describeRequest(shape, call, defaults)
+  const { shape, base } = reading
+  const { method, url } = describeRequest(shape, call, base)
   return {
     effectId: "network.http",
     confidence: call.argumentCount > shape.maxArguments ? "medium" : "high",
@@ -46,7 +47,7 @@ export function classifyAxiosCall(
 
 interface RequestReading {
   readonly shape: RequestShape
-  readonly defaults: CallArguments | undefined
+  readonly base: RequestOption
 }
 
 function requestOf(
@@ -57,13 +58,13 @@ function requestOf(
 ): RequestReading | null {
   const called = heldBy(calleeOf(call, segments), call, imports, origin)
   if (called?.holder === "instance") {
-    return { shape: callShape(firstArgumentOf(call)), defaults: called.defaults }
+    return { shape: callShape(firstArgumentOf(call)), base: called.base }
   }
   const receiver = receiverOf(call, segments)
   const shape = REQUEST_METHODS.get(segments[segments.length - 1] ?? "")
   if (receiver === null || shape === undefined) return null
   const held = heldBy(receiver, call, imports, origin)
-  return held === null ? null : { shape, defaults: held.defaults }
+  return held === null ? null : { shape, base: held.base }
 }
 
 function firstArgumentOf(call: CallCandidate): "url" | "config" | "unread" {
@@ -86,7 +87,8 @@ interface WrittenValue {
 function calleeOf(call: CallCandidate, segments: NonEmptySegments): WrittenValue {
   const { calleeType: type, calleeCall: givenBy } = call
   if (type !== undefined) return { path: segments, declared: { type, members: [] }, givenBy }
-  const receiver = receiverOf(call, segments)
+  // The call that made what a field holds says it, not the class `this` is.
+  const receiver = givenBy === undefined ? receiverOf(call, segments) : null
   const declared = receiver?.declared ?? null
   if (declared === null) return { path: segments, declared, givenBy }
   const members = [...declared.members, ...segments.slice(-1)]
@@ -116,27 +118,35 @@ function heldBy(
   origin: PluginInputOrigin,
 ): HeldValue | null {
   if (declared !== null) {
-    return valueHeld(holderThrough(roleOf(imports, declared.type, origin), declared.members))
+    const holder = holderThrough(roleOf(imports, declared.type, origin), declared.members)
+    return valueHeld(holder, UNSAID_BASE)
   }
   if (headMayBeImported(call)) {
-    if (roleOf(imports, path.join("."), origin) === "client") return valueHeld("instance")
+    if (roleOf(imports, path.join("."), origin) === "client") return valueHeld("instance", "absent")
     const imported = importedReceiverOf(imports, path, origin)
-    const held = valueHeld(holderImported(imported), imported?.value.args)
+    const held = valueHeld(holderImported(imported), baseOf(imported?.value.args))
     if (held !== null) return held
   }
   if (givenBy === undefined || roleOf(imports, givenBy.target, origin) !== "factory") return null
-  return valueHeld("instance", givenBy.args)
+  return valueHeld("instance", baseOf(givenBy.args))
 }
 
 interface HeldValue {
   readonly holder: Holder
-  /** What the call that made the instance was handed, where the scan says. */
-  readonly defaults: CallArguments | undefined
+  /** The `baseURL` the instance was made with. */
+  readonly base: RequestOption
 }
 
-function valueHeld(holder: Holder | null, defaults?: CallArguments): HeldValue | null {
-  return holder === null ? null : { holder, defaults }
+function valueHeld(holder: Holder | null, base: RequestOption): HeldValue | null {
+  return holder === null ? null : { holder, base }
 }
+
+function baseOf(args: CallArguments | undefined): RequestOption {
+  return instanceBase(args, "baseURL")
+}
+
+// A type says a value is an instance, and nothing of what made it.
+const UNSAID_BASE: RequestOption = { text: null }
 
 /** What sends a request: an axios instance, or NestJS's service around one. */
 type Holder = Extract<AxiosRole, "instance" | "service">

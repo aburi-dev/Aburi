@@ -8,6 +8,7 @@ import {
 } from "@aburi/test-support"
 import type {
   CallCandidate,
+  EffectPlugin,
   ImportEdge,
   ImportedValue,
   LanguagePlugin,
@@ -662,6 +663,49 @@ describe("scan — a call of a method the workspace declares on the receiver's c
   ])("leaves %s to call resolution", async (_case, modules) => {
     const seen = await scanModules(modules)
     expect(seen.asked.get(CONSUMER)).toBeUndefined()
+  })
+
+  it("asks a plugin that reads the workspace's methods, and tells it which calls are of one", async () => {
+    const asked: Record<string, [string, boolean | undefined][]> = {
+      reads: [],
+      drops: [],
+      other: [],
+    }
+    const recording = (name: string, into: string): EffectPlugin =>
+      stubEffectsPlugin(name, (call) => {
+        asked[into]?.push([call.target, call.workspaceMethod])
+        return null
+      })
+    await writeModules(workspace, {
+      [CONSUMER]: {
+        classes: [{ name: "Users", members: ["create"] }],
+        calls: [
+          ...create("Users"),
+          makeCall({ target: "this.users.find", receiverType: "Users", workspaceMethod: true }),
+        ],
+      },
+    })
+    await scanStubs(workspace.root, {
+      languages: [moduleLanguage()],
+      effects: [
+        {
+          ...recording("effects-other", "other"),
+          dropsCall: (call) => {
+            asked.drops?.push([call.target, call.workspaceMethod])
+            return false
+          },
+        },
+        { ...recording("effects-reads", "reads"), readsWorkspaceMethods: true },
+      ],
+    })
+    expect(asked).toEqual({
+      reads: [
+        ["this.users.create", true],
+        ["this.users.find", undefined],
+      ],
+      drops: [["this.users.find", undefined]],
+      other: [["this.users.find", undefined]],
+    })
   })
 
   it.each<[string, StubModules]>([

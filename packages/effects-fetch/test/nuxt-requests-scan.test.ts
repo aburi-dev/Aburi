@@ -115,25 +115,64 @@ describe("scan — Nuxt's request functions", () => {
 
   it.each([
     ["#imports", 'import { useFetch } from "#imports"', 'useFetch("/a")'],
+    ["#imports, its $fetch too", 'import { $fetch } from "#imports"', '$fetch("/a")'],
+    [
+      "#imports, an instance of its $fetch",
+      'import { $fetch } from "#imports"\nconst api = $fetch.create({})',
+      'api("/a")',
+    ],
     ["ofetch, in any package", 'import { ofetch } from "ofetch"', 'ofetch("/a")'],
     ["ofetch's $fetch", 'import { $fetch } from "ofetch"', '$fetch.raw("/a")'],
   ])("reads what is imported from %s", async (_label, header, call) => {
     expect(await requestsOf([`  await ${call}`], "vue", [header])).toEqual(["GET:/a"])
   })
 
-  it("reads an instance of ofetch another module makes, under its base", async () => {
+  it.each([
+    ["under its base", 'http = ofetch.create({ baseURL: "/api" })', "GET:/api/users"],
+    [
+      "under a base the source does not say where a spread may replace it",
+      'http = ofetch.create({ baseURL: "/api", ...defaults })',
+      "GET:*/users",
+    ],
+    [
+      "under a base the source does not say where its options are a name",
+      "http = ofetch.create(defaults)",
+      "GET:*/users",
+    ],
+    [
+      "under a base its type does not say",
+      'http: $Fetch = ofetch.create({ baseURL: "/api" })',
+      "GET:*/users",
+    ],
+  ])("reads an instance of ofetch %s, in its module and another", async (_label, made, request) => {
+    const run = 'export const run = () => http("/users")'
     await workspace.writeSources({
-      "src/http.ts": [
-        'import { ofetch } from "ofetch"',
-        "",
-        'export const http = ofetch.create({ baseURL: "/api" })',
-      ],
+      "src/http.ts": ['import { type $Fetch, ofetch } from "ofetch"', `export const ${made}`, run],
+      "src/run.ts": ['import { http } from "./http"', run],
+    })
+    expect(await requestsIn("src/http.ts#run")).toEqual([request])
+    expect(await requestsIn("src/run.ts#run")).toEqual([request])
+  })
+
+  it("reads an instance a field or a parameter holds", async () => {
+    await workspace.writeSources({
       "src/run.ts": [
-        'import { http } from "./http"',
-        "",
-        'export const run = () => http("/users")',
+        'import type { $Fetch } from "nitropack"',
+        'import { ofetch } from "ofetch"',
+        "export class Api {",
+        '  private readonly http = ofetch.create({ baseURL: "/api" })',
+        "  async run(given: $Fetch) {",
+        '    await this.http("/users")',
+        '    await this.http.raw("/users", { method: "POST" })',
+        '    await given("/posts")',
+        "  }",
+        "}",
       ],
     })
-    expect(await requestsIn("src/run.ts#run")).toEqual(["GET:/api/users"])
+    expect(await requestsIn("src/run.ts#Api.run")).toEqual([
+      "GET:/api/users",
+      "POST:/api/users",
+      "GET:*/posts",
+    ])
   })
 })

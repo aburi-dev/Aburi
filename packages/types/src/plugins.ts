@@ -413,7 +413,7 @@ export interface CallCandidate {
   importedReceiver?: boolean
   /**
    * The call whose result the receiver is: the call the receiver is written as, or the one that
-   * initializes the `const` the receiver names.
+   * initializes the `const`, or the field of `this`, the receiver names.
    */
   receiverCall?: CallSiteRef
   /**
@@ -436,8 +436,8 @@ export interface CallCandidate {
   calleeType?: string
   /**
    * The call whose result is called: the call the callee is written as, or the one that initializes
-   * the `const` the callee names, as `receiverCall` reads a receiver's: `axios.create` for
-   * `api(config)` beside `const api = axios.create()`.
+   * the `const` or the field the callee names, as `receiverCall` reads a receiver's: `axios.create`
+   * for `api(config)` beside `const api = axios.create()`.
    */
   calleeCall?: CallSiteRef
   /**
@@ -488,6 +488,12 @@ export interface CallCandidate {
   receiverTypeDeclaration?: TypeDeclaration
   /** `receiverTypeDeclaration`, for the name `receiverRootType` gives. */
   receiverRootTypeDeclaration?: TypeDeclaration
+  /**
+   * Set by the scan, never by the language plugin, on the calls only a plugin that sets
+   * `EffectPlugin.readsWorkspaceMethods` is asked about: `true` where the class the receiver is
+   * declared with, or a workspace class it extends, declares the member called.
+   */
+  workspaceMethod?: boolean
 }
 
 /**
@@ -1056,6 +1062,13 @@ export interface EffectPlugin {
    * callee or a receiver is imported from, so the scan sets them only where a loaded plugin asks.
    */
   readsImportedValues?: boolean
+
+  /**
+   * `true` for a plugin that classifies calls of the workspace's own methods, which no other plugin
+   * is asked about: one whose config names the method. Each such call carries
+   * `CallCandidate.workspaceMethod`, and nothing but the config says such a method is a library's.
+   */
+  readsWorkspaceMethods?: boolean
 }
 
 export interface FrameworkPlugin<TNode = OpaqueAstNode> {

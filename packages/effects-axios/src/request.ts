@@ -20,20 +20,19 @@ export interface DescribedRequest {
 /** axios sends a GET where the config names no method. */
 const DEFAULT_METHOD = "GET"
 
-/** `defaults` is what the `create` that made the instance was handed, where the scan says. */
+/** `instanceBase` is the `baseURL` of the instance the request goes through. */
 export function describeRequest(
   shape: RequestShape,
   call: CallArguments,
-  defaults?: CallArguments,
+  instanceBase: RequestOption,
 ): DescribedRequest {
   const url = urlOf(shape, call)
   // axios reads an empty method as none, and sends any other upper-cased in full.
   const method = statedOption(requestOption(call, shape.config, "method"), "") || DEFAULT_METHOD
-  const bases: RequestOption[] = [requestOption(call, shape.config, "baseURL")]
-  if (defaults !== undefined) bases.push(requestOption(defaults, 0, "baseURL"))
+  const ownBase = requestOption(call, shape.config, "baseURL")
   return {
     method: shape.method ?? method.toUpperCase(),
-    url: url === null ? UNSPELLED : underBase(url, ...bases),
+    url: url === null ? UNSPELLED : underBase(url, ownBase, instanceBase),
   }
 }
 

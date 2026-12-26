@@ -13,8 +13,8 @@ Recognised shapes, each at `high` but where a section below says otherwise:
 | `fetch(…)` / `request(…)` imported from `undici` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | the `fetch` SvelteKit hands a `load`, an endpoint, an action, `handle`, `handleFetch`, `handleError` or `reroute`: `load({ fetch })`, `event.fetch(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | the default export of `node-fetch`, the default export or `fetch` of `cross-fetch` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
-| `ofetch(…)` and `$fetch(…)` imported from `ofetch`, their `raw` and `native`, and an instance `ofetch.create(…)` makes | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
-| in a Nuxt or Nitro package, the global `$fetch(…)`; in a Nuxt one `useFetch(…)`, `useLazyFetch(…)` and what `useRequestFetch()` gives back; the `event.$fetch(…)` and `event.fetch(…)` of a Nitro handler | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+| `ofetch(…)` and `$fetch(…)` imported from `ofetch`, their `raw` and `native`, and an instance `ofetch.create(…)` makes or a type `$Fetch` declares | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
+| in a Nuxt or Nitro package, the global `$fetch(…)`; in a Nuxt one `useFetch(…)`, `useLazyFetch(…)` and what `useRequestFetch()` gives back, imported from `#imports` or not; the `event.$fetch(…)` and `event.fetch(…)` of a Nitro handler | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | a Hono client's `client.users[":id"].$get()`, and its `$ws()` | `network.http`, `network.ws` | `effects-plugin:fetch:<METHOD>:<url>` |
 | an `openapi-fetch` client's `client.GET("/users/{id}", …)`, `client.request(…)` and `client["/users/{id}"].GET(…)` | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
 | the `fetchJson`, `fetchText` and `fetchBlob` of the runtime a client `oazapfts` generates calls | `network.http` | `effects-plugin:fetch:<METHOD>:<url>` |
@@ -52,7 +52,7 @@ function), and through a workspace module that re-exports it, renamed or whole
   a lone options object's URL is its `origin` and `path`.
 - `ofetch`, `$fetch` and Nuxt's composables upper-case any method, and join a
   `baseURL` their options write, or else the one their instance was made with, to
-  the URL. `useFetch` may be handed a function that gives back the URL
+  the URL: `*` where the instance's options are a name, or spread one. `useFetch` may be handed a function that gives back the URL
   (`` useFetch(() => `/api/users/${id}`) ``), and is a `GET` where it names no
   method.
 - The method is `*` wherever the source does not say it: a `method` that is not
@@ -81,8 +81,10 @@ the call does not spell.
 ### Typed clients
 
 A client typed by a server or by an OpenAPI document spells its request in its members or in a
-path template. It is told by the call that makes it, in the file or in the module it is imported
-from, and its URL is under the base that call is handed, `*` where the source does not spell it:
+path template. It is told by the call that makes it, in the file, in a class field or in the module
+it is imported from, or by `openapi-fetch`'s own type (`export const api: Client<paths> = …`). Its
+URL is under the base that call is handed, `*` where the source does not spell it or gives the type
+alone:
 
 ```ts
 const client = hc<AppType>("http://localhost:8787")
@@ -97,7 +99,7 @@ await api.GET("/users/{id}", { params: { path: { id } } })
 In a package that depends on `hono`, a chain that ends in `$get`, `$post`, `$put`, `$patch`,
 `$delete`, `$options` or `$head` is read as a Hono client's at `medium` where nothing says what
 made the client, with `*` for its base: a server's module often hands out a function that calls
-`hc` for its own routes. `$url()` sends nothing and is left alone.
+`hc` for its own routes. `$url()` and `$path()` send nothing and are left alone.
 
 ### Your own request functions
 
@@ -127,8 +129,9 @@ your workspace, and a wrapper of your own is no different: inside it the URL is 
 | `baseUrl` | the URL the function sends a path under; the base is `*` when left out |
 
 The first entry reads `request(OpenAPI, { method: "GET", url: "/users/{id}", path: { id } })` as
-`GET:*/users/*`; a `{id}` and a `:id` segment of the path are each `*`. A value of any other shape
-stops the scan at startup.
+`GET:*/users/*`; a `{id}` and a `:id` segment of the path are each `*`. A method of one of your
+classes is named as a call spells it, `this.httpRequest.request` in the class client
+`openapi-typescript-codegen` generates. A value of any other shape stops the scan at startup.
 
 ### Wrappers
 

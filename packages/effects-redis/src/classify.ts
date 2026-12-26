@@ -8,6 +8,7 @@ import {
   type PluginInputOrigin,
   packagePathOf,
   packagePathOfReference,
+  receiverIsField,
   spelledArgument,
   UNSPELLED,
 } from "@aburi/plugin-registry/plugin-input"
@@ -207,9 +208,11 @@ function placementOf(
     // Another package's function, such as the one that memoized a workspace factory, says nothing of
     // what calling its result gives back.
     const imported = importedReceiverOf(imports, chain, origin)
-    return imported !== null && isRedisValue(imported.value)
-      ? placed(heldRole(imported.value, imported.members))
-      : namedPlacement(chain, true)
+    if (imported !== null && isRedisValue(imported.value)) {
+      return placed(heldRole(imported.value, imported.members))
+    }
+    const named = namedPlacement(chain, true)
+    if (named !== null || !receiverIsField(segments, call)) return named
   }
   const receiver: NonEmptySegments = [segments[0], ...segments.slice(1, -1)]
   if (call.importedReceiver === true) {

@@ -63,6 +63,7 @@ describe("scan — a Hono client", () => {
 
   it.each([
     ["the URL it only spells", "client.users.$url()"],
+    ["the path it only spells", "client.users.$path()"],
     ["a member that is no terminal", "client.users.get()"],
   ])("leaves alone %s", async (_label, call) => {
     expect(await requestsIn(client, [`  ${call}`])).toEqual([])
@@ -101,10 +102,11 @@ describe("scan — a Hono client", () => {
     expect(
       await requestsIn(typed, [
         "  await api.users.$get()",
+        "  await api.users.$post(undefined, { headers })",
         '  await api.users.$get("literal")',
         "  await api.users.$all()",
       ]),
-    ).toEqual(["network.http GET:*/users medium"])
+    ).toEqual(["network.http GET:*/users medium", "network.http POST:*/users medium"])
   })
 
   it("and leaves such a chain alone in any other package", async () => {
@@ -152,20 +154,46 @@ describe("scan — an openapi-fetch client", () => {
     ).toEqual([request])
   })
 
-  it("reads one indexed by path, and one a parameter is declared as", async () => {
+  it("reads one indexed by path, and those parameters are declared as", async () => {
     await workspace.writeSources({
       "src/run.ts": [
-        'import { type Client, createPathBasedClient } from "openapi-fetch"',
+        'import { type Client, createPathBasedClient, type PathBasedClient } from "openapi-fetch"',
         'const client = createPathBasedClient<paths>({ baseUrl: "/api" })',
-        "export async function run(given: Client<paths>) {",
+        "export async function run(given: Client<paths>, byPath: PathBasedClient<paths>) {",
         '  await client["/users/{id}"].GET()',
         '  await given.POST("/users")',
+        '  await byPath["/users/{id}"].DELETE()',
         "}",
       ],
     })
     expect(spelled(await effectsOf("src/run.ts#run"))).toEqual([
       "network.http GET:/api/users/*",
       "network.http POST:*/users",
+      "network.http DELETE:*/users/*",
+    ])
+  })
+
+  it("reads one a module exports by its type alone, and one a field holds", async () => {
+    await workspace.writeSources({
+      "src/client.ts": [
+        'import createClient, { type Client } from "openapi-fetch"',
+        'export const client: Client<paths> = createClient<paths>({ baseUrl: "/api" })',
+      ],
+      "src/run.ts": [
+        'import createClient from "openapi-fetch"',
+        'import { client } from "./client"',
+        "export class Users {",
+        '  private readonly client = createClient<paths>({ baseUrl: "/api" })',
+        "  async run() {",
+        '    await client.GET("/users")',
+        '    await this.client.GET("/users")',
+        "  }",
+        "}",
+      ],
+    })
+    expect(spelled(await effectsOf("src/run.ts#Users.run"))).toEqual([
+      "network.http GET:*/users",
+      "network.http GET:/api/users",
     ])
   })
 
@@ -261,5 +289,41 @@ describe("scan — a request function the config names", () => {
     ],
   ])("reads one %s", async (_label, option, call, request) => {
     expect(await requestsIn([], [`  await ${call}`], naming(option))).toEqual([request])
+  })
+
+  it("reads a method of a workspace class, and no other method of one", async () => {
+    await workspace.writeSources({
+      "src/core.ts": [
+        "export abstract class BaseHttpRequest {",
+        "  abstract request(options: Options): Promise<unknown>",
+        "}",
+      ],
+      "src/users.ts": [
+        'import type { BaseHttpRequest } from "./core"',
+        "export class Users {",
+        "  constructor(readonly httpRequest: BaseHttpRequest, readonly other: BaseHttpRequest) {}",
+        "  run() {",
+        '    this.other.request({ method: "GET", url: "/posts" })',
+        '    return this.httpRequest.request({ method: "GET", url: "/users/{id}" })',
+        "  }",
+        "}",
+      ],
+    })
+    const named = { function: "this.httpRequest.request", url: "0.url", method: "0.method" }
+    expect(spelled(await effectsOf("src/users.ts#Users.run", naming(named)))).toEqual([
+      "network.http GET:*/users/*",
+    ])
+  })
+
+  it("reads no workspace method the config does not name, whatever it is called", async () => {
+    await workspace.writeSources({
+      "package.json": ['{ "dependencies": { "hono": "*" } }'],
+      "src/users.ts": [
+        "class Users { $get() {} }",
+        "const users = new Users()",
+        "export const run = () => users.$get()",
+      ],
+    })
+    expect(await effectsOf("src/users.ts#run")).toEqual([])
   })
 })
