@@ -298,6 +298,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     importedReceivers: extracted.importedReceivers,
     unboundHeads: extracted.unboundHeads,
     localHeads: extracted.localHeads,
+    wrappedReferences: extracted.wrappedReferences,
     classHeritages: extracted.classHeritages,
     declaredInterfaces: extracted.declaredInterfaces,
     isTestFile,

@@ -84,6 +84,13 @@ describe("the rationale a declaration carries", () => {
       "A.p",
       ["python:method-definition", "python:property", "accessor-declaration"],
     ],
+    ...["abstractproperty", "classproperty", "declared_attr", "hybrid_property"].map(
+      (descriptor): [string, string, string[]] => [
+        `class A:\n    @${descriptor}\n    def p(self): return 1`,
+        "A.p",
+        ["python:method-definition", "python:property", "accessor-declaration"],
+      ],
+    ),
     ["f = lambda: 1", "f", ["python:lambda-assignment"]],
     ["X = 1", "X", ["python:assignment"]],
     ["X: int = 1", "X", ["python:annotated-assignment"]],

@@ -314,13 +314,28 @@ export function readCall(call: Node): CallCandidate | null {
  * for one whose head holds no function another file or another Symbol declares.
  */
 export function readReference(value: Node): PassedReference | null {
-  if (value.type !== "identifier" && value.type !== "selector_expression") return null
-  const callee = descend(readExpression(value))
-  if (callee.dynamic) return null
+  const named = instantiatedValue(value) ?? value
+  if (!NAMES.has(named.type)) return null
+  const callee = descend(readExpression(named))
   const receiver = receiverOf(value, callee, scopesOf(value.tree))
   const typed = receiver.receiverType !== undefined || receiver.receiverCall !== undefined
-  if (receiver.unboundHead === true || (receiver.localHead === true && !typed)) return null
+  if (receiver.unboundHead === true) return null
+  if ((callee.dynamic || receiver.localHead === true) && !typed) return null
   return { target: callee.segments.join("."), line: line(value), ...receiver }
+}
+
+const NAMES: ReadonlySet<string> = new Set([
+  "identifier",
+  "qualified_type",
+  "selector_expression",
+  "type_identifier",
+])
+
+// The grammar reads `Conv[int]` as an element and `Conv[int, string]` as a type.
+function instantiatedValue(value: Node): Node | null {
+  if (value.type === "type_instantiation_expression") return value.childForFieldName("type")
+  const operand = instantiated(value)
+  return operand === null ? null : throughParentheses(operand)
 }
 
 type ReceiverFields = Pick<

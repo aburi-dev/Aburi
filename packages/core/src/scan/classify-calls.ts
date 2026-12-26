@@ -116,7 +116,7 @@ function ownerDecorator(decorator: Decorator): OwnerDecorator {
 
 export interface ClassifiedCalls extends CallReadingEntries {
   effects: Effect[]
-  /** The calls no effect plugin took, then the references passed that are no such call. */
+  /** The calls no effect plugin took, then the references passed. */
   calls: Call[]
   declinedCalls: DeclinedCall[]
 }
@@ -285,12 +285,9 @@ export function classifyCalls(input: ClassifyCallsInput): ClassifiedCalls {
     }
   }
 
-  const written = new Set(survivingCalls.map(spelledOnLine))
   for (const reference of input.passed.map(normalizeReference)) {
+    if (!input.dropCFilter.keeps(reference) && input.dropCFilter.prefixDrops(reference)) continue
     const { target, line } = reference
-    const key = spelledOnLine(reference)
-    if (written.has(key)) continue
-    written.add(key)
     survivingCalls.push({ target, line, resolved: null, passed: true })
     readings.add(reference)
   }

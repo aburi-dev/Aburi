@@ -25,7 +25,7 @@ import {
 } from "./class-members"
 import { containsEarlyExit, type ExitCalls, NO_EXIT_CALLS } from "./early-exit"
 import { objectEntryOf } from "./object-members"
-import { passedReferences } from "./passed-references"
+import { markWrapped, passedReferences, referencesBeside, wrappedNames } from "./passed-references"
 import { conditionText, isTrivialExpr, LOOP_KINDS, ruleText } from "./rules"
 import { arrowReadingOf, callOf, isAwaitedTypedChain } from "./typed-tag"
 import { declaredValueRules, objectEntryValueRules } from "./value-rules"
@@ -36,7 +36,8 @@ export function walkBody(symbol: SymbolCandidate<Node>, ctx: WalkContext<Node>):
     if (held.length === 0) visitRoot(root, walk)
     else visitHolding(root, holdingOf(root, held), walk)
   }
-  const { rules, calls, passed } = walk
+  const { rules, calls } = walk
+  const passed = markWrapped([...walk.passed, ...referencesBeside(symbol)], symbol)
   rules.push(...declaredValueRules(symbol))
   rules.sort((a, b) => a.line - b.line)
   calls.sort((a, b) => a.line - b.line)
@@ -172,7 +173,10 @@ function visitOwnClassBody(classNode: Node, body: Node, walk: Walk): void {
     const parameterLists = memberBodies.flatMap(
       (memberBody) => memberBody.parent?.childForFieldName("parameters") ?? [],
     )
-    visitExcluding(member, [...memberBodies, ...parameterLists], walk)
+    const field = member.type === "public_field_definition" ? member : null
+    const value = field?.childForFieldName("value") ?? null
+    const names = value === null ? [] : wrappedNames(value)
+    visitExcluding(member, [...memberBodies, ...parameterLists], walk, idsOf(names))
     for (const parameters of parameterLists) visitParameterDecorators(parameters, walk)
   }
 }
@@ -196,7 +200,13 @@ function visitOwnObjectBody(object: Node, walk: Walk): void {
   }
 }
 
-function visitExcluding(root: Node, skipped: readonly Node[], walk: Walk): void {
+// A name of `unreadNames` is read, as a skipped body is, with the member it is written for.
+function visitExcluding(
+  root: Node,
+  skipped: readonly Node[],
+  walk: Walk,
+  unreadNames: ReadonlySet<number> = NO_NODES,
+): void {
   const spine = spineTo(skipped, root)
   const unread = new Unread(root.namedChildren)
   for (const node of unread) {
@@ -206,7 +216,7 @@ function visitExcluding(root: Node, skipped: readonly Node[], walk: Walk): void 
       continue
     }
     // Calls a skipped body sits under run on the owner; only the body waits for the member's call.
-    if (isFunctionCallSite(node)) recordCall(node, walk)
+    if (isFunctionCallSite(node)) recordCall(node, walk, unreadNames)
     unread.add(node.namedChildren)
   }
 }
@@ -280,7 +290,7 @@ function record({ node, walk }: Visit): void {
     case "switch_default":
       walk.rules.push(makeRule("case", node, { condition: caseLabel(node) }))
       return
-    case "jsx_attribute":
+    case "jsx_expression":
       walk.passed.push(...passedReferences(node))
       return
     default:
@@ -315,10 +325,16 @@ function returnedValue(node: Node): Node | null {
   return written === null ? null : throughParentheses(written)
 }
 
-function recordCall(node: Node, walk: Walk): void {
+function recordCall(node: Node, walk: Walk, unreadNames: ReadonlySet<number> = NO_NODES): void {
   const call = readCall(node)
   if (call !== null) walk.calls.push(call)
-  walk.passed.push(...passedReferences(node))
+  walk.passed.push(...passedReferences(node, unreadNames))
+}
+
+const NO_NODES: ReadonlySet<number> = new Set()
+
+function idsOf(nodes: readonly Node[]): ReadonlySet<number> {
+  return new Set(nodes.map(({ id }) => id))
 }
 
 function recordCallsInside(node: Node, walk: Walk): void {

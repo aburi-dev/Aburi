@@ -830,10 +830,10 @@ to run: `save` in `xs.map(save)`, `load` in `useQuery({ queryFn: load })`, `crea
 `<form action={create}>`. It is what an arrow in its place would have made a call,
 `xs.map((x) => save(x))`, so it is an entry of `calls[]` as that call is, spelled in `target` as a
 call through it would be, at the line it is written on, and the function's effects propagate to the
-caller. Only a reference that names a function or a method the document declares is kept
-([`call-resolution.md`](./call-resolution.md) §6.1), so its `resolved` is never `null`. On one line
-it follows the calls written there, and it is not recorded beside a call of the same target on that
-line. The diff compares it as the call it stands for ([`diff-algorithm.md`](./diff-algorithm.md)
+caller. Only a reference that names a function, a method or a variable holding one that the document
+declares is kept ([`call-resolution.md`](./call-resolution.md) §6.1), so its `resolved` is never
+`null`. Each place one is written is an entry of its own, as each call is, so
+`<D ok={close} no={close} />` holds two, and on one line they follow the calls written there. The diff compares it as the call it stands for ([`diff-algorithm.md`](./diff-algorithm.md)
 §5.2). The key is Class B, absent on a call the caller makes.
 
 `target` is the callee as the language plugin normalized it ([`lang-plugin.md`](./lang-plugin.md)

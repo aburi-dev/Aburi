@@ -1,4 +1,4 @@
-import type { CallCandidate, SymbolId } from "@aburi/types"
+import type { CallCandidate, PassedReference, SymbolId } from "@aburi/types"
 import {
   type CallSiteBinding,
   type DeclaredReceiverType,
@@ -20,7 +20,8 @@ export type ReadCall = Pick<
   | "unboundHead"
   | "localHead"
   | "receiverCall"
->
+> &
+  Pick<PassedReference, "wrapped">
 
 /** What resolution is told of a Symbol's calls beside their targets, by the keys it asks with. */
 export interface CallReadingEntries {
@@ -31,6 +32,7 @@ export interface CallReadingEntries {
   receiverCalls: ReceiverCallEntry[]
   unboundHeads: string[]
   localHeads: string[]
+  wrappedReferences: string[]
 }
 
 /** Calls written alike on one line share a key, which says only what all of them do. */
@@ -39,6 +41,7 @@ export class CallReadings {
   readonly #file: string
   readonly #dynamicCallSites: string[] = []
   readonly #thisBindings: CallSiteBinding[] = []
+  readonly #wrapped: string[] = []
   readonly #receiverTypes = new Agreed<string>()
   readonly #receiverCalls = new Agreed<string>()
   readonly #imported = new Agreed<true>()
@@ -55,6 +58,7 @@ export class CallReadings {
     if (call.dynamicReceiver === true) this.#dynamicCallSites.push(site)
     if (isThisBinding(call.thisBinding)) this.#thisBindings.push([site, call.thisBinding])
     const key = makeSymbolCallKey(this.#symbolId, call.line, call.target)
+    if (call.wrapped === true) this.#wrapped.push(key)
     const { receiverType, receiverCall } = call
     const named = typeof receiverType === "string" && receiverType.length > 0
     this.#receiverTypes.add(key, named ? receiverType : null)
@@ -78,6 +82,7 @@ export class CallReadings {
       receiverCalls: this.#receiverCalls.entries(),
       unboundHeads: this.#unbound.keys(),
       localHeads: this.#local.keys(),
+      wrappedReferences: this.#wrapped,
     }
   }
 }

@@ -169,12 +169,12 @@ export function readCall(call: Node): CallCandidate | null {
  */
 export function readReference(value: Node): PassedReference | null {
   if (value.type !== "identifier" && value.type !== "attribute") return null
-  const { segments, dynamic, ...rest } = descend(readExpression(value))
-  if (dynamic) return null
-  const receiver = receiverOf(value, { segments, dynamic, ...rest }, scopesOf(value.tree))
+  const callee = descend(readExpression(value))
+  const receiver = receiverOf(value, callee, scopesOf(value.tree))
   const typed = receiver.receiverType !== undefined || receiver.receiverCall !== undefined
-  if (receiver.unboundHead === true || (receiver.localHead === true && !typed)) return null
-  return { target: segments.join("."), line: line(value), ...receiver }
+  if (receiver.unboundHead === true) return null
+  if ((callee.dynamic || receiver.localHead === true) && !typed) return null
+  return { target: callee.segments.join("."), line: line(value), ...receiver }
 }
 
 /** The values a call is handed, a keyword argument's among them. */

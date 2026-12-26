@@ -25,7 +25,7 @@ describe("runFilePipeline — the references a body passes", () => {
     ])
   })
 
-  it("add nothing to a call their line already makes of the name, nor a second of their own", async () => {
+  it("are each a call of their own, whatever else their line makes of the name", async () => {
     const calls = await callsOf({
       body: {
         rules: [],
@@ -40,6 +40,8 @@ describe("runFilePipeline — the references a body passes", () => {
 
     expect(calls).toEqual([
       { target: "save", line: 3, resolved: null },
+      { target: "save", line: 3, resolved: null, passed: true },
+      { target: "save", line: 4, resolved: null, passed: true },
       { target: "save", line: 4, resolved: null, passed: true },
     ])
   })
@@ -58,6 +60,17 @@ describe("runFilePipeline — the references a body passes", () => {
     })
 
     expect(calls).toEqual([{ target: "handler", line: 2, resolved: null }])
+  })
+
+  it("are left out where a drop rule names them, as a call is, unless the config keeps it", async () => {
+    const targets = ["console.log", "logger.error", "sdk.trace", "sdk.trace.kept", "save"]
+    const calls = await callsOf({
+      config: { suppress: ["logger"], keep: ["sdk.trace.kept"] },
+      effects: [{ ...stubEffectsPlugin("effects-sdk", () => null), dropCallees: ["sdk"] }],
+      body: { rules: [], calls: [], passed: targets.map((target) => ({ target, line: 3 })) },
+    })
+
+    expect(calls?.map(({ target }) => target)).toEqual(["sdk.trace.kept", "save"])
   })
 
   it("are no call an effect plugin is asked about", async () => {

@@ -156,7 +156,7 @@ A member of a call's result (`User::new(1).save()`) is read through the call's `
 
 `literalArgs` reads strings by value, escaped, raw and byte strings alike, characters by value, and numbers and booleans as written; a macro's argument is read where it is one token. A struct literal (`Options { path: "/users", .. }`) is read into `objectArgs` by each field's name; one with `..base` is not, since the base can hold any field.
 
-`passed` (lang-plugin.md §4.4) lists the paths a call is handed where a closure could be written: an argument (`.map(parse)`, `.map(Self::new)`, `thread::spawn(work)`), an element of an array or a tuple in one, a field of a struct literal, and what `&` borrows or a variant holds (`Some(save)`). A member of a value (`self.run`) is a field, since Rust names a method by its type's path, and a macro's arguments are tokens, so neither is one.
+`passed` (lang-plugin.md §4.4) lists the paths a call is handed where a closure could be written: an argument (`.map(parse)`, `.map(Self::new)`, `thread::spawn(work)`), an element of an array or a tuple in one, a field of a struct literal, what `&` borrows, `as` casts (`stop as usize`) or a variant holds (`Some(save)`), and what each branch of an `if`, each arm of a `match` and a block give. A member of a value (`self.run`) is a field, since Rust names a method by its type's path, and a macro's arguments are tokens, so neither is one.
 
 ### 5.2 Rules
 

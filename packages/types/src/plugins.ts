@@ -491,16 +491,23 @@ export interface BodyExtraction {
 }
 
 /** A reference spelled, and its receiver read, as a call through it would be. */
-export type PassedReference = Pick<
-  CallCandidate,
-  | "target"
-  | "line"
-  | "receiverType"
-  | "importedReceiver"
-  | "receiverCall"
-  | "localHead"
-  | "thisBinding"
->
+export interface PassedReference
+  extends Pick<
+    CallCandidate,
+    | "target"
+    | "line"
+    | "receiverType"
+    | "importedReceiver"
+    | "receiverCall"
+    | "localHead"
+    | "thisBinding"
+  > {
+  /**
+   * The call it is handed to gives back a function that runs it, and that function is what the
+   * body's variable holds, as `save` in `const later = debounce(save)`.
+   */
+  wrapped?: true
+}
 
 export interface DropHint {
   /** Goes into Symbol.dropReason verbatim. */

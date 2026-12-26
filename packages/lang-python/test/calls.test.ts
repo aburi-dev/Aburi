@@ -390,11 +390,20 @@ describe("the functions a call is handed by name", () => {
     ["a dictionary's value", "routes({'/a': save})", ["save"]],
     ["either side of a choice", "bus.on('x', save if fast else load)", ["save", "load"]],
     ["either side of a default", "bus.on('x', given or save)", ["given", "save"]],
+    ["the right side of an `and`", "bus.on('x', given and save)", ["save"]],
+    [
+      "what `*` and `**` unpack",
+      "run(*[save], **{'cb': load, **{'x': given}})",
+      ["save", "load", "given"],
+    ],
+    ["one an expression names", "run((cb := save))", ["save"]],
+    ["a member of what a call gives back", "map(store.open().put, xs)", ["store.open.put"]],
+    ["a member of an element", "map(store[0].put, xs)", []],
     ["one in parentheses", "map((save), xs)", ["save"]],
+    ["a name that is itself unpacked", "run(*save, **load)", []],
     ["a parameter", "map(xs)", []],
     ["a name nothing binds", "map(missing, xs)", []],
     ["what a call gives back", "map(make(1), xs)", []],
-    ["a call that takes a function back", "bus.remove_listener('x', save)", []],
     ["a literal", "log('save', 1, None)", []],
   ])("are read from %s", async (_, body, targets) => {
     const source = py(
@@ -405,5 +414,18 @@ describe("the functions a call is handed by name", () => {
     )
     const { passed } = await walkOf(source, "C.caller")
     expect((passed ?? []).map(({ target }) => target)).toEqual(targets)
+  })
+
+  it.each([
+    "atexit.unregister(save)",
+    "bus.off('x', save)",
+    "bus.remove_listener('x', save)",
+    "future.remove_done_callback(save)",
+    "handlers.remove(save)",
+    "post_save.disconnect(save)",
+    "pub.unsubscribe(save, 'x')",
+  ])("are none of `%s`, which stops the function running", async (call) => {
+    const source = py("from .handlers import save", "def caller():", `    ${call}`)
+    expect((await walkOf(source, "caller")).passed ?? []).toEqual([])
   })
 })

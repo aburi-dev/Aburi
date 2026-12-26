@@ -10,15 +10,32 @@ import { argumentsOf, isRecordedCall, readReference } from "./calls"
 
 /**
  * The names and selectors a call is handed where a function literal could be written in place: an
- * argument, a value of a composite literal in one, and what a conversion converts.
+ * argument, a value of a composite literal in one, what a conversion converts and what `...` spreads.
  */
 export function passedReferences(call: Node): PassedReference[] {
   return passedReferencesIn(argumentsOf(call), READING)
 }
 
 const READING: PassedReading = {
-  within: (value) => valuesWithin(throughParentheses(value)),
+  elements: (value) => elementsOf(throughParentheses(value)),
+  sides: (value) => valuesWithin(throughParentheses(value)),
+  unpacked: (value) =>
+    value.type === "variadic_argument" ? (writtenChildren(value)[0] ?? null) : null,
   read: (value) => readReference(throughParentheses(value)),
+}
+
+function elementsOf(value: Node): readonly Node[] | null {
+  switch (value.type) {
+    case "composite_literal": {
+      const body = value.childForFieldName("body")
+      return body === null ? [] : writtenChildren(body)
+    }
+    // A literal inside another may leave out its type.
+    case "literal_value":
+      return writtenChildren(value)
+    default:
+      return null
+  }
 }
 
 function valuesWithin(value: Node): readonly Node[] | null {
@@ -28,10 +45,6 @@ function valuesWithin(value: Node): readonly Node[] | null {
       return isRecordedCall(value) ? [] : argumentsOf(value)
     case "unary_expression":
     case "literal_element":
-      return writtenChildren(value)
-    case "composite_literal":
-      return [value.childForFieldName("body")].filter((body) => body !== null)
-    case "literal_value":
       return writtenChildren(value)
     case "keyed_element":
       return writtenChildren(value).slice(-1)

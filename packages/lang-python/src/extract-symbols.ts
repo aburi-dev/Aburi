@@ -172,7 +172,15 @@ function visibilityOf(name: string, owner: Owner | null, file: FileState): Visib
   return name.startsWith("_") && !dunder ? "internal" : "public"
 }
 
-const DESCRIPTOR_DECORATORS: ReadonlySet<string> = new Set(["property", "cached_property"])
+// Reading an attribute any of these makes runs the function below it and gives what it gives back.
+const DESCRIPTOR_DECORATORS: ReadonlySet<string> = new Set([
+  "abstractproperty",
+  "cached_property",
+  "classproperty",
+  "declared_attr",
+  "hybrid_property",
+  "property",
+])
 
 function addFunction(
   statement: Node,

@@ -1046,7 +1046,7 @@
         "passed": {
           "type": "boolean",
           "const": true,
-          "description": "The caller does not call the target: it hands the function to another call by name, as `xs.map(save)` hands `save`, for that call's callee to run. `resolved` is then never null, and names a function or a method. Class B: writers MUST omit the key on a call the caller makes, never emit false. Absence in a document that predates the field says nothing."
+          "description": "The caller does not call the target: it hands the function to another call by name, as `xs.map(save)` hands `save`, for that call's callee to run. `resolved` is then never null, and names a function, a method or a variable that holds one. Class B: writers MUST omit the key on a call the caller makes, never emit false. Absence in a document that predates the field says nothing."
         }
       }
     },

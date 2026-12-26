@@ -92,6 +92,8 @@ const EMPTY_NAME_SET: ReadonlySet<string> = new Set()
 export interface ResolutionHit {
   id: SymbolId
   confidence: Confidence
+  /** Found because its name is spelled as the target is, not through what binds the target. */
+  bySpelling?: true
 }
 
 export interface ResolutionRun {
@@ -1077,7 +1079,7 @@ function resolveInComponentScope(
     .get(ctx.caller.language)
     ?.get(componentKeyOf(ctx.caller.component))
   const hit = soleCandidate(perComponent?.get(unassertedTarget(ctx.target)), trace)
-  return hit === null ? null : { id: hit.id, confidence: "medium" }
+  return hit === null ? null : { id: hit.id, confidence: "medium", bySpelling: true }
 }
 
 function hasNamesake(ctx: ResolveTargetContext): boolean {
@@ -1093,7 +1095,7 @@ function resolveInWorkspaceScope(
 ): ResolutionHit | null {
   const perName = ctx.run.table.byWorkspace.get(ctx.caller.language)
   const hit = soleCandidate(perName?.get(unassertedTarget(ctx.target)), trace)
-  return hit === null ? null : { id: hit.id, confidence: "low" }
+  return hit === null ? null : { id: hit.id, confidence: "low", bySpelling: true }
 }
 
 function soleCandidate(

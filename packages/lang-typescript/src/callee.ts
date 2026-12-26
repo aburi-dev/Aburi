@@ -184,19 +184,23 @@ const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
  * and for one whose head holds no function another module or another Symbol declares.
  */
 export function readReference(value: Node): PassedReference | null {
-  if (!REFERENCES.has(value.type)) return null
+  if (!isReference(value)) return null
   const shape = describeCallee(value)
-  if (shape === null || shape.dynamic || shape.opaque) return null
+  if (shape === null) return null
   const readings = receiverReadings(value, shape.target, value)
   const { unboundHead, localHead } = headBindingFlags(value)
   const typed = readings.receiverType !== undefined || readings.receiverCall !== undefined
-  if (unboundHead === true || (localHead === true && !typed)) return null
+  if (unboundHead === true || ((shape.dynamic || localHead === true) && !typed)) return null
   return {
     target: shape.target,
     line: value.startPosition.row + 1,
     ...readings,
     ...(localHead === true ? { localHead } : {}),
   }
+}
+
+export function isReference(value: Node): boolean {
+  return REFERENCES.has(value.type)
 }
 
 const REFERENCES: ReadonlySet<string> = new Set([

@@ -1,6 +1,6 @@
 import { symbolById, useScratchWorkspace } from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
-import { walkFirstSymbol } from "./fixtures/ctx"
+import { walkFirstSymbol, walksOf } from "./fixtures/ctx"
 import { changedSymbols, diffOfEdit, scanTypeScript } from "./fixtures/scan"
 
 const workspace = useScratchWorkspace("passed-by-name")
@@ -25,6 +25,9 @@ describe("the names a body hands to a call", () => {
     ["a constructor's argument", "new Worker(run)", ["run"]],
     ["a member path", "xs.map(store.save)", ["store.save"]],
     ["a method of the receiver", "on('x', this.run)", ["this.run"]],
+    ["a member behind a non-null assertion", "xs.map(store!.save)", ["store!.save"]],
+    ["a member of what a call gives back", "xs.map(read().save)", ["read.save"]],
+    ["a function given its type arguments", "xs.map(read<number>)", ["read"]],
     ["what a `bind` binds", "on('x', this.run.bind(this, 1))", ["this.run"]],
     ["an object's entry", "useQuery({ queryFn: load, n: 1 })", ["load"]],
     ["an object's shorthand", "useQuery({ load })", ["load"]],
@@ -32,8 +35,14 @@ describe("the names a body hands to a call", () => {
     ["an object in an array", "routes([{ handler: list }])", ["list"]],
     ["either side of a choice", "on('x', fast ? quick : slow)", ["quick", "slow"]],
     ["either side of a default", "xs.map(given ?? save)", ["given", "save"]],
-    ["a name behind an assertion", "xs.map(save as Mapper)", ["save"]],
+    ["either side of an `||`", "xs.map(given || save)", ["given", "save"]],
+    ["the right side of an `&&`", "xs.map(given && save)", ["save"]],
+    ["the last of a sequence", "xs.map((given, save))", ["save"]],
+    ["what an object spreads", "useQuery({ ...(on && { queryFn: load }) })", ["load"]],
+    ["what an array and the arguments spread", "pipe(...[a, ...[b]])", ["a", "b"]],
+    ["a name behind an assertion", "xs.map(save as Mapper, <Mapper>load)", ["save", "load"]],
     ["the names of a throw's call", "throw wrap(onError)", ["onError"]],
+    ["a name that is itself spread", "useQuery({ ...(on ? a : b) }, ...[...run], ...load)", []],
     ["a member of a parameter", "xs.map(x.save)", []],
     ["a parameter", "xs.map(x)", []],
     ["a name nothing binds", "xs.map(undefined, missing)", []],
@@ -46,7 +55,7 @@ describe("the names a body hands to a call", () => {
     expect(await passedIn(body)).toEqual(targets)
   })
 
-  it.each(["off", "removeListener", "removeEventListener"])(
+  it.each(["off", "removeListener", "removeEventListener", "unsubscribe"])(
     "are none of a call to `%s`, which stops the function running",
     async (method) => {
       expect(await passedIn(`bus.${method}("x", run)`)).toEqual([])
@@ -58,9 +67,61 @@ describe("the names a body hands to a call", () => {
     ["a component's attribute", "return <Button onClick={store.save} />", ["store.save"]],
     ["either side of a choice", "return <a onClick={on ? save : undefined} />", ["save"]],
     ["an attribute's text", 'return <a href="save" />', []],
-    ["an element's children", "return <a>{save}</a>", []],
+    ["a child", "return <List>{save}</List>", ["save"]],
+    ["what the attributes spread", "return <a {...(on && { onClick: save })} />", ["save"]],
   ])("are read from %s in JSX", async (_, body, targets) => {
     expect(await passedIn(body, "src/a.tsx")).toEqual(targets)
+  })
+})
+
+describe("the names handed beside a function written in place", () => {
+  const HANDED = `import { ${IMPORTED.join(", ")} } from "./handlers"\n`
+
+  async function passedBy(source: string) {
+    const walks = await walksOf(`${HANDED}${source}\n`)
+    return Object.fromEntries(
+      [...walks].map(([id, { passed = [] }]) => [
+        id.slice(id.indexOf("#") + 1),
+        passed.map(({ target }) => target),
+      ]),
+    )
+  }
+
+  it.each([
+    ["the field's", "wrap(async () => { quick() }, save)", { C: [], "C.f": ["save"] }],
+    [
+      "the class's in an object, as a function there is",
+      "wrap(async () => { quick() }, { onError })",
+      { C: ["onError"], "C.f": [] },
+    ],
+    [
+      "the class's where the call runs it at once",
+      "xs.map(save).wrap(async () => { quick() })",
+      { C: ["save"], "C.f": [] },
+    ],
+  ])("are %s in a class field's call", async (_, value, passed) => {
+    expect(await passedBy(`class C { f = ${value} }`)).toEqual(passed)
+  })
+
+  it.each([
+    ['app.get("/a", read, (r) => save(r))', ["read"]],
+    ['app.route("/a").get(load).post(read, async () => { quick() })', ["read", "load"]],
+    ['it.each([[read], [write]])("reads", (fn) => { expect(fn(1)) })', ["read", "write"]],
+  ])("are the registration's in `%s`", async (statement, targets) => {
+    expect(Object.values(await passedBy(statement))).toEqual([targets])
+  })
+
+  it.each([
+    ["debounce(save)", true],
+    ["withAuth(withLog(a), save)", true],
+    ["debounce(save.bind(null))", true],
+    ["debounce({ run: save })", undefined],
+    ["given.map(save)", undefined],
+    ["await debounce(save)", undefined],
+  ])("say whether `%s` holds the function they name", async (value, wrapped) => {
+    const { passed } = await walkFirstSymbol(`${HANDED}const later = ${value}\n`)
+
+    expect(passed?.find(({ target }) => target === "save")?.wrapped).toBe(wrapped)
   })
 })
 
@@ -137,6 +198,56 @@ describe("scan — a function passed by name", () => {
     expect(changedSymbols(diff)).toMatchObject([
       { name: "run", apiChanged: false, logicChanged: false, syntaxChanged: true },
     ])
+  })
+
+  it.each([
+    [
+      "two attributes of one element",
+      "return <D ok={() => save()} no={() => save()} />",
+      "return <D ok={save} no={save} />",
+    ],
+    [
+      "a call beside a call of it",
+      "save(1); return xs.map((x) => save(x))",
+      "save(1); return xs.map(save)",
+    ],
+    ["a wrapped function", "return xs.map((x) => wrapped(x))", "return xs.map(wrapped)"],
+    ["a wrapper of its name", "return xs.map((x) => later(x))", "return xs.map(later)"],
+    ["another name of it", "return xs.map((x) => alias(x))", "return xs.map(alias)"],
+    [
+      "a method behind a non-null assertion",
+      "return xs.map((x) => s!.put(x))",
+      "return xs.map(s!.put)",
+    ],
+    [
+      "a method of what a call gives back",
+      "return xs.map((x) => open().put(x))",
+      "return xs.map(open().put)",
+    ],
+    [
+      "a method of what is constructed",
+      "return xs.map((x) => new Store().put(x))",
+      "return xs.map(new Store().put)",
+    ],
+  ])("changes no call of %s", async (_, before, after) => {
+    const source = (body: string) =>
+      [
+        "class Store { put(x: number) { return db.write(x) } }",
+        "function open(): Store { return connect() }",
+        "function save(x?: number) { return db.write(x) }",
+        "const wrapped = wrap((x: number) => { save(x) })",
+        "const later = debounce(save)",
+        "const alias = save",
+        `export function run(xs: number[], s?: Store) { ${body} }`,
+        "",
+      ].join("\n")
+
+    const [change] = changedSymbols(
+      await diffOfEdit(workspace, "src/a.tsx", source(before), source(after)),
+    )
+
+    expect(change).toMatchObject({ name: "run", syntaxChanged: true })
+    expect(change?.calls).toEqual({ added: [], removed: [], modified: [] })
   })
 
   it("is a call added where another function takes its place", async () => {

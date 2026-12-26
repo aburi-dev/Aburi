@@ -11,6 +11,7 @@ import type {
 } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
 import { tailOf, WILDCARD } from "./ast"
+import { branchTails } from "./branch-tails"
 import { callsExit, isRecordedCall, panickingMacro, readCall } from "./calls"
 import { dataOf } from "./held-literals"
 import { armsOf, inVariantOrder, isUnordered } from "./matches"
@@ -56,37 +57,9 @@ function valueTails(expression: Node | null): Node[] {
     const node = throughParentheses(at)
     const branches = branchTails(node)
     if (branches === null) tails.push(node)
-    else unread.add(branches.filter((branch) => branch !== null))
+    else unread.add(branches)
   }
   return tails
-}
-
-// What each way through a branching expression gives back; null for an expression that is a value.
-function branchTails(node: Node): (Node | null)[] | null {
-  switch (node.type) {
-    case "if_expression": {
-      const alternative = node.childForFieldName("alternative")
-      const [otherwise] = alternative === null ? [] : writtenChildren(alternative)
-      return [
-        tailOf(node.childForFieldName("consequence")),
-        otherwise?.type === "block" ? tailOf(otherwise) : (otherwise ?? null),
-      ]
-    }
-    case "match_expression":
-      return armsOf(node).map(({ arm }) => {
-        const value = arm.childForFieldName("value")
-        return value?.type === "block" ? tailOf(value) : value
-      })
-    case "block":
-      return [tailOf(node)]
-    case "unsafe_block":
-      return [tailOf(writtenChildren(node)[0] ?? null)]
-    case "loop_expression":
-    case "return_expression":
-      return []
-    default:
-      return null
-  }
 }
 
 function* visitNode(node: Node, walk: Walk): Descent {
