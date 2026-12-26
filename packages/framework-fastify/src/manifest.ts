@@ -30,13 +30,19 @@ const EXT_KIND_ENTRIES: FastifyExtKindEntry[] = [
     id: "framework:fastify:register",
     baseKind: "call",
     description:
-      "Plugin registration — a module-level `<instance>.register(plugin, [options])` handed a plugin written elsewhere; `derivedBy` carries its prefix.",
+      "Plugin registration — a module-level `<instance>.register(plugin, [options])` handed a plugin written elsewhere; its middleware names the plugin under its prefix.",
   },
   {
     id: "framework:fastify:plugin",
     baseKind: "function",
     description:
-      "Plugin — a function Fastify runs with an instance: written in place in a module-level `register`, wrapped by `fastify-plugin`, typed as `FastifyPluginAsync` / `FastifyPluginCallback` or with a `FastifyInstance` parameter, or registering on its first parameter; its middleware names each route it serves, under its method and path.",
+      "Plugin — a function Fastify runs with an instance: written in place in a module-level `register`, wrapped by `fastify-plugin`, typed as `FastifyPluginAsync` / `FastifyPluginCallback` or with a `FastifyInstance` parameter, or registering on its first parameter; its middleware names each plugin it registers, under its prefix, and each route it serves, under its method and path.",
+  },
+  {
+    id: "framework:fastify:factory",
+    baseKind: "function",
+    description:
+      "Factory — a function that makes an instance itself and registers on it, as a `build()` a server and its tests share does; its middleware names each plugin it registers and each route it serves.",
   },
   {
     id: "framework:fastify:error-handler",

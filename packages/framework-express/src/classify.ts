@@ -19,7 +19,7 @@ import { routesOf } from "./endpoints"
 import type { ExpressExtKind } from "./ext-kinds"
 import { EXPRESS_DERIVED_BY_PREFIX } from "./ext-kinds"
 import { hasExpressImport } from "./imports"
-import { analyzeUseArguments, type MountedArgument } from "./middleware"
+import { analyzeUseArguments, type MountedArgument, REQUIRE } from "./middleware"
 import { type HandedApp, headOf, registrarOf } from "./registrars"
 import {
   type Registration,
@@ -28,7 +28,6 @@ import {
   registrationsOf,
   statementsMiddleware,
 } from "./registration-middleware"
-import { REQUIRE } from "./required-module"
 import {
   EXPRESS_ROUTER_FACTORIES,
   expressAppFactories,

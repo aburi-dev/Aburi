@@ -166,12 +166,16 @@ function makeVariableCandidate(
 function arrayBodies(initializer: Node): { bodies: Node[]; evidence: string[] } | null {
   const array = unwrapValue(initializer)
   if (array.type !== "array" || holdsValue(array)) return null
-  const functions = array.namedChildren.flatMap((element) => {
+  return { bodies: [array, ...elementBodies(array)], evidence: [] }
+}
+
+/** The body of each function written as an element of `array`. */
+export function elementBodies(array: Node): Node[] {
+  return array.namedChildren.flatMap((element) => {
     const fn = element === null ? null : asFunctionValue(element)
     const body = fn === null ? null : writtenBody(fn)
     return body === null ? [] : [body]
   })
-  return { bodies: [array, ...functions], evidence: [] }
 }
 
 function objectMemberCandidates(

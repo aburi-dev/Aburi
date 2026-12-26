@@ -1,5 +1,4 @@
 import {
-  asSyntaxNode,
   declaratorValue,
   declaredFunction,
   lastQnameSegment,
@@ -8,12 +7,13 @@ import {
   unwrapValue,
 } from "@aburi/core"
 import type { OpaqueAstNode, SymbolCandidate } from "@aburi/types"
-import { statementRegistrations } from "./context"
+import { registrationsIn } from "./context"
 import { wrapperOf } from "./instances"
 import type { ModuleReading } from "./module"
-import { bodyStatements, firstParameter, isInlineFunction } from "./syntax"
+import { namesWithin } from "./names"
+import { firstParameter, isInlineFunction } from "./syntax"
 
-/** A function Fastify runs as a plugin, handed the instance its context registers on. */
+/** A function handed the instance its context registers on, as Fastify hands a plugin one. */
 export interface PluginFunction {
   /** The name of the Symbol it is, which the module's reading collects its routes under. */
   readonly name: string
@@ -21,6 +21,10 @@ export interface PluginFunction {
   readonly evidence: string
   /** Whether that is Fastify's own word for it, rather than its shape. */
   readonly declared: boolean
+  /** Whether it registers, or is said to, rather than only call other functions with the instance. */
+  readonly registers: boolean
+  /** The plugin a wrapper hands back where it is written elsewhere; null for a function's own. */
+  readonly handed: SyntaxNode | null
 }
 
 const FASTIFY_PLUGIN_EVIDENCE = "fastify-plugin"
@@ -35,19 +39,19 @@ const FASTIFY_TYPE = /^(?:import\([^)]*\)\.)?(?:[\w$]+\.)*Fastify\w*/
 
 export function pluginFunctionOf(
   symbol: SymbolCandidate<OpaqueAstNode>,
+  full: SyntaxNode,
   module: ModuleReading,
 ): PluginFunction | null {
-  const full = asSyntaxNode(symbol.fullNode)
-  if (full === null) return null
   // `lastQnameSegment` throws on a broken qname; that is a language-plugin bug not to swallow.
   const name = lastQnameSegment(symbol.name)
   if (symbol.kind === "const") {
     const value = declaratorValue(full, name) ?? defaultExportValue(full)
-    const wrapper = value === null ? null : wrapperOf(value, module.file.imports)
-    const plugin = wrapper === null ? null : unwrapValue(wrapper.plugin)
-    return plugin !== null && isInlineFunction(plugin)
+    const wrapper = value === null ? null : wrapperOf(value, module.names.imports)
+    if (wrapper === null) return null
+    const plugin = unwrapValue(wrapper.plugin)
+    return isInlineFunction(plugin)
       ? read(name, plugin, module, FASTIFY_PLUGIN_EVIDENCE)
-      : null
+      : { name, evidence: FASTIFY_PLUGIN_EVIDENCE, declared: true, registers: true, handed: plugin }
   }
   if (symbol.kind !== "function") return null
   const fn = declaredFunction(full, name)
@@ -69,15 +73,21 @@ function read(
     return null
   }
   const typedInstance = parameter.type !== null && INSTANCE_TYPE.test(parameter.type)
-  const saysFastify = module.file.imports.any || parameter.name === CONVENTIONAL_INSTANCE
+  const saysFastify = module.names.imports.any || parameter.name === CONVENTIONAL_INSTANCE
   if (declared === null && !typedInstance && !saysFastify) return null
-  const registers =
-    statementRegistrations(bodyStatements(fn), parameter.name, module.file).length > 0
+  const body = { fn, instance: parameter.name, name }
+  const made = registrationsIn(body, namesWithin(module.names, fn))
+  const registers = made.some((each) => each.kind !== "register" || !each.called)
+  const plugin = { name, handed: null, registers: registers || declared !== null }
   // A plugin's own type, or the wrapper, says so of a plugin that registers nothing; an instance
   // handed to a helper says so only of one that registers on it.
-  const evidence = declared ?? (registers && typedInstance ? "FastifyInstance" : null)
-  if (evidence !== null) return { name, evidence, declared: true }
-  return registers ? { name, evidence: SHAPE_EVIDENCE, declared: false } : null
+  if (declared !== null) return { ...plugin, evidence: declared, declared: true }
+  if (made.length === 0) return null
+  if (typedInstance) return { ...plugin, evidence: "FastifyInstance", declared: true }
+  // A function that only calls others with what it is handed says nothing of what that is.
+  return registers || parameter.name === CONVENTIONAL_INSTANCE
+    ? { ...plugin, evidence: SHAPE_EVIDENCE, declared: false }
+    : null
 }
 
 /** What `export default` hands on, where the language plugin's Symbol is the export itself. */

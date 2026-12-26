@@ -33,6 +33,8 @@ function nameOf(node: SyntaxNode): string {
     case "identifier":
     case "shorthand_property_identifier":
     case "this":
+    // `import("./users")` calls the keyword.
+    case "import":
       return value.text
     case "member_expression":
     case "subscript_expression": {

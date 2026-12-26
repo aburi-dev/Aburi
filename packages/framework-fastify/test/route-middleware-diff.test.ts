@@ -1,6 +1,13 @@
 import { langTypescriptPlugin } from "@aburi/lang-typescript"
 import { diffOfEditWith } from "@aburi/test-harness"
-import { changeLines, onlyChange, soleChange, useScratchWorkspace } from "@aburi/test-support"
+import {
+  changeLines,
+  httpRoute,
+  onlyChange,
+  soleChange,
+  symbolNamed,
+  useScratchWorkspace,
+} from "@aburi/test-support"
 import { describe, expect, it } from "vitest"
 import { fastifyFrameworkPlugin } from "../src/index"
 
@@ -182,5 +189,34 @@ describe("diff — what a route's reading turns on", () => {
       removed: ["authenticate"],
       reordered: false,
     })
+  })
+})
+
+describe("diff — the prefix a plugin is registered under", () => {
+  const registering = (options: string) => server(`app.register(users, ${options})`)
+
+  it("is a logic change of the registration, which moves every route of the plugin", async () => {
+    await workspace.writeSource("src/users.ts", plugin('fastify.get("/:id", list)'))
+    const importing = (source: string) => `import { users } from "./users"\n${source}`
+    const { base, head, diff } = await diffOfEditWith(
+      workspace,
+      lineup,
+      "src/server.ts",
+      importing(registering('{ prefix: "/v1/users" }')),
+      importing(registering('{ prefix: "/v2/people" }')),
+    )
+
+    const change = onlyChange(diff)
+    expect(change.after.name).toBe("app__register__users__d0")
+    expect(change.delta).toMatchObject({
+      logicChanged: true,
+      middleware: {
+        added: ['"register /v2/people" users'],
+        removed: ['"register /v1/users" users'],
+        reordered: false,
+      },
+    })
+    expect(symbolNamed(base, "users").routes).toEqual([httpRoute("GET", "/v1/users/{id}")])
+    expect(symbolNamed(head, "users").routes).toEqual([httpRoute("GET", "/v2/people/{id}")])
   })
 })

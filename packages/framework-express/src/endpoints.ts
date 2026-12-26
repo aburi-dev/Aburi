@@ -1,7 +1,6 @@
-import { referenceCalls, routePathsOfPattern, type SyntaxNode } from "@aburi/core"
+import { loadedModule, referenceCalls, routePathsOfPattern, type SyntaxNode } from "@aburi/core"
 import { COMPUTED_TARGET_SEGMENT, type MountDeclaration, type RouteDeclaration } from "@aburi/types"
 import type { Registration } from "./registration-middleware"
-import { requiredModule } from "./required-module"
 import { EXPRESS_MIDDLEWARE_METHOD } from "./routes"
 
 const ALL_METHODS = "all"
@@ -44,10 +43,10 @@ export function routesOf(
 }
 
 function namedBy(handler: SyntaxNode): Pick<MountDeclaration, "name" | "module">[] {
-  const required = requiredModule(handler)
-  return required === null
+  const loaded = loadedModule(handler)
+  return loaded === null
     ? referenceCalls([handler]).map(({ target: name }) => ({ name }))
-    : [required]
+    : [loaded]
 }
 
 // Only a name the module could bind is an app or a router the route is registered on.

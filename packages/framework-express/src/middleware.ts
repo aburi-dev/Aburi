@@ -2,15 +2,16 @@ import {
   asSyntaxNode,
   type CalleeName,
   calleeName,
+  loadedModule,
   referenceCalls,
   type SyntaxNode,
   writtenChildren,
 } from "@aburi/core"
 import { isFunctionLike, isPathLiteral } from "./ast-helpers"
-import { REQUIRE, requiredModule } from "./required-module"
 import { type ModuleBindings, routerFactoryCall } from "./router"
 import { leadsBoundIn, readUse } from "./use-lead"
 
+export const REQUIRE = "require"
 export const ERROR_MIDDLEWARE_ARITY = 4
 export const REGULAR_HANDLER_ARITY = 3
 
@@ -100,7 +101,7 @@ function isRouter(handler: SyntaxNode, { routers }: UseBindings): boolean {
 }
 
 function mountedArgument(value: SyntaxNode): MountedArgument | null {
-  if (requiredModule(value) !== null) {
+  if (loadedModule(value) !== null) {
     return { kind: "call", callee: { name: REQUIRE, leaf: REQUIRE } }
   }
   if (value.type === "call_expression") return { kind: "call", callee: calleeName(value) }

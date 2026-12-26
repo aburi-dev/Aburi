@@ -320,6 +320,16 @@ describe("the walk up to the entry points", () => {
       true,
     ],
     [
+      "a function making a Fastify instance, which holds the routes it serves",
+      at("build", { kind: "function", extKind: "framework:fastify:factory" }),
+      true,
+    ],
+    [
+      "a React Router route config, which only names the modules it routes to",
+      at("<default>", { kind: "const", extKind: "framework:react-router:routes" }),
+      false,
+    ],
+    [
       "a Fastify hook",
       at("app__addHook__onRequest__d0", { kind: "call", extKind: "framework:fastify:hook" }),
       true,

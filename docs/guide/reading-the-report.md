@@ -71,7 +71,7 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | 🚫 Not compared | Neither revision analysed the file. | A standing blind spot. |
 | 🧩 Partly read | A changed file holds code the parser could not read, so a change there is in no other section. | Read that file's change in the source. |
 | 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
-| 🔀 Moved | Relocated, behaviour identical. A move into another component is listed outside the fold, under the component it left and the one it entered. Aburi reads no route off a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router route module), so a page that moved to another URL is here. | Check that the code belongs where it went, and the links to a page; skim the rest. |
+| 🔀 Moved | Relocated, behaviour identical. A move into another component is listed outside the fold, under the component it left and the one it entered. Aburi reads no route off a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router component), so a page that moved to another URL is here. | Check that the code belongs where it went, and the links to a page; skim the rest. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
 | 📝 Other code changes | Edits outside the API, rules, effects and middleware, which Aburi shows without weighing: a call that came or went, an argument, the value a query compares a column to (`role: "user"` to `role: "admin"`), an operator outside a rule, an `await`, a `break` taken out of a `switch`. A symbol whose calls changed has its entry in the open; the others are folded, with the lines that differ on `source` lines. A reformat changes nothing Aburi compares, so it is not here. | Read the open entries: a check such as `requireUser()` that is no longer called lands here. Skim the fold. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
@@ -285,6 +285,16 @@ Removing one is a logic change that names it:
 ```
 
 A route that lost its authorization check reads as that, not as a reformat.
+
+Where one symbol holds many routes, each entry starts with the route it is for:
+a Fastify plugin's (`"get /users/:id" requireUser`), and React Router's
+`app/routes.ts`, whose entries name the modules a path goes through. So a route
+that moved to another URL reads as
+
+```diff
+- middleware "route /orders/:id" order
++ middleware "route /admin/orders/:id" order
+```
 
 ## A slice
 

@@ -1,4 +1,5 @@
 import {
+  decodeEscapeSequence,
   decodeStringLiteral,
   readStaticString,
   type SyntaxNode,
@@ -18,10 +19,64 @@ export function staticValue(node: SyntaxNode): string {
   return readStaticString(unwrapValue(node)) ?? COMPUTED_TARGET_SEGMENT
 }
 
+/**
+ * A path as the source spells it, put together from literals, templates and `+`, each name read
+ * through `stringOf`, with `<computed>` for each part decided at run time.
+ */
+export function spelledPath(
+  node: SyntaxNode,
+  stringOf: (name: string) => string | undefined,
+): string {
+  const unread = [node]
+  let spelled = ""
+  for (let written = unread.pop(); written !== undefined; written = unread.pop()) {
+    const part = unwrapValue(written)
+    const parts = stringParts(part)
+    if (parts === null) spelled += stringPart(part, stringOf)
+    else unread.push(...parts.toReversed())
+  }
+  return spelled
+}
+
+function stringParts(value: SyntaxNode): SyntaxNode[] | null {
+  if (value.type === "template_string" || value.type === "template_substitution") {
+    return writtenChildren(value)
+  }
+  const joins =
+    value.type === "binary_expression" && value.childForFieldName("operator")?.type === "+"
+  return joins ? writtenChildren(value) : null
+}
+
+function stringPart(part: SyntaxNode, stringOf: (name: string) => string | undefined): string {
+  switch (part.type) {
+    case "string_fragment":
+      return part.text
+    case "escape_sequence":
+      return decodeEscapeSequence(part.text)
+    case "identifier":
+      return stringOf(part.text) ?? COMPUTED_TARGET_SEGMENT
+    default:
+      return readStaticString(part) ?? COMPUTED_TARGET_SEGMENT
+  }
+}
+
 const FUNCTION_TYPES: ReadonlySet<string> = new Set(["arrow_function", "function_expression"])
 
 export function isInlineFunction(node: SyntaxNode): boolean {
   return FUNCTION_TYPES.has(unwrapValue(node).type)
+}
+
+export function isVariableDeclaration(statement: SyntaxNode): boolean {
+  return statement.type === "lexical_declaration" || statement.type === "variable_declaration"
+}
+
+/** The names a declaration binds alone, a destructuring pattern's left out. */
+export function declaredNames(declaration: SyntaxNode): string[] {
+  return declaration.namedChildren.flatMap((declarator) => {
+    const name =
+      declarator?.type === "variable_declarator" ? declarator.childForFieldName("name") : null
+    return name?.type === "identifier" ? [name.text] : []
+  })
 }
 
 /** An object literal's entries by key, and the spreads and computed keys that may add more. */
@@ -90,4 +145,15 @@ export function firstParameter(fn: SyntaxNode): FirstParameter | null {
   if (pattern.type !== "identifier") return null
   const [type] = writtenChildren(first.childForFieldName("type"))
   return { name: pattern.text, type: type?.text ?? null }
+}
+
+/** Each item whose key no earlier one has. */
+export function uniqueBy<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const key = keyOf(item)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }

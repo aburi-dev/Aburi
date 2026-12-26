@@ -3,8 +3,10 @@
 Fastify framework plugin for `@aburi/core`. Classifies Fastify instances,
 routes, hooks, plugin registrations, error and not-found handlers, and plugin
 functions into `framework:fastify:*` extKinds, names the hooks that run ahead
-of each route's handler as its middleware, and links each route to the hooks
-and handlers Fastify calls for it, so their effects reach the route.
+of each route's handler as its middleware, links each route to the hooks and
+handlers Fastify calls for it, so their effects reach the route, and declares
+the URL each route is served at, through the prefixes of every file that
+registers its plugin, so the requests that ask for it find it.
 
 Recognised shapes:
 
@@ -14,7 +16,7 @@ Recognised shapes:
 | `app.get("/users", h)` / `app.post("/users", { preHandler: auth }, h)` / `app.get("/users", { handler: h })` | `framework:fastify:route` | a module-level `get`/`head`/`post`/`put`/`delete`/`options`/`patch`/`all` handed a path and then a handler, or options that carry one: a function, a name, a member, a call, or a choice between them (`flag ? purge : list`) |
 | `app.route({ method: ["GET", "HEAD"], url: "/health", handler })` | `framework:fastify:route` | a module-level `route` handed one object written in place with `method`, `url` (or `path`) and `handler`, written as a pair, a name alone or a method |
 | `app.addHook("onRequest", authenticate)` | `framework:fastify:hook` | a module-level `addHook` handed a name and a handler; `derivedBy` carries `hook:<name>` |
-| `app.register(users, { prefix: "/users" })` | `framework:fastify:register` | a module-level `register` handed a plugin by name; `derivedBy` carries `prefix:<prefix>` |
+| `app.register(users, { prefix: "/users" })` | `framework:fastify:register` | a module-level `register` handed a plugin by name, `require("./users")` or `import("./users")`; `derivedBy` carries `prefix:<prefix>` |
 | `app.register(async (child) => { … }, { prefix: "/v1" })` | `framework:fastify:plugin` | a module-level `register` handed a plugin written in place, or wrapped in place by `fastify-plugin` |
 | `app.setErrorHandler(fn)` | `framework:fastify:error-handler` | a module-level `setErrorHandler` |
 | `app.setNotFoundHandler({ preHandler: limit }, fn)` | `framework:fastify:not-found-handler` | a module-level `setNotFoundHandler`, read as a route |
@@ -23,6 +25,7 @@ Recognised shapes:
 | `const users: FastifyPluginAsync = async (fastify) => { … }` | `framework:fastify:plugin` | a function written with a type whose name starts `FastifyPlugin`, through `:`, `as` or `satisfies` |
 | `export async function routes(app: FastifyInstance) { app.get(…) }` | `framework:fastify:plugin` | a function that registers on its first parameter, typed `FastifyInstance` |
 | `async function routes(fastify, options) { fastify.get(…) }` | `framework:fastify:plugin` | a function that registers on its first parameter, where the file imports `fastify`, `fastify-plugin` or an `@fastify/` package, or the parameter is named `fastify`; confidence `medium`. A first parameter typed with a name that does not start `Fastify` (`cache: Cache`) is no instance, so its function is no plugin |
+| `export function build() { const app = Fastify(); app.get(…); return app }` | `framework:fastify:factory` | a function that makes an instance in a `const` of its body and registers on it |
 
 ## Confidence
 
@@ -33,7 +36,30 @@ instance it makes, or to one of those through `withTypeProvider`
 none of them it is not classified, so `cache.get("/key", fallback)` is left
 alone. A plugin is `high` where `fastify-plugin` wraps it or a Fastify type
 names it in a file that imports Fastify, and `medium` where only what it
-registers on its first parameter says so.
+registers on its first parameter says so. A factory is `high`.
+
+A function that only hands the instance it is handed to other functions
+(`function registerAll(app: FastifyInstance) { registerUsers(app) }`) registers
+nothing itself, so it has no extKind; the routes of what it calls are served
+through it all the same.
+
+## Routes
+
+The plugin declares where each route is served, for the scan to compose over
+every file it reads: an instance is served at the root, a `register` mounts the
+plugin it is handed at its prefix, and a function called with the instance
+(`registerUsers(app)`) serves its routes where the instance is. So the
+`GET /v1/users/{id}` a plugin serves is in the IR as its `routes` however many
+files its prefixes are written in, a request to that URL gets an edge to the
+plugin, and moving a prefix is a change of it.
+
+A plugin is followed through an import, `import("./users")`, `require("./users")`
+and `module.exports`. A `const` string the module writes is the path or the
+prefix it is named for. A plugin the scan sees no registration of, or sees one
+under a prefix its file does not spell, is served under `*/`, any prefix. A
+route whose path the file does not spell to its end declares none, nor does one
+Fastify matches by a rule the IR has no form for: a parameter a pattern narrows
+(`:id(\d+)`), text beside a parameter in one segment, or a wildcard within one.
 
 ## Middleware
 
@@ -84,15 +110,30 @@ The method and path are quoted so that a diff, reading the entry as code, does
 not take a path segment for a name: renaming a handler and its path together
 is then a logic change, not a rename. A route that takes no middleware is
 marked by its method and path alone (`"get /health"`). The handler
-`setNotFoundHandler` sets is `"not-found <prefix>"`. The entries are ordered by
+`setNotFoundHandler` sets is `"not-found <prefix>"`. The routes are ordered by
 path, then method, since Fastify finds a route by both, so reordering routes
 is no change. A module-level chain of routes (`app.get("/a", a).post("/b", b)`)
 and a module-level `route()` are named the same way.
 
+Ahead of its routes, a plugin, a factory or a `register` names each plugin it
+registers by reference, after the full prefix the file gives it, in the order
+they load:
+
+```text
+"register /users" users
+"register" audit
+"register /v1" require("./orders")
+"get /health"
+```
+
+So taking a plugin out, or moving it under another prefix, is a logic change of
+the code that registers it, and the report names both.
+
 A prefix is joined as Fastify joins one:
 
 - one `/` between the two parts, and `/` under a prefix is the prefix;
-- a prefix held in a name is `<computed>`;
+- a prefix held in a `const` string the module writes is that string, and any
+  other the file does not spell is `<computed>`;
 - a plugin registered through `fastify-plugin` takes no prefix, as Fastify
   ignores it, unless `fastify-plugin` is handed `{ encapsulate: true }`, which
   makes it a plugin like any other.
@@ -140,22 +181,25 @@ documents, is no part of the contract.
 
 ## Not classified today
 
-- A plugin's prefix and its parent's hooks where it is registered from another
-  file. The plugin's routes are named by their own paths, and the `register`
-  that mounts the plugin carries the prefix in `derivedBy`. A plugin from
-  another file registered through `fastify-plugin` adds no hooks to the routes
-  of the file that registers it either.
-- `module.exports = async function (fastify) { … }`. An assignment is a
-  statement of the module, not a Symbol, so nothing names that function. Name it
-  (`async function routes(fastify) { … }` and `module.exports = routes`) and it
-  is read.
+- The hooks of a plugin's parent where another file registers it. The plugin's
+  middleware names its routes by the paths its own file gives them, behind its
+  own hooks, and the entry of the code that registers it names its prefix. A
+  plugin from another file registered through `fastify-plugin` adds no hooks to
+  the routes of the file that registers it either, and a prefix handed to it is
+  read as one, though Fastify ignores it there.
+- `module.exports = fp(async function (fastify) { … })`. A call assigned to
+  `module.exports` is no Symbol, so nothing names that function. A function
+  declared by name and handed over (`module.exports = fp(routes)`) is read, with
+  its routes under `*/`, since a `require` of the file reaches no name.
+  `module.exports = async function (fastify) { … }` is read in full.
+- The directories `@fastify/autoload` registers: the plugins in them are served
+  under `*/`.
 - A registration in a function that is not the plugin's own body, such as
   `routes.forEach((r) => fastify.get(r.path, r.handler))`, or one under an `if`.
   Only the statements written directly in a plugin's body are read, through
   `await`, `void` and `return`.
-- An app built inside a function (`function build() { const app = Fastify(); … }`).
-  Only a module's top level makes an instance, so what `build` registers on its
-  `app` is not read.
+- Where the instance a function hands back is served (`const app = build()`): a
+  route registered on it is left unplaced, and a plugin is served under `*/`.
 - A route's options held in a name are not read, beyond the mark they leave;
   a `route()` handed options held in a name is no route.
 - A call on what a decorator holds (`app.redis.get(key, onValue)`) is no
