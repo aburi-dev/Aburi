@@ -416,9 +416,57 @@ describe("the public API from package.json", () => {
     const manifest = { exports: { ".": "./src/index.ts", "./*": "./src/*.ts" } }
 
     expect(collect(manifest, "packages/a").entries).toEqual([
-      "packages/a/src/*.ts",
+      "packages/a/src/**/*.ts",
       "packages/a/src/index.ts",
     ])
+  })
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ["ends a path", { "./*": "./src/*" }, ["src/**/*"]],
+    ["ends a segment's name", { "./*": "./src/lib-*.ts" }, ["src/lib-*.ts", "src/lib-*/**/*.ts"]],
+    ["is a directory", { "./*": "./src/*/index.ts" }, ["src/*/**/index.ts"]],
+    ["is written in a key that has none", { "./a": "./src/*.ts" }, ["src/*.ts"]],
+  ])("reads the `*` of a subpath pattern across slashes where it %s", (_case, exports, entries) => {
+    expect(collect({ exports }).entries).toEqual(entries)
+  })
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    [
+      "a subpath of a pattern",
+      { "./*": "./src/*.ts", "./secret": null },
+      ["!src/secret.ts", "src/**/*.ts"],
+    ],
+    [
+      "a subpath under each condition of a pattern",
+      { "./*": { types: "./t/*.d.ts", default: "./src/*.ts" }, "./a": { import: null } },
+      ["!src/a.ts", "!t/a.d.ts", "src/**/*.ts", "t/**/*.d.ts"],
+    ],
+    [
+      "a pattern inside another, the extension in the key or not",
+      { "./*": "./src/*.ts", "./*.js": "./src/*.ts", "./internal/*": null },
+      ["!src/internal/**/*.ts", "src/**/*.ts"],
+    ],
+    [
+      "a pattern with a longer end",
+      { "./*": "./src/*.ts", "./*.internal": null },
+      ["!src/**/*.internal.ts", "src/**/*.ts"],
+    ],
+    [
+      "nothing, where a closer pattern opens files under the one it blocks",
+      {
+        "./*": "./src/*.ts",
+        "./internal/*": null,
+        "./internal/api/*": "./src/internal/api/*.ts",
+      },
+      ["src/**/*.ts", "src/internal/api/**/*.ts"],
+    ],
+    [
+      "nothing, for a subpath no pattern leads to",
+      { ".": "./src/index.ts", "./secret": null },
+      ["src/index.ts"],
+    ],
+  ])("takes out what a `null` blocks: %s", (_case, exports, entries) => {
+    expect(collect({ exports })).toEqual({ entries, ignored: [] })
   })
 
   // From a package below the root too, so each case is decided before the root is joined.

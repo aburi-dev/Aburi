@@ -612,11 +612,18 @@ describe("scan — a call through a type-only import", () => {
     },
   )
 
-  it("still gives a declared type its class", async () => {
-    await workspace.writeSource(
-      "src/repo.ts",
-      "export class Repo {\n  save() {\n    return 1\n  }\n}\n",
-    )
+  it.each([
+    ["the module", {}],
+    [
+      "a barrel that imports it as a type",
+      { "src/repo.ts": 'import type { Repo } from "./store"\nexport { Repo }\n' },
+    ],
+  ])("still gives a declared type its class through %s", async (_label, barrel) => {
+    const store = "export class Repo {\n  save() {\n    return 1\n  }\n}\n"
+    const declaring = "src/repo.ts" in barrel ? "src/store.ts" : "src/repo.ts"
+    for (const [path, source] of Object.entries({ [declaring]: store, ...barrel })) {
+      await workspace.writeSource(path, source)
+    }
     await workspace.writeSource(
       "src/svc.ts",
       'import type { Repo } from "./repo"\nexport class Svc {\n  constructor(private readonly repo: Repo) {}\n  run() {\n    this.repo.save()\n  }\n}\n',
@@ -624,7 +631,7 @@ describe("scan — a call through a type-only import", () => {
     const { ir } = await scanTypeScript(workspace.root)
 
     expect(symbolById({ ir }, "ts:src/svc.ts#Svc.run").calls.map((c) => c.resolved)).toEqual([
-      "ts:src/repo.ts#Repo.save",
+      `ts:${declaring}#Repo.save`,
     ])
   })
 })

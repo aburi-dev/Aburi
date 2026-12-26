@@ -7,6 +7,8 @@ import {
   makeIR,
   makeSymbol,
   movedChanged,
+  publicName,
+  publicNamesChanged,
   rule,
   symbolId,
   useScratchWorkspace,
@@ -350,6 +352,82 @@ describe("evaluateClause — what a clause counts", () => {
   })
 })
 
+describe("evaluateClause — the names a package exports", () => {
+  const file = "src/index.ts"
+  const NAMES = makeDiff({
+    symbols: [changed(SYMBOL, { apiChanged: true })],
+    components: {
+      added: [],
+      removed: [],
+      changed: [
+        publicNamesChanged(
+          "lib",
+          { file, after: publicName("fresh"), newSymbols: true },
+          { file, baseFile: "src/main.ts", before: publicName("load") },
+          { file, before: publicName("save"), unread: ["src/db.ts"] },
+        ),
+      ],
+    },
+  })
+
+  it.each([
+    ["all", EVERY_CHANGE],
+    ["non-test", NON_TEST],
+    [
+      "exported",
+      changeScope({ nonTest: false, exported: true }, { base: makeIR(), head: makeIR() }),
+    ],
+  ])(
+    "count under api-changed in the %s scope, less those gained with their Symbol and those a side did not read",
+    (_scope, scope) => {
+      const { observed, publicNames } = evaluation("api-changed", NAMES, scope)
+      expect(publicNames.map(({ component, change }) => [component, change.before?.name])).toEqual([
+        ["lib", "load"],
+      ])
+      expect(observed).toBe(scope === EVERY_CHANGE || scope === NON_TEST ? 2 : 1)
+    },
+  )
+
+  it.each(["changed", "removed", "logic-changed", "syntax-changed"])(
+    "count under no %s",
+    (token) => {
+      expect(evaluation(token, NAMES).publicNames).toEqual([])
+    },
+  )
+
+  it("weigh against a threshold with the Symbols", () => {
+    expect(evaluation("api-changed:>1", NAMES).triggered).toBe(true)
+    expect(evaluation("api-changed:>2", NAMES).triggered).toBe(false)
+  })
+
+  it("are named under the line before the Symbols, by what became of each", () => {
+    const diff = makeDiff({
+      symbols: NAMES.symbols,
+      components: {
+        added: [],
+        removed: [],
+        changed: [
+          publicNamesChanged(
+            "lib",
+            { file, baseFile: "src/main.ts", before: publicName("load") },
+            { file, before: publicName("save"), after: publicName("save") },
+            { file, after: publicName("read") },
+          ),
+        ],
+      },
+    })
+    const { firstTriggered } = evaluateFailOn(parseFailOn("api-changed"), diff)
+    if (firstTriggered === null) throw new Error("nothing tripped")
+    expect(formatTriggered(firstTriggered).split("\n")).toEqual([
+      "--fail-on api-changed tripped (observed: 4 api-changed)",
+      "  lib export load lost (src/main.ts)",
+      "  lib export save led elsewhere (src/index.ts)",
+      "  lib export read gained (src/index.ts)",
+      "  ts:src/a.ts#A",
+    ])
+  })
+})
+
 describe("evaluateClause — the non-test scope", () => {
   const inTest = (file: string, name: string) =>
     makeSymbol({ id: `ts:${file}#${name}`, name, inTestFile: true })
@@ -494,6 +572,7 @@ describe("evaluateFailOn — which clause trips", () => {
     expect(firstTriggered).toEqual({
       clause: { token: "changed", threshold: null },
       observed: 2,
+      publicNames: [],
       symbols: ["ts:src/a.ts#f0", "ts:src/a.ts#f1"],
       scope: EVERY_CHANGE,
     })

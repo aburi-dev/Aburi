@@ -1,8 +1,10 @@
 import {
+  type ComponentDiff,
   DIFF_SCHEMA_URL,
   type DiffResult,
   type Symbol as IRSymbol,
   type MatchRationale,
+  type PublicNameChange,
   type SliceRecord,
   type Summary,
   type SymbolAdded,
@@ -14,7 +16,7 @@ import {
   type SymbolRemoved,
 } from "@aburi/types"
 import { expect } from "vitest"
-import { sliceId } from "./ir"
+import { component, sliceId } from "./ir"
 
 /** The Slice of `members` in the order given, under an id made from the first. */
 export function sliceOf(...members: readonly IRSymbol[]): SliceRecord {
@@ -53,6 +55,24 @@ export function makeDiff(overrides: Partial<DiffResult> = {}): DiffResult {
     dependencies: { added: [], removed: [] },
     slices: [],
     ...overrides,
+  }
+}
+
+/** A Component whose entry points' exports changed as `changes` say, and nothing else of it. */
+export function publicNamesChanged(
+  id: string,
+  ...changes: readonly PublicNameChange[]
+): ComponentDiff["changed"][number] {
+  const unmoved = component({ id, name: id })
+  return {
+    before: unmoved,
+    after: unmoved,
+    delta: {
+      rootsChanged: false,
+      publicApiChanged: false,
+      frameworksChanged: false,
+      publicNames: [...changes],
+    },
   }
 }
 

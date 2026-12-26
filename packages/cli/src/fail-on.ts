@@ -1,10 +1,13 @@
 import {
+  type ComponentNameChange,
   changesApiOrRoutes,
+  changesPublicApi,
   type DiffResult,
   type IR,
   type Symbol as IRSymbol,
   isReachableByName,
   logicChangedOnlyByRenames,
+  publicNameChanges,
   representativeSymbol,
   type SymbolChange,
   type SymbolId,
@@ -174,8 +177,11 @@ function parseToken(raw: string): FailOnToken {
 
 export interface ClauseOutcome {
   triggered: boolean
+  /** The Symbols and the public names counted. */
   observed: number
   symbols: readonly SymbolId[]
+  /** What `api-changed` counts beside Symbols: the names a Component's entry points export. */
+  publicNames: readonly ComponentNameChange[]
 }
 
 export function evaluateClause(
@@ -184,15 +190,21 @@ export function evaluateClause(
   scope: ChangeScope = EVERY_CHANGE,
 ): ClauseOutcome {
   const symbols = countedIds(clause.token, diff, scope)
-  const observed = symbols.length
+  // Every scope keeps these: what a package exports is neither test code nor out of reach.
+  const publicNames =
+    clause.token === "api-changed"
+      ? publicNameChanges(diff).filter(({ change }) => changesPublicApi(change))
+      : []
+  const observed = symbols.length + publicNames.length
   const triggered = clause.threshold === null ? observed > 0 : observed > clause.threshold
-  return { triggered, observed, symbols }
+  return { triggered, observed, symbols, publicNames }
 }
 
 export interface TrippedClause {
   clause: FailOnClause
   observed: number
   symbols: readonly SymbolId[]
+  publicNames?: ClauseOutcome["publicNames"]
   scope: ChangeScope
 }
 
@@ -206,13 +218,9 @@ export function evaluateFailOn(
 } {
   const evaluations = clauses.map((clause) => ({ clause, ...evaluateClause(clause, diff, scope) }))
   const first = evaluations.find((e) => e.triggered)
-  return {
-    firstTriggered:
-      first === undefined
-        ? null
-        : { clause: first.clause, observed: first.observed, symbols: first.symbols, scope },
-    evaluations,
-  }
+  if (first === undefined) return { firstTriggered: null, evaluations }
+  const { triggered: _triggered, ...outcome } = first
+  return { firstTriggered: { ...outcome, scope }, evaluations }
 }
 
 function counts(token: FailOnToken, change: SymbolChange): boolean {
@@ -353,14 +361,23 @@ export function formatClause(clause: FailOnClause): string {
   return clause.threshold === null ? clause.token : `${clause.token}:>${clause.threshold}`
 }
 
-export function formatTriggered({ clause, observed, symbols, scope }: TrippedClause): string {
+export function formatTriggered(tripped: TrippedClause): string {
+  const { clause, observed, symbols, publicNames = [], scope } = tripped
   const rendered = formatClause(clause)
-  const named = symbols.slice(0, MAX_LISTED).map((id) => `  ${id}`)
-  const unnamed = symbols.length - named.length
+  const counted = [...publicNames.map(formatPublicName), ...symbols]
+  const named = counted.slice(0, MAX_LISTED).map((id) => `  ${id}`)
+  const unnamed = counted.length - named.length
   const where = `${scope.exported ? " among exported Symbols" : ""}${scope.nonTest ? " outside test files" : ""}`
   return [
     `--fail-on ${rendered} tripped (observed: ${observed} ${clause.token}${where})`,
     ...named,
     ...(unnamed > 0 ? [`  … and ${unnamed} more`] : []),
   ].join("\n")
+}
+
+function formatPublicName({ component, change }: ComponentNameChange): string {
+  const { before, after, file, baseFile } = change
+  const did = after === undefined ? "lost" : before === undefined ? "gained" : "led elsewhere"
+  const from = after === undefined ? (baseFile ?? file) : file
+  return `${component} export ${(after ?? before)?.name} ${did} (${from})`
 }

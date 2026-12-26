@@ -170,6 +170,7 @@ export {
   propagateEffects,
 } from "./propagate"
 export { propertyKeyName } from "./property-key"
+export { type PublicFiles, publicFilesOf } from "./public-api"
 export { referenceCalls } from "./reference-calls"
 export {
   type ConditionRuleType,
@@ -315,6 +316,7 @@ export {
   walkReceiverChain,
   writtenChildren,
 } from "./syntax-node"
+export { namesTypeAlone } from "./type-kinds"
 export { computeWeaklyConnectedComponents } from "./wcc"
 export {
   type DetectManagersOptions,

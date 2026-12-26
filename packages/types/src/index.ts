@@ -37,6 +37,7 @@ export type {
   OverloadsDelta,
   PartialReading,
   PartlyReadChange,
+  PublicNameChange,
   RuleMove,
   ShapeDelta,
   ShapeMemberChange,
@@ -86,6 +87,8 @@ export type {
   LspHintRejections,
   PartlyReadFile,
   PluginRef,
+  PublicModule,
+  PublicName,
   RelativePath,
   Route,
   Rule,
@@ -196,6 +199,11 @@ export type {
   WrittenSourceRange,
 } from "./plugins"
 export { typeByPosition } from "./positional-type"
+export {
+  type ComponentNameChange,
+  changesPublicApi,
+  publicNameChanges,
+} from "./public-name-change"
 export {
   constructedClass,
   constructorsOf,

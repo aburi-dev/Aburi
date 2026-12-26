@@ -255,6 +255,26 @@ export function normalizeSeparatePackage(
   }
 }
 
+export interface ExportedNamesFault {
+  readonly code: "exported-names-malformed"
+  readonly message: string
+}
+
+/** The names a parse result says its file exports, or why they cannot be read. */
+export function normalizeExportedNames(
+  written: unknown,
+  plugin: string,
+): readonly string[] | ExportedNamesFault {
+  if (written === undefined) return []
+  if (Array.isArray(written) && written.every((name) => typeof name === "string")) {
+    return written.map(toNfc)
+  }
+  return {
+    code: "exported-names-malformed",
+    message: `${plugin} wrote ParseResult.exportedNames as ${describeJsonType(written)}, where a list of strings or no key belongs`,
+  }
+}
+
 export function normalizeImportEdges(
   written: readonly WrittenImportEdge[],
   plugin: string,
@@ -290,6 +310,10 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     written.reexports === undefined
       ? undefined
       : mapPreservingIdentity(written.reexports, normalizeReexport)
+  const typeReexports =
+    written.typeReexports === undefined
+      ? undefined
+      : mapPreservingIdentity(written.typeReexports, normalizeReexport)
   if (
     !("origins" in written) &&
     !("originNames" in written) &&
@@ -301,7 +325,8 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
     bindsIn === scope &&
     symbols === written.symbols &&
     typeOnlyLocals === written.typeOnlyLocals &&
-    reexports === written.reexports
+    reexports === written.reexports &&
+    typeReexports === written.typeReexports
   ) {
     return written
   }
@@ -311,6 +336,8 @@ export function normalizeImportEdge(written: WrittenImportEdge): ImportEdge {
   if (typeOnlyLocals !== undefined) next.typeOnlyLocals = typeOnlyLocals
   if (reexports !== undefined) next.reexports = reexports
   if (written.reexportsAll !== undefined) next.reexportsAll = written.reexportsAll
+  if (typeReexports !== undefined) next.typeReexports = typeReexports
+  if (written.typeReexportsAll !== undefined) next.typeReexportsAll = written.typeReexportsAll
   return next
 }
 

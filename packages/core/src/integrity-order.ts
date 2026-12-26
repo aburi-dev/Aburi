@@ -2,7 +2,12 @@ import type { IR, Symbol as IRSymbol } from "@aburi/types"
 import { dependencyKey } from "./call-site"
 import { compareRoutes } from "./endpoints/endpoints"
 import type { IntegrityViolation } from "./errors"
-import { compareCodeUnit, compareDeclinedCalls, compareShapeMembers } from "./order"
+import {
+  compareCodeUnit,
+  compareDeclinedCalls,
+  comparePublicNames,
+  compareShapeMembers,
+} from "./order"
 
 export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
   assertSorted(
@@ -12,6 +17,25 @@ export function checkArraySortOrder(ir: IR, out: IntegrityViolation[]): void {
   )
   for (const component of ir.components) {
     assertSortedOnce(component.publicApi ?? [], `components[id=${component.id}].publicApi[]`, out)
+    const modules = `components[id=${component.id}].publicModules[]`
+    assertSortedOnce(
+      (component.publicModules ?? []).map(({ file }) => file),
+      modules,
+      out,
+    )
+    for (const { file, names } of component.publicModules ?? []) {
+      reportFirstDescent(
+        names,
+        // An entry beside its equal says one thing twice.
+        (a, b) => comparePublicNames(a, b) || 1,
+        `components[id=${component.id}].publicModules[file=${file}].names[]`,
+        out,
+        (prev, curr) =>
+          comparePublicNames(prev, curr) === 0
+            ? `"${curr.name}" appears twice`
+            : `"${prev.name}" precedes "${curr.name}"`,
+      )
+    }
   }
   assertSorted(
     ir.symbols.map((s) => s.id),

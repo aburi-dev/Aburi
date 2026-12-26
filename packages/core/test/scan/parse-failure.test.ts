@@ -80,6 +80,7 @@ describe("runFilePipeline — a refused parse withdraws the file", () => {
       parseErrors: errors,
       imports,
       separatePackage: null,
+      exportedNames: [],
     })
     expect(reached).toEqual(noReach())
   })

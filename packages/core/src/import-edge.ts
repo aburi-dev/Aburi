@@ -105,6 +105,11 @@ export function reexportsAny(edge: ImportEdge): boolean {
   return edge.reexportsAll === true || (edge.reexports?.length ?? 0) > 0
 }
 
+/** `reexportsAny` for what is exported as a type alone, which no value of the edge's module is. */
+export function reexportsAnyType(edge: ImportEdge): boolean {
+  return edge.typeReexportsAll === true || (edge.typeReexports?.length ?? 0) > 0
+}
+
 export interface DecoratorReference {
   /** The local the decorator is read through: its name, or its receiver's first segment. */
   readonly head: string

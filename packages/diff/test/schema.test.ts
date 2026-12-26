@@ -109,6 +109,7 @@ describe("a diff buildDiff writes validates against aburi.diff.v1", () => {
       rootsChanged: false,
       publicApiChanged: false,
       frameworksChanged: false,
+      publicNames: [],
     })
     expect(diffSchemaViolations(diff)).toEqual([])
   })

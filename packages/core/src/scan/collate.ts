@@ -78,6 +78,8 @@ export interface ExtractedFiles {
   importsByFile: Map<string, readonly ImportEdge[]>
   /** By file: the package it declares apart from its directory's, where it declares one. */
   separatePackages: Map<string, string>
+  /** By file: the names its own statements export, where its language says. */
+  exportedNames: Map<string, readonly string[]>
   fileContents: Map<string, ReadFile>
   dynamicCallSites: Set<string>
   declinedCalls: DeclinedCall[]
@@ -132,6 +134,7 @@ export class ExtractionCollator {
     undeclaredVocab: [],
     importsByFile: new Map(),
     separatePackages: new Map(),
+    exportedNames: new Map(),
     fileContents: new Map(),
     dynamicCallSites: new Set(),
     declinedCalls: [],
@@ -326,6 +329,9 @@ export class ExtractionCollator {
     this.#out.importsByFile.set(result.path, result.imports)
     if (result.separatePackage !== null) {
       this.#out.separatePackages.set(result.path, result.separatePackage)
+    }
+    if (result.exportedNames.length > 0) {
+      this.#out.exportedNames.set(result.path, result.exportedNames)
     }
   }
 

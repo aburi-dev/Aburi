@@ -1,10 +1,12 @@
 import type {
   Call,
   CallResolutionStats,
+  ComponentId,
   Confidence,
   ImportEdge,
   IR,
   Symbol as IRSymbol,
+  PublicModule,
   SymbolId,
   UnresolvedCallDiagnostic,
 } from "@aburi/types"
@@ -54,6 +56,7 @@ import { CoreError } from "./errors"
 import type { ReceiverHint } from "./lsp/enrich"
 import { emptyHintUsage, type LspHintUsage } from "./lsp/stats"
 import { compareCodeUnit } from "./order"
+import { type PublicSurface, publicModulesOf } from "./public-modules"
 
 export interface CallEdge {
   from: SymbolId
@@ -127,8 +130,14 @@ export interface ResolveCallGraphInput {
    * are directories (`ParseResult.separatePackage`).
    */
   separatePackages?: ReadonlyMap<string, string>
+  /** By file: the names its own statements export (`ParseResult.exportedNames`). */
+  exportedNames?: ReadonlyMap<string, readonly string[]>
   /** By Symbol id: names it refers to without calling them, as a route names its router. */
   references?: ReadonlyMap<SymbolId, readonly Reference[]>
+  /** Whose public modules to read, the `publicApi` each Component declares. */
+  publicSurfaces?: readonly PublicSurface[]
+  /** The workspace files the scan found and did not read: where a re-export may lead unseen. */
+  unreadFiles?: ReadonlySet<string>
   /** The classes to find each of `methods` in, as an instance has it, declared or inherited. */
   classMembers?: { readonly classes: readonly SymbolId[]; readonly methods: readonly SymbolId[] }
 }
@@ -160,6 +169,8 @@ export interface ResolveCallGraphResult {
   foreignNamesakes: ReadonlyMap<string, number>
   references: ResolvedReferences
   classesHolding: ClassesHolding
+  /** By Component: what `Component.publicModules` records, for each that has a module to read. */
+  publicModules: ReadonlyMap<ComponentId, readonly PublicModule[]>
 }
 
 export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraphResult {
@@ -190,6 +201,7 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     workspacePackageNames: input.workspacePackageNames ?? EMPTY_NAMES,
     mappedTargets: new Map(),
     importsByFile: input.importsByFile,
+    exportedNames: input.exportedNames ?? new Map(),
     moduleExports: null,
   }
 
@@ -298,6 +310,10 @@ export function resolveCallGraph(input: ResolveCallGraphInput): ResolveCallGraph
     foreignNamesakes: new Map([...foreignNamesakes].sort(([a], [b]) => compareCodeUnit(a, b))),
     references: resolveReferences(run, input.references),
     classesHolding: classesHolding(run, input.classMembers),
+    publicModules: publicModulesOf(run, input.publicSurfaces ?? [], {
+      unread: input.unreadFiles ?? NO_FILES,
+      isTest: input.isTestFile ?? NO_TEST_FILE,
+    }),
   }
 }
 
@@ -345,6 +361,7 @@ function loadedInPlace({ module, name }: { module: string; name: string }): {
 const EMPTY_CALL_SITE_KEYS: ReadonlySet<string> = new Set()
 const NO_LAYOUTS: ModuleLayouts = new Map()
 const EMPTY_NAMES: ReadonlySet<string> = new Set()
+const NO_FILES: ReadonlySet<string> = new Set()
 const EMPTY_RECEIVER_HINTS: ReadonlyMap<string, ReceiverHint> = new Map()
 const EMPTY_DECLARED_RECEIVER_TYPES: DeclaredReceiverTypes = new Map()
 const EMPTY_RECEIVER_CALLS: ReceiverCalls = new Map()

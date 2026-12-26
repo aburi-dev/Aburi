@@ -28,7 +28,7 @@ export interface CachedExtraction {
 }
 
 /** Raised with every change to what an entry holds or how its key is made. */
-const FORMAT = 3
+const FORMAT = 4
 
 // Typed against the outcomes, so a field added to either fails the typecheck here until an entry
 // requires it, and an entry written before the field reads as a miss.
@@ -39,6 +39,7 @@ const EXTRACTED_KEYS = {
   symbols: true,
   imports: true,
   separatePackage: true,
+  exportedNames: true,
   timeoutEvents: true,
   classifyFailures: true,
   dynamicCallSites: true,
@@ -65,6 +66,7 @@ const PARSE_FAILED_KEYS = {
   parseErrors: true,
   imports: true,
   separatePackage: true,
+  exportedNames: true,
 } satisfies Record<keyof ParseFailedFile, true>
 
 const DAY_MS = 24 * 60 * 60 * 1000

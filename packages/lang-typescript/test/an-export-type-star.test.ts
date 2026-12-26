@@ -12,13 +12,19 @@ describe("TypeScript 5.0's `export type *`", () => {
     expect(await parseErrorsOf(source, "src/a.tsx")).toEqual([])
   })
 
-  it("exports no value: its edge re-exports nothing a call can name", async () => {
+  it("exports no value: its edge says so, and re-exports nothing a call can name", async () => {
     const { imports } = await importsOf(
       "export type * from './m'\nexport type * as ns from './n'\n",
     )
     expect(imports).toEqual([
-      { source: "./m", symbols: "*", line: 1, dynamic: false },
-      { source: "./n", symbols: "*", line: 2, dynamic: false },
+      { source: "./m", symbols: "*", line: 1, dynamic: false, typeReexportsAll: true },
+      {
+        source: "./n",
+        symbols: "*",
+        line: 2,
+        dynamic: false,
+        typeReexports: [{ imported: "*", exported: "ns" }],
+      },
     ])
   })
 

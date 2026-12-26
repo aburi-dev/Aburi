@@ -53,6 +53,7 @@ import {
   survivorsOf,
 } from "./match"
 import { partlyReadChanges } from "./partly-read"
+import { diffPublicNames } from "./public-names"
 import { renameReader } from "./renames/explain"
 import { computeSlices } from "./slice"
 import { classifyStatus, componentChanged, dropDirection } from "./status"
@@ -247,7 +248,15 @@ export function buildDiff(input: DiffInput): DiffResult & {
     symbols.push(removedSymbol(baseSymbol, duplicateOf))
   }
 
-  const components = diffComponents(input.baseIR.components, input.headIR.components)
+  const symbolsById = {
+    base: new Map(input.baseIR.symbols.map((symbol) => [symbol.id, symbol])),
+    head: new Map(input.headIR.symbols.map((symbol) => [symbol.id, symbol])),
+  }
+  const components = diffComponents(
+    input.baseIR.components,
+    input.headIR.components,
+    (base, head) => diffPublicNames(base, head, { headIds, sides, symbols: symbolsById }),
+  )
   summary.componentsAdded = components.added.length
   summary.componentsRemoved = components.removed.length
   summary.componentsChanged = components.changed.length

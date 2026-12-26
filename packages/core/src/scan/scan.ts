@@ -272,6 +272,20 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
 
   signal?.throwIfAborted()
   const isTestFile = testFilePredicate(input.config)
+  const skipped = [...discovered.skipped, ...extracted.skipped].sort(compareBy((file) => file.path))
+  const withdrawn = new Set(extracted.skipped.map((file) => file.path))
+  const components = await withPublicApiSources({
+    workspaceRoot: input.workspaceRoot,
+    respectGitignore: input.config.respectGitignore ?? true,
+    configIgnore: input.config.ignore ?? [],
+    ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
+    components: input.components ?? [],
+    files: new Set(
+      discovered.files.map((file) => file.path).filter((path) => !withdrawn.has(path)),
+    ),
+    router,
+    logger,
+  })
   const callGraph = resolveCallGraph({
     symbols: enrichedSymbols,
     references: routeReferences(extracted.routeDeclarations),
@@ -299,6 +313,9 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     moduleFiles: moduleFilesOf(extracted.importsByFile.keys(), router),
     moduleLayouts: router.moduleLayouts,
     separatePackages: extracted.separatePackages,
+    exportedNames: extracted.exportedNames,
+    publicSurfaces: components,
+    unreadFiles: new Set(skipped.map((file) => file.path)),
   })
   // Neither the census, which leaves `external` out of its rate, nor the diff says a call stopped
   // here, and a path alias the language cannot read looks like a package.
@@ -310,7 +327,7 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
   const symbolEdges = projectSymbolEdges(callGraph.edges)
   const componentEdges = componentImportEdges({
     importsByFile: extracted.importsByFile,
-    withdrawn: new Set(extracted.skipped.map((file) => file.path)),
+    withdrawn,
     components: input.components ?? [],
     packages: input.workspacePackages ?? [],
     specifierPaths: extracted.specifierPaths,
@@ -346,11 +363,6 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     extracted.fileContents,
   )
 
-  const skipped = [...discovered.skipped, ...extracted.skipped].sort(compareBy((file) => file.path))
-  const withdrawn = new Set(extracted.skipped.map((file) => file.path))
-  const readFiles = new Set(
-    discovered.files.map((file) => file.path).filter((path) => !withdrawn.has(path)),
-  )
   const stats = buildStats({
     totalFiles: discovered.files.length + discovered.skipped.length,
     parsedFiles: discovered.files.length - extracted.skipped.length,
@@ -387,15 +399,11 @@ export async function scan(input: ScanInput): Promise<ScanResult> {
     },
     workspace,
     components: sortComponents(
-      await withPublicApiSources({
-        workspaceRoot: input.workspaceRoot,
-        respectGitignore: input.config.respectGitignore ?? true,
-        configIgnore: input.config.ignore ?? [],
-        ...(input.installedRoot === undefined ? {} : { installedRoot: input.installedRoot }),
-        components: input.components ?? [],
-        files: readFiles,
-        router,
-        logger,
+      components.map((component) => {
+        const publicModules = callGraph.publicModules.get(component.id)
+        return publicModules === undefined
+          ? component
+          : { ...component, publicModules: [...publicModules] }
       }),
     ),
     symbols: propagatedSymbols,
