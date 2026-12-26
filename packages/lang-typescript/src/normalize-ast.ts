@@ -7,6 +7,7 @@ import {
   firstNonCommentChild,
   hasLeadingOperator,
   heldValueOf,
+  inAmbientContext,
   isIdleStatement,
   leadingOperatorOperand,
 } from "./ast-helpers"
@@ -37,6 +38,7 @@ export function normalizeAst(symbol: SymbolCandidate<Node>): string {
   return described
     .flatMap(({ node, fullNode }) => [
       serialize(node),
+      ambientHead(fullNode),
       classHead(fullNode),
       // A declaration described whole already carries its list, its modifiers and its head.
       ...(node.id === fullNode.id
@@ -194,6 +196,24 @@ const HOLDER_BOUNDARIES: ReadonlySet<string> = new Set([
   "statement_block",
   "program",
   "object",
+])
+
+// `declare` wraps the declaration, so no node the string is read of holds it, and it decides whether
+// the declaration emits anything. An interface or a type alias emits nothing either way.
+function ambientHead(fullNode: Node): string {
+  return EMITTED_TYPES.has(fullNode.type) && inAmbientContext(fullNode)
+    ? JSON.stringify("declare")
+    : ""
+}
+
+const EMITTED_TYPES: ReadonlySet<string> = new Set([
+  "abstract_class_declaration",
+  "class_declaration",
+  "enum_declaration",
+  "internal_module",
+  "lexical_declaration",
+  "module",
+  "variable_declaration",
 ])
 
 function classHead(fullNode: Node): string {

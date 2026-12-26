@@ -135,7 +135,7 @@ A function literal's body runs where the literal is called, not where it is writ
 
 ### 5.3 Signature
 
-`inputs` are the parameters, one for each name (`a, b int` gives two), less a method's receiver; a parameter written without a name is `_`, and a variadic one (`opts ...Option`) is `rest`, typed as its element. `outputs` are the results, one for each, a named result's type included. Go has no exceptions, so `throws` is empty: a `panic` is a `throw` rule (§5.2), and an error result is an output. `async` and `generator` are false. `typeParameters` are written one for each name with its constraint (`K comparable`, `V any`).
+`inputs` are the parameters, one for each name (`a, b int` gives two), less a method's receiver; a parameter written without a name is `_`, and a variadic one (`opts ...Option`) is `rest`, typed as its element. `outputs` are the results, one for each, a named result's type included. Go has no exceptions, so `throws` is empty: a `panic` is a `throw` rule (§5.2), and an error result is an output. `async` and `generator` are false. `typeParameters` are written one for each name with its constraint (`K comparable`, `V any`). A function type is written with the names of its parameters and its results, and `positionalTypes` says how it reads without them ([lang-plugin.md](./lang-plugin.md) LP11g).
 
 `returns` is the named type of the first result, pointer and type arguments aside: `(*Repo, error)` gives `Repo`, `store.DB` gives `store.DB`. A predeclared type, a type parameter (the function's or its receiver's) and any other type literal give none.
 

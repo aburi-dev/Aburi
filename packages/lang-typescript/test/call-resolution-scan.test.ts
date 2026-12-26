@@ -793,6 +793,37 @@ describe("scan — a call through the name of a class that lacks the member", ()
     },
   )
 
+  it.each([
+    [
+      "a package its package.json declares",
+      { "package.json": '{ "dependencies": { "@nestjs/common": "^11.0.0" } }' },
+      "@nestjs/common",
+    ],
+    [
+      "a subpath of a package a package.json above it declares",
+      {
+        "package.json": '{ "devDependencies": { "winston": "^3.0.0" } }',
+        "src/package.json": "{}",
+      },
+      "winston/lib/winston/logger",
+    ],
+    ["a builtin of Node's", {}, "node:console"],
+  ])(
+    "does not warn of the namesake of an export of %s, which is no path alias",
+    async (_label, manifests, specifier) => {
+      const logger = recordingLogger()
+      const calls = await callsFromMain(
+        { ...MODULES, ...manifests },
+        [`import { Logger } from "${specifier}"`],
+        ['Logger.log("x")'],
+        "src/use.ts",
+        { ...LOGGING_PACKAGE, logger },
+      )
+      expect(calls.unresolved).toEqual([["Logger.log", "external"]])
+      expect(logger.warnings).toEqual([])
+    },
+  )
+
   it("stops at a package outside the workspace without a warning where the workspace declares no namesake", async () => {
     const logger = recordingLogger()
     const calls = await callsFromMain(

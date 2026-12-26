@@ -1,8 +1,9 @@
-import { reexportEdge } from "@aburi/test-support"
+import { importEdge, reexportEdge, starReexportEdge } from "@aburi/test-support"
 import type { ImportEdge, Symbol as IRSymbol, Signature } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { makeCallSiteKey, makeSymbolCallKey } from "../src/call-site"
 import { resolveCallGraph } from "../src/callgraph"
+import { makeLanguageId } from "../src/id"
 import { importsOf, params, withCalls } from "./fixtures/callgraph"
 import { makeSymbol } from "./fixtures/ir"
 
@@ -227,6 +228,19 @@ describe("unresolved calls are bucketed by cause", () => {
         typeOnlyLocals: ["Repo"],
       }),
     },
+    {
+      cause: "a member only a declaration of another language has",
+      target: "text.split",
+      callees: [
+        makeSymbol("py:api/util.py#Text.split", { kind: "method", language: makeLanguageId("py") }),
+      ],
+    },
+    {
+      cause: "an unbound name only a declaration of another language has",
+      target: "print",
+      callees: [makeSymbol("py:api/util.py#print", { language: makeLanguageId("py") })],
+      unbound: true,
+    },
   ])("`external` for $cause, which no declaration the scan read can be", (c) => {
     const result = resolveOneCall(c.target, c)
     expect(result.symbols[0]?.calls[0]?.resolved).toBeNull()
@@ -355,6 +369,38 @@ describe("unresolved calls are bucketed by cause", () => {
     { cause: "a function's `apply`, which runs it", target: "helper.apply", bucket: "no-match" },
   ])("keeps $cause out of `external`, as one the workspace could hold", (c) => {
     expect(resolveOneCall(c.target, c).diagnostics.map((d) => d.bucket)).toEqual([c.bucket])
+  })
+
+  it("reads a barrel's re-exports once for all the files that import it", () => {
+    const COUNT = 300
+    const modules = Array.from({ length: COUNT }, (_, index) => index)
+    let reads = 0
+    class CountedImports extends Map<string, readonly ImportEdge[]> {
+      override get(file: string): readonly ImportEdge[] | undefined {
+        reads++
+        return super.get(file)
+      }
+    }
+    const importsByFile = new CountedImports([
+      ["src/index.ts", modules.map((index) => importEdge(starReexportEdge(`./m${index}`)))],
+      ...modules.map((index): [string, ImportEdge[]] => [
+        `src/use${index}.ts`,
+        [importEdge({ source: "./index", symbols: [`m${index}`] })],
+      ]),
+    ])
+    const result = resolveCallGraph({
+      symbols: [
+        ...modules.map((index) => makeSymbol(`ts:src/m${index}.ts#m${index}`)),
+        ...modules.map((index) =>
+          withCalls(`ts:src/use${index}.ts#run`, [{ target: "this.list.push", line: 2 }]),
+        ),
+        ...heap("src/heap.ts"),
+      ],
+      importsByFile,
+      moduleFiles: new Map([["ts", new Set(importsByFile.keys())]]),
+    })
+    expect(result.stats.unresolved.external).toBe(COUNT)
+    expect(reads).toBeLessThan(20 * COUNT)
   })
 
   it("`dynamic` for an empty target", () => {

@@ -28,14 +28,14 @@ interface ClassifyUnresolvedInput {
   reachesWorkspace?: (specifier: string) => boolean
   /** Whether no scope around the call declares the target's leading name. */
   unboundHead?: boolean
-  /** What the workspace's declarations are named, when the call is read against them. */
+  /** What the declarations of the caller's language are named, when the call is read against them. */
   names?: WorkspaceNames
-  /** The caller's file and the files its imports reach, whose declarations its values can be. */
-  reachedFiles: () => ReadonlySet<string>
+  /** Whether one of the files is the caller's or one its imports reach, whose values it can hold. */
+  reachesAny: (files: ReadonlySet<string>) => boolean
 }
 
 /**
- * What the workspace's Symbols are named, dropped ones included: every name a qualified name starts
+ * What the Symbols of one language are named, dropped ones included: every name a qualified name starts
  * with (`leading`), and every name one ends with or a module exports a declaration under. Those a
  * module exports, those of the members of a declaration it exports or of a name no top-level Symbol
  * of its module has, and every name of a module that marks no export, are `exported`, since any
@@ -107,23 +107,21 @@ function isOutOfReach(input: ClassifyUnresolvedInput): boolean {
     member !== undefined &&
     member !== COMPUTED_TARGET_SEGMENT &&
     !INVOKING_MEMBERS.has(member) &&
-    !canHold(names, member, input.reachedFiles)
+    !canHold(names, member, input.reachesAny)
   )
 }
 
 function canHold(
   names: WorkspaceNames,
   member: string,
-  reachedFiles: () => ReadonlySet<string>,
+  reachesAny: (files: ReadonlySet<string>) => boolean,
 ): boolean {
   if (names.exported.has(member)) return true
   const files = names.declaredIn.get(member)
-  if (files === undefined) return false
-  const reached = reachedFiles()
-  for (const file of files) if (reached.has(file)) return true
-  return false
+  return files !== undefined && reachesAny(files)
 }
 
+/** `symbols` and `importsByFile` are those of one language: no value crosses from one to another. */
 export function workspaceNamesOf(
   symbols: readonly IRSymbol[],
   importsByFile: ReadonlyMap<string, readonly ImportEdge[]>,
