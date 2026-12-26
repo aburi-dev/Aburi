@@ -84,3 +84,17 @@ export function targetsWithin(target: Node, patterns: ReadonlySet<string>): Node
 function partsOf(name: Node): string[] {
   return writtenChildren(name).map((part) => part.text)
 }
+
+/** A class as the module binds it, `Outer.Inner` for one a class nests; null inside a function. */
+export function qualifiedClassName(classNode: Node): string | null {
+  const names: string[] = []
+  for (let node: Node | null = classNode; node !== null; node = node.parent) {
+    if (node.type === "function_definition" || node.type === "lambda") return null
+    if (node.type === "class_definition") {
+      const name = node.childForFieldName("name")?.text
+      if (name === undefined) return null
+      names.unshift(name)
+    }
+  }
+  return names.join(".")
+}

@@ -4,7 +4,7 @@ import { findWorkspaceManifests, resolveMemberPatterns } from "@aburi/core"
 import { describeError, isMissing, settledValue } from "@aburi/tree-sitter-support"
 import type {
   DetectedWorkspace,
-  Logger,
+  ImportResolverContext,
   WorkspaceDetectionContext,
   WorkspaceDetector,
   WorkspaceMember,
@@ -133,6 +133,7 @@ async function findProjects(ctx: WorkspaceDetectionContext): Promise<PythonProje
   const { workspaceRoot } = ctx
   const found = await findWorkspaceManifests(workspaceRoot, PYPROJECT, {
     respectGitignore: ctx.respectGitignore,
+    configIgnore: ctx.configIgnore,
     ignore: PROJECT_SEARCH_IGNORES,
   })
   const projects: PythonProject[] = []
@@ -339,17 +340,19 @@ function malformed(file: string, at: string, fault: string): Error {
  * The directories a workspace's members are, from the workspace root: what imports are resolved
  * from. The projects apart from every workspace are left out: nothing installs one for another.
  */
-export async function pythonMemberRoots(
-  workspaceRoot: string,
-  respectGitignore: boolean,
-  log: Logger,
-): Promise<string[]> {
+export async function pythonMemberRoots({
+  workspaceRoot,
+  respectGitignore = true,
+  configIgnore = [],
+  log,
+}: ImportResolverContext): Promise<string[]> {
   const detected = await detectPythonWorkspaces({
     workspaceRoot,
     tools: PYTHON_WORKSPACE_DETECTORS.map(({ tool }) => tool).filter(
       (tool) => tool !== PROJECTS_APART,
     ),
     respectGitignore,
+    configIgnore,
     log,
   })
   return [...new Set(detected.flatMap((workspace) => workspace.members.map((m) => m.root)))]

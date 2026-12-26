@@ -47,7 +47,7 @@ import type { LogLevel } from "../env"
 import { CliError, errorMessage, internalFault, ScanSetupError } from "../errors"
 import { EXIT } from "../exit-codes"
 import { readGeneratorInfo } from "../generator-info"
-import { createLogger, type LogWrite } from "../logger"
+import { createLogger, type LogWrite, warningOnce } from "../logger"
 import {
   createOutputDir,
   listOutputFiles,
@@ -179,10 +179,13 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
   const outputDir = resolveOutputDir(cwd, options.outputDir, config.output?.dir)
   if (options.graph === true) await claimGraphView(command, outputDir)
 
-  const logger = createLogger({
-    ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
-    ...(options.log === undefined ? {} : { write: options.log }),
-  })
+  // Workspace detection and a language's import resolver read the same manifests, each its own way.
+  const logger = warningOnce(
+    createLogger({
+      ...(options.logLevel === undefined ? {} : { minimum: options.logLevel }),
+      ...(options.log === undefined ? {} : { write: options.log }),
+    }),
+  )
   const managers = await resolveManagers(config, workspaceRoot, plugins.languages, logger)
   const graphViews = graphViewsPassedOver(logger.warn)
   const { components, ignoredPublicApi } = await resolveComponents(

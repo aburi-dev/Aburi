@@ -6,6 +6,9 @@ export const ABSTRACT_DECLARATION_DERIVED_BY = "abstract-declaration"
 
 export const AMBIENT_DECLARATION_DERIVED_BY = "ambient-declaration"
 
+/** The kind of a declaration folded into a Symbol of another kind: a type beside a function of its name. */
+export const MERGED_KIND_DERIVED_BY_PREFIX = "merged-kind:"
+
 export const EXPORT_KEYWORD_DERIVED_BY = "export-keyword"
 
 export const EXPORT_DEFAULT_DERIVED_BY = "export-default"

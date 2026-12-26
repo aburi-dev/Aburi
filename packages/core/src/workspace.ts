@@ -17,6 +17,7 @@ import { CoreError } from "./errors"
 import { documentPathOrViolation, type UnnameableSite, unnameableSite } from "./id"
 import { silentLogger } from "./logger"
 import { compareBy, compareCodeUnit } from "./order"
+import { dropPatternMatcher, ignoresFromRoot } from "./scan/drop-patterns"
 import { describeJsonType, describeThrown } from "./scan/faults"
 import { openGitignoreTree } from "./scan/gitignore"
 import { walk } from "./scan/walk"
@@ -48,6 +49,8 @@ export interface DetectManagersOptions {
    * Declared package patterns never read it, as pnpm and npm do not.
    */
   respectGitignore?: boolean | undefined
+  /** `config.ignore`: a directory it names holds no project a search finds. */
+  ignore?: readonly string[] | undefined
   /** The language plugins whose workspace detectors are asked beside Aburi's own. */
   languages?: readonly WorkspaceDetectingPlugin[] | undefined
   /** Where a detector says what it passes over; silent by default. */
@@ -114,6 +117,7 @@ export async function detectManagers(
   const asked: AskedContext = {
     workspaceRoot,
     respectGitignore: options.respectGitignore ?? true,
+    configIgnore: options.ignore ?? [],
     log: options.logger ?? silentLogger,
   }
   const searches = await Promise.allSettled(
@@ -498,9 +502,11 @@ async function detectTurbo(): Promise<DetectedWorkspace[]> {
 async function detectNx({
   workspaceRoot,
   respectGitignore,
+  configIgnore,
 }: WorkspaceDetectionContext): Promise<DetectedWorkspace[]> {
   const members = await findWorkspaceManifests(workspaceRoot, "project.json", {
     respectGitignore,
+    configIgnore,
     // The directories nx's own file walk passes over, and `dist`.
     ignore: ["**/.nx/cache/**", "**/.nx/workspace-data/**", "**/.yarn/cache/**", "**/dist/**"],
     // Nx looks for projects in dot directories, and discovery scans them.
@@ -512,6 +518,8 @@ async function detectNx({
 export interface FindWorkspaceManifestsOptions {
   /** `WorkspaceDetectionContext.respectGitignore`: a manifest `.gitignore` excludes is none. */
   readonly respectGitignore: boolean
+  /** `WorkspaceDetectionContext.configIgnore`: a manifest in a directory it names is none. */
+  readonly configIgnore?: readonly string[] | undefined
   /** Globs from the workspace root of what the search passes over. */
   readonly ignore?: readonly string[]
   /** Whether the search enters a directory whose name opens with a dot. */
@@ -533,6 +541,8 @@ export async function findWorkspaceManifests(
   options: FindWorkspaceManifestsOptions,
 ): Promise<WorkspaceMember[]> {
   const gitignore = options.respectGitignore ? openGitignoreTree(workspaceRoot) : null
+  // Asked of directories alone: `**/*.json` keeps those files out of a scan, not their projects.
+  const ignored = dropPatternMatcher(ignoresFromRoot(options.configIgnore ?? [], workspaceRoot))
   const manifests = await walk([`**/${fileName}`], {
     cwd: workspaceRoot,
     ignore: [INSTALLED_PACKAGES, ...(options.ignore ?? [])],
@@ -541,6 +551,7 @@ export async function findWorkspaceManifests(
     dot: options.dot ?? false,
     followSymbolicLinks: false,
     skipNestedCheckouts: true,
+    leavesOut: ignored,
     deep: 10,
     gitignore,
   })

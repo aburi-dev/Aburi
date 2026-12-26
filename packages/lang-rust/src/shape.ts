@@ -7,14 +7,20 @@ import { fieldsOf } from "./extract-symbols"
 import { variantsOf } from "./signature"
 
 /**
- * The members of a type declaration, each of which is a data shape: a struct's fields, an enum's
- * variants, a trait's items, and an alias's type. Null for a Symbol that declares no type.
+ * The members of each type declaration of the entity, whichever declaration leads it: a struct's
+ * fields, an enum's variants, a trait's items, and an alias's type. Null where it declares none.
  */
 export function describeShape(
   symbol: SymbolCandidate<Node>,
   _ctx: ExtractionContext,
 ): readonly ShapeMember[] | null {
-  const item = symbol.fullNode
+  const shapes = [symbol, ...(symbol.mergedDeclarations ?? [])]
+    .map(({ fullNode }) => typeMembers(fullNode))
+    .filter((members) => members !== null)
+  return shapes.length === 0 ? null : shapes.flat()
+}
+
+function typeMembers(item: Node): ShapeMember[] | null {
   const parameters = item.childForFieldName("type_parameters")
   const generic: ShapeMember[] =
     parameters === null ? [] : [{ name: "<>", text: canonicalText(parameters) }]

@@ -85,6 +85,11 @@ describe("detectManagers", () => {
       { respectGitignore: false },
       ["build", "libs/shared"],
     ],
+    [
+      "leaves out a project.json in a directory config.ignore names",
+      { respectGitignore: false, ignore: ["build/**"] },
+      ["libs/shared"],
+    ],
   ])("%s", async (_, options, roots) => {
     await tree.writeJson("nx.json", {})
     await tree.writeJson("libs/shared/project.json", {})

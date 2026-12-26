@@ -8,6 +8,7 @@ import { callSiteOf } from "./calls"
 import { canonicalText } from "./canonical-text"
 import {
   boundAsAtModule,
+  classConstructedThroughReceiver,
   importOf,
   lookupName,
   parameterName,
@@ -179,8 +180,8 @@ function sectionEntries(lines: readonly string[], headingDepth: number, google: 
 
 /**
  * What a call of a function gives back, where its declaration says: its return annotation, `Self`
- * on a method, or, unannotated, the one value its body returns when that is its receiver, a class
- * constructed, or a call. Absent for what gives back another value than its body returns, and for a
+ * on a method, or, unannotated, the one value its body returns when that is its receiver, a value a
+ * class method constructs through its receiver, a class constructed, or a call. Absent for what gives back another value than its body returns, and for a
  * type whose name the module reads as another.
  */
 export function returnedValueOf(definition: Node, receiver: string | null): ReturnedValue | null {
@@ -207,6 +208,8 @@ export function returnedValueOf(definition: Node, receiver: string | null): Retu
   const constructed = constructedClassOf(value)
   if (constructed !== null) return returnedType(value, constructed)
   if (value.type !== "call") return null
+  if (receiver !== null && classConstructedThroughReceiver(scopes, value) !== null)
+    return { self: true }
   const call = callSiteOf(value)
   return call === null ? null : { call }
 }

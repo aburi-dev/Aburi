@@ -35,7 +35,6 @@ const NO_LANGUAGE: LanguageCensus = { languages: [], named: false }
 export interface DetectComponentsOptions extends DetectManagersOptions {
   /** Absolute. */
   workspaceRoot: string
-  ignore?: readonly string[]
   passesOverDirectory?: PassesOverDirectory
   /** Each language's drop patterns, which leave out only the files of the extensions it claims. */
   languageDrops?: readonly LanguageFileDrops[]
@@ -174,13 +173,14 @@ interface ComponentCandidates {
 async function componentCandidates(
   options: Pick<
     DetectComponentsOptions,
-    "workspaceRoot" | "respectGitignore" | "languages" | "managers"
+    "workspaceRoot" | "respectGitignore" | "ignore" | "languages" | "managers"
   >,
 ): Promise<ComponentCandidates> {
   const { workspaces } =
     options.managers ??
     (await detectManagers(options.workspaceRoot, {
       respectGitignore: options.respectGitignore,
+      ignore: options.ignore,
       languages: options.languages,
     }))
   if (workspaces.length === 0) {

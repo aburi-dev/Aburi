@@ -353,7 +353,8 @@ function receiverOf(call: Node, callee: CalleeReading, scopes: Scopes): Receiver
   const inline = callee.receiverCall === null ? null : callSiteOf(callee.receiverCall)
   if (head === null) return inline === null ? {} : { receiverCall: inline }
   const found = lookupName(scopes, head, head.text)
-  const flags = headFlags(found, head.text, callee.segments.length > 1)
+  // A member of a call's result is read through what the call gives back, not the name it starts from.
+  const flags = headFlags(found, head.text, callee.segments.length > 1 && inline === null)
   const type = asserted ?? receiverTypeOf(found, callee.segments, scopes, typeParameters)
   if (type !== null) return { ...flags, receiverType: type }
   if (inline !== null) return { ...flags, receiverCall: inline }

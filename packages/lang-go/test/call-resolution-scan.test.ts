@@ -20,6 +20,10 @@ const STORE = pkg(
   "\treturn &Store{}, nil",
   "}",
   "",
+  "func New() *Store {",
+  "\treturn &Store{}",
+  "}",
+  "",
   "func (s *Store) Save(v any) error {",
   "\treturn s.db.Exec(v)",
   "}",
@@ -211,6 +215,7 @@ describe("a call on a value of a declared type", () => {
     ["a constructed local", "func run() {\n\ts := &store.Store{}\n\ts.Save(1)\n}"],
     ["a declared local", "func run() {\n\tvar s store.Store\n\ts.Save(1)\n}"],
     ["the result of a call", "func run() {\n\ts, _ := store.Open()\n\ts.Save(1)\n}"],
+    ["the result of a call in place", "func run() {\n\tstore.New().Save(1)\n}"],
     [
       "a field of the receiver",
       "type Service struct{ s *store.Store }\n\nfunc (v *Service) run() {\n\tv.s.Save(1)\n}",

@@ -64,6 +64,8 @@ export interface ImportOriginsInput {
   installedRoot?: string
   /** `config.respectGitignore`, handed to each language's resolver. */
   respectGitignore: boolean
+  /** `config.ignore`, handed to each language's resolver. */
+  configIgnore: readonly string[]
   files: readonly DiscoveredFile[]
   workspacePackages: readonly WorkspacePackage[]
   /** What each `package.json` the scan walked records. */
@@ -1238,6 +1240,7 @@ export class ImportOrigins {
       created = language.createImportResolver({
         workspaceRoot: this.#input.workspaceRoot,
         respectGitignore: this.#input.respectGitignore,
+        configIgnore: this.#input.configIgnore,
         ...(this.#input.installedRoot === undefined
           ? {}
           : { installedRoot: this.#input.installedRoot }),

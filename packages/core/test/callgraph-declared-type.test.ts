@@ -680,6 +680,37 @@ describe("a call through a receiver of a declared type, to a member its class in
   })
 })
 
+describe("a call of the class itself through a name of its own, as `cls()`", () => {
+  const callOf = (symbols: readonly IRSymbol[]) =>
+    resolve([], {
+      symbols: [withCalls(CALLER, [{ target: "cls", line: 3 }]), ...symbols],
+      importsByFile: importsOf("src/service.ts", FROM_REPO),
+      declaredReceiverTypes: typed("UserRepository", "cls"),
+      localHeads: new Set([makeSymbolCallKey(CALLER, 3, "cls")]),
+    })
+
+  it("resolves to the class, at medium confidence, since it may be a subclass", () => {
+    expect(edgesOf(callOf(repository()))).toEqual([
+      [CALLER, "ts:src/repo.ts#UserRepository", "medium"],
+    ])
+  })
+
+  it("resolves to an enum", () => {
+    expect(edgesOf(callOf(repository("src/repo.ts", { kind: "enum" })))).toEqual([
+      [CALLER, "ts:src/repo.ts#UserRepository", "medium"],
+    ])
+  })
+
+  it.each<[string, SymbolOverrides]>([
+    ["a class a drop rule removed", { dropped: true, dropReason: "pure DTO" }],
+    ["an interface, which nothing constructs", { kind: "interface" }],
+  ])("stays unresolved for %s", (_case, overrides) => {
+    const result = callOf(repository("src/repo.ts", overrides))
+    expect(result.edges).toEqual([])
+    expect(result.diagnostics.map((d) => d.bucket)).toEqual(["local-scope"])
+  })
+})
+
 describe("a call through `super`, whose type is the class the caller's class extends", () => {
   const ADMIN = "ts:src/admin.ts#AdminService"
   const MIDDLE = "ts:src/admin.ts#Middle"

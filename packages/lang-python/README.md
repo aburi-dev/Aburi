@@ -19,8 +19,9 @@ Responsibilities:
   a data class, protocol or typed dict, so a change to a data model reads as
   one.
 - **`createImportResolver`** — the package, project, workspace-member and
-  `src` roots an absolute import resolves against; relative imports resolve
-  from the file.
+  `src` roots an absolute import resolves against, and the directory a
+  `requirements.txt`, a `Pipfile` or a `manage.py` marks as the one a program is
+  run from; relative imports resolve from the file.
 - **`detectWorkspaces`** — uv (`[tool.uv.workspace]`) and Hatch
   (`[tool.hatch.envs.<env>.workspace]`) workspaces, a repository holding two or
   more Poetry projects, and the projects of one whose root is none; each member

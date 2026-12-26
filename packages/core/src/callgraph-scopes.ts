@@ -7,6 +7,7 @@ import {
   type Symbol as IRSymbol,
   isSubmoduleReading,
   type SymbolId,
+  type SymbolKind,
 } from "@aburi/types"
 import type {
   ClassHeritages,
@@ -15,7 +16,12 @@ import type {
   Providers,
   ValueTypes,
 } from "./call-site"
-import { IMPLEMENTED_KINDS, Implementers, soleImplementation } from "./callgraph-dispatch"
+import {
+  IMPLEMENTED_KINDS,
+  Implementers,
+  soleImplementation,
+  VALUE_KINDS,
+} from "./callgraph-dispatch"
 import { ModuleExports } from "./callgraph-exports"
 import { componentKeyOf, isAssignedMember, type SymbolTable } from "./callgraph-index"
 import { ContainerRegistrations } from "./callgraph-injection"
@@ -31,6 +37,7 @@ import {
   type SpecifierTarget,
 } from "./callgraph-specifier"
 import { packageName } from "./component-manifest"
+import { declaresKind } from "./declared-kinds"
 import { pathWithinExports } from "./export-names"
 import {
   DEFAULT_EXPORT_NAME,
@@ -174,7 +181,12 @@ export function resolveThroughDeclaredType(
 ): ResolutionHit | null {
   const segments = splitTargetSegments(ctx.target)
   if (segments[0] === "super") return resolveThroughSuper(ctx, type, segments, trace)
-  return resolveThroughValueOf(ctx, boundType(ctx, type), trace)
+  const bound = boundType(ctx, type)
+  if (segments.length > 1) return resolveThroughValueOf(ctx, bound, trace)
+  // The callee is itself the class: `cls(…)`, which may be a subclass the method was called on.
+  return isValueType(bound) && ctx.run.table.keptSymbolIds.has(bound.id)
+    ? { id: bound.id, confidence: "medium" }
+    : null
 }
 
 export function resolveThroughImportedValue(
@@ -261,12 +273,13 @@ export function resolveThroughValueOf(
   const segments = splitTargetSegments(ctx.target)
   const member = segments.at(-1)
   if (segments.length < 2 || member === undefined || type === null) return null
-  if (VALUE_KINDS.has(type.kind)) return instanceMemberOf(ctx.run, type, member, trace)
+  if (isValueType(type)) return instanceMemberOf(ctx.run, type, member, trace)
   return implementedMemberOf(ctx.run, type, member, ctx.caller, trace)
 }
 
-// The kinds whose own declaration lists what a value of them is called with.
-const VALUE_KINDS: ReadonlySet<string> = new Set(["class", "enum"])
+function isValueType(type: IRSymbol | null): type is IRSymbol {
+  return type !== null && declaresKind(type, VALUE_KINDS)
+}
 
 /** The edges a Symbol's code reads: its file's, as `importsSeenBy` narrows them to the Symbol. */
 export function importsReadBy(run: ResolutionRun, symbol: IRSymbol): readonly ImportEdge[] {
@@ -443,8 +456,10 @@ function instanceMembersNamed(
 ): readonly IRSymbol[] {
   const named = declarationsNamed(run, owner.source.file, `${owner.name}.${member}`)
   // An enum's name also holds a namespace merged into it, whose functions no value of the enum has.
-  return owner.kind === "enum" ? named.filter((symbol) => symbol.kind === "method") : named
+  return declaresKind(owner, ENUM) ? named.filter((symbol) => symbol.kind === "method") : named
 }
+
+const ENUM: ReadonlySet<SymbolKind> = new Set(["enum"])
 
 /**
  * The Symbols, dropped or kept, the module of a file declares under a qualified name: the file's
@@ -486,7 +501,7 @@ function isHeldByField(member: IRSymbol): boolean {
 export function boundType(ctx: ResolveTargetContext, type: string): IRSymbol | null {
   const declaration = boundDeclaration(ctx, type)
   if (declaration === null) return null
-  return VALUE_KINDS.has(declaration.kind) || IMPLEMENTED_KINDS.has(declaration.kind)
+  return isValueType(declaration) || declaresKind(declaration, IMPLEMENTED_KINDS)
     ? declaration
     : null
 }
@@ -520,6 +535,15 @@ function boundDeclaration(ctx: ResolveTargetContext, name: string): IRSymbol | n
   }
   const bound = resolveBoundHead(typeCtx, head, tail, newTrace())
   return bound?.hit == null ? null : (ctx.run.table.allById.get(bound.hit.id) ?? null)
+}
+
+/** The class or enum a call's receiver names: `Repo` of `Repo.create()`. */
+export function classNamedByReceiver(ctx: ResolveTargetContext): IRSymbol | null {
+  const receiver = splitTargetSegments(ctx.target).slice(0, -1)
+  const [head] = receiver
+  if (head === undefined || ctx.localHead === true || ctx.parameterNames.has(head)) return null
+  const bound = boundType(ctx, receiver.join("."))
+  return isValueType(bound) ? bound : null
 }
 
 export function boundTypeWhere(

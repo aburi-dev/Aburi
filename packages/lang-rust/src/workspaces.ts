@@ -53,6 +53,7 @@ export async function detectCargoWorkspaces(
   }
   const found = await findWorkspaceManifests(workspaceRoot, CARGO_MANIFEST, {
     respectGitignore: ctx.respectGitignore,
+    configIgnore: ctx.configIgnore,
     ignore: CARGO_SEARCH_IGNORES,
   })
   const manifests = await readFoundCargoManifests(

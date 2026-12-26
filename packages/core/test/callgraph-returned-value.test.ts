@@ -150,6 +150,18 @@ describe("a call through what another call gave back", () => {
       "make.with.run",
     ],
     [
+      "a method that gives back a value of the class it is called on, by the class's name",
+      {
+        calls: [
+          ["Box.with", 2],
+          ["Box.with.run", 2, ["Box.with", 2]],
+        ],
+        imports: [FROM_BOX],
+        returns: [["ts:src/box.ts#Box.with", { self: true }]],
+      },
+      "Box.with.run",
+    ],
+    [
       "a receiver call resolved before the resolver ran",
       { resolvedBefore: { make: MAKE } },
       "make.run",

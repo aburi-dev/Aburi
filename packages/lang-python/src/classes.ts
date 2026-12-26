@@ -1,10 +1,11 @@
 import { throughParentheses, walkDescendants, writtenChildren } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 import { constructedClassOf, namedTypeOf } from "./annotations"
-import { dottedName, targetsWithin } from "./ast"
+import { dottedName, qualifiedClassName, targetsWithin } from "./ast"
 import {
   type Binding,
   boundAsAtModule,
+  classConstructedThroughReceiver,
   lookupName,
   type Scope,
   type Scopes,
@@ -22,6 +23,8 @@ export interface ClassInfo {
   readonly members: ReadonlySet<string>
   /** By member, the one named type every assignment of it gives, as the module reads it. */
   readonly memberTypes: ReadonlyMap<string, string>
+  /** By member, the call its only assignment holds the result of, where no type is known for it. */
+  readonly memberCalls: ReadonlyMap<string, Node>
   /** Its data members, each with its first declaration: in the class body, else in a method. */
   readonly fields: readonly { readonly name: string; readonly declaration: Node }[]
 }
@@ -51,14 +54,20 @@ function readClass(classNode: Node): ClassInfo {
   const classScope = body === null ? null : scopes.scopeOf(body)
   const members = new Set<string>()
   const annotatedOnly = new Set<string>()
-  const typed = new Map<string, (string | null)[]>()
+  const assigned = new Map<string, AssignedValue[]>()
+  const assign = (name: string, value: AssignedValue | null) => {
+    if (value === null) return
+    const values = assigned.get(name)
+    if (values === undefined) assigned.set(name, [value])
+    else values.push(value)
+  }
   const declarations = new Map<string, Node>()
   // An annotation without a value gives the name a type and no value, so the class does not hide
   // a member it inherits by it.
-  const note = (name: string, type: string | null | undefined, declaration: Node | null) => {
+  const note = (name: string, value: AssignedValue | null, declaration: Node | null) => {
     if (declaration !== null && isAnnotationAlone(declaration)) annotatedOnly.add(name)
     else members.add(name)
-    if (type !== undefined) typed.set(name, [...(typed.get(name) ?? []), type])
+    assign(name, value)
     if (declaration !== null && !declarations.has(name)) declarations.set(name, declaration)
   }
   const methods: Node[] = []
@@ -73,7 +82,7 @@ function readClass(classNode: Node): ClassInfo {
         const field = binding.by === "assignment" && !holdsLambda(binding.at)
         note(
           name,
-          field ? typeOfBinding(scopes, classScope, binding) : undefined,
+          field ? valueOfBinding(scopes, classScope, binding) : UNTYPED,
           field ? statementOf(binding.at) : null,
         )
       }
@@ -81,18 +90,23 @@ function readClass(classNode: Node): ClassInfo {
   }
   const selfAssigned = new Map<string, Node>()
   for (const method of methods.sort((a, b) => a.startIndex - b.startIndex)) {
-    for (const { name, assignment, type } of receiverAssignments(method)) {
-      const statement = statementOf(assignment)
-      if (isAnnotationAlone(statement)) annotatedOnly.add(name)
+    for (const { name, statement, value } of receiverAssignments(method)) {
+      if (statement !== null && isAnnotationAlone(statement)) annotatedOnly.add(name)
       else members.add(name)
-      if (type !== undefined) typed.set(name, [...(typed.get(name) ?? []), type])
-      if (!selfAssigned.has(name)) selfAssigned.set(name, statement)
+      assign(name, value)
+      if (statement !== null && !selfAssigned.has(name)) selfAssigned.set(name, statement)
     }
   }
   const memberTypes = new Map<string, string>()
-  for (const [name, types] of typed) {
-    const agreed = agreedOf(types)
-    if (agreed !== null) memberTypes.set(name, agreed)
+  const memberCalls = new Map<string, Node>()
+  for (const [name, values] of assigned) {
+    const [first, ...rest] = values
+    if (first === undefined) continue
+    if (first.type !== null) {
+      if (rest.every(({ type }) => type === first.type)) memberTypes.set(name, first.type)
+    } else if (first.call !== null && rest.length === 0) {
+      memberCalls.set(name, first.call)
+    }
   }
   const methodNames = new Set(
     methods.flatMap((method) => method.childForFieldName("name")?.text ?? []),
@@ -109,22 +123,26 @@ function readClass(classNode: Node): ClassInfo {
     bases: basesOf(classNode),
     members,
     memberTypes,
+    memberCalls,
     fields,
   }
 }
 
-// `None` sets a member no value yet, so it neither gives the member a type nor takes one away.
-function typeOfBinding(scopes: Scopes, scope: Scope, binding: Binding): string | null | undefined {
-  if (binding.type !== undefined) return typeGivenBy(scopes, scope, binding)
-  const right = binding.at.childForFieldName("right")
-  if (right !== null && throughParentheses(right).type === "none") return undefined
-  return null
+/** What an assignment says of the member it sets: its one named type, or the call it holds. */
+interface AssignedValue {
+  readonly type: string | null
+  readonly call: Node | null
 }
 
-function agreedOf(types: readonly (string | null)[]): string | null {
-  const [first, ...rest] = types
-  if (first === undefined || first === null) return null
-  return rest.every((type) => type === first) ? first : null
+const UNTYPED: AssignedValue = { type: null, call: null }
+
+// `None` sets a member no value yet, so it neither gives the member a type nor takes one away.
+function valueOfBinding(scopes: Scopes, scope: Scope, binding: Binding): AssignedValue | null {
+  const type = typeGivenBy(scopes, scope, binding)
+  if (binding.type !== undefined || type !== null) return { type, call: null }
+  const right = binding.at.childForFieldName("right")
+  if (right !== null && throughParentheses(right).type === "none") return null
+  return { type: null, call: binding.call ?? null }
 }
 
 function isAnnotationAlone(statement: Node): boolean {
@@ -145,12 +163,13 @@ export function statementOf(assignment: Node): Node {
 
 interface ReceiverAssignment {
   readonly name: string
-  readonly assignment: Node
-  /** Undefined where the value says nothing either way, as `None` does. */
-  readonly type: string | null | undefined
+  /** The assignment statement; null for a target a `for` or a `with` gives its value. */
+  readonly statement: Node | null
+  /** Null where the value says nothing either way, as `None` does. */
+  readonly value: AssignedValue | null
 }
 
-// What a method assigns to a member of its receiver, `self.x = …`, and of nothing that rebinds it.
+// What a method gives a member of its receiver, `self.x = …`, and of nothing that rebinds it.
 function receiverAssignments(method: Node): ReceiverAssignment[] {
   const scopes = scopesOf(method.tree)
   const body = method.childForFieldName("body")
@@ -159,31 +178,40 @@ function receiverAssignments(method: Node): ReceiverAssignment[] {
   if (body === null || scope === null || receiver === undefined) return []
   const out: ReceiverAssignment[] = []
   for (const node of walkDescendants(body)) {
-    if (node.type !== "assignment" && node.type !== "augmented_assignment") continue
-    const left = node.childForFieldName("left")
-    if (left === null) continue
-    for (const target of assignedAttributes(left)) {
+    const field = TARGET_FIELDS.get(node.type)
+    const targets = field === undefined ? null : node.childForFieldName(field)
+    if (targets === null) continue
+    for (const target of assignedAttributes(targets)) {
       const object = target.childForFieldName("object")
       const attribute = target.childForFieldName("attribute")
       if (object?.type !== "identifier" || object.text !== receiver || attribute === null) continue
       const found = lookupName(scopes, object, receiver)
       if (found.where !== "local" || found.scope.node.id !== method.id) continue
-      const single = target.id === throughParentheses(left).id
+      const single = target.id === throughParentheses(targets).id
       out.push({
         name: attribute.text,
-        assignment: node,
-        type: single && node.type === "assignment" ? assignedType(node, scopes, scope) : null,
+        statement: ASSIGNMENTS.has(node.type) ? statementOf(node) : null,
+        value: single && node.type === "assignment" ? valueAssigned(node, scopes, scope) : UNTYPED,
       })
     }
   }
   return out
 }
 
-function assignedAttributes(left: Node): Node[] {
-  return targetsWithin(left, UNPACKING_TARGETS).filter((target) => target.type === "attribute")
+const ASSIGNMENTS: ReadonlySet<string> = new Set(["assignment", "augmented_assignment"])
+
+// By what gives a target its value, the field the target is written in.
+const TARGET_FIELDS: ReadonlyMap<string, string> = new Map([
+  ...[...ASSIGNMENTS, "for_statement", "for_in_clause"].map((type) => [type, "left"] as const),
+  ["as_pattern", "alias"],
+])
+
+function assignedAttributes(targets: Node): Node[] {
+  return targetsWithin(targets, UNPACKING_TARGETS).filter((target) => target.type === "attribute")
 }
 
 const UNPACKING_TARGETS: ReadonlySet<string> = new Set([
+  "as_pattern_target",
   "pattern_list",
   "tuple_pattern",
   "list_pattern",
@@ -193,20 +221,29 @@ const UNPACKING_TARGETS: ReadonlySet<string> = new Set([
 ])
 
 // An annotation that names no one type leaves it to the value, as a binding's type does.
-function assignedType(assignment: Node, scopes: Scopes, scope: Scope): string | null | undefined {
+function valueAssigned(assignment: Node, scopes: Scopes, scope: Scope): AssignedValue | null {
   const annotation = assignment.childForFieldName("type")
   const annotated = annotation === null ? null : namedTypeOf(annotation)
-  if (annotated !== null) return boundAsAtModule(scopes, assignment, annotated)
+  if (annotated !== null) return typed(boundAsAtModule(scopes, assignment, annotated))
   const right = assignment.childForFieldName("right")
-  if (right === null) return null
+  if (right === null) return UNTYPED
   const value = throughParentheses(right)
-  if (value.type === "none") return undefined
+  if (value.type === "none") return null
   const constructed = constructedClassOf(value)
-  if (constructed !== null) return boundAsAtModule(scopes, assignment, constructed)
-  if (value.type !== "identifier") return null
+  if (constructed !== null) return typed(boundAsAtModule(scopes, assignment, constructed))
+  if (value.type === "call") {
+    const owner = classConstructedThroughReceiver(scopes, value)
+    return owner === null ? { type: null, call: value } : typed(qualifiedClassName(owner))
+  }
+  if (value.type !== "identifier") return UNTYPED
   const parameter = scope.bindings.get(value.text)
   const [only, ...more] = parameter ?? []
-  return more.length === 0 && only?.by === "parameter" ? typeGivenBy(scopes, scope, only) : null
+  const passed = more.length === 0 && only?.by === "parameter"
+  return passed ? typed(typeGivenBy(scopes, scope, only)) : UNTYPED
+}
+
+function typed(type: string | null): AssignedValue {
+  return { type, call: null }
 }
 
 /** The names a class's bases are written with, type arguments and keyword arguments aside. */
@@ -232,17 +269,4 @@ export function writtenBaseNames(classNode: Node): string[] {
     const name = named === null ? null : dottedName(named)
     return name === null ? [] : [name]
   })
-}
-
-function qualifiedClassName(classNode: Node): string | null {
-  const names: string[] = []
-  for (let node: Node | null = classNode; node !== null; node = node.parent) {
-    if (node.type === "function_definition" || node.type === "lambda") return null
-    if (node.type === "class_definition") {
-      const name = node.childForFieldName("name")?.text
-      if (name === undefined) return null
-      names.unshift(name)
-    }
-  }
-  return names.join(".")
 }

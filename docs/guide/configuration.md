@@ -65,7 +65,9 @@ directories such as `node_modules`, `dist` and `.next`.
 
 `build`, `out`, `target`, `coverage` and `vendor` are not among them, because source
 lives in directories of those names too. Your `.gitignore` keeps out the ones a tool
-writes. Add third-party code you commit, such as `vendor/**`, to `ignore`.
+writes. Add third-party code you commit, such as `vendor/**`, to `ignore`. A Cargo, Go,
+Poetry or nx project in a directory `ignore` names is then no Component either, unless a
+manifest declares it a member of a workspace.
 
 A language plugin may leave out files of its own language: `lang-go` skips the
 Go files the go tool skips, those whose name starts with `_` or `.` and those
