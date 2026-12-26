@@ -1,6 +1,6 @@
 {
   "name": "@aburi/lang-python",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Aburi Python language plugin: tree-sitter WASM-based modules, classes, functions and methods, decorators, imports for call resolution, rules, and uv / hatch / poetry workspace detection",
   "license": "Apache-2.0",
   "author": "kage1020",

@@ -1,6 +1,6 @@
 {
   "name": "@aburi/lang-rust",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Aburi Rust language plugin: tree-sitter WASM-based crates, modules, functions, impl methods, enums as algebraic data types, match rules, async effects, use paths for call resolution, and Cargo workspace detection",
   "license": "Apache-2.0",
   "author": "kage1020",
