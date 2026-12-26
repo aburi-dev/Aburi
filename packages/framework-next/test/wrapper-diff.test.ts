@@ -29,6 +29,12 @@ describe("a function Next.js runs behind a wrapper of the app's own", () => {
       (role: string) => `withAuth(listUsers, "${role}")`,
     ],
     [
+      "a route handler taken out of what a call makes",
+      "app/api/users/route.ts",
+      (role: string) => `export const { GET } = createHandlers({ role: "${role}" })`,
+      (role: string) => `createHandlers({ role: "${role}" }).GET`,
+    ],
+    [
       "a Pages Router API route",
       "pages/api/users.ts",
       (role: string) => `export default withAuth(async () => {}, { role: "${role}" })`,

@@ -32,8 +32,9 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
     case "false":
     case "null":
     case "undefined":
-    case "regex":
       return value.text
+    case "regex":
+      return regexText(value)
     case "number":
       return canonicalNumber(value.text)
     case "string":
@@ -86,6 +87,12 @@ export function* valueText(written: SyntaxNode): Descent<string | null> {
     default:
       return null
   }
+}
+
+/** The flags in the order a formatter sorts them into. */
+function regexText(value: SyntaxNode): string {
+  const flags = value.childForFieldName("flags")?.text ?? ""
+  return `${value.text.slice(0, value.text.length - flags.length)}${[...flags].sort().join("")}`
 }
 
 /** Their operands may be grouped either way, so a formatter drops the parentheses around the right one. */
@@ -233,7 +240,8 @@ function* computedKeyText(member: SyntaxNode): Descent<string> {
   return yield* resultOf(textOrUnread(expression ?? null))
 }
 
-function memberKey(member: SyntaxNode): string {
+/** The member a member or index expression reads, `<computed>` where only a run says which. */
+export function memberKey(member: SyntaxNode): string {
   if (member.type === "member_expression") {
     const property = member.childForFieldName("property")?.text ?? ""
     return property.length > 0 ? property : COMPUTED_TARGET_SEGMENT

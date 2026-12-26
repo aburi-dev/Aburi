@@ -578,9 +578,10 @@ Contracts:
   names them as `framework-express` and `framework-trpc` do, a factory with
   the options it is handed, and leaves inline functions out: their bodies are
   already the Symbol's. Where the framework finds a handler by its name or its
-  file, hand the value the handler is declared with to `wrappingOf(value)`: its
-  `names` are the calls the function goes through (`withAuth(…, { role: "admin" })`),
-  its `calls` what those are handed by name, for the `calls` below.
+  file, hand the declaration and the Symbol's name in it to
+  `wrappingOfDeclared(declaration, name)`: its `names` are the calls the function
+  goes through (`withAuth(…, { role: "admin" })`), its `calls` what those are
+  handed by name, for the `calls` below.
 - A plugin can also return `calls`: what the framework runs on the Symbol's
   behalf by reference, which its body does not call, such as the base procedure
   a tRPC procedure is built on. Each entry is a `FrameworkCall`, `{ target, line }`:

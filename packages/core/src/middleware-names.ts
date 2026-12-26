@@ -1,14 +1,9 @@
 import { COMPUTED_TARGET_SEGMENT, type FrameworkCall } from "@aburi/types"
 import { type Descent, descend, resultOf } from "./descent"
+import { boundValue, followed, type HeldValue } from "./held-value"
+import { isQnameSegment } from "./id"
 import { referenceCalls } from "./reference-calls"
-import {
-  calledNode,
-  moduleRoot,
-  type SyntaxNode,
-  topLevelValue,
-  unwrapValue,
-  writtenChildren,
-} from "./syntax-node"
+import { calledNode, type SyntaxNode, unwrapValue, writtenChildren } from "./syntax-node"
 import { callText, valueText } from "./value-text"
 
 const INLINE_FUNCTION_TYPES: ReadonlySet<string> = new Set([
@@ -35,30 +30,56 @@ export interface Wrapping {
   readonly calls: readonly FrameworkCall[]
 }
 
+const NO_WRAPPING: Wrapping = { names: [], calls: [] }
+
+/** `wrappingOf` what `declaration` binds `name` to, one name of a pattern included. */
+export function wrappingOfDeclared(declaration: SyntaxNode, name: string): Wrapping {
+  const bound = boundValue(declaration, name)
+  return bound === null ? NO_WRAPPING : wrappingOfHeld(bound)
+}
+
 /**
  * The calls a function goes through before a framework gets it, outermost first, which is the order
  * they run in: `withAuth(withLog(async () => {}), { role: "admin" })` is `withAuth(…, { role:
  * "admin" })` and `withLog(…)`. A call handed no inline function may wrap a handler it is handed by
- * name, and is named too; a value that is no call goes through none. A name the module binds is read
- * as what it holds.
+ * name, or make the function as a member of what it returns, and is named too; a value that is no
+ * call goes through none. A name the module binds is read as what it holds.
  */
 export function wrappingOf(value: SyntaxNode): Wrapping {
-  const reached = referenceCalls([value])
-  const outermost = heldValue(value)
-  if (outermost.type !== "call_expression") return { names: [], calls: reached }
-  const wrappers = descend(wrappersOfFunction(outermost)) ?? [
-    { call: outermost, args: argumentsOf(outermost) },
-  ]
+  return wrappingOfHeld({ value, members: [] })
+}
+
+function wrappingOfHeld(written: HeldValue): Wrapping {
+  const reached = referenceTo(written)
+  const { value, members } = followed(written)
+  const made = members.length > 0 && value.type === "new_expression"
+  if (value.type !== "call_expression" && !made) return { names: [], calls: reached }
+  const [outermost = COMPUTED_TARGET_SEGMENT, ...inner] = made
+    ? middlewareNames([value])
+    : wrapperNames(value)
   return {
-    names: wrappers.map(({ call, args }) => descend(callText(call, args))),
-    calls: [...reached, ...referenceCalls(argumentsWithin(outermost))],
+    names: [[outermost, ...members].join("."), ...inner],
+    calls: [...reached, ...referenceCalls(argumentsWithin(value))],
   }
+}
+
+function wrapperNames(call: SyntaxNode): string[] {
+  const wrappers = descend(wrappersOfFunction(call)) ?? [{ call, args: argumentsOf(call) }]
+  return wrappers.map((wrapper) => descend(callText(wrapper.call, wrapper.args)))
+}
+
+function referenceTo({ value, members }: HeldValue): FrameworkCall[] {
+  if (!members.every((member) => isQnameSegment(member))) return []
+  return referenceCalls([value]).map(({ target, line }) => ({
+    target: [target, ...members].join("."),
+    line,
+  }))
 }
 
 /** What a call is handed, an argument that is a call read as what that is handed. */
 function argumentsWithin(call: SyntaxNode): SyntaxNode[] {
   const handed: SyntaxNode[] = []
-  const unread = [call]
+  const unread = call.type === "call_expression" ? [call] : argumentsOf(call).map(unwrapValue)
   for (let next = unread.pop(); next !== undefined; next = unread.pop()) {
     if (next.type === "call_expression") {
       unread.push(...curriedArguments(next).map(unwrapValue).reverse())
@@ -80,20 +101,11 @@ export function curriedArguments(call: SyntaxNode): SyntaxNode[] {
   return lists.flat()
 }
 
-/** A value read through the names the module's top level binds it to. */
+/** `written` read as what the module's own names and objects hold; itself where they do not say. */
 export function heldValue(written: SyntaxNode): SyntaxNode {
-  const followed = new Set<string>()
-  let value = unwrapValue(written)
-  while (NAMES.has(value.type) && !followed.has(value.text)) {
-    followed.add(value.text)
-    const bound = topLevelValue(moduleRoot(value), value.text)
-    if (bound === null) break
-    value = unwrapValue(bound)
-  }
-  return value
+  const { value, members } = followed({ value: written, members: [] })
+  return members.length === 0 ? value : unwrapValue(written)
 }
-
-const NAMES: ReadonlySet<string> = new Set(["identifier", "shorthand_property_identifier"])
 
 /** `call` by its callee and arguments, those `isNamedApart` accepts written as `…`. */
 export function wrapperName(

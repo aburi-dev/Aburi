@@ -1,4 +1,10 @@
-import { declaratorValue, middlewareNames, type SyntaxNode, wrappingOf } from "@aburi/core"
+import {
+  declaratorValue,
+  middlewareNames,
+  type SyntaxNode,
+  wrappingOf,
+  wrappingOfDeclared,
+} from "@aburi/core"
 import { describe, expect, it } from "vitest"
 import { parseSource, requireTree } from "./fixtures/ctx"
 
@@ -127,6 +133,7 @@ describe("middlewareNames, of what a framework is handed", () => {
   it.each([
     ["a number", "limit(.5, 0XFF, 1E5, 1.50)", "limit(0.5, 0xff, 1e5, 1.5)"],
     ["an index", "guards[0XF]", "guards[0xf]"],
+    ["a regular expression's flags", "cors(/[/]\\/a/ig)", "cors(/[/]\\/a/gi)"],
     ["a run of `&&`", "guard({ on: x && (y && z) })", "guard({ on: x && y && z })"],
     ["a run of `||`", "guard(x || (y || z))", "guard(x || y || z)"],
     ["a run of `??`", "guard(x ?? (y ?? z))", "guard(x ?? y ?? z)"],
@@ -200,6 +207,86 @@ describe("wrappingOf, of the calls a function goes through", () => {
         { target: "listUsers", line: 3 },
       ],
     })
+  })
+
+  it.each([
+    [
+      "a member read off what a call makes",
+      'createHandlers({ role: "admin" }).GET',
+      "",
+      ['createHandlers({ role: "admin" }).GET'],
+    ],
+    [
+      "a member of what `new` makes",
+      "new Handlers({ GET: () => {} }).GET",
+      "",
+      ["new Handlers({ GET: … }).GET"],
+    ],
+    [
+      "a name bound in a pattern, and one in the pattern of another",
+      "GET",
+      "const { handlers: { GET } } = auth\nconst [, auth] = NextAuth(options)",
+      ["NextAuth(options).1.handlers.GET"],
+    ],
+    [
+      "a member of an object the module writes",
+      "handlers.GET",
+      "const handlers = { ...rest, GET: withAuth(async () => {}, 5), POST }",
+      ["withAuth(…, 5)"],
+    ],
+    [
+      "none, for a member a later spread may replace",
+      "handlers.GET",
+      "const handlers = { GET: withAuth(async () => {}), ...rest }",
+      [],
+    ],
+  ])("names %s", async (_label, expression, module, names) => {
+    expect(wrappingOf(await written(expression, module)).names).toEqual(names)
+  })
+
+  it.each([
+    ["on its own", "handler = withAuth(listUsers)", "handler", "withAuth(listUsers)"],
+    ["under its key", "{ GET, POST } = handlers(options)", "GET", "handlers(options).GET"],
+    [
+      "under another",
+      "{ list: GET, ...rest } = handlers(options)",
+      "GET",
+      "handlers(options).list",
+    ],
+    [
+      "with a default",
+      "{ list: GET = none, POST } = handlers(options)",
+      "GET",
+      "handlers(options).list",
+    ],
+    ["by position", "[, [GET = none]] = handlers(options)", "GET", "handlers(options).1.0"],
+    ["as the rest", "{ GET, ...rest } = handlers(options)", "rest", "handlers(options)"],
+    [
+      "under a computed key",
+      "{ [verb]: GET } = handlers(options)",
+      "GET",
+      "handlers(options).<computed>",
+    ],
+  ])("names what a declaration binds a name to, %s", async (_label, declarator, name, expected) => {
+    const { tree } = await parseSource(`const ${declarator}`, "src/a.ts")
+    const [declaration] = requireTree(tree).rootNode.namedChildren
+    if (declaration == null) throw new Error("test fixture invariant: no declaration")
+
+    expect(wrappingOfDeclared(declaration, name).names).toEqual([expected])
+  })
+
+  it("calls the member a pattern reads off a name, but not one only a run says", async () => {
+    const { tree } = await parseSource(
+      "const { users: { GET }, [verb]: POST } = handlers",
+      "src/a.ts",
+    )
+    const [declaration] = requireTree(tree).rootNode.namedChildren
+    if (declaration == null) throw new Error("test fixture invariant: no declaration")
+
+    expect(wrappingOfDeclared(declaration, "GET").calls).toEqual([
+      { target: "handlers.users.GET", line: 1 },
+    ])
+    expect(wrappingOfDeclared(declaration, "POST").calls).toEqual([])
   })
 
   it("reads names that hold each other once", async () => {

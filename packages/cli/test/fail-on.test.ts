@@ -451,6 +451,28 @@ describe("evaluateClause — the directives modules open with", () => {
     expect(observed).toBe(counted)
   })
 
+  it.each([
+    [
+      "the head declares outside test code",
+      "test/mock.tsx",
+      false,
+      ["app/page.tsx", "test/mock.tsx"],
+    ],
+    ["the base alone declares in, in test code", "src/a.ts", false, ["app/page.tsx"]],
+    ["the head declares in test code", "test/mock.tsx", true, ["app/page.tsx"]],
+  ])("judge, in the non-test scope, a module %s by it", (_label, file, inTestFile, files) => {
+    const symbol = makeSymbol({
+      id: `ts:${file}#made`,
+      name: "made",
+      ...(inTestFile && { inTestFile }),
+    })
+    const head = makeIR({ symbols: [symbol] })
+    const scope = changeScope({ nonTest: true, exported: false }, { base: mocked, head })
+
+    const { modules } = evaluation("api-changed", DIRECTIVES, scope)
+    expect(modules.map((module) => module.file)).toEqual(files)
+  })
+
   it.each(["changed", "removed", "logic-changed", "syntax-changed"])(
     "count under no %s",
     (token) => {

@@ -1,10 +1,4 @@
-import {
-  asSyntaxNode,
-  declaratorValue,
-  exportNames,
-  type SyntaxNode,
-  wrappingOf,
-} from "@aburi/core"
+import { asSyntaxNode, exportNames, type Wrapping, wrappingOfDeclared } from "@aburi/core"
 import type {
   FrameworkClassifyContext,
   OpaqueAstNode,
@@ -40,10 +34,7 @@ export function classifySvelteKitSymbol(
   const { role } = first
   const extra = role === "actions" ? readActionsObject(symbol) : null
   const sequence = role === "handle" ? sequencedHandles(symbol, ctx) : null
-  const value = VALUE_ROLES.has(role) ? null : initializerOf(symbol)
-  // The function an export is initialised with by name (`export const DELETE = wipe`), or that a
-  // wrapper is handed by one, SvelteKit then calls.
-  const wrapping = value === null || sequence !== null ? null : wrappingOf(value)
+  const wrapping = VALUE_ROLES.has(role) || sequence !== null ? null : wrappingOfExport(symbol)
   const calls = extra?.calls ?? sequence?.calls ?? wrapping?.calls ?? []
   const middleware =
     extra !== null ? actionsMiddleware(extra) : (sequence?.names ?? wrapping?.names ?? [])
@@ -126,7 +117,8 @@ function escapedEntry(text: string): string {
   return text.replaceAll(";", "%3B")
 }
 
-function initializerOf(symbol: SymbolCandidate<OpaqueAstNode>): SyntaxNode | null {
+/** The function an export is initialised with by name, or that a wrapper is handed by one, SvelteKit then calls. */
+function wrappingOfExport(symbol: SymbolCandidate<OpaqueAstNode>): Wrapping | null {
   const statement = asSyntaxNode(symbol.fullNode)
-  return statement === null ? null : declaratorValue(statement, symbol.name)
+  return statement === null ? null : wrappingOfDeclared(statement, symbol.name)
 }

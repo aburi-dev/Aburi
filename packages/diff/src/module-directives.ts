@@ -1,4 +1,4 @@
-import { compareBy } from "@aburi/core"
+import { compareBy, compareCodeUnit, stringArraysEqual } from "@aburi/core"
 import type { IR, ModuleDirectiveChange } from "@aburi/types"
 import { type AbsentSide, type LossSides, lostCounterpart } from "./components"
 import type { SymbolPair } from "./match"
@@ -20,26 +20,42 @@ export function moduleDirectiveChanges(
   const declaring = { base: declaringFiles(sides, "base"), head: declaringFiles(sides, "head") }
   const holds = (side: AbsentSide, file: string | null): boolean =>
     file !== null && (written[side].has(file) || declaring[side].has(file))
+  const declared = (file: string | null): boolean =>
+    file !== null && (declaring.base.has(file) || declaring.head.has(file))
+  const isKnown = (file: string, absentFrom: AbsentSide): boolean =>
+    lostCounterpart(file, absentFrom, sides) === undefined
   return pairFiles(written, movedFiles(pairs, holds, sides), sides)
-    .filter(({ base, head }) => {
-      if (base !== null && lostCounterpart(base, "head", sides) !== undefined) return false
-      if (head !== null && lostCounterpart(head, "base", sides) !== undefined) return false
-      if (holds("base", base) && holds("head", head)) return true
-      return ![base, head].some(
-        (file) => file !== null && (declaring.base.has(file) || declaring.head.has(file)),
-      )
-    })
-    .flatMap(({ base, head }): ModuleDirectiveChange[] => {
-      const before = (base === null ? undefined : written.base.get(base)) ?? []
-      const after = (head === null ? undefined : written.head.get(head)) ?? []
-      const added = after.filter((directive) => !before.includes(directive))
-      const removed = before.filter((directive) => !after.includes(directive))
-      const file = head ?? base
-      if (file === null || added.length + removed.length === 0) return []
-      const baseFile = base === null || base === file ? {} : { baseFile: base }
-      return [{ file, ...baseFile, added, removed }]
+    .flatMap(({ bases, head }): ModuleDirectiveChange[] => {
+      if (head !== null && !isKnown(head, "base")) return []
+      const read = bases.filter((file) => isKnown(file, "head"))
+      if (read.length < bases.length && read.length === 0) return []
+      const held = read.filter((file) => holds("base", file))
+      const was = held.length > 0 ? held : read.slice(0, 1)
+      const compared = held.length > 0 && holds("head", head)
+      if (!compared && [...was, head].some(declared)) return []
+      return changeOf(was, head, written)
     })
     .sort(compareBy(({ file }) => file))
+}
+
+/** Of a module several were merged into, what any of them opened with and it does not, and the reverse. */
+function changeOf(
+  bases: readonly string[],
+  head: string | null,
+  written: BySide<Directives>,
+): ModuleDirectiveChange[] {
+  const after = (head === null ? undefined : written.head.get(head)) ?? []
+  const was = bases.map((file) => ({ file, directives: written.base.get(file) ?? [] }))
+  const before = was.length > 0 ? was.map(({ directives }) => directives) : [[]]
+  const added = after.filter((directive) => before.some((each) => !each.includes(directive)))
+  const removed = [...new Set(before.flat())]
+    .filter((directive) => !after.includes(directive))
+    .sort(compareCodeUnit)
+  const changed = was.find(({ directives }) => !stringArraysEqual(directives, after))
+  const file = head ?? changed?.file
+  if (file === undefined || added.length + removed.length === 0) return []
+  const baseFile = changed === undefined || changed.file === file ? {} : { baseFile: changed.file }
+  return [{ file, ...baseFile, added, removed }]
 }
 
 type BySide<T> = Readonly<Record<AbsentSide, T>>
@@ -53,9 +69,9 @@ function declaringFiles(sides: LossSides, side: AbsentSide): ReadonlySet<string>
   return new Set(sides[side].symbolFiles.values())
 }
 
-/** One module on each side, null where the side has none. */
+/** The files of the base that are one module of the head, null where the head has none. */
 interface FilePair {
-  readonly base: string | null
+  readonly bases: readonly string[]
   readonly head: string | null
 }
 
@@ -64,30 +80,23 @@ function pairFiles(
   moved: ReadonlyMap<string, string>,
   { renames }: LossSides,
 ): FilePair[] {
-  const cameFrom = new Map([...moved].map(([base, head]) => [head, base]))
+  const cameFrom = new Map<string, string[]>()
+  for (const [base, head] of moved) cameFrom.set(head, [...(cameFrom.get(head) ?? []), base])
+  const origins = (file: string) => renames.headToBase.get(file) ?? cameFrom.get(file)
+  const destination = (file: string) => renames.baseToHead.get(file) ?? moved.get(file)
   const pairs: FilePair[] = []
-  const paired = new Set<string>()
+  const heads = new Set(written.head.keys())
   for (const base of written.base.keys()) {
-    const goneTo = renames.baseToHead.get(base) ?? moved.get(base)
     // Another file may stand at the path of one that moved here from elsewhere.
-    const head = goneTo ?? (cameFrom.has(base) || renames.headToBase.has(base) ? null : base)
-    pairs.push({ base, head })
-    if (head !== null) paired.add(head)
+    const head = destination(base) ?? (origins(base) === undefined ? base : null)
+    if (head === null) pairs.push({ bases: [base], head })
+    else heads.add(head)
   }
-  for (const head of written.head.keys()) {
-    if (paired.has(head)) continue
-    const from = renames.headToBase.get(head)?.[0] ?? cameFrom.get(head)
-    pairs.push({ base: from ?? (goesElsewhere(head, moved, renames) ? null : head), head })
+  for (const head of heads) {
+    const own = destination(head) === undefined ? [head] : []
+    pairs.push({ bases: origins(head) ?? own, head })
   }
   return pairs
-}
-
-function goesElsewhere(
-  base: string,
-  moved: ReadonlyMap<string, string>,
-  renames: LossSides["renames"],
-): boolean {
-  return moved.has(base) || renames.baseToHead.has(base)
 }
 
 /**

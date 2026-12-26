@@ -1,11 +1,10 @@
 import {
   asSyntaxNode,
-  declaratorValue,
   exportNames,
   recordedFrameworks,
   type SyntaxNode,
   type Wrapping,
-  wrappingOf,
+  wrappingOfDeclared,
 } from "@aburi/core"
 import {
   CALL_ARGUMENT_FUNCTION_DERIVED_BY,
@@ -118,8 +117,8 @@ function wrappingOfExport(
   symbol: SymbolCandidate<OpaqueAstNode>,
   statement: SyntaxNode | null,
 ): Wrapping {
-  const value = statement === null ? null : declaratorValue(statement, symbol.name)
-  return value === null || MIDDLEWARE_ROLES.has(role) ? NO_MIDDLEWARE : wrappingOf(value)
+  if (statement === null || MIDDLEWARE_ROLES.has(role)) return NO_MIDDLEWARE
+  return wrappingOfDeclared(statement, symbol.name)
 }
 
 /** Each route path the module is at, and whether one of its routes is an index or a pathless layout. */

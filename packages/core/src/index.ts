@@ -167,6 +167,7 @@ export {
   type Wrapping,
   wrapperName,
   wrappingOf,
+  wrappingOfDeclared,
 } from "./middleware-names"
 export { canonicalNumber } from "./number-literal"
 export { compareBy, compareCodeUnit, compareShapeMembers, stringArraysEqual } from "./order"

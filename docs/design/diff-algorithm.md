@@ -1473,7 +1473,9 @@ holds. `--base` / `--head` has no git to ask, and a file is often renamed as it 
 (`form.tsx` → `form.client.tsx`). A side holds a file it has a Symbol of or a directive of. So a
 module that keeps its directive and re-exports what moved out of it is compared with itself, a barrel
 the base had that takes a component in is too, and a deleted module one of whose helpers lives on
-elsewhere is a module gone, not one that lost its directive.
+elsewhere is a module gone, not one that lost its directive. Several files that went to one are one
+module: it `removed` what any of them opened with and it does not, `added` what any of them lacked,
+and `baseFile` is the first of them, by path, whose directives are not its own.
 
 **A module one side alone holds is left out.** It came with its directive or went with it, and its
 Symbols are listed as added or removed. One that holds no Symbol on either side, as a barrel that only
@@ -1700,7 +1702,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF1 | Feed the same IR as base/head, with nothing in `stats.skippedFiles` | every summary count but `unchanged` is 0, changes/components/dependencies/notCompared/declinedCalls all empty |
 | DF1b | Feed the same IR as base/head, with a file in `stats.skippedFiles` | every summary count but `unchanged` is still 0, but 1 entry in notCompared — the comparison covered less than the counts suggest |
 | DF1c | A file in `stats.partlyReadFiles` of the base alone, of the head alone, of both with two `contentHash`es, and of both with one; the same with the file renamed by git; one the other side skipped, under one path and renamed; one text under two paths with no rename, and with a second copy at the head; a document that omits the key | One `partlyRead` entry with what each side recovered from and `null` for a side that names no error, under the head path with `basePath` when renamed; none where the hashes agree, renamed or not; the side that skipped it by its `skipReason`; none, and the copy alone; `[]`; the Symbol counts as they are without the list |
-| DF1d | Modules whose `moduleDirectives` differ: one that lost `"use client"`, gained it, or swapped `"use cache"` for another; the same with the file renamed by git, and with no git but all its Symbols at a new path; one whose Symbols moved out from behind it, or into a barrel the base had; one deleted with a helper of it kept elsewhere; one with the same directives moved; a module added or removed with its directive, holding a Symbol or none; one the other side skipped; a document that omits the key | One entry naming what the module `added` and `removed`, with `baseFile` where it moved; none for the module that moved with its directives, the ones that kept theirs as Symbols came and went, the one added or removed with a Symbol, the skipped one and the older document |
+| DF1d | Modules whose `moduleDirectives` differ: one that lost `"use client"`, gained it, or swapped `"use cache"` for another; the same with the file renamed by git, and with no git but all its Symbols at a new path; one whose Symbols moved out from behind it, or into a barrel the base had; one deleted with a helper of it kept elsewhere; two merged into one; one with the same directives moved; a module added or removed with its directive, holding a Symbol or none; one the other side skipped; a document that omits the key | One entry naming what the module `added` and `removed`, with `baseFile` where it moved; none for the module that moved with its directives, the ones that kept theirs as Symbols came and went, the one added or removed with a Symbol, the skipped one and the older document |
 | DF2 | 1 new Symbol in head | added: 1, 1 entry in the Markdown Added section |
 | DF3 | 1 Symbol deleted from base | removed: 1 |
 | DF4 | Only a rule's condition changed | changed: 1, delta.logicChanged: true, delta.apiChanged: false |

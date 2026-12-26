@@ -335,6 +335,34 @@ describe("scan — the modules of a SvelteKit app", () => {
     expect(read("src/routes/a/+server.ts", "GET")?.middleware).toEqual(["withUser(…)"])
   })
 
+  it("names the call that makes the actions, or some of them, from what it is handed", async () => {
+    const actionsOf = async (written: string) => {
+      const read = await scanned({
+        "package.json": SVELTEKIT_APP,
+        "src/routes/+page.server.ts": [
+          'import { audited, guardActions, save } from "$lib/guards"',
+          written,
+        ].join("\n"),
+      })
+      return [
+        read("src/routes/+page.server.ts", "actions")?.middleware,
+        read.calls("src/routes/+page.server.ts", "actions"),
+      ]
+    }
+
+    expect(
+      await actionsOf('export const actions = guardActions({ save }, { role: "admin" })'),
+    ).toEqual([['guardActions({ save }, { role: "admin" })'], ["guardActions@2"]])
+    expect(
+      await actionsOf(
+        'export const actions = { drop: audited(save), ...guardActions({ save }, { role: "admin" }) }',
+      ),
+    ).toEqual([
+      ['...guardActions({ save }, { role: "admin" })', "drop:audited(save)"],
+      ["audited@2", "guardActions@2", "save@2"],
+    ])
+  })
+
   it("reads actions an export clause names", async () => {
     const read = await scanned({
       "package.json": SVELTEKIT_APP,

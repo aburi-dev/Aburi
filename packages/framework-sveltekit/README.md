@@ -90,7 +90,9 @@ A `load`, a request handler, a form action or a hook that is wrapped in function
 names them as its `middleware`, outermost first, each with what it is handed and `…` for the
 function itself: `export const load = withUser(async () => { … }, { role: "admin" })` gives
 `withUser(…, { role: "admin" })`. `actions` names each action's after the action
-(`save:withUser(…, { role: "admin" })`). Dropping one, or handing it other options, is a logic change.
+(`save:withUser(…, { role: "admin" })`), behind the call that makes the object where one does
+(`guardActions({ save }, { role: "admin" })`). Dropping one, or handing it other options, is a logic
+change.
 An export or an action written as a name is read as what the module binds the name to, and a function
 a wrapper is handed by name (`withUser(publish)`) is called by the Symbol, so its effects reach it.
 

@@ -335,10 +335,14 @@ export function changeScope(scope: FailOnScope, documents?: ComparedDocuments): 
   }
 }
 
-/** By head path, as a change names the module; the base's where the head has no such file. */
+/** By head path, as a change names the module; the base's where the head declares nothing in the file. */
 function testFilesOf(documents: ComparedDocuments | undefined): ReadonlySet<string> {
-  const symbols =
-    documents === undefined ? [] : [...documents.base.symbols, ...documents.head.symbols]
+  if (documents === undefined) return new Set()
+  const declared = new Set(documents.head.symbols.map((symbol) => symbol.source.file))
+  const symbols = [
+    ...documents.head.symbols,
+    ...documents.base.symbols.filter((symbol) => !declared.has(symbol.source.file)),
+  ]
   return new Set(
     symbols.filter((symbol) => symbol.inTestFile === true).map((symbol) => symbol.source.file),
   )

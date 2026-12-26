@@ -117,6 +117,24 @@ describe("the directives a module opens with, across an edit", () => {
       holding({ "lib/format.ts": ["formatAmount"] }, []),
       [],
     ],
+    [
+      "two modules that had it are merged into one without it, once",
+      holding({ "ui/a.tsx": ["Form"], "ui/b.tsx": ["Field"] }, ["ui/a.tsx", "ui/b.tsx"]),
+      holding({ "ui/both.tsx": ["Form", "Field"] }, []),
+      [{ file: "ui/both.tsx", baseFile: "ui/a.tsx", added: [], removed: [CLIENT] }],
+    ],
+    [
+      "one that had it takes in one that had not, which gains it",
+      holding({ "ui/a.tsx": ["Form"], "ui/b.tsx": ["Field"] }, ["ui/a.tsx"]),
+      holding({ "ui/both.tsx": ["Form", "Field"] }, ["ui/both.tsx"]),
+      [{ file: "ui/both.tsx", baseFile: "ui/b.tsx", added: [CLIENT], removed: [] }],
+    ],
+    [
+      "two that had it are merged into one that has it",
+      holding({ "ui/a.tsx": ["Form"], "ui/b.tsx": ["Field"] }, ["ui/a.tsx", "ui/b.tsx"]),
+      holding({ "ui/both.tsx": ["Form", "Field"] }, ["ui/both.tsx"]),
+      [],
+    ],
   ])("are the module's own where %s", (_label, base, head, changes) => {
     expect(changesBetween(base, head)).toEqual(changes)
   })
