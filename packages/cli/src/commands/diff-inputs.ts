@@ -8,8 +8,7 @@ export interface RefSpec {
 }
 
 export type DiffInputs =
-  | { kind: "refs"; spec: RefSpec }
-  | { kind: "files"; base: string; head: string }
+  { kind: "refs"; spec: RefSpec } | { kind: "files"; base: string; head: string }
 
 export function chooseInputs(options: {
   refSpec?: string | null

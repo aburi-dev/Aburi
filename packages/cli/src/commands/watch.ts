@@ -38,8 +38,7 @@ import type { ScanReport } from "./scan-report"
 export const DEFAULT_WATCH_DELAY_MS: number = DEFAULT_CHANGE_DELAY_MS
 
 export type WatchProgress =
-  | { readonly kind: "scan"; readonly progress: ScanProgress }
-  | { readonly kind: "watching" }
+  { readonly kind: "scan"; readonly progress: ScanProgress } | { readonly kind: "watching" }
 
 export interface WatchedScan {
   report: ScanReport

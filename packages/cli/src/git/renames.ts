@@ -163,8 +163,7 @@ const MAX_REPORTED_FIELD_LENGTH = 120
 const NAME_STATUS_FIELD = /^[A-Z]\d*$/
 
 export type RenameRecords =
-  | { ok: true; renames: GitRenameMap }
-  | { ok: false; index: number; field: string }
+  { ok: true; renames: GitRenameMap } | { ok: false; index: number; field: string }
 
 export function parseRenameRecords(stdout: string): RenameRecords {
   const fields = stdout.split("\0")

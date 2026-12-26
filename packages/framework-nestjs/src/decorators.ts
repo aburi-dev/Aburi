@@ -1,10 +1,5 @@
 export type NestjsClassRole =
-  | "module"
-  | "controller"
-  | "provider"
-  | "filter"
-  | "resolver"
-  | "gateway"
+  "module" | "controller" | "provider" | "filter" | "resolver" | "gateway"
 
 export interface NestjsClassDecorator {
   extKind: string

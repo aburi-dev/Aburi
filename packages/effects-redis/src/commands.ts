@@ -53,11 +53,7 @@ export interface ControlCommand {
 }
 
 export type RedisCommand =
-  | DataCommand
-  | ContainerCommand
-  | PubSubCommand
-  | ScriptCommand
-  | ControlCommand
+  DataCommand | ContainerCommand | PubSubCommand | ScriptCommand | ControlCommand
 
 // Redis's command table, as `COMMAND INFO` reports it: a command flagged `write` writes, one
 // flagged `readonly` reads, and its key specification places its keys.
