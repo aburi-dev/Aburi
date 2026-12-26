@@ -87,10 +87,25 @@ export function partlyFoldedSection(
   open: readonly string[],
   body: readonly string[],
   summary: string,
+  names?: { readonly rows: readonly string[]; readonly summary: string },
 ): Section | null {
   if (open.length === 0 && body.length === 0) return null
-  const lines = [headingOf(title), "", ...open, ...(body.length === 0 ? [] : fold(summary, body))]
-  return { title, lines }
+  const heading = headingOf(title)
+  const lines = [heading, "", ...open, ...(body.length === 0 ? [] : fold(summary, body))]
+  return names === undefined ? { title, lines } : withFoldedNames({ title, lines }, heading, names)
+}
+
+function withFoldedNames(
+  section: Section,
+  heading: string,
+  { rows, summary }: { readonly rows: readonly string[]; readonly summary: string },
+): Section {
+  const short = [heading, "", ...fold(summary, [NAMES_ONLY_LINE, "", ...rows])]
+  return {
+    ...section,
+    ...(byteLength(short) >= byteLength(section.lines) ? {} : { short }),
+    names: { heading, rows, folded: summary },
+  }
 }
 
 export function foldedSection(
@@ -103,13 +118,7 @@ export function foldedSection(
   const heading = headingOf(title)
   const lines = [heading, "", ...fold(summary, body)]
   if (namesOnly === undefined) return { title, lines }
-  const short = [heading, "", ...fold(summary, [NAMES_ONLY_LINE, "", ...namesOnly])]
-  return {
-    title,
-    lines,
-    ...(byteLength(short) >= byteLength(lines) ? {} : { short }),
-    names: { heading, rows: namesOnly, folded: summary },
-  }
+  return withFoldedNames({ title, lines }, heading, { rows: namesOnly, summary })
 }
 
 function fold(summary: string, body: readonly string[]): string[] {

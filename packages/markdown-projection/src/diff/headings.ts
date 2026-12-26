@@ -12,11 +12,11 @@ export type SectionKey =
   | "movedChanged"
   | "moved"
   | "components"
+  | "otherCode"
   | "dependencies"
   | "dropped"
   | "confidence"
   | "renamedOnly"
-  | "syntaxOnly"
   | "tests"
   | "generated"
 
@@ -34,11 +34,11 @@ const SECTIONS: Readonly<Record<SectionKey, { readonly emoji: string; readonly n
   movedChanged: { emoji: "🔀", name: "Moved + Changed" },
   moved: { emoji: "🔀", name: "Moved" },
   components: { emoji: "🧱", name: "Component changes" },
+  otherCode: { emoji: "📝", name: "Other code changes" },
   dependencies: { emoji: "🔗", name: "Dependency changes" },
   dropped: { emoji: "💧", name: "Dropped changes" },
   confidence: { emoji: "🎚", name: "Confidence changes" },
   renamedOnly: { emoji: "🏷", name: "Rename-only changes" },
-  syntaxOnly: { emoji: "🎨", name: "Syntax-only changes" },
   tests: { emoji: "🧪", name: "Test files" },
   generated: { emoji: "⚙", name: "Generated files" },
 }

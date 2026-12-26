@@ -2,7 +2,7 @@ import { changed, emptySummary, headings, makeDiff, moved } from "@aburi/test-su
 import type { SymbolChange } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { projectDiff } from "../src"
-import { relocated, symbolWithBody } from "./fixtures"
+import { relocated, renamedInside, symbolWithBody } from "./fixtures"
 import { bytes, noteOf } from "./markdown"
 
 const GITHUB_LIMIT = 65536
@@ -38,7 +38,7 @@ describe("projectDiff — maxBytes", () => {
   it("emits the whole document when no budget is given", () => {
     const md = projectDiff(crowdedDiff(600))
     expect(bytes(md)).toBeGreaterThan(GITHUB_LIMIT)
-    expect(md).toContain("## 🎨 Syntax-only changes")
+    expect(md).toContain("## 📝 Other code changes")
     expect(md).not.toContain("omitted")
   })
 
@@ -75,9 +75,9 @@ describe("projectDiff — maxBytes", () => {
       "## 🔧 Logic changes",
       "## ➕ Added",
       "## 🔀 Moved",
+      "## 📝 Other code changes",
       "## 💧 Dropped changes",
       "## 🎚 Confidence changes",
-      "## 🎨 Syntax-only changes",
     ])
     expect(noteOf(md)).toBe(
       "> ⚠ **1 section was cut short** and **1 section was omitted** to keep this report within 2000 bytes. Cut short: ➕ Added. Omitted: 📋 Overview. The full report is the same diff rendered without a size cap.",
@@ -92,7 +92,7 @@ describe("projectDiff — maxBytes", () => {
         changed(symbolWithBody("ApiOne"), { apiChanged: true }),
         moved(movedOne, relocated(movedOne, "src/moved/MovedOne.ts"), "id-match"),
         ...Array.from({ length: 300 }, (_, i) =>
-          changed(symbolWithBody(`Syntax${String(i).padStart(4, "0")}`), { syntaxChanged: true }),
+          renamedInside(symbolWithBody(`Renamed${String(i).padStart(4, "0")}`)),
         ),
       ],
     })
@@ -100,7 +100,7 @@ describe("projectDiff — maxBytes", () => {
     expect(md).toContain("**1 section was omitted**")
     expect(md).toContain("## ⚠ API changes")
     expect(md).toContain("## 🔀 Moved")
-    expect(md).not.toContain("## 🎨 Syntax-only changes")
+    expect(md).not.toContain("## 🏷 Rename-only changes")
   })
 
   it("keeps the ordinary wording when nothing is left but the document still fits", () => {
@@ -166,7 +166,7 @@ describe("projectDiff — maxBytes at a budget nothing fits", () => {
   it("names every section it dropped, in the order the document would have shown them", () => {
     expect(noteOf(md)).toContain("**8 sections were omitted**")
     expect(noteOf(md)).toContain(
-      ": 📋 Overview, ⚠ API changes, 🔧 Logic changes, ➕ Added, 🔀 Moved, 💧 Dropped changes, 🎚 Confidence changes, 🎨 Syntax-only changes.",
+      ": 📋 Overview, ⚠ API changes, 🔧 Logic changes, ➕ Added, 🔀 Moved, 📝 Other code changes, 💧 Dropped changes, 🎚 Confidence changes.",
     )
     expect(noteOf(md)).not.toContain("names only")
   })

@@ -1,15 +1,20 @@
 import {
   type ArrayDelta,
+  type ChangedLine,
+  type ChangedSource,
   type Confidence,
   type Effect,
   lastSegment,
   type MiddlewareDelta,
+  type RenamedLogicDelta,
   type ShapeDelta,
   type Signature,
   type SignatureDelta,
+  type SymbolDelta,
 } from "@aburi/types"
 import {
   compareStrings,
+  counted,
   type EndpointParts,
   formatInput,
   targetText,
@@ -60,11 +65,19 @@ const SHAPE: readonly FingerprintAxis[] = ["shape"]
 const SHAPE_AND_SYNTAX: readonly FingerprintAxis[] = ["shape", "syntax"]
 const NO_AXIS: readonly FingerprintAxis[] = []
 
-export function renderDeltaBody(change: ChangedEntry, notes: CalleeNotes): string[] {
-  return renderDiffBlock(deltaLines(change, notes))
+export function renderDeltaBody(
+  change: ChangedEntry,
+  notes: CalleeNotes,
+  changedSource: ChangedSource | null,
+): string[] {
+  return renderDiffBlock(deltaLines(change, notes, changedSource))
 }
 
-export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[] {
+export function deltaLines(
+  change: ChangedEntry,
+  notes: CalleeNotes,
+  changedSource: ChangedSource | null = null,
+): DiffLine[] {
   const { delta, before, after } = change
   const lines: DiffLine[] = []
   const explained = new Set<FingerprintAxis>()
@@ -145,6 +158,10 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
     if (delta.visibilityChanged) pair("visibility", before.visibility, after.visibility)
   })
   if (delta.confidenceChanged === true) pair("confidence", before.confidence, after.confidence)
+  // The other lines are what was extracted, so an edit they do not explain is shown as it is written.
+  if (delta.syntaxChanged && (isOtherCode(delta) || !explained.has("syntax"))) {
+    explaining(SYNTAX, () => appendChangedSource(lines, changedSource))
+  }
   for (const axis of ["api", "logic", "syntax", "shape"] as const) {
     const flagged = {
       api: delta.apiChanged,
@@ -159,6 +176,43 @@ export function deltaLines(change: ChangedEntry, notes: CalleeNotes): DiffLine[]
     }
   }
   return lines
+}
+
+/** Whether a change moved nothing the fingerprints read but the syntax. */
+export function isOtherCode(delta: SymbolDelta): boolean {
+  return (
+    delta.syntaxChanged && !delta.apiChanged && !delta.logicChanged && delta.shapeChanged !== true
+  )
+}
+
+/** A longer edit is read in the source diff; these say whether to open it. */
+const SOURCE_LINES_LIMIT = 12
+const SOURCE_LINE_LENGTH = 200
+
+function appendChangedSource(lines: DiffLine[], source: ChangedSource | null): void {
+  if (source === null) return
+  if (source.membersOnly) lines.push(note("only members listed on their own changed"))
+  const shown = excerpt(source.lines)
+  for (const { revision, line: at, text } of shown) {
+    const written = text.trim()
+    const cut =
+      written.length > SOURCE_LINE_LENGTH ? `${written.slice(0, SOURCE_LINE_LENGTH)}...` : written
+    lines.push(line(revision === "base" ? "-" : "+", "source", cut, { line: at }))
+  }
+  const more = source.lines.length - shown.length
+  if (more > 0) lines.push(note(`and ${counted(more, "more changed line", "more changed lines")}`))
+}
+
+/** The first lines, as many of each side as the other leaves room for: a long removal hides no line that came. */
+function excerpt(lines: readonly ChangedLine[]): ChangedLine[] {
+  const count = (revision: ChangedLine["revision"]) =>
+    lines.filter((line) => line.revision === revision).length
+  const half = SOURCE_LINES_LIMIT / 2
+  const room = {
+    base: SOURCE_LINES_LIMIT - Math.min(count("head"), half),
+    head: SOURCE_LINES_LIMIT - Math.min(count("base"), half),
+  }
+  return lines.filter(({ revision }) => room[revision]-- > 0)
 }
 
 function appendShapeDelta(
@@ -471,6 +525,28 @@ export function writtenCalls(change: ChangedEntry): {
     lost: [...readAll(calls.removed, CALLS), ...paired.map(({ was }) => was)],
   }
 }
+
+export function changesCalls({ calls }: SymbolDelta): boolean {
+  return (
+    calls !== undefined && calls.added.length + calls.removed.length + calls.modified.length > 0
+  )
+}
+
+/** Whether the calls differ in more than the names that account for the logic change. */
+export function changesCallsBeyondRenames({ calls, logicRenames }: RenamedLogicDelta): boolean {
+  if (calls === undefined) return false
+  if (calls.modified.length > 0) return true
+  const names = new Map(logicRenames.map(({ from, to }) => [lastSegment(from), lastSegment(to)]))
+  const renamed = (target: string) =>
+    target.replace(IDENTIFIER, (identifier) => names.get(identifier) ?? identifier)
+  const targets = (values: readonly unknown[]) => readAll(values, CALLS).map((c) => c.target)
+  return !sameStrings(
+    targets(calls.removed).map(renamed).sort(compareStrings),
+    targets(calls.added).sort(compareStrings),
+  )
+}
+
+const IDENTIFIER = /[\p{ID_Start}$_][\p{ID_Continue}$]*/gu
 
 function resolution(call: CallLike): string {
   return call.resolved === null ? "unresolved" : `resolves to ${symbolName(call.resolved)}`

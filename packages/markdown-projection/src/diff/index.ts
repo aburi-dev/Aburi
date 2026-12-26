@@ -1,4 +1,5 @@
 import {
+  type ChangedSourceOf,
   type DiffResult,
   isSymbolChangeStatus,
   representativeSymbol,
@@ -20,6 +21,8 @@ import { renderComponentChanges } from "./component-changes"
 import { renderDependencyChanges } from "./dependency-changes"
 import { calleeNotesOf } from "./diff-block"
 import {
+  type EntryContext,
+  NO_SOURCE,
   renderAdded,
   renderChangedList,
   renderDroppedToggled,
@@ -28,7 +31,6 @@ import {
   renderRelocated,
   renderRemoved,
   renderRenamedOnly,
-  renderSyntaxOnly,
   renderTypeChangeList,
   renderUnknown,
 } from "./entries"
@@ -51,6 +53,7 @@ import {
   writtenElsewhere,
 } from "./names-only"
 import { byOrigin } from "./origin"
+import { renderOtherCode } from "./other-code"
 import { renderOverview } from "./overview"
 import { type Buckets, type ChangedEntry, partition } from "./partition"
 import { diffSideName } from "./side-name"
@@ -78,6 +81,11 @@ export interface ProjectDiffOptions {
   readonly sourceUrl?: SourceUrl
   /** `false` names each section in words alone, without its emoji. */
   readonly emoji?: boolean
+  /**
+   * What the two texts say changed inside a Symbol, for the edits nothing extracted says; absent,
+   * or null for an entry, those edits are only said to be there.
+   */
+  readonly changedSource?: ChangedSourceOf
 }
 
 export function projectDiff(diff: DiffResult, options: ProjectDiffOptions = {}): string {
@@ -146,10 +154,17 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const typeImpactOf = options.head === undefined ? null : typeImpactIndex(options.head)
   const locate = makeLocator(rendering.sourceUrl ?? null)
   const names = sectionNames(options.emoji ?? true)
-  const context = { notes: calleeNotesOf(diff.symbols), impactOf, typeImpactOf, locate }
+  const context: EntryContext = {
+    notes: calleeNotesOf(diff.symbols),
+    impactOf,
+    typeImpactOf,
+    sourceOf: options.changedSource ?? NO_SOURCE,
+    locate,
+  }
   const moves = movedChangedPlacement(buckets, names)
   const relocated = buckets.moved.filter((entry) => entry.componentChanged === true)
   const movedWithin = buckets.moved.filter((entry) => entry.componentChanged !== true)
+  const otherCode = renderOtherCode(buckets.otherCode, context, names)
   const slices = drawnSlices(diff, shown.authored, buckets.shapeOnly)
   // The sections whose entries write the calls Dependency changes leaves out.
   const entries = {
@@ -206,6 +221,16 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       ],
       indexConfidence(buckets.confidenceOnly, locate),
     ),
+    otherCode: partlyFoldedSection(
+      names.title("otherCode"),
+      otherCode.open,
+      otherCode.folded,
+      otherCode.summary,
+      {
+        rows: indexChanged(buckets.otherCode, locate),
+        summary: counted(buckets.otherCode.length, "symbol", "symbols"),
+      },
+    ),
   }
   const sections = [
     yieldingSection(names.title("overview"), renderOverview(buckets, impactOf, locate, names)),
@@ -243,6 +268,7 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       `${movedWithin.length} moved (no semantic change)`,
     ),
     plainSection(names.title("components"), renderComponentChanges(diff)),
+    entries.otherCode,
     relyingSection(
       names.title("dependencies"),
       renderDependencyChanges(calls.unlisted, calls.listed),
@@ -259,11 +285,6 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
       names.title("renamedOnly"),
       renderRenamedOnly(buckets.renamedOnly, locate),
       `${counted(buckets.renamedOnly.length, "symbol", "symbols")} (logic changed only by a rename)`,
-    ),
-    foldedSection(
-      names.title("syntaxOnly"),
-      renderSyntaxOnly(buckets.syntaxOnly, locate),
-      `${counted(buckets.syntaxOnly.length, "symbol", "symbols")} (edited outside the API, rules, effects and middleware)`,
     ),
     foldedSection(
       names.title("tests"),

@@ -1,5 +1,6 @@
 import {
   ANNOTATIONS_SCHEMA_URL,
+  type ChangedSourceOf,
   type DiffAnnotation,
   type DiffAnnotationRevision,
   type DiffAnnotations,
@@ -8,6 +9,7 @@ import {
   type SymbolChange,
 } from "@aburi/types"
 import { type CalleeNotes, calleeNotesOf } from "./diff-block"
+import { NO_SOURCE } from "./entries"
 import { isHandler } from "./entry-labels"
 import { type SectionKey, type SectionNames, sectionNames } from "./headings"
 import {
@@ -33,6 +35,8 @@ export interface ProjectDiffAnnotationsOptions {
   readonly emoji?: boolean
   /** The commit each side was read from; absent for two IR files, which name none. */
   readonly commits?: Readonly<Record<"base" | "head", string>>
+  /** As `projectDiff` takes it: the lines of an annotation are those of the report's entry. */
+  readonly changedSource?: ChangedSourceOf
 }
 
 type AnnotatedSection = Extract<SectionKey, "api" | "logic" | "types" | "added" | "removed">
@@ -53,7 +57,11 @@ export function projectDiffAnnotations(
   const impactOf =
     options.head === undefined ? null : impactIndex(options.head, headIdsOf(diff.symbols))
   const typeImpactOf = options.head === undefined ? null : typeImpactIndex(options.head)
-  const write = annotationWriter(calleeNotesOf(diff.symbols), sectionNames(options.emoji ?? true))
+  const write = annotationWriter(
+    calleeNotesOf(diff.symbols),
+    sectionNames(options.emoji ?? true),
+    options.changedSource ?? NO_SOURCE,
+  )
   return {
     $schema: ANNOTATIONS_SCHEMA_URL,
     generator: diff.generator,
@@ -106,9 +114,13 @@ type AnnotationWriter = (
   impact: readonly ImpactRow[],
 ) => DiffAnnotation
 
-function annotationWriter(notes: CalleeNotes, names: SectionNames): AnnotationWriter {
+function annotationWriter(
+  notes: CalleeNotes,
+  names: SectionNames,
+  sourceOf: ChangedSourceOf,
+): AnnotationWriter {
   return (section, change, symbol, impact) => {
-    const { summary, lines } = projectSymbolChange(change, notes)
+    const { summary, lines } = projectSymbolChange(change, notes, sourceOf)
     return {
       section,
       heading: names.title(section),

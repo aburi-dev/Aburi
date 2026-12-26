@@ -1,12 +1,14 @@
-import type {
-  Symbol as IRSymbol,
-  LogicRename,
-  NotComparedFile,
-  SymbolDroppedToggled,
-  SymbolMoved,
-  SymbolMovedChanged,
-  SymbolRemoved,
-  SymbolUnknown,
+import {
+  type ChangedSourceOf,
+  type Symbol as IRSymbol,
+  type LogicRename,
+  logicChangedOnlyByRenames,
+  type NotComparedFile,
+  type SymbolDroppedToggled,
+  type SymbolMoved,
+  type SymbolMovedChanged,
+  type SymbolRemoved,
+  type SymbolUnknown,
 } from "@aburi/types"
 import { renderSymbolBlock } from "../component"
 import { counted, inlineCode, type Revision, requireDropReason, symbolTitle } from "../format"
@@ -16,6 +18,8 @@ import { type ImpactOf, impactLines, type TypeImpactOf, typeImpactLines } from "
 import type { Locator } from "./locations"
 import type { ChangedEntry, RenamedOnlyEntry } from "./partition"
 import { routeLines } from "./routes"
+
+export const NO_SOURCE: ChangedSourceOf = () => null
 
 /**
  * What an entry reads beyond its own Symbols: the callees' changes, the head's callers, and how
@@ -27,6 +31,7 @@ export interface EntryContext {
   readonly impactOf: ImpactOf | null
   /** Null without the head's Symbols. */
   readonly typeImpactOf: TypeImpactOf | null
+  readonly sourceOf: ChangedSourceOf
   readonly locate: Locator
 }
 
@@ -66,10 +71,13 @@ function changedEntry(
     `### ${symbolTitle(item.after)}`,
     `**File**: ${context.locate.place(item.after, "head")}`,
     ...(item.status === "moved+changed" ? [movedLine(item, context.locate)] : []),
+    ...(logicChangedOnlyByRenames(item.delta)
+      ? [`**Logic changed only by renames**: ${renamesText(item.delta.logicRenames)}`]
+      : []),
     ...routeLines(item.after),
     ...impact,
     "",
-    ...renderDeltaBody(item, context.notes),
+    ...renderDeltaBody(item, context.notes, context.sourceOf(item)),
     "",
   ]
 }
@@ -266,12 +274,6 @@ export function renderDroppedToggled(items: readonly SymbolDroppedToggled[]): st
     for (const entry of toKept) rows.push(`- ${inlineCode(entry.after.id)}`)
   }
   return rows
-}
-
-export function renderSyntaxOnly(items: readonly ChangedEntry[], locate: Locator): string[] {
-  return items.map(
-    (entry) => `- ${inlineCode(entry.after.name)} (${locate.place(entry.after, "head")})`,
-  )
 }
 
 export function renderRenamedOnly(items: readonly RenamedOnlyEntry[], locate: Locator): string[] {

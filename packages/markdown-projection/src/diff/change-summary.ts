@@ -5,6 +5,7 @@ import {
   type SymbolDelta,
 } from "@aburi/types"
 import { joinWithAnd } from "../format"
+import { changesCallsBeyondRenames } from "./delta"
 
 /** What a diff did to one Symbol, in a few words a diff block's comment can hold. */
 export function changeSummary(change: SymbolChange): string {
@@ -49,9 +50,11 @@ export function deltaAxisSummary(delta: SymbolDelta): string {
     ([flag]) => delta[flag] === true && !(renamed && flag === "logicChanged"),
   ).map(([, label]) => label)
   const syntaxAtMost = axes.every((axis) => axis === "syntax")
-  if (renamed)
-    return syntaxAtMost ? "renames only" : `${joinWithAnd(axes)} changed; logic only by renames`
+  if (renamed) {
+    if (syntaxAtMost && !changesCallsBeyondRenames(delta)) return "renames only"
+    return `${syntaxAtMost ? "other code" : joinWithAnd(axes)} changed; logic only by renames`
+  }
   if (axes.length === 0) return "nothing flagged"
-  if (syntaxAtMost) return "syntax only"
+  if (syntaxAtMost) return "other code changed"
   return `${joinWithAnd(axes)} changed`
 }

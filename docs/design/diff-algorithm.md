@@ -1108,7 +1108,7 @@ delta.signature = {
 
 If both signatures are null → delta.signature = null.
 
-Inputs pair by name, in one non-crossing assignment over the whole list (§5.2.0), and of two with one name (`_`) the one that did not change is the one kept. An input put in front of the others is so the one input `added`, and one that changed places with another is `removed` and `added`: the order is what a positional caller depends on. Which inputs an added or removed one shifts can be read off `before` and `after`, and the Markdown names the first ([`markdown-projection.md`](./markdown-projection.md) §6.2.1). A paired input is `modified` when its `type`, `optional`, `rest`, `modifiers` or `decorators` differs — everything the api fingerprint reads about it ([fingerprint.md](./fingerprint.md) §3.1) — so a parameter that turns optional or rest, or a parameter property whose modifier changes, is named in the delta that explains the `api` change. An absent `optional` or `rest` compares as `false`, and absent `modifiers` or `decorators` as an empty list. `decorators` compare in any order, since the api fingerprint sorts them, so a parameter whose decorators were only reordered is not `modified`. `type` compares as it is written: a parameter whose type differs in the name of a callback's parameter alone is `modified`, though that moves no `api`, so the report of the syntax-only change says what was renamed.
+Inputs pair by name, in one non-crossing assignment over the whole list (§5.2.0), and of two with one name (`_`) the one that did not change is the one kept. An input put in front of the others is so the one input `added`, and one that changed places with another is `removed` and `added`: the order is what a positional caller depends on. Which inputs an added or removed one shifts can be read off `before` and `after`, and the Markdown names the first ([`markdown-projection.md`](./markdown-projection.md) §6.2.1). A paired input is `modified` when its `type`, `optional`, `rest`, `modifiers` or `decorators` differs — everything the api fingerprint reads about it ([fingerprint.md](./fingerprint.md) §3.1) — so a parameter that turns optional or rest, or a parameter property whose modifier changes, is named in the delta that explains the `api` change. An absent `optional` or `rest` compares as `false`, and absent `modifiers` or `decorators` as an empty list. `decorators` compare in any order, since the api fingerprint sorts them, so a parameter whose decorators were only reordered is not `modified`. `type` compares as it is written: a parameter whose type differs in the name of a callback's parameter alone is `modified`, though that moves no `api`, so the entry of a change that moved the syntax alone says what was renamed.
 
 `overloads` compares the overloads each side declares ([`ir-schema.md`](./ir-schema.md) §7) as whole signatures: `added` holds those only the head declares and `removed` those only the base does, each counted as often as it is written, so a retyped overload is one of each, and so is one whose parameter was renamed, though the rename alone moves no `api`. `reordered` says that the ones both sides declare run in another order. A signature is compared on what an input is compared on, its outputs, its throws in any order, its flags and its type parameters. A signature that appeared or went brings its overloads whole. The key is optional, so a diff written before it existed stays valid.
 
@@ -1425,11 +1425,11 @@ Section order is **high importance → low**. [`markdown-projection.md`](./markd
 10. Moved+Changed (moved and changed)
 11. Moved (no semantic change — collapsed)
 12. Component changes
-13. Dependency changes
-14. Dropped changes (collapsed)
-15. Confidence changes
-16. Rename-only changes (collapsed)
-17. Syntax-only changes (collapsed)
+13. Other code changes (nothing the sections above read; collapsed, but for the Symbols whose calls changed)
+14. Dependency changes
+15. Dropped changes (collapsed)
+16. Confidence changes
+17. Rename-only changes (collapsed)
 
 Collapsed sections are visible at **zero review cost**.
 
@@ -1564,7 +1564,7 @@ If they survive with the same ID they are treated as unchanged; if caught by sta
 | DF17a | Same-condition rule with a large difference in offset (>2) — lines inserted in the body above it | no delta.rules entry; the exact pass has no window (§5.2.0) |
 | DF17b | Two same-type rules where one moved past the other by more than the window | the one that crossed as added + removed; the other unchanged — non-crossing takes the nearer exact pairing, and the window then refuses the one it displaced. A crossing within the window is repaired by the second pass and reports nothing |
 | DF17c | A Symbol that moved 30 lines down its file, one guard's condition edited, a call's resolution changed and a decorator's arguments edited, each at the same offset from the Symbol's first line | each in `modified`; the window compares offsets, not file lines (§5.2). A guard edited on the same file line as its predecessor but at an offset 14 lines away reads as added + removed. Of two effects with one key, the one at the same offset is the one kept: base `db.write` at offsets 2 and 10, head one at offset 2, reports the second removed |
-| DF18 | Only syntax changed (logic/api unchanged) | changed, only delta.syntaxChanged true → in Markdown: "syntax-only, collapsed" |
+| DF18 | Only syntax changed (logic/api unchanged) | changed, only delta.syntaxChanged true → in Markdown: the Other code changes section |
 | DF18a | Only `confidence` changed (`high` → `medium`), fingerprints equal | changed: 1, only delta.confidenceChanged true → in Markdown: the Confidence changes section |
 | DF18b | DF18a on a Symbol that also moved file | moved+changed: 1 |
 | DF18c | DF18a on a pair dropped on both sides | unchanged, as DF13 |
@@ -1665,7 +1665,9 @@ In CI environments, git history can be shallow (`shallow clone`), so git rename 
 
 ### 11.6 Purpose of collapsed Markdown sections
 
-Symbols that are "move only" or "syntax only" need not be seen by reviewers. Collapsing them keeps PR comments readable while preserving all information. GitHub's `<details>` element is collapsed by default.
+Symbols that only moved, or whose logic only a rename changed, need not be seen by reviewers. Collapsing them keeps PR comments readable while preserving all information. GitHub's `<details>` element is collapsed by default.
+
+A Symbol only whose syntax fingerprint moved is not one of them. The fingerprint is blind to formatting, so its code did change, and what changed can be a call no rule reads: such a Symbol whose calls changed is left open, and the others are collapsed with the lines that differ, not a name alone.
 
 Type changes are collapsed for another reason: they are worth reading, but they are many where the logic is few. One field renamed in a request body edits the DTO, the interface the client declares and every type alias over them, and listing each one open would push the logic changes that use them down the comment. It still ranks above the Slice View, so the size cap keeps it as long as any section below the logic changes.
 

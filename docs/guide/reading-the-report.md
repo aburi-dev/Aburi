@@ -49,15 +49,15 @@ while `test/money.test.ts` keeps its own copy counts as a plain removal.
 ## The sections
 
 Sections appear in a fixed order, most important first. Aburi drops the empty
-ones and folds Type changes, Moved, Dropped changes, Rename-only changes, Syntax-only changes and Test files behind a `<details>`,
-and the symbol-to-symbol calls inside Dependency changes too.
+ones and folds Type changes, Moved, Dropped changes, Rename-only changes and Test files behind a `<details>`,
+the Other code changes whose calls stayed the same, and the symbol-to-symbol calls inside Dependency changes too.
 Generated files, last, is a single line. With `output.emoji: false` in the
 [config](./configuration.md#shape-the-output) the headings read in words alone,
 `## API changes` and so on.
 
 | Section | What it tells you | Your next move |
 |---|---|---|
-| 📋 Overview | Every API, logic or confidence change in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
+| 📋 Overview | Every API, logic or confidence change, and every other edit that changed a call, in one table, with how many symbols call it and the entry points it reaches. | Pick where to start. |
 | ⚠ API changes | A surface other code can reach moved: the signature, throws or decorators of an exported symbol or a route handler, or the names a declaration is exported under, such as a new `DELETE` route handler. A route handler whose file moved to another path is here too, with the old route on a `-` line and the new one on a `+` line. | Check every caller, and every client of a route that moved. |
 | 🔧 Logic changes | Control flow or effects changed inside a body. | This is the review. |
 | 🧬 Type changes | An interface, a type alias or a class of fields gained, lost or rewrote a member: a request body's field made optional, a union that took one more value. | Check what each signature that names the type sends or accepts. |
@@ -70,11 +70,11 @@ Generated files, last, is a single line. With `output.emoji: false` in the
 | 🔀 Moved + Changed | Relocated and modified. A move whose API, logic or members changed is written in the section above for that change, with where it moved from, and named here. | Read it like a Logic change. |
 | 🔀 Moved | Relocated, behaviour identical. A move into another component is listed outside the fold, under the component it left and the one it entered. Aburi reads no route off a page (a Next.js `page.tsx`, a SvelteKit `+page`, a React Router route module), so a page that moved to another URL is here. | Check that the code belongs where it went, and the links to a page; skim the rest. |
 | 🧱 Component changes | A component appeared, vanished, or changed — roots, public API, frameworks, name, languages, or description. | Architectural. Worth a look. |
+| 📝 Other code changes | Edits outside the API, rules, effects and middleware, which Aburi shows without weighing: a call that came or went, an argument, an operator outside a rule, an `await`, a `break` taken out of a `switch`. A symbol whose calls changed has its entry in the open; the others are folded, with the lines that differ on `source` lines. A reformat changes nothing Aburi compares, so it is not here. | Read the open entries: a check such as `requireUser()` that is no longer called lands here. Skim the fold. |
 | 🔗 Dependency changes | A component that now imports another, and, folded, the calls between symbols that appeared or went, one row per pair of files. | Watch for layering violations: a file now reaching one it should not. |
 | 💧 Dropped changes | Boilerplate that came or went. | Usually nothing. |
 | 🎚 Confidence changes | Aburi is more or less sure of a symbol, and nothing it fingerprints changed. | Check the new badge (see [Confidence](#confidence)). |
-| 🏷 Rename-only changes | Logic that changed only because something it reads was renamed: a class field, a symbol Aburi paired under its new name, or a parameter. Each row names the renames. A field counts only where its declaration was renamed too, so a method that starts reading another field is still a logic change, as is a local variable's rename. | Check the rename once, where it was made. |
-| 🎨 Syntax-only changes | Edits outside the API, rules, effects and middleware: a reformat or a rename inside a body, but also what Aburi does not weigh, such as an operator outside a rule, which function a call calls, what a constant's call is handed (`createClient({ retries: 3 })`), an `await`, or a `break` taken out of a `switch`. | Skim the names. A behaviour change Aburi cannot read lands here. |
+| 🏷 Rename-only changes | Logic that changed only because something it reads was renamed: a class field, a symbol Aburi paired under its new name, or a parameter. Each row names the renames. One that also gained or lost a call is under Other code changes. A field counts only where its declaration was renamed too, so a method that starts reading another field is still a logic change, as is a local variable's rename. | Check the rename once, where it was made. |
 | 🧪 Test files | Every change to a symbol of test code, by name, and the call edges those symbols gained or lost. A change listed here is not listed in the sections above, though a Slice counts those that reach it. The Summary line ends with how many changes there are. | Open it when the tests are the point of the change. |
 | ⚙ Generated files | Changes to symbols of generated code and the call edges they gained or lost, counted in one line that names each generated file with its changes by status (`+2016 -24`). A change counted here is not listed in the sections above, though a Slice that reaches beyond generated files still draws its generated members. | Check the generator ran, and that a removal it counts is one you expected. |
 

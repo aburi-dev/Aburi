@@ -1,4 +1,4 @@
-import type { SymbolChange } from "@aburi/types"
+import type { ChangedSourceOf, SymbolChange } from "@aburi/types"
 import { changeSummary } from "./change-summary"
 import { deltaLines } from "./delta"
 import {
@@ -8,6 +8,7 @@ import {
   renderLine,
   symbolLines,
 } from "./diff-block"
+import { NO_SOURCE } from "./entries"
 
 /** What a diff did to one Symbol, as the report's entry for it says it. */
 export interface SymbolChangeProjection {
@@ -29,11 +30,12 @@ export function projectSymbolChanges(
 export function projectSymbolChange(
   change: SymbolChange,
   notes: CalleeNotes,
+  sourceOf: ChangedSourceOf = NO_SOURCE,
 ): SymbolChangeProjection {
-  return { summary: changeSummary(change), lines: blockOf(change, notes).map(renderLine) }
+  return { summary: changeSummary(change), lines: blockOf(change, notes, sourceOf).map(renderLine) }
 }
 
-function blockOf(change: SymbolChange, notes: CalleeNotes): DiffLine[] {
+function blockOf(change: SymbolChange, notes: CalleeNotes, sourceOf: ChangedSourceOf): DiffLine[] {
   switch (change.status) {
     case "added":
       return symbolLines(change.symbol, "+", notes)
@@ -41,7 +43,7 @@ function blockOf(change: SymbolChange, notes: CalleeNotes): DiffLine[] {
       return symbolLines(change.symbol, "-", notes)
     case "changed":
     case "moved+changed":
-      return deltaLines(change, notes)
+      return deltaLines(change, notes, sourceOf(change))
     case "moved":
     case "dropped-toggled":
     case "unknown":

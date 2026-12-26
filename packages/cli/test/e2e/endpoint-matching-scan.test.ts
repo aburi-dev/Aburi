@@ -263,8 +263,8 @@ describe("e2e — requests matched to the routes that serve them", () => {
     ])
     expect(markdown).toContain(
       [
-        "- `createInvoice` — syntax only · `client.ts:4`",
-        "  - `POST` *(request)* — syntax only · `route.ts:1`",
+        "- `createInvoice` — other code changed · `client.ts:4`",
+        "  - `POST` *(request)* — other code changed · `route.ts:1`",
       ].join("\n"),
     )
   })

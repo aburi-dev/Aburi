@@ -31,6 +31,7 @@ import type { LogWrite } from "../logger"
 import { cleanUpOnFatalSignal } from "../signal-cleanup"
 import type { WarnFn } from "../warn"
 import { resolveWorkspaceRoot } from "../workspace-root"
+import { readChangedFiles, type SideTexts } from "./changed-files"
 import type { RefSpec } from "./diff-inputs"
 import { thrownByRevision } from "./revision-errors"
 import { loadScanSetup, runScan } from "./scan"
@@ -68,6 +69,8 @@ export interface ScannedRevisions {
   keptBase: KeptBase | null
   /** What language servers answered about the head's files, where the run was given `lspAnswers`. */
   lspAnswers?: LspAnswers
+  /** The files whose code changed, where the run was asked for them. */
+  changedFiles?: SideTexts
 }
 
 /** A base scan a later run reads in place of its own while nothing the scan read has changed. */
@@ -116,6 +119,8 @@ export interface RevisionScanContext {
   lsp?: boolean
   /** Set, to `noLspAnswers()` at first, to have both scans take an earlier run's answers and keep the head's. */
   lspAnswers?: LspAnswers
+  /** Keeps the text of the files whose code changed, which goes with the checkouts otherwise. */
+  keepsChangedFiles?: boolean
 }
 
 /** The `--base-config` value that names the base revision's copy of the head's config. */
@@ -436,8 +441,16 @@ export async function scanRevisions(
       const [headScan, headIR] = (await again("head")) ?? [scans.head, scanned.headIR]
       scanned = { baseIR, headIR, scans: { base: baseScan, head: headScan } }
     }
+    const changedFiles =
+      context.keepsChangedFiles === true
+        ? await readChangedFiles(
+            { base: scanned.baseIR, head: scanned.headIR },
+            { base: rootOf("base"), head: rootOf("head") },
+          )
+        : undefined
     return {
       ...scanned,
+      ...(changedFiles === undefined ? {} : { changedFiles }),
       gitRenames,
       commits,
       configs: baseConfig.shown,

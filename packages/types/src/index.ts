@@ -1,4 +1,5 @@
 export { authoredCallCensus } from "./call-census"
+export type { ChangedLine, ChangedSource, ChangedSourceOf } from "./changed-source"
 export type { UnresolvedCallBucket, UnresolvedCallDiagnostic } from "./diagnostics"
 export {
   CORE_FRAMEWORK_DETECTION,

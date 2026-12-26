@@ -1,5 +1,11 @@
 import { resolve } from "node:path"
-import { buildDiff, DiffError, type GitRenameMap, writeCanonicalDiff } from "@aburi/diff"
+import {
+  buildDiff,
+  changedSourceReader,
+  DiffError,
+  type GitRenameMap,
+  writeCanonicalDiff,
+} from "@aburi/diff"
 import {
   formatCallResolutionLine,
   type ProjectDiffOptions,
@@ -7,7 +13,7 @@ import {
   projectDiffAnnotations,
   projectDiffSummaryLine,
 } from "@aburi/markdown-projection"
-import type { IR, IRRef, SymbolChangeStatus } from "@aburi/types"
+import type { ChangedSourceOf, IR, IRRef, SymbolChangeStatus } from "@aburi/types"
 import {
   ANNOTATIONS_JSON_FILENAME,
   DIFF_FULL_MD_FILENAME,
@@ -46,6 +52,7 @@ import { requireWorkerCount } from "../parser-concurrency"
 import { refuseCommitWithoutRefs, requireSourceUrl, sourceUrlFrom } from "../source-url"
 import { parseFilter, unlistedTripped } from "../status-filter"
 import type { WarnFn } from "../warn"
+import type { SideTexts } from "./changed-files"
 import { chooseInputs, type DiffInputs } from "./diff-inputs"
 import {
   type DiffProgress,
@@ -185,6 +192,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     cacheDirectory: options.cache === false ? null : extractionCacheDir(outputDir),
     outputDir,
     baseConfig: options.baseConfig,
+    keepsChangedFiles: true,
   })
   options.progress?.({ kind: "comparing" })
 
@@ -210,6 +218,16 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     throw error
   }
 
+  const { changedFiles } = compared
+  const changedSource =
+    changedFiles === null
+      ? {}
+      : {
+          changedSource: changedSourceReader(
+            diff.symbols,
+            (revision, file) => changedFiles[revision].get(file) ?? null,
+          ),
+        }
   // The head's call graph says who calls each changed Symbol; diff.json does not hold it.
   const written = await writeDiffReport(
     "diff",
@@ -222,6 +240,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
     },
     {
       ...filter,
+      ...changedSource,
       head: compared.headIR,
       emoji: config.output?.emoji ?? true,
       ...(options.sourceUrl === undefined
@@ -233,6 +252,7 @@ export async function runDiff(options: DiffOptions): Promise<DiffReport> {
   const annotationsPath =
     options.annotations === true
       ? await writeAnnotations(diff, outputDir, {
+          ...changedSource,
           head: compared.headIR,
           emoji: config.output?.emoji ?? true,
           compact: options.compact ?? config.output?.compact ?? false,
@@ -304,6 +324,7 @@ interface ComparedSides {
   scans: ScanPair | null
   commits: Record<DiffSide, string> | null
   configs: Partial<Record<DiffSide, string>> | null
+  changedFiles: SideTexts | null
 }
 
 async function readSides(inputs: DiffInputs, context: RevisionScanContext): Promise<ComparedSides> {
@@ -312,6 +333,7 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     const { base, head, mergeBase } = inputs.spec
     return {
       ...scanned,
+      changedFiles: scanned.changedFiles ?? null,
       // No ref names a merge base, so its commit does.
       base: mergeBase === true ? { ref: scanned.commits.base, mergeBaseOf: base } : { ref: base },
       head: { ref: head },
@@ -326,6 +348,7 @@ async function readSides(inputs: DiffInputs, context: RevisionScanContext): Prom
     scans: null,
     commits: null,
     configs: null,
+    changedFiles: null,
   }
 }
 
@@ -354,7 +377,10 @@ export async function writeDiffReport(
     readonly compact: boolean
     readonly maxBytes?: number
   },
-  projection: Pick<ProjectDiffOptions, "statuses" | "head" | "sourceUrl" | "emoji">,
+  projection: Pick<
+    ProjectDiffOptions,
+    "statuses" | "head" | "sourceUrl" | "emoji" | "changedSource"
+  >,
   warn: WarnFn,
 ): Promise<WrittenReport> {
   const format = options.format.kind
@@ -432,6 +458,7 @@ async function writeAnnotations(
     readonly emoji: boolean
     readonly compact: boolean
     readonly commits?: Readonly<Record<DiffSide, string>>
+    readonly changedSource?: ChangedSourceOf
   },
 ): Promise<string> {
   const path = resolve(outputDir, ANNOTATIONS_JSON_FILENAME)
@@ -439,6 +466,7 @@ async function writeAnnotations(
     head: options.head,
     emoji: options.emoji,
     ...(options.commits === undefined ? {} : { commits: options.commits }),
+    ...(options.changedSource === undefined ? {} : { changedSource: options.changedSource }),
   })
   await writeOutputFile(
     { command: "diff", artefact: "the diff annotations", path },
