@@ -301,8 +301,7 @@ Patterns exceptionally retained from Category C drops:
 }
 ```
 
-- `@<name>` form: a decorator name (the core never drops decorators, so this has weak meaning, but it is allowed for explicitness)
-- `<callee>` form: exempts a call from dropping (e.g. `myCriticalLogger.audit` is the core of monitoring, so keep it)
+Each entry is a callee prefix, matched as `suppress`'s are: it exempts the calls under it from dropping (e.g. `myCriticalLogger.audit` is the core of monitoring, so keep it). A leading `@` is ignored, so `@Transaction` is the prefix `Transaction` and `@console` undoes the core's drop of `console.*`. Decorators need no entry, since the core never drops one.
 
 ### 6.3 Drop additions via Framework hints (Tier 3 plugin)
 

@@ -252,6 +252,10 @@ describe("classifyDrizzleCall — calls that are not Drizzle's", () => {
         inheritedFrom: { written: "Repository", source: "typeorm", imported: "Repository" },
       },
     ],
+    [
+      "a class the scan cannot find, under a name TypeORM gives a receiver",
+      { target: "this.usersRepository.delete", receiverType: "UsersRepository" },
+    ],
   ])("returns null for a receiver declared with %s", (_label, overrides) => {
     const call = makeCall({ target: "this.users.delete", argumentCount: 1, ...overrides })
     expect(classifyDrizzleCall(call, reachingTypeorm)).toBeNull()

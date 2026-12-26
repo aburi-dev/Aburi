@@ -12,9 +12,14 @@ import {
 } from "../fixtures/plugins"
 
 /** Owns exactly the pairs listed, as the plugin registry does after loading manifests. */
-function registryOwning(owned: { effects?: [string, string][]; extKinds?: [string, string][] }) {
+function registryOwning(owned: {
+  effects?: [string, string][]
+  extKinds?: [string, string][]
+  derivedBys?: [string, string][]
+}) {
   const effects = new Map(owned.effects ?? [])
   const extKinds = new Map(owned.extKinds ?? [])
+  const derivedBys = new Map(owned.derivedBys ?? [])
   const refuse = (id: string, plugin: string): never => {
     throw Object.assign(new Error(`"${id}" is not owned by "${plugin}"`), {
       code: "vocab-undeclared",
@@ -27,6 +32,11 @@ function registryOwning(owned: { effects?: [string, string][]; extKinds?: [strin
     },
     assertExtKindDeclared: (id, plugin) => {
       if (extKinds.get(id) !== plugin) refuse(id, plugin)
+    },
+    assertDerivedByDeclared: (entries, plugin) => {
+      if (!entries.some((entry) => derivedBys.get(entry) === plugin)) {
+        refuse(entries.join(";"), plugin)
+      }
     },
   }
   return registry
@@ -55,6 +65,10 @@ function classifying(name: string, extKind: string): FrameworkPlugin {
   return stubFrameworkPlugin(name, {
     classifySymbol: () => ({ extKind: extKind as ExtKind, derivedBy: `${name}:x` }),
   })
+}
+
+function attributing(name: string, derivedBy: string): FrameworkPlugin {
+  return stubFrameworkPlugin(name, { classifySymbol: () => ({ derivedBy }) })
 }
 
 const workspace = useStubWorkspace("vocab")
@@ -127,11 +141,37 @@ describe("a strict run (the default)", () => {
       registry: registryOwning({
         effects: [["x-acme:ping", "effects-acme"]],
         extKinds: [["framework:acme:job", "framework-acme"]],
+        derivedBys: [["framework-acme:x", "framework-acme"]],
       }),
       effects: [emitting("effects-acme", "x-acme:ping")],
       frameworks: [classifying("framework-acme", "framework:acme:job")],
     })
     expect(result.undeclaredVocab).toEqual([])
+  })
+
+  it("ends at a classification whose every derivedBy entry is another plugin's or no one's", async () => {
+    await expect(
+      run({
+        registry: registryOwning({ derivedBys: [["framework:other:job", "framework-other"]] }),
+        frameworks: [attributing("framework-acme", "framework:other:job;route-path:/x")],
+      }),
+    ).rejects.toMatchObject({
+      code: "vocab-undeclared",
+      value: "framework:other:job;route-path:/x",
+      message: expect.stringContaining(
+        'Plugin "framework-acme" emitted derivedBy "framework:other:job;route-path:/x" at a.stub,',
+      ),
+    })
+  })
+
+  it("passes a classification with one derivedBy entry of its plugin's own beside others", async () => {
+    const { ir } = await run({
+      registry: registryOwning({ derivedBys: [["framework:acme:job", "framework-acme"]] }),
+      frameworks: [attributing("framework-acme", "route-path:/x;framework:acme:job")],
+    })
+    expect(ir.symbols[0]?.derivedBy).toEqual(
+      expect.arrayContaining(["route-path:/x", "framework:acme:job"]),
+    )
   })
 
   it.each([
@@ -184,6 +224,23 @@ describe("a run with strict off", () => {
       file: "c.stub",
       line: null,
       symbol: "stub:c.stub#only",
+    })
+  })
+
+  it("keeps a derivedBy its plugin does not own and records the classification's whole", async () => {
+    const result = await run({
+      strict: false,
+      registry: registryOwning({}),
+      frameworks: [attributing("framework-acme", "framework:other:job;route-path:/x")],
+    })
+    expect(result.ir.symbols[0]?.derivedBy).toContain("framework:other:job")
+    expect(result.undeclaredVocab).toContainEqual({
+      kind: "derivedBy",
+      value: "framework:other:job;route-path:/x",
+      plugin: "framework-acme",
+      file: "a.stub",
+      line: null,
+      symbol: "stub:a.stub#only",
     })
   })
 

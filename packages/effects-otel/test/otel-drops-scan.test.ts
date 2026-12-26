@@ -90,4 +90,36 @@ describe("scan — OpenTelemetry", () => {
       measure: ["span.end", "counter.add"],
     })
   })
+
+  it("keeps what a field constructed from the workspace's own class does, and drops through one only its name places", async () => {
+    await workspace.writeSources({
+      "src/hit-counter.ts": [
+        "export class HitCounter {",
+        "  add(n: number) {",
+        '    return fetch("/hits", { method: "POST", body: String(n) })',
+        "  }",
+        "}",
+      ],
+      "src/pages.ts": [
+        'import { metrics } from "@opentelemetry/api"',
+        'import { HitCounter } from "./hit-counter"',
+        "",
+        'const openCounter = () => metrics.getMeter("pages").createCounter("hits")',
+        "",
+        "export class Pages {",
+        "  private ownCounter = new HitCounter()",
+        "  private hitCounter = openCounter()",
+        "",
+        "  view() {",
+        "    this.ownCounter.add(1)",
+        "    this.hitCounter.add(1)",
+        "  }",
+        "}",
+      ],
+    })
+
+    expect(await callsOf(["ts:src/pages.ts#Pages.view"])).toEqual({
+      "Pages.view": ["this.ownCounter.add"],
+    })
+  })
 })

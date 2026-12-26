@@ -1,6 +1,6 @@
-import { isQnameSegment, unwrapValue } from "@aburi/core"
+import { decodeStringLiteral, isQnameSegment, unwrapValue } from "@aburi/core"
 import type { Node } from "web-tree-sitter"
-import { subscriptSegment } from "./callee"
+import { hasErrorChild } from "./ast-helpers"
 
 /** A name or `this`, and the members read off it. */
 export interface MemberPath {
@@ -33,4 +33,14 @@ function memberSegmentOf(node: Node): string | null {
   const property = node.type === "member_expression" ? node.childForFieldName("property") : null
   if (property?.type !== "property_identifier") return null
   return isQnameSegment(property.text) ? property.text : null
+}
+
+/** The name a bracketed member spells: `a["b"]` is `b`. */
+export function subscriptSegment(node: Node): string | null {
+  if (hasErrorChild(node)) return null
+  const index = node.childForFieldName("index")
+  if (index === null) return null
+  if (index.type !== "string" && index.type !== "template_string") return null
+  const { value, whole } = decodeStringLiteral(index)
+  return whole && isQnameSegment(value) ? value : null
 }

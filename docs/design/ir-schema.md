@@ -162,18 +162,18 @@ Normalizing at the comparator instead would fix an ordering and leave the two sp
     "managers": [                             // required (empty array allowed)
       { "tool": "pnpm", "roots": ["packages/*", "apps/*"] }
     ],
-    "languages": ["ts"]                       // required (short-form ids declared by lang plugins, e.g. ts/tsx/py/go/rs)
+    "languages": ["ts"]                       // required (the languageId of each language plugin that ran, e.g. ts/py/go/rs)
   },
   "components": [ /* Component[] */ ],        // required
   "symbols": [ /* Symbol[] */ ],              // required
   "dependencies": [ /* Dependency[] */ ],     // required
   "stats": {                                  // required
-    "totalFiles": 18,
+    "totalFiles": 19,
     "parsedFiles": 18,
     "keptSymbols": 27,
     "droppedSymbols": 7,
     "effectPropagation": {                    // required — emitted even when nothing propagated
-      "sccCount": 27, "maxSccSize": 1, "propagatedEffectCount": 4, "symbolsWithPropagatedEffects": 2
+      "sccCount": 34, "maxSccSize": 1, "propagatedEffectCount": 4, "symbolsWithPropagatedEffects": 2
     },
     "callResolution": {                       // Class B (§1.1); always emitted by the current pipeline
       "totalCalls": 131,
@@ -306,7 +306,7 @@ A logical boundary of the monorepo. Independent of physical packages.
 
 - `description` is Class A per §1.1 — always written, `null` when nothing supplied it. Only the config path (`components[].description`) can supply one today; automatic detection has no source for it and always writes `null`
 - `id` is fixed to ASCII kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`) so it can be used in URLs and CLI arguments. A segment may start with a digit: the id is derived by kebab-casing a package or directory name ([component-detect.md](./component-detect.md) §4.1), and `3d-force-graph` is an ordinary npm package name
-- Each element of `publicApi` is either a **glob** or a **symbol id**, non-empty and with no backslash (§14 #10). A glob is written from the workspace root, as `roots[]` are, whichever root of the component it falls under; component detection joins the package directory to each `package.json` path, and the scan writes, for one naming built output it did not read, the source that output is built from ([component-detect.md](./component-detect.md) §4.6). It joins the directory as written, and a schema without the backslash leaves no escape to write, so a detected entry under a directory whose name holds a glob metacharacter (`packages/[legacy]`) does not match its own file when read as a glob. The scan writes the entries sorted (§1) and each once, whichever source gave them: a config's order and repeats say nothing about the surface, and kept, a reordered list would read as a Component change
+- Each element of `publicApi` is either a **glob** or a **symbol id**, non-empty and with no backslash (§14 #10); an entry holding `#` is a symbol id, since no path in the IR holds one. A glob is written from the workspace root, as `roots[]` are, whichever root of the component it falls under; component detection joins the package directory to each `package.json` path, and the scan writes, for one naming built output it did not read, the source that output is built from ([component-detect.md](./component-detect.md) §4.6). It joins the directory as written, and a schema without the backslash leaves no escape to write, so a detected entry under a directory whose name holds a glob metacharacter (`packages/[legacy]`) does not match its own file when read as a glob. The scan writes the entries sorted (§1) and each once, whichever source gave them: a config's order and repeats say nothing about the surface, and kept, a reordered list would read as a Component change
 - Each element of `frameworks` is a framework id: one a framework plugin lists in `provides.frameworks[]`, or one the component detector records from a dependency (`nestjs`, `nextjs`, `vue`). A value declared through config (`components[].frameworks`) is carried verbatim, so a plugin's own name (`framework-nestjs`) can appear; `aburi scan` reports that on stderr rather than rewriting it, since the IR records what the config said ([config.md](./config.md) §6)
 - Physical Component boundary inference automatically reads package manager configuration (`pnpm-workspace.yaml`, `turbo.json`, `go.work`, `Cargo.toml` workspace, `pyproject.toml`/uv workspaces, etc.); see the separate document `component-detect.md` for details
 
@@ -320,7 +320,7 @@ The core entity of the review unit.
   "kind": "method",                           // required, enum §5.1
   "extKind": null,                            // required, nullable; language extension §5.2
   "name": "InvoiceService.createInvoice",     // required, qualified name
-  "language": "ts",                           // required, short-form lang id (e.g. ts / tsx / py / go / rs)
+  "language": "ts",                           // required, the id of the language plugin that read it (ts / py / go / rs)
   "component": "billing",                     // Class A (§1.1) — always present, null = outside any component
   "visibility": "public",                     // required, enum §5.3
   "decorators": [ /* Decorator[] */ ],        // required
@@ -792,6 +792,8 @@ A resolved call between two Components adds no Component edge. A call into anoth
 `startColumn` / `endColumn` are filled in during LSP enrichment ([lsp-enrichment.md](./lsp-enrichment.md) §4.2). Until then — and under any LSP fallback ([lsp-enrichment.md](./lsp-enrichment.md) §6.2) — they are `null`, not absent: "no column recorded" is a value, not a missing field.
 
 The Tree-sitter tier is not *unable* to produce a column — the parse tree carries one — but the in-tree TypeScript plugin deliberately does not publish it, so that every column in an Aburi IR comes from `textDocument/documentSymbol` and one convention about what a column counts. A plugin that has a column and wants to publish it may ([lang-plugin.md](./lang-plugin.md) §4.3); a successful LSP pass overwrites it either way.
+
+A column counts **UTF-16 code units** from 1, whatever writes it: the unit an LSP server counts in unless a client asks for another, and a JavaScript string's index plus one. `startColumn` is the range's first unit and `endColumn` is one past its last, so a range that ends its line has the line's length plus one. A consumer counting code points (Python's `str`) or bytes (Go, Rust) converts on a line holding a character outside ASCII. A plugin publishing columns of its own follows the same rule.
 
 They are **Class A** per §1.1. A writer MUST emit both keys on every `SourceRange`; a reader MUST read an absent key as `null`. They stay out of `required` only because promoting an optional field is breaking under §15.2 — see §15.4.
 

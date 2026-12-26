@@ -113,7 +113,7 @@ uses the alias.
 | `version` | `latest` | npm dist-tag or exact version of `@aburi/cli`. `cli: dlx` only. |
 | `refspec` | *(empty)* | `<base>..<head>` passed to `aburi diff`, trimmed but otherwise as given. Empty, on `pull_request` / `pull_request_target` events, it is read from the checkout, which it names as the head so the report describes the tree the workflow checked out: the merge commit a plain `actions/checkout` gives a pull request is compared with its first parent, the base branch commit it was merged into, and a checkout of the PR's `head.sha` with its merge base with the base branch (`origin/<base.ref>`, and `base.sha`). Any other checkout, or a shallow clone, is exit 2. That includes the base branch a `pull_request_target` checks out by default, which holds none of the PR's code: check out the pull request's head or merge ref, or set `refspec` to name both sides yourself; a head it names that is not the checkout is checked out apart, as the base is, so it has to be a commit the clone holds. |
 | `fail-on` | *(empty)* | Forwarded to `--fail-on`; see [the CLI reference](https://aburi.dev/reference/cli) for the grammar. Empty = report only. |
-| `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope`: `non-test` leaves the Symbols of the config's `testFiles` out of the gate, `all` counts them. Empty passes no flag, which counts them. |
+| `fail-on-scope` | *(empty)* | Forwarded to `--fail-on-scope`: `all`, or `non-test` to leave the Symbols of the files the config's `testFiles` names out of the gate, `exported` to count only the Symbols their modules export, or `non-test,exported` for both. Empty passes no flag, which counts all of them. |
 | `config` | *(empty)* | Path to `aburi.json` / `aburi.jsonc`. |
 | `base-config` | *(empty)* | Forwarded to `--base-config`: `base` scans the base with its own copy of the config the head reads, so the report shows what the pull request's config edits changed; a path names a config file. Empty scans both sides with the head's config. |
 | `output-dir` | `.aburi` | Where the CLI writes `diff.json` / `diff.md`: a relative value is relative to `working-directory`, an absolute one is used as it is. Must not be empty or hold a line break. Always forwarded to `--output-dir`, because the action reads `diff.md` back to post it — so `config.output.dir` never applies here, and a workspace that sets it must set this input to match. |
@@ -140,7 +140,7 @@ uses the alias.
 | `comment-id` | Numeric id of the created/updated comment. Empty when no comment was written: `comment=false`, a run that skipped the comment step (exit 1 or 2, or no `diff.md`), an event with no pull request and no `pr-number`, or an upsert that failed. |
 | `comment-action` | `created` / `updated` / `unchanged`; empty whenever `comment-id` is. |
 | `annotations-path` | Absolute path to the `github-annotations.json` this run placed: the entries of `annotations.json`, each with the lines it holds at the commit it is posted on, or none. Empty under `annotations: none`, with a CLI that has no `--annotations`, and when the diff exited 1 or 2. |
-| `annotations-id` | Numeric id of the check run or the review this run wrote. Empty when it wrote none: nothing placed, `post-annotations: false`, a review with nothing new or no pull request, or a post that failed. |
+| `annotations-id` | Numeric id of the check run or the review this run wrote, a failure after writing it included. Empty when it wrote none: nothing placed, `post-annotations: false`, a review with nothing new to say, no pull request to say it on or a head pushed to since, or a post that failed before writing anything. |
 
 ## Choosing `cli`
 
@@ -207,8 +207,9 @@ about 210 bytes per symbol, so a branch adding a few hundred of them would hit t
 review that loses its comment would be the large one.
 
 The action renders the report to fit instead: it passes `--max-bytes 65507` (the limit, less the
-29-byte marker it prepends). The projection meets the budget from the least important section
-up — Test files first, then Syntax-only, then Rename-only, then Confidence and Dropped changes, API changes last. A section whose entries are whole
+29-byte marker it prepends). The projection gives up the source links first and then the Overview,
+each whole, and then the sections from the least important up: Generated files, Test files, Syntax-only,
+Rename-only, Confidence and Dropped changes, with API changes last. A section whose entries are whole
 symbols (API, Logic and Type changes, Added, Removed, Unknown, Moved + Changed, Confidence changes) is
 first cut down to one line per symbol, name and location, and any section is dropped only if it cannot fit even beside
 every more important one cut that far; one with more symbols than even those lines fit lists as
@@ -339,7 +340,10 @@ jobs:
         if: always() && hashFiles('.aburi/diff.md') != ''
         with:
           name: aburi-diff
-          path: .aburi/
+          # The extraction cache the diff keeps beside the report is no part of it.
+          path: |
+            .aburi/
+            !.aburi/cache/
           # `.aburi/` is a dot-directory, which upload-artifact leaves out unless told otherwise.
           include-hidden-files: true
 ```
@@ -392,6 +396,8 @@ jobs:
           PLACED_PATH: report/github-annotations.json
           # From the event, never the artifact: a file placed at another commit is refused.
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          # Where the analysing job sets `working-directory`, pass the same value here as
+          # WORKING_DIRECTORY, or the check run and the comments are taken for another directory's.
         run: node packages/github-action/scripts/post-annotations.mjs
 ```
 

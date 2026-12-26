@@ -36,10 +36,10 @@ caller's own value is not followed: `order.save()` beside
   placed: `export const placed = meter.createCounter("p")` beside
   `const meter = metrics.getMeter("orders")` is read through `meter`, which the
   importing file is not handed, so `placed.add(1)` stays in `calls[]`.
-- **A class field with neither a type nor `readonly`** is placed by its name:
-  `this.hitCounter.add(1)` beside `private hitCounter = new HitCounter()` is
-  dropped, where the same field `readonly`, or with a type, is kept: its class
-  is your own.
+- **A class field that names no type** is placed by its name:
+  `this.hitCounter.add(1)` beside `private hitCounter = openHitCounter()` is
+  dropped, where beside `new HitCounter()`, or with a type, it is kept: its
+  class is your own.
 - **A tracer or a span a function of your own gives back is not placed:**
   `getTracer().startSpan("x")` stays in `calls[]`.
 - **The SDK packages** (`@opentelemetry/sdk-node`, the instrumentations and

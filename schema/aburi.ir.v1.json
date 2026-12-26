@@ -403,7 +403,7 @@
         "sccCount": {
           "type": "integer",
           "minimum": 0,
-          "description": "Number of strongly connected components observed in the call graph. Singleton (non-cyclic) Symbols each count as one SCC."
+          "description": "Number of strongly connected components in the call graph over every Symbol, dropped ones included. A Symbol in no cycle counts as one SCC."
         },
         "maxSccSize": {
           "type": "integer",
@@ -527,7 +527,8 @@
         "languages": {
           "type": "array",
           "items": { "$ref": "#/$defs/LanguageId" },
-          "minItems": 1
+          "minItems": 1,
+          "description": "What the component is written in, by the extensions of its files. A component declared through config carries the languages written there verbatim, or ts when none is given, whatever its files are. A Symbol of a .tsx file has language ts, so this is not the set of its Symbols' languages."
         },
         "frameworks": {
           "type": "array",
@@ -954,12 +955,12 @@
         "startColumn": {
           "type": ["integer", "null"],
           "minimum": 1,
-          "description": "1-based start column, populated by the LSP enrichment pass. Class A: writers MUST emit the key on every SourceRange, carrying null while no column has been recorded — the in-tree TypeScript plugin deliberately leaves it null so that every column comes from one source, and any LSP fallback leaves it null too. Readers MUST treat an absent key as null; absence only occurs on documents that predate the rule. Out of `required` solely because the promotion would break v1, which only grows by additive changes."
+          "description": "1-based start column in UTF-16 code units, populated by the LSP enrichment pass. Class A: writers MUST emit the key on every SourceRange, carrying null while no column has been recorded — the in-tree TypeScript plugin deliberately leaves it null so that every column comes from one source, and any LSP fallback leaves it null too. Readers MUST treat an absent key as null; absence only occurs on documents that predate the rule. Out of `required` solely because the promotion would break v1, which only grows by additive changes."
         },
         "endColumn": {
           "type": ["integer", "null"],
           "minimum": 1,
-          "description": "1-based end column. Same Class A contract as startColumn."
+          "description": "1-based end column in UTF-16 code units, one past the range's last character. Same Class A contract as startColumn."
         }
       }
     },
@@ -1254,7 +1255,7 @@
     "LanguageId": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*$",
-      "description": "Language plugin id. Examples: ts, tsx, js, py, go, rs, java, kt, scala, rb, php, cs."
+      "description": "Language id. On Symbols and in workspace.languages, a language plugin's languageId (ts, py, go, rs). In components[].languages, the id of a file extension (ts, tsx, js, jsx, vue, py, …), which a plugin reading several extensions does not share."
     },
 
     "ComponentId": {

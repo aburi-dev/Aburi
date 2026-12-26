@@ -176,6 +176,7 @@ export type {
   SymbolClassification,
   ThisBinding,
   TrpcMethod,
+  TypeDeclaration,
   VocabRegistry,
   WalkContext,
   WorkspaceDetectionContext,

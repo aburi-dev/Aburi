@@ -273,8 +273,8 @@ server over a socket would answer an agent, which [`@aburi/mcp`](./mcp-server.md
 `@aburi/mcp` is a package of its own so that the CLI's install does not carry an SDK most installs
 never use ([`mcp-server.md`](./mcp-server.md) §5.1). The protocol library this server needs is one
 `@aburi/core` already depends on for LSP enrichment, so the command adds nothing to an install. And
-an editor that starts `aburi serve` from the workspace runs the CLI the workspace installed, which is
-the one that can load the plugins `aburi.json` names.
+an editor that starts `aburi serve` from the workspace runs the CLI the workspace installed, whose
+version is the one its CI runs, so the two answer alike ([`mcp-server.md`](./mcp-server.md) §5.4).
 
 ### 7.3 Why worker threads, not a process per scan
 

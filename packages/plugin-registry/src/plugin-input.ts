@@ -728,18 +728,20 @@ export function typeormReceiverNamed(segments: NonEmptySegments): TypeormNamedRo
 }
 
 /**
- * Whether TypeORM places a call's receiver by its name: no type is declared for the receiver,
- * `typeormReceiverNamed` places it, and the import binding the leading name, or the file's imports,
- * reach TypeORM (`importGate`). Another ORM plugin leaves such a call to `effects-typeorm`.
+ * Whether a call's receiver goes by a name TypeORM places: `typeormReceiverNamed` places it, and
+ * the import binding the leading name, or the file's imports, reach TypeORM (`importGate`). Another
+ * ORM plugin leaves such a call to `effects-typeorm`, which reads the type declared for the
+ * receiver first, unless that type is its own.
  */
 export function namedForTypeorm(
   imports: readonly ImportEdge[],
-  call: Pick<CallCandidate, "receiverType">,
   segments: NonEmptySegments,
   origin: PluginInputOrigin,
 ): boolean {
-  if (call.receiverType !== undefined || typeormReceiverNamed(segments) === null) return false
-  return importGate(imports, segments[0], origin, isTypeormModule) !== null
+  return (
+    typeormReceiverNamed(segments) !== null &&
+    importGate(imports, segments[0], origin, isTypeormModule) !== null
+  )
 }
 
 /**

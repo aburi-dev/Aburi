@@ -73,6 +73,18 @@ describe("aburi scan — a plugin name where a framework id belongs", () => {
       "framework-react-router",
       'Write "react-router" or "remix".',
     ],
+    [
+      "a first-party language plugin that is not loaded",
+      { ...TYPESCRIPT, ...appWith(["lang-python"]) },
+      "lang-python",
+      "That plugin provides no framework: remove it",
+    ],
+    [
+      "a first-party effects plugin that is not loaded",
+      { ...TYPESCRIPT, ...appWith(["effects-prisma"]) },
+      "effects-prisma",
+      "That plugin provides no framework: remove it",
+    ],
   ])(
     "warns about %s, naming the framework id, and keeps the value",
     async (_, config, value, fix) => {
@@ -152,6 +164,13 @@ describe("aburi scan — a frameworks value that names nothing", () => {
       "says nothing about a value in a list that leaves no loaded plugin out",
       { ...TYPESCRIPT, frameworks: ["framework-react"], ...appWith(["react", "graphql"]) },
       [],
+    ],
+    [
+      "says a first-party plugin's name is one, and not that it names nothing",
+      { ...NEXT_AND_REACT, ...appWith(["react", "effects-prisma"]) },
+      [
+        '⚠ Component "app" lists "effects-prisma" in frameworks, which names a plugin, not a framework; the IR carries it as written. That plugin provides no framework: remove it, or write the framework id the component is built on.',
+      ],
     ],
     [
       "says nothing about a framework id detection records, nor one built on another",

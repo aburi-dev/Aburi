@@ -35,6 +35,8 @@ export interface FrameworkMergeResult {
   candidate: SymbolCandidate<OpaqueAstNode>
   confidence: Confidence
   extKindBy: string | null
+  /** The plugin whose classification won, and the `derivedBy` entries it gave; null when none did. */
+  classification: { plugin: string; derivedBy: readonly string[] } | null
   middleware: string[]
   calls: Call[]
   injections: Injection[]
@@ -125,18 +127,20 @@ export function mergeFrameworkClassification(
       const override = result.decoratorBoundaries?.[decoratorBoundaryKey(d)]
       return override === undefined ? d : { ...d, boundary: override }
     })
+    const derivedBy = result.derivedBy.split(";").filter((entry) => entry.length > 0)
     return {
       candidate: {
         ...candidate,
         extKind: (result.extKind ?? candidate.extKind) as ExtKind,
         decorators,
-        derivedBy: mergeDerivedBy(candidate.derivedBy, result.derivedBy),
+        derivedBy: [...new Set([...candidate.derivedBy, ...derivedBy])],
       },
       confidence: result.confidence ?? "high",
       extKindBy:
         result.extKind === undefined || result.extKind === null
           ? extractedBy
           : framework.manifest.name,
+      classification: { plugin: framework.manifest.name, derivedBy },
       middleware: (result.middleware ?? [])
         .map(normalizeFingerprintString)
         .filter((name) => name.length > 0),
@@ -150,6 +154,7 @@ export function mergeFrameworkClassification(
     candidate,
     confidence: "high",
     extKindBy: extractedBy,
+    classification: null,
     middleware: [],
     calls: [],
     injections: [],
@@ -232,13 +237,6 @@ function writtenToken(token: InjectionToken): InjectionToken | null {
 function frameworkCall({ target, line }: FrameworkCall): Call[] {
   const normalized = toNfc(target)
   return normalized.trim().length === 0 ? [] : [{ target: normalized, line, resolved: null }]
-}
-
-function mergeDerivedBy(current: readonly string[], addition: string): string[] {
-  const parts = addition.split(";").filter((s) => s.length > 0)
-  const merged = [...current]
-  for (const p of parts) if (!merged.includes(p)) merged.push(p)
-  return merged
 }
 
 export function decideDropReason(
