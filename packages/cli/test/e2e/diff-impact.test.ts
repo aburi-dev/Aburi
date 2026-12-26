@@ -67,6 +67,45 @@ describe("aburi diff — who a change reaches", () => {
     )
   })
 
+  it("names a route by its method and path, as the Slice it is drawn in is headed", async () => {
+    const app = (handler: string) =>
+      [
+        'import express from "express"',
+        'import { place } from "./orders"',
+        "const app = express()",
+        `app.post("/orders", async (req, res) => { ${handler} })`,
+        "",
+      ].join("\n")
+    const orders = (guard: string) =>
+      [
+        "export function place(id: string): string {",
+        `  if (${guard}) throw new RangeError("id")`,
+        "  return id",
+        "}",
+        "",
+      ].join("\n")
+    await workspace.writeSource(
+      "package.json",
+      '{"name":"shop","private":true,"dependencies":{"express":"^5.0.0"}}\n',
+    )
+    await workspace.writeSource(
+      "aburi.json",
+      '{"languages":["lang-typescript"],"frameworks":["framework-express"]}\n',
+    )
+    await workspace.writeSource("src/app.ts", app("res.json(place(req.body.id))"))
+    await workspace.writeSource("src/orders.ts", orders('id === ""'))
+    await commitAll(workspace.root, "c3")
+    await workspace.writeSource("src/app.ts", app("if (req.body.id) res.json(place(req.body.id))"))
+    await workspace.writeSource("src/orders.ts", orders("id.length === 0"))
+    await commitAll(workspace.root, "c4")
+
+    const report = await diffMd()
+    expect(report).toContain(
+      "**Callers**: 1 in 1 file · 1 changed here\n**Entry points**: `POST /orders`\n",
+    )
+    expect(report).toContain("### `POST /orders` (2 symbols)")
+  })
+
   it("counts who builds a class as its constructor's callers, and draws the two together", async () => {
     const errors = (parameters: string) =>
       `export class GitError extends Error {\n  constructor(${parameters}) {\n    super("git")\n  }\n}\n`

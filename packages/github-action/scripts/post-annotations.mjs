@@ -533,7 +533,8 @@ function commentBody(marker, annotation) {
     `**${annotation.heading}**: ${code(annotation.title)}: ${annotation.summary}`,
     ...(annotation.details.length === 0
       ? []
-      : ["", ...annotation.details.map(({ label, text }) => `- **${label}**: ${text}`)]),
+      : // An entry point's `@Cron` would mention the account of that name, and `/files/*` set italics.
+        ["", ...annotation.details.map(({ label, text }) => `- **${label}**: ${code(text)}`)]),
   ].join("\n")
   if (annotation.lines.length === 0) return truncateBytes(head, COMMENT_MAX_BYTES)
   const fence = "`".repeat(Math.max(3, longestBacktickRun(annotation.lines.join("\n")) + 1))

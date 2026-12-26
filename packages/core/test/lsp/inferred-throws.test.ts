@@ -101,19 +101,22 @@ describe("inferredThrows from a hover's tags", () => {
     expect(signature?.throws).toEqual([])
   })
 
-  it("leaves the overloads beside a signature as they were", async () => {
+  it("leaves the overloads and the positional types beside a signature as they were", async () => {
     const { symbols, ...file } = thisFooFile()
-    const overloads = [sig({ inputs: [{ name: "id", type: "string" }] })]
+    const written = sig({
+      overloads: [sig({ inputs: [{ name: "id", type: "string" }] })],
+      positionalTypes: [{ type: "(x: A) => B", positional: "(#1.0: A) => B" }],
+    })
     const enrichment = await enrich({
       ...file,
       symbols: symbols.map((symbol) =>
-        symbol.id === THIS_FOO_CALLER ? { ...symbol, signature: sig({ overloads }) } : symbol,
+        symbol.id === THIS_FOO_CALLER ? { ...symbol, signature: written } : symbol,
       ),
       serverFactory: hoverServer(() => ({ contents: "(method) C.foo(): void\n@throws {Gone}" })),
     })
 
     const caller = enrichment.symbols.find((s) => s.id === THIS_FOO_CALLER)
-    expect(caller?.signature).toEqual({ ...sig({ overloads }), inferredThrows: ["Gone"] })
+    expect(caller?.signature).toEqual({ ...written, inferredThrows: ["Gone"] })
   })
 
   it("merges what every hovered call declares into one sorted list without repeats", async () => {

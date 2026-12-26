@@ -317,7 +317,7 @@ describe("aburi diff --base-config", () => {
 
     expect(warnings).toContainEqual(
       expect.stringContaining(
-        "every section was dropped and the title, the summary and the configs' note alone exceed it.",
+        "every section was dropped and the title, the summary, the configs' note and the note that says so alone exceed it.",
       ),
     )
   })

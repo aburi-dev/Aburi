@@ -28,7 +28,9 @@ import {
   awaitedCallOf,
   boundAlone,
   boundBeforeTypedChain,
-  callOf,
+  callPastAssertions,
+  endsAssertedChain,
+  valuePastAssertions,
   writtenCallee,
 } from "./typed-tag"
 
@@ -162,14 +164,19 @@ export function visitCallStatement(
 
 /** The functions handed directly to the calls on a value's spine that hand them back to run later. */
 export function wrappedFunctions(value: Node): Node[] {
-  const call = unwrapValue(value)
-  return call.type === "call_expression" ? wrappedHandlers(call) : []
+  const call = calledIn(value)
+  return call === null ? [] : wrappedHandlers(call)
 }
 
 /** Every function handed directly to a call on the value's spine, whatever the call does with it. */
 export function handedFunctions(value: Node): Node[] {
-  const call = unwrapValue(value)
-  return call.type === "call_expression" ? inlineHandlers(call) : []
+  const call = calledIn(value)
+  return call === null ? [] : inlineHandlers(call)
+}
+
+function calledIn(value: Node): Node | null {
+  const call = valuePastAssertions(value)
+  return call.type === "call_expression" ? call : null
 }
 
 export interface CallBodies {
@@ -180,9 +187,8 @@ export interface CallBodies {
 // The holder leads because the call runs where it is written; the functions follow so each is
 // walked as a function of its own.
 export function callBodies(value: Node, holder: Node): CallBodies {
-  const unwrapped = unwrapValue(value)
-  const awaitedCall = awaitedCallOf(unwrapped)
-  const call = awaitedCall ?? callOf(unwrapped)
+  const awaitedCall = awaitedCallOf(valuePastAssertions(value))
+  const call = awaitedCall ?? callPastAssertions(value)
   if (call === null) return { bodies: [], evidence: [] }
   // An invoked function runs whether or not its result is awaited. An awaited call's value is what
   // it resolves to, not a function wrapping the ones it is handed, so the functions it is handed are
@@ -378,6 +384,7 @@ function firstCallExpression(exprStatement: Node): Node | null {
     const bound = boundBeforeTypedChain(child)
     if (
       child.type === "call_expression" &&
+      !endsAssertedChain(child) &&
       (bound === null || (registersThrough(bound) && boundAlone(bound)))
     ) {
       return child

@@ -20,6 +20,12 @@ export interface ServedChange {
   readonly projection: SymbolChangeProjection
 }
 
+/** A place in a file, its line and column counted from 1 as the IR counts them. */
+export interface SourcePosition {
+  readonly line: number
+  readonly column: number
+}
+
 /** Where a Symbol is called from: the caller and each line of its body that makes the call. */
 export interface CallSites {
   readonly symbol: IRSymbol
@@ -77,15 +83,24 @@ export class ServedDocument {
     return this.#byFile.get(file) ?? []
   }
 
-  /** The innermost Symbol of `file` whose lines hold the 1-based `line`; null when none does. */
-  symbolAt(file: string, line: number): IRSymbol | null {
-    let found: IRSymbol | null = null
-    for (const symbol of this.symbolsIn(file)) {
-      const { startLine, endLine } = symbol.source
-      if (line < startLine || line > endLine) continue
-      if (found === null || isInside(symbol, found)) found = symbol
-    }
-    return found
+  /**
+   * The innermost Symbol of `file` whose lines hold `at`; null when none does. Of those that start
+   * or end on the line itself, which it cannot tell apart, the one nearest by the columns the IR
+   * records: a class written on one line, a member of it, or a method that ends where another starts.
+   */
+  symbolAt(file: string, at: SourcePosition): IRSymbol | null {
+    const onLine = this.symbolsIn(file).filter(
+      ({ source }) => source.startLine <= at.line && at.line <= source.endLine,
+    )
+    const [first, ...others] = onLine
+    if (first === undefined) return null
+    const innermost = others.reduce((found, next) => (isInside(next, found) ? next : found), first)
+    return onLine
+      .filter(({ source }) => source.startLine === at.line || source.endLine === at.line)
+      .reduce((found, symbol) => {
+        const farther = columnsAway(symbol, at) - columnsAway(found, at)
+        return farther < 0 || (farther === 0 && isInside(symbol, found)) ? symbol : found
+      }, innermost)
   }
 
   byId(id: string): IRSymbol | undefined {
@@ -139,10 +154,36 @@ export class ServedDocument {
   }
 }
 
-/** A method spans fewer lines than its class; of two with the same span, the later starts inside. */
+/**
+ * How far `at` is from `symbol`, whose lines hold it, as far as the IR records columns: 0 inside it
+ * and right after its last character, where a caret still is at the Symbol.
+ */
+function columnsAway({ source }: IRSymbol, at: SourcePosition): number {
+  const { startColumn = null, endColumn = null } = source
+  const before = at.line === source.startLine && startColumn !== null ? startColumn - at.column : 0
+  const after = at.line === source.endLine && endColumn !== null ? at.column - endColumn : 0
+  return Math.max(before, after, 0)
+}
+
+/**
+ * Whether `candidate` is the inner of two Symbols around one place: a method spans fewer lines than
+ * its class, and of two with the same span the later starts inside. On a line that holds both whole,
+ * without columns, only a member's name says whose it is.
+ */
 function isInside(candidate: IRSymbol, current: IRSymbol): boolean {
-  const span = (symbol: IRSymbol) => symbol.source.endLine - symbol.source.startLine
-  const difference = span(candidate) - span(current)
-  if (difference !== 0) return difference < 0
-  return candidate.source.startLine > current.source.startLine
+  const span = ({ source }: IRSymbol) => source.endLine - source.startLine
+  const spanned = span(candidate) - span(current)
+  if (spanned !== 0) return spanned < 0
+  const started = candidate.source.startLine - current.source.startLine
+  if (started !== 0) return started > 0
+  const { startColumn: candidateColumn = null } = candidate.source
+  const { startColumn: currentColumn = null } = current.source
+  if (candidateColumn !== null && currentColumn !== null && candidateColumn !== currentColumn) {
+    return candidateColumn > currentColumn
+  }
+  return isMemberOf(candidate, current)
+}
+
+function isMemberOf(member: IRSymbol, owner: IRSymbol): boolean {
+  return ["::", "."].some((separator) => member.id.startsWith(`${owner.id}${separator}`))
 }

@@ -2,11 +2,14 @@ import { type Descent, descend } from "@aburi/core"
 import {
   isComment,
   operandToken,
+  shortOrLongEscape,
   type Token,
   TokenWriter,
   writtenChildren,
+  writtenText,
 } from "@aburi/tree-sitter-support"
 import type { Node } from "web-tree-sitter"
+import { declaredNames } from "./ast"
 import { canonicalNumber, canonicalString, isStringLiteral } from "./strings"
 
 /**
@@ -24,7 +27,19 @@ export function canonicalText(
   iota: number | null = null,
 ): string {
   const writer = new TokenWriter(budget)
-  descend(write(node, ALONE, { from, to, iota }, writer))
+  descend(write(node, ALONE, { from, to, iota, unnamed: false }, writer))
+  return writer.text
+}
+
+/**
+ * A type as `canonicalText` writes it, without the names of the parameters and the results of the
+ * functions in it, which are no part of the type: `func(ctx context.Context, a, b string) (n int)`
+ * reads `func(context.Context, string, string) int`.
+ */
+export function unnamedTypeText(type: Node): string {
+  const writer = new TokenWriter(Number.POSITIVE_INFINITY)
+  const { startIndex: from, endIndex: to } = type
+  descend(write(type, ALONE, { from, to, iota: null, unnamed: true }, writer))
   return writer.text
 }
 
@@ -32,6 +47,8 @@ interface Span {
   readonly from: number
   readonly to: number
   readonly iota: number | null
+  /** Whether a parameter is written as its type alone. */
+  readonly unnamed: boolean
 }
 
 const CLOSERS: ReadonlySet<string> = new Set([")", "]", ",", ";", ".", ":", "++", "--"])
@@ -82,6 +99,10 @@ function* write(node: Node, parent: string, span: Span, writer: TokenWriter): De
       writer.push(operandToken(canonicalNumber(node.text)))
       return
     }
+    if (node.type === "rune_literal") {
+      writer.push(operandToken(writtenText(node.text, shortOrLongEscape, false)))
+      return
+    }
     if (node.type === "iota" && span.iota !== null) {
       writer.push(operandToken(String(span.iota)))
       return
@@ -98,6 +119,23 @@ function* write(node: Node, parent: string, span: Span, writer: TokenWriter): De
     writeLeaf(node, parent, writer)
     return
   }
+  if (span.unnamed && PARAMETERS.has(node.type)) {
+    const names = declaredNames(node)
+    const written = node.children.filter(
+      (child): child is Node =>
+        child !== null && child.type !== "," && !names.some((name) => name.id === child.id),
+    )
+    for (let index = 0; index < Math.max(names.length, 1); index += 1) {
+      if (index > 0) writer.push(COMMA)
+      for (const child of written) yield write(child, node.type, span, writer)
+    }
+    return
+  }
+  const result = span.unnamed && node.type === "parameter_list" ? soleResultOf(node) : null
+  if (result !== null) {
+    yield write(result, parent, span, writer)
+    return
+  }
   const statements = STATEMENT_LISTS.has(node.type)
   let wroteStatement = false
   for (const child of node.children) {
@@ -108,6 +146,20 @@ function* write(node: Node, parent: string, span: Span, writer: TokenWriter): De
     }
     yield write(child, node.type, span, writer)
   }
+}
+
+const PARAMETERS: ReadonlySet<string> = new Set([
+  "parameter_declaration",
+  "variadic_parameter_declaration",
+])
+
+const COMMA: Token = { text: ",", hugsPrevious: true, hugsNext: false, endsOperand: false }
+
+/** The one result a function's result list holds, which is written alone where it has no name. */
+function soleResultOf(list: Node): Node | null {
+  if (list.parent?.childForFieldName("result")?.id !== list.id) return null
+  const [only, ...more] = writtenChildren(list)
+  return only !== undefined && more.length === 0 && declaredNames(only).length < 2 ? only : null
 }
 
 export const NUMBER_TYPES: ReadonlySet<string> = new Set([

@@ -224,7 +224,7 @@ The monorepo overview.
 
 **Languages**: ts, py
 **Managers**: pnpm (`apps/*`, `packages/*`), uv (`services/*`)
-**Symbols**: 542 kept · 87 dropped (across 1234 files)
+**Symbols**: 542 kept · 87 dropped (across 1231 of 1234 files; 3 not analysed)
 **Generated**: `aburi` `1.0.0`
 
 ## Components
@@ -257,7 +257,7 @@ Fallback list:
 
 ## Files not analysed
 
-3 of 1234 file(s) produced no Symbols.
+3 of 1234 file(s) were not analysed.
 
 - **over-size** (2):
   - `apps/web/public/bundle.js`
@@ -278,7 +278,7 @@ Fallback list:
 
 **Effect surface** counts, for each effect, the kept Symbols that perform it themselves: a Symbol counts once however many of its calls perform the effect, and an effect propagated from a callee ([`effect-propagation.md`](./effect-propagation.md)) counts at the callee alone, so one `fetch` reached by many routes is `1`. It is the unit [`graph-view.md`](./graph-view.md) counts a Component's effects in, so the two views of a scan agree. `components` lists the Components those Symbols belong to.
 
-**Files not analysed** is emitted only when `stats.skippedFiles` is non-empty (`ir-schema.md` §2), grouped by reason because the shape — one file, or all of them — is the thing to notice before the paths are. A document that predates the field omits the section rather than rendering it empty: "this run lost nothing" and "this writer could not say" are different answers, and the **Symbols** header line above distinguishes them by reporting `parsedFiles` beside `totalFiles` whenever the two differ.
+**Files not analysed** is emitted only when `stats.skippedFiles` is non-empty (`ir-schema.md` §2), grouped by reason because the shape — one file, or all of them — is the thing to notice before the paths are. A document that predates the field omits the section rather than rendering it empty: "this run lost nothing" and "this writer could not say" are different answers, and the **Symbols** header line above distinguishes them by reporting `parsedFiles` beside `totalFiles` whenever the two differ. Both places say `not analysed`, never that a file has no Symbols: a file the scan read and found nothing in is analysed, and is counted among the rest.
 
 ### 4.2 mermaid
 
@@ -303,7 +303,14 @@ not. Labels use `Component.name` with mermaid-hostile characters (`&`,
 written as `<br/>`, so the `id["label"]` syntax stays intact and no line of
 a label can close the mermaid fence.
 
-If the union of declared components and edge endpoints exceeds 100 nodes,
+The schema holds an edge's endpoint only to being non-empty, so an IR a scan did
+not write can carry any text there, a newline and a closing fence included. An
+edge is drawn only when both its endpoints have the shape of a ComponentId,
+declared or not; any other is in the text list alone, where it is in a code
+span. With no Component declared and no edge to draw, the section is that list
+by itself.
+
+If the union of declared components and the endpoints of the drawn edges exceeds 100 nodes,
 the mermaid block is replaced by an explicit `_Component graph omitted…_`
 note so a missing diagram is not mistaken for a broken renderer, and only
 the text list is emitted (avoids unreadability).
@@ -873,10 +880,19 @@ of a Symbol other than a class, as any boundary decorator does. Rendering a comp
 hook ends at the outermost component no resolved call reaches, not at the page that renders it.
 
 The walk stops at a handler and walks no more than 10,000 Symbols. Handlers come first, then the
-others, each by id; three are named and the rest counted. Some names are shared by two or more of
-the head's Symbols outside test files, as `POST` is by every App Router route file. Such a name is
-followed by its file, the fewest trailing path segments that tell those Symbols' files apart:
-`` `POST` (`orders/route.ts`) ``. A walk that reaches its limit says so after what it found,
+others, each by id; three are named and the rest counted.
+
+An entry point is written by the label a Slice named after it is headed with
+([`slice-view.md`](./slice-view.md) §12.7), so the one route reads `POST /orders` in the Overview, in
+the entry and over the Slice, and a registration's made-up Symbol name (`app__post__$orders__d0`) is
+in none of them. One with no label there is written by its Symbol's name. Two or more of the head's
+Symbols outside test files can be written alike, as every React Router route's `loader` is, or the
+`GET /` of two Express routers, whose mounts are not in the label. Each is then followed by its file,
+the fewest trailing path segments that tell those Symbols' files apart, `` `GET /` (`orders/api.ts`) ``,
+and by its line as well where another of them is in the same file, `` `GET /` (`api.ts:12`) ``. The
+entry about a handler itself is still headed by its Symbol's name, as every entry is.
+
+A walk that reaches its limit says so after what it found,
 ``**Entry points**: `checkout` (the walk stopped at 10,000 Symbols)``, or reads
 `**Entry points**: none found (the walk stopped at 10,000 Symbols)`. Either way, the names are a
 part of the entry points. A hub called from everywhere is where the limit is reached, and it is the
@@ -1817,6 +1833,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP16 | A value holding `_x_`, `*x*`, `<T>`, a backtick, `~~s~~` and a newline followed by `## `, as a thrown type, as a propagated effect's direct source (Symbol block, Boundary effect surface, a line of a diff block), as a Component `name`, as a component-level Dependency endpoint (component page, `workspace.md` list), as the generator's `name` or `version` or the `generatedAt` of the `workspace.md` header, as either ref of the `diff.md` title, and as a `dropReason` (component page, Dropped changes, `explain`) | Rendered as CommonMark, each shows the value as written, its newline as a space: no emphasis, no HTML and no block of its own (§3.4.2) |
 | MP16a | A `diff.md` title whose ref is a commit SHA of 40 or of 7 lowercase hex digits, and one whose ref is six hex digits, uppercase hex or a branch name | The SHA bare, which GitHub links; every other ref in a span (§6.1) |
 | MP16b | A Component `name` holding `\n`, `\r\n` or a lone `\r`, then a fence line, then `# Injected` | One mermaid node line, each line ending written as `<br/>`: the fence stays open and no heading is written (§4.2) |
+| MP16c | A component-level Dependency endpoint holding a newline, a fence line and `# Injected`, a space, an uppercase letter or `_`, beside an edge between two Components; the same with no Component declared; the same beside 100 Components | The edge is not drawn and is in the text list, its endpoint in a span; the other edge is drawn; the list alone, with no mermaid block and no `Fallback list:`; the graph still drawn, the endpoint counted as no node (§4.2) |
 | MP17 | diff entry whose delta lists a loop, an effect, a call or a decorator, in any bucket | The loop line carries its header and its kind, `loop <condition> (<loopKind>)  L<line>`, and the effect line its `[plugin]` and, at medium or low confidence, its badge, as on the component page, and after its target the endpoint its request asks for, `→ HTTP POST /api/invoices/*`, which the component page does not write. A resolved call's line says what the diff did to its callee; the unresolved calls of a bucket share one `calls` line marked `# unresolved`; a call whose resolution changed says what it resolves to on each side; a decorator line prints its `raw`, arguments included, in every bucket |
 | MP17a | `modified` rule, effect, call, decorator or input, `modifiedFrom` holding the base element it was paired with; two guards edited at once | The base element is a `-` line above the head's `+` line: `- loop const x of xs (for)  base L3` / `+ loop xs.length > 0 (while)  L3`, or `- loop (while)` for a base loop with no header; an effect's other plugin, origin or confidence on its base line; `- call x  # resolves to <name>` / `+ call x  # unresolved`; `- decorator @nest.Post()`; `- param limit: number`. Each guard's new condition stands below its own old one |
 | MP17b | `modified` element of a diff with no `modifiedFrom`; one whose base element cannot be read; one whose base reads exactly like it | The head line alone, ending `# changed` (a call's, `# now …`) |
@@ -1832,7 +1849,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP28 | diff with a changed Symbol whose delta adds `helper`, a function the diff added, `audit`, whose logic it changed, `log` on two lines and `Map`, all but the first two unresolved, and removes `legacy`; an added and a removed Symbol calling `find` on two lines | `- calls legacy  # unresolved`, `+ call helper  # new function`, `+ call audit  # logic and syntax changed`, `+ calls log ×2, Map  # unresolved`, with no line number; the added and removed entries' blocks end `+ calls find ×2  # unresolved` and `- calls find ×2  # unresolved`. Two `save` calls, one resolved to a changed Symbol and one not, give `+ call save  # <its change>` and `+ calls save  # unresolved`; a `get` resolving to two Symbols gets a `call` line for each. An unknown Symbol's entry keeps a `**Calls**:` line, each target once, and the component page lists each target with its lines |
 | MP29 | diff entry of a changed Symbol, with the head's call graph: two callers in two files, one in a test file, one walk up to a handler (a method with a boundary decorator) and one to a `public` Symbol nothing calls; the same with one caller changed; a handler with no caller; five entry points; no call graph; an added and a removed Symbol | `**Callers**: 2 in 2 files · 1 in tests` and `**Entry points**: <handler>, <public>` under the **File** line; `· 1 changed here` before the tests; `**Callers**: none resolved` and `**Entry points**: itself` for the handler; no Entry points line for a `public` Symbol no resolved call reaches; three named `and 2 more`; neither line without the graph, nor on the added or removed entry |
 | MP29a | callers and entry points over small head graphs: two callers in one file; a recursive Symbol; two internal Symbols calling each other under a boundary; a boundary with a `public` caller; an internal Symbol nothing calls; a deep handler and a shallow `public` root fed in reverse order; each changed: a Next.js route, page and server action, an Express route and middleware registration, a NestJS route, a tRPC procedure, a Nitro server route and server middleware, a `@Cron` method, a React hook and component, a tRPC base procedure, an Express router, a NestJS provider class with a boundary decorator, a SvelteKit page option and a Framework hint's extKind; a hook, a base procedure and a service method between the target and a component, a procedure and a NestJS route; a Moved + Changed pair | `2 in 1 file`; the self-call is no caller and not `changed here`; the handler alone; the walk stops at the handler; no entry for the internal Symbol; handlers first, then by id; the first ten read `itself` and the rest do not; a symbol of each SvelteKit extKind but `page-option` reads `itself`; a symbol of each of the fourteen React Router route module extKinds reads `itself`; the walk passes the hook, the base procedure and the method up to the component, the procedure and the route; the pair's callers are its head's |
-| MP29b | entry points named alike: two routes named `POST` in `app/api/orders/route.ts` and `app/api/users/route.ts`; a name one head Symbol alone carries; a walk past 10,000 Symbols that found one entry first, and one that found none; a head with no Symbol-level `call` edge | ``**Entry points**: `POST` (`orders/route.ts`), `POST` (`users/route.ts`)`` and the Overview cell `` `POST` (`orders/route.ts`) +1 ``; the lone name unqualified; ``**Entry points**: `<entry>` (the walk stopped at 10,000 Symbols)``, `**Entry points**: none found (the walk stopped at 10,000 Symbols)` and the Overview's `(partial)`; neither line on any entry and no Callers or Entry points column, as without the graph |
+| MP29b | how an entry point is written: two Next.js routes named `POST` in `app/api/orders/route.ts` and `app/api/users/route.ts`; the Express registrations `app.get("/a", …)` and `app.get("/b", …)`; the `GET /` of two Express routers, in two files and in one; two React Router `loader`s; one `loader` beside a `public` function; a labelled `POST` handler beside a function named `POST`; a changed function an Express route calls, scanned and diffed; a walk past 10,000 Symbols that found one entry first, and one that found none; a head with no Symbol-level `call` edge | `` `POST /api/orders`, `POST /api/users` ``; `` `GET /a`, `GET /b` ``; `` `GET /` (`orders/api.ts`), `GET /` (`users/api.ts`) `` and `` `GET /` (`api.ts:3`), `GET /` (`api.ts:9`) ``; `` `loader` (`orders.tsx`), `loader` (`users.tsx`) ``; the lone names unqualified; `` `POST /api/orders`, `POST` ``; the Overview's cell the first of each and ` +1`; `` **Entry points**: `POST /orders` `` in the entry of a report whose Slice is headed ``### `POST /orders` (2 symbols)``; ``**Entry points**: `<entry>` (the walk stopped at 10,000 Symbols)``, `**Entry points**: none found (the walk stopped at 10,000 Symbols)` and the Overview's `(partial)`; neither line on any entry and no Callers or Entry points column, as without the graph |
 | MP29c | a changed constructor whose class a method and a subclass's constructor call, the method under a handler and calling the constructor itself too; the constructor calls the class | `**Callers**: 2 in 2 files`, a caller of both counted once and the constructor itself not at all; the entry points above the method and the subclass's constructor (§6.2.2) |
 | MP30 | diff of three changed Symbols, one API, one logic, one confidence, beside an added one, with and without the call graph; the same with two; projected with a budget just under its size | `## 📋 Overview` first, one row per API, logic or confidence change in section order with its glyph, rule, effect and call counts, callers `N (F files)` or `—`, and its first entry point `+N` or `itself`; the added Symbol has no row; the Callers and Entry points columns are left out without the graph; no table for two; under the budget the table is left out, ahead of any other section though after the links (MP33a), and the note names it |
 | MP31 | diff with a removed Symbol at `src/a.ts:9` whose head line 9 holds another, an Unknown Symbol the head skipped with a guard at line 7 and an effect at line 9, a pair moved within its file from line 12 to 30, and a changed Symbol whose loop moved from line 3 to 5 | `` `src/a.ts:9` (base) `` on the Removed entry, its names-only row and its Slice row, and on the Unknown entry, whose guard and effect read `(base L7)` and `(base L9)`; ``from `Repo.save` (base L12) to `UserRepo.save` (L30)`` in the route; `- loop … base L3` above `+ loop … L5`; no head location marked |

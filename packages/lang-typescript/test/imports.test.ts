@@ -50,6 +50,27 @@ describe("the edge an import statement makes", () => {
       [{ source: "./foo", symbols: ["default as Foo"] }],
     ],
     [
+      "names written as strings, by what they spell",
+      `import { "foo-bar" as bar, 'a b' as c, "same" as same, type "T-x" as T } from './y'`,
+      [
+        {
+          source: "./y",
+          symbols: ["foo-bar as bar", "a b as c", "same", "T-x as T"],
+          typeOnlyLocals: ["T"],
+        },
+      ],
+    ],
+    [
+      'a name written `"default"`, as the default import',
+      `import { "default" as Foo } from './foo'`,
+      [{ source: "./foo", symbols: ["default as Foo"] }],
+    ],
+    [
+      "names an edge cannot spell, as an import that binds nothing",
+      `import { "" as a, " b" as b, "c as d" as e, "*" as f } from './y'`,
+      [{ source: "./y", symbols: "*" }],
+    ],
+    [
       "a default import beside named ones",
       "import Foo, { A, B } from './x'",
       [{ source: "./x", symbols: ["default as Foo", "A", "B"] }],
@@ -107,6 +128,32 @@ describe("what a module exports through an edge", () => {
       "a re-export under another name, by the name it is exported as",
       "export { A as B, C } from './m'",
       [{ source: "./m", symbols: ["A", "C"], reexports: [reexport("A", "B"), reexport("C")] }],
+    ],
+    [
+      "a re-export of names written as strings, by what they spell",
+      `export { "foo-bar" as fb, foo as "x-y", "both" } from './m'`,
+      [
+        {
+          source: "./m",
+          symbols: ["foo-bar", "foo", "both"],
+          reexports: [reexport("foo-bar", "fb"), reexport("foo", "x-y"), reexport("both")],
+        },
+      ],
+    ],
+    [
+      "nothing for a re-export of a name an edge cannot spell",
+      `export { "a as b" as c, "" as d, "*" as e, B as "*", A } from './m'`,
+      [{ source: "./m", symbols: ["B", "A"], reexports: [reexport("A")] }],
+    ],
+    [
+      "a namespace re-export under a string name",
+      `export * as "n-s" from './m'`,
+      [{ source: "./m", symbols: "*", reexports: [reexport("*", "n-s")] }],
+    ],
+    [
+      "an import an export clause republishes under a string name",
+      `import { A } from './m'\nexport { A as "a-b" }`,
+      [{ source: "./m", symbols: ["A"], reexports: [reexport("A", "a-b")] }],
     ],
     [
       "a re-export of the module's default",

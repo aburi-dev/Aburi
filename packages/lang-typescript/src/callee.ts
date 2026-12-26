@@ -21,10 +21,10 @@ import {
   isImportedReceiver,
   receiverRootOf,
   receiverTypeOf,
+  receiverValueOf,
   thisBindingAt,
   typingCallOf,
   valueTypeOf,
-  withoutNonNullAssertion,
 } from "./receiver-type"
 import {
   callOfCallee,
@@ -130,7 +130,7 @@ export function readCall(node: Node): CallCandidate | null {
   if (shape === null) return null
   const args = writtenArguments(argsNode)
   // `this.save!()` asserts the member is there, which says nothing of the receiver.
-  const called = withoutNonNullAssertion(callee) ?? callee
+  const called = receiverValueOf(callee) ?? callee
   const receiverType = receiverTypeOf(called)
   const receiverCall = receiverType === null ? receiverCallOf(called) : null
   const calleeType = calleeTypeOf(called)
@@ -164,12 +164,12 @@ const THIS_RECEIVERS: ReadonlySet<string> = new Set(["this", "super"])
 
 function receiverCallOf(callee: Node): CallSiteRef | null {
   if (callee.type !== "member_expression") return null
-  return givingCallOf(withoutNonNullAssertion(callee.childForFieldName("object")))
+  return givingCallOf(receiverValueOf(callee.childForFieldName("object")))
 }
 
 /** The call a value is written as, or the one that initializes the `const` it names. */
 function givingCallOf(written: Node | null): CallSiteRef | null {
-  const value = withoutNonNullAssertion(
+  const value = receiverValueOf(
     written === null ? null : (typedTagSplitReading(written) ?? written),
   )
   if (value?.type === "call_expression" || value?.type === "template_string") {

@@ -80,15 +80,21 @@ describe("aburi diff --filter", () => {
     expect(await read(report.diffMdPath)).toContain("> ℹ **Only `changed` changes are listed.**")
   })
 
-  it("caps over budget with the filter's note in what the cap cannot drop, and says so", async () => {
-    const { warnings } = await diffDocuments(workspace.root, BASE, HEAD, {
-      filter: "changed",
+  it.each([
+    ["with its note, where it left a change out", "changed", ", the filter's note"],
+    ["without its note, where it left none out", "added,removed,changed", ""],
+  ])("names what a cap cannot drop from the filtered report %s", async (_, filter, note) => {
+    const { report, warnings } = await diffDocuments(workspace.root, BASE, HEAD, {
+      filter,
       maxBytes: 10,
     })
 
     expect(warnings.join("\n")).toContain(
-      "every section was dropped and the title, the summary and the filter's note alone exceed it.",
+      `every section was dropped and the title, the summary${note} and the note that says so alone exceed it.`,
     )
+    const written = await read(report.diffMdPath)
+    expect(written.includes("changes are listed.**")).toBe(note !== "")
+    expect(written).toContain("still could not be brought within 10 bytes")
   })
 
   it("leaves the gate counting every change, and says ahead of its lines that diff.md leaves them out", async () => {

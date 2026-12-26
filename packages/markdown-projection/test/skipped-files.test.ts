@@ -147,7 +147,7 @@ describe("projectWorkspace — the files not analysed", () => {
     expect(sectionOf(md, "## Files not analysed")).toEqual([
       "## Files not analysed",
       "",
-      "3 of 4 file(s) produced no Symbols.",
+      "3 of 4 file(s) were not analysed.",
       "",
       "- **over-size** (1):",
       "  - `vendor/huge.ts`",
@@ -166,7 +166,7 @@ describe("projectWorkspace — the files not analysed", () => {
   })
 
   it("says so in the header when files went missing and cannot be named", () => {
-    expect(projectWorkspace(irWith({}))).toContain("(across 1 of 4 files; 3 produced no Symbols)")
+    expect(projectWorkspace(irWith({}))).toContain("(across 1 of 4 files; 3 not analysed)")
   })
 
   it("keeps the plain header for a scan that parsed everything", () => {

@@ -1,3 +1,4 @@
+import { makeLanguageId } from "@aburi/core"
 import {
   added,
   changed,
@@ -50,12 +51,98 @@ describe("ServedDocument — the Symbol under the cursor", () => {
     ["the line one method ends and the next starts on", 8, "cancel"],
     ["the class's last line", 20, "Orders"],
   ])("finds the innermost Symbol on %s", (_, line, name) => {
-    expect(document.symbolAt(FILE, line)?.name).toBe(name)
+    expect(document.symbolAt(FILE, { line, column: 1 })?.name).toBe(name)
+  })
+
+  describe("on a line that holds a class whole", () => {
+    const line = "class Svc { run() { return this.go() } go() {} }"
+    const svc = declared("Svc", 3, 3, "class")
+    const go = declared("Svc.go", 3, 3, "method")
+    const run = declared("Svc.run", 3, 3, "method")
+    const written = (symbol: IRSymbol, text: string): IRSymbol => {
+      const startColumn = line.indexOf(text) + 1
+      return {
+        ...symbol,
+        source: { ...symbol.source, startColumn, endColumn: startColumn + text.length },
+      }
+    }
+    const withoutColumns = served([svc, go, run])
+    const withColumns = served([
+      written(svc, line),
+      written(go, "go() {}"),
+      written(run, "run() { return this.go() }"),
+    ])
+
+    it.each([
+      ["a method, without columns", withoutColumns, "this.go", "Svc.go"],
+      ["the class's name, without columns", withoutColumns, "Svc", "Svc.go"],
+      ["the first method", withColumns, "this.go", "Svc.run"],
+      ["the second method", withColumns, "go() {}", "Svc.go"],
+      ["the class's name", withColumns, "Svc", "Svc"],
+      ["the class's last brace", withColumns, " }", "Svc"],
+    ])("finds the innermost Symbol on %s", (_, document, text, name) => {
+      const at = { line: 3, column: line.lastIndexOf(text) + text.length }
+      expect(document.symbolAt(FILE, at)?.name).toBe(name)
+    })
+
+    it("finds the Symbol nearest to a place outside every one", () => {
+      const beside = served([written(go, "go() {}"), written(run, "run() { return this.go() }")])
+      expect(beside.symbolAt(FILE, { line: 3, column: 1 })?.name).toBe("Svc.run")
+      expect(beside.symbolAt(FILE, { line: 3, column: line.length + 5 })?.name).toBe("Svc.go")
+    })
+  })
+
+  describe("in a class written over several lines, by its columns", () => {
+    const source = [
+      "class Orders { first() {",
+      "    return 1",
+      "  }",
+      "  one() { return 1 }",
+      "  two() {",
+      "  } three() {",
+      "  }",
+      "}",
+    ]
+    const spanning = (name: string, start: [number, string], end: [number, string]): IRSymbol => {
+      const [startLine, opening] = start
+      const [endLine, closing] = end
+      const symbol = declared(name, startLine, endLine, name.includes(".") ? "method" : "class")
+      const startColumn = (source[startLine - 1]?.indexOf(opening) ?? 0) + 1
+      const endColumn = (source[endLine - 1]?.indexOf(closing) ?? 0) + closing.length + 1
+      return { ...symbol, source: { ...symbol.source, startColumn, endColumn } }
+    }
+    const document = served([
+      spanning("Orders", [1, "class"], [8, "}"]),
+      spanning("Orders.first", [1, "first"], [3, "}"]),
+      spanning("Orders.one", [4, "one"], [4, "}"]),
+      spanning("Orders.two", [5, "two"], [6, "}"]),
+      spanning("Orders.three", [6, "three"], [7, "}"]),
+    ])
+
+    it.each([
+      ["the class's name, before a method on its line", 1, "class Ord", "Orders"],
+      ["the method after it", 1, "class Orders { fir", "Orders.first"],
+      ["the caret right after a method's last brace", 3, "  }", "Orders.first"],
+      ["the caret right after a method of one line", 4, "  one() { return 1 }", "Orders.one"],
+      ["the indentation before a method", 4, " ", "Orders.one"],
+      ["the brace that ends a method where another starts", 6, "  }", "Orders.two"],
+      ["the method that starts there", 6, "  } thr", "Orders.three"],
+      ["the class's last brace", 8, "}", "Orders"],
+    ])("finds the Symbol at %s", (_, line, before, name) => {
+      expect(document.symbolAt(FILE, { line, column: before.length + 1 })?.name).toBe(name)
+    })
+  })
+
+  it("prefers a member of a Rust type to the type on one line", () => {
+    const type = symbolAt("src/lib.rs", "Cart", 1, { language: makeLanguageId("rs") })
+    const member = symbolAt("src/lib.rs", "Cart::total", 1, { language: makeLanguageId("rs") })
+    const document = served([type, member])
+    expect(document.symbolAt("src/lib.rs", { line: 1, column: 1 })?.name).toBe("Cart::total")
   })
 
   it("finds none past the last Symbol, or in another file", () => {
-    expect(document.symbolAt(FILE, 21)).toBeNull()
-    expect(document.symbolAt("src/other.ts", 4)).toBeNull()
+    expect(document.symbolAt(FILE, { line: 21, column: 1 })).toBeNull()
+    expect(document.symbolAt("src/other.ts", { line: 4, column: 1 })).toBeNull()
   })
 
   it("lists each caller once, with every line it makes the call on", () => {
@@ -129,7 +216,7 @@ describe("hoverAt — the Slice a changed Symbol is in", () => {
     const [first] = members
     if (first === undefined) throw new Error("no members")
     const document = served(members, members.map(added), [sliceOf(...members)])
-    const hover = hoverAt(document, FILE, 1)
+    const hover = hoverAt(document, FILE, { line: 1, column: 1 })
     const named = members
       .slice(1, SLICE_MEMBERS_SHOWN + 1)
       .map(({ name }) => `\`${name}\``)
@@ -159,18 +246,22 @@ describe("hoverAt — the Slice a changed Symbol is in", () => {
       [added(route), added(helper)],
       [sliceOf(route, helper)],
     )
-    expect(markdownOf(hoverAt(document, FILE, 11))).toContain(
+    expect(markdownOf(hoverAt(document, FILE, { line: 11, column: 1 }))).toContain(
       "**Slice** `POST /refunds` (2 symbols), with `app__post__d0`\n",
     )
   })
 
   it("says a Slice of one member is the Symbol alone", () => {
     const document = served([place], [added(place)], [sliceOf(place)])
-    expect(markdownOf(hoverAt(document, FILE, 3))).toContain("**Slice**: this Symbol alone\n")
+    expect(markdownOf(hoverAt(document, FILE, { line: 3, column: 1 }))).toContain(
+      "**Slice**: this Symbol alone\n",
+    )
   })
 
   it("adds nothing to the explanation of a Symbol that did not change", () => {
-    expect(markdownOf(hoverAt(served([place], []), FILE, 3))).not.toContain("Since HEAD")
+    expect(markdownOf(hoverAt(served([place], []), FILE, { line: 3, column: 1 }))).not.toContain(
+      "Since HEAD",
+    )
   })
 })
 

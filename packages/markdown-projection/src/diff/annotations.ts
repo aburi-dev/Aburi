@@ -8,6 +8,7 @@ import {
   type SymbolChange,
 } from "@aburi/types"
 import { type CalleeNotes, calleeNotesOf } from "./diff-block"
+import { isHandler } from "./entry-labels"
 import { type SectionKey, type SectionNames, sectionNames } from "./headings"
 import {
   type CallGraph,
@@ -15,7 +16,6 @@ import {
   type ImpactRow,
   impactIndex,
   impactRows,
-  isHandler,
   type NameStyle,
   typeImpactIndex,
   typeImpactRows,
