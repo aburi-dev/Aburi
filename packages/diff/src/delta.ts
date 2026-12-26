@@ -55,17 +55,22 @@ export type HeadIds = ReadonlyMap<SymbolId, SymbolId>
 
 const NO_HEAD_IDS: HeadIds = new Map()
 
+/** What the head writes for the target of a base call, where the diff knows of a rename. */
+export type TargetInHead = (target: string) => string
+
 type HeadIdOf = (id: SymbolId) => SymbolId
 
 /**
  * With `headIds`, a callee the diff paired under another id is the same callee, so a call to it and
- * an effect propagated from it are not modified for that alone.
+ * an effect propagated from it are not modified for that alone. With `targetInHead`, neither is a
+ * call through a name that was renamed.
  */
 export function computeSymbolDelta(
   base: IRSymbol,
   head: IRSymbol,
   options: DeltaOptions = {},
   headIds: HeadIds = NO_HEAD_IDS,
+  targetInHead: TargetInHead = (target) => target,
 ): SymbolDelta {
   const fuzz = lineFuzzOf(options)
   const headIdOf: HeadIdOf = (id) => headIds.get(id) ?? id
@@ -90,7 +95,7 @@ export function computeSymbolDelta(
     ...diffRules(base.rules, head.rules, origins, fuzz),
     effects: diffEffects(base.effects, head.effects, origins, headIdOf),
     effectsReordered: appearInAnotherOrder(localEffects(base.effects), localEffects(head.effects)),
-    calls: diffCalls(base.calls, head.calls, origins, fuzz, headIdOf),
+    calls: diffCalls(base.calls, head.calls, origins, fuzz, { headIdOf, targetInHead }),
     decorators: diffDecorators(base.decorators, head.decorators, origins, fuzz),
     exportedAs: diffStringSet(exportNames(base), exportNames(head)),
     signature: diffSignature(base.signature ?? null, head.signature ?? null),
@@ -343,20 +348,26 @@ function sortedStrings(list: readonly string[] | undefined): string[] {
   return [...(list ?? [])].sort(compareCodeUnit)
 }
 
+interface NamesInHead {
+  readonly headIdOf: HeadIdOf
+  readonly targetInHead: TargetInHead
+}
+
 function diffCalls(
   base: readonly Call[],
   head: readonly Call[],
   origins: Origins,
   lineFuzz: number,
-  headIdOf: HeadIdOf,
+  { headIdOf, targetInHead }: NamesInHead,
 ): ArrayDelta {
   const [b, h] = identifyEach(base, head, origins, (call, origin, side) => ({
     item: call,
-    key: call.target,
+    key: side === "base" ? targetInHead(call.target) : call.target,
     alias: calleeOf(call, side === "base" ? headIdOf : asItIs),
     line: call.line - origin,
   }))
-  const isEqual = (was: Call, now: Call): boolean => callsEqual(was, now, headIdOf)
+  const isEqual = (was: Call, now: Call): boolean =>
+    callsEqual(was, now, { headIdOf, targetInHead })
   return classifyArrayDelta(b, h, isEqual, lineFuzz)
 }
 
@@ -366,11 +377,11 @@ function calleeOf(call: Call, headIdOf: HeadIdOf): SymbolId | undefined {
   return call.resolved === null ? undefined : headIdOf(call.resolved)
 }
 
-/** A call to a function that took another name is written with it, and is the same call. */
-function callsEqual(base: Call, head: Call, headIdOf: HeadIdOf): boolean {
+/** A call to a function that took another name, or through one, is written with it, and is the same call. */
+function callsEqual(base: Call, head: Call, { headIdOf, targetInHead }: NamesInHead): boolean {
   return (
     calleeOf(base, headIdOf) === calleeOf(head, asItIs) &&
-    (base.target === head.target || qualifiedNameOf(base) !== qualifiedNameOf(head))
+    (targetInHead(base.target) === head.target || qualifiedNameOf(base) !== qualifiedNameOf(head))
   )
 }
 

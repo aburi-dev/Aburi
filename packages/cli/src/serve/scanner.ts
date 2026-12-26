@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { noLspAnswers } from "@aburi/core"
 import { buildDiff, DiffError } from "@aburi/diff"
 import { extractionCacheDir, resolveOutputDir } from "../artifact-paths"
+import { changedSourceIn } from "../commands/changed-files"
 import { classifyDiffError } from "../commands/diff"
 import { type KeptBase, scanRevisions } from "../commands/diff-revisions"
 import { reportScanIncidents } from "../commands/scan-incidents"
@@ -129,7 +130,11 @@ export async function createWorkspaceScanner(
           nameSignatureThreshold: config.diff?.nameSignatureThreshold ?? null,
           ...(scanned.gitRenames === null ? {} : { gitRenames: scanned.gitRenames }),
         })
-        return { document: new ServedDocument(scanned.headIR, diff), uncompared: null }
+        const changedSource = changedSourceIn(diff.symbols, scanned.changedFiles)
+        return {
+          document: new ServedDocument(scanned.headIR, diff, changedSource),
+          uncompared: null,
+        }
       } catch (error) {
         if (error instanceof DiffError) throw classifyDiffError(error)
         throw error

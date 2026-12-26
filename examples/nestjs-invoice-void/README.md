@@ -6,4 +6,4 @@ emits an event, makes `create` take a due date, and injects an event emitter int
 The report lists the new handler with the `@Post(":id/void")` route it serves and the new service method
 with the database write it performs and the event it publishes through the injected emitter. It flags
 the widened `create` signatures and the extra constructor parameter as API changes, and keeps the
-classes' own reshuffling out of the way as syntax-only.
+classes' own reshuffling apart, under Other code changes.

@@ -200,7 +200,7 @@ Represents the **meaning executed by the symbol's body**. Changes when the meani
 
 `middleware` is read only when the Symbol carries it ([`ir-schema.md`](./ir-schema.md) §5.8), and the key is left out of the input otherwise rather than written as `[]`, so every Symbol that names no middleware hashes to the value it had before the field existed. Its order is kept for the reason §4.7 keeps the order of effects: a rate limit in front of authentication and one behind it are two different routes. The names are read as the IR holds them, which the scan already wrote in canonical form ([`ir-schema.md`](./ir-schema.md) §5.8), so the fingerprint and the diff's middleware delta ([`diff-algorithm.md`](./diff-algorithm.md) §5.6) compare the same strings: were the fingerprint to canonicalize them again, `requireRole("a  b")` → `requireRole("a b")` would leave `logic` unmoved while the delta reported one name removed and another added.
 
-The rule strings are the ones the IR holds, already in the ir-schema.md §8.2 form: comments removed, whitespace collapsed, and cut to 120 characters plus `...`. Reading what the IR holds keeps `logic` recomputable from a Document alone. The cost is that an edit past the 120th character of a long condition, throw value or return expression moves neither `logic` nor the diff's rule delta; `syntax` still moves, so the change is reported as syntax-only rather than missed.
+The rule strings are the ones the IR holds, already in the ir-schema.md §8.2 form: comments removed, whitespace collapsed, and cut to 120 characters plus `...`. Reading what the IR holds keeps `logic` recomputable from a Document alone. The cost is that an edit past the 120th character of a long condition, throw value or return expression moves neither `logic` nor the diff's rule delta; `syntax` still moves, so the change is reported, under Other code changes, rather than missed.
 
 `effects` is built in two segments, split on `Effect.propagated` ([`effect-propagation.md`](./effect-propagation.md) §5.1), and reads besides `target` only the clauses a locally detected effect names and the request it sends (below):
 
@@ -257,7 +257,7 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 
 ### 4.6 What `logic` does not read
 
-`logic` reads the rules, the effects and the middleware, and nothing else of a body. An edit to any of the following moves `syntax` alone, so the diff files it under Syntax-only changes, with `--fail-on logic-changed` not firing:
+`logic` reads the rules, the effects and the middleware, and nothing else of a body. An edit to any of the following moves `syntax` alone, so the diff files it under Other code changes, with `--fail-on logic-changed` not firing:
 
 - an operator, a ternary or a call argument outside every rule: `total += x` → `total -= x`, `audit(a && b)` → `audit(a || b)`, `const next = ok ? a : b` swapped. What an effect plugin reads off a call is the exception: the URL and method of a request are the effect's `request`, and the names of the options and clauses a query is built from its `clauses`, which `logic` reads (§4.4). The values under those names are not: `where: { role: "user" }` → `where: { role: "admin" }` is this kind of edit
 - which function a call outside every rule calls: `validate(x)` → `destroy(x)`, where `if (validate(x))` → `if (destroy(x))` changes a rule's condition and moves `logic`. The call graph does read it, so the dependency section reports the edge that went and the one that came, and an effect classified from either call moves `logic` through `effects`
@@ -267,7 +267,15 @@ logic = lower_hex(SHA-256(UTF-8(logic_input))[0..6])
 - a rule inside a `catch` clause (ir-schema.md §8.2), a class field's value (`static RETRIES = 3`), and a local constant (`const limit = 10` inside a function)
 - a constant whose value holds a call, a `new` or an `await` anywhere (`createClient({ retries: 3 })`, `readPort() ?? 8080`): what a call is handed is not an input, in a constant as in any body. A call that only holds a literal, such as `new Set([…])` or `Object.freeze({…})`, is the exception: the literal is the constant's value (ir-schema.md §8.1)
 
-The report's Syntax-only section therefore says the edit landed outside the API, rules, effects and middleware, not that behaviour is unchanged.
+The report's Other code changes section therefore says the edit landed outside the API, rules, effects and middleware, not that behaviour is unchanged, and shows it: the calls that went and came, and the lines of source that differ ([`markdown-projection.md`](./markdown-projection.md) §6.2).
+
+**Why a call is not an input.** Taking `await requireUser()` out of a body changes who may run it, so it is fair to ask that `logic` read the calls, or at least the resolved ones. It does not, for three reasons:
+
+- Calls are what a refactor moves. Extracting a helper, inlining one or adding a log line changes a caller's calls and nothing it decides, so `logic-changed` would fire on the pull requests it exists to tell apart from the others, and a gate that fires on every refactor is turned off.
+- Reading the resolved ones alone would make the hash depend on what the scan could resolve. The same body would hash differently once a dependency is installed or a path alias is read, and most guards worth gating on come from a package, which is what does not resolve.
+- What makes a call matter is which function it calls, and only the project knows that. A rule about the calls of one named function is a gate of its own, not a wider meaning of this axis.
+
+So the axis keeps meaning rules, effects and middleware, and the call is reported where a reviewer reads it.
 
 ### 4.6.1 Names are hashed as written
 
@@ -389,8 +397,8 @@ To prevent this:
 
 2. **The diff never compares two grammars by accident, and says so when it is handed two**:
    `aburi diff <base>..<head>` scans both revisions with one plugin set, the working tree's ([`cli-spec.md`](./cli-spec.md) §6.4 step 3), so its two IRs share one grammar by construction, and a `pnpm update` that moves the grammar moves the syntax fingerprint of both sides at once: nothing reads as changed for it.
-   Two stored IRs (`aburi diff --base <ir> --head <ir>`) can disagree. The CLI compares the `grammarRevision` of each plugin both record by **string equality**, and names a mismatch on its plugin-set warning line, which then says that every Symbol parsed by that plugin can read as a syntax-only change under the other grammar ([`cli-spec.md`](./cli-spec.md) §6.6, CL62).
-   The diff itself reports what the two documents say ([`diff-algorithm.md`](./diff-algorithm.md) §11.8): it does not discount the syntax differences, and `diff.json` records nothing of the mismatch. A grammar wave lands mostly in the report's folded Syntax-only section (a moved Symbol reads as `moved+changed`, and a Slice still lists its members as syntax only); a gate on `changed` still counts it, which is why the line tells the caller to rescan both sides with one plugin set or diff the two revisions. The api/logic fingerprints are reported as usual.
+   Two stored IRs (`aburi diff --base <ir> --head <ir>`) can disagree. The CLI compares the `grammarRevision` of each plugin both record by **string equality**, and names a mismatch on its plugin-set warning line, which then says that every Symbol parsed by that plugin can be listed under Other code changes for the other grammar alone ([`cli-spec.md`](./cli-spec.md) §6.6, CL62).
+   The diff itself reports what the two documents say ([`diff-algorithm.md`](./diff-algorithm.md) §11.8): it does not discount the syntax differences, and `diff.json` records nothing of the mismatch. A grammar wave lands mostly in the fold of the report's Other code changes (a moved Symbol reads as `moved+changed`, and a Slice still lists its members as `other code changed`); a gate on `changed` still counts it, which is why the line tells the caller to rescan both sides with one plugin set or diff the two revisions. The api/logic fingerprints are reported as usual.
 
 3. **The grammar is pinned by the plugin's own release**:
    `lang-typescript` vendors its grammars at build time from a devDependency, so an installed release always parses with the grammar it was built with, and moves to another only with a new release of the plugin. A plugin that loads a grammar package the user installs instead pins the version it supports in peerDependencies, so an inconsistent install is detectable at install time.

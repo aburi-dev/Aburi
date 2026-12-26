@@ -580,11 +580,11 @@ The output of `aburi diff`. Its primary use case is pasting into PR comments.
 ## 🔀 Moved + Changed
 ## 🔀 Moved
 ## 🧱 Component changes
+## 📝 Other code changes
 ## 🔗 Dependency changes
 ## 💧 Dropped changes
 ## 🎚 Confidence changes
 ## 🏷 Rename-only changes
-## 🎨 Syntax-only changes
 ## 🧪 Test files
 ## ⚙ Generated files
 ```
@@ -609,11 +609,11 @@ The section order is fixed, **highest importance first**, and this list is the o
 sections from the bottom of it, the Overview aside, which goes first of all (§6.2), and MP13 is stated against it, so a list that has drifted from the
 projection is a size cap that drops the wrong thing.
 
-Six sections — **Type changes**, **Moved**, **Dropped changes**, **Rename-only changes**,
-**Syntax-only changes** and **Test files** — are folded in `<details>`, Moved but for the moves
-into another Component. They are not contiguous:
-Type changes follows Logic changes, Internal API changes and the Slice View follow it, Component changes and Dependency changes sit between Moved and
-Dropped changes, unfolded, and Confidence changes between Dropped changes and Rename-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
+Six sections — **Type changes**, **Moved**, **Other code changes**, **Dropped changes**,
+**Rename-only changes** and **Test files** — are folded in `<details>`, Moved but for the moves
+into another Component and Other code changes but for the Symbols whose calls changed. They are not contiguous:
+Type changes follows Logic changes, Internal API changes and the Slice View follow it, Component changes sits between Moved and
+Other code changes, and Dependency changes between that and Dropped changes, both unfolded, and Confidence changes between Dropped changes and Rename-only changes. Dependency changes folds its two Symbol-level groups inside it, under their
 headings (§6.2). Moved + Changed is not folded either, because it carries semantic
 change worth reading.
 
@@ -675,7 +675,7 @@ Like the Summary, the note counts against `maxBytes` (§6.4) and is never droppe
 A table of the Symbols the diff changed, one row each, ahead of every section: where each one is,
 how much of it moved, and how far it reaches. The rows are those of API changes, Logic changes,
 Internal API changes, the Moved + Changed pairs in none of API, Logic, Type, Internal API or Confidence
-changes, and Confidence changes, in that order and in each section's order:
+changes, Confidence changes, and the Other code changes whose calls changed, in that order and in each section's order:
 
 ```md
 ## 📋 Overview
@@ -689,15 +689,17 @@ changes, and Confidence changes, in that order and in each section's order:
 
 The first cell is the heading glyph of the section the row comes from (🔀 for a Moved + Changed
 pair), and with `emoji: false` that section's name: `API changes`, `Logic changes`, `Internal API changes`,
-`Moved + Changed`, `Confidence changes`. Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
-are empty where the array did not move. Callers and Entry points are §6.2.2's, the callers as
+`Moved + Changed`, `Confidence changes`, `Other code changes`. Rules, Effects and Calls count the delta's buckets, `+` added, `−` removed, `~` modified, and
+are empty where the array did not move, a class's calls less those of the members the diff lists
+(§6.2). Callers and Entry points are §6.2.2's, the callers as
 `N (F files)`, `—` for none resolved, and the first entry point with a count of the rest, followed
 by `(partial)` where the walk stopped at its limit. Without the head's call graph, or with one
 that resolved no call, the two columns are left out of the table.
 
 Added and removed Symbols have no row: their sections are lists already, and a new Symbol's
 callers are new too. Type changes have none either: a data model has no rules, effects or calls,
-and what reaches it is a signature that names it, not a call. A table of one or two rows says nothing the headings below it do not, so the
+and what reaches it is a signature that names it, not a call. Nor has an Other code change that makes
+the same calls: its row would be three empty cells. A table of one or two rows says nothing the headings below it do not, so the
 section is written only for three rows or more. It restates the sections below it, so a report the
 size cap changes leaves it out before any other section shrinks, and the note names it (§6.4).
 
@@ -753,7 +755,7 @@ joining a Component, or `async` turned on, is its one line.
 
 The lines follow the fields in this order: name, kind, extKind, routes, the signature (returns, throws,
 param, overload, `async`, `generator`, generics), decorators, export names, members, middleware, rules,
-effects, the effects' order, calls, component, visibility, confidence. Within an array, the removed elements
+effects, the effects' order, calls, component, visibility, confidence, source. Within an array, the removed elements
 come first, then each modified one beside its base, then the added ones.
 
 Every decorator line prints the decorator's `raw`, arguments and receiver included, as the non-delta
@@ -770,9 +772,22 @@ A change whose `delta.confidenceChanged` is also true adds `- confidence high` /
 - **API**: the name lines (below), and the kind, extKind, signature, decorator, export and visibility lines.
 - **Logic**: the middleware and rule lines, and the effect lines, the effect order lines included, where the targets, the clauses and the requests the logic fingerprint reads differ between the sides: those of the effects detected in the body, in call order, then the other propagated targets, each once. Effects that differ only in an id, a plugin, a confidence or their sources explain nothing, nor does one propagated to a target the body's own effects already name.
 - **Members**: the `member` lines (Type changes, below). A kept Symbol's members are those of an interface merged into it, whose text the syntax string holds, so on a kept Symbol they explain the syntax flag as well.
-- **Syntax**: the lines whose change the parts of the declaration the syntax string describes in every language record, its body and its parameter list. These are the kind lines, since a declaration of another kind is described anew; the `param` lines, which the parameter list holds; the `overload` and `overloads` lines, since an overload is described whole; the middleware and rule lines; the effect lines where the targets, the clauses or the requests of the effects detected in the body differ; and the lines of calls added or removed. A return type, a type parameter, `async`, a generator's `*`, a thrown type, a decorator, the visibility, an export name and the name are on the API axis and outside that string ([`lang-plugin.md`](./lang-plugin.md) LP8p–LP8p2): a `@throws` tag is a comment, and a value the body throws is also a rule line. A call whose resolution alone changed differs only in what it resolves to, which no fingerprint reads.
+- **Syntax**: the lines whose change the parts of the declaration the syntax string describes in every language record, its body and its parameter list. These are the kind lines, since a declaration of another kind is described anew; the `param` lines, which the parameter list holds; the `overload` and `overloads` lines, since an overload is described whole; the middleware and rule lines; the effect lines where the targets, the clauses or the requests of the effects detected in the body differ; the lines of calls added or removed; and the `source` lines, which are the edit itself. A return type, a type parameter, `async`, a generator's `*`, a thrown type, a decorator, the visibility, an export name and the name are on the API axis and outside that string ([`lang-plugin.md`](./lang-plugin.md) LP8p–LP8p2): a `@throws` tag is a comment, and a value the body throws is also a rule line. A call whose resolution alone changed differs only in what it resolves to, which no fingerprint reads.
 
 A line for one axis does not explain another. A logic line beside an API flag nothing else explains leaves the API note. A decorator added beside a body edit says the syntax fingerprint moved, and a decorator's `boundary` flipping beside a body edit, which no line records, says the API fingerprint moved. The component and confidence lines explain nothing, since no fingerprint reads either, so a syntax change moved into Confidence changes still says it happened. The name lines of a pair whose name changed (see Moved + Changed below) explain the API flag only when the last segment of the name changed, since that segment is all of the name the API fingerprint reads ([`fingerprint.md`](./fingerprint.md) §3.3): `Repo.save` to `UserRepo.save` still gets the note. A declaration a language plugin describes whole, such as a TypeScript constant, holds its name in the syntax string as well, so one renamed with its syntax flag set gets the syntax note beside the name lines: a note that a line does explain costs a line, where a missing one would hide an edit.
+
+Every line above is something Aburi extracted, and an edit to a call's argument, an operator or a local value is none of it: `deleteMany({ where: { id } })` → `deleteMany({})` left an entry with nothing to show. So where `syntaxChanged` is true and either no line explains that flag, or the syntax is all that moved beside the calls (an Other code change, wherever it is written), the block ends with the lines of source that differ, `- source` for the base's and `+ source` for the head's (§6.2.1). `projectDiff` takes them from its `changedSource` option, which answers for a changed pair what the two texts say of it:
+
+- the lines one side holds and the other does not, within the Symbol's own range, compared by their code: without their comments, which no fingerprint reads, and without their indentation, so a body wrapped in a new block shows the block and not the body. In Python, where the indentation is the block, it is compared, measured from where the Symbol starts, so a function that moved into a class shows only what changed in it. Where other lines differ, a line of brackets alone is left out, but not one an empty `()`, `[]` or `{}` stands on: that is a value
+- less the lines a rename the entry names accounts for (below): a line that reads as the head's once `orderId` is written `id` is not an edit
+- less the lines of a Symbol inside it that the diff lists on its own, its decorators included: a class's range holds its methods, and each has an entry. The line the owner itself opens or closes on stays the owner's. Where what is left reads the same on both sides, the block says so in a note, `  only members listed on their own changed`
+- twelve at most, each side given at least half the room if it needs it, and then `  and <n> more changed lines`. A line past 200 characters is cut to 200, `...` standing for the rest. Where a line of the other side reads the same that far, the cut keeps the part where the two come to differ, 60 characters ahead of it, so the two never read as one line twice
+
+A class's calls hold those of its decorated members, so `delta.calls` of a class that gained a `@Post()` method gains `Post`. The lines of such calls are left to the member's entry where the diff lists the member, and the class counts as one whose calls did not change: it is folded, and has no row of the Overview for them. `diff.json` keeps them on both.
+
+`diff.json` holds no source, so a caller without the two texts passes no `changedSource`, and the entry shows its calls and the note `syntax fingerprint changed; no field-level detail was recorded` where it has none. `aburi diff` over two revisions has them; over two IR files it does not, nor does `aburi watch`, whose previous scan is an IR of a tree that has changed since ([`cli-spec.md`](./cli-spec.md) §6.4).
+
+An entry whose logic change renames alone account for (`delta.logicRenames`, [`diff-algorithm.md`](./diff-algorithm.md) §5.8) names them above its block, in the words of a Rename-only row: ``**Logic changed only by renames**: parameter `orderId` → `id` ``. Its rule lines are the rename, not a rule that changed, and its `source` lines, where the two texts are at hand, are what else was edited.
 
 #### 🔧 Logic changes
 
@@ -812,6 +827,7 @@ the element's text, then where it sits and what it is worth knowing about it:
 | a resolved call | `call`: its target, `×N` when N calls name it and resolve to the same Symbol; a target that resolves to two Symbols gets a line for each | `# <what this diff did to the callee>`, nothing when the diff did not touch it |
 | unresolved calls | `calls`: every target the bucket's unresolved calls name, each once, `×N` as above, whether or not another call of that target resolved | `# unresolved` |
 | a signature part | `returns`, `throws`, `param`, `async`, `generator`, `generics` | `# before <name>` on an added or removed `param` that shifts the one named, and so every one after it |
+| a line of source | `source`: the line as it is written, less its indentation | `L<line>`, `base L<line>` on a `-` line |
 | an overload | `overload`: its signature, `(input: string): number`; `overloads`: every one of a side in its order, joined with `; `, where the ones both sides declare changed places | `# order` on an `overloads` line |
 | anything else | `name`, `kind`, `extKind`, `route`, `decorator`, `export`, `member`, `middleware`, `component`, `visibility`, `confidence`, and `signature`, `boundary` on an Added or Removed entry | |
 
@@ -1129,7 +1145,7 @@ _Also moved, with the entry in the section named:_
 
 Written in both, one pair read as two changes, and a long report printed many of them twice.
 Confidence changes does the same for a moved pair whose only change is its confidence, which is written here: its row there
-is its names-only row, the two values included, closed by `· 🔀 Moved + Changed`.
+is its names-only row, the two values included, closed by `· 🔀 Moved + Changed`. Other code changes names a moved pair the same way.
 
 A Symbol can move without leaving its file: the diff counts any change of id in a matched pair as a move ([`diff-algorithm.md`](./diff-algorithm.md) §4), so a rename or a new owner within one file is one too. Its two paths would read the same twice, so the line names the file once and gives the name it had and the name it has, each with its line, the base's marked (§3.3):
 
@@ -1214,6 +1230,52 @@ field this version of the projection has no rendering for — an IR written by a
 named without its values, ``- `billing`: owners``, so the reader knows which one to look up. A
 component whose entry shows no field that differs is named alone, without the colon.
 
+#### 📝 Other code changes (folded, but for the Symbols whose calls changed)
+
+`delta.syntaxChanged: true` with `apiChanged` and `logicChanged` false and neither `shapeChanged` nor `confidenceChanged` true, and
+the Rename-only change that was edited besides: one that gained or lost a call, or one whose `source`
+lines (above) show an edit the renames do not account for. What was edited is in none of the parts the
+other sections read, which says nothing of whether it matters: the call that checked who is asking
+is one of these when no rule reads its answer ([`fingerprint.md`](./fingerprint.md) §4.6). So the
+section says what changed, and the calls decide what is open:
+
+````md
+## 📝 Other code changes
+
+_Code edited outside the API, rules, effects and middleware._
+
+### `deleteOrder` *(function)*
+**File**: `apps/web/src/orders.ts:12`
+**Callers**: 2 in 1 file
+
+```diff
+- calls      requireUser  # unresolved
+- source     await requireUser()  base L13
+```
+
+<details>
+<summary>2 symbols that make the same calls</summary>
+
+### `purgeSessions` *(function)*
+**File**: `apps/web/src/sessions.ts:30`
+
+```diff
+- source     await db.session.deleteMany({ where: { expiresAt: { lt: now } } })  base L31
++ source     await db.session.deleteMany({})  L31
+```
+
+- `OrderRepo` *(class)* — `apps/web/src/repo.ts:4` (only members listed on their own changed)
+
+</details>
+````
+
+A Symbol whose `delta.calls` holds a call added, removed or resolved elsewhere has its entry outside
+the fold, with who reaches it (§6.2.2). The others are in the fold, without: their entry where the
+source lines (above) or a visibility or component change gives it something to show, and otherwise
+their names-only row. The fold's summary speaks of the calls the two sides make, not of what they
+hand them: `deleteMany({})` is the same call. A moved pair is named after the open entries, under the lead-in Moved + Changed
+gives its own, since that section has its entry.
+
 #### 🔗 Dependency changes
 
 ```md
@@ -1263,7 +1325,7 @@ reaches another, and the Unknown group, which asks for a re-scan, stay open.
 
 A call edge whose caller's entry writes the call is not listed again. That is every call of a
 Symbol under **Added** or **Removed**, which its block writes in full, and every call an entry
-under **API changes**, **Logic changes**, **Internal API changes**, **Moved + Changed** or **Confidence changes** writes as
+under **API changes**, **Logic changes**, **Internal API changes**, **Moved + Changed**, **Confidence changes** or **Other code changes** writes as
 gained or lost: an added edge whose `to` is what a `+ call` line resolves to, from the head's id,
 and a removed one whose `to` is what a `- call` line resolved to, from the base's. A `modified`
 call counts only where its entry sets its base line above it (§6.2.1). Where the head line stands
@@ -1273,12 +1335,12 @@ functions of one name in two files do, only the edges say which file each is in.
 and is not rendered when nothing else is left. What stays is what no entry says: the
 Component-level edges, every edge that is not a call, and a call edge whose caller's entry does not
 write it — a caller whose code did not change while its callee did (a call that now resolves to a
-Symbol this change added or removed), or a **Syntax-only** or **Rename-only** change, each listed by
+Symbol this change added or removed), or a **Rename-only** change, listed by
 name. Most of this section's bytes were such calls, written
 once in their callers' entries and again here.
 
 A document the size cap changed may show one of those entries as a name alone, or not at all,
-while this section stays whole (§6.4). So where any of the six sections above is not shown whole,
+while this section stays whole (§6.4). So where any of the seven sections above is not shown whole,
 the note says where the call is written instead:
 ``_N call edges are left out: each caller's entry writes the call, in the full report if the size cap shortened its section here. `diff.json` holds every edge._``
 
@@ -1307,7 +1369,7 @@ The Unknown group is not split by level the way the added and removed groups are
 
 #### 🎚 Confidence changes
 
-`delta.confidenceChanged: true` and `apiChanged: false`, and `logicChanged: false` or a `delta.logicRenames` that is not empty. The fingerprints do not read `confidence`, so the same code classified less surely has no other section to land in ([`diff-algorithm.md`](./diff-algorithm.md) §4). It ranks above Syntax-only, which also takes a change with `syntaxChanged` set, because that section is one folded line per entry and the before and after would not show. Unfolded, with the same entry shape as API changes, save for a moved pair, which Moved + Changed writes in full and this section names in a row after its entries (§6.2, Moved + Changed):
+`delta.confidenceChanged: true` and `apiChanged: false`, and `logicChanged: false` or a `delta.logicRenames` that is not empty. The fingerprints do not read `confidence`, so the same code classified less surely has no other section to land in ([`diff-algorithm.md`](./diff-algorithm.md) §4). It takes a change with `syntaxChanged` set too, ahead of Other code changes, whose fold would keep the before and after out of sight. Unfolded, with the same entry shape as API changes, save for a moved pair, which Moved + Changed writes in full and this section names in a row after its entries (§6.2, Moved + Changed):
 
 ````md
 ### `XController` *(class)* ⚠ medium
@@ -1330,9 +1392,11 @@ _Also moved, with the entry in the section named:_
 
 #### 🏷 Rename-only changes (folded)
 
-`delta.logicChanged: true` with a `delta.logicRenames` that is not empty, `apiChanged: false`, and
-neither `shapeChanged` nor `confidenceChanged` true: the logic moved, and the renames the diff names alone account for it
-([`diff-algorithm.md`](./diff-algorithm.md) §5.8). One row each, the renames after its location,
+`delta.logicChanged: true` with a `delta.logicRenames` that is not empty, `apiChanged: false`,
+neither `shapeChanged` nor `confidenceChanged` true, no call in `delta.calls`, and no `source` line: the logic moved, and the renames the diff names alone account for it
+([`diff-algorithm.md`](./diff-algorithm.md) §5.8). A call the renames wrote anew is the same call and is not in `delta.calls` (§5.2 there), so any call
+there, or a line of source the renames leave different, is an edit no row of this section could write, and the change is an Other code change, its entry naming the
+renames. Without the two texts only the calls can say so. One row each, the renames after its location,
 in the order the delta lists them, a field's and a parameter's named as such:
 
 ```md
@@ -1348,21 +1412,7 @@ in the order the delta lists them, a field's and a parameter's named as such:
 A pure rename reaches every Symbol that reads the name, and each of those entries would show the
 same pair of lines a reviewer checks once; the rows say which rename each one rests on, so the
 rename is checked where it was made. A moved pair is listed here and also written in full under
-Moved + Changed, as a syntax-only one is.
-
-#### 🎨 Syntax-only changes (folded)
-
-`delta.syntaxChanged: true` and `apiChanged: false` and `logicChanged: false` and `confidenceChanged` not true:
-
-```md
-<details>
-<summary>3 symbols (edited outside the API, rules, effects and middleware)</summary>
-
-- `InvoiceService.findAll` (`apps/billing/src/InvoiceService.ts:88`)
-- ...
-
-</details>
-```
+Moved + Changed.
 
 #### 🧪 Test files (folded)
 
@@ -1458,10 +1508,10 @@ hold everything, and `diff.json` always does.
 The cap is honoured **section by section**, never by cutting the string. A cut at 65536 bytes
 lands inside a `<details>` block or a code fence as often as not, and what GitHub then renders is
 an open fence swallowing the rest of the report. Sections give way in ascending order of
-importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Syntax-only, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
+importance, which is the §6.1 order read from the bottom: Generated files first, then Test files, then Rename-only changes, API changes last. The links (§6.6) and then the Overview are the exceptions: each goes before all of them, whole, as soon as anything must (below).
 
 A section can give way in three steps. The sections whose entries are whole Symbols — API changes,
-Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Confidence changes — have a **names-only form**: the same
+Logic changes, Type changes, Internal API changes, Added, Removed, Unknown, Moved + Changed, Other code changes, Confidence changes — have a **names-only form**: the same
 heading, a line saying the entries are short, and one row per Symbol,
 
 ```md
@@ -1471,7 +1521,9 @@ heading, a line saying the entries are short, and one row per Symbol,
 (the confidence badge follows the kind as on the heading; Removed adds `` (duplicate of `<id>`) `` to
 a removed duplicate; Unknown adds the side and the skip reason,
 Moved + Changed where it moved from, Confidence changes the two values, `` (was `high`, now `medium`) ``;
-a pair whose name changed carries its Moved + Changed row's ``(from …)`` in API changes, Logic
+Other code changes the calls an entry gained and lost, ``· no longer calls `requireUser`, now calls `audit` ``
+(`calls another` for one that resolves elsewhere), three names of each and then a count, so the call a
+reviewer must not miss outlives the cut; a pair whose name changed carries its Moved + Changed row's ``(from …)`` in API changes, Logic
 changes, Type changes and Confidence changes too, ahead of the two values, so its old name stays in whichever of
 its sections the cap keeps). The row
 above is 62 bytes, so a few hundred of them take 18–25 KB, where the full entries of one large
@@ -1481,7 +1533,9 @@ changes, which leaves to the entries the calls they write, says so in other word
 those entries is not shown whole (§6.2). A section is
 offered its names-only form only where that form, with its line saying what it is, is smaller
 than the section: one or two thin entries can be longer as a list, and shortening them would grow
-the document. The third step, for a section with names that the passes below leave out, is to be
+the document. Other code changes keeps its fold in every form, the entries whose calls changed listed
+above it and the rest inside it, and has a form between the two: its open entries whole and the fold's
+by name. The third step, for a section with names that the passes below leave out, is to be
 **cut short**: the first of its rows that fit, in the section's order, under a line saying how many
 of how many it lists, and a last row counting the rest,
 
@@ -1511,7 +1565,8 @@ document.
    document, whole on a tie, if that fits beside the sections already kept, and omitted if it does
    not.
 2. **How much of them.** The names-only sections are made full again from the top, until one does
-   not fit.
+   not fit. Other code changes, where it does not fit whole, is given its open entries whole and the
+   fold's names if those fit, and nothing below it is made longer.
 3. **What the first pass left.** The first pass measures each section with every one below it
    still named as omitted. Placing those, or making a list full, takes names out of the note, so
    each section still omitted is tried again as in the first pass. Where the form it takes would
@@ -1547,19 +1602,23 @@ Under the passes, every one of them is named (MP13a). A section with more names 
 holds — 1,200 removed functions, at 50–60 bytes a row — went whole even so, and the comment named
 none of them; cut short, it names as many as fit, and its last row counts the ones it left out.
 
-A capped document says so, directly under the Summary, telling the short sections, the ones cut
-short and the ones that went apart:
+A capped document says so, directly under the Summary, telling the sections short in the fold alone,
+the short ones, the ones cut short and the ones that went apart:
 
 ```md
-> ⚠ **3 sections were omitted** to keep this report within 65507 bytes: 🔗 Dependency changes, 💧 Dropped changes, 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.
+> ⚠ **3 sections were omitted** to keep this report within 65507 bytes: 🔗 Dependency changes, 💧 Dropped changes, 🏷 Rename-only changes. The full report is the same diff rendered without a size cap.
 ```
 
 ```md
-> ⚠ **5 sections list names only** and **3 sections were omitted** to keep this report within 65507 bytes. Names only: ⚠ API changes, 🔧 Logic changes, ➕ Added, ➖ Removed, 🔀 Moved + Changed. Omitted: 🧵 Slice View, 🔗 Dependency changes, 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.
+> ⚠ **5 sections list names only** and **3 sections were omitted** to keep this report within 65507 bytes. Names only: ⚠ API changes, 🔧 Logic changes, ➕ Added, ➖ Removed, 🔀 Moved + Changed. Omitted: 🧵 Slice View, 📝 Other code changes, 🔗 Dependency changes. The full report is the same diff rendered without a size cap.
 ```
 
 ```md
-> ⚠ **2 sections list names only**, **1 section was cut short** and **4 sections were omitted** to keep this report within 12000 bytes. Names only: ⚠ API changes, 🔀 Moved + Changed. Cut short: 🔧 Logic changes. Omitted: ➕ Added, ➖ Removed, 🔀 Moved, 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.
+> ⚠ **2 sections list names only**, **1 section was cut short** and **4 sections were omitted** to keep this report within 12000 bytes. Names only: ⚠ API changes, 🔀 Moved + Changed. Cut short: 🔧 Logic changes. Omitted: ➕ Added, ➖ Removed, 🔀 Moved, 📝 Other code changes. The full report is the same diff rendered without a size cap.
+```
+
+```md
+> ⚠ **1 section lists names only in the fold** and **1 section was omitted** to keep this report within 6000 bytes. Names only in the fold: 📝 Other code changes. Omitted: 🔗 Dependency changes. The full report is the same diff rendered without a size cap.
 ```
 
 The last sentence is the pointer to what the cap removed. `projectDiff` cannot know where that
@@ -1604,7 +1663,7 @@ prepends ([`github-action.md`](./github-action.md) §5.2).
 list, or a value that is no status, is refused (`RangeError`): a report filtered to nothing would
 read as a diff that found nothing. Absent, every change is listed.
 
-- **The sections of Symbol changes** — API changes through Syntax-only changes, Test files and
+- **The sections of Symbol changes** — API changes through Rename-only changes, Test files and
   Generated files —
   are built from the kept changes alone, so a section none of them reaches is left out as an
   empty section always is.
@@ -1708,8 +1767,7 @@ An entry is one a reviewer is best told at the line, in the report's order:
 
 The other sections stay in the report alone. An added Symbol's code is all on the lines the pull
 request adds, so what is worth a note beside it is that it is an entry point or has an effect;
-a removal that duplicates a head Symbol (§6.2) moved rather than went. A move, a rename, a syntax
-or confidence change, an unknown Symbol and a dropped one say nothing at a line the reviewer would
+a removal that duplicates a head Symbol (§6.2) moved rather than went. A move, a rename, a change of other code or of confidence, an unknown Symbol and a dropped one say nothing at a line the reviewer would
 not see there already, and an internal API change concerns the module it was made in alone. Test code and generated files are left out, as the report folds them away
 (§6.1). `statuses` and `maxBytes` do not apply: like `diff.json`, the list holds every entry, and a
 host that shows a few at a time decides which.
@@ -1870,7 +1928,11 @@ All Markdown projection output is **English, with fixed wording**.
 | MP8 | `aburi explain <dropped-symbol>`: one no plugin described, one described without members (an empty interface), and one with them | Drop reason shown and no detail sections; a `## Fingerprint` section holding the `shape` hash alone; and that section after a `## Members` one listing each member's text |
 | MP8a | `aburi explain` of a kept namespace an interface is merged into | a `## Members` section between Signature and Rules, and a fourth Fingerprint line, `shape` |
 | MP9 | Symbol id containing slashes/colons | Written under a sanitized file name |
-| MP10 | diff where only `delta.syntaxChanged` is true | Classified into the Syntax-only section (folded) |
+| MP10 | diff of six Symbols with `delta.syntaxChanged` alone: one that lost a call, one that gained one, one whose call resolves elsewhere, one whose `changedSource` holds a line of each side, one whose holds no line and `membersOnly`, and one it answers `null` for | `## 📝 Other code changes` under its lead-in: the first three as open entries with who reaches them; under `<summary>3 symbols that make the same calls</summary>`, the fourth's entry with its `- source` and `+ source` lines, then the last two's names-only rows, the first of them ending `(only members listed on their own changed)`. Three rows of the Overview, marked 📝, for the first three |
+| MP10c | changes whose logic one rename accounts for: beside it a call lost, a call gained, a call resolved elsewhere, no call changed and a `source` line left, no call changed and none left, and no call changed with no `changedSource` | The first four under `## 📝 Other code changes`, the first three open, ``**Logic changed only by renames**: …`` above each block and `other code changed; logic only by renames` wherever the change is summed up in words; the last two under `## 🏷 Rename-only changes`, `renames only` |
+| MP10d | an entry whose `changedSource` holds 40 base lines and 3 head ones, 1 and 40, 40 and 40, or 7 and 6; one line of 500 characters; two of 500 that differ in their first 100, or only past their 300th; one whose rule line explains the syntax flag; an API change whose lines do not | 9 and 3 `source` lines, then `  and 31 more changed lines`; 1 and 11, then 29; 6 and 6, then 68; 6 and 6, then `  and 1 more changed line`; the line's first 200 characters and `...`; the first 200 of each; 200 of each from 60 characters ahead of the difference, `...` at either end; no `source` line; the `source` lines in place of the syntax note, in its annotation too |
+| MP10e | a class that gained a `@Post()` method the diff lists as added, its `delta.calls.added` holding `Post`, `changedSource` answering `membersOnly`; the same with a call the class makes itself | The class in the fold's names-only rows, `(only members listed on their own changed)`, and in no row of the Overview; an open entry with its own call alone |
+| MP10f | ten Symbols that lost a call and thirty with `source` lines, projected with a budget that holds the ten entries and the thirty names, then with one that holds the forty names alone | The ten entries whole, the fold's summary over names only, and the note `**1 section lists names only in the fold**`; then the ten rows above the fold, each ending ``· no longer calls `…` ``, and `**1 section lists names only**` |
 | MP10a | diff where `delta.confidenceChanged` is true and neither `apiChanged` nor `logicChanged` is | Classified into the Confidence changes section, its block holding `- confidence <base>` and `+ confidence <head>` |
 | MP10b | diff with logic and syntax changes whose `delta.logicRenames` name a field, a Symbol and a parameter; one also flagged on the API axis, one also on confidence, one also on members, and one whose `logicRenames` is empty | the first in the Rename-only section (folded), one row with its renames, `field` and `parameter` named; the API one under API changes, the confidence one under Confidence changes, the members one under Type changes, the last under Logic changes. A moved pair of the first kind is a 🔀 row of the Overview, and a Slice member of it reads `renames only` |
 | MP11 | diff containing a moved+changed symbol | Moved + Changed section (not folded) |
@@ -1883,7 +1945,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP12 | 0 components (empty IR) | workspace.md is emitted, but the Components table is empty |
 | MP13 | diff projected with `maxBytes` | Result is at most that many UTF-8 bytes, except where the title, the Summary line, the notes under it (the configs', the threshold's and the filter's) and the cap's note alone exceed the budget — which is not achievable, and says so in the note instead. The Overview is omitted whenever the whole document does not fit without links, before any other section shrinks; any other section is omitted only when it cannot fit, in either form, beside every more important section that stayed, and no such omitted section would fit back into the result, not even with the lists below it made names-only where names-only would then be smaller; among the sections with a names-only form, leaving aside the omitted ones, the full ones come first and every one after the first short or cut-short one is short, cut short, or full where names-only would be no smaller. A note names the short ones, the ones cut short and the omitted ones apart |
 | MP13a | diff of a large refactor (+142 · −302 · ~326 · 25 moved · 44 moved+changed) projected with `maxBytes: 65507` | Fits, and every removed Symbol is named with its `file:line` |
-| MP13b | diff with one thin removed Symbol and eight syntax-only changes, a component added, projected with a budget that holds Removed whole but not as names | `➖ Removed` is kept whole rather than omitted, since its names-only form costs more in the note than it saves; with a budget that also holds Component changes, both are kept |
+| MP13b | diff with one thin removed Symbol and eight rename-only changes, a component added, projected with a budget that holds Removed whole but not as names | `➖ Removed` is kept whole rather than omitted, since its names-only form costs more in the note than it saves; with a budget that also holds Component changes, both are kept |
 | MP13c | diff with twelve API changes and one thin removed Symbol, projected with a budget that holds API changes only as names | `➖ Removed` is kept whole below the names-only API changes wherever that fits: not named only in a larger document, and not omitted |
 | MP13d | diff of 1,200 removed functions projected with `maxBytes: 65507`; a diff of 600 added Symbols beside six thin sections, projected with 2000 | `➖ Removed` is cut short: the first of its rows in its order, as many as fit, under ``_Names and locations of the first <k> of 1200 entries: the rest did not fit within the size cap._``, then ``- … and <1200 − k> more``, and the note says it was cut short. `➕ Added` is cut short in the room the six leave, each of which keeps its form. A list of which not one row fits stays omitted, and a list below a cut one is cut in the room that one leaves. Two API changes, 400 removed Symbols and 20 Confidence changes with long bodies, projected with 12000: `➖ Removed` is cut short and `🎚 Confidence changes`, full under the passes, lists names only, so Removed names more than it would beside the full list; the note reads ``**1 section lists names only** and **1 section was cut short**``, then ``Names only: 🎚 Confidence changes. Cut short: ➖ Removed.`` |
 | MP14 | Symbol block with Rules, Effects, Calls and a fingerprint, the last rule inline or fenced, alone and on a component page | Rendered, the Rules list holds the rule as its one item and `**Effects**:` is the paragraph after it, not part of the item, after an inline or a fenced last rule, in each; a blank line before `**Calls**:` and the `<sub>` line; no blank line before a list or after the last section, and never two in a row |
@@ -1909,7 +1971,7 @@ All Markdown projection output is **English, with fixed wording**.
 | MP17j | calls to a target that repeats a segment 21 times in a run, to one that repeats it twice, and to one of 190 characters ending `.build` | `option×21` in place of the run; the second as written; its first 115 characters and then `...build`, on a delta block, a Slice marker and a component page alike; the whole target in `aburi explain` |
 | MP16d | A diff whose `base` is `{ ref: <40 hex digits>, mergeBaseOf: "main" }` | The title reads `` merge base of `main` (<first 7 digits>)..<head> ``, as the graph view's does (§6.1) |
 | MP18 | diff whose `dependencies.added` holds call edges between Symbols of one file, from two callers, one of them with two callees; edges from that file to another under two `via`s; one into it from a file that sorts first; and one from a Component to a Symbol | Each Symbol-level group under `<details>` with `<summary>N edges</summary>`, one group per file pair and `via`: the earlier file's row first, then ``within `<file>`:`` with ``  - `a` calls `b`, `c` `` and ``  - `d` calls `b` `` nested under it, then that file's rows to the other, one per `via`, a single caller on the row itself, ``from `<file>` into `<other>`: `a` extends `e` ``; the Component edge last, `` `billing` imports `b` in `<file>` ``; no Symbol id and no arrow appears. The Test files fold writes its edges in the same rows under a count of edges |
-| MP18a | diff with an Added Symbol calling `helper` and importing it, a Removed one calling `helper`, an API change whose delta adds a call to `tax`, a logic change whose delta adds a call to `notify` and removes one to `charge`, a Moved + Changed pair under two ids whose delta adds a call to `track` and removes one to `post`, a Confidence change whose call to `rate` now resolves, and the call edges each makes; one with a single such edge; an API change whose call now resolves to a Symbol of another name; the same where it now resolves to another `price` of one name, and where two base calls of one target resolved apart; and one call edge each from a caller the diff does not list, a Syntax-only change adding that call, an Added Symbol under `statuses: ["removed"]`, and a logic change whose delta adds another call | `## 🔗 Dependency changes` opens with ``_8 call edges are left out: each caller's entry writes the call. `diff.json` holds every edge._`` and lists the import alone; ``_1 call edge is left out: …_``; the section is not rendered, both of the call's edges written by its entry; it lists both edges, as with no entry; each of the last four edges is listed, with no note. Projected with a size cap that leaves out the Overview alone, the note reads as it does uncapped; with one that also cuts a caller's section to names only, ``_N call edges are left out: each caller's entry writes the call, in the full report if the size cap shortened its section here. `diff.json` holds every edge._`` |
+| MP18a | diff with an Added Symbol calling `helper` and importing it, a Removed one calling `helper`, an API change whose delta adds a call to `tax`, a logic change whose delta adds a call to `notify` and removes one to `charge`, a Moved + Changed pair under two ids whose delta adds a call to `track` and removes one to `post`, a Confidence change whose call to `rate` now resolves, and the call edges each makes; one with a single such edge; an API change whose call now resolves to a Symbol of another name; the same where it now resolves to another `price` of one name, and where two base calls of one target resolved apart; and one call edge each from a caller the diff does not list, a Rename-only change whose rename made that call, an Added Symbol under `statuses: ["removed"]`, and a logic change whose delta adds another call | `## 🔗 Dependency changes` opens with ``_8 call edges are left out: each caller's entry writes the call. `diff.json` holds every edge._`` and lists the import alone; ``_1 call edge is left out: …_``; the section is not rendered, both of the call's edges written by its entry; it lists both edges, as with no entry; each of the last four edges is listed, with no note. Projected with a size cap that leaves out the Overview alone, the note reads as it does uncapped; with one that also cuts a caller's section to names only, ``_N call edges are left out: each caller's entry writes the call, in the full report if the size cap shortened its section here. `diff.json` holds every edge._`` |
 | MP28 | diff with a changed Symbol whose delta adds `helper`, a function the diff added, `audit`, whose logic it changed, `log` on two lines and `Map`, all but the first two unresolved, and removes `legacy`; an added and a removed Symbol calling `find` on two lines | `- calls legacy  # unresolved`, `+ call helper  # new function`, `+ call audit  # logic and syntax changed`, `+ calls log ×2, Map  # unresolved`, with no line number; the added and removed entries' blocks end `+ calls find ×2  # unresolved` and `- calls find ×2  # unresolved`. Two `save` calls, one resolved to a changed Symbol and one not, give `+ call save  # <its change>` and `+ calls save  # unresolved`; a `get` resolving to two Symbols gets a `call` line for each. An unknown Symbol's entry keeps a `**Calls**:` line, each target once, and the component page lists each target with its lines |
 | MP29 | diff entry of a changed Symbol, with the head's call graph: two callers in two files, one in a test file, one walk up to a handler (a method with a boundary decorator) and one to a `public` Symbol nothing calls; the same with one caller changed; a handler with no caller; five entry points; no call graph; an added and a removed Symbol | `**Callers**: 2 in 2 files · 1 in tests` and `**Entry points**: <handler>, <public>` under the **File** line; `· 1 changed here` before the tests; `**Callers**: none resolved` and `**Entry points**: itself` for the handler; no Entry points line for a `public` Symbol no resolved call reaches; three named `and 2 more`; neither line without the graph, nor on the added or removed entry |
 | MP29a | callers and entry points over small head graphs: two callers in one file; a recursive Symbol; two internal Symbols calling each other under a boundary; a boundary with a `public` caller; an internal Symbol nothing calls; a deep handler and a shallow `public` root fed in reverse order; each changed: a Next.js route, page and server action, an Express route and middleware registration, a NestJS route, a tRPC procedure, a Nitro server route and server middleware, a `@Cron` method, a React hook and component, a tRPC base procedure, an Express router, a NestJS provider class with a boundary decorator, a SvelteKit page option and a Framework hint's extKind; a hook, a base procedure and a service method between the target and a component, a procedure and a NestJS route; a Moved + Changed pair | `2 in 1 file`; the self-call is no caller and not `changed here`; the handler alone; the walk stops at the handler; no entry for the internal Symbol; handlers first, then by id; the first ten read `itself` and the rest do not; a symbol of each SvelteKit extKind but `page-option` reads `itself`; a symbol of each of the fourteen React Router route module extKinds reads `itself`; the walk passes the hook, the base procedure and the method up to the component, the procedure and the route; the pair's callers are its head's |
@@ -1930,10 +1992,10 @@ All Markdown projection output is **English, with fixed wording**.
 | MP34g | API changes of a private member, an unexported function and an unexported class, projected with the head IR; of a protected member, a public member of an unexported class, and an unexported Symbol of another language; the function's with its logic, its members or its syntax changed too; moved from another file; without the head IR | Under `## 🔩 Internal API changes`, after Type changes; under API changes; under Logic changes, Type changes and Internal API changes; written there and named in Moved + Changed; under API changes. The Overview marks them 🔩, after the logic changes, and `annotations.json` leaves them out (§6.2) |
 | MP34h | API changes of an exported Symbol, of one exported in the base alone, of a member whose class was, under its name or another, of an unexported Express route, of a method that lost its boundary decorator, and of an unexported class's method in a file that exports nothing, as a CommonJS one | All under `## ⚠ API changes` (§6.2) |
 | MP38 | diff whose `base.config` is `main:aburi.json` and `head.config` `aburi.json`; one with `base.config` alone; one with neither; the first projected with `statuses` that leave a change out | ``> ℹ **The two sides were scanned with different configs**: the base with `main:aburi.json`, the head with `aburi.json`. …`` directly under the Summary; the same naming the head as having no config file; no note; the configs' note, then the filter's |
-| MP39 | diff with an API change, a logic change and a Type change; an added handler, an added Symbol with an effect and one with neither; a removal duplicating nothing and one duplicating a head Symbol; a syntax-only change, a move alone, a test file's change and a generated file's added Symbol; a moved+changed pair whose logic changed; projected for annotations with the head IR and both commits, and again without the head IR, without emoji and without commits | One annotation each for the changes, the handler, the Symbol with an effect, the first removal and the pair, in the report's order: the removal on the base side at its base lines, the pair at its head id and lines, the rest at the head's; none for the others. Each `summary` and `lines` equal the report entry's, `details` read `Callers: 1 in 1 file`, `Entry points: <name>` or `Named by: …` without Markdown; without the head IR no `details`; without emoji `heading` is the words alone; without commits neither side names one. The document validates against `aburi.annotations.v1.json` |
+| MP39 | diff with an API change, a logic change and a Type change; an added handler, an added Symbol with an effect and one with neither; a removal duplicating nothing and one duplicating a head Symbol; a change of other code, a move alone, a test file's change and a generated file's added Symbol; a moved+changed pair whose logic changed; projected for annotations with the head IR and both commits, and again without the head IR, without emoji and without commits | One annotation each for the changes, the handler, the Symbol with an effect, the first removal and the pair, in the report's order: the removal on the base side at its base lines, the pair at its head id and lines, the rest at the head's; none for the others. Each `summary` and `lines` equal the report entry's, `details` read `Callers: 1 in 1 file`, `Entry points: <name>` or `Named by: …` without Markdown; without the head IR no `details`; without emoji `heading` is the words alone; without commits neither side names one. The document validates against `aburi.annotations.v1.json` |
 | MP19 | diff with an added, a removed and an unknown Symbol, each with a non-zero fingerprint | No entry carries a `<sub>` fingerprint line; the same Symbol on its component page does |
 | MP20 | Symbol block whose calls are `log` (L3), `svc.save` (L5), `log` (L9) and `log` (L9) | **Calls** reads ``- `log` (L3, L9)`` then ``- `svc.save` (L5)`` |
-| MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one syntax-only change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
+| MP21 | diff with an added Symbol outside test files and, inside them, two added, one removed, one API, one logic and one other code change, a moved + changed and a moved pair | `## ➕ Added` holds only the first; `## 🧪 Test files` is last, folded under `8 symbols in test files`, with one bold group per section in §6.1's order, each row its names-only row, the moved + changed pair under that group alone; the Summary line ends `· 8 in test files` |
 | MP21a | diff whose one pair moved out of a test file, and one whose pair moved into one | The first in `## 🔀 Moved`, the second in `## 🧪 Test files`: the head decides |
 | MP21b | diff with a Slice of two test Symbols, a test singleton, and a Slice from a test Symbol into code under test | No Slice View for the first two; the third drawn from the code under test, its heading ending `, 1 in test files)` and the member the test reaches followed by ``- 1 test symbol in `<file>` reaches this`` |
 | MP21c | diff with one change outside test files and ten inside, projected with a budget that holds the first and the note but not the fold | The note names `🧪 Test files` as the one section omitted |
@@ -1975,7 +2037,7 @@ Only medium/low get badges, as a notice relative to the default. The reverse wou
 
 ### 12.4 Section order fixed by importance
 
-Creates a state where a reviewer can simply read from the top. API changes come first; Syntax-only sits folded at the bottom.
+Creates a state where a reviewer can simply read from the top. API changes come first; the changes a rename accounts for sit folded at the bottom.
 
 ### 12.5 Text fallback accompanying mermaid
 
@@ -2010,9 +2072,16 @@ did to anything.
 A `diff` block answers the first with the notation a reviewer already reads in every pull request:
 `-` is the base, `+` the head, red and green on GitHub, so no arrow is needed for a change of value.
 The arrow's other meanings get words — `calls`, `imports`, `resolves to`, `from … to …` for a move
-— and the signature is spelled as TypeScript spells it. The block holds only what Aburi extracted,
-not the source, so it stays the semantic summary the source diff beside it is not: what condition,
+— and the signature is spelled as TypeScript spells it. The block holds what Aburi extracted
+and not the source, so it stays the semantic summary the source diff beside it is not: what condition,
 effect or call moved, not every line around it.
+
+An edit nothing extracted explains is the exception, and gets its lines of source (§6.2). Listed by
+name alone, under a heading that called it syntax, such an edit read as a reformat, which the scan had
+already told apart: a reformat moves no fingerprint, so nothing it did is in the report. What was
+under that heading were the edits the IR has no field for, an authorization check whose call was
+taken out among them, and the reviewer was told to skim them. The lines are few, and where they are
+many the entry says how many it left out, since the source diff is where a long edit is read.
 
 The callee's change on a call line, and the callers and entry points above the block, answer the
 second: a call matters for what it reaches, and a change matters for who reaches it. The overview

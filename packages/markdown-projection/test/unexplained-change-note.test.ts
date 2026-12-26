@@ -352,7 +352,7 @@ describe("the note under a fingerprint flag no line explains", () => {
     )
   })
 
-  it("names a syntax-only moved+changed entry, which no other section renders", () => {
+  it("names a moved+changed entry of other code, which no other section renders", () => {
     const md = projectChanges([
       movedChanged(f, makeSymbol({ id: "ts:src/b.ts#f", name: "f" }), { syntaxChanged: true }),
     ])

@@ -18,7 +18,7 @@ import {
 import type { Symbol as IRSymbol, SymbolChange, SymbolDelta } from "@aburi/types"
 import { describe, expect, it } from "vitest"
 import { type ProjectDiffOptions, projectDiff } from "../src"
-import { namedSymbol, projectChanges, relocated, symbolWithBody } from "./fixtures"
+import { namedSymbol, projectChanges, relocated, renamedInside, symbolWithBody } from "./fixtures"
 import { bytes, noteOf, withoutOverview } from "./markdown"
 
 const pad = (i: number, width = 4) => String(i).padStart(width, "0")
@@ -265,7 +265,7 @@ describe("projectDiff — maxBytes writes a names-only row per entry", () => {
       symbols: [
         changed(symbolWithBody("LogicOne"), { logicChanged: true }),
         ...Array.from({ length: 20 }, (_, i) =>
-          changed(symbolWithBody(`Syntax${pad(i, 2)}`), { syntaxChanged: true }),
+          renamedInside(symbolWithBody(`Renamed${pad(i, 2)}`)),
         ),
       ],
       notCompared: [{ path: "vendor/huge.ts", baseReason: "over-size", headReason: "over-size" }],
@@ -289,9 +289,7 @@ describe("projectDiff — maxBytes weighs a names-only form with its name in the
       symbols: [
         thinRemoval,
         ...Array.from({ length: 8 }, (_, i) =>
-          changed(makeSymbol({ id: `ts:src/s.ts#helper${i}`, name: `helper${i}` }), {
-            syntaxChanged: true,
-          }),
+          renamedInside(makeSymbol({ id: `ts:src/s.ts#helper${i}`, name: `helper${i}` })),
         ),
       ],
       summary: { ...emptySummary(), removed: 1, changed: 8, componentsAdded: 1 },
@@ -404,7 +402,7 @@ describe("projectDiff — maxBytes over a 302-removal diff", () => {
     expect(noteOf(projectDiff(diff, { maxBytes: COMMENT_BUDGET }))).toBe(
       "> ⚠ **5 sections list names only** and **2 sections were omitted** to keep this report within 65507 bytes. " +
         "Names only: ⚠ API changes, 🔧 Logic changes, ➕ Added, ➖ Removed, 🔀 Moved + Changed. " +
-        "Omitted: 📋 Overview, 🎨 Syntax-only changes. The full report is the same diff rendered without a size cap.",
+        "Omitted: 📋 Overview, 📝 Other code changes. The full report is the same diff rendered without a size cap.",
     )
   })
 
@@ -420,7 +418,7 @@ describe("projectDiff — maxBytes over a 302-removal diff", () => {
       "> ⚠ **2 sections list names only**, **1 section was cut short** and **5 sections were omitted** to keep this report within 12000 bytes. " +
         "Names only: ⚠ API changes, 🔀 Moved + Changed. " +
         "Cut short: 🔧 Logic changes. " +
-        "Omitted: 📋 Overview, ➕ Added, ➖ Removed, 🔀 Moved, 🎨 Syntax-only changes. " +
+        "Omitted: 📋 Overview, ➕ Added, ➖ Removed, 🔀 Moved, 📝 Other code changes. " +
         "The full report is the same diff rendered without a size cap.",
     )
   })

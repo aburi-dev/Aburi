@@ -13,7 +13,13 @@ import {
   sliceOf,
 } from "@aburi/test-support"
 import type { DiffResult, IR, Symbol as IRSymbol } from "@aburi/types"
-import { type GraphDocument, type GraphFile, graphDocumentOf, projectGraph } from "../src/index"
+import {
+  type GraphDocument,
+  type GraphFile,
+  graphDocumentOf,
+  type ProjectGraphInput,
+  projectGraph,
+} from "../src/index"
 
 export const CONTROLLER = "ts:apps/api/src/routes.ts#OrdersController.create"
 export const SERVICE = "ts:apps/api/src/service.ts#OrderService.place"
@@ -173,10 +179,9 @@ export function symbolsIn(file: string, count: number, component: string | null)
 /** The run every view the tests project names. */
 export const RUN = "a-run"
 
-export function filesOf(input: {
-  readonly ir: IR
-  readonly diff: DiffResult | null
-}): Map<string, string> {
+export function filesOf(
+  input: Pick<ProjectGraphInput, "ir" | "diff" | "changedSource">,
+): Map<string, string> {
   return new Map(
     [...projectGraph({ ...input, writtenAt: null, run: RUN })].map(
       ({ path, contents }: GraphFile) => [path, contents],

@@ -74,7 +74,7 @@ export async function removeGraphView(command: OutputCommand, outputDir: string)
 export async function writeGraphView(
   command: OutputCommand,
   outputDir: string,
-  input: Pick<ProjectGraphInput, "ir" | "diff">,
+  input: Pick<ProjectGraphInput, "ir" | "diff" | "changedSource">,
   warn: WarnFn,
 ): Promise<string> {
   await claimGraphView(command, outputDir)

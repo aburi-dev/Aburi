@@ -94,7 +94,7 @@ describe("projectDiffAnnotations — the report's entries a reviewer reads at th
       "a removal that duplicates a head Symbol",
       [{ status: "removed", symbol: duplicated, duplicateOf: newHelper.id } as const],
     ],
-    ["a syntax-only change", [changed(restyled, { syntaxChanged: true })]],
+    ["a change to other code", [changed(restyled, { syntaxChanged: true })]],
     ["a move alone", [moved(relocatedOnly, relocated(relocatedOnly, "src/rates/tax.ts"))]],
     ["a change in a test file", [changed(testHelper, { logicChanged: true })]],
     ["an added Symbol in a generated file", [added(generatedClient)]],

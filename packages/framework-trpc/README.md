@@ -145,7 +145,7 @@ Not named today:
   (`t.procedure.use(t.middleware(async ({ ctx, next }) => { … }))`). The entry
   is named `t.middleware(…)`, but `@aburi/lang-typescript` reads only the
   functions handed straight to a call on the chain, so an edit inside that
-  body is syntax-only and two such middleware read alike. Declare it as a
+  body is no logic change and two such middleware read alike. Declare it as a
   `const` (`const isAuthed = t.middleware(…)`), a middleware Symbol whose body
   is read, and hand that name to `.use(isAuthed)`.
 - Where a `.use(…)` sits against `.input(…)` and `.meta(…)`. A middleware
