@@ -33,7 +33,13 @@ import type { ClassifyFailure } from "./classify-calls"
 import type { DiscoveredFile, SkippedFile } from "./discover"
 import type { FileExtraction, FileOutcome } from "./extract-file"
 import { type ExtractionEvent, edgesReadOnce } from "./extraction-events"
-import type { ExtractedFile, FileFault, ParseFailedFile, TreeReleaseFailure } from "./pipeline"
+import type {
+  EffectPluginFaults,
+  ExtractedFile,
+  FileFault,
+  ParseFailedFile,
+  TreeReleaseFailure,
+} from "./pipeline"
 import {
   type ClassifyTimeoutEvent,
   EFFECT_PLUGIN_CALL_METHODS,
@@ -278,6 +284,7 @@ export class ExtractionCollator {
         throw outcome.error
       case "threw":
         this.#withdraw(file, outcome.message, outcome.code, `extraction threw — ${outcome.message}`)
+        this.#effectPluginsFailed(outcome)
         this.#release(released)
         return
       case "crashed":
@@ -322,8 +329,9 @@ export class ExtractionCollator {
     }
   }
 
-  #classifyFailed(failures: readonly ClassifyFailure[]): void {
-    for (const failure of failures) {
+  #effectPluginsFailed({ timeoutEvents, classifyFailures }: EffectPluginFaults): void {
+    this.#out.timeoutEvents.push(...timeoutEvents)
+    for (const failure of classifyFailures) {
       this.#out.classifyFailures.push(failure)
       const once = `${failure.method}\0${failure.plugin}`
       if (this.#classifyWarned.has(once)) continue
@@ -374,15 +382,13 @@ export class ExtractionCollator {
           out.skipped.push({ path: file.path, reason: "extraction-failed", detail: fault.message })
           out.extractionFailures.push({ file: file.path, message: fault.message, code: fault.code })
           this.#logger.warn(`Skipped ${file.path}: ${fault.message}`)
-          out.timeoutEvents.push(...result.timeoutEvents)
-          this.#classifyFailed(result.classifyFailures)
+          this.#effectPluginsFailed(result)
           this.#parsed(result)
           return
         }
         out.undeclaredVocab.push(...undeclaredVocab)
         out.fileContents.set(file.path, { content, fsPath: file.fsPath })
-        out.timeoutEvents.push(...result.timeoutEvents)
-        this.#classifyFailed(result.classifyFailures)
+        this.#effectPluginsFailed(result)
         out.symbols.push(...result.symbols)
         this.#parsed(result)
         for (const key of result.dynamicCallSites) out.dynamicCallSites.add(key)

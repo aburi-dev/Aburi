@@ -1,5 +1,6 @@
-import { posix } from "node:path"
+import { isAbsolute, posix, sep } from "node:path"
 import picomatch from "picomatch"
+import { escapePath } from "tinyglobby"
 import { toNfc } from "../codepoints"
 
 /** The walk skips a `!` entry of `ignore`; an extglob's `!(` is a pattern like any other. */
@@ -7,9 +8,41 @@ export function isNegated(pattern: string): boolean {
   return pattern.startsWith("!") && !pattern.startsWith("!(")
 }
 
+// A pattern that opens with `/` names what lies at the workspace root, as a line of the root's
+// `.gitignore` does. Past the `/`, a `!` is the first character of a name and negates nothing.
+function anchoredAtTheRoot(pattern: string): string {
+  const anchored = pattern.replace(/^\/+(?=[^/])/, "")
+  return anchored === pattern ? pattern : asName(anchored)
+}
+
+function asName(pattern: string): string {
+  return isNegated(pattern) ? `\\${pattern}` : pattern
+}
+
+/**
+ * `ignore` entries as patterns from the workspace root, none of them absolute: the glob would read
+ * that one from the root of the filesystem, and walk every directory between the two. An absolute
+ * path of something in the workspace names it too, beside what one that opens with `/` names there.
+ */
+export function ignoresFromRoot(patterns: readonly string[], workspaceRoot: string): string[] {
+  const root = toNfc(workspaceRoot.split(sep).join("/")).replace(/\/+$/, "")
+  const spellings = root === "" ? [] : [root, escapePath(root)]
+  return patterns.flatMap((pattern) => {
+    if (/^\/+$/.test(pattern)) return []
+    const onADrive = isAbsolute(pattern) && !pattern.startsWith("/")
+    const anchored = onADrive ? [] : [anchoredAtTheRoot(pattern)]
+    const spelled = spellings.find((spelling) => toNfc(pattern).startsWith(`${spelling}/`))
+    if (spelled === undefined) return anchored
+    const below = toNfc(pattern).slice(spelled.length).replace(/^\/+/, "")
+    // `/app/**` in a workspace at `/app` is its `app/`, not all of it.
+    return /^\**(?:\/|$)/.test(below) ? anchored : [...anchored, asName(below)]
+  })
+}
+
 /** The walk reads an `ignore` entry that does not end in `*` as a directory too; the IR spells every path in NFC. */
 export function asTheWalkReads(pattern: string): string {
-  return posix.normalize(toNfc(pattern.endsWith("*") ? pattern : `${pattern}/**`))
+  const anchored = anchoredAtTheRoot(pattern)
+  return posix.normalize(toNfc(anchored.endsWith("*") ? anchored : `${anchored}/**`))
 }
 
 /**

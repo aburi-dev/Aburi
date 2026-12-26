@@ -1,6 +1,7 @@
 import {
   GENERATED_DEPTH,
   GENERATED_SOURCE_CONFIG,
+  GENERATED_SOURCE_TEST,
   generatedRun,
   symbolById,
   useScratchWorkspace,
@@ -13,7 +14,7 @@ const workspace = useScratchWorkspace("rust-deep-nesting")
 /** A target spells every call before its own, so what a chain's calls hold grows with its square. */
 const CHAINED_CALLS = 2_000
 
-describe("a file that nests as deep as generated code does", () => {
+describe("a file that nests as deep as generated code does", GENERATED_SOURCE_TEST, () => {
   it.each([
     {
       what: "a constant of added terms",

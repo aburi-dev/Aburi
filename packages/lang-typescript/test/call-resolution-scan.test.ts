@@ -1438,6 +1438,33 @@ describe("scan — a call through a name an export clause gives", () => {
       unresolved: [],
     })
   })
+
+  it("reaches it where the clause, an import or a barrel between them writes a string", async () => {
+    const result = await callsFromMain(
+      {
+        "src/lib.ts": [
+          "export function parse() { return 1 }",
+          "function check() { return 2 }",
+          'export { check as "is-ok" }',
+          "",
+        ].join("\n"),
+        "src/barrel.ts": 'export { "is-ok" as ok, parse as "parse-it" } from "./lib"\n',
+      },
+      [
+        'import { "is-ok" as isOk } from "./lib"',
+        'import { ok, "parse-it" as parse } from "./barrel"',
+      ],
+      ["isOk()", "ok()", "parse()"],
+    )
+    expect(result).toEqual({
+      resolved: [
+        ["isOk", "ts:src/lib.ts#check"],
+        ["ok", "ts:src/lib.ts#check"],
+        ["parse", "ts:src/lib.ts#parse"],
+      ],
+      unresolved: [],
+    })
+  })
 })
 
 describe("scan — a call through a tsconfig path alias", () => {

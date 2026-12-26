@@ -24,7 +24,7 @@ import {
 } from "./spelling"
 import { testsSplitFrom } from "./test-symbols"
 import { firstOperand, misreadOperand } from "./type-parentheses"
-import { arrowBodyTop } from "./typed-tag"
+import { type AssertedChains, arrowBodyTop, assertedChainsOf } from "./typed-tag"
 
 export function normalizeAst(symbol: SymbolCandidate<Node>): string {
   // A suite is described without the tests it declares, which describe themselves.
@@ -251,8 +251,15 @@ function serialize(node: Node, omitted: ReadonlySet<number> = NOTHING_OMITTED): 
   const cursor = node.walk()
   try {
     const written: string[] = []
-    const grammar = grammarOf(node.tree.language)
-    descend(write(cursor, node.type, UNKNOWN, { grammar, omitted, readonly: null, written }))
+    const writing: Writing = {
+      grammar: grammarOf(node.tree.language),
+      omitted,
+      readonly: null,
+      asserted: assertedChainsOf(node.tree),
+      assertedWithin: null,
+      written,
+    }
+    descend(write(cursor, node.type, UNKNOWN, writing))
     return written.join(" ")
   } finally {
     cursor.delete()
@@ -269,6 +276,9 @@ interface Writing {
   readonly omitted: ReadonlySet<number>
   /** The id of the node a `readonly` applies to that the grammar places above another. */
   readonly readonly: number | null
+  readonly asserted: AssertedChains
+  /** The id of the end of the chain whose assertion, which the grammar places below it, is written. */
+  readonly assertedWithin: number | null
   /** The string so far, in the pieces a space parts. */
   readonly written: string[]
 }
@@ -288,6 +298,19 @@ function* write(cursor: TreeCursor, type: string, around: string, writing: Writi
   if (LEAF_TEXT_TYPES.has(type)) {
     written.push(leaf(type, cursor.nodeText))
     return
+  }
+  if (writing.asserted.byEnd.size > 0 && cursor.nodeId !== writing.assertedWithin) {
+    const end = cursor.nodeId
+    const assertions = assertionsAround(end, writing.asserted)
+    if (assertions.length > 0) {
+      for (const assertion of assertions) {
+        const types = firstNonCommentChild(assertion)
+        written.push("(type_assertion", ...(types === null ? [] : [serialize(types)]))
+      }
+      yield write(cursor, type, "type_assertion", { ...writing, assertedWithin: end })
+      closeLast(written, ")".repeat(assertions.length))
+      return
+    }
   }
   const operand = operandReadAs(cursor, type, around)
   if (operand !== null) {
@@ -374,6 +397,15 @@ function* write(cursor: TreeCursor, type: string, around: string, writing: Writi
   closeLast(written, ")")
 }
 
+/** Each assertion TypeScript reads around the chain a node ends, outermost first. */
+function assertionsAround(end: number, { byEnd, operands }: AssertedChains): Node[] {
+  const assertions: Node[] = []
+  for (let at = byEnd.get(end); at?.type === "type_assertion"; at = operands.get(at.id)) {
+    assertions.push(at)
+  }
+  return assertions
+}
+
 function closeLast(written: string[], closing: string): void {
   written[written.length - 1] += closing
 }
@@ -381,6 +413,9 @@ function closeLast(written: string[], closing: string): void {
 /** The child of the cursor's node that it reads as: a union's one member, what parentheses group. */
 function operandReadAs(cursor: TreeCursor, type: string, around: string): Node | null {
   if (type === "readonly_type") return misreadOperand(cursor.currentNode)
+  if (type === "type_assertion") {
+    return assertedChainsOf(cursor.currentNode.tree).operands.get(cursor.nodeId) ?? null
+  }
   if (hasLeadingOperator(type)) return reducibleOperand(cursor.currentNode)
   if (isWrittenWithParentheses(around)) return null
   if (type === "parenthesized_expression" || type === "parenthesized_type") {

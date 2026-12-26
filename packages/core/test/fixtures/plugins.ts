@@ -252,6 +252,8 @@ export function runPipeline(
     component: null,
     nearestPackage: null,
     treeReleaseFailures: [],
+    timeoutEvents: [],
+    classifyFailures: [],
     refusedDeclarations: [],
     log: silentLogger,
     ...overrides,
