@@ -89,7 +89,12 @@ const EFFECT: RecordSpec = {
   request: optional(record({ protocol: str, method: str, path: str, servedBy: optional(strs) })),
 }
 
-const CALL: RecordSpec = { target: str, line: num, resolved: nullable(str) }
+const CALL: RecordSpec = {
+  target: str,
+  line: num,
+  resolved: nullable(str),
+  local: optional(bool),
+}
 
 const SOURCE_RANGE: RecordSpec = {
   file: str,
@@ -111,6 +116,7 @@ const CALL_SIGNATURE: RecordSpec = {
     type: str,
     optional: optional(bool),
     rest: optional(bool),
+    keywordOnly: optional(bool),
     bindings: optional(strs),
     modifiers: optional(strs),
     decorators: optional(strs),
@@ -151,7 +157,10 @@ const SYMBOL: RecordSpec = {
   dropReason: nullable(str),
   shape: optional(recordArray(SHAPE_MEMBER)),
   fields: optional(recordArray(FIELD_MEMBER)),
-  routes: optional(recordArray({ protocol: str, method: str, path: str })),
+  routes: optional(
+    recordArray({ protocol: str, method: str, path: str, fallback: optional(bool) }),
+  ),
+  unplacedRoutes: optional(bool),
   inTestFile: optional(bool),
   inGeneratedFile: optional(bool),
 }

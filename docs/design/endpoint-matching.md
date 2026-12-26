@@ -49,7 +49,7 @@ A framework plugin's `classifySymbol` answers `routes`, a list of route declarat
 ```ts
 type RouteDeclaration =
   | { kind: "endpoint"; protocol: "http"; method: string; path: string
-      on?: string; member?: boolean }
+      on?: string; member?: boolean; fallback?: boolean }
   | { kind: "endpoint"; protocol: "trpc"; method: "query" | "mutation" | "subscription" | "*"
       path: string; on?: string; member?: boolean }
   | { kind: "mount"; protocol: "http" | "trpc"; path: string; on?: string
@@ -74,7 +74,11 @@ module exports, and only a kept Symbol is reached. An endpoint `on` a name is pl
 name binds a Symbol some plugin declares a scope of the endpoint's protocol: a client call
 `axios.get("/api/items", cfg)` that a registration's shape matches in a file importing Express is
 `on` `axios`, which no plugin declares a router, and serves nothing. One whose name binds nothing
-is left out too.
+is left out too. Either is recorded as `Symbol.unplacedRoutes` (§2.2).
+
+An HTTP endpoint is a **fallback** where the framework hands it only the requests no other handler of
+the path is written for: SvelteKit's `fallback` export, or a Nitro file with no method suffix beside
+`orders.get.ts`. A handler that runs beside the others, as Express's `app.all` does, is none.
 
 With `member`, the Symbol is an instance method and the endpoint is a class's: it is served within
 the scope of each class that says where it is served (`at`) and whose instances have the method,
@@ -139,7 +143,13 @@ prefix applied, to `Symbol.routes` ([ir-schema.md](./ir-schema.md) §5.12):
 Scopes, mounts and `on` are composition and are not written: a Symbol mounted under two prefixes
 lists each path, and a mount serves nothing itself. The list is sorted by `protocol`, `path`,
 `method`, each entry once, and absent when empty (Class B, [ir-schema.md](./ir-schema.md) §1.1). A
-dropped Symbol has none.
+dropped Symbol has none. A fallback is written with `fallback: true`, since matching reads it (§5);
+a Symbol that serves one path both ways is written as no fallback there.
+
+An endpoint the composition finds no path for is in no `routes`, and its Symbol carries
+`unplacedRoutes: true` instead: the scan knows it serves something and not where. Without it, a
+tRPC router whose file moved, and whose root now imports it by an alias the scan cannot follow, would
+read as one that lost its procedures.
 
 ### 2.3 Refused declarations
 
@@ -262,7 +272,10 @@ them, and a substitution most likely fills a parameter: `` `/api/users/${id}` ``
 `/api/users/42` joins `{id}` rather than `{rest...}`. The last count separates two endpoints whose
 written segments the request fills whole, one of which goes on: `/docs` joins `/docs` rather than
 `/docs/{slug...}`, as Next.js serves `app/docs/route.ts` before `app/docs/[[...slug]]/route.ts`.
-Ties join each.
+Ties join each, a fallback (§2) aside: where
+another of the closest routes at its path, a parameter's name aside, names the request's method, that
+handler answers and the fallback never runs. A request whose method the source does not say joins
+both.
 
 **tRPC.** The paths are equal.
 
@@ -313,12 +326,16 @@ say what each Symbol serves and sends whatever is matched.
 | `@aburi/framework-nestjs` | For a route method, the route of its topmost route decorator, each path of its controller joined with each of its own, behind `*`: `@Controller("billing")` and `@Get(":id")` serve `GET */billing/{id}`; `@All` serves `*`. NestJS keeps the metadata of the decorator applied last, the topmost, so a method under `@Get("a")` and `@Post("b")` serves only `GET */…/a`, and nothing where the topmost's path cannot be read. The route is each controller's that has the method, declared or inherited: a `@Get("list")` of a `BaseCrud` with no `@Controller` of its own serves `*/birds/list` where `@Controller("birds") class BirdsController extends BaseCrud` does |
 | `@aburi/framework-express` | A root scope for the app `express()` makes, through the default or namespace import of `express`, and a scope for a `Router()`. For a registration, each route its chain registers on the receiver it starts from (`on`); for a `use`, a mount of each name, member path or `require(…)` it hands Express, at each path it writes: `/` where it hands only handlers, `*/` where the path is one the module does not spell; `all` serves `*`. A `const` string the module writes is the path a registration or a `use` names it for, and an optional parameter or group two paths. For a function that registers on the app or router it is handed, a scope of its own, holding each route and mount its statements register on that parameter; whatever the module hands to the function at its top level (`registerRoutes(app)`), or a function of the kind hands on, mounts it at `/`. What a function registers on an app or a router it makes itself is not declared |
 | `@aburi/framework-next` | For a route handler, a root scope and each verb it exports at the path its `app/` directories spell: route groups `(name)` and slots `@name` leave none, `%5F` is `_`, `[...slug]` takes one segment at least and `[[...slug]]` any number. For a Pages Router API route, a root scope and `*` at the path its directories under `pages/` and its name spell, `index` spelling none |
+| `@aburi/framework-nitro` | For a file route, a root scope and its method (`*` with no method suffix, a fallback) at the path its directories and name spell under `server/api/` and `server/routes/`: `server/api/invoices/[id].delete.ts` serves `DELETE /api/invoices/{id}`, `[...path]` as a last segment is `{path...}`, groups `(name)` leave none. A `.dev` or `.prerender` handler, which the production build leaves out, a WebSocket handler, a segment holding a parameter beside text (`v[version]`, `[slug].xml`) and a catch-all before the last segment declare nothing |
+| `@aburi/framework-sveltekit` | For a `+server` handler, a root scope and each verb it is exported as at the path its directories under `src/routes/` spell, `fallback` as a fallback for `*`: groups leave no segment, an optional parameter `[[lang]]` is two paths, a matcher is left out (`[page=fruit]` is `{page}`), a rest parameter as the last segment is `{path...}`. A segment holding a parameter beside text and a rest parameter before the last segment declare nothing |
 | `@aburi/framework-trpc` | For a router, a scope, a root one where its own file writes its type for clients (`typeof appRouter`), makes callers of it, or hands it to an adapter as `router`; each procedure written in it at its path, and a mount of each name a key or `mergeRouters` hands it. For a procedure, its own at the empty path |
 | `@aburi/framework-hono` | A scope for each app a module makes (`new Hono()`, an `OpenAPIHono`, a factory's `createApp()`), a root one where the module exports it by default, writes it as its default export's `fetch`, or hands it, or its `fetch`, to a `serve` or `handle` call (`serve(app)`, `Bun.serve({ fetch: app.fetch })`, `export const GET = handle(app)`). For a registration, each route its chain registers on the app its receiver names (`on`), or on the Symbol's own app for a chain written in the app's declaration: each method `on` is handed, `all` as `*`, at each path, a registration handed none at the last one its chain wrote; behind every base path the module's `basePath` calls give that app, a view `const v1 = app.basePath("/v1")` registering on the app it views; an optional last parameter (`:id?`) as two paths. A path held in a `const` the module writes whole is that path; one the module does not spell (an import, a member, a `let`) leaves the route undeclared. A view is a scope of its own, and it and the app it views mount each other at `/`, as Hono's clone shares the app's routes: whatever mounts one serves the other's routes there. For a `route(path, subApp)`, a mount of the sub-app's name at the path, `*/` where the module does not spell the path; a sub-app written in place is no name, so it is mounted nowhere and its routes are not declared |
 | `@aburi/effects-fetch`, `@aburi/effects-axios` | For a request, its method and whole URL; axios's joined to a `baseURL` the call's own config writes |
 | `@aburi/effects-trpc` | For a client call, the procedure family and path |
 
-The other framework plugins declare no routes yet.
+The other framework plugins declare no routes yet, and no plugin declares one for a page (a Next.js
+`page.tsx`, a SvelteKit `+page`, a React Router route module), so a page whose file moved is a move
+to `aburi diff`, whatever URL it had ([diff-algorithm.md](./diff-algorithm.md) §4).
 
 ## 9. What it does not match
 
@@ -394,6 +411,8 @@ The other framework plugins declare no routes yet.
 | EM28 | `app.use("/users", require("./users"))` and `app.use("/v2", require("./users").router)`, where `./users` writes `module.exports = router`, and `exports.router = router` beside `const router = express.Router()` | The router's routes are served under `/users`; under `/v2` |
 | EM29 | `app.use("/users", users)` in `app.js`, and `app.use(users)` on an app a test file makes | The router's routes are served under `/users` alone |
 | EM30 | A Document whose request to `/docs` lists the Symbol serving `/docs` and the one serving `/docs/{slug...}`, as 0.11.0 wrote it | Read without a violation |
+| EM31 | A SvelteKit `+server.ts` exporting `GET` and `fallback`, and Nitro's `[id].get.ts` beside `[slug].ts`; a `GET`, a `PUT` and a request of no written method to each path; an Express `app.all` beside `app.get` at one path | The `GET` joins the `GET` handler alone, the `PUT` the fallback, the third both; a `GET` joins both Express registrations |
+| EM32 | A tRPC router whose root imports it by an alias the scan cannot follow; an Express registration on an `app` imported by one; a mount whose name binds nothing; a dropped Symbol's route on such a name | `unplacedRoutes: true` and no `routes` on the first two; neither on the others |
 
 ## 11. Design Decisions
 

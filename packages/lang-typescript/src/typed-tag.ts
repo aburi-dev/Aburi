@@ -5,7 +5,7 @@ import {
   TYPED_CALLEE_PREFIX_TYPES,
   unwrapValue,
 } from "@aburi/core"
-import { childBelow, parentOf } from "@aburi/tree-sitter-support"
+import { childBelow, childrenBelow, parentOf, Unread } from "@aburi/tree-sitter-support"
 import type { Node, Tree } from "web-tree-sitter"
 
 /**
@@ -95,14 +95,38 @@ interface Readings {
    */
   readonly prefixedChains: ReadonlyMap<number, PrefixedChain>
   /**
-   * By the id of each call, member and subscript of a chain written on a typed call the grammar bound
-   * a prefix to, the callee that chain starts from, read past the prefix.
+   * By the id of each link of a chain written on a typed call the grammar bound a prefix to, the
+   * callee that chain starts from, read past the prefix, and of one written on an asserted `new`,
+   * that `new`.
    */
   readonly chainHeads: ReadonlyMap<number, Node>
   /** By the id of a node the grammar split a typed tag's type arguments into, what it reads as. */
   readonly readingOfSplit: ReadonlyMap<number, Node>
   /** By the id of what a split reads as, the outermost split that reads as it. */
   readonly splitOfReading: ReadonlyMap<number, Node>
+  readonly asserted: AssertedChains
+  /** The ids of the last link of each asserted chain and of the end `!`s give it. */
+  readonly assertedChainTops: ReadonlySet<number>
+}
+
+/**
+ * The chains written on a `new` that a `<T>` precedes. TypeScript asserts the whole chain, and the
+ * grammar the `new` alone, reading `<T>new A(x).m()` as `(<T>new A(x)).m()`.
+ */
+export interface AssertedChains {
+  /** By the id of the node that ends such a chain, the outermost assertion written before it. */
+  readonly byEnd: ReadonlyMap<number, Node>
+  /** By the id of such an assertion, what it is written before: the `new`, or another assertion. */
+  readonly operands: ReadonlyMap<number, Node>
+}
+
+export function assertedChainsOf(tree: Tree): AssertedChains {
+  return readingsOf(tree).asserted
+}
+
+/** Whether TypeScript reads a `<T>` around `node`, the end of an asserted chain or its last link. */
+export function endsAssertedChain(node: Node): boolean {
+  return readingsOf(node.tree).assertedChainTops.has(node.id)
 }
 
 const READINGS = new WeakMap<Tree, Readings>()
@@ -122,8 +146,14 @@ function readingsOf(tree: Tree): Readings {
   const splitOfReading = new Map<number, Node>()
   const prefixedChains = new Map<number, PrefixedChain>()
   const chainHeads = new Map<number, Node>()
-  const candidates = ["template_string", ...TYPED_CALLEE_PREFIX_TYPES]
+  const assertions: Node[] = []
+  const tags = new Set<number>()
+  const candidates = ["template_string", "type_assertion", ...TYPED_CALLEE_PREFIX_TYPES]
   for (const node of tree.rootNode.descendantsOfType(candidates)) {
+    if (node?.type === "type_assertion") {
+      assertions.push(node)
+      continue
+    }
     const prefixed = node === null ? null : prefixedChainOf(node)
     if (prefixed !== null) {
       const { chain, prefix, call, awaitsChain } = prefixed
@@ -146,6 +176,7 @@ function readingsOf(tree: Tree): Readings {
       readingOfSplit.set(split.id, reading)
       splitOfReading.set(reading.id, split)
     }
+    tags.add(typed.tag.id)
     if (tagAwait(typed) !== null) awaitedChainTops.add(chain.end.id)
     const around = boundBeforeTag(typed)
     if (around !== null) boundBefore.set(chain.end.id, around)
@@ -163,6 +194,28 @@ function readingsOf(tree: Tree): Readings {
       if (node.id === chain.end.id) break
     }
   }
+  const byEnd = new Map<number, Node>()
+  const operands = new Map<number, Node>()
+  const assertedChainTops = new Set<number>()
+  const constructions = assertions.flatMap((assertion) => {
+    const written = assertedConstruction(assertion)
+    return written === null ? [] : [{ assertion, written }]
+  })
+  if (constructions.length > 0) learnParents(tree.rootNode)
+  for (const { assertion, written } of constructions) {
+    if (parentOf(assertion)?.type === "type_assertion") continue
+    const chain = chainFrom(assertion, assertion.startIndex)
+    // The rest of a typed tag's or an instantiation's chain is written past type arguments.
+    if (chain.end.equals(assertion) || tags.has(chain.end.id)) continue
+    if (parentOf(chain.end)?.type === "instantiation_expression") continue
+    byEnd.set(chain.end.id, assertion)
+    assertedChainTops.add(chain.end.id).add(chain.lastLink.id)
+    for (const { outer, operand } of written.assertions) operands.set(outer.id, operand)
+    for (let link = parentOf(assertion); link !== null; link = parentOf(link)) {
+      chainHeads.set(link.id, written.construction)
+      if (link.equals(chain.end)) break
+    }
+  }
   const readings = {
     byTemplate,
     chains,
@@ -176,9 +229,41 @@ function readingsOf(tree: Tree): Readings {
     splitOfReading,
     prefixedChains,
     chainHeads,
+    asserted: { byEnd, operands },
+    assertedChainTops,
   }
   READINGS.set(tree, readings)
   return readings
+}
+
+// Chains nested in one another's arguments each climb from where they start, so `parentOf` is given
+// every parent on one walk down rather than asked to find each from the root.
+function learnParents(root: Node): void {
+  const unread = new Unread([root])
+  for (const node of unread) unread.add(childrenBelow(node))
+}
+
+// The `new` an assertion is written before, and each assertion on the way to it with its operand.
+function assertedConstruction(assertion: Node): {
+  readonly construction: Node
+  readonly assertions: readonly { readonly outer: Node; readonly operand: Node }[]
+} | null {
+  const assertions: { outer: Node; operand: Node }[] = []
+  let construction = assertion
+  while (construction.type === "type_assertion") {
+    const operand = assertedOperand(construction)
+    if (operand === null) return null
+    assertions.push({ outer: construction, operand })
+    construction = operand
+  }
+  return construction.type === "new_expression" ? { construction, assertions } : null
+}
+
+function assertedOperand(assertion: Node): Node | null {
+  const [types, operand, ...parked] = assertion.namedChildren.filter(
+    (child) => child !== null && child.type !== "comment",
+  )
+  return types?.type === "type_arguments" && parked.length === 0 ? (operand ?? null) : null
 }
 
 export function typedTagOf(template: Node): TypedTag | null {
@@ -292,7 +377,11 @@ function chainFrom(result: Node, start: number): Chain {
   // A `,` binds looser than `as` and `satisfies`, so the grammar puts one written after the template
   // inside the sequence it split `<A, B>` into, where it asserts the call and ends the chain.
   let assertion: Node | null = null
-  for (let node = end, parent = node.parent; parent !== null; node = parent, parent = node.parent) {
+  for (
+    let node = end, parent = parentOf(node);
+    parent !== null;
+    node = parent, parent = parentOf(node)
+  ) {
     if (
       assertion === null &&
       ASSERTIONS.has(parent.type) &&
@@ -319,11 +408,33 @@ const ASSERTIONS: ReadonlySet<string> = new Set(["as_expression", "satisfies_exp
 /**
  * The node standing for the call TypeScript reads `value` as: a call, the template of a typed tag
  * the grammar spread over operators, or the call of a chain written on one. A chain on a typed call
- * the grammar bound an operator to is that operator's operand to TypeScript, and no call.
+ * the grammar bound an operator to is that operator's operand to TypeScript, and no call, and so is
+ * one on a `new` it bound a `<T>` to.
  */
 export function callOf(value: Node): Node | null {
+  return endsAssertedChain(value) ? null : callEndingAt(value)
+}
+
+/** The call `value` holds, as `callOf` reads it, past every assertion written around it. */
+export function callPastAssertions(value: Node): Node | null {
+  return callEndingAt(valuePastAssertions(value))
+}
+
+/** What `value` holds past the parentheses and the assertions around it, `<T>x` as `x as T`. */
+export function valuePastAssertions(value: Node): Node {
+  let held = unwrapValue(value)
+  while (held.type === "type_assertion") {
+    const operand = assertedOperand(held)
+    if (operand === null) break
+    held = unwrapValue(operand)
+  }
+  return held
+}
+
+function callEndingAt(value: Node): Node | null {
   if (arrowReadingOf(value) !== null) return null
-  if (readingsOf(value.tree).prefixedChains.has(value.id)) return null
+  const readings = readingsOf(value.tree)
+  if (readings.prefixedChains.has(value.id)) return null
   const typed = typedTagBelow(value)
   if (typed === null) return value.type === "call_expression" ? value : null
   return spans(value, typed) && tagAwait(typed) === null ? lastCall(typed) : null
@@ -336,7 +447,7 @@ export function callOf(value: Node): Node | null {
 export function awaitedCallOf(value: Node): Node | null {
   if (value.type === "await_expression") {
     const operand = firstWrittenChild(value)
-    return operand === null ? null : callOf(unwrapValue(operand))
+    return operand === null ? null : callPastAssertions(operand)
   }
   const prefixed = readingsOf(value.tree).prefixedChains.get(value.id)
   if (prefixed !== undefined) {
@@ -468,8 +579,8 @@ export function boundAlone(prefix: Node): boolean {
 
 /**
  * Where the expression TypeScript reads `link` as begins, where `link` is a call, member or
- * subscript of a chain written on a typed call the grammar bound a prefix to: the callee the chain
- * starts from, which the prefix is written before.
+ * subscript of a chain the grammar bound what is written before it to the head of: the callee or
+ * the `new` the chain starts from.
  */
 export function prefixedChainHead(link: Node): Node | null {
   return readingsOf(link.tree).chainHeads.get(link.id) ?? null

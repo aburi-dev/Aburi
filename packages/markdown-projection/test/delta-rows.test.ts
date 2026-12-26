@@ -23,6 +23,12 @@ import {
 
 const BY_NUMBER = sig({ inputs: [{ name: "id", type: "number" }] })
 const BY_DATE = sig({ inputs: [{ name: "id", type: "Date" }] })
+const TENANT = { name: "tenant", type: "string" }
+const ID = { name: "id", type: "string" }
+const LIMIT = { name: "limit", type: "number" }
+const WIDE_ID = { name: "id", type: "string | number" }
+/** What Go and Rust allow a signature to hold more than once. */
+const UNNAMED = { name: "_", type: "string" }
 /** A schema-invalid copy of `value` without `key`. */
 function lacking<T extends object>(value: T, key: keyof T): T {
   const copy = { ...value }
@@ -125,6 +131,83 @@ describe("a changed Symbol's signature rows", () => {
       sig({ typeParameters: ["T"] }),
       sig({ typeParameters: ["T", "U = T"] }),
       "- generics   <T>\n+ generics   <T,U = T>\n",
+    ],
+    [
+      "an input put in front of another, which it shifts",
+      { inputs: { ...none(), added: [TENANT] } },
+      sig({ inputs: [ID, LIMIT] }),
+      sig({ inputs: [TENANT, ID, LIMIT] }),
+      "+ param      tenant: string  # before id\n",
+    ],
+    [
+      "an input taken from in front of another, which it shifts",
+      { inputs: { ...none(), removed: [ID] } },
+      sig({ inputs: [TENANT, ID, LIMIT] }),
+      sig({ inputs: [TENANT, LIMIT] }),
+      "- param      id: string  # before limit\n",
+    ],
+    [
+      "an input put last, which shifts none",
+      { inputs: { ...none(), added: [LIMIT] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [ID, LIMIT] }),
+      "+ param      limit: number\n",
+    ],
+    [
+      "an input that took another's place, which shifts none",
+      { inputs: { ...none(), added: [TENANT], removed: [ID] } },
+      sig({ inputs: [ID, LIMIT] }),
+      sig({ inputs: [TENANT, LIMIT] }),
+      "- param      id: string\n+ param      tenant: string\n",
+    ],
+    [
+      "an input that moved past another",
+      { inputs: { ...none(), added: [ID], removed: [ID] } },
+      sig({ inputs: [ID, TENANT, LIMIT] }),
+      sig({ inputs: [TENANT, ID, LIMIT] }),
+      "- param      id: string  # before tenant\n+ param      id: string\n",
+    ],
+    [
+      "inputs a diff pairs by position alone, each gone and come again",
+      { inputs: { ...none(), added: [TENANT, ID], removed: [ID] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [TENANT, ID] }),
+      "- param      id: string\n+ param      tenant: string\n+ param      id: string\n",
+    ],
+    [
+      "an input put last that reads like the one ahead of it",
+      { inputs: { ...none(), added: [UNNAMED] } },
+      sig({ inputs: [UNNAMED] }),
+      sig({ inputs: [UNNAMED, UNNAMED] }),
+      "+ param      _: string\n",
+    ],
+    [
+      "two inputs that read alike, one put in front of another and one last",
+      { inputs: { ...none(), added: [UNNAMED, UNNAMED] } },
+      sig({ inputs: [LIMIT] }),
+      sig({ inputs: [UNNAMED, LIMIT, UNNAMED] }),
+      "+ param      _: string  # before limit\n+ param      _: string\n",
+    ],
+    [
+      "an input put in front of one that was edited",
+      { inputs: { ...none(), added: [TENANT], modified: [WIDE_ID], modifiedFrom: [ID] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [TENANT, WIDE_ID] }),
+      "+ param      id: string | number\n+ param      tenant: string  # before id\n",
+    ],
+    [
+      "an input put in front of one that was edited, its base not recorded",
+      { inputs: { ...none(), added: [TENANT], modified: [WIDE_ID] } },
+      sig({ inputs: [ID] }),
+      sig({ inputs: [TENANT, WIDE_ID] }),
+      "+ param      tenant: string  # before id\n",
+    ],
+    [
+      "an input put in front of one that no argument reaches by position",
+      { inputs: { ...none(), added: [TENANT] } },
+      sig({ inputs: [ID, { ...LIMIT, keywordOnly: true }] }),
+      sig({ inputs: [ID, TENANT, { ...LIMIT, keywordOnly: true }] }),
+      "+ param      tenant: string\n",
     ],
   ])("sets the base value before the head one for %s", (_, overrides, before, after, row) => {
     const md = renderDelta(

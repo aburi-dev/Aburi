@@ -391,20 +391,19 @@ function methodReceiverOf(node: Node, scope: Scope): MethodReceiver | null {
 export function receiverParameter(definition: Node): Node | null {
   const parameters = definition.childForFieldName("parameters")
   const [first] = parameters === null ? [] : writtenChildren(parameters)
-  if (first === undefined || isSplatParameter(first)) return null
+  if (first === undefined || splatOf(first) !== null) return null
   return parameterName(first) === null ? null : first
 }
 
-/** `*args` or `**kwargs`, annotated or not. */
-export function isSplatParameter(parameter: Node): boolean {
-  if (SPLAT_PATTERNS.has(parameter.type)) return true
-  return writtenChildren(parameter).some((child) => SPLAT_PATTERNS.has(child.type))
-}
+export type SplatPattern = "list_splat_pattern" | "dictionary_splat_pattern"
 
-const SPLAT_PATTERNS: ReadonlySet<string> = new Set([
-  "list_splat_pattern",
-  "dictionary_splat_pattern",
-])
+/** The pattern that makes a parameter `*args` or `**kwargs`, annotated or not; null for any other. */
+export function splatOf(parameter: Node): SplatPattern | null {
+  for (const { type } of [parameter, ...writtenChildren(parameter)]) {
+    if (type === "list_splat_pattern" || type === "dictionary_splat_pattern") return type
+  }
+  return null
+}
 
 /** The names the decorators above a definition are written with, each its last segment. */
 export function decoratorNamesOf(definition: Node): string[] {

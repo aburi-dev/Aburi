@@ -1,16 +1,18 @@
 import {
   added,
   changed,
+  headings,
   httpRoute,
   makeDiff,
   moved,
   movedChanged,
   removed,
+  sectionOf,
   symbolAt,
 } from "@aburi/test-support"
 import type { Symbol as IRSymbol, Route, SymbolUnknown } from "@aburi/types"
 import { describe, expect, it } from "vitest"
-import { projectDiffAnnotations, projectSymbolChanges } from "../src"
+import { projectDiff, projectDiffAnnotations, projectSymbolChanges } from "../src"
 import { projectChanges } from "./fixtures"
 
 const registration = (name: string, ...routes: Route[]): IRSymbol =>
@@ -89,8 +91,50 @@ describe("a pair whose routes changed", () => {
     ])
   })
 
+  it.each<[string, Partial<IRSymbol>, Partial<IRSymbol>, string[]]>([
+    ["head", {}, { unplacedRoutes: true }, ["+ route      HTTP GET /b"]],
+    ["base", { unplacedRoutes: true }, {}, ["- route      HTTP GET /a"]],
+  ])(
+    "gets none for a route missing where the %s's scan placed one nowhere",
+    (_, base, head, lines) => {
+      const [was, now] = [httpRoute("GET", "/a"), httpRoute("GET", "/b")]
+      expect(
+        linesOf({ ...registration("app", was), ...base }, { ...registration("app", now), ...head }),
+      ).toEqual(lines)
+    },
+  )
+
   it("gets none where the base serves none, as an IR older than routes does", () => {
     expect(linesOf(symbolAt("src/routes.ts", "handler", 6), after)).toEqual([])
+  })
+
+  it("is an API change of a Symbol that moved and serves another route for it, exported or not", () => {
+    const was = symbolAt("app/orders/route.ts", "DELETE", 3, {
+      routes: [httpRoute("DELETE", "/orders")],
+    })
+    const now = symbolAt("app/admin/orders/route.ts", "DELETE", 3, {
+      visibility: "internal",
+      routes: [httpRoute("DELETE", "/admin/orders")],
+    })
+    const report = projectDiff(
+      makeDiff({ symbols: [movedChanged(was, now, { routesChanged: true })] }),
+      { head: { symbols: [now], dependencies: [] } },
+    )
+    expect(headings(report).filter((heading) => heading.includes("API"))).toEqual([
+      "## ⚠ API changes",
+    ])
+    const entry = sectionOf(report, "## ⚠ API changes")
+    expect(entry).toContain("**Route**: HTTP `DELETE /admin/orders`")
+    expect(entry.filter((line) => /^[-+] /.test(line))).toEqual([
+      "- route      HTTP DELETE /orders",
+      "+ route      HTTP DELETE /admin/orders",
+    ])
+    expect(sectionOf(report, "## 🔀 Moved + Changed").join("\n")).toContain("⚠ API changes")
+  })
+
+  it("is named in the words a callee's change is summed up in", () => {
+    const [summed] = projectSymbolChanges([movedChanged(before, after, { routesChanged: true })])
+    expect(summed?.summary).toContain("route changed")
   })
 
   it.each([

@@ -128,6 +128,8 @@ describe("matchEndpoints: composing routes", () => {
   const USERS = "ts:api/users.ts#router"
   const USERS_MODULE = "ts:api/users.ts#<module>"
   const lineup = [server(APP), server(APP_MODULE), server(USERS), server(USERS_MODULE)]
+  const DROPPED = "ts:api/dropped.ts#<module>"
+  const http = (path: string) => [scope({ root: true }), get(path)]
   const appRoot = { [APP]: [scope({ root: true })] }
   const usersRouter = { [USERS]: [scope()], [USERS_MODULE]: [get("/{id}", "router")] }
   const bound = { [APP_MODULE]: { app: APP, users: USERS }, [USERS_MODULE]: { router: USERS } }
@@ -384,6 +386,45 @@ describe("matchEndpoints: composing routes", () => {
     })
     expect([result.routesOf(byId), result.routesOf(router)]).toEqual([undefined, undefined])
   })
+
+  const POST = "ts:api/post.ts#postRouter"
+  const ROOT = "ts:api/root.ts#appRouter"
+  const mountedPost = {
+    [POST]: [trpcScope(), procedure("byId")],
+    [ROOT]: [trpcScope(true), trpcMount("post", "post")],
+  }
+  it.each<[string, string, Record<string, RouteDeclaration[]>, References, true | undefined]>([
+    ["a route on a name the file binds to nothing", USERS_MODULE, usersRouter, {}, true],
+    [
+      "a route on a name that binds no router",
+      USERS_MODULE,
+      { [USERS_MODULE]: [get("/{id}", "router")] },
+      bound,
+      true,
+    ],
+    [
+      "a tRPC procedure no root reaches",
+      POST,
+      { [POST]: [trpcScope(), procedure("byId")] },
+      {},
+      true,
+    ],
+    ["one placed and one not", APP, { [APP]: [...http("/a"), get("/b", "router")] }, {}, true],
+    ["a route under a prefix no file says", USERS_MODULE, usersRouter, bound, undefined],
+    ["a route placed through its mount", POST, mountedPost, { [ROOT]: { post: POST } }, undefined],
+    [
+      "a mount of nothing the file binds",
+      APP,
+      { [APP]: [scope(), mount("x", "/x")] },
+      {},
+      undefined,
+    ],
+    ["a dropped Symbol's route", DROPPED, { [DROPPED]: [get("/{id}", "router")] }, {}, undefined],
+  ])("says whether a route was placed nowhere: %s", (_, id, declarations, references, unplaced) => {
+    const symbols = [...lineup, server(POST), server(ROOT), server(DROPPED, { dropped: true })]
+    const result = run(symbols, declarations, references)
+    expect(result.symbols.find((symbol) => symbol.id === id)?.unplacedRoutes).toBe(unplaced)
+  })
 })
 
 describe("matchEndpoints: matching requests", () => {
@@ -433,6 +474,68 @@ describe("matchEndpoints: matching requests", () => {
       [id("items")]: http("GET", "/api/items"),
     })
     expect(result.servedBy()).toEqual([ends.map(id).sort()])
+  })
+
+  const fallback = "ts:api/fallback.ts#rest"
+  const rest = (path: string): RouteDeclaration[] => [
+    scope({ root: true }),
+    { kind: "endpoint", protocol: "http", method: "*", path, fallback: true },
+  ]
+
+  it.each<[string, string, string, RouteDeclaration[], string[]]>([
+    [
+      "the method another names",
+      "GET",
+      "/api/items/{slug}",
+      http("GET", "/api/items/{id}"),
+      [exact],
+    ],
+    [
+      "a method no other names",
+      "PUT",
+      "/api/items/{id}",
+      http("GET", "/api/items/{id}"),
+      [fallback],
+    ],
+    [
+      "a method the source does not say",
+      "*",
+      "/api/items/{id}",
+      http("GET", "/api/items/{id}"),
+      [fallback, exact],
+    ],
+    [
+      "beside one that runs whatever the method",
+      "GET",
+      "/api/items/{id}",
+      http("*", "/api/items/{id}"),
+      [fallback, exact],
+    ],
+    [
+      "at another path as close",
+      "GET",
+      "/api/{kind}/42",
+      http("GET", "/api/items/{id}"),
+      [exact, fallback],
+    ],
+  ])("asks a fallback for %s", (_, method, path, others, servers) => {
+    const result = run(
+      [client([request("/api/items/42", method)]), server(exact), server(fallback)],
+      { [exact]: others, [fallback]: rest(path) },
+    )
+    expect(result.servedBy()).toEqual([[...servers].sort()])
+  })
+
+  it("records a fallback as one, and a Symbol that answers there both ways as none", () => {
+    const both: RouteDeclaration[] = [...rest("/a"), ...http("*", "/a"), ...rest("/a")]
+    const result = run([server(exact), server(fallback)], {
+      [exact]: both,
+      [fallback]: rest("/a"),
+    })
+    expect([result.routesOf(exact), result.routesOf(fallback)]).toEqual([
+      [{ protocol: "http", method: "*", path: "/a" }],
+      [{ protocol: "http", method: "*", path: "/a", fallback: true }],
+    ])
   })
 
   it("joins a request to a router no mount places only through the segments its routes write", () => {

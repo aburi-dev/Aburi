@@ -10,7 +10,7 @@ import {
   IR_JSON_FILENAME,
   WORKSPACE_MD_FILENAME,
 } from "@aburi/cli"
-import type { DiffResult, IR, SymbolChange } from "@aburi/types"
+import type { DiffResult, IR, SliceRecord, SymbolChange } from "@aburi/types"
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import { type AburiRun, runAburi } from "./aburi-run"
@@ -494,8 +494,8 @@ async function readAnswer(
 function sliceHolding(
   diff: DiffResult,
   symbol: string,
-): { slice: DiffResult["slices"][number]; changes: SymbolChange[] } | null {
-  const slice = diff.slices.find((candidate) =>
+): { slice: SliceRecord; changes: SymbolChange[] } | null {
+  const slice = diff.slices?.find((candidate) =>
     candidate.members.some((member) => member === symbol),
   )
   if (slice === undefined) return null

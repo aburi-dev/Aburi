@@ -6,7 +6,7 @@ export function tokenizeName(input: string): string[] {
   const out: string[] = []
   for (const raw of input.normalize("NFC").split(/[.:_\-\s/]+/)) {
     if (raw.length === 0) continue
-    for (const piece of splitCamel(raw)) {
+    for (const piece of raw.split(CAMEL_BOUNDARY)) {
       const norm = piece.toLowerCase()
       if (norm.length === 0 || seen.has(norm)) continue
       seen.add(norm)
@@ -16,44 +16,20 @@ export function tokenizeName(input: string): string[] {
   return out
 }
 
-function splitCamel(word: string): string[] {
-  const chunks: string[] = []
-  let current = ""
-  let prev = ""
-  for (const ch of word) {
-    if (current === "") {
-      current = ch
-      prev = ch
-      continue
-    }
-    if (isCamelBoundary(prev, ch)) {
-      chunks.push(current)
-      current = ch
-    } else {
-      current += ch
-    }
-    prev = ch
-  }
-  if (current.length > 0) chunks.push(current)
-  return chunks
-}
+const UPPER = String.raw`[\p{Lu}\p{Lt}]`
+const LETTER = String.raw`[\p{Ll}\p{Lu}\p{Lt}]`
 
-const LOWER = /\p{Ll}/u
-const UPPER = /\p{Lu}|\p{Lt}/u
-const DIGIT = /\p{Nd}/u
-
-function isCamelBoundary(prev: string, curr: string): boolean {
-  const prevLower = LOWER.test(prev)
-  const prevUpper = UPPER.test(prev)
-  const prevDigit = DIGIT.test(prev)
-  const currLower = LOWER.test(curr)
-  const currUpper = UPPER.test(curr)
-  const currDigit = DIGIT.test(curr)
-  if (prevLower && currUpper) return true
-  if ((prevLower || prevUpper) && currDigit) return true
-  if (prevDigit && (currLower || currUpper)) return true
-  return false
-}
+const CAMEL_BOUNDARY = new RegExp(
+  [
+    String.raw`(?<=\p{Ll})(?=${UPPER})`,
+    // The last capital of a run opens the next word (`URL|Builder`), unless all that follows the
+    // run is the `s` of its plural (`URLs`). A run of two is one word's own (`OAuth`, `IPv4`).
+    String.raw`(?<=${UPPER}{2})(?=${UPPER}(?!s(?!\p{Ll}))\p{Ll})`,
+    String.raw`(?<=${LETTER})(?=\p{Nd})`,
+    String.raw`(?<=\p{Nd})(?=${LETTER})`,
+  ].join("|"),
+  "u",
+)
 
 const HAN = /\p{scx=Han}/u
 const SYLLABIC = /[\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]/u

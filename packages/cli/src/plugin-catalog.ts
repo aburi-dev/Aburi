@@ -25,6 +25,8 @@ export interface LanguageServer {
   readonly args: readonly string[]
   /** The package that installs the command. */
   readonly package: string
+  /** Whether an earlier release of the package installs the command, and no server with it. */
+  readonly commandPredatesServer: boolean
 }
 
 const TYPESCRIPT_LANGUAGE_SERVER: LanguageServer = {
@@ -32,6 +34,7 @@ const TYPESCRIPT_LANGUAGE_SERVER: LanguageServer = {
   command: "typescript-language-server",
   args: ["--stdio"],
   package: "typescript-language-server",
+  commandPredatesServer: false,
 }
 
 const TYPESCRIPT_NATIVE_SERVER: LanguageServer = {
@@ -39,6 +42,7 @@ const TYPESCRIPT_NATIVE_SERVER: LanguageServer = {
   command: "tsc",
   args: ["--lsp", "--stdio"],
   package: "typescript",
+  commandPredatesServer: true,
 }
 
 /**

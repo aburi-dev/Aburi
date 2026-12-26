@@ -22,13 +22,27 @@ describe("a function's signature", () => {
         { name: "a", type: "int" },
         { name: "b", type: "", optional: true },
         { name: "args", type: "str", rest: true },
-        { name: "key", type: "bool", optional: true },
-        { name: "rest", type: "", rest: true },
+        { name: "key", type: "bool", optional: true, keywordOnly: true },
+        { name: "rest", type: "", rest: true, keywordOnly: true },
       ],
       outputs: ["list[int]"],
       async: false,
       generator: false,
     })
+  })
+
+  it.each([
+    ["def f(a, *, b, c=1): pass", ["b", "c"]],
+    ["def f(a, *args, b): pass", ["b"]],
+    ["def f(a, *args: int, b): pass", ["b"]],
+    ["def f(a, /, b): pass", []],
+    ["def f(a, *args): pass", []],
+    ["def f(a, **kw: int): pass", ["kw"]],
+    ["f = lambda a, *, b: a", ["b"]],
+  ])("marks the parameters no argument reaches by position in %j", async (source, names) => {
+    const { inputs } = await signatureOf(py(source), "f")
+
+    expect(inputs.filter((input) => input.keywordOnly).map((input) => input.name)).toEqual(names)
   })
 
   it.each([

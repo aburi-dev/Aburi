@@ -65,6 +65,12 @@ describe("readIR", () => {
     ],
     ["JSON that is not an object", "[]", "config-error", "is not an object at the root"],
     [
+      "an object that names no $schema",
+      '{ "name": "app", "version": "1.0.0" }',
+      "config-error",
+      `has no $schema; is it an Aburi IR (aburi.ir.json)? Expected "${IR_SCHEMA_URL}".`,
+    ],
+    [
       "an object of another format",
       JSON.stringify({ ...DOCUMENT, $schema: "https://example.invalid/v2.json" }),
       "config-error",

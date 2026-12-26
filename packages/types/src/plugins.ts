@@ -621,6 +621,8 @@ export type RouteDeclaration = EndpointDeclaration | MountDeclaration | ScopeDec
  * An endpoint served at `path` within the scope of the Symbol, or of the one `on` names. With
  * `member`, the Symbol is an instance method, and the endpoint is served within the scope of each
  * class that says where it is served (`at`) and whose instances have the method, declared or inherited.
+ * A `fallback` answers there only the methods no other handler of the path is written for, as
+ * SvelteKit's export of that name does; a handler that runs beside the others is none.
  */
 export type EndpointDeclaration =
   | {
@@ -630,6 +632,7 @@ export type EndpointDeclaration =
       readonly path: string
       readonly on?: string
       readonly member?: boolean
+      readonly fallback?: boolean
     }
   | {
       readonly kind: "endpoint"

@@ -55,7 +55,12 @@ describe("scan — the Symbols of test code", () => {
       testFiles: ["test", "src/__mocks__/"],
       files: ["src/__mocks__/db.stub", "test/helpers.stub"],
     },
+    {
+      testFiles: ["/test", "/src/__mocks__/**"],
+      files: ["src/__mocks__/db.stub", "test/helpers.stub"],
+    },
     { testFiles: ["**/test/**", "!tools"], files: ["test/helpers.stub"] },
+    { testFiles: ["**/test/**", "!/tools"], files: ["test/helpers.stub"] },
     { testFiles: ["!tools/**"], files: [] },
     { testFiles: [], files: [] },
   ])(

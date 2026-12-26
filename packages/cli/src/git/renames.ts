@@ -36,13 +36,11 @@ export async function collectRenames(
     if (said.length > 0) {
       warn(
         `⚠ git reported while collecting renames for ${between}: ${said}. ` +
-          `Rename hints may be missing (raise diff.renameLimit if it says so); moves without one are reported as removed + added, ${RENAMED_AND_SKIPPED}.`,
+          `Rename hints may be missing (raise diff.renameLimit if it says so): ${WITHOUT_A_HINT}.`,
       )
     }
   } catch (error) {
-    warn(
-      `⚠ Failed to collect git renames (${errorMessage(error)}); the diff will treat renamed files as removed + added, ${RENAMED_AND_SKIPPED}.`,
-    )
+    warn(`⚠ Failed to collect git renames (${errorMessage(error)}): ${WITHOUT_A_HINT}.`)
     return null
   }
   // Outside the `try`, so a defect in the parser is never reported as git having failed.
@@ -50,7 +48,7 @@ export async function collectRenames(
   if (!parsed.ok) {
     warn(
       `⚠ git diff --name-status -z for ${between} produced a record this parser could not read ` +
-        `(field ${parsed.index}: ${describeBadField(parsed.field)}); the diff will treat renamed files as removed + added, ${RENAMED_AND_SKIPPED}.`,
+        `(field ${parsed.index}: ${describeBadField(parsed.field)}): ${WITHOUT_A_HINT}.`,
     )
     return null
   }
@@ -93,7 +91,7 @@ async function diffWorkingTree(
   if (leftOut.length > 0) {
     warn(
       `⚠ Rename detection for ${between} may be missing files git does not track: ${leftOut}. ` +
-        `A move of one without \`git mv\` is reported as removed + added, ${RENAMED_AND_SKIPPED}.`,
+        `Where \`git mv\` did not stage the move of one, ${WITHOUT_A_HINT}.`,
     )
   }
   const result = await git.run([...NAME_STATUS, span.base], { cwd, env })
@@ -147,8 +145,10 @@ const LINE_ENDING_NOTES: readonly RegExp[] = [
   /^The file will have its original line endings in your working directory\.?$/,
 ]
 
-const RENAMED_AND_SKIPPED =
-  "and the Symbols of a renamed file one scan skipped as removed or added rather than unknown"
+const WITHOUT_A_HINT =
+  "a Symbol that moved is paired by its name and body instead, or reported as removed + added when " +
+  "both changed, and the Symbols of a renamed file one scan skipped are reported as removed or " +
+  "added rather than unknown"
 
 /** A field goes into a warning quoted and capped: it is a path, so it can carry control bytes. */
 function describeBadField(field: string): string {

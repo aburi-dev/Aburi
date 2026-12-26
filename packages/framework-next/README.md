@@ -132,7 +132,8 @@ A route handler declares, for each verb it is exported as, the path its `app/` d
 spell, served from the root, which the scan writes to its `routes` and matches requests to: route groups `(name)` and
 slots `@name` add no segment, `[id]` is `{id}`, `[...slug]`, which takes one segment at least, is
 `{slug}/{...}`, and `[[...slug]]` is `{slug...}`. A
-handler below an intercepting route declares none. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
+handler below an intercepting route declares none. A handler whose directory moved to another path is an API
+change in `aburi diff`, its code untouched; a page declares no route, so its move is a move. [`endpoint-matching.md`](../../docs/design/endpoint-matching.md) has the contract.
 
 ## Pages Router
 

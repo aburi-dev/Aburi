@@ -150,6 +150,7 @@ export interface ScannedWorkspace {
   outputDir: string
   /** The config the scan read, with the overrides in its options. */
   config: Config
+  contentHashes: ScanResult["contentHashes"]
 }
 
 export async function runScan(options: ScanOptions = {}): Promise<ScanReport> {
@@ -361,7 +362,7 @@ export async function scanWorkspace(options: ScanOptions = {}): Promise<ScannedW
     throw error
   }
   reportIncidents(report, options.incidents)
-  return { report, ir: scanResult.ir, outputDir, config }
+  return { report, ir: scanResult.ir, outputDir, config, contentHashes: scanResult.contentHashes }
 }
 
 async function refuseChangedCode(modules: ReadonlyMap<string, string | null>): Promise<void> {

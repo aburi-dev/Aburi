@@ -116,6 +116,18 @@ describe("a pair matched under a different id", () => {
     },
   )
 
+  it.each([
+    ["the Component it was in", "billing", false],
+    ["another Component", "pricing", true],
+    ["no Component", null, true],
+  ])("says whether the move took it into %s", (_, component, componentChanged) => {
+    const base = makeSymbol({ ...atOld, component: "billing" })
+    const head = makeSymbol({ ...atNew, component })
+    expect(soleChange(diffSymbols([base], [head]).symbols, "moved").componentChanged).toBe(
+      componentChanged,
+    )
+  })
+
   it("is moved+changed, with rationale and delta, when its content changed too", () => {
     const head = makeSymbol({
       ...atNew,
@@ -184,6 +196,16 @@ describe("a pair dropped on both sides", () => {
     const diff = diffSymbols([base], [{ ...base, confidence: "low" }])
     expect(diff.symbols).toEqual([])
     expect(diff.summary).toMatchObject({ unchanged: 1, droppedAdded: 0, droppedRemoved: 0 })
+  })
+
+  it("says nothing of its confidence when its members changed too", () => {
+    const base = amount(dropped("src/a.ts", "Invoice", "interface"), "amount: number")
+    const head = { ...amount(base, "amount?: number"), confidence: "low" as const }
+
+    expect(soleChange(diffSymbols([base], [head]).symbols, "changed").delta).toMatchObject({
+      confidenceChanged: false,
+      shapeChanged: true,
+    })
   })
 
   const amount = (symbol: IRSymbol, text: string): IRSymbol =>

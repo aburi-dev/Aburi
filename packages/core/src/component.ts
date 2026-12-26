@@ -70,6 +70,8 @@ export interface DetectComponentsResult {
    * name every language they hold, or `ts` where they hold none.
    */
   languageFallbacks: ComponentId[]
+  /** Those of them that hold no file of any language the census names, whose `ts` is no finding. */
+  withoutLanguage: ComponentId[]
 }
 
 export async function detectComponents(
@@ -120,10 +122,8 @@ export async function detectComponents(
     components,
     ignoredPublicApi,
     dependencyNames: [...dependencyNames].sort(compareCodeUnit),
-    languageFallbacks: built
-      .filter(({ languageFallback }) => languageFallback)
-      .map(({ component }) => component.id)
-      .sort(compareCodeUnit),
+    languageFallbacks: idsOf(built.filter(({ census }) => !census.named)),
+    withoutLanguage: idsOf(built.filter(({ census }) => census.languages.length === 0)),
   }
 }
 
@@ -245,7 +245,11 @@ interface BuiltComponent {
   root: string
   ignored: IgnoredPublicApiValue[]
   dependencies: ReadonlySet<string>
-  languageFallback: boolean
+  census: LanguageCensus
+}
+
+function idsOf(built: readonly BuiltComponent[]): ComponentId[] {
+  return built.map(({ component }) => component.id).sort(compareCodeUnit)
 }
 
 async function buildComponent(
@@ -277,7 +281,7 @@ async function buildComponent(
     root: entry.relativeRoot,
     ignored: publicApi.ignored,
     dependencies: dependencyNamesOf(npmManifest),
-    languageFallback: !census.named,
+    census,
   }
 }
 

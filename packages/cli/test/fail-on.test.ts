@@ -300,6 +300,15 @@ describe("evaluateClause — what a clause counts", () => {
     expect(observed("syntax-changed", diff)).toBe(0)
   })
 
+  it("counts a moved Symbol that serves other endpoints as an API change, once", () => {
+    const diff = diffWith([
+      movedChanged(SYMBOL, SYMBOL, { routesChanged: true }),
+      movedChanged(SYMBOL, SYMBOL, { apiChanged: true, routesChanged: true }),
+      movedChanged(SYMBOL, SYMBOL, { logicChanged: true, routesChanged: false }),
+    ])
+    expect(observed("api-changed", diff)).toBe(2)
+  })
+
   it.each([
     ["confidence", "confidenceChanged", "confidence-changed"],
     ["data model's members", "shapeChanged", "shape-changed"],

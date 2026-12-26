@@ -93,9 +93,14 @@ export function writtenRouteDeclaration(declared: unknown): RouteDeclaration | R
     return { refused: "it is a member's and on a name at once" }
   }
   const placed = declared.member === true ? { member: true } : scope
-  return protocol === "http"
-    ? { kind: "endpoint", protocol, method, path, ...placed }
-    : { kind: "endpoint", protocol, method: method as TrpcMethod, path, ...placed }
+  if (protocol === "trpc") {
+    return { kind: "endpoint", protocol, method: method as TrpcMethod, path, ...placed }
+  }
+  if (declared.fallback !== undefined && typeof declared.fallback !== "boolean") {
+    return { refused: "its fallback is not a boolean" }
+  }
+  const fallback = declared.fallback === true ? { fallback: true } : {}
+  return { kind: "endpoint", protocol, method, path, ...placed, ...fallback }
 }
 
 function routePathsOf(protocol: DeclaredProtocol, declared: unknown): string[] | null {

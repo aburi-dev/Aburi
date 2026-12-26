@@ -51,8 +51,11 @@ const repo = symbolAt("src/repo.ts", "Repo.save", 15)
 const renamedField: LogicRename = { kind: "field", from: "Repo.rows", to: "Repo.records" }
 
 describe("projectDiff — the Slice View", () => {
-  it("is left out when there are no Slices", () => {
-    expect(projectDiff(makeDiff({ symbols: [logicChange(ctl)] }))).not.toContain("Slice View")
+  it("is left out when there are no Slices, and when the diff does not say", () => {
+    const diff = makeDiff({ symbols: [logicChange(ctl)] })
+    const { slices: _, ...older } = diff
+    expect(projectDiff(diff)).not.toContain("Slice View")
+    expect(projectDiff(older)).toBe(projectDiff(diff))
   })
 
   it("draws a Slice as its calls, from the member nothing in it calls", () => {
@@ -694,6 +697,166 @@ describe("projectDiff — requests in the Slice View", () => {
   )
 })
 
+describe("projectDiff — test code in the Slice View", () => {
+  const inTest = (name: string, file = "test/svc.test.ts", ...calls: [IRSymbol, number][]) =>
+    withCallsTo(symbolAt(file, name, 9, { inTestFile: true }), ...calls)
+  const added = (symbol: IRSymbol): SymbolChange => ({ status: "added", symbol })
+
+  it("opens and names a Slice at the code its tests reach, and counts the tests under it", () => {
+    const tests = ["reads", "refuses", "saves"].map((name) => inTest(name, undefined, [svc, 10]))
+    expect(
+      sliceView(
+        [
+          logicChange(withCallsTo(svc, [repo, 5])),
+          logicChange(repo),
+          ...tests.slice(0, 2).map(added),
+          ...tests.slice(2).map(logicChange),
+        ],
+        [sliceOf(repo, svc, ...tests)],
+      ),
+    ).toEqual([
+      HEADING,
+      "",
+      "### From `Svc.op` (5 symbols, 3 in test files)",
+      "",
+      "Files: `src/repo.ts`, `src/svc.ts`",
+      "",
+      "- `Svc.op` — logic changed · `svc.ts:88`",
+      "  - 3 test symbols in `test/svc.test.ts` reach this",
+      "  - `Repo.save` — logic changed · `repo.ts:15`",
+      "",
+    ])
+  })
+
+  it.each<[string, SymbolChange[], string[]]>([
+    [
+      "through a helper of the tests",
+      [
+        added(inTest("reads", undefined, [inTest("setUp"), 10])),
+        added(inTest("setUp", undefined, [svc, 3])),
+      ],
+      ["  - 2 test symbols in `test/svc.test.ts` reach this"],
+    ],
+    [
+      "from more files than a row names",
+      ["a", "b", "c", "d", "e"].map((name) =>
+        added(inTest(name, `test/${name}.test.ts`, [svc, 10])),
+      ),
+      [
+        "  - 5 test symbols in `test/a.test.ts`, `test/b.test.ts`, `test/c.test.ts` and 2 more reach this",
+      ],
+    ],
+    [
+      "no longer, the test being removed or its call",
+      [
+        added(inTest("reads", undefined, [svc, 10])),
+        { status: "removed", symbol: inTest("saves", undefined, [svc, 10]) },
+        changed(inTest("refuses", undefined, [svc, 10]), { logicChanged: true }, { calls: [] }),
+      ],
+      [
+        "  - 1 test symbol in `test/svc.test.ts` reaches this",
+        "  - 2 test symbols in `test/svc.test.ts` no longer reach this",
+      ],
+    ],
+    [
+      "through two helpers, or through one and by themselves, each test once",
+      [
+        added(inTest("setUp", "test/set-up.ts", [svc, 3])),
+        added(inTest("serve", "test/serve.ts", [svc, 3])),
+        added(inTest("reads", undefined, [inTest("setUp", "test/set-up.ts"), 10])),
+        added(
+          inTest(
+            "saves",
+            undefined,
+            [inTest("setUp", "test/set-up.ts"), 10],
+            [inTest("serve", "test/serve.ts"), 11],
+          ),
+        ),
+        added(inTest("refuses", "test/a.test.ts", [svc, 9], [inTest("serve", "test/serve.ts"), 8])),
+      ],
+      [
+        "  - 5 test symbols in `test/a.test.ts`, `test/serve.ts`, `test/set-up.ts` and 1 more reach this",
+      ],
+    ],
+    [
+      "no longer through a helper, unless they reach it some other way",
+      [
+        added(inTest("setUp", undefined, [svc, 3])),
+        { status: "removed", symbol: inTest("saves", "test/old.test.ts", [inTest("setUp"), 10]) },
+        changed(
+          inTest("reads", undefined, [svc, 10]),
+          { logicChanged: true },
+          { calls: withCallsTo(inTest("reads"), [inTest("setUp"), 10]).calls },
+        ),
+      ],
+      [
+        "  - 2 test symbols in `test/svc.test.ts` reach this",
+        "  - 1 test symbol in `test/old.test.ts` no longer reaches this",
+      ],
+    ],
+    ["not at all, calling only one another", [added(inTest("idle"))], []],
+  ])("counts the tests that reach a member %s", (_, tests, rows) => {
+    const symbols = tests.map((change) => ("symbol" in change ? change.symbol : change.after))
+    const lines = sliceView([logicChange(svc), ...tests], [sliceOf(svc, ...symbols)])
+    expect(treeRows(lines)).toEqual(["- `Svc.op` — logic changed · `svc.ts:88`", ...rows])
+  })
+
+  it("counts a test under the first member it reaches, not under what that member calls", () => {
+    const lines = sliceView(
+      [
+        logicChange(withCallsTo(ctl, [svc, 3])),
+        logicChange(withCallsTo(svc, [repo, 5])),
+        logicChange(repo),
+        added(inTest("routes", "test/ctl.test.ts", [ctl, 2])),
+        added(inTest("saves", "test/repo.test.ts", [repo, 2])),
+      ],
+      [
+        sliceOf(
+          ctl,
+          repo,
+          svc,
+          inTest("routes", "test/ctl.test.ts"),
+          inTest("saves", "test/repo.test.ts"),
+        ),
+      ],
+    )
+    expect(treeRows(lines)).toEqual([
+      "- `Ctl.route` — logic changed · `ctl.ts:42`",
+      "  - 1 test symbol in `test/ctl.test.ts` reaches this",
+      "  - `Svc.op` — logic changed · `svc.ts:88`",
+      "    - `Repo.save` — logic changed · `repo.ts:15`",
+      "      - 1 test symbol in `test/repo.test.ts` reaches this",
+    ])
+  })
+
+  it("draws test code that code outside the test files calls, under its caller", () => {
+    const fake = inTest("fakeClock", "test/clock.ts")
+    const lines = sliceView(
+      [logicChange(withCallsTo(svc, [fake, 5])), added(fake)],
+      [sliceOf(svc, fake)],
+    )
+    expect(treeRows(lines)).toEqual([
+      "- `Svc.op` — logic changed · `svc.ts:88`",
+      "  - `fakeClock` — new function · `clock.ts:9`",
+    ])
+  })
+
+  it("marks no unresolved call of a test it does not draw", () => {
+    const test = symbolAt("test/svc.test.ts", "reads", 9, {
+      inTestFile: true,
+      calls: [
+        { target: "Svc.op", line: 10, resolved: svc.id },
+        { target: "getRepo.save", line: 11, resolved: null },
+      ],
+    })
+    const lines = sliceView(
+      [logicChange(svc), added(test), logicChange(repo)],
+      [sliceOf(svc, test), sliceOf(repo)],
+    )
+    expect(lines.join("\n")).not.toContain("⚠")
+  })
+})
+
 describe("projectDiff — unresolved calls in the Slice View", () => {
   function unresolvedCaller(name: string, ...targets: string[]): IRSymbol {
     return symbolAt("src/ctl.ts", name, 1, {
@@ -778,6 +941,13 @@ describe("projectDiff — unresolved calls in the Slice View", () => {
     expect(
       crossing(unresolvedCaller(caller, target), symbolAt("src/other.ts", member, 1)).join("\n"),
     ).toContain(`⚠ unresolved call to \`${target}\``)
+  })
+
+  it("does not take a call to a name the caller declares for one to a Symbol of that name", () => {
+    const closureCaller = symbolAt("src/ctl.ts", "Ctl.route", 1, {
+      calls: [{ target: "format", line: 2, resolved: null, local: true }],
+    })
+    expect(crossing(closureCaller, format).join("\n")).not.toContain("⚠")
   })
 
   it("marks a call only the base made", () => {

@@ -49,7 +49,7 @@ describe("aburi diff <base>...<head> — the head against the merge base", () =>
 
     expect(report.summaryLine).toBe("+2 -0 ~0 ↔0 ⤴0")
     expect(report.triggered?.symbols).toEqual(["ts:src/two.ts#two", "ts:src/two.ts#uncommitted"])
-    expect(diff.base.ref).toBe(branchPoint)
+    expect(diff.base).toMatchObject({ ref: branchPoint, mergeBaseOf: "main" })
     expect(diff.head.ref).toBe("HEAD")
     expect(warnings).toEqual([])
     expect(await linkedWorktrees(root)).toEqual([])

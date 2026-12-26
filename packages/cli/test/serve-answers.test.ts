@@ -7,6 +7,7 @@ import {
   makeIR,
   makeSymbol,
   moved,
+  movedChanged,
   removed,
   sliceOf,
   symbolAt,
@@ -158,10 +159,18 @@ describe("ServedDocument — the Symbol under the cursor", () => {
 
 describe("diagnosticsOf — which changes since HEAD an editor is told of", () => {
   const before = declared("place", 2, 8)
+  const movedHere = moved(makeSymbol({ id: "ts:src/old.ts#place", name: "place" }), before)
   it.each<[string, SymbolChange, string | null]>([
     ["an added Symbol", added(before), "added"],
     ["an API change", changed(before, { apiChanged: true }), "changed"],
     ["a logic change", changed(before, { logicChanged: true, syntaxChanged: true }), "changed"],
+    [
+      "a move to another route",
+      movedChanged(makeSymbol({ id: "ts:src/old.ts#place", name: "place" }), before, {
+        routesChanged: true,
+      }),
+      "moved+changed",
+    ],
     ["a reformat", changed(before, { syntaxChanged: true }), null],
     [
       "a logic change renames alone account for",
@@ -172,7 +181,8 @@ describe("diagnosticsOf — which changes since HEAD an editor is told of", () =
       }),
       null,
     ],
-    ["a move alone", moved(makeSymbol({ id: "ts:src/old.ts#place", name: "place" }), before), null],
+    ["a move alone", movedHere, null],
+    ["a move into another Component", { ...movedHere, componentChanged: true }, "moved"],
     [
       "a Symbol now dropped",
       {

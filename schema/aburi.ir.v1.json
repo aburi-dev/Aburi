@@ -642,6 +642,11 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/Route" }
+        },
+        "unplacedRoutes": {
+          "type": "boolean",
+          "const": true,
+          "description": "A framework plugin says the kept Symbol serves an endpoint the scan found no path for: what it is registered on resolves to no router or app the scan knows, or nothing the scan reads mounts it over a protocol whose paths have no spelling for an unknown prefix. routes, where present, is then not all it serves, so its lacking a route says nothing about the route being gone. No fingerprint reads it. Class B: writers MUST omit the key on a dropped Symbol and on one whose endpoints were all placed, never emit false."
         }
       },
       "allOf": [
@@ -740,6 +745,11 @@
                 "type": "boolean",
                 "const": true,
                 "description": "A rest parameter, which collects the remaining arguments (`...ids: T[]`); `type` is still the written type alone. Hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
+              },
+              "keywordOnly": {
+                "type": "boolean",
+                "const": true,
+                "description": "No argument is passed to it by position: a Python parameter after a bare `*` or after `*args`, and `**kwargs`. Not hashed by the api fingerprint. Class B: writers MUST omit the key for any other parameter, never emit false."
               },
               "bindings": {
                 "type": "array",
@@ -927,6 +937,11 @@
             { "$ref": "#/$defs/SymbolId" },
             { "type": "null" }
           ]
+        },
+        "local": {
+          "type": "boolean",
+          "const": true,
+          "description": "The target is a single name that the caller's parameters or a scope of its body declare, so the call runs what that name holds there and `resolved` is null: a Symbol of the same name is not its callee. Class B: writers MUST omit the key on any other call, never emit false. Absence in a document that predates the field says nothing."
         }
       }
     },
@@ -1050,6 +1065,11 @@
         "path": {
           "type": "string",
           "minLength": 1
+        },
+        "fallback": {
+          "type": "boolean",
+          "const": true,
+          "description": "At this path the Symbol answers only the methods no other route names, as SvelteKit's fallback export does, so a request whose method another of the closest routes at the path names is not served by it. Class B: writers MUST omit the key for a route that answers beside the others, never emit false."
         }
       },
       "allOf": [

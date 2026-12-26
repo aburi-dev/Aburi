@@ -25,13 +25,14 @@ import {
   renderDroppedToggled,
   renderMoved,
   renderNotCompared,
+  renderRelocated,
   renderRemoved,
   renderRenamedOnly,
   renderSyntaxOnly,
   renderTypeChangeList,
   renderUnknown,
 } from "./entries"
-import { splitDependencies } from "./folded-dependencies"
+import { filterDependencies, splitDependencies } from "./folded-dependencies"
 import { renderGeneratedFiles } from "./generated-files"
 import { type SectionNames, sectionNames } from "./headings"
 import { type CallGraph, headIdsOf, impactIndex, typeImpactIndex } from "./impact"
@@ -52,9 +53,11 @@ import {
 import { byOrigin } from "./origin"
 import { renderOverview } from "./overview"
 import { type Buckets, type ChangedEntry, partition } from "./partition"
+import { diffSideName } from "./side-name"
 import {
   assemble,
   foldedSection,
+  partlyFoldedSection,
   plainSection,
   relyingSection,
   type Section,
@@ -122,19 +125,19 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const listed = listedChanges(diff.symbols, options.statuses)
   const every = byOrigin(diff.symbols)
   const shown = byOrigin(listed)
-  const fromGenerated = splitDependencies(diff.dependencies, every.generated, shown.generated)
-  const fromTests = splitDependencies(fromGenerated.kept, every.test, shown.test)
+  const kept = new Set(listed)
+  const leftOut = diff.symbols.filter((change) => !kept.has(change))
+  const filtered = filterDependencies(diff.dependencies, leftOut)
+  const fromGenerated = splitDependencies(filtered.kept, shown.generated)
+  const fromTests = splitDependencies(fromGenerated.kept, shown.test)
   const heading = [
-    `# Aburi diff: ${titleRef(diff.base.ref)}..${titleRef(diff.head.ref)}`,
+    `# Aburi diff: ${diffSideName(diff.base, titleRef)}..${diffSideName(diff.head, titleRef)}`,
     "",
     `**Summary**: ${summaryLine(diff, every.test.length, every.generated.length)}`,
     "",
     ...configNote(diff),
     ...matchingNote(diff),
-    ...filterNote(options.statuses, diff.symbols.length - listed.length, {
-      tests: fromTests.leftOut,
-      generated: fromGenerated.leftOut,
-    }),
+    ...filterNote(options.statuses, leftOut.length, filtered.omitted),
   ]
   const buckets = partition(shown.authored, internalEntries(options.head))
   const calls = splitListedCalls(fromTests.kept, buckets)
@@ -145,6 +148,8 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
   const names = sectionNames(options.emoji ?? true)
   const context = { notes: calleeNotesOf(diff.symbols), impactOf, typeImpactOf, locate }
   const moves = movedChangedPlacement(buckets, names)
+  const relocated = buckets.moved.filter((entry) => entry.componentChanged === true)
+  const movedWithin = buckets.moved.filter((entry) => entry.componentChanged !== true)
   const slices = drawnSlices(diff, shown.authored, buckets.shapeOnly)
   // The sections whose entries write the calls Dependency changes leaves out.
   const entries = {
@@ -231,10 +236,11 @@ function renderDiff(diff: DiffResult, options: RenderOptions, rendering: Renderi
     ),
     plainSection(names.title("notCompared"), renderNotCompared(diff.notCompared ?? [])),
     entries.movedChanged,
-    foldedSection(
+    partlyFoldedSection(
       names.title("moved"),
-      renderMoved(buckets.moved, locate),
-      `${buckets.moved.length} moved (no semantic change)`,
+      renderRelocated(relocated, locate),
+      renderMoved(movedWithin, locate),
+      `${movedWithin.length} moved (no semantic change)`,
     ),
     plainSection(names.title("components"), renderComponentChanges(diff)),
     relyingSection(
@@ -341,7 +347,7 @@ function drawnSlices(
       .map((change) => representativeSymbol(change).id),
   )
   // A Slice with no members, or with one no change names, is left for the Slice View to refuse.
-  return diff.slices.filter(
+  return (diff.slices ?? []).filter(
     ({ members }) => members.length === 0 || members.some((id) => !unsliced.has(id)),
   )
 }
@@ -389,21 +395,16 @@ function matchingNote(diff: DiffResult): string[] {
 function filterNote(
   statuses: readonly SymbolChangeStatus[] | undefined,
   leftOut: number,
-  edgesLeftOut: { readonly tests: number; readonly generated: number },
+  edges: number,
 ): string[] {
   if (statuses === undefined || leftOut === 0) return []
   const names = SYMBOL_CHANGE_STATUSES.filter((status) => statuses.includes(status)).map(inlineCode)
   const listed = joinWithAnd(names)
   const changes = counted(leftOut, "other Symbol change", "other Symbol changes")
-  const edges = edgesLeftOut.tests + edgesLeftOut.generated
-  const origin = [
-    ...(edgesLeftOut.tests === 0 ? [] : ["test code"]),
-    ...(edgesLeftOut.generated === 0 ? [] : ["generated files"]),
-  ].join(" and ")
   const omitted =
     edges === 0
       ? `${changes} ${leftOut === 1 ? "is" : "are"} left out of this report; the Summary counts ${leftOut === 1 ? "it" : "them"}.`
-      : `${changes} and ${counted(edges, "dependency change", "dependency changes")} from ${origin} are left out of this report; the Summary counts the Symbol ${leftOut === 1 ? "change" : "changes"}.`
+      : `${changes} and ${counted(edges, "dependency change", "dependency changes")} ${leftOut === 1 ? "it makes" : "they make"} are left out of this report; the Summary counts the Symbol ${leftOut === 1 ? "change" : "changes"}.`
   return [`> ℹ **Only ${listed} changes are listed.** ${omitted}`, ""]
 }
 

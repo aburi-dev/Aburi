@@ -43,7 +43,7 @@ export {
 } from "./component-manifest"
 export { CORE_EFFECTS, type CoreEffect, type CoreEffectId, isCoreEffectId } from "./core-effects"
 export { type Descent, descend, resultOf } from "./descent"
-export { UNKNOWN_HTTP_PREFIX } from "./endpoints/endpoint-path"
+export { routePattern, UNKNOWN_HTTP_PREFIX } from "./endpoints/endpoint-path"
 export {
   type MatchEndpointsInput,
   type MatchEndpointsResult,
@@ -115,6 +115,7 @@ export {
   type SegmentOptions,
   type SymbolIdParts,
   symbolIdFile,
+  symbolIdParts,
   symbolIdSeparatorSite,
   toDocumentPath,
   toPosixRelative,
@@ -227,6 +228,7 @@ export {
 export { initializePlugins, type PluginCleanup } from "./scan/lifecycle"
 export { frameworksRecordedAt } from "./scan/packages"
 export {
+  type EffectPluginFaults,
   type ExtractedFile,
   type FilePipelineInput,
   type FilePipelineResult,

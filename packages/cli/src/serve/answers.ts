@@ -5,6 +5,7 @@ import {
   projectSymbolExplain,
 } from "@aburi/markdown-projection"
 import {
+  changesApiOrRoutes,
   type Symbol as IRSymbol,
   type SymbolKind as IRSymbolKind,
   logicChangedOnlyByRenames,
@@ -172,7 +173,7 @@ function messageOf(symbol: IRSymbol, served: ServedChange): string {
     : `${head}\n${served.projection.lines.join("\n")}`
 }
 
-/** A move alone, a reformat and a rename of locals change nothing a reviewer reads. */
+/** A move within a Component, a reformat and a rename of locals change nothing a reviewer reads. */
 function isWorthSaying(change: SymbolChange): boolean {
   switch (change.status) {
     case "added":
@@ -180,13 +181,14 @@ function isWorthSaying(change: SymbolChange): boolean {
     case "unknown":
       return true
     case "moved":
+      return change.componentChanged === true
     case "removed":
       return false
     case "changed":
     case "moved+changed": {
       const { delta } = change
       return (
-        delta.apiChanged ||
+        changesApiOrRoutes(delta) ||
         (delta.logicChanged && !logicChangedOnlyByRenames(delta)) ||
         delta.shapeChanged === true ||
         delta.componentChanged ||

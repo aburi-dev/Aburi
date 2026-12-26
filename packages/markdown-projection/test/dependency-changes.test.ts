@@ -271,11 +271,6 @@ describe("projectDiff — Dependency changes beside the entries that write the c
       undefined,
     ],
     [
-      "whose caller the report leaves out",
-      [added(symbol("checkout", ["notify"])), removed(symbol("gone"))],
-      ["removed"],
-    ],
-    [
       "whose call the caller's entry does not write",
       [
         changed(

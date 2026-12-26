@@ -1,16 +1,17 @@
-import type {
-  Call,
-  Confidence,
-  Decorator,
-  Dependency,
-  DependencyEndpoint,
-  Effect,
-  EndpointProtocol,
-  EndpointRequest,
-  Fingerprint,
-  Symbol as IRSymbol,
-  Rule,
-  Signature,
+import {
+  type Call,
+  type Confidence,
+  type Decorator,
+  type Dependency,
+  type DependencyEndpoint,
+  type Effect,
+  type EndpointProtocol,
+  type EndpointRequest,
+  type Fingerprint,
+  type Symbol as IRSymbol,
+  lastSegment,
+  type Rule,
+  type Signature,
 } from "@aburi/types"
 
 /** A code fragment longer than this is a fenced block, so PR comments stay compact. */
@@ -403,30 +404,62 @@ function effectOrigin(
   return `(${lineNumber(eff.line, revision)})`
 }
 
+const TARGET_LIMIT = 120
+const REPEATED_SEGMENT = /(?<=^|\.|::)([^.:]+)(?:(?:\.|::)\1){2,}(?=\.|::|$)/g
+
+/**
+ * A call target as a page writes it. Each call of a builder chain is named with every call before
+ * it, so a repeated segment is counted, and a target still too long keeps its start and the member
+ * it calls.
+ */
+export function targetText(target: string): string {
+  const folded = target.replace(
+    REPEATED_SEGMENT,
+    (run, segment: string) => `${segment}×${run.split(/\.|::/).length}`,
+  )
+  const chars = Array.from(folded)
+  if (chars.length <= TARGET_LIMIT) return folded
+  const called = Array.from(lastSegment(folded)).slice(0, TARGET_LIMIT)
+  return [...chars.slice(0, TARGET_LIMIT - called.length), "...", ...called].join("")
+}
+
 export function callRow(call: Call): string {
   return `- ${callRowText(call)}`
 }
 
-export function callRowText(call: { readonly target: string; readonly line: number }): string {
-  return `${inlineCode(call.target)} (${lineNumber(call.line)})`
-}
-
 type CallSite = { readonly target: string; readonly line: number }
 
+/** How a page writes a target: as `targetText` shortens it, or whole. */
+export type WriteTarget = (target: string) => string
+
+export const wholeTarget: WriteTarget = (target) => target
+
+export function callRowText(call: CallSite, writeTarget: WriteTarget = targetText): string {
+  return `${inlineCode(writeTarget(call.target))} (${lineNumber(call.line)})`
+}
+
 /** Each target with the lines it is called on, in the order of the first. */
-function linesByTarget(calls: readonly CallSite[]): Map<string, number[]> {
+function linesByTarget(
+  calls: readonly CallSite[],
+  writeTarget: WriteTarget,
+): Map<string, number[]> {
   const grouped = new Map<string, number[]>()
   for (const call of [...calls].sort((a, b) => a.line - b.line)) {
-    const lines = grouped.get(call.target) ?? []
+    const target = writeTarget(call.target)
+    const lines = grouped.get(target) ?? []
     lines.push(call.line)
-    grouped.set(call.target, lines)
+    grouped.set(target, lines)
   }
   return grouped
 }
 
 /** A body that logs ten times would otherwise list `log` ten times, a line apart. */
-export function groupedCallRows(calls: readonly Call[], revision: Revision = "head"): string[] {
-  return [...linesByTarget(calls)].map(
+export function groupedCallRows(
+  calls: readonly Call[],
+  revision: Revision = "head",
+  writeTarget: WriteTarget = targetText,
+): string[] {
+  return [...linesByTarget(calls, writeTarget)].map(
     ([target, lines]) =>
       `- ${inlineCode(target)} (${[...new Set(lines)].map((line) => lineNumber(line, revision)).join(", ")})`,
   )
@@ -434,7 +467,7 @@ export function groupedCallRows(calls: readonly Call[], revision: Revision = "he
 
 /** A change is read beside the source diff, which has the lines; the targets are what it adds. */
 export function callTargetsInline(calls: readonly CallSite[]): string {
-  return [...linesByTarget(calls)]
+  return [...linesByTarget(calls, targetText)]
     .map(([target, lines]) =>
       lines.length === 1 ? inlineCode(target) : `${inlineCode(target)} ×${lines.length}`,
     )

@@ -1,7 +1,8 @@
 import type { DropHint, ExtractionContext, SymbolCandidate } from "@aburi/types"
 import type { Node } from "web-tree-sitter"
-import { bodyNodesOf } from "./ast-helpers"
+import { bodyNodesOf, firstNonCommentChild } from "./ast-helpers"
 import { fieldHoldsAFunction } from "./class-members"
+import { extendedValueOf } from "./receiver-type"
 import { parameterDefaultsRecordAnything } from "./walk-body"
 
 export const TYPESCRIPT_FILE_DROP_PATTERNS: readonly string[] = [
@@ -25,6 +26,8 @@ export function classifySymbolDropHint(
     case "method":
     case "function":
       return classifyFunctionBody(symbol)
+    case "constructor":
+      return classifyConstructorBody(symbol)
     default:
       return null
   }
@@ -86,15 +89,39 @@ function isLiteralNode(node: Node): boolean {
     case "undefined":
     case "regex":
       return true
+    case "unary_expression":
+      return isSignedNumber(node)
     default:
       return false
   }
+}
+
+function isSignedNumber(node: Node): boolean {
+  const operator = node.childForFieldName("operator")?.type
+  return (
+    (operator === "-" || operator === "+") && node.childForFieldName("argument")?.type === "number"
+  )
 }
 
 function classifyFunctionBody(symbol: SymbolCandidate<Node>): DropHint | null {
   const bodies = bodyNodesOf(symbol)
   if (bodies.length === 0 || !bodies.every(runsNothing)) return null
   return { reason: "empty body", category: "B" }
+}
+
+// An empty constructor does what a class without one does only where any caller may call it with
+// nothing, and where it stands in for no inherited one.
+function classifyConstructorBody(symbol: SymbolCandidate<Node>): DropHint | null {
+  if (symbol.visibility !== "public") return null
+  const declarations = [symbol, ...(symbol.mergedDeclarations ?? [])]
+  if (declarations.some(({ fullNode }) => declaresParameter(fullNode))) return null
+  const classNode = symbol.fullNode.parent?.parent
+  return classNode && extendedValueOf(classNode) !== null ? null : classifyFunctionBody(symbol)
+}
+
+function declaresParameter(construction: Node): boolean {
+  const parameters = construction.childForFieldName("parameters")
+  return parameters !== null && firstNonCommentChild(parameters) !== null
 }
 
 // A parameter default runs on every call that omits its argument, and the walk reads it on the

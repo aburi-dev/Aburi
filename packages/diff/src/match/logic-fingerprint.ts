@@ -1,4 +1,4 @@
-import { logicNamesNothing, logicShapeFingerprint, ZERO_FINGERPRINT } from "@aburi/core"
+import { groupBy, logicNamesNothing, logicShapeFingerprint, ZERO_FINGERPRINT } from "@aburi/core"
 import type { Symbol as IRSymbol, SymbolId } from "@aburi/types"
 import { createNameScorer, type NameScorer } from "../similarity"
 import { pairsOfNearNames } from "./near-names"
@@ -43,14 +43,18 @@ export function survivorsOf(
   removed: readonly IRSymbol[],
   head: readonly IRSymbol[],
 ): ReadonlyMap<SymbolId, SymbolId> {
-  const heads = groupByLogic(head)
+  const candidates = removed.filter(
+    (symbol) => symbol.extKind === null && carriesLogic(symbol) && !logicNamesNothing(symbol),
+  )
+  const logics = new Set(candidates.map((symbol) => symbol.fingerprint.logic))
+  const heads = groupBy(
+    head.filter((symbol) => carriesLogic(symbol) && logics.has(symbol.fingerprint.logic)),
+    (symbol) => logicKey(symbol, false),
+  )
   const scorer = createNameScorer()
   const survivors = new Map<SymbolId, SymbolId>()
-  for (const symbol of removed) {
-    if (symbol.extKind !== null || !carriesLogic(symbol) || logicNamesNothing(symbol)) continue
-    const group = heads.get(logicKey(symbol, false))
-    if (group === undefined) continue
-    const sameBody = group.symbols.filter(
+  for (const symbol of candidates) {
+    const sameBody = (heads.get(logicKey(symbol, false)) ?? []).filter(
       (head) => head.fingerprint.syntax === symbol.fingerprint.syntax && standsInFor(head, symbol),
     )
     const survivor = closestNameTo(symbol, sameBody, scorer)

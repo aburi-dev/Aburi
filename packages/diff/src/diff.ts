@@ -16,6 +16,7 @@ import {
   type Logger,
   type NotComparedFile,
   representativeSymbol,
+  type SliceRecord,
   type Summary,
   type SymbolChange,
   type SymbolDelta,
@@ -34,7 +35,7 @@ import {
   lostCounterparts,
   renameDirections,
 } from "./components"
-import { computeSymbolDelta, type DeltaOptions } from "./delta"
+import { computeSymbolDelta, type DeltaOptions, type HeadIds, lineFuzzOf } from "./delta"
 import { assertDiffable, ensureSchemasAgree } from "./input-gate"
 import {
   type GitRenameMap,
@@ -50,7 +51,7 @@ import {
 } from "./match"
 import { logicRenameExplainer } from "./renames/explain"
 import { computeSlices } from "./slice"
-import { classifyStatus, dropDirection, headIdsByBaseId } from "./status"
+import { classifyStatus, componentChanged, dropDirection } from "./status"
 
 interface AlwaysEmittedCounters {
   unknown: number
@@ -73,15 +74,18 @@ export interface DiffInput {
 
 const DEFAULT_GENERATOR = { name: "aburi", version: "0.0.0" }
 
-export function buildDiff(
-  input: DiffInput,
-): DiffResult & { notCompared: NotComparedFile[]; summary: Summary & AlwaysEmittedCounters } {
+export function buildDiff(input: DiffInput): DiffResult & {
+  notCompared: NotComparedFile[]
+  slices: SliceRecord[]
+  summary: Summary & AlwaysEmittedCounters
+} {
   assertDiffable(input.baseIR, "baseIR")
   assertDiffable(input.headIR, "headIR")
   ensureSchemasAgree(input.baseIR, input.headIR)
   const configuredThreshold = input.nameSignatureThreshold ?? null
   const threshold =
     configuredThreshold === null ? null : nameSignatureThreshold(configuredThreshold)
+  const deltaOptions: DeltaOptions = { lineFuzz: lineFuzzOf(input.delta ?? {}) }
   const stage1 = matchStageId(input.baseIR.symbols, input.headIR.symbols)
   const stage2 = matchStageGitRename(
     stage1.remainingBase,
@@ -134,9 +138,10 @@ export function buildDiff(
   }
   let unknown = 0
 
+  const headIds: HeadIds = new Map(pairs.map(({ base, head }) => [base.id, head.id]))
   const explainLogic = logicRenameExplainer(input.baseIR.symbols, input.headIR.symbols, pairs)
   const deltaOf = (pair: SymbolPair): SymbolDelta => {
-    const delta = computeSymbolDelta(pair.base, pair.head, input.delta ?? {})
+    const delta = computeSymbolDelta(pair.base, pair.head, deltaOptions, headIds)
     return { ...delta, logicRenames: delta.logicChanged ? explainLogic(pair) : [] }
   }
 
@@ -164,6 +169,7 @@ export function buildDiff(
         before: pair.base,
         after: pair.head,
         ...matchedBy(pair),
+        componentChanged: componentChanged(pair.base, pair.head),
       })
       continue
     }
@@ -238,7 +244,7 @@ export function buildDiff(
     input.baseIR.dependencies,
     input.headIR.dependencies,
     sides,
-    headIdsByBaseId(symbols),
+    headIds,
   )
   summary.depsAdded = dependencies.added.length
   summary.depsRemoved = dependencies.removed.length
