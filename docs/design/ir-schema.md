@@ -341,7 +341,7 @@ A module is listed when an entry of `publicApi` names its file, or is a glob tha
 |---|---|
 | `symbols` | the Symbols that declare it, kept or dropped: one, or each that two star exports disagree on. ECMAScript exports no name two star exports give different things, and TypeScript reports it |
 | `package` | another package, by the specifier the re-export writes |
-| `file` | a module of the workspace no Symbol stands for: one exported whole (`member` is `*`), one the scan did not read, or one it read that declares no such name |
+| `file` | a module of the workspace no Symbol stands for: one exported whole (`member` is `*`), one the scan did not read, or one it read that declares no such name. A file the scan did not find, such as a generated one git ignores, is spelled as the specifier spells it, with no extension where that has none |
 
 `member` is the name `package` or `file` exports it under, absent when that is the name itself. An entry with none of the three is a name the scan cannot follow, as where re-exports loop. An entry named `*` is a star export of a module the scan did not read, whose names it cannot list; there is one for each such module.
 
